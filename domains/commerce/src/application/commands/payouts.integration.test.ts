@@ -2133,6 +2133,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         const call = await inFlight();
         const { s } = call;
         await failedReport(call);
+        await retryAfterLoss(call);
         await deliver({
           subject: 'PAYOUT_RELEASE',
           outcome: 'CONFIRMED',
@@ -2141,7 +2142,6 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           operationId: call.operationId,
         });
         for (const item of await itemsOf(s.payout.id)) await closeItem(s, item.id);
-        await retryAfterLoss(call);
         const before = await itemsOf(s.payout.id);
         expect(before.length).toBeGreaterThan(0);
         await call.answer(finalAnswer('PENDING', call.reference));
@@ -2289,6 +2289,42 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await closeAll(s);
         expect((await retry(s.payout.id)).outcome).toBe('changed');
       });
+
+      test.each([
+        ['paid', 'dated before the failure', 'PAYOUT_PAID', -60_000],
+        ['paid', 'dated after the failure', 'PAYOUT_PAID', 60_000],
+        ['made', 'dated before the failure', 'PAYOUT_RELEASE', -60_000],
+        ['made', 'dated after the failure', 'PAYOUT_RELEASE', 60_000],
+      ] as const)(
+        'G-COM-002-19: ANOTHER payout of the same request is reported %s, %s: no retry, and one already asked for sends nothing',
+        async (_what, _when, subject, offset) => {
+          const other = (call: { operationId: string; reference: string }) =>
+            deliver({
+              subject,
+              outcome: 'CONFIRMED',
+              providerReference: `${call.reference}_other`,
+              operationId: call.operationId,
+              occurredAt: new Date(EVENT_TIME.getTime() + offset),
+            });
+          const failed = async () => {
+            const call = await inFlight();
+            await call.answer(finalAnswer('PENDING', call.reference));
+            await failedReport(call);
+            return call;
+          };
+          const before = await failed();
+          await other(before);
+          await closeAll(before.s);
+          await expect(retry(before.s.payout.id)).rejects.toMatchObject(undecided);
+
+          const after = await failed();
+          const again = followUpOf(await retry(after.s.payout.id));
+          await other(after);
+          await closeAll(after.s);
+          expect(await app.payoutCalls.advance(again)).toMatchObject(notSent);
+          expect(fake.scripts.createPayout.callCount).toBe(0);
+        },
+      );
 
       test('OD-COM-002-04: whoever asked for the retry closes a conflict that came after it: nothing is sent', async () => {
         const call = await inFlight();

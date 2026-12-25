@@ -761,6 +761,8 @@ export interface FactAwaitingPerson {
 export interface PayoutRequestReport {
   /** `null`: the report is joined to the payout and names none of its requests. */
   readonly operationId: string | null;
+  /** The provider payout it names, when it names one. */
+  readonly providerReference: string | null;
   readonly subject: ProviderEventFact['subject'];
   readonly outcome: ProviderEventFact['outcome'];
 }

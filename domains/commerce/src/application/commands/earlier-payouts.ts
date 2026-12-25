@@ -31,8 +31,9 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
  *
  * - a request that was never sent or was not taken: any report speaks against that;
  * - one its own call declined: only reports that also say declined;
- * - any other: a report that it was paid, after the last failure or with none reported, means that the
- *   contractor may have the money.
+ * - any other: a payout reported as paid counts as failed only by a later report about that same
+ *   payout, and one reported as made only by a failure of its own once a failure names a payout. One
+ *   request can turn out to have two payouts; the failure of one says nothing about the other.
  */
 async function reportsAllow(
   tx: Transaction,
@@ -43,8 +44,17 @@ async function reportsAllow(
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined || call.ownAnswer === 'NOT_APPLIED') return false;
   if (call.ownAnswer === 'DECLINED') return reports.every((r) => r.outcome === 'DECLINED');
-  const last = reports.findLast((r) => r.outcome === 'DECLINED' || r.subject === 'PAYOUT_PAID');
-  return last === undefined || last.outcome === 'DECLINED';
+  const failed = reports.filter((r) => r.outcome === 'DECLINED' && r.providerReference !== null);
+  return reports.every((report, at) => {
+    if (report.outcome === 'DECLINED') return true;
+    const { subject, providerReference } = report;
+    if (subject === 'PAYOUT_PAID') {
+      return reports
+        .slice(at + 1)
+        .some((r) => r.outcome === 'DECLINED' && r.providerReference === providerReference);
+    }
+    return failed.length === 0 || failed.some((r) => r.providerReference === providerReference);
+  });
 }
 
 /**

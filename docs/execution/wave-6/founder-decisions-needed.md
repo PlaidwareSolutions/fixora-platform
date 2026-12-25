@@ -601,9 +601,16 @@ Not a founder decision. Example: Ali is owed $400 and staff press Pay. Before St
 - **Proven** with the payout code of `main` at 4b99c112e, a scripted provider and a real test database. The second payout was sent in both orders: with the first call's record settled before the retry, and after it. The payout ends as released, and the `PROVIDER_ANSWER_CONFLICT` item opens only afterwards.
 - **Built 2026-12-25 (FIX-COM-002 plan, Part 18).** A retry waits until each earlier call has answered for itself. It is checked when staff press retry and again just before the send. The proof is now its first test.
 - **When the call never answers** (lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24, test money only): once no answer can come any more, about two minutes after the send, Stripe's own report that the payout failed is enough, if the payout was sent once. A lookup by Fixora that finds nothing is not.
-- **Refused and not solved here:** a failed payout that was sent twice and never confirmed; one Stripe reported as paid after its last failure; and one whose call was declined and that a report says was made. No second payout is sent, but no command moves that payout either; it belongs to G-COM-005-9.
+- **Refused and not solved here:** a failed payout that was sent twice and never confirmed; one reported as paid after its last failure; one whose call was declined and that a report says was made; and one for which the reports name a second payout that did not fail. No second payout is sent, but no command moves that payout either; it belongs to G-COM-005-9.
 - News that arrives between the last check and the send itself is not seen.
 - **Not known:** whether real Stripe ever sends a failure report before its answer.
+
+### G-COM-002-20 Nobody is told when a report names a second payout of the same request (lead item; raised by the review of pull request #811). **Blocks live keys.**
+
+Not a founder decision. Example: staff send Ali $400. Stripe's report says that payout failed. Another report, about the same request, says that a different payout of $400 was paid. The two do not fit: Ali may have the money.
+
+- **Now:** no second payout is sent (G-COM-002-19). But the report about the second payout can be kept without an item, so staff see a refused retry and not why.
+- **Remedy (owed before any live provider key is composed).** Open one `PROVIDER_ANSWER_CONFLICT` item for such a report, at the receipt or in the sweep. **Not built.**
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 

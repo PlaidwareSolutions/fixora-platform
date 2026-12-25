@@ -887,14 +887,14 @@ With the payout code of `main` at 4b99c112e: a release is asked, a report says t
 | P18-D1 | **What settles an earlier payout** | Never sent; the call's own answer (a refusal only at its only attempt); or, when no answer can come any more, the provider's report that it failed, if it was sent once | Trusting the report while the call may still answer |
 | P18-D2 | **A call that never answers** | Its reported failure counts once its lease has ended. The report is the provider's own statement about that payout. For a hold a person must check as well (P17-D1), because there the homeowner asks again; here staff ask, with a reason | Waiting for ever; trusting a lookup that finds nothing |
 | P18-D3 | **"Pending" or "succeeded", then a failure** | The ordinary way a payout fails: it settles the request | Treating "pending" as undecided, as for a refund |
-| P18-D4 | **Reports that speak against the failure** | Refused, also after the item is closed: paid after the last reported failure, or made although the call itself was declined. In the order the provider dates them. The same rule as G-COM-005-9 (pull request #811) | Letting a person's closing allow it |
+| P18-D4 | **Reports that speak against the failure** | Refused, also after the item is closed: paid after the last reported failure, or made although the call itself was declined. In the order the provider dates them, and separately for each payout reference: a request can turn out to have two. The rule of G-COM-005-9 (pull request #811), with the reference added | Letting a person's closing allow it |
 | P18-D5 | **Who closed the conflict** | May not retry (OD-COM-002-04, option B) | One person doing both |
 | P18-D6 | **Where** | At the request, before the send and in its claim, as Part 14. A request held back there is closed with an item | At the request only |
 | P18-D7 | **A known failure reported again** | Already applied when the same report, for the same call and the same reference, was applied. Before, it held back a good retry | Comparing the state only |
 
 ## P18-3. Acceptance mapped to tests
 
-- `payouts.integration.test.ts`, "G-COM-002-19" and "OD-COM-002-04": the proof in both orders; a call that never answers; one sent twice; a payout reported as paid after its failure, at the request, before the send and in the claim; one declined by its own call and reported as made; one paid first and failed later, which may be retried; the person who closed the conflict, at the request and before the send; which failure counts as applied.
+- `payouts.integration.test.ts`, "G-COM-002-19" and "OD-COM-002-04": the proof in both orders; a call that never answers; one sent twice; a payout reported as paid after its failure, at the request, before the send and in the claim; one declined by its own call and reported as made; one paid first and failed later, which may be retried; a second payout of the same request reported paid or made, before and after the failure; the person who closed the conflict, at the request and before the send; which failure counts as applied.
 - `report-races.integration.test.ts`: the known failure reported again at the moment of the retry, and after it.
 - The Part 14 tests that pressed retry before the first call had answered now let that call count as lost first. It is the only way left for an answer to arrive after the retry.
 
