@@ -543,7 +543,7 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 
 **Remedy (owed before any live provider key is composed):** the payments package saves the conflict with the call record, in the transaction that completes the call, and the sweep opens the item from it, for payouts and payments. **Not a remedy:** comparing at retry time. It misses (b) and blocks legitimate retries.
 
-**Built 2026-12-24 (plan `docs/implementation/G-COM-002-13-plan.md`, on its branch; not merged).** The provider's own answer is kept in the transaction that completes the call, for holds, raises, charges, refunds and payouts. The sweep compares each answer nobody compared and opens one item for a contradiction. A payout retry is refused as soon as a contradicting answer is saved, also before anyone was told; an answer that agrees delays no retry. The retry judges the saved answer, not the moment of the comparison, so (b) is covered and legitimate retries are not blocked.
+**Built 2026-12-24 (plan `docs/implementation/G-COM-002-13-plan.md`; on `main` since 2026-12-25, #815).** The provider's own answer is kept in the transaction that completes the call, for holds, raises, charges, refunds and payouts. The sweep compares each answer nobody compared and opens one item for a contradiction. A payout retry is refused as soon as a contradicting answer is saved, also before anyone was told; an answer that agrees delays no retry. The retry judges the saved answer, not the moment of the comparison, so (b) is covered and legitimate retries are not blocked.
 
 **What stays open:** a contradicting answer from before this change was never stored and cannot be found again. And when the sweep itself does not run, no alert fires: the age of its last success is measured, but its alert limit is not set (OD-DATA-007-01). Staff then see a refused retry (`EARLIER_ANSWER_IN_CONFLICT`) and no item, until the sweep runs again. A limit for this job is owed before live keys.
 
@@ -594,7 +594,7 @@ Not a founder decision. Example: staff refund $50 and Stripe's answer never arri
 Not a founder decision. Example: staff refund $50. A report says it was declined, and a person gets the item "declined". Then Stripe's own answer says the $50 was refunded. Fixora saves that answer and stops before it compares the two. The item still says "declined" only.
 
 - **The risk.** Staff who close that item without looking at Stripe's records may then send the $50 a second time. A hold or a raise has no such item, so the sweep opens one that says the outcome is unclear.
-- **Remedy (owed before any live provider key is composed).** The sweep opens `PROVIDER_ANSWER_CONFLICT` for such a request, also beside the open "declined" item. **Not built;** it follows G-COM-002-14.
+- **Remedy (owed before any live provider key is composed).** The sweep opens `PROVIDER_ANSWER_CONFLICT` for such a request, also beside the open "declined" item. **Built with G-COM-002-13 (#815, on `main` 2026-12-25):** the sweep compares the saved answer and opens that item beside the "declined" one. Test: `second-request.integration.test.ts`, "refund: a report that settled the call, then "succeeded" and a stop".
 
 ### G-COM-002-18 The sweep's search for requests that hold back the next one is slow at volume (lead item; same review)
 

@@ -252,7 +252,7 @@ test('a reviewer of the technician’s own company (AC-2): the server’s refusa
   await enter(page, cs, workbench(1));
   await confirm(page, 'approve');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'self_approval');
-  await expect(refusal(page)).toContainText('Someone independent of this company must decide this');
+  await expect(refusal(page)).toContainText('Someone independent of this company must do this');
   await expect(refusal(page)).not.toContainText('SERVER PROSE');
   await expect(page.getByTestId('technician-status')).toHaveText('Waiting for approval');
   expect(cs.find(technicianId(1))?.status).toBe('REVIEW');
