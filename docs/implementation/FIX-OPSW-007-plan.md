@@ -244,7 +244,7 @@ Tier HIGH. No migration.
 
 ## 13. When a technician can work: the last staff leg (2026-12-25, its own pull request)
 
-Tier HIGH, as the requirement says: Operations client only, no server change, no migration. The runbook's skills section names a staff fallback, `overrideTechnicianAvailability`, which no screen had, so box 1 was not proven. The requirement stays IN PROGRESS in this pull request.
+Tier HIGH, as the requirement says: the Operations client, and one server rule added afterwards (the limit below); no migration. The runbook's skills section names a staff fallback, `overrideTechnicianAvailability`, which no screen had, so box 1 was not proven. The requirement stays IN PROGRESS in this pull request.
 
 | ID | Decision | Rejected |
 | --- | --- | --- |
