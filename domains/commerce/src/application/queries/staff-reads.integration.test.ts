@@ -16,6 +16,7 @@ import {
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  lapseTestPaymentCall,
   paymentWebhookData,
   scriptedFailure,
   succeed,
@@ -147,16 +148,9 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
               });
               expect(await settleCallFromWebhook(handle.db(), delivery)).toBe('SETTLED');
               during.push(...(await answerOf(paymentId)));
-              const lease = (sql: string) =>
-                inTx((tx) =>
-                  tx.query(
-                    `UPDATE platform.payment_provider_calls SET lease_expires_at = lease_expires_at ${sql} WHERE operation_id = $1`,
-                    [followUp.operationId],
-                  ),
-                );
-              await lease("- interval '1 hour'");
+              // the time in which the call may still answer is over
+              await inTx((tx) => lapseTestPaymentCall(tx, followUp.operationId));
               during.push(...(await answerOf(paymentId)));
-              await lease("+ interval '1 hour'");
               return fake.gateway.authorize(input, context);
             },
           },
