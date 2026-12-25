@@ -798,7 +798,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
-**Open questions for the owner (raised 2026-12-24). Nothing is built and nothing below is decided.** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs an answer to all three, and to questions A and B of the proposed amendment to ADR-0019 (a payout Stripe was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
+**Open questions for the owner (raised 2026-12-24). Nothing is built and nothing below is decided.** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs an answer to all three, and to questions A (answered below) and B of the amendment to ADR-0019 (a payout Stripe was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
 
 **C. Stripe refused the payout.** Staff press Pay to send a contractor $400, and Stripe says no because something in the setup is wrong. When that is fixed, may staff pay again as a new payout?
 
@@ -826,7 +826,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **The risk of 1 and 2:** small; no money moves in this step. **Not included:** when Stripe's fee is as large as the contractor's share or larger. On 2026-12-02 the owner decided that staff handle those case by case.
 
-**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. Whether staff may repeat within 24 hours without that confirmation is question A, not decided.
+**Already decided for a stuck payout** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first one never went out; otherwise it stays blocked. Nothing is built from it yet. **Question A is answered (2026-12-24, same record):** inside 24 hours staff may repeat a payout Stripe was too busy to take or could not be reached for, without that confirmation, and only a second person may press it. Not built yet. After 24 hours the first rule holds. B, C, D and E stay open.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

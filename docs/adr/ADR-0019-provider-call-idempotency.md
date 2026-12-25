@@ -158,9 +158,9 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 - **PC-11 The payments queue.** Background work that calls the provider (a retry after `PROVIDER_UNAVAILABLE`, a reconciliation read, the `ReconcilePayments` sweep) runs on the separate `payments` queue, so a slow provider never delays other work. This work arrives with FIX-COM-002 and FIX-COM-004.
 - **PC-12 Scope.** This record governs calls to the payment and payout provider only. A later decision record may adopt the same protocol for other outside services (messages, AI, maps). Until then this record says nothing about them.
 
-## Proposed amendment, 2026-12-24 (engineering; NOT in force): repeating a call the provider did not act on, or whose outcome is unclear
+## Amendment, 2026-12-24 (part A accepted for test money, not built; part B proposed, NOT in force): repeating a call the provider did not act on, or whose outcome is unclear
 
-**State: Proposed, not in force.** The owner decides A and B separately; either can be accepted alone. Until then PC-3 and PC-5 stand as written and nothing here is built. Test money only. The matching text for Stripe is in ADR-0021 (SC-4, SC-7).
+**State.** The owner decides A and B separately; either can be accepted alone. **A: accepted 2026-12-24 by a part-owner for test money, option 1 (a second person); not built. B: proposed, not in force.** Until each is accepted and built, PC-3 and PC-5 stand as written. Test money only. The matching text for Stripe is in ADR-0021 (SC-4, SC-7).
 
 **The shared idea.** A call goes out under a Fixora operation id, and Stripe remembers that id for at least 24 hours. Within that time, Stripe documents that the same request under the same id does not make a second object or payout. After it, the same request may be treated as new. So a person may repeat a call only under the same id, only with the same content, and only inside a window that ends before those 24 hours do.
 
@@ -190,13 +190,15 @@ Read on 2026-12-24 in Stripe's public documentation (API v1, which the adapter u
 
 **Today.** Staff release a payout. Stripe answers "busy" (`429`), or the connection fails before the request is written. The release request is closed with a `PROVIDER_NOT_APPLIED` item, the payout stays `RELEASE_PENDING`, and no command moves it. PC-3 already lets the payments package claim such a call again under the same id; no rule says who may ask for it, or until when.
 
-**What a part-owner has decided** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first payout never went out; otherwise it stays blocked. **The rule below goes further and is not decided.**
+**What a part-owner has decided** (2026-12-24, `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`): staff may send it again once Stripe confirms that the first payout never went out; otherwise it stays blocked. The rule below goes further.
 
-**Proposed rule.** Every condition must hold:
+**Decided later the same day** (same record, "sending a stuck payout again within 24 hours"): yes, inside 24 hours and with a second person, without waiting for Stripe's confirmation. That replaces the earlier answer for this case only; after the window the earlier answer still holds. An unclear outcome is not covered (condition 1).
+
+**Rule.** Every condition must hold:
 
 1. The call is a payout. Its latest recorded result is `PROVIDER_UNAVAILABLE`: the provider answered `429`, the connection failed before the request was written, or Fixora cancelled the call before sending it. No attempt of this call ever had an unclear outcome.
 2. **No provider report of any kind is recorded for that operation id or that payout.** A report means Stripe may know the payout after all: the repeat is refused and a person looks. The conflict hold of pull request #762 does not cover this alone, because a report about a closed request is only kept and opens no conflict item.
-3. A named staff member asks, with a reason, two factors and a recent sign-in. They are never the payer and never a member of the company being paid. No job asks. **Whether it must be someone other than the person who released is part of question A.**
+3. A named staff member asks, with a reason, two factors and a recent sign-in. They are never the payer and never a member of the company being paid. No job asks. **They are never the person who released the payout (decided 2026-12-24).** The server refuses it, and the database does too.
 4. The repeat uses **the same operation id, amount and payee account**. Fixora rebuilds them from its record; nobody types them.
 5. It is sent inside the window above.
 6. Every release check runs again. An unanswered check means that nothing is sent. The repeat does not wait and go out later by itself: a person asks again.
@@ -290,7 +292,7 @@ The 24 hours are not tested; the proposal relies on Stripe's documentation for t
 
 ### Questions for the owner
 
-**A. A contractor's payout did not go through.** Staff press Pay to send a contractor $400. Stripe is too busy, or Fixora cannot reach it, so as far as Fixora can tell nothing was sent. When may staff send that $400 again?
+**A. A contractor's payout did not go through. Answered 2026-12-24: option 1.** The card used other words; they are in the decision record. The text below is the proposal as it was written. Staff press Pay to send a contractor $400. Stripe is too busy, or Fixora cannot reach it, so as far as Fixora can tell nothing was sent. When may staff send that $400 again?
 
 1. **Within 24 hours, and a second staff member must press it (recommended).** Quick, and two people have looked. Fixora sends the same payment code, and Stripe says it pays each code only once.
 2. **Within 24 hours, and the same staff member may do it.** Quicker, but one person can then send it twice alone.

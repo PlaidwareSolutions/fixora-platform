@@ -80,3 +80,25 @@ Decided by a part-owner of Fixora. Recorded later the same day; the engineering 
 **Not decided.** Sending it again within 24 hours without Stripe's confirmation goes further than this answer. It is question A of the proposed amendment of 2026-12-24 to ADR-0019, and it is open.
 
 **Consequences (engineering reading).** Nothing is built from this yet. Fixora looking the payout up and finding nothing is not a confirmation (ADR-0019 PC-5); Stripe has to say so.
+
+## Addition 2026-12-24: sending a stuck payout again within 24 hours (same session, a further question card)
+
+Decided by a part-owner of Fixora. The engineering lead passed on the question and the answer. This answers question A of the amendment of 2026-12-24 to ADR-0019.
+
+| | |
+| --- | --- |
+| Question | "Staff press Pay to send a contractor $400, but Stripe is too busy or can't be reached, so Fixora doesn't know if it went out. May staff send the same $400 again within 24 hours, without waiting for Stripe to confirm? The risk: if the first one did go out and Stripe doesn't recognise the repeat, the contractor is paid twice. (Test money only for now.)" |
+| Answer | "Yes, with a second person (Recommended)" |
+| What the chosen option said | "A different staff member must press it. The contractor isn't stuck waiting, and two people have looked at it." |
+| Other options | "Yes, same person may"; "No, wait for Stripe" (the earlier choice) |
+
+**What it changes.** Only the addition above, "a payout that got stuck because Stripe was down", and only for this case: Stripe was too busy or could not be reached, inside 24 hours, with a second person. There Stripe's confirmation is no longer needed first. The text above is unchanged. **After 24 hours, sending again without Stripe's confirmation stays refused.**
+
+**Consequences (engineering reading).**
+
+- The rule in full is part A of the amendment of 2026-12-24 to ADR-0019. The person who released cannot press the repeat; the server and the database both refuse it.
+- **An answer that got lost after Fixora sent the request is not covered.** The question names a Stripe that is too busy or cannot be reached. A timeout is a different case: it keeps its own rule (staff ask the provider, and a person confirms the answer), and Fixora does not send it again.
+- The window ends one hour before the 24 hours do, so that a slow request cannot arrive too late. That margin is an engineering value.
+- Test money only. It lifts nothing that blocks live keys. Nothing is built from it yet.
+
+**Not decided.** Questions B, C, D and E are open.
