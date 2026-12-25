@@ -183,6 +183,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       },
       memberships: { organizationsOf: () => Promise.resolve([]) },
       riskHolds: { payeeBlockState: () => Promise.resolve('CLEAR') },
+      workOrderClaims: { openClaimState: () => Promise.resolve('NONE') },
       policy: {
         evaluate: (request) => {
           const policy = POLICIES[request.policyName];
