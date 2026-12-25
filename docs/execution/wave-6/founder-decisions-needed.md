@@ -382,6 +382,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 **Answered in part 2026-12-24, for test money only: a dispute's outcome.** The payment keeps the state `DISPUTED`; when the homeowner lost, the payout may be released under the conditions of the Commerce specification's amendment of that date (part-owner's answer: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition of 2026-12-24). Who bears a loss stays open (G-COM-005-6).
 
+**Adopted in part 2026-12-24, for test money only: a declined refund.** Staff may send it again, same amount, with a reason; the first one is marked as failed. The lead took the recommended option under a part-owner's standing instruction; it was not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). Built by FIX-COM-005 as `RetryDeclinedRefund` (Commerce specification, amendment of that date).
+
 **Built 2026-12-02 by FIX-COM-002 Part 10 (on its branch; plan P10-D1 to P10-D7).** `RetryFailedPayout` (`POST /api/v1/manage/payouts/{payoutId}/retry`, permission `payout.release`) and two arrows by dated amendment: `FAILED -> RELEASE_PENDING` and `RELEASED -> FAILED` (the provider's report that a released payout failed, without which no payout the provider fails would reach `FAILED`). Not decided: a failure reported after `PAID`.
 
 - **Question.** What follows: a capture the provider declines (`CAPTURE_PENDING`; section 9 names `PAYMENT_CAPTURE_FAILED` but section 5 has no state), a refund the provider declines (the refund stays `REQUESTED`; no refund failure status exists), a refund the provider completes after the payment became `DISPUTED` (no arrow leaves `DISPUTED`; the completion is refused and reaches reconciliation), a dispute on a partially refunded payment (no arrow), a dispute's outcome (`DISPUTED` has no exit), a failed payout's retry (`FAILED` has no exit; `RetryFailedPayout` has nothing to run), a payout reversed after payment (business plan `REVERSED`), and settlement (business plan `SETTLED`)?
@@ -847,6 +849,14 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 
 Someone who closed a dispute item and then tries to release or retry that payout is refused with `SECOND_PERSON_NEEDED`. The attempt leaves no audit row. **Now:** the refusal is safe; only the trace is missing. **Remedy:** an audit row for the refused attempt, written outside the refused transaction. **Deadline:** before real money. Owner: the lead.
+
+### G-COM-005-13 What a declined refund does at the provider is not proven, and two outcomes have no command (lead item; raised by the declined-refund plan of 2026-12-24). **Blocks live keys.**
+
+1. **Not proven.** Whether the provider can still pay a refund whose request it declined. Try it in the sandbox: a refused refund, its status later, and every event about it. If it can, sending it again risks paying twice.
+2. **A failed refund that was paid after all.** It counts again and a person has an item. No command records it as completed, so the payment's state does not show it.
+3. **A new refund that was not sent,** because a report about the first one arrived in between. Its request is closed, it stays `REQUESTED` and keeps counting. No command withdraws it, so that amount cannot be refunded again.
+
+**Now (fails closed):** in cases 2 and 3 less can be refunded than is really left, never more. **Remedy to design:** a staff step that records the outcome a person established, confirmed as `ReconcilePayment` is. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

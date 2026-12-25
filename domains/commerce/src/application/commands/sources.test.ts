@@ -186,7 +186,11 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
     expect(advance.text).toMatch(
-      /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*outcome = await callPaymentProvider\(/,
+      /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+    );
+    // FIX-COM-005 (plan F-8): the claim checks the intent, then the refunds this one replaces
+    expect(advance.text).toMatch(
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -300,6 +304,20 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
       .map(({ name }) => name)
       .sort();
     expect(callers).toEqual(['commands/payout-commands.ts']);
+  });
+
+  test('FIX-COM-005: only the person-initiated RetryDeclinedRefund replaces a refund; no job, sweep, report or advance does', () => {
+    const naming = (pattern: RegExp) =>
+      sources
+        .filter(({ text }) => pattern.test(text))
+        .map(({ name }) => name)
+        .sort();
+    for (const pattern of [/\bretryDeclinedRefund\s*\(/, /\bfailRefund\s*\(/]) {
+      expect(naming(pattern), String(pattern)).toEqual(['commands/refund-retry.ts']);
+    }
+    expect(find('commands/refund-retry.ts').text).toMatch(
+      /retryDeclinedRefund\(payment, \{\s*actor: personOf\(actor\),/,
+    );
   });
 
   test('the release records its intent in the ask transaction and names no provider call', () => {
