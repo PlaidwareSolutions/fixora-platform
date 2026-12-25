@@ -679,7 +679,7 @@ export function createPaymentRepository(): PaymentRepository {
         'an integer from 1 to 1000',
       );
       // G-COM-002-6: one processing fee per capture (processing_fees_capture_key), so a capture
-      // with a fee is done; a payment a person already holds an item for is not read again
+      // with a fee is done; a payment a person already holds an item for is the second list's
       const { rows } = await tx.query<CaptureRow>(
         `SELECT c.id, c.payment_id, c.currency, c.amount_minor::text AS amount_minor,
                 c.provider_reference, c.captured_at, c.created_at
@@ -695,6 +695,47 @@ export function createPaymentRepository(): PaymentRepository {
           ORDER BY c.captured_at, c.id
           LIMIT $2`,
         [input.provider, input.limit],
+      );
+      return Object.freeze(rows.map(toCapture));
+    },
+
+    async listCapturesWithUnreadableFee(tx: Transaction, input) {
+      const operation = 'listCapturesWithUnreadableFee';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        input.afterId === undefined || isUuid(input.afterId),
+        operation,
+        'afterId',
+        'a lowercase uuid',
+      );
+      assertThat(
+        Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 1000,
+        operation,
+        'limit',
+        'an integer from 1 to 1000',
+      );
+      const { rows } = await tx.query<CaptureRow>(
+        `SELECT c.id, c.payment_id, c.currency, c.amount_minor::text AS amount_minor,
+                c.provider_reference, c.captured_at, c.created_at
+           FROM commerce.payment_captures c
+           JOIN commerce.payments p ON p.id = c.payment_id
+          WHERE p.provider = $1
+            AND ($3::uuid IS NULL OR c.id > $3::uuid)
+            AND c.provider_reference IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.processing_fees f WHERE f.payment_capture_id = c.id)
+            AND EXISTS (
+              SELECT 1 FROM commerce.reconciliation_items i
+               WHERE i.payment_id = c.payment_id AND i.kind = 'PAYOUT_NOT_CREATED')
+            AND NOT EXISTS (
+              SELECT 1 FROM commerce.reconciliation_items i
+               WHERE i.payment_id = c.payment_id AND i.kind = 'PAYOUT_NOT_CREATED'
+                 AND i.difference_minor <> 0)
+          ORDER BY c.id
+          LIMIT $2`,
+        [input.provider, input.limit, input.afterId ?? null],
       );
       return Object.freeze(rows.map(toCapture));
     },
