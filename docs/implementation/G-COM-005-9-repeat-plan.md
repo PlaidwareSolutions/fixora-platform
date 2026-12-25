@@ -22,7 +22,6 @@ Ana releases a $400 payout. Stripe is too busy, so the payout is stuck with an i
 | R-7 | **A repeat that did not go out** | It ends, and a person asks again. It never waits and goes out later | |
 | R-8 | **A repeat that is refused, or declined with no payout made** | Decided by the number of attempts on the call record, so it holds for any second attempt. The payout stays `RELEASE_PENDING` with its item; the request stays open. No repeat, retry or release is possible. A later report of the payout is applied once, and the item is left for a person to close | `FAILED`: a retry would send a new id while the first request may still pay |
 | R-9 | **The item** | Found by its request, because the sweep may have opened it again | The link stored on the request |
-
 | R-10 | **An answer "not taken" that is out of date** (review of #814, HIGH) | Before it is applied, the call record is read again under the request's lock, which every send's claim takes too. If the call was sent again since, nothing changes | Trusting the answer an advance read earlier: it closed a repeat already on its way, and the "paid" answer was dropped |
 | R-11 | **A repeat that was not sent yet** | Only the sweep ends it, after its margin. The repeat keeps the number of attempts made before it (`after_attempt`), so "sent" is a fact and not a guess; the claim sends it only as the next attempt, so once | Ending it from a repeated key or a `READ`: either could cancel it just before the send |
 

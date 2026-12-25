@@ -180,10 +180,12 @@ resolveComplaint
 resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
+resolveUnmatchedReconciliationItem
 retirePolicyVersion
 retireSkill
 retireTrade
 retireWebhookEndpoint
+retryDeclinedCapture
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails

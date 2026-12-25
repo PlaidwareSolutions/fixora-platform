@@ -731,7 +731,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     'What a person asked the payment provider to pay out, recorded before the call under its operation id, with the rule version it used, who asked, and its resolution (no row deleted).',
   ),
-  // G-COM-005-9 (migration 0151): a second person's request to send a release again
+  // G-COM-005-9 (migration 0152): a second person's request to send a release again
   commerceRecord(
     'commerce-payout-release-repeat',
     'commerce.payout_release_repeats',
