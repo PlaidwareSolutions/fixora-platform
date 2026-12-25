@@ -798,15 +798,25 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
-**A payout the provider did not take (raised 2026-12-24). Open question for the owner; nothing is built.** Staff release a payout and the provider does not take it. The payout stays `RELEASE_PENDING`, and no command sends it again. Three cases:
+**Open questions for the owner (raised 2026-12-24). Nothing is built and nothing is decided.** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs an answer to all three, and to questions A and B of the proposed amendment to ADR-0019 (a payout the provider was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
 
-- **a. Not processed:** the provider was too busy (`429`), or the connection failed before the request was sent. **Recommended:** a named staff member may send the same payout again under the same id within 24 hours, after every check runs again. This is question A of the proposed amendment to ADR-0019 of 2026-12-24.
-- **b. Refused:** the provider refused the request (`400`, `401`, `403`, `404`). No recommendation yet: the cause has to be fixed first, and the corrected request may need a new id.
-- **c. Withheld:** Fixora stopped it at the last check (item 1 above). No request was made. No recommendation yet: the question is whether that payout may go at all.
+**C. Stripe refused the payout.** "Staff press Pay to send a contractor $400, and Stripe says no because something in the request or the setup is wrong. Nothing was sent. When the cause is fixed, may staff pay again as a new payout?"
 
-On 2026-12-24 a part-owner agreed that staff may send again once the provider confirms. A lookup that finds nothing confirms nothing (ADR-0019 PC-5), so that answer does not cover these cases and is not recorded as a decision on them.
+- **Recommended: yes.** A refusal is a clear answer, so the first request cannot go out later. The payout is then treated like any other failed payout: staff state what was fixed, every check runs again, and "try again" sends a new request. A refusal that Stripe words as "this may already have happened" is not covered; Fixora already treats it as unclear.
+- **Other option: no.** That $400 stays stuck, and an engineer has to look at each case.
 
-Question B of the same proposed amendment covers a customer record or a company's account whose answer was lost (G-COM-002-9, G-COM-002-11).
+**D. Fixora stopped the payout at the last second** (item 1 above). "Staff press Pay to send a contractor $400. At the same moment a report arrives that the homeowner disputes the charge, so Fixora sends nothing. Later the bank decides for the contractor. May staff start that payout again?"
+
+- **Recommended: yes, from the beginning.** The payout goes back to waiting for release, and only when Fixora's own record shows that no request was ever sent for it. It then needs everything a normal release needs: the dispute closed, every alert closed, no open claim, and a second person if the first one closed the alert. While the bank's reports contradict each other it stays blocked.
+- **Other option: no.** The contractor won and is still not paid.
+
+**E. The payout was never set up** (item 2 above). "The homeowner's $400 was charged, but Fixora could not read Stripe's card fee within a day, or the numbers did not match, so it never set up the contractor's payout. May staff ask Fixora to try again?"
+
+- **Recommended: yes.** Fixora reads Stripe's record once more and sets the payout up only if the numbers now match. Nobody types an amount. A person still has to release it, with every check. For a disputed payment, only after the contractor wins.
+- **Not included:** when Stripe's fee is higher than the contractor's share. On 2026-12-02 the owner decided that staff handle those case by case.
+- **Other option: no.** That contractor cannot be paid through Fixora.
+
+**About an earlier answer.** On 2026-12-24 a part-owner agreed that staff may send again once the provider confirms. A lookup that finds nothing confirms nothing (ADR-0019 PC-5), so that answer is not recorded as a decision on A, C, D or E.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

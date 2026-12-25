@@ -213,11 +213,11 @@ Read on 2026-12-24 in Stripe's public documentation (API v1, which the adapter u
 | A claim, dispute, refund or contradicting report appears in between | Condition 5, checked twice |
 | Someone uses "failed payout, try again", which takes a **new** id | It stays refused for a payout that is `RELEASE_PENDING` |
 
-**What stays unanswered.** Accepting A does not decide these; each stays blocked with a person:
+**What stays unanswered.** Accepting A does not decide these. Each stays blocked with a person, and has its own question (C, D and E) in `docs/execution/wave-6/founder-decisions-needed.md`, G-COM-005-9:
 
 - **The provider refused the request** (`400`, `401`, `403`, `404`). The cause must be fixed first, and the corrected request may differ, so the same id may not fit.
 - **A payout Fixora withheld at the last check**, for example because a dispute report arrived. No request was made; the question is whether the payout may go at all, not whether it is safe to repeat.
-- **A payout never created** for a payment disputed early (G-COM-005-9, item 2).
+- **A payout never created**, because Stripe's fee could not be read, the numbers differed, or the payment was disputed early (G-COM-005-9, item 2).
 
 ### B. A customer record or a company's account whose answer was lost (changes PC-5, "Operations that move no money"; register G-COM-002-9 and G-COM-002-11)
 
@@ -260,7 +260,7 @@ The 24 hours cannot be tested quickly; the proposal relies on Stripe's documenta
 ### Boxes that wait for A or B
 
 - **FIX-COM-002: none.** No acceptance box names a repeat. The box on `MISMATCH`, `IN_PROGRESS` and `RECONCILE` asks for a stable code and an item, which Part 15 of its plan builds without this proposal. The stranded payout of A is still a known defect that the completing pull request must state.
-- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item can be closed, but the payout behind it stays stuck until A is accepted and built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts above need their own answers too, so A and B alone do not complete that box.
+- **FIX-COM-005: one.** "Each exception kind is resolved by the fallback through commands only" cannot be ticked. A payout's `PROVIDER_NOT_APPLIED` item can be closed, but the payout behind it stays stuck until A is accepted and built; an unclear customer-record or onboarding item stays open until B is. The refused, withheld and never-created payouts above need answers too (questions C, D and E of G-COM-005-9), so A and B alone do not complete that box.
 
 ### Questions for the owner
 
