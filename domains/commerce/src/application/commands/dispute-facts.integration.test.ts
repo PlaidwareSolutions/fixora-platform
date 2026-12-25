@@ -1390,6 +1390,127 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       expect(await kindsOf(paymentId)).toEqual(['DISPUTE_OPENED', 'PROVIDER_NOT_APPLIED']);
     });
 
+    describe('the provider did not take the first try, and the dispute was only reported', () => {
+      const isOpen = (of: { resolution: string | null }) => of.resolution === null;
+      const requestOf = async (operationId: string) => {
+        const [row] = await rows<{ resolution: string | null }>(
+          'SELECT resolution FROM commerce.provider_call_intents WHERE operation_id = $1',
+          [operationId],
+        );
+        if (row === undefined) throw new Error('no request');
+        return row;
+      };
+      const openItems = async (paymentId: string) =>
+        (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items.filter(
+          (item) => item.status === 'OPEN',
+        );
+      const close = (paymentId: string, item: { readonly id: string; readonly version: number }) =>
+        inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId,
+            reconciliationItemId: item.id,
+            expectedVersion: item.version,
+            reason: 'no dispute of this charge at the provider',
+          }),
+        );
+      const readAgain = async (paymentId: string, operationId: string) => {
+        const { version } = await app.queries.getPaymentAsStaff(paymentId);
+        const read = await inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            operationId,
+            action: 'READ',
+            reason: 'send it again',
+            expectedVersion: version,
+          }),
+        );
+        const { gateway, payouts } = fake.providers;
+        const providers = registerPaymentProviders({
+          gateway: Object.freeze({
+            ...gateway,
+            refund: (...args: Parameters<typeof gateway.refund>) => {
+              sentUnder.push(args[0].operationId);
+              return gateway.refund(...args);
+            },
+          }),
+          payouts,
+        });
+        return composeFor(db(), world, providers).providerCalls.advance(followUpOf(read), {
+          resolverUserId: STAFF,
+        });
+      };
+      /** The ids under which `readAgain` sent a refund. */
+      const sentUnder: string[] = [];
+      /** A refund tried `tries` times and never taken, and then a dispute report without an amount. */
+      async function triedThenReported(tries: number) {
+        const job = seedJob(world);
+        const { charge, reference, evt } = refs();
+        const paymentId = await captured(job, charge);
+        const minor = job.price.amountMinor - 1n;
+        const asked = followUpOf(await askRefund(paymentId, minor));
+        for (let n = 0; n < tries; n += 1) {
+          fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+          await app.providerCalls.advance(asked);
+        }
+        await dispute(evt, { reference, charge, stage: 'OPENED', amount: null });
+        return { job, charge, reference, evt, paymentId, minor, asked };
+      }
+
+      test.each([1, 2])(
+        'tried %i time(s): the request stays open, and is sent once the dispute item is closed',
+        async (tries) => {
+          const { paymentId, minor, asked, evt } = await triedThenReported(tries);
+          for (let again = 0; again < 2; again += 1) {
+            expect(await app.providerCalls.advance(asked)).toMatchObject({
+              kind: 'RECONCILIATION',
+              resolved: false,
+            });
+          }
+          expect(fake.scripts.refund.callCount).toBe(tries);
+          expect(isOpen(await requestOf(asked.operationId))).toBe(true);
+
+          // staff close what they can: the item of the request stays for as long as it is open
+          const items = await openItems(paymentId);
+          expect(items.map((i) => i.kind).sort()).toEqual([
+            'PROVIDER_FACT_REFUSED',
+            'PROVIDER_NOT_APPLIED',
+          ]);
+          for (const item of items) {
+            if (item.kind === 'PROVIDER_FACT_REFUSED') await close(paymentId, item);
+            else {
+              expect((await appRejection(close(paymentId, item))).details).toEqual({
+                reason: 'INTENT_OPEN',
+              });
+            }
+          }
+          expect((await openItems(paymentId)).map((i) => i.kind)).toEqual(['PROVIDER_NOT_APPLIED']);
+
+          // the same request goes out again, under its own id: the provider pays it at most once
+          fake.scripts.refund.script(answer('SUCCEEDED', `re_${evt}`, usd(minor)));
+          expect(await readAgain(paymentId, asked.operationId)).toMatchObject({ kind: 'APPLIED' });
+          expect(fake.scripts.refund.callCount).toBe(tries + 1);
+          expect(sentUnder.splice(0)).toEqual([asked.operationId]);
+          expect(await app.queries.getPaymentAsStaff(paymentId)).toMatchObject({
+            state: 'PARTIALLY_REFUNDED',
+            refunds: [{ status: 'COMPLETED' }],
+          });
+          expect(await openItems(paymentId)).toEqual([]);
+        },
+      );
+
+      test('the dispute is recorded after all: the open request is closed and never sent', async () => {
+        const { job, charge, reference, evt, paymentId, asked } = await triedThenReported(1);
+        await app.providerCalls.advance(asked);
+        await dispute(`${evt}_2`, { reference, charge, stage: 'UPDATED', amount: job.price });
+        expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
+        expect(await app.providerCalls.advance(asked)).toMatchObject({ resolved: true });
+        expect(isOpen(await requestOf(asked.operationId))).toBe(false);
+        expect(fake.scripts.refund.callCount).toBe(1);
+      });
+    });
+
     /** A refund the provider declined, and the command that sends it again. */
     async function declinedRefund(paymentId: string) {
       const first = await askRefund(paymentId, 500n);

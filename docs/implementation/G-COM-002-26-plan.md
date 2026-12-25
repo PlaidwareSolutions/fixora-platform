@@ -15,7 +15,14 @@ A refund is not sent when, just before the send and under the payment's lock,
 - the payment is `DISPUTED`, also after the dispute has ended; or
 - the provider reported a dispute of its charge that nobody has dealt with: it still waits to be joined to the payment, or a person has an open item about it (`hasReportedDispute`, the same question a payout asks).
 
-Nothing is sent, the request is closed, and a person gets the item `PROVIDER_CALL_NOT_SENT`. A try the provider did not take keeps the item it has (`PROVIDER_NOT_APPLIED`). A refund that was never sent no longer counts (G-COM-002-23), so staff can ask again if there was no dispute after all.
+Nothing is sent, and a person has an item. What becomes of the request:
+
+| The refund | The payment is `DISPUTED` | A dispute is only reported |
+| --- | --- | --- |
+| Never sent | Closed, `PROVIDER_CALL_NOT_SENT` | The same. It no longer counts (G-COM-002-23), so staff can ask again if there was no dispute after all |
+| Tried, and the provider did not take it | Closed; it keeps its item (`PROVIDER_NOT_APPLIED`). No refund leaves a disputed payment | **It stays open**, with its item, which cannot be closed meanwhile. Once the dispute's item is closed, a staff `READ` sends the same request again |
+
+**Why a tried refund stays open (review of #905).** Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. The first version closed the request. Staff closed every item, and Maria could never get her money: a tried refund cannot be withdrawn (`REFUND_SENT`) or sent again once closed, and it goes on counting when it was tried twice, or always with G-COM-002-25. Nothing was open to show it.
 
 **The request asks the same.** `RefundPayment` and `RetryDeclinedRefund` asked only about a dispute that waited to be joined. They now also refuse (`DISPUTE_REPORTED`) while a person has an open item about a dispute the rules refused. Otherwise a refund would be accepted and then stopped every time. This matters most for a partly refunded payment: it can never read `DISPUTED`, so every dispute of it is such an item.
 
@@ -37,8 +44,12 @@ The claim locks the request, then the payment. A report about a recorded charge 
 
 **Broken by hand, one at a time, all caught and restored:** no check before the send; a `DISPUTED` payment ignored; a reported dispute ignored; no lock on the payment; no question at the request, for a new refund and for a declined one.
 
+**The tried refund, also broken by hand, all caught and restored:** always closed; left open for any reason and not only a dispute; left open on a `DISPUTED` payment; a refund that was never sent left open.
+
 ## 5. Limits
 
+- **A tried refund that waits for a dispute may be sent again days later.** It goes out under the same id, but the provider promises to remember an id for only 24 hours. That is safe as long as "the provider did not take it" is true, which the adapter must prove. A `READ` could already send a refund again that late; only a payout has a time limit (G-COM-005-9). So the runbook tells staff to look at the provider first.
+- **Another reason to stop a tried refund still closes it:** an earlier refund was reported paid. That request may never be sent (G-COM-002-29).
 - **A dispute reported after the send** cannot be stopped.
 - **A dispute that names no charge, or a charge Fixora does not know,** stops nothing: Fixora cannot tell whose it is (G-COM-005-7).
 - **A dispute report that arrives while its charge is being recorded** locks no payment, because none has the charge yet. It is seen once it is saved. A refund asked for and sent in that moment could be missed.
