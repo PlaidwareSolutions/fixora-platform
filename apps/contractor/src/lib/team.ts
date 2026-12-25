@@ -112,12 +112,16 @@ export function consequences(
   ]);
 }
 
-export type ChangeRefusal = 'last_administrator' | 'already_gone' | 'role_unavailable' | undefined;
+export type ChangeRefusal =
+  'last_administrator' | 'already_gone' | 'role_unavailable' | 'sign_in_again' | undefined;
 
 /** The refusals the role route is specified to give (stable codes), if that is the failure. */
 export function changeRefusal(failure: ApiFailure): ChangeRefusal {
   if (failure.kind !== 'api') return undefined;
   switch (failure.code) {
+    // G-OPSW-007-8: the screen stays, `Protected` offers the sign-in, and the same request is sent again
+    case 'AUTH_RECENT_SIGN_IN_REQUIRED':
+      return 'sign_in_again';
     case 'IDENTITY_ORGANIZATION_ADMIN_REQUIRED':
       return 'last_administrator';
     case 'IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND':
@@ -135,6 +139,8 @@ export const REFUSAL_COPY: Readonly<Record<Exclude<ChangeRefusal, undefined>, st
     last_administrator:
       'A company must always have at least one administrator. Make someone else an administrator first.',
     already_gone: 'This member is no longer in the company.',
+    sign_in_again:
+      'An administrator runs the company, so we need to know it is you. Nothing was changed yet. Sign in again at the top of this page, then confirm the change here.',
     role_unavailable: 'One of those roles is not available. Reload the page and try again.',
   });
 
