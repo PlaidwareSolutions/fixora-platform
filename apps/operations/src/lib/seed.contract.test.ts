@@ -691,6 +691,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],
     ['releasePayout', 'post', PAYMENT_ACTION_KEY.release],
     ['retryFailedPayout', 'post', PAYMENT_ACTION_KEY.retry],
+    ['repeatPayoutRelease', 'post', PAYMENT_ACTION_KEY.release],
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
   ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');

@@ -127,6 +127,41 @@ export async function isRepeatsOwnAttempt(
   return standing?.attempts === repeat.afterAttempt + 1;
 }
 
+/**
+ * Whether the last release request of this payout may be sent again. The command asks with the person
+ * who presses, under the request's lock; the staff view asks without a person (`way_out`), so what a
+ * page offers and what the command accepts are one rule. The release conditions are not part of it:
+ * they can change at any time, and the command names each one that does not hold.
+ */
+export async function mayRepeat(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  release: PayoutReleaseIntent | undefined,
+  userId?: string,
+): Promise<{ readonly refusal: Precondition } | { readonly attempts: number }> {
+  const refused = (refusal: Precondition) => Object.freeze({ refusal });
+  if (release === undefined || !(await isStuck(runtime, tx, payout, release))) {
+    return refused('REPEAT_NOT_APPLICABLE');
+  }
+  // only "too busy" and "could not be reached": the one result a call may be sent again after
+  const call = await readPaymentCall(tx, release.operationId);
+  const standing = await readPaymentCallStanding(tx, release.operationId);
+  if (call?.status !== 'NOT_APPLIED' || !call.retryable || standing === undefined) {
+    return refused('REPEAT_NOT_APPLICABLE');
+  }
+  // the owner's rule: whoever released does not also repeat (the schema refuses it too)
+  if (
+    userId !== undefined &&
+    (release.askedByUserId === userId ||
+      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, userId)))
+  ) {
+    return refused('SECOND_PERSON_NEEDED');
+  }
+  const refusal = await repeatRefusal(runtime, tx, release, payout);
+  return refusal === null ? Object.freeze({ attempts: standing.attempts }) : refused(refusal);
+}
+
 export async function repeatPayoutReleaseCommand(
   runtime: PayoutRuntime,
   tx: Transaction,
@@ -162,30 +197,16 @@ export async function repeatPayoutReleaseCommand(
         : await runtime.releaseIntents.lockReleaseIntent(tx, last.operationId);
     const payout = await loadPayoutForStaff(runtime, tx, payoutId);
     requireExpectedVersion(payout.version, input.expectedVersion);
-    if (release === undefined || !(await isStuck(runtime, tx, payout, release))) {
-      throw precondition('REPEAT_NOT_APPLICABLE');
+    const verdict = await mayRepeat(runtime, tx, payout, release, actor.userId);
+    if ('refusal' in verdict || release === undefined) {
+      throw precondition('refusal' in verdict ? verdict.refusal : 'REPEAT_NOT_APPLICABLE');
     }
-    // only "too busy" and "could not be reached": the one result a call may be sent again after
-    const call = await readPaymentCall(tx, release.operationId);
-    const standing = await readPaymentCallStanding(tx, release.operationId);
-    if (call?.status !== 'NOT_APPLIED' || !call.retryable || standing === undefined) {
-      throw precondition('REPEAT_NOT_APPLICABLE');
-    }
-    // the owner's rule: whoever released does not also repeat (the schema refuses it too)
-    if (
-      release.askedByUserId === actor.userId ||
-      (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId))
-    ) {
-      throw precondition('SECOND_PERSON_NEEDED');
-    }
-    const refusal = await repeatRefusal(runtime, tx, release, payout);
-    if (refusal !== null) throw precondition(refusal);
     requireEligiblePayout(payout, facts, rule, runtime.clock());
 
     const repeated = await runtime.releaseIntents.recordReleaseRepeat(tx, release.operationId, {
       askedByUserId: actor.userId,
       askedAt: runtime.clock(),
-      afterAttempt: standing.attempts,
+      afterAttempt: verdict.attempts,
     });
     await auditPayout(runtime, tx, {
       actor,

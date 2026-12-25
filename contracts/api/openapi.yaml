@@ -40509,11 +40509,12 @@ components:
           type: string
           enum: [APPLIED, ALREADY_APPLIED, RECONCILIATION]
     PayoutReleaseRequestStatus:
-      description: 'One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).'
+      description: 'One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).'
       type: object
       required:
         [
           operation_id,
+          asked_by_user_id,
           asked_at,
           resolution,
           resolved_at,
@@ -40524,6 +40525,7 @@ components:
       additionalProperties: false
       properties:
         operation_id: { type: string, format: uuid }
+        asked_by_user_id: { type: string, format: uuid }
         asked_at: { type: string, format: date-time }
         resolution: { type: [string, 'null'], enum: [APPLIED, RECONCILIATION, null] }
         resolved_at: { type: [string, 'null'], format: date-time }
@@ -40539,7 +40541,7 @@ components:
         provider_answer:
           $ref: '#/components/schemas/ProviderAnswer'
     StaffPayoutResponse:
-      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release.'
+      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold.'
       type: object
       required:
         [
@@ -40555,6 +40557,7 @@ components:
           state_changed_at,
           created_at,
           release_requests,
+          way_out,
           unmatched_dispute_open,
         ]
       additionalProperties: false
@@ -40579,6 +40582,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PayoutReleaseRequestStatus'
+        way_out: { type: [string, 'null'], enum: [SEND_SAME_AGAIN, null] }
         unmatched_dispute_open: { type: boolean }
     PaymentStatusResponse:
       description: "The newest payment of a work order the caller's request created, or null."

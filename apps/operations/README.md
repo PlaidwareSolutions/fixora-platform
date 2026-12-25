@@ -461,7 +461,7 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`.
+`ask_refund_again`, `send_same_again`.
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not

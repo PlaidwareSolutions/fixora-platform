@@ -104,6 +104,7 @@ export const stubPayout = (n: number, overrides: Partial<StubPayout> = {}): Stub
   state_changed_at: AT,
   created_at: AT,
   release_requests: [],
+  way_out: null,
   unmatched_dispute_open: false,
   ...overrides,
 });
@@ -133,8 +134,10 @@ export const stubIntent = (n: number, overrides: Partial<StubIntent> = {}): Stub
   ...overrides,
 });
 
+export const OTHER_STAFF_ID = uuid(9603);
 export const stubRelease = (n: number, overrides: Partial<StubRelease> = {}): StubRelease => ({
   operation_id: operationId(n),
+  asked_by_user_id: ME_ID,
   asked_at: '2026-12-21T09:00:00.000Z',
   resolution: null,
   resolved_at: null,
@@ -172,6 +175,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   evaluate: ['expected_version'],
   release: ['expected_version', 'reason'],
   retry: ['expected_version', 'reason'],
+  repeat: ['expected_version', 'reason'],
   'payout-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
 };
 const ROUTES: readonly (readonly [string, RegExp])[] = [
@@ -184,6 +188,7 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
   ],
   ['evaluate', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/evaluate$/],
   ['release', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/release$/],
+  ['repeat', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/repeat$/],
   ['retry', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/retry$/],
   ['payout-reconcile', /^\/api\/v1\/manage\/payouts\/([0-9a-f-]{36})\/reconcile$/],
 ];
@@ -201,6 +206,8 @@ export class PaymentStub {
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   ineligible: string[] = [];
+  /** The precondition a repeat is refused for, although the last read offered it. */
+  repeatRefused: string | undefined;
   /** Every matching request gets this answer, before anything is done. */
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
@@ -349,7 +356,7 @@ export class PaymentStub {
       if (earlier !== undefined) {
         if (earlier.fingerprint !== fingerprint) return err(409, 'IDEMPOTENCY_KEY_REUSED');
         // the stored answer, and the release is advanced again (review of #749)
-        if (name === 'release' || name === 'retry') this.advance(match[1] ?? '');
+        if (['release', 'retry', 'repeat'].includes(name)) this.advance(match[1] ?? '');
         return { ...earlier.answer, headers: { 'idempotency-replayed': 'true' } };
       }
       const answer = this.run(name, match[1] ?? '', match[2] ?? '', fields);
@@ -384,7 +391,7 @@ export class PaymentStub {
     ok({ ...view, request: { operation_id: operationId(this.counter), status: 'WAITING' } }, 202);
 
   private run(name: string, id: string, inner: string, fields: Record<string, unknown>): ApiAnswer {
-    if (['evaluate', 'release', 'retry', 'payout-reconcile'].includes(name)) {
+    if (['evaluate', 'release', 'retry', 'repeat', 'payout-reconcile'].includes(name)) {
       return this.runPayout(name, id, fields);
     }
     const payment = this.payments.find((p) => p.id === id);
@@ -525,6 +532,27 @@ export class PaymentStub {
       return answer;
     }
     const latest = payout.release_requests.at(-1);
+    if (name === 'repeat') {
+      const refused = (precondition: string): ApiAnswer =>
+        err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition });
+      if (this.repeatRefused !== undefined) return refused(this.repeatRefused);
+      if (payout.way_out !== 'SEND_SAME_AGAIN' || latest === undefined) {
+        return refused('REPEAT_NOT_APPLICABLE');
+      }
+      if (latest.asked_by_user_id === ME_ID) return refused('SECOND_PERSON_NEEDED');
+      if (this.ineligible.length > 0) {
+        return err(409, 'COMMERCE_PAYOUT_NOT_ELIGIBLE', { reasons: this.ineligible });
+      }
+      // the version does not move, and the request is open again
+      payout.way_out = null;
+      payout.release_requests = [
+        ...payout.release_requests.slice(0, -1),
+        { ...latest, resolution: null, resolved_at: null, reconciliation_item_id: null },
+      ];
+      const answer = this.waiting({ payout: { ...payout } });
+      this.advance(id);
+      return answer;
+    }
     if (latest === undefined || latest.operation_id !== fields.operation_id) {
       return err(404, 'COMMERCE_INTENT_NOT_FOUND');
     }

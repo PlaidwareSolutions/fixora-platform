@@ -220,6 +220,7 @@ describe('source scans', () => {
       'reconcilePayout',
       'refundPayment',
       'releasePayout',
+      'repeatPayoutRelease',
       'resolveReconciliationItem',
       'retryFailedPayout',
     ].map((operation) => `lib/payments/payment-api.ts:${operation}`);

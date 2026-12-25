@@ -10,6 +10,7 @@ import {
 } from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
+import type { AppError } from '@fixora/platform-errors';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
@@ -1487,7 +1488,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           amount: usd(8_700n),
           occurredAt: PROVIDER_TIME,
         });
-      const repeat = async (id: string, actor = STAFF): Promise<PayoutCommandResult> => {
+      const press = async (id: string, actor = STAFF): Promise<PayoutCommandResult> => {
         const current = await payoutNow(id);
         return inTx((tx) =>
           app.commands.repeatPayoutRelease(tx, {
@@ -1497,6 +1498,32 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             reason: 'the provider was busy',
           }),
         );
+      };
+      const wayOut = async (id: string) => (await app.queries.getPayoutAsStaff(id)).way_out;
+      /**
+       * Presses, and holds what the staff view said just before against the answer, in every case below:
+       * the page offers it exactly when no rule about the payout itself refuses it (the lead's condition
+       * for `way_out`). Who presses and the release conditions are the command's own answer.
+       */
+      const repeat = async (id: string, actor = STAFF): Promise<PayoutCommandResult> => {
+        const hint = await wayOut(id);
+        const pressed = await press(id, actor).then(
+          (result) => ({ result }),
+          (error: unknown) => ({ error }),
+        );
+        if ('result' in pressed) {
+          expect(hint).toBe('SEND_SAME_AGAIN');
+          return pressed.result;
+        }
+        const { code, details } = pressed.error as AppError;
+        if (code === 'COMMERCE_PAYOUT_NOT_ELIGIBLE') expect(hint).toBe('SEND_SAME_AGAIN');
+        if (
+          details?.precondition !== undefined &&
+          details.precondition !== 'SECOND_PERSON_NEEDED'
+        ) {
+          expect(hint).toBeNull();
+        }
+        throw pressed.error;
       };
       const refusal = async (work: Promise<unknown>): Promise<unknown> => {
         const { code, details } = await appRejection(work);
@@ -1600,6 +1627,30 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(paid.disposition).toBe('APPLIED');
         expect((await payoutNow(s.payout.id)).state).toBe('PAID');
         expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+      });
+
+      test('the staff view names who released it, and offers nothing before the release and while it is on its way', async () => {
+        const s = await held();
+        expect(await wayOut(s.payout.id)).toBeNull();
+        expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+        const followUp = followUpOf(await release(s.payout.id));
+        expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+        fake.scripts.createPayout.script(unavailable());
+        await app.payoutCalls.advance(followUp);
+        const view = await app.queries.getPayoutAsStaff(s.payout.id);
+        expect(view.way_out).toBe('SEND_SAME_AGAIN');
+        expect(view.release_requests).toEqual([
+          expect.objectContaining({ asked_by_user_id: OTHER_STAFF }),
+        ]);
+        await repeat(s.payout.id);
+        expect(await wayOut(s.payout.id)).toBeNull();
+      });
+
+      test('a person who releases and closed a dispute item: nobody can send it again, so the view offers nothing', async () => {
+        const { s } = await notTaken();
+        await closedDisputeItemBy(s, OTHER_STAFF);
+        expect(await wayOut(s.payout.id)).toBeNull();
+        expect(await refusal(repeat(s.payout.id))).toBe('SECOND_PERSON_NEEDED');
       });
 
       test('the person who released is refused, by the server and by the database', async () => {
@@ -1720,10 +1771,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         for (let round = 0; round < 5; round += 1) {
           const { s, operationId } = await notTaken();
           const before = calls();
-          const results = await Promise.allSettled([
-            repeat(s.payout.id),
-            repeat(s.payout.id, third),
-          ]);
+          const results = await Promise.allSettled([press(s.payout.id), press(s.payout.id, third)]);
           expect(results.filter((one) => one.status === 'fulfilled')).toHaveLength(1);
           expect(results.find((one) => one.status === 'rejected')?.reason).toMatchObject({
             details: { precondition: 'REPEAT_NOT_APPLICABLE' },

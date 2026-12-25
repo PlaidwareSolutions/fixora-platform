@@ -1,6 +1,6 @@
 # FIX-OPSW-008: the staff buttons for a payout that got stuck (plan)
 
-**Status:** plan; nothing is built. **Review tier:** HIGH (payout screen, one published read). **Test money only.**
+**Status:** step 1 of section 6 ("send the same again") is built; step 2 ("start a new request") waits for #811. **Review tier:** HIGH (payout screen, one published read). **Test money only.**
 **Follows:** `FIX-OPSW-008-plan.md` (the screens, D-1 to D-15) and G-COM-005-9 (the two commands).
 **Needs first:** #757 (the payment screens), #814 ("send again"), #824 (the dispute warning) and #811 ("start again"), in the order in which they reach `main`.
 
@@ -75,6 +75,13 @@ Hand breaks: the wrong button for each case; `way_out` worked out without one of
 2. With #811 on `main`: `START_NEW`, its button and its words.
 
 If both are on `main` first, this is one pull request.
+
+**As built, step 1:**
+
+- `mayRepeat` in `payout-repeat.ts` is the one rule for the command and for `way_out`.
+- `way_out` leaves out the release checks (amount, disputes, claims, risk, the rule). The page can therefore offer the button and the command still refuse, with each condition in words. The integration test compares the two in every case and allows only this difference and the second-person rule.
+- `START_NEW` is not in the published list of values until its command is.
+- The payout's version does not move, so the page's key for "send the same" belongs to the time when the request last ended.
 
 ## 7. Not covered
 

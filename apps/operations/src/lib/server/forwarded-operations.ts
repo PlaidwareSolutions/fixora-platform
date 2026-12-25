@@ -115,6 +115,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'evaluatePayoutEligibility',
   'releasePayout',
   'retryFailedPayout',
+  'repeatPayoutRelease',
   'reconcilePayout',
 ] as const satisfies readonly OperationId[]);
 

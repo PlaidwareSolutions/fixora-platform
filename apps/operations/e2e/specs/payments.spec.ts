@@ -13,6 +13,8 @@ import {
 import {
   PAYMENTS_ME,
   PAYMENT_KEYS,
+  ME_ID,
+  OTHER_STAFF_ID,
   PaymentStub,
   caseId,
   itemId,
@@ -846,6 +848,187 @@ test('who closed a dispute item cannot send the payout: the button is there, and
   expect(ps.payout(1).state).toBe('HOLD');
   expect(await kept(page)).toBeNull();
   await axe(page);
+  noViolations(ps);
+});
+
+// a payout the provider was too busy to take (G-COM-005-9) -----------------------------------------
+
+const SAME = 'payout-send-same';
+const REPEAT = /\/repeat$/;
+function busyStub(askedBy: string = OTHER_STAFF_ID): PaymentStub {
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.payouts = [
+    stubPayout(1, {
+      state: 'RELEASE_PENDING',
+      version: 4,
+      way_out: 'SEND_SAME_AGAIN',
+      release_requests: [
+        stubRelease(1, {
+          asked_by_user_id: askedBy,
+          resolution: 'RECONCILIATION',
+          resolved_at: '2026-12-21T09:01:00.000Z',
+          reconciliation_item_id: itemId(1),
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+        }),
+      ],
+    }),
+  ];
+  return ps;
+}
+
+test('a second person sends the same payout again: the dispute warning comes first, by keyboard, on a small screen', async ({
+  page,
+}) => {
+  const ps = busyStub();
+  ps.providerAnswers = true;
+  ps.payout(1).unmatched_dispute_open = true;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await enter(page, ps, payoutPath(1));
+  await expect(page.getByTestId('unmatched-dispute')).toBeVisible();
+  await expect(panel(page, SAME)).toContainText('$261.00');
+  await expect(review(page, SAME)).toBeDisabled();
+  await axe(page);
+  const tabTo = async (target: Locator) => {
+    for (let i = 0; i < 60; i += 1) {
+      await page.keyboard.press('Tab');
+      if (await target.evaluate((el) => el === document.activeElement)) {
+        expect(await target.evaluate((el) => getComputedStyle(el).outlineWidth)).not.toBe('0px');
+        return;
+      }
+    }
+    throw new Error('not reached with Tab');
+  };
+  await tabTo(panel(page, SAME).getByLabel('Reason (required)'));
+  await page.keyboard.type(REASON);
+  await tabTo(review(page, SAME));
+  await page.keyboard.press('Enter');
+  const step = panel(page, SAME).getByRole('group', { name: /^Confirm: / });
+  await expect(step).toBeFocused();
+  await expect(step).toHaveAccessibleDescription(
+    /^A dispute that matches no payment was reported\..*same request again: \$261\.00.*does not pay twice/,
+  );
+  const overflow = await page.evaluate(() => {
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return scrollWidth - clientWidth;
+  });
+  expect(overflow).toBe(0);
+  await axe(page);
+  await tabTo(step.getByRole('button', { name: /^Confirm: / }));
+  await page.keyboard.press('Enter');
+  await expect(done(page)).toContainText('The outcome is not known yet');
+  await expect(panel(page, SAME)).toHaveCount(0);
+  await expect(page.getByTestId('payout-state')).toHaveText('Sent, not yet reported paid');
+  expect(posts(ps).map((r) => [r.path, r.body])).toEqual([
+    [`/api/v1/manage/payouts/${payoutId(1)}/repeat`, { expected_version: 4, reason: REASON }],
+  ]);
+  noViolations(ps);
+});
+
+test('the person who asked for the payout first is told that somebody else must send it again', async ({
+  page,
+}) => {
+  const ps = busyStub(ME_ID);
+  await enter(page, ps, payoutPath(1));
+  await expect(page.getByTestId('not-taken')).toContainText('somebody else must do this');
+  await expect(page.locator('[data-action]')).toHaveCount(0);
+  await axe(page);
+});
+
+for (const [code, title] of [
+  ['REPEAT_WINDOW_OVER', 'It is too late to send this payout again'],
+  ['REPEAT_NOT_APPLICABLE', 'This payout cannot be sent again'],
+  ['PROVIDER_REPORTED', 'The provider reported something about this payout'],
+  ['SECOND_PERSON_NEEDED', 'Another staff member must do this'],
+] as const) {
+  test(`sending the same payout again is refused in words (${code}), and what was typed stays`, async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const ps = busyStub();
+    ps.repeatRefused = code;
+    await enter(page, ps, payoutPath(1));
+    await giveReason(page, SAME);
+    await confirm(page, SAME);
+    await expect(refusal(page)).toContainText(title);
+    await expect(done(page)).toHaveCount(0);
+    await expect(panel(page, SAME).getByLabel('Reason (required)')).toHaveValue(REASON);
+    noViolations(ps);
+  });
+}
+
+test('sending again: a lost answer and a double press make one request; a later try is a new one', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = busyStub();
+  ps.loseAnswers = 3;
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, SAME);
+  await confirm(page, SAME);
+  await expect(refusal(page)).toBeVisible();
+  await review(page, SAME).click();
+  await panel(page, SAME)
+    .getByRole('button', { name: /^Confirm: / })
+    .dblclick();
+  await expect(done(page)).toBeVisible();
+  const first = new Set(ps.requestsTo(REPEAT).map((r) => r.key));
+  expect(first.size).toBe(1);
+  // this try ended as well: the payout can be sent again, and not with the answered request
+  const payout = ps.payout(1);
+  payout.way_out = 'SEND_SAME_AGAIN';
+  payout.release_requests = payout.release_requests.map((r) => ({
+    ...r,
+    resolution: 'RECONCILIATION' as const,
+    resolved_at: '2026-12-21T10:00:00.000Z',
+  }));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await giveReason(page, SAME);
+  await confirm(page, SAME);
+  await expect(panel(page, SAME)).toHaveCount(0);
+  expect(first.has(ps.requestsTo(REPEAT).at(-1)?.key)).toBe(false);
+  noViolations(ps);
+});
+
+test('sending again after a lost answer and a reload: the page offers it only while the server does', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ps = busyStub();
+  ps.loseAnswers = 3;
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, SAME);
+  await confirm(page, SAME);
+  await expect(refusal(page)).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('payout-state')).toBeVisible();
+  await expect(panel(page, SAME)).toHaveCount(0);
+  expect(new Set(ps.requestsTo(REPEAT).map((r) => r.key)).size).toBe(1);
+});
+
+test('sending again needs a fresh sign-in and a connection, and keeps what was typed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  expectConsoleErrors(DISCONNECTED);
+  const ps = busyStub();
+  ps.recentSignIn = false;
+  await enter(page, ps, payoutPath(1));
+  await giveReason(page, SAME);
+  await page.context().setOffline(true);
+  await expect(review(page, SAME)).toBeDisabled();
+  await page.context().setOffline(false);
+  await expect(review(page, SAME)).toBeEnabled();
+  await confirm(page, SAME);
+  await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
+  ps.recentSignIn = true;
+  await signInWithEmailCode(page);
+  await expect(panel(page, SAME).getByLabel('Reason (required)')).toHaveValue(REASON);
+  await confirm(page, SAME);
+  await expect(done(page)).toBeVisible();
+  const sent = ps.requestsTo(REPEAT);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.key).toBe(sent[0]?.key);
   noViolations(ps);
 });
 

@@ -36,6 +36,7 @@ import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
 import { answerDisagrees } from './payout-advance.js';
+import { mayRepeat } from './payout-repeat.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -94,6 +95,8 @@ export interface PayoutDto {
 
 export interface PayoutReleaseRequestDto {
   readonly operation_id: string;
+  /** Who asked first, as a payment's requests say it; whoever asked cannot also send it again. */
+  readonly asked_by_user_id: string;
   readonly asked_at: string;
   readonly resolution: string | null;
   readonly resolved_at: string | null;
@@ -113,6 +116,11 @@ export interface PayoutReleaseRequestDto {
 
 export interface StaffPayoutDto extends PayoutDto {
   readonly release_requests: readonly PayoutReleaseRequestDto[];
+  /**
+   * G-COM-005-9: the command that can move a payout which is stuck in `RELEASE_PENDING`, or `null`. A
+   * hint about the payout, not about the reader: the command checks everything again.
+   */
+  readonly way_out: 'SEND_SAME_AGAIN' | null;
   /**
    * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
    * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
@@ -145,6 +153,7 @@ export function toReleaseRequestDto(
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
+    asked_by_user_id: intent.askedByUserId,
     asked_at: intent.askedAt.toISOString(),
     resolution: intent.resolution,
     resolved_at: intent.resolvedAt === null ? null : intent.resolvedAt.toISOString(),
@@ -185,6 +194,10 @@ export async function getPayoutAsStaff(
     return Object.freeze({
       ...toPayoutDto(payout),
       release_requests: Object.freeze(requests),
+      way_out:
+        'refusal' in (await mayRepeat(runtime, tx, payout, intents.at(-1)))
+          ? null
+          : ('SEND_SAME_AGAIN' as const),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
     });
   });
