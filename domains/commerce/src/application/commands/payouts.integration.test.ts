@@ -1641,18 +1641,14 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         );
       });
 
-      test('the window: allowed just inside it, refused just after it, and not restarted by a repeat', async () => {
+      // that a repeat does not restart the window is held by the payments package's own suite
+      test('the window: allowed just inside it, refused just after it', async () => {
         const { s, operationId } = await notTaken();
         await age(operationId, 23 * HOURS - 30);
         const asked = await repeat(s.payout.id);
         fake.scripts.createPayout.script(unavailable());
         await app.payoutCalls.advance(followUpOf(asked));
         expect(calls()).toBe(2);
-        const [call] = await rows<{ old: boolean }>(
-          "SELECT created_at < clock_timestamp() - interval '22 hours' AS old FROM platform.payment_provider_calls WHERE operation_id = $1",
-          [operationId],
-        );
-        expect(call?.old).toBe(true);
         await age(operationId, 23 * HOURS + 1);
         expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_WINDOW_OVER');
       });

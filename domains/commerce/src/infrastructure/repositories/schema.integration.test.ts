@@ -375,7 +375,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // FIX-COM-002 Part 3: the payee references and the release intents (0117), both CONFIDENTIAL
     // G-COM-002-1: the customer-reference asks (0134), CONFIDENTIAL
     // G-COM-005-2: the sweep's failed attempts on a kept dispute (0149), INTERNAL
-    expect(comments).toHaveLength(27);
+    // G-COM-005-9: the repeats of a payout release (0151), CONFIDENTIAL
+    expect(comments).toHaveLength(28);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||

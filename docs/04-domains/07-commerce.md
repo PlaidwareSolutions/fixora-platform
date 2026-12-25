@@ -675,6 +675,8 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 
 **Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "sending a stuck payout again within 24 hours"; ADR-0019, amendment 2026-12-24, part A). Implementation record: `docs/implementation/G-COM-005-9-repeat-plan.md`. It changes "No command moves it" in the amendment "a stuck payout stays visible" for this one case. No state or arrow is added.
 
+- **Section 7, Command contract.** `RepeatPayoutRelease` (Mutation), by the rules below.
+
 1. **`RepeatPayoutRelease`** sends the same release request again, under the same operation id, when the provider was too busy or could not be reached. A staff person asks, with the reason, permission and sign-in of a release (`POST /manage/payouts/{payoutId}/repeat`).
 2. **A second person.** Whoever released cannot repeat (`SECOND_PERSON_NEEDED`); the server and the database both refuse. Neither person may have closed an item about a dispute of the payment. The payer and members of the paid company are refused too.
 3. **The window** ends 23 hours after the first request (`REPEAT_WINDOW_OVER`); a repeat does not restart it. The missing hour is engineering's choice.
