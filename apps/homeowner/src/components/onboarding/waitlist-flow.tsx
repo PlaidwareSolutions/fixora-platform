@@ -45,6 +45,7 @@ export function WaitlistFlow() {
         state={entries.result.state}
         reference={entries.result.failure.correlationId}
         onRetry={entries.retry}
+        pageHeading="Your waitlist"
       />
     );
   if (consents.result.phase === 'error')
@@ -53,6 +54,7 @@ export function WaitlistFlow() {
         state={consents.result.state}
         reference={consents.result.failure.correlationId}
         onRetry={consents.retry}
+        pageHeading="Your waitlist"
       />
     );
   if (entries.result.phase === 'loading' || consents.result.phase === 'loading')

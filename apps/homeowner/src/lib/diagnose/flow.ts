@@ -82,7 +82,12 @@ export function createIntakeFlow(deps: FlowDeps, route: () => string) {
         }),
       );
       if (outcome.ok) {
-        deps.reporter.report({ kind: 'funnel', name: 'diagnostic_started', route: route() });
+        deps.reporter.report({
+          kind: 'funnel',
+          name: 'diagnostic_started',
+          route: route(),
+          correlationId: outcome.intent.correlationId,
+        });
       }
       return outcome;
     },
