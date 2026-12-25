@@ -109,13 +109,15 @@ describe('ARCH_MONEY_COLUMN_TYPE', () => {
     expect(run({ [FILE]: table('processing_fee_id uuid NOT NULL') })).toEqual([]);
   });
 
-  test('M-18: the stored AI cost is exempt from the M-4 name as a bigint in its one table, and nowhere else', () => {
+  test('M-18: the stored AI cost is exempt from the M-4 name as a bigint in its two tables, and nowhere else', () => {
     expect(MONEY_COLUMN_ALLOWLIST.map((entry) => entry.column)).toEqual([
       'diagnosis.ai_provider_calls.cost_micro_usd',
+      'diagnosis.label_read_calls.cost_ceiling_micro_usd',
     ]);
     const calls = (definition: string, name = 'diagnosis.ai_provider_calls') =>
       problems(table(definition, undefined, name));
     expect(calls('cost_micro_usd bigint')).toEqual([]);
+    expect(calls('cost_ceiling_micro_usd bigint', 'diagnosis.label_read_calls')).toEqual([]);
     // the exemption is from the name only: a fractional or narrow type is still a finding
     for (const type of ['numeric(12, 6)', 'double precision', 'integer']) {
       expect(calls(`cost_micro_usd ${type}`), type).toHaveLength(1);

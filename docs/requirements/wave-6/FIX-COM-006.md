@@ -80,6 +80,7 @@ Set by the plan, following the provider-call ADR and the FIX-PLAT-008 and FIX-AP
 - [ ] Part 1: the fake scripts every outcome, including `PROVIDER_OUTCOME_UNKNOWN`, for every method.
 - [ ] Part 1: a test webhook is verified once, a duplicate is answered as duplicate, a bad signature is refused with `WEBHOOK_SIGNATURE_INVALID`.
 - [ ] Part 2: the adapter passes the same port suite as the fake in test mode; live-mode keys are refused in Development and Staging.
+  - **Open (2026-12-25).** Built: one shared port suite (`platform/payments/src/port-suite.ts`) that the fake and the Stripe adapter both pass, and the refusal of live keys. Missing: a run of the adapter against Stripe's test mode. The adapter's answers in the suite are fixtures written from Stripe's published object shapes, not recorded from Stripe. The run needs a Stripe test account and its keys; it is not recorded yet.
 - [ ] Part 2: the `webhook-receipt-marker` class carries the provider's stated horizon with its source.
 
 ## Hand-off from FIX-COM-003 (2026-11-25)
@@ -90,7 +91,7 @@ Acceptance items added by the FIX-COM-003 review (`docs/implementation/FIX-COM-0
 - [ ] Every confirmation that writes or settles a money row (hold, raised hold, capture, refund, dispute, payout release and payment) carries the provider's amount; an ambiguous answer is `UNKNOWN`.
 - [ ] The provider's own time of each fact is stored durably in its event record (for a webhook `provider_events.occurred_at`; for a synchronous answer the provider-call record): the Commerce rows hold Fixora's applied time and never order by the provider's (FIX-COM-003 D-26).
 - [ ] A fact delivered twice (the synchronous answer, then the webhook) reaches the rules as the same reference and amount, which they answer `ALREADY_APPLIED` (FIX-COM-003 D-27).
-- [ ] The provider-call record of OD-W6-24 persists the amount asked for each hold, raise, capture and refund, so a confirmation is checked against the recorded ask.
+- [x] The provider-call record of OD-W6-24 persists the amount asked for each hold, raise, capture and refund, so a confirmation is checked against the recorded ask.
 
 ## Tests
 

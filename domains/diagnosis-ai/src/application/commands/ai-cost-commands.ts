@@ -55,6 +55,7 @@ export async function recordAiProviderCall(
   }
   return runtime.providerCalls.record(tx, {
     id: input.callId,
+    purpose: 'DIAGNOSIS',
     modelVersionId: versions?.modelVersionId ?? null,
     promptVersionId: versions?.promptVersionId ?? null,
     ruleVersionId: versions?.ruleVersionId ?? null,

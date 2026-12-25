@@ -38,7 +38,9 @@ const COST = {
   unpriced_calls: 0,
   input_units: 900,
   output_units: 120,
+  unanswered_calls: 0,
   cost_micro_usd: 4200,
+  label_reading_cost_micro_usd: 0,
   monthly_ceiling_micro_usd: 50_000_000,
 };
 const WITH_PENDING = {

@@ -430,6 +430,13 @@ describe('the onboarding legs around the review (Part 2)', () => {
     expect(shown).not.toContain('data-testid="company-not-permitted"');
   });
 
+  it('the times the technician can work are read in every status but the final ones', () => {
+    const shown = (status: 'ACTIVE' | 'REJECTED') =>
+      body(workbench({ technician: technician({ status }) }));
+    expect(shown('ACTIVE')).toContain('data-section="availability"');
+    expect(shown('REJECTED')).not.toContain('data-section="availability"');
+  });
+
   it('the skills need both the revision key and the key of the list, and a status that allows it', () => {
     const keys = ['technician.skills.revise', 'trade.manage'];
     const shown = (permissions: readonly string[], status = 'REVIEW' as const): boolean =>

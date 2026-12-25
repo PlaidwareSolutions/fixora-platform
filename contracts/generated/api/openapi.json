@@ -2160,7 +2160,7 @@
       "post": {
         "operationId": "repeatPayoutRelease",
         "summary": "Send a payout again that the provider did not take (staff)",
-        "description": "RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it or who closed an item about a dispute of its payment (SECOND_PERSON_NEEDED), for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), and while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT). Refused to the payer and to a member of the payee company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
+        "description": "RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it or who closed an item about a dispute of its payment or about two answers that disagree about the payout, or who confirmed that an earlier, stuck request of the payout failed (SECOND_PERSON_NEEDED), for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), and while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT) or an older request may still have paid (EARLIER_REQUEST_UNDECIDED). Refused to the payer and to a member of the payee company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
         "security": [
           {
             "bearerAuth": []
@@ -16833,7 +16833,7 @@
       "post": {
         "operationId": "readEquipmentLabel",
         "summary": "Read an equipment label",
-        "description": "ExtractEquipmentIdentity (specification amendment A-55): reads make, model and serial number from one photo of a label on the caller's own equipment. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Needs the media capture consent of the caller. Permission diagnostic.media.upload.",
+        "description": "ExtractEquipmentIdentity (specification amendment A-55): reads make, model and serial number from one photo of a label on the caller's own equipment. The photo is never stored, and nothing is written except one audit row that a read happened and what the read cost, with no value read, no person and no photo in the cost. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured, no version set is active for label reading, or the month has no money left for it, the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Needs the media capture consent of the caller. Permission diagnostic.media.upload.",
         "security": [
           {
             "bearerAuth": []
@@ -16854,7 +16854,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.",
+            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read that is paid for again, bounded by the rate limit: no client sends it again by itself (x-fixora-single-attempt).",
             "schema": {
               "type": "string"
             }
@@ -16922,6 +16922,7 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         },
+        "x-fixora-single-attempt": true,
         "x-fixora-error-codes": [
           "API_ACTOR_NOT_REGISTERED",
           "API_BODY_INVALID_JSON",
@@ -16959,7 +16960,7 @@
       "post": {
         "operationId": "readEquipmentLabelAsTechnician",
         "summary": "Read an equipment label on a job",
-        "description": "ExtractEquipmentIdentity (specification amendment A-55) for the technician the work order is assigned to now. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Until counsel answers OD-W12-04 it reads synthetic test photos only: everywhere else it answers 403 DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED. Needs the media capture consent of the homeowner who made the request. Permission technician.work-order.record.",
+        "description": "ExtractEquipmentIdentity (specification amendment A-55) for the technician the work order is assigned to now. The photo is never stored, and nothing is written except one audit row that a read happened and what the read cost, with no value read, no person and no photo in the cost. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured, no version set is active for label reading, or the month has no money left for it, the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Until counsel answers OD-W12-04 it reads synthetic test photos only: everywhere else it answers 403 DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED. Needs the media capture consent of the homeowner who made the request. Permission technician.work-order.record.",
         "security": [
           {
             "bearerAuth": []
@@ -16980,7 +16981,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.",
+            "description": "The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read that is paid for again, bounded by the rate limit: no client sends it again by itself (x-fixora-single-attempt).",
             "schema": {
               "type": "string"
             }
@@ -17048,6 +17049,7 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         },
+        "x-fixora-single-attempt": true,
         "x-fixora-error-codes": [
           "API_ACTOR_NOT_REGISTERED",
           "API_BODY_INVALID_JSON",
@@ -18615,13 +18617,26 @@
       "get": {
         "operationId": "listAiRollouts",
         "summary": "The AI rollout record",
-        "description": "ListAiRollouts (FIX-DIAG-011): the active version set of this environment and its rollout history, newest first. Permission ai-rollout.read (platform_admin only).",
+        "description": "ListAiRollouts (FIX-DIAG-011): the active version set of this environment for one purpose and its rollout history, newest first. Permission ai-rollout.read (platform_admin only).",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "parameters": [
+          {
+            "name": "purpose",
+            "in": "query",
+            "required": false,
+            "description": "What the version sets are for; diagnosis when absent.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "diagnosis",
+                "label_reading"
+              ]
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -18706,7 +18721,7 @@
       "post": {
         "operationId": "proposeAiRollout",
         "summary": "Propose an AI rollout or a rollback",
-        "description": "ProposeAiRollout (FIX-DIAG-011, founder round 27): proposes the version set this environment runs as, against the active rollout the proposer read, with an evidence reference; a rollback is a new proposal naming an earlier superseded rollout. A provider change is refused (ADR-0016); a model switch is refused until the owner approval it needs exists (OD-DIAG-011-01). One version set is live per environment and no rollout removes human review or the deterministic safety rules. Permission ai-rollout.propose (platform_admin only); two factors and a sign-in within 15 minutes.",
+        "description": "ProposeAiRollout (FIX-DIAG-011, founder round 27): proposes the version set this environment runs as, against the active rollout the proposer read, with an evidence reference; a rollback is a new proposal naming an earlier superseded rollout. A provider change is refused (ADR-0016); a model switch is refused until the owner approval it needs exists (OD-DIAG-011-01). One version set is live per environment and purpose and no rollout removes human review or the deterministic safety rules. Permission ai-rollout.propose (platform_admin only); two factors and a sign-in within 15 minutes.",
         "security": [
           {
             "bearerAuth": []
@@ -52748,7 +52763,9 @@
           "unpriced_calls",
           "input_units",
           "output_units",
+          "unanswered_calls",
           "cost_micro_usd",
+          "label_reading_cost_micro_usd",
           "monthly_ceiling_micro_usd"
         ],
         "additionalProperties": false,
@@ -52792,8 +52809,18 @@
             "type": "integer",
             "minimum": 0
           },
+          "unanswered_calls": {
+            "description": "Equipment label reads with no recorded answer (a timeout, a cut-off answer, a stopped process, or one still running); each is in cost_micro_usd at the most it can have cost.",
+            "type": "integer",
+            "minimum": 0
+          },
           "cost_micro_usd": {
-            "description": "Whole micro-US-dollars (1 USD = 1,000,000), each call rounded up.",
+            "description": "Whole micro-US-dollars (1 USD = 1,000,000), each call rounded up, with each unanswered label read at its highest cost.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "label_reading_cost_micro_usd": {
+            "description": "The part of cost_micro_usd that reading equipment labels cost.",
             "type": "integer",
             "minimum": 0
           },
@@ -52850,6 +52877,14 @@
               "rollout",
               "rollback"
             ]
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "diagnosis",
+              "label_reading"
+            ],
+            "description": "What the version set is for (FIX-DIAG-013); diagnosis when absent. Each purpose has its own active rollout and its own open proposal."
           },
           "model_version_id": {
             "type": "string",
@@ -52914,6 +52949,7 @@
         "required": [
           "ai_rollout_id",
           "environment",
+          "purpose",
           "kind",
           "status",
           "model_version_id",
@@ -52941,6 +52977,14 @@
               "development",
               "staging",
               "production"
+            ]
+          },
+          "purpose": {
+            "description": "What the version set is for: the diagnosis analysis, or reading an equipment label (FIX-DIAG-013).",
+            "type": "string",
+            "enum": [
+              "DIAGNOSIS",
+              "LABEL_READING"
             ]
           },
           "kind": {
@@ -53028,6 +53072,7 @@
         "type": "object",
         "required": [
           "environment",
+          "purpose",
           "active",
           "rollouts",
           "next_after"
@@ -53042,6 +53087,14 @@
               "production"
             ]
           },
+          "purpose": {
+            "description": "What the version set is for: the diagnosis analysis, or reading an equipment label (FIX-DIAG-013).",
+            "type": "string",
+            "enum": [
+              "DIAGNOSIS",
+              "LABEL_READING"
+            ]
+          },
           "active": {
             "description": "The active rollout (an AiRolloutResponse), or null when none is active.",
             "type": [
@@ -53051,6 +53104,7 @@
             "required": [
               "ai_rollout_id",
               "environment",
+              "purpose",
               "kind",
               "status",
               "model_version_id",
@@ -53078,6 +53132,13 @@
                   "development",
                   "staging",
                   "production"
+                ]
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "DIAGNOSIS",
+                  "LABEL_READING"
                 ]
               },
               "kind": {
@@ -57750,10 +57811,11 @@
         }
       },
       "PayoutReleaseRequestStatus": {
-        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).",
+        "description": "One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).",
         "type": "object",
         "required": [
           "operation_id",
+          "asked_by_user_id",
           "asked_at",
           "resolution",
           "resolved_at",
@@ -57764,6 +57826,10 @@
         "additionalProperties": false,
         "properties": {
           "operation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asked_by_user_id": {
             "type": "string",
             "format": "uuid"
           },
@@ -57832,7 +57898,7 @@
         }
       },
       "StaffPayoutResponse": {
-        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release.",
+        "description": "A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when none can now. It is a hint about the payout, not about the reader: the command checks everything again, refuses the person who asked first, and names every release condition that does not hold.",
         "type": "object",
         "required": [
           "id",
@@ -57847,6 +57913,7 @@
           "state_changed_at",
           "created_at",
           "release_requests",
+          "way_out",
           "unmatched_dispute_open"
         ],
         "additionalProperties": false,
@@ -57905,6 +57972,16 @@
             "items": {
               "$ref": "#/components/schemas/PayoutReleaseRequestStatus"
             }
+          },
+          "way_out": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "SEND_SAME_AGAIN",
+              null
+            ]
           },
           "unmatched_dispute_open": {
             "type": "boolean"

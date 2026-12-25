@@ -195,7 +195,7 @@ export function createApiClient(options: ApiClientOptions): StreamingApiClient {
   const generateId = options.generateId ?? randomId;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  async function call<Id extends OperationId>(
+  async function send<Id extends OperationId>(
     operation: Id,
     input: CallInput<Id>,
   ): Promise<ApiResult<Types<Id>['data']>> {
@@ -316,6 +316,19 @@ export function createApiClient(options: ApiClientOptions): StreamingApiClient {
         correlationId: answeredCorrelation,
       },
     };
+  }
+
+  async function call<Id extends OperationId>(
+    operation: Id,
+    input: CallInput<Id>,
+  ): Promise<ApiResult<Types<Id>['data']>> {
+    const result = await send(operation, input);
+    // widened: only the operations the contract marks have the field
+    const once =
+      (OPERATIONS[operation] as { readonly singleAttempt?: true }).singleAttempt === true;
+    return result.ok || !once
+      ? result
+      : { ok: false, failure: { ...result.failure, singleAttempt: true } };
   }
 
   function openStatusStream<Id extends StreamOperationId>(
