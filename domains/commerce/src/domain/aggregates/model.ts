@@ -583,11 +583,16 @@ export interface ReconciliationRepository {
     tx: Transaction,
     paymentId: string,
   ): Promise<readonly ReconciliationItem[]>;
-  /** FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). */
+  /**
+   * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
+   * company's onboarding request also names that company (G-COM-002-11 (b)).
+   */
   listOpenReconciliationItems(
     tx: Transaction,
     limit: number,
-  ): Promise<readonly ReconciliationItem[]>;
+  ): Promise<
+    readonly { readonly item: ReconciliationItem; readonly payeeOrganizationId: string | null }[]
+  >;
   /**
    * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
    * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
@@ -1046,6 +1051,12 @@ export interface CustomerPaymentProfileRepository {
     provider: string,
     payeeOrganizationId: string,
   ): Promise<CustomerPaymentProfileReference | undefined>;
+  /** Whoever the provider's customer record is stored for (G-COM-002-9). */
+  loadProfileByReference(
+    tx: Transaction,
+    provider: string,
+    providerCustomerReference: string,
+  ): Promise<CustomerPaymentProfileReference | undefined>;
 }
 
 /** G-COM-002-1 (plan D-3): the resolution of a customer-reference ask, written once. */
@@ -1429,6 +1440,12 @@ export interface PayeeReferenceRepository {
     provider: string,
   ): Promise<PayeeProviderReference | undefined>;
   loadPayeeReferenceById(tx: Transaction, id: string): Promise<PayeeProviderReference | undefined>;
+  /** Whichever company the provider's account is stored for (G-COM-002-11). */
+  loadPayeeByReference(
+    tx: Transaction,
+    provider: string,
+    providerPayeeReference: string,
+  ): Promise<PayeeProviderReference | undefined>;
 }
 
 /**
