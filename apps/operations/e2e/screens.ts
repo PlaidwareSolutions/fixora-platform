@@ -363,6 +363,7 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
     empty: { handler: dispatch(false), marker: '[data-testid="dispatch-list-empty"]' },
     noAction: 'it lists requests; the commands are on the request page',
+    checkedFields: ['open-request'],
     recordText: ['FIXTURE_TRADE', 'NO_ELIGIBLE_CANDIDATE'],
   },
   {
@@ -374,7 +375,7 @@ export const SCREENS: readonly ScreenRow[] = [
     refusedMe: DIAGNOSIS_ONLY,
     handler: dispatch(true),
     ready: '[data-section="actions"]',
-    read: { match: /\/dispatch-exceptions$/, report: 'dispatch_load_failed' },
+    read: { match: /\/service-requests\/[^/]+$/, report: 'dispatch_load_failed' },
     otherReads: [
       { match: /\/service-requests\/[^/]+\/candidates$/, report: 'dispatch_load_failed' },
       { match: /\/service-requests\/[^/]+\/work-orders$/, report: 'dispatch_load_failed' },

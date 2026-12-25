@@ -34,6 +34,7 @@ function errorCodes(operationId: string): string[] {
 
 const DISPATCH_OPERATIONS = [
   'listOpenDispatchExceptions',
+  'getDispatchRequest',
   'startMatching',
   'generateMatchCandidates',
   'getMatchCandidates',
@@ -45,7 +46,7 @@ const DISPATCH_OPERATIONS = [
 ] as const;
 
 describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
-  it('every Fulfillment code the nine routes declare has its own id and text (deny-by-default only for the unknown)', () => {
+  it('every Fulfillment code the ten routes declare has its own id and text (deny-by-default only for the unknown)', () => {
     const codes = new Set(
       DISPATCH_OPERATIONS.flatMap(errorCodes).filter((code) => code.startsWith('FULFILLMENT_')),
     );

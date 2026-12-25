@@ -82,6 +82,7 @@ import {
   QUEUE_NAMES,
   type QueueConnection,
   createBullmqEventPublisher,
+  createFinishedJobCleaner,
   createQueueConnection,
 } from '@fixora/platform-queues';
 import { type TestQueueHarness, createTestQueueHarness } from '@fixora/platform-queues/testing';
@@ -332,15 +333,17 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     });
   const named = <C extends { readonly name: string }>(consumers: readonly C[], name: string) =>
     consumers.filter((c) => c.name === name);
-  const router = () =>
-    createConsumerRouter({
+  const router = () => {
+    const identityWorker = identity();
+    const sectionDeps = { ...section, exportState: identityWorker.exportSectionState };
+    return createConsumerRouter({
       database: h().database,
       contracts,
       consumers: [
-        ...identity().consumers,
-        createHomeExportConsumer(section),
-        createDiagnosisExportConsumer(section),
-        engagement().privacyExportConsumer(section),
+        ...identityWorker.consumers,
+        createHomeExportConsumer(sectionDeps),
+        createDiagnosisExportConsumer(sectionDeps),
+        engagement().privacyExportConsumer(sectionDeps),
         // the Trust & Risk half: no deployable composes it yet (plan D-1)
         createIdentityDeletionRequestedConsumer(trustRiskDeps()),
         createDeletionRequestedConsumer(trustRiskDeps()),
@@ -384,6 +387,7 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
       telemetry: NOOP_TELEMETRY,
       statementTimeoutMs: 10_000,
     });
+  };
 
   /**
    * Publishes every waiting outbox row to BullMQ and hands each job to the router, until both are
@@ -896,6 +900,18 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
           }),
         ));
       } while (deleted === 500);
+    }
+    // G-PROD-005-1: the queues are quiet now; the worker's clean-up, for every job that has finished
+    const finishedJobs = createFinishedJobCleaner({
+      connection: h().connection,
+      environment: 'development',
+      logger,
+      prefix: h().harness.prefix,
+    });
+    try {
+      await finishedJobs.clean(1, new AbortController().signal);
+    } finally {
+      await finishedJobs.close();
     }
     expect(await found(me)).toEqual(expected((entry) => !('expires' in entry)));
   });

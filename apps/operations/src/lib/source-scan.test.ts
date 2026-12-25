@@ -167,6 +167,7 @@ describe('source scans', () => {
       'assignTechnician',
       'escalateManualDispatch',
       'generateMatchCandidates',
+      'getDispatchRequest',
       'getMatchCandidates',
       'listOpenDispatchExceptions',
       'listWorkOrdersForServiceRequestAsStaff',
