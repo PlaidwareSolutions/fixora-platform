@@ -706,6 +706,15 @@ Recorded under the delegated authority of the engineering lead, on ADR-0019 PC-5
 - **Event.** A customer-record item is announced by `RECONCILIATION_EXCEPTION_CREATED`. An onboarding item has no payment, so it is not announced until version 2 of that event is in use (G-COM-004-9), no staff list shows it, and no command closes it (G-COM-002-11 b).
 - **Card entry.** An unclear answer to a request for a card entry opens no item: the next request makes a new entry, and nothing waits for the old one.
 
+# Amendment 2026-12-24: a fee that could not be read is read again (G-COM-005-9, rule E; section 14)
+
+Recorded under the delegated authority of the engineering lead. Test money only; the rule is looked at again before real money (decision record of pull request #764). It replaces one sentence of the amendment of 2026-12-02 for FIX-COM-002 Part 4: "A payment holding such an item is not read again." Record: `docs/implementation/G-COM-005-9-fee-read-again-plan.md`.
+
+- **`CreateCapturePayouts` keeps reading** a capture whose fee could not be read, on every run, also after its `PAYOUT_NOT_CREATED` item was opened or closed. When the provider's record shows the captured amount and a fee, the payout is set up as `NOT_ELIGIBLE`. A person releases it, after every check.
+- **Another amount, or a fee as large as the payee share, still ends it.** An item with the difference is opened and nothing is read again.
+- **The item is closed by a staff member only.** One closed while the fee is still unreadable is opened again by the next read that fails.
+- The payment is locked before the job decides, so two runs at once set up one payout.
+
 # Amendment 2026-12-24: a hold the provider did not take (G-COM-002-2; sections 5 and 7)
 
 **Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "entering a card again when Stripe did not take the request"). Implementation record: `docs/implementation/G-COM-002-2-plan.md`.

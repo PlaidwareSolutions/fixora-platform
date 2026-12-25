@@ -432,7 +432,7 @@ Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `
 
 **Limits.**
 
-- The payout must already exist. A payment whose card fee could not be read, or did not fit, has a `PAYOUT_NOT_CREATED` item instead, disputed or not, and neither this rule nor any command creates the payout later (G-COM-005-9; cause corrected 2026-12-24).
+- The payout must already exist. A payment whose card fee could not be read, or did not fit, has a `PAYOUT_NOT_CREATED` item instead, disputed or not. This rule does not create the payout. Since 2026-12-24 Fixora reads a fee it could not read again, and sets the payout up once it can (rule E); no staff command does it, and a fee or an amount that does not fit stays with staff (G-COM-005-9; cause corrected 2026-12-24).
 - A payout withheld at the last check stays `RELEASE_PENDING`, and no command moves it (G-COM-005-9).
 - The last check runs just before the call. A report that arrives after it cannot stop that call.
 - Whoever closes an item cannot release the payout (G-COM-005-4, next section).
