@@ -26,7 +26,12 @@ import {
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { listUncomparedAnswers, markAnswerCompared, readUncomparedAnswer } from './call-answers.js';
+import {
+  listOwnAnswers,
+  listUncomparedAnswers,
+  markAnswerCompared,
+  readUncomparedAnswer,
+} from './call-answers.js';
 import {
   type PaymentCallRequest,
   type PaymentCallResult,
@@ -40,7 +45,12 @@ import {
   resolvePaymentCall,
 } from './calls.js';
 import { isPaymentProviderFact } from './facts.js';
-import { latestSilentPayoutRead, readSilentPayout, readStuckPayout } from './silent-payouts.js';
+import {
+  latestPayoutFailureRead,
+  latestSilentPayoutRead,
+  readSilentPayout,
+  readStuckPayout,
+} from './silent-payouts.js';
 import { observeProviderFact, rejoinPaymentFact } from './reads.js';
 import { recordAmount } from './record.js';
 import { LIST_UNCOMPARED_ANSWERS_SQL } from './sql.js';
@@ -1405,7 +1415,12 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         const before = await row(operationId);
         expect(await latest(operationId)).toBeUndefined();
         fake.scripts.getPayoutStatus.script(shows(status, reference, ASKED));
-        expect(await ask(fake, operationId)).toEqual({ kind: 'READ', finding, failureCode: null });
+        expect(await ask(fake, operationId)).toEqual({
+          kind: 'READ',
+          finding,
+          failureCode: null,
+          shownNotFailed: finding === 'PAID',
+        });
         const read = await latest(operationId);
         expect(read?.finding).toBe(finding);
         expect(isPaymentProviderFact(read?.fact)).toBe(true);
@@ -1446,6 +1461,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         kind: 'READ',
         finding: 'NOTHING',
         failureCode: 'PROVIDER_UNAVAILABLE',
+        shownNotFailed: false,
       });
     });
 
@@ -1536,6 +1552,7 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         kind: 'READ',
         finding: 'PAID',
         failureCode: null,
+        shownNotFailed: true,
       });
       const read = await latest(operationId);
       expect(read).toMatchObject({
@@ -1559,12 +1576,56 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         db().transaction((tx) =>
           tx.query(
             `INSERT INTO platform.payment_payout_reads (operation_id, finding, provider_occurred_at,
-               started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference)
-             VALUES ($1, 'PAID', now(), now(), '{po_a}', 0, 0, 'po_z')`,
+               started_at, asked_references, reports_seen, undeclined_reports_seen, provider_reference, shown_not_failed)
+             VALUES ($1, 'PAID', now(), now(), '{po_a}', 0, 0, 'po_z', true)`,
             [operationId],
           ),
         ),
       ).rejects.toMatchObject({ code: 'DATABASE_CONSTRAINT_VIOLATION' });
+    });
+
+    test('the finding that every payout failed (G-COM-005-9) outlives a later read that found nothing, and is contradicted by one that showed a payout pending or paid', async () => {
+      const refused = async () => {
+        const fake = createScriptedPaymentProvider();
+        fake.scripts.createPayout.script(scriptedFailure(PROVIDER_REJECTED, 'createPayout'));
+        const operationId = randomUUID();
+        await run(fake, {
+          operation: 'createPayout',
+          input: { operationId, payeeReference: 'acct_1', amount: USD(ASKED) },
+        });
+        return { operationId, fake };
+      };
+      const failure = (operationId: string) =>
+        db().transaction((tx) => latestPayoutFailureRead(tx, operationId));
+      for (const [late, contradicted] of [
+        [succeed({ found: false }), false],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPayoutStatus'), false],
+        [shows('PENDING', 'po_a', ASKED), true],
+        [shows('SUCCEEDED', 'po_a', ASKED), true],
+        [shows('SUCCEEDED', 'po_a', ASKED - 1n), true],
+      ] as const) {
+        const { operationId, fake } = await refused();
+        const read = () =>
+          readStuckPayout(
+            db(),
+            fake.providers,
+            operationId,
+            { references: ['po_a'], reports: 2, undeclined: 1 },
+            CONTEXT,
+          );
+        // one that showed it pending BEFORE the finding contradicts nothing
+        fake.scripts.getPayoutStatus.script(shows('PENDING', 'po_a', ASKED));
+        await read();
+        expect(await failure(operationId)).toBeUndefined();
+        fake.scripts.getPayoutStatus.script(shows('DECLINED', 'po_a', ASKED));
+        await read();
+        const basis = { references: ['po_a'], reports: 2, undeclined: 1 };
+        expect(await failure(operationId)).toEqual({ basis, contradicted: false });
+        fake.scripts.getPayoutStatus.script(late);
+        expect(await read()).toMatchObject({ shownNotFailed: contradicted });
+        expect(await failure(operationId)).toEqual({ basis, contradicted });
+      }
+      await expect(failure('nope')).rejects.toThrow(TypeError);
     });
   });
 
@@ -1630,6 +1691,19 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         kind: 'RESULT',
         conflict: false,
       });
+    });
+
+    test('G-COM-002-19: the own answers of a call name what it answered, also one that contradicts the record, compared or not', async () => {
+      const c = await contradicted();
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual([]);
+      await inTx((tx) => completeWithConflict(tx, c.dispatched));
+      const own = [{ state: 'SUCCEEDED', providerReference: c.reference }];
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
+      await inTx((tx) => markAnswerCompared(tx, c.operationId));
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
+      expect(await inTx((tx) => listOwnAnswers(tx, randomUUID()))).toEqual([]);
+      await expect(inTx((tx) => listOwnAnswers(tx, 'nope'))).rejects.toThrow(TypeError);
+      await expect(listOwnAnswers(db() as never, randomUUID())).rejects.toThrow(TypeError);
     });
 
     test('a completion that rolls back keeps no answer; an unknown outcome is no answer', async () => {

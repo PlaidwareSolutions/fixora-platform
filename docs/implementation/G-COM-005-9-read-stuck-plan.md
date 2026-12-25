@@ -14,29 +14,33 @@ Staff release a $400 payout. Stripe takes it, and its report then states $390. F
 
 | # | Decision | Chosen | Rejected |
 | --- | --- | --- | --- |
-| W-1 | **What is asked** | Every payout reference Fixora holds for the request: the call's own and those of every report | The call's reference only: the contradiction may be about another payout |
+| W-1 | **What is asked** | Every payout reference Fixora holds for the request: the one in the call's record, those its own answers named, and those of every report. A report without the request id counts when it is about one of them | The call's reference only: the contradiction may be about another payout |
 | W-2 | **What counts** | `PAID`: exactly one is paid, with the asked amount, and every other one failed. `FAILED`: every one failed. Everything else is `NOTHING` and moves nothing, a read that Stripe did not answer included | Letting a person choose between two answers |
 | W-3 | **What a confirmation rests on** | The read keeps which references it asked about, how many reports were known and which payout it found. If a reference or a report was added since, the confirmation is refused (`REPORT_SINCE_READ`) and the person reads again | Comparing times: the report's time is the server's, the read's is the database's |
 | W-4 | **The items** | The confirmation closes every open item of that request, under the person | Leaving them: an open conflict would hold the retry although it was answered |
 | W-5 | **Who may send again after `FAILED`** | Not the person who confirmed it (`SECOND_PERSON_NEEDED`). It applies only when an earlier request ended without moving the payout; other retries are unchanged | Relying on the later guard: on `main` one person could confirm and send again |
 | W-6 | **A report after a confirmed failure** | If it does not say "failed", the failure no longer counts, also after its item is closed: the payout may have been paid, so it is not sent again (`EARLIER_ANSWER_IN_CONFLICT`) | Letting a closed item free the retry: it could pay twice |
+| W-8 | **A read that ends after a confirmed failure** | "Failed", "not found" and no answer change nothing. One that shows a payout pending or paid ends the failure for good, holds the retry and opens one item | Judging by the latest read: a late "not found" hid the confirmed failure, and a paid report then held nothing |
+| W-9 | **The age of a finding** | It has no limit: it can be confirmed days later, as long as no report or reference was added. If the payout has changed since, only the provider's next report shows it | An expiry time: a business number nobody set |
 | W-7 | **The request's record** | Its resolution stays `RECONCILIATION`: it is written once. A later report is compared with the payout, as for an applied request | Rewriting how it ended |
 
-**Not readable** (as before: `RESOLVED`): no reference is held; the operation id belongs to another request; or the call's own answer is not in its record. The last one happens when an answer was lost, or contradicted a record that a report had already settled. G-COM-002-13 keeps the contradicting answer beside the record, but a read does not ask about the payout it names, so this stays refused for now.
+**Not readable** (as before: `RESOLVED`): no reference is held; the operation id belongs to another request; the call's own answer is not in its record, because it was lost or contradicted a record that a report had already settled; or the call was sent more than once and one of those sends was never answered, so it may have made a payout nobody named.
 
 **The own answer nobody compared (G-COM-002-13).** When the process stopped after the call's own answer was saved, the confirmation also marks that answer as compared, in the same transaction. Without this, a retry after the confirmed failure was held, and the sweep opened a second item about something the person had just decided. An answer that contradicts the call record is never marked here: the sweep still tells a person.
 
-**Migration:** four nullable columns on `platform.payment_payout_reads`, no row changed. Numbered 0153 here; the final number is given at the merge. **Order:** the migration first, then the services. The old release ignores the columns. **Way back:** the old release shows such a payout as stuck again; what was confirmed stays.
+**Migration:** five nullable columns on `platform.payment_payout_reads`, no row changed. Numbered 0153 here; the final number is given at the merge. **Order:** the migration first, then the services. The old release ignores the columns. **Way back:** the old release shows such a payout as stuck again; what was confirmed stays.
 
 ## 3. JOINING CONDITION with `StartPayoutAgain` (pull request #811) and the payout-retry guard
 
-**The stored fact is `payoutFailureConfirmed(runtime, tx, release)` in `domains/commerce/src/application/commands/payout-stuck.ts`.** It is true when the release request ended as `RECONCILIATION`, its latest row in `platform.payment_payout_reads` has `finding = 'FAILED'` with `asked_references` set, none of its reconciliation items is open, and no report recorded since that read says anything but "failed". `payoutFailureInDoubt` is its opposite for such a read; `earlierAnswerInConflict` asks it, so the retry, the send and the claim all refuse.
+**The stored fact is `payoutFailureConfirmed(runtime, tx, release)` in `domains/commerce/src/application/commands/payout-stuck.ts`.** It is true when the release request ended as `RECONCILIATION`, a row in `platform.payment_payout_reads` has `finding = 'FAILED'` with `asked_references` set, no read that started later showed one of those payouts pending or paid, no answer of the call names a payout the read did not ask about, none of its reconciliation items is open, and no report recorded since that read says anything but "failed". `payoutFailureInDoubt` is its opposite for such a read; `earlierAnswerInConflict` asks it, so the retry, the send and the claim all refuse.
 
 Whichever of this change and #811 merges second must, with a test:
 
 1. count such a request as settled in #811's `earlierRequestsRefuse` (`isSettled`), whatever its call record says;
 2. accept the reports recorded about it there, as for a payout that was made and failed, only while the fact is true. A report after the confirmation that says something else opens a `PROVIDER_ANSWER_CONFLICT` item and makes the fact false for good, also once that item is closed;
 3. test: a stuck payout is confirmed failed, another person retries it, and one new payout goes out.
+
+**Joined with the payout-retry guard (#837) here:** `earlierPayoutInTheWay` counts a request as settled, and its reports and answers as dealt with, only while the fact is true. #811 still has to do it.
 
 Without this, every retry after a confirmed failure is refused for good: safe, but stuck. The payout-retry guard must read the same fact when it widens the check to every retry.
 

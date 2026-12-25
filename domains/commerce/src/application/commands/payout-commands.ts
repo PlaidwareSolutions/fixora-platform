@@ -35,6 +35,7 @@ import { moveTarget, precondition } from '../../domain/state-machines/common.js'
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import { answerDisagrees } from './payout-advance.js';
 import { payoutFailureInDoubt } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
@@ -114,6 +115,12 @@ export interface PayoutReleaseRequestDto {
 
 export interface StaffPayoutDto extends PayoutDto {
   readonly release_requests: readonly PayoutReleaseRequestDto[];
+  /**
+   * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
+   * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
+   * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
+   */
+  readonly unmatched_dispute_open: boolean;
 }
 
 /** Ids, amounts, states and Fixora times: never a provider or payee reference. */
@@ -180,6 +187,7 @@ export async function getPayoutAsStaff(
     return Object.freeze({
       ...toPayoutDto(payout),
       release_requests: Object.freeze(requests),
+      unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
     });
   });
 }
@@ -612,6 +620,9 @@ async function askRelease(
     if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {
       throw precondition('EARLIER_ANSWER_IN_CONFLICT');
     }
+    // G-COM-002-19: the earlier payout may still turn out to have been paid
+    const inTheWay = await earlierPayoutInTheWay(runtime, tx, { payoutId, userId: actor.userId });
+    if (inTheWay !== undefined) throw precondition(inTheWay);
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(

@@ -1,7 +1,8 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PayoutReadBasis,
-  latestSilentPayoutRead,
+  latestPayoutFailureRead,
+  listOwnAnswers,
   readPaymentCall,
   readPaymentCallStanding,
 } from '@fixora/platform-payments';
@@ -32,28 +33,37 @@ export async function isStuck(
   return attempts.at(-1)?.operationId === release.operationId;
 }
 
+/** The payouts the call's own answers named, also in an answer kept beside its record (G-COM-002-13). */
+async function namedByOwnAnswers(tx: Transaction, operationId: string): Promise<readonly string[]> {
+  return (await listOwnAnswers(tx, operationId)).flatMap(({ providerReference }) =>
+    providerReference === null ? [] : [providerReference],
+  );
+}
+
 type Reports = Awaited<ReturnType<PayoutRuntime['providerEvents']['payoutReportsOfCall']>>;
 
 const undeclinedOf = (reports: Reports): number => reports.filter((one) => !one.declined).length;
 
-/** The payout the call itself names, and every report about the request. */
+/** The payouts the call itself names, and every report about the request. */
 async function reportsOf(
   runtime: Pick<PayoutRuntime, 'providerEvents'>,
   tx: Transaction,
   release: Pick<PayoutReleaseIntent, 'operationId' | 'provider'>,
-): Promise<{ readonly own: string | null; readonly reports: Reports }> {
+): Promise<{ readonly own: readonly string[]; readonly reports: Reports }> {
   const { operationId, provider } = release;
   const call = await readPaymentCall(tx, operationId);
-  const own =
+  const recorded =
     call?.status === 'PENDING'
       ? call.providerReference
       : call?.status === 'SUCCEEDED' || call?.status === 'DECLINED'
         ? (call.fact?.providerReference ?? null)
         : null;
+  const own = [...(await namedByOwnAnswers(tx, operationId))];
+  if (recorded !== null) own.push(recorded);
   const reports = await runtime.providerEvents.payoutReportsOfCall(tx, {
     provider,
     operationId,
-    providerReference: own,
+    providerReferences: own,
   });
   return { own, reports };
 }
@@ -67,6 +77,7 @@ async function reportsOf(
  * - a report speaks of a payout and names none;
  * - the call's own answer is not in its record: it was lost, or it contradicted a settled record and is
  *   kept beside it (G-COM-002-13). It may name a payout that this read would not ask about;
+ * - an earlier attempt of the call was never answered: it may have made a payout nobody named;
  * - the operation id belongs to another request (`PROVIDER_CALL_MISMATCH`): its payout is not ours.
  */
 export async function stuckBasis(
@@ -77,16 +88,17 @@ export async function stuckBasis(
 ): Promise<PayoutReadBasis | undefined> {
   const { operationId } = release;
   if (!(await isStuck(runtime, tx, payout, release))) return undefined;
-  if (((await readPaymentCallStanding(tx, operationId))?.ownAnswer ?? null) === null) {
-    return undefined;
-  }
+  const call = await readPaymentCallStanding(tx, operationId);
+  const answered = call?.ownAnswer ?? null;
+  if (call === undefined || answered === null) return undefined;
+  if ((await listOwnAnswers(tx, operationId)).length < call.attempts) return undefined;
   const { reconciliation } = runtime;
   const mismatch = 'PROVIDER_CALL_MISMATCH';
   if ((await reconciliation.findOpenItemOfOperation(tx, operationId, mismatch)) !== undefined) {
     return undefined;
   }
   const { own, reports } = await reportsOf(runtime, tx, release);
-  const references = new Set<string>(own === null ? [] : [own]);
+  const references = new Set<string>(own);
   for (const report of reports) {
     if (report.providerReference !== null) references.add(report.providerReference);
     else if (!report.declined) return undefined;
@@ -109,8 +121,9 @@ type FailureRuntime = Pick<PayoutRuntime, 'reconciliation' | 'providerEvents'>;
 type EarlierRelease = Pick<PayoutReleaseIntent, 'operationId' | 'provider' | 'resolution'>;
 
 /**
- * The stored fact that a person confirmed the failure of a stuck request: its latest kept read found
- * every payout failed, none of its items is open, and every report since that read says failed too.
+ * The stored fact that a person confirmed the failure of a stuck request: a kept read found every
+ * payout failed, no later read showed one pending or paid, none of its items is open, every report since that read says failed too, and no
+ * answer of the call names a payout that the read did not ask about.
  * While the payout is stuck an item is always open, so a finding that nobody confirmed never counts.
  * A later report that says something else ends the fact for good, also once its item is closed.
  */
@@ -141,12 +154,15 @@ async function failureFound(
   release: EarlierRelease,
 ): Promise<'STANDS' | 'IN_DOUBT' | undefined> {
   if (release.resolution !== 'RECONCILIATION') return undefined;
-  const read = await latestSilentPayoutRead(tx, release.operationId);
-  const basis = read?.basis ?? null;
-  if (basis === null || read?.finding !== 'FAILED') return undefined;
+  const read = await latestPayoutFailureRead(tx, release.operationId);
+  if (read === undefined) return undefined;
+  if (read.contradicted) return 'IN_DOUBT';
+  const { basis } = read;
   if ((await openItemOfRelease(runtime, tx, release.operationId)) !== undefined) return 'IN_DOUBT';
-  const { reports } = await reportsOf(runtime, tx, release);
-  return undeclinedOf(reports) === basis.undeclined ? 'STANDS' : 'IN_DOUBT';
+  const { own, reports } = await reportsOf(runtime, tx, release);
+  if (undeclinedOf(reports) !== basis.undeclined) return 'IN_DOUBT';
+  // an own answer that landed since may name a payout the read did not ask about
+  return own.every((reference) => basis.references.includes(reference)) ? 'STANDS' : 'IN_DOUBT';
 }
 
 /** An open item that names this release, whoever opened it; `undefined` when none is open. */

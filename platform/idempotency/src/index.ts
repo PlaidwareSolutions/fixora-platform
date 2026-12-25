@@ -14,7 +14,13 @@
 export {
   CONSUMER_NAME_PATTERN,
   MAX_CONSUMER_NAME_LENGTH,
+  type ConsumerAround,
+  type ConsumerSteps,
+  type FileStep,
+  type RunTransaction,
   consumeOnce,
+  deliverEvent,
+  fileAround,
   consumerOperation,
   defineEventConsumer,
   isConsumerName,

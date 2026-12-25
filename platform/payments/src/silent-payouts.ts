@@ -12,6 +12,7 @@ import { type CallRow, amountsOf, sameMoney } from './record.js';
 import {
   INSERT_PAYOUT_READ_SQL,
   INSERT_STUCK_PAYOUT_READ_SQL,
+  LATEST_PAYOUT_FAILURE_READ_SQL,
   LATEST_PAYOUT_READ_SQL,
   READ_CALL_SQL,
   READ_STARTED_SQL,
@@ -41,6 +42,8 @@ export type SilentPayoutReadOutcome =
       readonly finding: SilentPayoutFinding;
       /** The stable code of a read the provider did not answer; `null` when it answered. */
       readonly failureCode: string | null;
+      /** A stuck payout's read: the provider showed one of its payouts pending or paid. */
+      readonly shownNotFailed: boolean;
     };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -126,7 +129,12 @@ export async function readSilentPayout(
     tx.query(INSERT_PAYOUT_READ_SQL, [operationId, finding, shown?.occurredAt ?? null, startedAt]),
   );
   if (kept.rowCount !== 1) return NOT_ACCEPTED;
-  return Object.freeze({ kind: 'READ', finding, failureCode });
+  return Object.freeze({
+    kind: 'READ',
+    finding,
+    failureCode,
+    shownNotFailed: finding === 'PAID',
+  });
 }
 
 /** What a read of a stuck payout asked about, and what was known then (G-COM-005-9). */
@@ -180,6 +188,7 @@ export async function readStuckPayout(
   const paid: Shown[] = [];
   const failed: Shown[] = [];
   let failureCode: string | null = null;
+  let shownNotFailed = false;
   for (const reference of references) {
     let answer: StatusAnswer;
     try {
@@ -196,6 +205,7 @@ export async function readStuckPayout(
     }
     if (!answer.found || answer.providerReference !== reference) break;
     const shown = { reference, occurredAt: answer.occurredAt };
+    if (answer.status !== 'DECLINED') shownNotFailed = true;
     if (answer.status === 'DECLINED') failed.push(shown);
     else if (answer.status === 'SUCCEEDED' && sameMoney(answer.amount, begun.asked)) {
       paid.push(shown);
@@ -214,9 +224,10 @@ export async function readStuckPayout(
       basis.reports,
       basis.undeclined,
       shown?.reference ?? null,
+      shownNotFailed,
     ]),
   );
-  return Object.freeze({ kind: 'READ', finding, failureCode });
+  return Object.freeze({ kind: 'READ', finding, failureCode, shownNotFailed });
 }
 
 interface Shown {
@@ -237,6 +248,44 @@ export interface SilentPayoutRead {
   readonly fact: PaymentProviderFact | null;
   /** What a read of a stuck payout rested on; `null` for a read of the call's one reference. */
   readonly basis: PayoutReadBasis | null;
+}
+
+/** The latest finding that every payout of a stuck request had failed (G-COM-005-9). */
+export interface PayoutFailureRead {
+  readonly basis: PayoutReadBasis;
+  /** A read that started later showed one of the payouts pending or paid. */
+  readonly contradicted: boolean;
+}
+
+/**
+ * That finding, also when a later read found nothing: a read the provider did not answer takes no
+ * finding away. `undefined` when no read found that they had failed.
+ */
+export async function latestPayoutFailureRead(
+  tx: Transaction,
+  operationId: string,
+): Promise<PayoutFailureRead | undefined> {
+  const where = 'latestPayoutFailureRead';
+  assertTransaction(tx, where);
+  assertOperationId(operationId, where);
+  const row = (
+    await tx.query<{
+      readonly asked_references: readonly string[];
+      readonly reports_seen: number;
+      readonly undeclined_reports_seen: number;
+      readonly contradicted: boolean;
+      readonly [column: string]: unknown;
+    }>(LATEST_PAYOUT_FAILURE_READ_SQL, [operationId])
+  ).rows[0];
+  if (row === undefined) return undefined;
+  return Object.freeze({
+    basis: Object.freeze({
+      references: Object.freeze([...row.asked_references]),
+      reports: row.reports_seen,
+      undeclined: row.undeclined_reports_seen,
+    }),
+    contradicted: row.contradicted,
+  });
 }
 
 interface ReadRow {

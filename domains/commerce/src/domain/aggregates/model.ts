@@ -565,6 +565,12 @@ export interface ReconciliationRepository {
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
   /**
+   * G-COM-005-7: whether the provider reported a dispute that no payment has, and nobody has looked at
+   * it: its `UNMATCHED_DISPUTE` item is open, or not opened yet. A report that a payment has since got
+   * does not count, also while its item is open: it refuses that payment's payout alone.
+   */
+  hasUnmatchedDispute(tx: Transaction): Promise<boolean>;
+  /**
    * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
    * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
    */
@@ -588,6 +594,11 @@ export interface ReconciliationRepository {
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
   closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
+  /**
+   * OD-COM-002-04: whether this person closed a `PROVIDER_ANSWER_CONFLICT` item about the payout: one
+   * that names the payout, or names or is linked by any of its release requests.
+   */
+  closedPayoutConflict(tx: Transaction, payoutId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -756,6 +767,16 @@ export interface FactAwaitingPerson {
   readonly since: Date;
 }
 
+/** One provider report about a payout, as `listPayoutRequestReports` answers it. */
+export interface PayoutRequestReport {
+  /** `null`: the report is joined to the payout and names none of its requests. */
+  readonly operationId: string | null;
+  /** The provider payout it names, when it names one. */
+  readonly providerReference: string | null;
+  readonly subject: ProviderEventFact['subject'];
+  readonly outcome: ProviderEventFact['outcome'];
+}
+
 /** A kept fact with its event, for the provider sweep. */
 export interface SweepFact {
   readonly event: ProviderEvent;
@@ -838,6 +859,14 @@ export interface ProviderEventRepository {
     },
   ): Promise<readonly ProviderEventFact[]>;
   /**
+   * G-COM-005-9: every provider report about the payout, with the request it is about, in the order
+   * the provider says they happened, then in the order they were received.
+   */
+  listPayoutRequestReports(
+    tx: Transaction,
+    payoutId: string,
+  ): Promise<readonly PayoutRequestReport[]>;
+  /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), as applied when it was received.
    */
@@ -847,16 +876,29 @@ export interface ProviderEventRepository {
   ): Promise<readonly (string | null)[]>;
   /**
    * G-COM-005-9: the provider payout each report about this release call named (`null` when it named
-   * none), one entry for each report, joined to the call, still held, or about the call's own payout.
+   * none), one entry for each report: joined to the call, still held, or without any request id but
+   * about one of `providerReferences` or a payout another report of this call named.
    */
   payoutReportsOfCall(
     tx: Transaction,
     input: {
       readonly provider: string;
       readonly operationId: string;
-      readonly providerReference: string | null;
+      readonly providerReferences: readonly string[];
     },
   ): Promise<readonly { readonly providerReference: string | null; readonly declined: boolean }[]>;
+  /**
+   * G-COM-002-19: whether a report that the payout named `providerReference` failed was applied to
+   * this release call. The same report again then says nothing new.
+   */
+  hasAppliedPayoutFailure(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReference: string;
+    },
+  ): Promise<boolean>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
   /**
