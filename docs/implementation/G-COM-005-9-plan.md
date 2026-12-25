@@ -1,6 +1,6 @@
 # G-COM-005-9: a stuck payout stays visible (plan)
 
-**Status:** section 1 to 4 built on this branch. Sections 5 and 6 are preparation; nothing in them is built.
+**Status:** sections 1 to 4 built. Sections 5 and 6 are preparation; nothing in them is built. **Question A was answered on 2026-12-24: A1, for test money** (record: pull request #764).
 **Register:** G-COM-005-9. **Follows:** OD-W6-08 option A, OD-W6-25 option A (a person resolves every mismatch), ADR-0019.
 **Review tier:** HIGH (payments). Test money only. No deployed service composes a payment provider.
 
@@ -29,7 +29,7 @@ In the last two, the contractor may already have been paid. The other endings (`
 | D-1 | **What "stuck" is** | The payout's state and its last request's result, read under that request's lock | A list of item kinds: a new kind would be forgotten |
 | D-2 | **Closing the item** | `ResolveReconciliationItem` refuses every item about that last request: `COMMERCE_RECONCILIATION_NOT_APPLICABLE`, reason `PAYOUT_STUCK`. An item about an earlier request closes as before, and the last one does too once the payout has moved | Letting staff close it and trusting them to remember |
 | D-3 | **A payout whose item was already closed** | The sweep (`commerce-reconcile-payments`, every 5 minutes) opens a new item, with the kind and the difference of the first one, naming the same request. It is announced like any item. It opens none while one is open | A script run once: it misses any later case |
-| D-4 | **What the sweep may do** | It asks the provider nothing and moves nothing | Sending again: that is the owner's question A |
+| D-4 | **What the sweep may do** | It asks the provider nothing and moves nothing | Sending again: that needs a person (question A, section 5) |
 
 No migration, no new item kind, no event change and no new permission. The published API description gains the reason `PAYOUT_STUCK`; the shape does not change.
 
@@ -37,19 +37,21 @@ No migration, no new item kind, no event change and no new permission. The publi
 
 ## 4. Acceptance mapped to tests
 
-`payouts.integration.test.ts`, "G-COM-005-9: a stuck payout never disappears": four ways to get stuck, each with the refusal, and each with an item closed earlier that the sweep shows again exactly once; a retry; an item about an earlier release; a payout that has moved; a payout already shown, which is not listed; and several sweeps at once, which show it once.
+`payouts.integration.test.ts`, "G-COM-005-9: a stuck payout never disappears": four ways to get stuck, each with the refusal, and each with an item closed earlier that the sweep shows again exactly once; reports that arrive later, which share the one open item whoever opened it; a retry; an item about an earlier release; a payout that has moved; a payout already shown, which is not listed; and several sweeps at once, which show it once.
 
 `proofs.integration.test.ts`, D-11, "a failed payout release": this older proof expected staff to close the item. It now expects the refusal, with the item still open and no audit row of a closing.
 
-**Broken by hand:** nine rules, each caught by a test and restored. Two were missed at first, because the search and the check under the lock cover for each other; the last two tests above were added for them.
+**Broken by hand:** ten rules, each caught by a test and restored. Two were missed at first, because the search and the check under the lock cover for each other; the last two tests of the list (not listed, several at once) were added for them.
 
 **Not covered here:** a payout that was never created. Its `PAYOUT_NOT_CREATED` item can still be closed, and then nothing shows it (register, item 2).
 
 ## 5. The way out: what every answer to question A needs
 
-Question A of the proposed amendment to ADR-0019 (pull request #764) asks when staff may send a payout again that Stripe did not take: within 24 hours by a second person (A1), within 24 hours by the same person (A2), or only after Stripe confirms (A3).
+Question A of the proposed amendment to ADR-0019 (pull request #764) asked when staff may send a payout again that Stripe did not take: within 24 hours by a second person (A1), within 24 hours by the same person (A2), or only after Stripe confirms (A3).
 
-**Already decided on 2026-12-24:** staff may send it again once Stripe confirms that the first one never went out. A1 and A2 add a quicker way inside 24 hours and still fall back to this one afterwards. **So the path of A3 is needed whatever the answer is.**
+**Answered 2026-12-24 (part-owner, test money only): A1, with a second person.** It covers only "too busy" and "could not be reached". A lost answer stays with a person, and after the window only Stripe's confirmation allows a new sending. The columns A2 and A3 stay as the record of what was compared.
+
+**Already decided on 2026-12-24:** staff may send it again once Stripe confirms that the first one never went out. A1 and A2 add a quicker way inside 24 hours and still fall back to this one afterwards. **So the path of A3 is needed as well.**
 
 | Part | A1 | A2 | A3 |
 | --- | --- | --- | --- |
@@ -67,11 +69,11 @@ Question A of the proposed amendment to ADR-0019 (pull request #764) asks when s
 
 **What the build must take from section 3:** the item may be one that the sweep opened again, so it is found by its request, not by the link on the request.
 
-## 6. Order when the answer arrives
+## 6. Order of the build
 
-1. The migration for the new record. Its shape does not depend on the answer.
-2. The checks and the application of the answer, shared by all three.
+1. The migration for the new record.
+2. The checks and the application of the answer, shared by both paths.
 3. The path "Stripe confirmed".
-4. For A1 or A2, the window and the same request id; for A1 also the second person.
+4. The window, the same request id and the second person (A1).
 
 It waits for #749 (merged) and #762.

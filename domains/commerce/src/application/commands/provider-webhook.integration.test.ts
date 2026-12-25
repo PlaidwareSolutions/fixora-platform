@@ -859,6 +859,10 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     );
     expect(fake.scripts.capture.callCount).toBe(1);
     expect(fake.sentOperationIds('capture')).toEqual([followUpOf(captured).operationId]);
+    // and that one charge names the second hold
+    expect(fake.sentInputs('capture')).toEqual([
+      expect.objectContaining({ authorizationReference: 'pi_second' }),
+    ]);
   });
 
   test('review MINOR-3: a webhook that settles an intent with an open unknown item names that item', async () => {

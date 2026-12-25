@@ -1325,6 +1325,56 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       expect(movesOf()).toEqual([['failPayoutRelease', 'FAILED', WEBHOOK_ACTOR]]);
     });
 
+    test('G-COM-005-9: reports about a stuck payout share one open item, whoever opened it', async () => {
+      const s = await held();
+      const followUp = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+      await app.payoutCalls.advance(followUp);
+      const reference = `po_${randomUUID().slice(0, 8)}`;
+      const report = () =>
+        deliver({
+          subject: 'PAYOUT_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: reference,
+          operationId: followUp.operationId,
+        });
+      /** As an item closed before the refusal existed: closed by a person in the record itself. */
+      const closedBefore = async () => {
+        const open = (await itemsOf(s.payout.id)).filter((item) => item.status === 'OPEN');
+        expect(open).toHaveLength(1);
+        await inTx((tx) =>
+          reconciliationRepository.resolveReconciliationItem(tx, {
+            id: String(open[0]?.id),
+            version: 1,
+            resolvedByUserId: STAFF,
+            resolvedAt: world.now,
+          }),
+        );
+      };
+      const openIds = async () =>
+        (await itemsOf(s.payout.id))
+          .filter((item) => item.status === 'OPEN')
+          .map((item) => item.id);
+
+      // the sweep opened it again: the request still links the closed one
+      await closedBefore();
+      await app.jobs.reconcilePayments({ now: world.now, batch: 1000 });
+      const [shownAgain] = await openIds();
+      expect(await report()).toEqual({ disposition: 'KEPT', reconciliationItemId: shownAgain });
+      expect(await openIds()).toEqual([shownAgain]);
+
+      // none is open: the first report opens one, and the next one is kept with it
+      await closedBefore();
+      const first = await report();
+      expect(first.disposition).toBe('RECONCILIATION');
+      expect(await report()).toEqual({
+        disposition: 'KEPT',
+        reconciliationItemId: first.reconciliationItemId,
+      });
+      expect(await openIds()).toEqual([first.reconciliationItemId]);
+      expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+    });
+
     describe('Part 10 (owner decision 2026-12-02): a staff member retries a failed payout', () => {
       /** A payout the provider reported failed before its release was applied. */
       async function failedPayout(): Promise<{
@@ -2744,6 +2794,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         ),
       );
       expect((await close(s, last?.id)).data.reconciliation_item.status).toBe('RESOLVED');
+      // the search itself leaves it out, not only the check under the lock
+      const listed = await inTx((tx) =>
+        payoutReleaseIntentRepository.listUnshownStuckReleases(tx, { limit: 1000 }),
+      );
+      expect(listed.map((one) => one.operationId)).not.toContain(followUp.operationId);
       await sweep();
       expect((await itemsOf(s.payout.id)).map((i) => i.status)).toEqual(['RESOLVED', 'RESOLVED']);
     });

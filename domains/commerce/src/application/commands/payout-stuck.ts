@@ -25,6 +25,19 @@ export async function isStuck(
   return attempts.at(-1)?.operationId === release.operationId;
 }
 
+/** An open item that names this release, whoever opened it; `undefined` when none is open. */
+export async function openItemOfRelease(
+  runtime: Pick<PayoutRuntime, 'reconciliation'>,
+  tx: Transaction,
+  operationId: string,
+): Promise<string | undefined> {
+  for (const kind of RECONCILIATION_KINDS) {
+    const open = await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind);
+    if (open !== undefined) return open;
+  }
+  return undefined;
+}
+
 /**
  * The sweep: a stuck payout whose items were all closed (possible before the refusal above) gets a
  * new one, of the kind and difference the release's own item had. `undefined`: nothing to show.
@@ -40,10 +53,7 @@ export async function showStuckPayout(
     if (payout === undefined) throw new Error('payout sweep: the intent names no payout');
     if (!(await isStuck(runtime, tx, payout, intent))) return undefined;
     const { reconciliation } = runtime;
-    for (const kind of RECONCILIATION_KINDS) {
-      const open = await reconciliation.findOpenItemOfOperation(tx, operationId, kind);
-      if (open !== undefined) return undefined;
-    }
+    if ((await openItemOfRelease(runtime, tx, operationId)) !== undefined) return undefined;
     const own =
       intent.reconciliationItemId === null
         ? undefined
