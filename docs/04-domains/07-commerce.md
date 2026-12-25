@@ -930,9 +930,23 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **Section 8 and section 15.** As in the amendments above. The audit record names the read and who confirmed it.
 - **Not covered.** A hold the provider reported without a reference, two different holds for one request (also when the call's own answer names the second one as still pending), and a raise of a hold: a person keeps the item. A second hold reported without naming the request or the first hold is not seen, so the payment can end beside it (register G-COM-005-15, before live keys).
 
+# Amendment 2026-12-25: the status read says whether the hold can be raised (FIX-HO-013 H-5; section 8)
+
+Recorded under the delegated authority of the engineering lead. No state, arrow, event, command or permission changes.
+
+- **`GetPaymentStatus`** also answers `hold_raise` for the newest payment: whether the payer can have the hold raised to the newly approved price (`AdjustAuthorization`, OD-W6-03). `NEEDED`: not asked for this price yet. `WAITING`: asked, no final answer yet. `NOT_RAISED`: the last request ended without a confirmed raise, and it may be asked again. `CHECKING`: the answer is unclear and an open item about it is with a person. Null: nothing to raise, or it cannot be asked now, for example because the approved price is equal or lower (OD-COM-003-02).
+- **The read and the command share one function,** so the read never offers what the command refuses. It is a statement at the time of the read; the command checks again.
+- **A price that Service Execution cannot give is a failed read,** never "nothing to raise".
+
 # Amendment 2026-12-25: who is paid after the work is completed (section 11; G-COM-002-21)
 
 This supersedes the words "the contractor company of the live assignment" in the amendment of 2026-11-27, section 11. The payee is the contractor company of the technician of the work order's **own** assignment, while it is live or once the completion of the work ended it. An assignment ended by a takeover, a cancellation, or an unrecorded or unknown reason names no payee, and `CreatePayment` is refused with `COMMERCE_PARTIES_UNAVAILABLE`. No other assignment of the request is read.
+
+# Amendment 2026-12-25: no new charge once a job is taken from a company (sections 7 and 11; G-COM-002-22)
+
+- **The rule.** `PreparePaymentEntry`, `AuthorizePayment`, `AdjustAuthorization`, `CapturePayment` and `RetryDeclinedCapture` are refused once the work order's own assignment ended by a takeover or a cancellation before the work was completed. The refusal is `COMMERCE_APPROVED_PRICE_UNAVAILABLE` with the reason `ASSIGNMENT_TAKEN_BACK`, or `ASSIGNMENT_END_UNKNOWN` when the end is unrecorded or unknown. Nothing is written.
+- **Before the send.** The same is asked again just before the provider is called. A job taken back sends nothing: the request is closed with a `WORK_ORDER_NOT_CHARGEABLE` item. An unknown end leaves it open for a person. Refunds, reads, confirmations and the answer of a request already sent never ask.
+- **Completed work stays payable.** This supersedes one sentence of the amendment for G-COM-002-21 above. While the work order is `COMPLETED` or `CUSTOMER_REVIEW`, an assignment ended by a takeover or a cancellation still names its company: Fulfillment had not yet heard of the completion. `CLOSED` refuses as before (OD-COM-004-01).
 
 # Amendment 2026-12-25: a refund is always sent (G-COM-002-23; sections 7 and 16)
 

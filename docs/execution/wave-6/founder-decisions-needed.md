@@ -174,6 +174,15 @@ These go to counsel as one package, like the counsel brief of 2026-11 (`docs/01-
 - **Blocks.** Release of FIX-HO-013 to real people.
 - **Recommendation.** Engineering holds all wording as server data marked "not for release", as the Wave 2 safety text and OD-W5-04 did.
 - **Placeholder until decided (fails closed).** Wording shown only in Development and Staging, marked not for release; no receipt is sent (Engagement is Wave 7).
+- **Drafts added 2026-12-25 for the owners and counsel (FIX-HO-013 H-5, raising the hold after a new total was approved).** Shown in Development and Staging only, marked not for release:
+  1. "You approved a new total. Your card still holds the earlier amount. You can ask the card provider to hold the new total. A hold is not a charge." Button: "Hold the new total".
+  2. "Fixora asked the card provider to hold the new total and has no final answer yet. This request never charges your card."
+  3. "Fixora has no confirmation that the new total is held. Nothing was charged." Button: "Try again".
+  4. "Fixora did not get a clear answer about holding the new total. A person at Fixora is checking it. This request never charges your card."
+  5. After the button: "Fixora asked the card provider to hold the new total. This page shows its answer once Fixora has it."
+  6. No connection: "This needs a connection, and nothing was sent. Connect, then try again."
+  7. The answer was lost: "Fixora could not confirm whether your request arrived. This page is reading what Fixora holds now. If it still offers to hold the new total, ask again; the same request is never sent twice."
+  8. Old sign-in: "For your security, holding a new total needs a sign-in from the last 15 minutes. Sign in again, then ask once more."
 
 ### OD-W6-13 Disputes, chargebacks and the evidence Fixora may send (counsel; privacy)
 
@@ -375,6 +384,7 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 - **Options.** (A) An equal price carries the existing hold over to the new scope version (an authorization record with no provider call). (B) A lower price captures only the new price under the existing hold (needs OD-COM-001-01 option B or C). (C) The existing hold is released and a new hold is taken for the new price.
 - **Recommendation.** None on the money: (A) for an equal price is mechanical; a lower price is a commercial choice about a partial capture, which is the founder's.
 - **Placeholder until decided (fails closed).** The raised hold is refused (`COMMERCE_AMOUNT_NOT_ALLOWED`, `HOLD_NOT_RAISED`), so the capture is refused (`HOLD_NOT_CURRENT`) and the case reaches a person through the OD-W6-08 path.
+- **On the homeowner's page (2026-12-25, FIX-HO-013 H-5).** After such a change the payment page offers nothing and says nothing about it: `hold_raise` is null. The homeowner sees the earlier hold beside the new total.
 
 ### OD-COM-003-03 States the specification gives no exit or no source (founder, with counsel for disputes; raised by the FIX-COM-003 plan; links OD-W6-06, OD-W6-07, OD-W6-13, FD-11 F-6)
 
@@ -631,16 +641,26 @@ Not a founder decision. OD-COM-004-01 lets a payment be created through completi
 - **Also found: the wrong company.** Staff take a priced job back from Ali and assign Ben. Until Ben's work order is made, Ali's is still open, and a payment created on it named Ben's company. Commerce looked by service request, not by work order.
 - **Built 2026-12-25 (on its branch).** The company comes from the work order's own assignment: a live one, or one ended by the completion. Any other end (takeover, cancellation, an unrecorded or unknown reason) names nobody and the payment is refused. Service Execution's `GetApprovedScopeVersion` now also answers the work order's assignment; Fulfillment answers how it ended. The rule is one function in Commerce, `assignmentStandingOf`, for G-COM-002-22 and the release of G-COM-004-1 too.
 - **A request cancelled after the work was completed can still be paid**, once Fulfillment has received the completion event. The work was done, and the homeowner is the one who asks (lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24; test money only).
-- **Refused, for a person:** a job that staff take over, or the homeowner cancels, after the work was completed but before Fulfillment has received the completion event. Its assignment then says takeover or cancelled for good, so nobody is named although the work was done. Shown over HTTP for the cancellation in review. To be corrected with G-COM-002-22.
+- **Completed, then cancelled or taken over before Fulfillment has received the completion event:** refused until G-COM-002-22, which corrects it: the work was done, so the company is paid.
 
 ### G-COM-002-22 A payment made before a job was taken back can still be held and charged (lead item; proven while building G-COM-002-21). **Blocks live keys.**
 
 Not a founder decision. Example: the homeowner's payment names Ali. Staff then take the job back from Ali, or the homeowner cancels it. The card can still be held, and staff can still press charge, for Ali.
 
-- **Proven** over HTTP with the real takeover and the real cancellation, and a scripted provider (`payment-after-completion.integration.test.ts`; that test states today's result and must be turned round by the fix).
+- **Proven** over HTTP with the real takeover and the real cancellation, and a scripted provider (`payment-after-completion.integration.test.ts`; the fix turned that test round).
 - **Why.** The hold and the charge read the approved price and the state of the work order. They do not ask how its assignment ended, and the work order stays open until the next one replaces it, or a person closes it. After that they are refused.
 - **The contractor is not paid out:** the payout is set up but never becomes payable, because it needs the completion of that work order, which can no longer come.
-- **Likely remedy (owed before any live provider key is composed).** The hold, the raise and the charge ask the same question about the assignment, also just before the send. A hold already made is G-COM-004-1. **Not built.**
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-22-plan.md`).** The card entry, the hold, the raise, the charge and another try of a declined charge ask the same question about the assignment, also just before the send. Work the company completed stays payable. A hold already made is G-COM-004-1.
+- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. Nobody is told: G-COM-002-27.
+
+### G-COM-002-27 A charge can land on a job that was taken back during the call, and nobody is told (lead item; found in the review of #883). **Blocks live keys.**
+
+Not a founder decision. Example: staff press charge for Ali's job. While the card provider is working, another staff member takes the job back from Ali. The homeowner is charged for a job that Ali no longer has.
+
+- **What happens now:** the charge is recorded once, as it happened, and Ali's payout never becomes payable. **No item is opened,** so nobody is told that the homeowner paid for nothing.
+- **Giving it back takes two steps.** A full refund of a payment that is only charged is refused (409, `FULL_REFUND_FROM_CAPTURED`, OD-COM-003-01), so staff need two partial refunds.
+- **Owed before any live provider key is composed, not built:** when a charge is recorded, ask once more how the job stands. If it was taken back before the work was completed, open an item for a person. The charge itself stays recorded.
+- **The opposite order, also rare (second review of #883, simulated):** a takeover lands while the technician's completion is still being saved, and both of Commerce's questions fall in between. Finished work is then closed as taken back: the payment stays `CAPTURE_PENDING`, a new charge is refused and an item is open. No money moves. **Owed before live keys:** a way to charge that finished work.
 
 ### G-COM-002-23 A refund of a closed or cancelled job was recorded and never sent (lead item; found while building G-COM-002-22). **Blocks live keys until this fix is merged.**
 
@@ -1149,6 +1169,14 @@ With exactly these conditions D also covers a payout withheld for another reason
 ### G-COM-005-19 A payout reported failed after a refused repeat cannot be paid (lead item; raised by the join of G-COM-005-9 and G-COM-002-19). **Blocks live keys.**
 
 Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed. The payout is `FAILED`, but staff cannot retry it (`EARLIER_REQUEST_UNDECIDED`): the call's last answer is about Ben's request and says nothing about Ana's. **Now:** no money can go out twice; the payout waits, and no command pays it. **What would settle it:** Stripe's own record of every payout named for that request, read by Fixora, showing that each one failed. **Likely remedy:** the read and confirm of G-COM-005-9 (pull request #823). It covers only a payout that is still `RELEASE_PENDING`, so it must also take a `FAILED` one in this state. Not a looser guard. **Deadline:** before live keys. Owner: the lead.
+
+### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
+
+Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
+
+### G-HO-013-H5-2 Whether Stripe raises a hold at all on Fixora's pricing is not confirmed (vendor confirmation; ADR-0021). **Blocks live keys.**
+
+Raising a hold uses Stripe's incremental authorization. Its availability on standard pricing is one of the open written confirmations of ADR-0021 (OD-W6-17), and it can also depend on the card. **Now, without it:** every raise would end as "not held" and every job with approved extra work would run into G-HO-013-H5-1. No money moves wrongly. **To do before live keys:** the written answer, and one raise in the provider's sandbox on a connected test account. Owner: an owner for the answer, the lead for the test.
 
 ### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
 

@@ -7,6 +7,7 @@ import { workChanges } from '../service-work/work-status';
 import {
   type AuthorizedScopeView,
   type PaymentView,
+  type RaiseView,
   parseAuthorizedScope,
   parsePayment,
   parsePaymentStatus,
@@ -36,6 +37,8 @@ export type ServicePayment =
       readonly scope: AuthorizedScopeView | null;
       /** The newest payment, or null while none exists. */
       readonly payment: PaymentView | null;
+      /** Whether the hold can be raised to a newly approved price, as the server states it (H-5). */
+      readonly raise: RaiseView | null;
     };
 
 export async function loadServicePayment(
@@ -94,6 +97,7 @@ export async function loadServicePayment(
       workMoves: workChanges(work.data.outcome),
       scope: parsedScope.view,
       payment: view,
+      raise: parsedStatus.kind === 'payment' ? parsedStatus.raise : null,
     }),
   };
 }
