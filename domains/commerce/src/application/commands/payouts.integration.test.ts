@@ -1190,7 +1190,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     async function deliver(data: {
       readonly subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID';
       readonly outcome: 'CONFIRMED' | 'DECLINED';
-      readonly providerReference: string;
+      readonly providerReference: string | null;
       readonly amountMinor?: bigint | null;
       readonly operationId?: string | null;
       readonly occurredAt?: Date;
