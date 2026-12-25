@@ -321,7 +321,7 @@ export async function startPayeeOnboardingCommand(
       { operation: 'onboardPayee', input: { operationId, payeeOrganizationId } },
       contextOf(operationId, input.cancellation),
       {
-        // a person may have ended the ask since it was read (`wasNeverTaken`): nothing goes out then
+        // a person may have ended the ask since it was read (`mayEndUntaken`): nothing goes out then
         beforeSend: async (tx) => {
           const now = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
           if (now?.resolution !== null) throw unavailable();

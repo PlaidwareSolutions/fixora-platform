@@ -2993,7 +2993,7 @@ export type RecoverCustomerRecordRequest = {
   readonly provider_created_at?: string;
 };
 
-/** What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but Fixora already holds that one for someone else, or another one for this homeowner; nothing changes. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken and nothing was made; the item may be closed (resolveReconciliationItem), and the homeowner's next try asks anew. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that Fixora holds for someone else, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference. */
+/** What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but Fixora already holds that one for someone else, or another one for this homeowner; nothing changes. A REPEAT answers TAKEN, and sends nothing, when Fixora already holds one for this homeowner. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken and nothing was made; REPEAT may send it again within 23 hours of the first try; afterwards, or at once when the provider refused it, the item may be closed (resolveReconciliationItem), and the homeowner's next try asks anew. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that Fixora holds for someone else, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference. */
 export type RecoverCustomerRecordResponse = {
   readonly payment_id: string;
   readonly reconciliation_item_id: string;
@@ -3194,6 +3194,7 @@ export type PaymentStatusResponse = {
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
     readonly version: number;
     readonly state_changed_at: string;
+    readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
   } | null;
 };
 

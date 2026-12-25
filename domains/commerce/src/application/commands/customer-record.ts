@@ -5,6 +5,7 @@ import type { CustomerReferenceIntent } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import { closeItem } from './advance.js';
 import {
+  ReferenceAlreadyStored,
   type ReferenceStanding,
   hasOpenConflict,
   replaceWithConflict,
@@ -126,13 +127,17 @@ async function recordAsk(
         payeeReference: payee.providerPayeeReference,
       },
     },
-    stillOpen: async (inner: Transaction) =>
-      requireRecoverable(
-        runtime,
+    stillSendable: async (inner: Transaction) => {
+      const now = await runtime.customerReferences.lockIntent(inner, operationId);
+      await requireRecoverable(runtime, inner, itemId, now);
+      const own = await runtime.profiles.loadProfileReference(
         inner,
-        itemId,
-        await runtime.customerReferences.lockIntent(inner, operationId),
-      ),
+        intent.payerUserId,
+        intent.provider,
+        intent.payeeOrganizationId,
+      );
+      if (own !== undefined) throw new ReferenceAlreadyStored();
+    },
     isHeld: async (inner: Transaction, reference: string) =>
       (await standing(runtime, inner, intent, reference)) === 'TAKEN',
     store: async (inner: Transaction, reference: string) => {

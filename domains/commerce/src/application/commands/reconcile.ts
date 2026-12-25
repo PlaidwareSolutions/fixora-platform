@@ -20,7 +20,7 @@ import type { PayoutRuntime } from './payout-commands.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import { isLastSignOfStuckRequest } from './stuck-requests.js';
-import { type CustomerReferenceRuntime, wasNeverTaken } from './held-asks.js';
+import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -306,7 +306,7 @@ export async function resolveReconciliationItemCommand(
         const ask = await runtime.customerReferences.lockIntent(tx, linkedOperation);
         if (ask?.paymentId === paymentId) {
           if (ask.resolution === null) {
-            if (!(await wasNeverTaken(runtime, tx, itemId, ask.operationId))) {
+            if (!(await mayEndUntaken(runtime, tx, itemId, ask.operationId))) {
               throw notApplicable('INTENT_OPEN');
             }
             untaken = ask.operationId;

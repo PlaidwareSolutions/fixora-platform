@@ -24,6 +24,7 @@ const ID = (n: number) => `00000000-0000-4000-8000-0000000000${String(n)}`;
 const LIMITS = {
   maxPhotoBytes: 1000,
   maxPhotoPixels: 1000,
+  maxPhotoSidePixels: 1000,
   timeoutMs: 1000,
   maxReadsAtOnce: 1,
   callCostCeilingMicroUsd: 500,
@@ -299,6 +300,7 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
   test.each([
     'maxPhotoBytes',
     'maxPhotoPixels',
+    'maxPhotoSidePixels',
     'timeoutMs',
     'maxReadsAtOnce',
     'callCostCeilingMicroUsd',

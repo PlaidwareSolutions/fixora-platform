@@ -13,7 +13,7 @@ import {
 
 import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/commerce-application-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
-import { requireTimeOrAnswer } from './held-asks.js';
+import { ReferenceAlreadyStored, requireTimeOrAnswer } from './held-asks.js';
 import { reasonText } from './reason-text.js';
 import { type CommerceRuntime, requestInvalid, requireProviders } from './runtime.js';
 
@@ -34,16 +34,19 @@ export const RECOVERY_RESULTS = Object.freeze([
   'NONE',
   /** More than one was found: nothing here settles that. */
   'SEVERAL',
-  /** One was found, but Fixora holds it for someone else, or another one for this party. */
+  /**
+   * One was found, but Fixora holds it for someone else, or another one for this party. After `REPEAT`:
+   * Fixora holds one for this party, so nothing was sent.
+   */
   'TAKEN',
   /** The provider's list could not be read to its end. */
   'UNREADABLE',
   /** The provider has answered meanwhile; `CONFIRM` or `REPEAT` records that answer and sends nothing. */
   'ANSWERED',
   /**
-   * The request was not taken, so nothing was made. It may be repeated within the window; or a person
-   * closes the item, which ends the request, and the next ordinary one asks anew. Until then the
-   * ordinary request is held.
+   * The request was not taken, so nothing was made. It may be repeated within the window; after it, or
+   * at once when the provider refused, a person closes the item, which ends the request, and the next
+   * ordinary one asks anew. Until then the ordinary request is held.
    */
   'NOT_TAKEN',
   /** A request is on its way. */
@@ -132,8 +135,11 @@ export async function requireAllowedNow(
 export interface RecoverableAsk {
   readonly provider: string;
   readonly call: RecordCallRequest;
-  /** Under the ask's lock: `requireRecoverable`, said again just before a send. */
-  readonly stillOpen: (tx: Transaction) => Promise<void>;
+  /**
+   * Under the ask's lock, just before a send: `requireRecoverable` again, and `ReferenceAlreadyStored`
+   * when Commerce holds a reference for this party, however it was stored.
+   */
+  readonly stillSendable: (tx: Transaction) => Promise<void>;
   /** Whether Commerce holds this reference for someone else, or another one for this party. */
   readonly isHeld: (tx: Transaction, reference: string) => Promise<boolean>;
   /** Stores the reference once and closes the item, or hands two different answers to a person. */
@@ -183,14 +189,20 @@ export async function recoverRecord(
   };
 
   if (action === 'REPEAT') {
-    const sent = await callPaymentProvider(database, providers, ask.call, context, {
-      repeatUnclear: true,
-      // the last moment before the send, under the ask's lock
-      beforeSend: async (tx) => {
-        await ask.stillOpen(tx);
-        await requireRepeatWindow(tx, operationId);
-      },
-    });
+    let sent;
+    try {
+      sent = await callPaymentProvider(database, providers, ask.call, context, {
+        repeatUnclear: true,
+        // the last moment before the send, under the ask's lock
+        beforeSend: async (tx) => {
+          await ask.stillSendable(tx);
+          await requireRepeatWindow(tx, operationId);
+        },
+      });
+    } catch (error) {
+      if (error instanceof ReferenceAlreadyStored) return outcome('TAKEN');
+      throw error;
+    }
     switch (sent.kind) {
       case 'MISMATCH':
         throw notApplicable('NOT_RECOVERABLE');

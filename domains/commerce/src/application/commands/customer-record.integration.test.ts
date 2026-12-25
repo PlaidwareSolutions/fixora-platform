@@ -381,6 +381,48 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect(await stored(one.job)).toEqual(['acct_payee/cus_by_hand']);
   });
 
+  test('asking again sends nothing while the homeowner already has a record, stored without a provider call', async () => {
+    const one = await held();
+    await storeWithoutCall(one.job, 'acct_payee/cus_by_hand_2');
+    expect(await one.recover('REPEAT')).toMatchObject({
+      result: 'TAKEN',
+      provider_created_at: null,
+    });
+    expect(fake.scripts.createCustomerReference.callCount).toBe(1);
+    expect(await callOf(one.operationId)).toBe('UNKNOWN');
+    expect(await resolutions(one.job)).toEqual([null]);
+    expect((await items(one.paymentId)).map(({ status }) => status)).toEqual(['OPEN']);
+    expect(await stored(one.job)).toEqual(['acct_payee/cus_by_hand_2']);
+  });
+
+  test('two people find the same conflict: it is audited once', async () => {
+    const holder = await held();
+    fake.scripts.createCustomerReference.script(made(holder.reference));
+    await holder.recover('REPEAT');
+    const one = await held();
+    await inTx((tx) =>
+      setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: holder.reference }),
+    );
+    let second: string | undefined;
+    afterTransaction = {
+      left: 1,
+      work: async () => {
+        second = (await one.recover('CONFIRM')).result;
+      },
+    };
+    expect(await one.recover('CONFIRM')).toMatchObject({ result: 'CONFLICT' });
+    expect(second).toBe('CONFLICT');
+    expect(await audited(one.paymentId)).toEqual([
+      'payment.customer-reference.confirm',
+      'payment.customer-reference.confirm',
+      'payment.customer-reference.conflict',
+    ]);
+    expect((await items(one.paymentId)).map(({ kind, status }) => ({ kind, status }))).toEqual([
+      { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
+      { kind: 'PROVIDER_ANSWER_CONFLICT', status: 'OPEN' },
+    ]);
+  });
+
   test('the very record that was found is already stored for this homeowner: confirming ends the request', async () => {
     const one = await held();
     await storeWithoutCall(one.job, one.reference);
@@ -488,8 +530,16 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
         }),
       );
     expect(await recover('LOOK')).toMatchObject({ result: 'NOT_TAKEN' });
-    // the homeowner waits for the person, and after 23 hours asking again is over
+    // the homeowner waits for the person, who may send the same request again, under the same id
     expect((await appRejection(prepare(job, paymentId))).code).toBe('COMMERCE_PAYMENT_ENTRY_HELD');
+    expect(await appRejection(close(paymentId, itemId))).toMatchObject({
+      details: { reason: 'INTENT_OPEN' },
+    });
+    fake.scripts.createCustomerReference.script(
+      scriptedFailure(PROVIDER_UNAVAILABLE, 'createCustomerReference'),
+    );
+    expect(await recover('REPEAT')).toMatchObject({ result: 'NOT_TAKEN' });
+    // after 23 hours that is over, and only then may the item be closed
     await inTx((tx) => ageTestPaymentCall(tx, operationId, 23 * HOUR + 1));
     expect(await appRejection(recover('REPEAT'))).toMatchObject({
       details: { precondition: 'REPEAT_WINDOW_OVER' },
@@ -500,6 +550,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect((await audited(paymentId)).sort()).toEqual([
       'payment.customer-reference.close',
       'payment.customer-reference.look',
+      'payment.customer-reference.repeat',
       'payment.reconciliation-item.resolve',
     ]);
     const reference = `acct_payee/cus_${randomUUID()}`;
@@ -508,8 +559,18 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     await appRejection(prepare(job, paymentId));
     expect(await stored(job)).toEqual([reference]);
     const sent = fake.sentInputs('createCustomerReference');
-    expect(sent).toHaveLength(2);
-    expect(sent[1]).not.toEqual(sent[0]);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).not.toEqual(sent[0]);
+  });
+
+  test('the provider refused the only request: its item may be closed at once, which ends the request', async () => {
+    const one = await held();
+    await inTx((tx) => setTestPaymentCall(tx, one.operationId, 'REFUSED'));
+    expect((await close(one.paymentId, one.itemId)).data.reconciliation_item.status).toBe(
+      'RESOLVED',
+    );
+    expect(await resolutions(one.job)).toEqual(['NOT_APPLIED']);
   });
 
   test('closing the item stays refused while the request may have made a record', async () => {

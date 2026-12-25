@@ -7,7 +7,7 @@ import { COMMERCE_RECONCILIATION_NOT_APPLICABLE } from '../../domain/errors/comm
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
 import type { CommerceEventActor } from '../ports/ports.js';
 import type { ReconciliationKind } from './advance.js';
-import { wasNeverTaken } from './held-asks.js';
+import { mayEndUntaken } from './held-asks.js';
 import { auditOnboarding } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -134,7 +134,7 @@ export async function resolveUnmatchedItemCommand(
     if (item.status !== 'OPEN') throw refused('RESOLVED');
     if (onboarding?.resolution === null) {
       // the company would stay refused with nothing showing it
-      if (!(await wasNeverTaken(runtime, tx, item.id, onboarding.operationId))) {
+      if (!(await mayEndUntaken(runtime, tx, item.id, onboarding.operationId))) {
         throw refused('INTENT_OPEN');
       }
       // the provider never made the account: the request ends with its item

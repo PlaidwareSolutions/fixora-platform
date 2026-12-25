@@ -126,7 +126,7 @@ async function recordAsk(
       operation: 'onboardPayee' as const,
       input: { operationId: intent.operationId, payeeOrganizationId },
     },
-    stillOpen: async (inner: Transaction) =>
+    stillSendable: async (inner: Transaction) =>
       requireRecoverable(runtime, inner, itemId, await locked(inner)),
     isHeld: async (inner: Transaction, reference: string) =>
       (await standing(inner, reference)) === 'TAKEN',
