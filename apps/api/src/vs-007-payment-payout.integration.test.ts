@@ -1843,6 +1843,22 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     }
     expect([...checked].sort()).toEqual([...Object.keys(MONEY_STEPS), 'reconcilePayment'].sort());
 
+    // `recorded_at` has whole milliseconds and `id` is random, so two events of one change can tie:
+    // a tie is read in the order the change appends them. Events of different instants keep theirs.
+    const SAME_INSTANT_ORDER = [
+      'payment_created',
+      'payment_authorized',
+      'payment_captured',
+      'reconciliation_exception_created',
+      'payment_capture_failed',
+      'refund_requested',
+      'refund_completed',
+      'payout_eligible',
+      'payout_held',
+      'payout_failed',
+      'payout_released',
+      'payout_paid',
+    ];
     const eventsOf = async (job: Job) =>
       (
         await sql<{ name: string }>(
@@ -1850,8 +1866,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
             WHERE event_type LIKE 'fixora.commerce.%'
               AND (aggregate_id = $1 OR payload_json->>'payment_id' = $1::text
                    OR aggregate_id IN (SELECT id FROM commerce.payouts WHERE payment_id = $1))
-            ORDER BY recorded_at, id`,
-          [job.paymentId],
+            ORDER BY recorded_at, array_position($2::text[], event_type), id`,
+          [job.paymentId, `{${SAME_INSTANT_ORDER.map((name) => `${COM}${name}`).join(',')}}`],
         )
       ).map((one) => one.name.replace(COM, ''));
     const seen = Object.fromEntries(
