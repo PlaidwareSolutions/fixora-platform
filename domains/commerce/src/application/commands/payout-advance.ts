@@ -345,7 +345,6 @@ async function notTakenNow(
   return Object.freeze({ ...outcome, result: now });
 }
 
-
 export async function applyPayoutOutcome(
   runtime: PayoutRuntime,
   tx: Transaction,

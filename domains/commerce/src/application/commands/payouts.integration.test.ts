@@ -1918,6 +1918,55 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
       });
 
+      test('G-COM-002-13: a failure is reported while the repeat is out, and its answer "it was made" is saved but nobody is told: no retry, then one item from the sweep', async () => {
+        const { s, operationId } = await notTaken();
+        // the first attempt's "too busy" was dealt with; that mark says nothing about the repeat
+        const kept = () => inTx((tx) => keptCallAnswers(tx, operationId));
+        expect(await kept()).toEqual([true]);
+        const asked = await repeat(s.payout.id);
+        const failing = failingDatabase(db(), 'STOP');
+        const reference = `po_${randomUUID().slice(0, 8)}`;
+        const stopping = composeFor(
+          failing.database,
+          world,
+          registerPaymentProviders({
+            gateway: fake.gateway,
+            payouts: {
+              ...fake.payouts,
+              createPayout: async () => {
+                await deliver({
+                  subject: 'PAYOUT_RELEASE',
+                  outcome: 'DECLINED',
+                  providerReference: reference,
+                  amountMinor: null,
+                  operationId,
+                });
+                failing.arm();
+                return {
+                  status: 'SUCCEEDED',
+                  providerReference: reference,
+                  amount: usd(8_700n),
+                  occurredAt: PROVIDER_TIME,
+                } as never;
+              },
+            },
+          }),
+        );
+        await expect(stopping.payoutCalls.advance(followUpOf(asked))).rejects.toThrow();
+        expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+        expect(await kept()).toEqual([true, false]);
+        expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+        // the money may have left, so no new request goes out, before anyone was told and after
+        expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_ANSWER_IN_CONFLICT');
+        const told = ['PROVIDER_ANSWER_CONFLICT:OPEN', 'PROVIDER_NOT_APPLIED:OPEN'];
+        await sweep();
+        await sweep();
+        expect(await itemStates(s.payout.id)).toEqual(told);
+        expect(await kept()).toEqual([true, true]);
+        expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_ANSWER_IN_CONFLICT');
+        expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+      });
+
       /** The first request was recorded as not taken; its repeat ends with `answer`, a "no". */
       const turnedDown = async (answer: ScriptedOutcome<unknown>) => {
         const one = await notTaken();
