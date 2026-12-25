@@ -2428,11 +2428,12 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       /**
        * Every order of up to three different reports about a request whose every attempt was turned
        * down. The place in the row is the provider's own time; each row is delivered in that order and
-       * in the opposite one. One payout (X) is named with our request id or only by its reference; a
-       * third report names a payout Fixora does not know and no request.
+       * in the opposite one. One payout (X) is reported with our request id, only by its reference, or
+       * with our request in the payout's own data (G-COM-002-20). A second one is known by that data
+       * only. A third report names a payout Fixora does not know and no request (part 3, not built).
        */
       const WHAT = { made: 'PAYOUT_RELEASE', paid: 'PAYOUT_PAID', failed: 'PAYOUT_PAID' } as const;
-      const WHOSE = ['own id', 'by reference', 'unknown'] as const;
+      const WHOSE = ['own id', 'by reference', 'own data', 'second, own data', 'unknown'] as const;
       type Kind = readonly [keyof typeof WHAT, (typeof WHOSE)[number]];
       const KINDS: readonly Kind[] = (['made', 'paid', 'failed'] as const).flatMap((what) =>
         WHOSE.map((whose) => [what, whose] as const),
@@ -2462,14 +2463,32 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
             for (const order of ORDERS.filter((_, row) => row % each === share)) {
               for (const late of [false, true]) {
                 const x = `po_${randomUUID().slice(0, 8)}`;
-                const known = order.some(([, whose]) => whose === 'own id');
+                const known = order.some(([, whose]) => whose === 'own id' || whose === 'own data');
                 const aboutX = order.flatMap(([what, whose]) =>
-                  whose === 'own id' || (known && whose === 'by reference') ? [what] : [],
+                  whose === 'own id' || whose === 'own data' || (known && whose === 'by reference')
+                    ? [what]
+                    : [],
+                );
+                const aboutSecond = order.flatMap(([what, whose]) =>
+                  whose === 'second, own data' ? [what] : [],
                 );
                 const arrivals = order.map(([what, whose], place) => ({
                   subject: WHAT[what],
                   outcome: what === 'failed' ? ('DECLINED' as const) : ('CONFIRMED' as const),
-                  providerReference: whose === 'unknown' ? `${x}_unknown` : x,
+                  providerReference:
+                    whose === 'unknown'
+                      ? `${x}_unknown`
+                      : whose === 'second, own data'
+                        ? `${x}_second`
+                        : x,
+                  ...(whose === 'own data' || whose === 'second, own data'
+                    ? {
+                        named: {
+                          request: operationId,
+                          account: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+                        },
+                      }
+                    : {}),
                   operationId: whose === 'own id' ? operationId : null,
                   amountMinor: what === 'failed' ? null : 8_700n,
                   occurredAt: minute(place),
@@ -2516,7 +2535,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
                   throw undo;
                 });
                 await expect(run, name).rejects.toBe(undo);
-                const failedForGood = aboutX.at(-1) === 'failed' && !aboutX.includes('paid');
+                const failedForGood = [aboutX, aboutSecond].every(
+                  (about) =>
+                    about.length === 0 || (about.at(-1) === 'failed' && !about.includes('paid')),
+                );
                 if (said === 'ALLOWED') allowed += 1;
                 // what is not failed cannot be retried at all; what is must have failed for good
                 expect({ name, said }).toEqual({
@@ -2535,7 +2557,56 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(allowed).toBeGreaterThan(0);
           expect(calls()).toBe(before);
         },
-        240_000,
+        600_000,
+      );
+
+      test.each([
+        ['the payout that failed', false],
+        ["a second payout, named in that payout's own data only", true],
+      ])(
+        'G-COM-005-19, G-COM-002-20: a "paid" report about %s, still being saved while the allowed retry is claimed: nothing is sent',
+        async (_name, second) => {
+          const { s, operationId } = await turnedDown(declined());
+          const failed = await madeThenFailed(operationId);
+          await closeItems(s);
+          const again = followUpOf(await retry(s.payout.id, STAFF));
+          const before = calls();
+          let saved: () => void = () => undefined;
+          let commit: () => void = () => undefined;
+          const isSaved = new Promise<void>((resolve) => (saved = resolve));
+          const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+          const reporting = deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'CONFIRMED',
+            providerReference: second ? `${failed}_second` : failed,
+            occurredAt: minute(2),
+            ...(second
+              ? {
+                  named: {
+                    request: operationId,
+                    account: `acct_${s.payeeOrganizationId.slice(0, 8)}`,
+                  },
+                }
+              : {}),
+            beforeCommit: () => {
+              saved();
+              return mayCommit;
+            },
+          });
+          await isSaved;
+          const sending = app.payoutCalls.advance(again);
+          // it waits for the report's lock, or it sent
+          await vi.waitFor(async () => {
+            const waiting = await rows(
+              "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payout_release_intents%'",
+            );
+            expect(calls() - before + waiting.length).toBeGreaterThan(0);
+          });
+          commit();
+          await reporting;
+          expect(await sending).toMatchObject({ reconciliationKind: 'PROVIDER_CALL_NOT_SENT' });
+          expect(calls()).toBe(before);
+        },
       );
 
       test.each([
