@@ -29,9 +29,10 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // FIX-COM-004 Part 3: the provider sweep's bound read and its re-settlement of a recorded event
 // (the payments package's own transaction) are held to the same rule
 // G-COM-002-6: the payout creation sweep's fee read of a recorded capture, held to the same rule
+// G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
 // G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readSilentPayout)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readSilentPayout|findCreatedRecord|confirmCreatedRecord)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -45,6 +46,9 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/capture-check.ts',
   // FIX-COM-002 Part 11 (plan P11-D4): a staff member's onboarding start, one non-money call
   'commands/payee-onboarding.ts',
+  // G-COM-002-9, G-COM-002-11 (b): a staff member settles an unclear customer record or payee
+  // account through one shared path; its calls move no money
+  'commands/record-recovery.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
@@ -167,7 +171,20 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
       'commands/payment-entry.ts',
       'commands/payment-entry.ts',
       'commands/payout-advance.ts',
+      'commands/record-recovery.ts',
     ]);
+    // G-COM-002-9, G-COM-002-11 (b): the shared staff repeat sends what its two commands name: one
+    // operation each, and neither moves money
+    for (const [name, operation] of [
+      ['commands/customer-record.ts', 'createCustomerReference'],
+      ['commands/payee-account.ts', 'onboardPayee'],
+    ] as const) {
+      const command = sources.find((s) => s.name === name);
+      if (command === undefined) throw new Error(`scan missed ${name}`);
+      expect([...command.text.matchAll(/\boperation: '(\w+)'/g)].map((m) => m[1])).toEqual([
+        operation,
+      ]);
+    }
     const onboarding = sources.find((s) => s.name === 'commands/payee-onboarding.ts');
     if (onboarding === undefined) throw new Error('scan missed payee-onboarding.ts');
     expect(

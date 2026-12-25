@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 282 lines below, **20 are met, 247 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 284 lines below, **20 are met, 249 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -350,11 +350,11 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 63 blocking, 5 not checked.
+3 met, 68 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
-| Z-1 | G-COM-002-9: a payer can stay on hold after an unclear customer record | Engineering | blocking | "Blocks live keys" |
+| Z-1 | G-COM-002-9: a payer can stay on hold after an unclear customer record | Engineering | blocking | "Blocks live keys". A staff command exists for test money. Still open: the sandbox run, nothing found after 23 hours, and two different answers, which no command settles |
 | Z-2 | G-COM-002-10: a payout the provider never confirms | Engineering | met | Built and merged (FIX-COM-002 plan, Part 13) |
 | Z-3 | G-COM-002-11: no new sign-up link for a contractor whose link lapsed | Engineering | blocking | Due before real payouts |
 | Z-4 | G-COM-002-12: a disputed payout can drop out of sight | Owner; engineering | blocking | "Blocks live keys"; one question waits for the owner |
@@ -428,6 +428,8 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-77 | G-COM-002-25: a refused refund that is later reported as declined can never be asked for again | Engineering | blocking | "Blocks live keys". Proven. Too little can be refunded, never too much. A fix is proposed, not built |
 | Z-78 | G-COM-002-26: a refund is still sent when the payment becomes disputed after staff asked for it | Engineering | blocking | "Blocks live keys". Proven. The homeowner may get the money back twice, from Fixora and from her bank. Not built |
 | Z-79 | G-COM-002-27: a charge can land on a job that was taken back during the call, and nobody is told | Engineering | blocking | "Blocks live keys". An item must be opened. Until then staff must notice it, and need two partial refunds to give everything back. Not built |
+| Z-80 | G-COM-002-28: a second, different customer record or company account can go unnoticed when the server stops at the wrong moment | Engineering | blocking | "Blocks live keys". Reproduced in review. No money moves. Not built |
+| Z-81 | OD-COM-002-06: one person can receive a company's setup address and later release its payouts | Owner | blocking | To be answered before live keys. Today one administrator role holds both permissions |
 
 ## 14. Refusals that stay
 

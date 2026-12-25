@@ -45,10 +45,11 @@ import { answerDisagrees } from './payout-advance.js';
 import { mayRepeat } from './payout-repeat.js';
 import {
   closeItemsOfReplaced,
-  earlierRequestsRefuse,
   lockReleaseRequests,
+  mayStartAgain,
+  newRequestRefusal,
 } from './payout-start-again.js';
-import { payoutFailureInDoubt } from './payout-stuck.js';
+import { payoutFailureInDoubt, stuckReadStep } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -126,13 +127,21 @@ export interface PayoutReleaseRequestDto {
   readonly provider_answer: ProviderAnswerDto;
 }
 
+export type StuckStep = 'START_NEW' | 'ASK_PROVIDER' | 'CONFIRM_FOUND';
+
 export interface StaffPayoutDto extends PayoutDto {
   readonly release_requests: readonly PayoutReleaseRequestDto[];
   /**
-   * G-COM-005-9: the command that can move a payout which is stuck in `RELEASE_PENDING`, or `null`. A
+   * G-COM-005-9: `RepeatPayoutRelease` can move this payout, which is stuck in `RELEASE_PENDING`. A
    * hint about the payout, not about the reader: the command checks everything again.
    */
   readonly way_out: 'SEND_SAME_AGAIN' | null;
+  /**
+   * The same hint for what else moves a stuck payout: `StartPayoutAgain` (`START_NEW`), or
+   * `ReconcilePayout` (`ASK_PROVIDER`: it can be read; `CONFIRM_FOUND`: what the latest read found can
+   * be confirmed too). A field of its own: a published list of values does not grow (FIX-API-002).
+   */
+  readonly stuck_step: StuckStep | null;
   /**
    * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
    * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
@@ -178,6 +187,21 @@ export function toReleaseRequestDto(
   });
 }
 
+/** Each command's own rule answers, asked without a person. */
+async function waysOut(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  last: PayoutReleaseIntent | undefined,
+): Promise<Pick<StaffPayoutDto, 'way_out' | 'stuck_step'>> {
+  if (!('refusal' in (await mayRepeat(runtime, tx, payout, last)))) {
+    return { way_out: 'SEND_SAME_AGAIN', stuck_step: null };
+  }
+  const startNew = await mayStartAgain(runtime, tx, payout, last);
+  const stuck_step = startNew ? 'START_NEW' : await stuckReadStep(runtime, tx, payout, last);
+  return { way_out: null, stuck_step };
+}
+
 export async function getPayoutAsStaff(
   runtime: PayoutRuntime,
   payoutId: string,
@@ -206,10 +230,7 @@ export async function getPayoutAsStaff(
     return Object.freeze({
       ...toPayoutDto(payout),
       release_requests: Object.freeze(requests),
-      way_out:
-        'refusal' in (await mayRepeat(runtime, tx, payout, intents.at(-1)))
-          ? null
-          : ('SEND_SAME_AGAIN' as const),
+      ...(await waysOut(runtime, tx, payout, intents.at(-1))),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
     });
   });
@@ -701,16 +722,7 @@ async function askRelease(
     if (ask === START_AGAIN && retried?.resolution !== 'RECONCILIATION') {
       throw precondition('EARLIER_REQUEST_UNDECIDED');
     }
-    // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
-    if (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId)) {
-      throw precondition('SECOND_PERSON_NEEDED');
-    }
-    // Part 14 (P14-D3): the provider may have made the payout it also reported failed
-    if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {
-      throw precondition('EARLIER_ANSWER_IN_CONFLICT');
-    }
-    // G-COM-002-19, G-COM-005-9 (C, D): an earlier request may still turn out to have paid
-    const refused = await earlierRequestsRefuse(runtime, tx, { payoutId, userId: actor.userId });
+    const refused = await newRequestRefusal(runtime, tx, payout, retried, actor.userId);
     if (refused !== undefined) throw precondition(refused);
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;

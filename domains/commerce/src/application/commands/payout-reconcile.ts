@@ -38,7 +38,7 @@ import {
   recordPaid,
   reportDisagreesWith,
 } from './payout-silence.js';
-import { openItemOfRelease, resolveApplied, sameBasis, stuckBasis } from './payout-stuck.js';
+import { openItemOfRelease, readStands, resolveApplied, stuckBasis } from './payout-stuck.js';
 import {
   type UserActor,
   handOver,
@@ -177,7 +177,7 @@ async function confirmRead(
     if (await reportDisagreesWith(runtime, tx, payout, intent, fact)) {
       throw notApplicable('REPORT_DISAGREES');
     }
-  } else if (read.basis === null || !sameBasis(read.basis, basis)) {
+  } else if (!readStands(read, basis)) {
     throw notApplicable('REPORT_SINCE_READ');
   }
   const itemId =

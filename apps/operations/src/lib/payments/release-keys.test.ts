@@ -85,6 +85,27 @@ describe('the kept request', () => {
     expect(stillOpen(retry, payout({ state: 'HOLD', version: 3 }))).toBe(false);
   });
 
+  it('a start of a stuck payout is open until the version moved and its own request ended', () => {
+    const start: HeldRelease = { ...HELD, kind: 'start' };
+    const stuck = release({ resolution: 'RECONCILIATION' });
+    const pending = (version: number, last = stuck) =>
+      payout({ state: 'RELEASE_PENDING', version, release_requests: [stuck, last] });
+    // no answer arrived: the payout is as it was, with its earlier request ended
+    expect(stillOpen(start, pending(3))).toBe(true);
+    expect(stillOpen(start, pending(4, release()))).toBe(true);
+    // its own request ended too: a new start is a new request
+    expect(stillOpen(start, pending(4))).toBe(false);
+    expect(stillOpen(start, pending(5, release()))).toBe(false);
+    for (const state of ['HOLD', 'FAILED', 'PAID', 'RELEASED'] as const) {
+      expect(stillOpen(start, payout({ state, version: 3 })), state).toBe(false);
+    }
+    // a release at the same version of a pending payout is not a start
+    expect(stillOpen(HELD, pending(3))).toBe(false);
+    const { storage } = memory();
+    createReleaseKeys(() => storage).keep(PERSON_ID, PAYOUT_ID, start);
+    expect(createReleaseKeys(() => storage).read(PERSON_ID, PAYOUT_ID)).toEqual(start);
+  });
+
   it('a storage that is missing, refuses or holds something else keeps nothing and never throws', () => {
     const refuses = {
       getItem: () => {
