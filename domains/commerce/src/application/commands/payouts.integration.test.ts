@@ -3142,7 +3142,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           failing.arm();
           await expect(call.answer(finalAnswer('SUCCEEDED', call.reference))).rejects.toThrow();
           const broken = composeFor(
-            failingReads(db(), 'FROM platform.payment_provider_calls WHERE operation_id'),
+            failingReads(db(), 'payment_provider_calls WHERE operation_id'),
             world,
             fake.providers,
           );

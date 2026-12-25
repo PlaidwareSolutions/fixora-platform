@@ -823,7 +823,7 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
       failing.arm();
       await expect(held.providerCalls.advance(asked)).rejects.toThrow();
       const broken = composeFor(
-        failingReads(db(), 'FROM platform.payment_provider_calls WHERE operation_id'),
+        failingReads(db(), 'payment_provider_calls WHERE operation_id'),
         world,
         fake.providers,
         { outbox },
