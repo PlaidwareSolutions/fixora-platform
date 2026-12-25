@@ -199,7 +199,7 @@ Read on 2026-12-24 in Stripe's public documentation (API v1, which the adapter u
 **Rule.** Every condition must hold:
 
 1. The call is a payout. Its latest recorded result is `PROVIDER_UNAVAILABLE`: the provider answered `429`, the connection failed before the request was written, or Fixora cancelled the call before sending it. No attempt of this call ever had an unclear outcome.
-2. **No provider report of any kind is recorded for that operation id or that payout.** A report means Stripe may know the payout after all: the repeat is refused and a person looks. The conflict hold of pull request #762 does not cover this alone, because a report about a closed request is only kept and opens no conflict item.
+2. **No provider report of any kind is recorded for that operation id or that payout.** A report means Stripe may know the payout after all: the repeat is refused and a person looks. The conflict hold of pull request #762 does not cover this alone, because a report about a closed request is only kept and opens no conflict item. **What this condition cannot see:** a report that carries neither Fixora's id nor a Stripe reference that Fixora knows. Nothing links it to the payout, so there only the same id protects.
 3. A named staff member asks, with a reason, two factors and a recent sign-in. They are never the payer and never a member of the company being paid. No job asks. **They are never the person who released the payout (decided 2026-12-24).** The server refuses it, and the database does too.
 4. The repeat uses **the same operation id, amount and payee account**. Fixora rebuilds them from its record; nobody types them.
 5. It is sent inside the window above.
@@ -216,16 +216,17 @@ Something that changes in Trust & Risk between the two is not seen. An ordinary 
 
 **How the answer reaches the payout.** The closed release request is **not** reopened: the database lets its result be written only once. A repeat gets a record of its own, which names the same operation id, the person and the reason. It needs a migration.
 
-- **The item.** The `PROVIDER_NOT_APPLIED` item must still be open and stays open while the repeat runs. Closing it ends the possibility to repeat, and the close command says so.
+- **The item.** The `PROVIDER_NOT_APPLIED` item stays open while the payout is stuck: pull request #778 refuses to close it and opens a new one where it was closed before. So the item is found by its request, never by the link stored on that request.
 - **Stripe takes the payout:** the answer is applied through the repeat's record exactly like a release, and the item is closed under the person who repeated.
 - **Not taken again:** the item stays open, and a person may repeat again inside the same window.
+- **The repeat is refused** (`400`, `401`, `403`, `404`): the refusal is about this attempt only and says nothing about the first one, which Stripe may have received after all. The item stays open, this rule repeats nothing more, and question C does not apply. The payout stays blocked until Stripe confirms that no attempt went out.
 - **Unclear:** PC-5 applies from then on. One `PROVIDER_OUTCOME_UNKNOWN` item takes over, the `PROVIDER_NOT_APPLIED` item is closed as replaced by it, and this rule never repeats the payout again.
 - **A report that arrives while the repeat is open** goes to the repeat's record, not to the closed request, and follows the ordinary rules for an open release. A report kept before it blocks the repeat (condition 2) and stays with a person. The claim also locks the original release request, as a report does, so a report arriving at that moment is either seen by condition 2 or waits for the claim.
 - **The process stops after the repeat is recorded and before the send:** nothing goes out later by itself. The sweep gives a person an item, and a person asks again inside the window.
 
-After the window, or after an unclear repeat, no repeat is possible and the payout stays blocked with its item open. What the part-owner already decided still applies then: staff may send it again once Stripe confirms that the first payout never went out. That is not built either.
+After the window, or after an unclear or refused repeat, no repeat is possible and the payout stays blocked with its item open. What the part-owner already decided still applies then: staff may send it again once Stripe confirms that the first payout never went out. That is not built either.
 
-**Order of work.** A is not built before #749 and #762 are both on `main`.
+**Order of work.** A is not built before #749 and #762 are both on `main` (they are, since 2026-12-24), and it is not merged before #787, which makes "not sent" and "refused" stricter in the adapter.
 
 **What can go wrong, and what stops a second payout**
 
@@ -241,12 +242,12 @@ After the window, or after an unclear repeat, no repeat is possible and the payo
 
 **If both guards failed, the contractor would be paid twice.** That needs Fixora to misread the failure and Stripe not to honour the id.
 
-**A limit of the adapter, to fix in the build.** It decides "not sent" from the error code alone. Two of those codes (`EHOSTUNREACH`, `ENETUNREACH`) can in rare cases come from a connection already in use. The build must require that the failing step was the name lookup or the connect, or treat these two as unclear. SC-8's word "provably" is too strong for them until then.
+**A limit of the adapter, to fix in the build.** It decides "not sent" from the error code alone. Two of those codes (`EHOSTUNREACH`, `ENETUNREACH`) can in rare cases come from a connection already in use. They may count only when the failing step was the connect itself; otherwise they are unclear. **Pull request #787 fixes this,** and it also accepts a refusal or a `429` only when the answer is Stripe's own (its request id and error type). SC-8's word "provably" is too strong for them until then.
 
 **What A does not cover.** Each of these has its own rule (C, D and E, settled for test money on 2026-12-24) in `docs/execution/wave-6/founder-decisions-needed.md`, G-COM-005-9. None is built, so each stays blocked with a person until then:
 
-- **The provider refused the request** (`400`, `401`, `403`, `404`). The cause must be fixed first, and the corrected request may differ, so the same id may not fit.
-- **A payout Fixora withheld at the last check**, for example because a dispute report arrived. No request was made; the question is whether the payout may go at all, not whether it is safe to repeat.
+- **The provider refused the request** (`400`, `401`, `403`, `404`). The cause must be fixed first, and the corrected request may differ, so the same id may not fit. C covers this only when the refused request had exactly one attempt; a refused repeat follows the ending above.
+- **A payout Fixora withheld at the last check**, for example because a dispute report arrived. No request was made, which only a missing provider-call record proves; the question is whether the payout may go at all, not whether it is safe to repeat.
 - **A payout never created**, because Stripe's fee could not be read, the numbers differed, or the payment was disputed early (G-COM-005-9, item 2).
 
 ### B. A customer record or a company's account whose answer was lost (changes PC-3 and PC-5; register G-COM-002-9 and G-COM-002-11)

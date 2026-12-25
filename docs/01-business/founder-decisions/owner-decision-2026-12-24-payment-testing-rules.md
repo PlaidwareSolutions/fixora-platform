@@ -115,6 +115,7 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 | Question | "A contractor is setting up their bank account so Fixora can pay them. Fixora asks Stripe to create the account, but the connection drops, so we don't know if Stripe created it. May staff press a button that looks for the account at Stripe or, within 24 hours, sends the same request again?" |
 | Answer | "Yes, staff may do it (Recommended)" |
 | What the part-owner was told | There is a small risk of two accounts. No money moves |
+| Example on the card, left out of the question above | A plumber taps "Set up payouts", the internet cuts out, and they are stuck |
 
 **Question C, a payout Stripe refused**
 
@@ -124,7 +125,7 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 | Answer | "Yes, once it's fixed (Recommended)" |
 | What the part-owner was told | Only when Stripe clearly refused and nothing was sent. Every normal check runs again |
 
-**What the answers cover.** B names a contractor's account only, not a homeowner's customer record (see the next addition). C covers a clear refusal only: an unclear answer is not a refusal, and it stays with a person.
+**What the answers cover.** B names a contractor's account only, not a homeowner's customer record (see the next addition). C covers a clear refusal only: an unclear answer is not a refusal, and it stays with a person. Nor is the refusal of a repeat: it says nothing about the first attempt, so "nothing was sent" is not clear.
 
 **Consequences (engineering reading).** Part B of the amendment of 2026-12-24 to ADR-0019 is accepted for test money. It holds details that the card did not name: the window ends one hour early, and after it nothing is repeated until Stripe confirms in writing. The conditions for C are in the register, G-COM-005-9. Nothing is built by this, and nothing that blocks live keys is lifted.
 
@@ -132,16 +133,19 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 
 **These are not separate answers of a part-owner.** On the card for question D the part-owner picked no option. They told the engineering lead to take the recommended option for the remaining questions and from then on, unless something really has to be asked. The lead then took the options below. A part-owner may change any of them. **Test money only. Each is looked at again before real money.**
 
-| Question | Option taken | Shown to the part-owner? |
+| Question | Option taken | Shown to the part-owner before it was taken? |
 | --- | --- | --- |
 | **D.** Fixora withheld a payout because a dispute arrived, nothing was ever sent, and the contractor then wins | Staff may start it again with every check, the two-person dispute rule included | Yes, on a card; no option was picked |
+| **D, for another reason.** Fixora withheld a payout for another reason, such as a new claim, nothing was ever sent, and that reason is then settled | The same rule as D | Not shown |
 | **E.** A payout was never set up because Fixora could not read Stripe's fee | Fixora keeps checking by itself and sets it up once Stripe's numbers match. A person still releases it. A different amount stays with a person | No |
-| **A homeowner's customer record** whose answer was lost | The same rule as B: staff look for it or, within 24 hours, repeat the request | No. The card for B named only a contractor's account |
+| **A homeowner's customer record** whose answer was lost | The same rule as B: staff look for it or, within 24 hours, repeat the request | Not shown. The card for B named only a contractor's account |
 | **OD-COM-002-04.** May the person who closed a payout conflict retry that payout? | Option B: no, another staff member must | No |
 | **The unmatched dispute** (G-COM-005-7): may a contractor be paid while a dispute that Fixora cannot match is open? | Option B: staff see a warning before they release any payout while such an item is open. It does not block | No |
 
-**The last one had no recommendation in the register.** The lead recommended B: with A a disputed job could be paid unnoticed, and with C one unknown report would stop every contractor.
+**Told afterwards.** On 2026-12-24, after choosing them, the lead told the part-owner in the same session, in plain words, that the recommended option had been taken for D, E, the unmatched dispute (a warning) and a payout on which Stripe contradicts itself (a second person), for test money only, and that they can change any of them. No separate answer was given. The homeowner's customer record and D for another reason were not in that message.
 
-**Where the rules are.** D and E: the register, G-COM-005-9. The homeowner's customer record: part B of the amendment to ADR-0019. The last two are recorded only here for now; their register entries change on the branches that hold them (pull requests #762 and #772).
+**The unmatched dispute had no recommendation in the register.** The lead recommended B: with A a disputed job could be paid unnoticed, and with C one unknown report would stop every contractor.
+
+**Where the rules are.** D and E: the register, G-COM-005-9. The homeowner's customer record: part B of the amendment to ADR-0019. OD-COM-002-04: its register entry. The unmatched dispute is recorded only here for now; its register entry (G-COM-005-7) changes on the branch that holds it (pull request #772).
 
 **Consequences (engineering reading).** Nothing is built by this, and nothing that blocks live keys is lifted.
