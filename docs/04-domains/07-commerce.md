@@ -703,6 +703,22 @@ Recorded under the delegated authority of the engineering lead. Record: `docs/im
 - **`ReconcilePayments`** opens a new item for a stuck payout that no open item shows, with the kind and difference of the first. It asks the provider nothing.
 - **A later provider report** about a stuck payout moves nothing: it is kept with the payout's open item. Only when no item is open does it open one of its own.
 
+# Amendment 2026-12-24: a second person sends a stuck payout again (G-COM-005-9; sections 7 and 14)
+
+**Status: in force for test money, decided by a part-owner on 2026-12-24** (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`, addition "sending a stuck payout again within 24 hours"; ADR-0019, amendment 2026-12-24, part A). Implementation record: `docs/implementation/G-COM-005-9-repeat-plan.md`. It changes "No command moves it" in the amendment "a stuck payout stays visible" for this one case. No state or arrow is added.
+
+- **Section 7, Command contract.** `RepeatPayoutRelease` (Mutation), by the rules below.
+
+1. **`RepeatPayoutRelease`** sends the same release request again, under the same operation id, when the provider was too busy or could not be reached. A staff person asks, with the reason, permission and sign-in of a release (`POST /manage/payouts/{payoutId}/repeat`).
+2. **A second person.** Whoever released cannot repeat (`SECOND_PERSON_NEEDED`); the server and the database both refuse. Neither person may have closed an item about a dispute of the payment, or one about two answers that disagree about the payout (OD-COM-002-04). The payer and members of the paid company are refused too.
+3. **The window** ends 23 hours after the first request (`REPEAT_WINDOW_OVER`); a repeat does not restart it. The missing hour is engineering's choice.
+4. **Refused** also after any provider report about the payout (`PROVIDER_REPORTED`), while an earlier answer is in conflict (`EARLIER_ANSWER_IN_CONFLICT`), when the payout's last request ended in any other way (`REPEAT_NOT_APPLICABLE`), and when any release check fails.
+5. **Checked again.** Just before the claim: the release checks of point 4 (the amount, disputes, claims, risk and the rule). In the claim itself, the last moment before the call: who released, who repeats and who closed a dispute's or a conflict's item (point 2), the window (point 3), provider reports, an answer in conflict and the item (point 4), and any earlier request of the payout that may still turn out to have paid (G-COM-002-19). If a check fails, or the process stopped, nothing goes out; a person has to ask again. One repeat is sent once at most.
+6. **The result.** Taken: the ordinary release, and the item closes under the person who repeated. Not taken again: the item stays, and it may be repeated once more inside the window. Unclear: one `PROVIDER_OUTCOME_UNKNOWN` item takes over, and nothing repeats it.
+7. **No new id while an earlier attempt's outcome is unknown.** A repeat that the provider refuses, or declines without making a payout, says nothing about the first request. The payout stays `RELEASE_PENDING` with its item, never `FAILED`, so `RetryFailedPayout` stays refused. A later provider report about the payout is applied once, by the ordinary rules; it does not contradict the repeat's answer. When that report says the payout failed, `RetryFailedPayout` is still refused (`EARLIER_REQUEST_UNDECIDED`): the call's last answer is the repeat's and does not settle the first request (G-COM-005-19).
+8. **An older "not taken" ends nothing.** Before "not taken" is applied, the call record is read again under the request's lock. If the call was sent again since, nothing changes: that attempt's answer decides. A repeat not sent yet is ended only by the reconciliation sweep, after its margin, never by a repeated key or a person's `READ`.
+9. **Record.** `commerce.payout_release_repeats`: one row for each repeat, with the number of attempts made before it; what was asked is fixed and the result written once. The request's own row does not change. Audit: `payout.release.repeat`. Kept like every Commerce record (OD-W6-14).
+
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 
 Recorded on ADR-0019 PC-9 and `docs/implementation/FIX-COM-002-plan.md`, Part 14. The text above is unchanged; this amendment adds to it.

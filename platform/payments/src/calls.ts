@@ -55,6 +55,7 @@ import {
   INSERT_CLAIM_SQL,
   LOCK_CALL_SQL,
   READ_CALL_SQL,
+  IN_REPEAT_WINDOW_SQL,
   READ_CALL_STANDING_SQL,
   RECLAIM_SQL,
   SETTLE_OPEN_CALL_SQL,
@@ -883,4 +884,30 @@ export async function isPaymentCallInLease(tx: Transaction, operationId: string)
   }
   const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
   return row?.state === 'IN_FLIGHT' && !row.lease_lapsed;
+}
+
+/**
+ * G-COM-005-9 (ADR-0019, amendment 2026-12-24, part A): how long after the FIRST claim of an operation
+ * id the same request may be sent again when nobody knows more than that the provider did not take it.
+ * The provider remembers the id for at least 24 hours; ending one hour earlier is engineering's choice.
+ */
+export const PAYMENT_CALL_REPEAT_WINDOW_SECONDS = 23 * 60 * 60;
+
+/**
+ * True while a recorded call is inside that window, on the database clock. A repeat does not restart it.
+ * A read (it may run in `beforeSend`, the last moment before the send); it changes nothing.
+ */
+export async function isPaymentCallInRepeatWindow(
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  assertTransaction(tx, 'isPaymentCallInRepeatWindow');
+  if (typeof operationId !== 'string' || !UUID.test(operationId)) {
+    throw new TypeError('isPaymentCallInRepeatWindow: operationId must be a lower-case uuid');
+  }
+  const { rows } = await tx.query<{ in_window: boolean } & QueryRow>(IN_REPEAT_WINDOW_SQL, [
+    operationId,
+    PAYMENT_CALL_REPEAT_WINDOW_SECONDS,
+  ]);
+  return rows[0]?.in_window === true;
 }

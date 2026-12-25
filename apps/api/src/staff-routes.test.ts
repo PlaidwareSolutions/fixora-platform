@@ -149,6 +149,8 @@ const POWER_ACTIONS = [
   // FIX-COM-002 Part 3 (P3-D10, as evaluatePayoutEligibility)
   'releasePayout',
   'releaseRetentionHold',
+  // G-COM-005-9 (owner decision 2026-12-24; as releasePayout)
+  'repeatPayoutRelease',
   // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
   // changes which effects a consumer applies (including Commerce's claim holds); the founder is told
   'requestEventRedelivery',
