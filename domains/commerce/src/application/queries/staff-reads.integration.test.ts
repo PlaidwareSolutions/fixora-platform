@@ -253,6 +253,8 @@ describe('FIX-OPSW-008: the staff payment reads', () => {
       const view = await app.queries.getPaymentAsStaff(paymentId);
       expect(view.state).toBe('AUTHORIZATION_PENDING');
       expect(view.reconciliation_items[0]?.kind).toBe('PROVIDER_OUTCOME_UNKNOWN');
+      // the same kind as a lost customer record, and not about one (G-OPSW-008-8)
+      expect(view.reconciliation_items[0]?.about).toBe('PAYMENT');
       expect(view.intents[0]?.provider_answer).toEqual({
         status: 'CONFIRMED',
         amount: { amount_minor: 12_550, currency: 'USD' },
