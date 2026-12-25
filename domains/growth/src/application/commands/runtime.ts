@@ -86,7 +86,7 @@ export interface GrowthRuntime {
    * recipient stays ELIGIBLE (`GROWTH_SEND_NOT_PERMITTED`, `CONSENT_FRESHNESS_UNDECIDED`).
    */
   readonly consentFreshness: unknown;
-  /** OD-W9-10 (deferred): the attribution rule; `undefined` on `main`, so no conversion is claimed. */
+  /** OD-W9-10 A (facts only): the attribution rule; `undefined` on `main`, so no conversion is claimed. */
   readonly attributionPolicy: unknown;
   readonly logger: Logger;
   readonly counter: Counter;

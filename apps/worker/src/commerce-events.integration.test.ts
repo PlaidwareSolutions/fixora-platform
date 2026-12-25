@@ -1,0 +1,555 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  type CommerceApplication,
+  composeCommerceApplication,
+  payoutReleasePolicy,
+  platformFeePolicy,
+  refundPolicy,
+} from '@fixora/domain-commerce/application';
+import { COMMERCE_PUBLISHED_EVENTS } from '@fixora/domain-commerce/events';
+import type { EventEnvelope } from '@fixora/event-types';
+import { type Money, money } from '@fixora/money';
+import { SecretValue } from '@fixora/platform-config';
+import { type Database, type Transaction, createDatabase } from '@fixora/platform-database';
+import {
+  BUNDLED_MIGRATION_FUNCTIONS,
+  BUNDLED_MIGRATION_TABLES,
+  type DatabaseTestAdmin,
+  createDatabaseTestAdmin,
+} from '@fixora/platform-database/testing';
+import { findRepositoryRoot, loadEventContracts, validateEvent } from '@fixora/platform-events';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
+import { type Outbox, createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
+import { createMemoryEventPublisher } from '@fixora/platform-outbox/testing';
+import { readPaymentWebhook } from '@fixora/platform-payments';
+import {
+  createScriptedPaymentProvider,
+  fail,
+  paymentWebhookData,
+  recordTestWebhookReceipt,
+  succeed,
+  verifiedPaymentWebhook,
+} from '@fixora/platform-payments/testing';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+/**
+ * FIX-COM-004 (plan D-3, D-4): every event Commerce publishes, from the command that causes it,
+ * through the REAL outbox (which refuses a payload that does not match its registered schema) and the
+ * REAL dispatcher. Per event type and version:
+ *
+ * - a change that is rolled back after its event was appended leaves no outbox row and publishes
+ *   nothing;
+ * - the same change, committed, publishes that event exactly once, valid against the registry, and a
+ *   later tick publishes nothing again.
+ *
+ * The list comes from `contracts/events/registry.json`: a Commerce event registered later, or a new
+ * version of one, fails here until it has a case, or is named in `NOT_PUBLISHED_YET` while Commerce
+ * does not publish it. The provider is the scripted one; the other domains'
+ * reads are stand-ins; test amounts only.
+ */
+const databaseUrl = (): string => {
+  const value = process.env.DATABASE_URL;
+  if (value === undefined || value === '') throw new Error('DATABASE_URL must be set');
+  return value;
+};
+const contracts = loadEventContracts({ repositoryRoot: findRepositoryRoot(process.cwd()) ?? '' });
+const REGISTERED = contracts.registry.events
+  .filter((entry) => entry.owner === 'commerce' && entry.status === 'registered')
+  .map((entry) => `${entry.eventType}@${String(entry.version)}`);
+
+const usd = (minor: bigint): Money => money(minor, 'USD');
+const PRICE = usd(10_000n);
+const CARD_FEE = usd(320n);
+/** The price less the 10% test fee and the card fee. */
+const PAYOUT = usd(8_680n);
+
+const POLICIES = {
+  [platformFeePolicy.name]: { definition: platformFeePolicy, values: { feeRateBps: 1_000 } },
+  [refundPolicy.name]: { definition: refundPolicy, values: { staffRefundsAllowed: true } },
+  [payoutReleasePolicy.name]: {
+    definition: payoutReleasePolicy,
+    values: { requireCustomerSignoff: false, reviewPeriodSeconds: 0 },
+  },
+} as Readonly<
+  Record<
+    string,
+    {
+      readonly definition: {
+        readonly evaluate: (
+          context: never,
+          values: never,
+        ) => { readonly outcome: 'allow' | 'deny' | 'review'; readonly reasons: readonly string[] };
+      };
+      readonly values: Record<string, number | boolean>;
+    }
+  >
+>;
+
+/** The change that causes the event. Run again after a rollback, it is the same change. */
+type Change = () => Promise<unknown>;
+const keyOf = (event: { readonly event_type: string; readonly event_version: number }): string =>
+  `${event.event_type}@${String(event.event_version)}`;
+
+describe('FIX-COM-004: every Commerce event through the real outbox and dispatcher', () => {
+  const logger = createLogger({
+    identity: {
+      service_name: 'fixora-worker',
+      service_version: 'test',
+      environment: 'development',
+    },
+    sink: createMemorySink(),
+  });
+  const outbox = createOutbox({ contracts });
+  let database: Database | undefined;
+  let admin: DatabaseTestAdmin | undefined;
+  const db = (): Database => {
+    if (database === undefined) throw new Error('not initialised');
+    return database;
+  };
+  const inContext = <T>(work: () => Promise<T>): Promise<T> =>
+    runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, work);
+  const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+    inContext(() => db().transaction(work));
+
+  beforeAll(async () => {
+    database = createDatabase({ config: { DATABASE_URL: new SecretValue(databaseUrl()) }, logger });
+    admin = createDatabaseTestAdmin(database, {
+      applyBundledMigrations: true,
+      tables: BUNDLED_MIGRATION_TABLES,
+      functions: BUNDLED_MIGRATION_FUNCTIONS,
+    });
+    await admin.assertDedicated();
+    await admin.tearDown();
+    await admin.setUp();
+  });
+
+  afterAll(async () => {
+    try {
+      await admin?.tearDown();
+    } finally {
+      await database?.close();
+    }
+  });
+
+  /** One job of its own company at its own provider, so no sweep of another case reaches it. */
+  function stage() {
+    const provider = `t${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+    const fake = createScriptedPaymentProvider({ provider });
+    const job = {
+      workOrderId: randomUUID(),
+      serviceRequestId: randomUUID(),
+      payerUserId: randomUUID(),
+      payeeOrganizationId: randomUUID(),
+    };
+    const staff = randomUUID();
+    const tag = randomUUID().slice(0, 8);
+    const appended: EventEnvelope[] = [];
+    let rollBackAfter: string | undefined;
+    // the real outbox; when armed, the transaction fails after this event was appended
+    const armed: Outbox = {
+      ...outbox,
+      append: async (tx, input) => {
+        const envelope = await outbox.append(tx, input);
+        appended.push(envelope);
+        if (keyOf(input) === rollBackAfter) {
+          throw new Error('rolled back after the append');
+        }
+        return envelope;
+      },
+    };
+    const app: CommerceApplication = composeCommerceApplication({
+      database: db(),
+      logger,
+      outbox: armed,
+      providers: fake.providers,
+      approvedScope: {
+        approvedScope: () =>
+          Promise.resolve({
+            workOrderId: job.workOrderId,
+            serviceRequestId: job.serviceRequestId,
+            workOrderState: 'SCOPE_CONFIRMED',
+            current: { scopeVersionId: job.serviceRequestId, total: PRICE },
+            changePending: false,
+          }),
+      },
+      parties: {
+        partiesOfRequest: () =>
+          Promise.resolve({
+            serviceRequestId: job.serviceRequestId,
+            payerUserId: job.payerUserId,
+            payeeOrganizationId: job.payeeOrganizationId,
+          }),
+      },
+      memberships: { organizationsOf: () => Promise.resolve([]) },
+      riskHolds: { payeeBlockState: () => Promise.resolve('CLEAR') },
+      workOrderClaims: { openClaimState: () => Promise.resolve('NONE') },
+      policy: {
+        evaluate: (request) => {
+          const policy = POLICIES[request.policyName];
+          if (policy === undefined) return Promise.reject(new Error('no such policy'));
+          const { outcome, reasons } = policy.definition.evaluate(
+            request.context as never,
+            policy.values as never,
+          );
+          return Promise.resolve({
+            decisionId: randomUUID(),
+            policyName: request.policyName,
+            policyVersion: 'v1',
+            outcome,
+            reasonCodes: reasons,
+          });
+        },
+        valuesOf: ({ policyName }) =>
+          Promise.resolve((POLICIES[policyName]?.values ?? {}) as Record<string, number>),
+      },
+    });
+    const answer = (status: 'SUCCEEDED' | 'DECLINED', reference: string, amount: Money | null) =>
+      succeed({ status, providerReference: reference, amount, occurredAt: new Date() });
+    const user = (userId: string) => ({ type: 'user' as const, userId });
+    const versionOf = async (paymentId: string) =>
+      (await app.queries.getPaymentAsStaff(paymentId)).version;
+    const required = <T>(value: T | undefined): T => {
+      if (value === undefined) throw new Error('the command named no follow-up');
+      return value;
+    };
+
+    const create = () =>
+      inTx((tx) =>
+        app.commands.createPayment(tx, {
+          actor: user(job.payerUserId),
+          workOrderId: job.workOrderId,
+        }),
+      );
+    async function created(): Promise<string> {
+      await inTx((tx) =>
+        tx.query(
+          `INSERT INTO commerce.customer_payment_profile_references
+             (id, payer_user_id, provider, payee_organization_id, provider_customer_reference)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [randomUUID(), job.payerUserId, provider, job.payeeOrganizationId, `cus_${tag}`],
+        ),
+      );
+      return (await create()).data.payment.id;
+    }
+    async function holdAsked() {
+      const paymentId = await created();
+      const expectedVersion = await versionOf(paymentId);
+      const asked = await inTx((tx) =>
+        app.commands.authorizePayment(tx, {
+          actor: user(job.payerUserId),
+          paymentId,
+          expectedVersion,
+          paymentMethodReference: 'pm_test_1',
+        }),
+      );
+      const followUp = required(asked.followUp);
+      return { paymentId, advance: () => inContext(() => app.providerCalls.advance(followUp)) };
+    }
+    async function captureAsked() {
+      const hold = await holdAsked();
+      fake.scripts.authorize.script(answer('SUCCEEDED', `pi_${tag}`, PRICE));
+      await hold.advance();
+      const expectedVersion = await versionOf(hold.paymentId);
+      const asked = await inTx((tx) =>
+        app.commands.capturePayment(tx, {
+          actor: user(staff),
+          paymentId: hold.paymentId,
+          expectedVersion,
+          reason: 'the work is done',
+        }),
+      );
+      const followUp = required(asked.followUp);
+      return {
+        paymentId: hold.paymentId,
+        advance: () => inContext(() => app.providerCalls.advance(followUp)),
+      };
+    }
+    async function captured(): Promise<string> {
+      const capture = await captureAsked();
+      fake.scripts.capture.script(answer('SUCCEEDED', `pi_${tag}`, PRICE));
+      await capture.advance();
+      return capture.paymentId;
+    }
+    const advance = (followUp: Parameters<typeof app.providerCalls.advance>[0] | undefined) =>
+      inContext(() => app.providerCalls.advance(required(followUp)));
+    async function refund() {
+      const paymentId = await captured();
+      const expectedVersion = await versionOf(paymentId);
+      return {
+        paymentId,
+        ask: () =>
+          inTx((tx) =>
+            app.commands.refundPayment(tx, {
+              actor: user(staff),
+              paymentId,
+              expectedVersion,
+              amount: { amount_minor: 500, currency: 'USD' },
+              reason: 'test refund',
+            }),
+          ),
+      };
+    }
+    /** A provider report as the API records it: the receipt, then Commerce's record, in one transaction. */
+    const report = async (data: Parameters<typeof paymentWebhookData>[0]) => {
+      const eventId = `evt_${randomUUID()}`;
+      const verified = await verifiedPaymentWebhook(eventId, paymentWebhookData(data));
+      return inTx(async (tx) => {
+        await recordTestWebhookReceipt(tx, provider, eventId);
+        return app.providerWebhooks.record(tx, await readPaymentWebhook(tx, verified, provider));
+      });
+    };
+    const dispute = (stage: 'OPENED' | 'CLOSED_WON', occurredAt: Date) =>
+      report({
+        subject: 'DISPUTE',
+        outcome: 'CONFIRMED',
+        providerReference: `dp_${tag}`,
+        amount: PRICE,
+        occurredAt,
+        dispute: { stage, disputedReference: `pi_${tag}` },
+      });
+
+    /** The payout of a captured payment, as the creation sweep makes it, with every condition met. */
+    async function payable() {
+      const paymentId = await captured();
+      await inTx(async (tx) => {
+        await tx.query(
+          `INSERT INTO commerce.payee_provider_references
+             (id, payee_organization_id, provider, provider_payee_reference, recorded_at)
+           VALUES ($1, $2, $3, $4, now())`,
+          [randomUUID(), job.payeeOrganizationId, provider, `acct_${tag}`],
+        );
+        await tx.query(
+          `INSERT INTO commerce.work_order_service_facts
+             (kind, subject_id, work_order_id, event_id, occurred_at)
+           VALUES ('WORK_COMPLETED', $1, $2, $3, now() - interval '1 hour')`,
+          [randomUUID(), job.workOrderId, randomUUID()],
+        );
+      });
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'CAPTURE',
+          status: 'SUCCEEDED',
+          providerReference: `pi_${tag}`,
+          amount: PRICE,
+          occurredAt: new Date(),
+          processingFee: CARD_FEE,
+        }),
+      );
+      const later = new Date(Date.now() + 5 * 60_000);
+      const summary = await inContext(() => app.jobs.createCapturePayouts({ now: later }));
+      expect(summary.outcomes).toEqual({ created: 1 });
+      const { rows } = await inTx((tx) =>
+        tx.query<{ id: string }>('SELECT id FROM commerce.payouts WHERE payment_id = $1', [
+          paymentId,
+        ]),
+      );
+      const payoutId = required(rows[0]).id;
+      const version = async () => (await app.queries.getPayoutAsStaff(payoutId)).version;
+      const evaluateAt = await version();
+      const evaluate = () =>
+        inTx((tx) =>
+          app.commands.evaluatePayoutEligibility(tx, {
+            actor: user(staff),
+            payoutId,
+            expectedVersion: evaluateAt,
+          }),
+        );
+      return { payoutId, version, evaluate };
+    }
+    async function releaseAsked() {
+      const payout = await payable();
+      await payout.evaluate();
+      const expectedVersion = await payout.version();
+      const asked = await inTx((tx) =>
+        app.commands.releasePayout(tx, {
+          actor: user(staff),
+          payoutId: payout.payoutId,
+          expectedVersion,
+          reason: 'test release',
+        }),
+      );
+      const followUp = required(asked.followUp);
+      return {
+        payoutId: payout.payoutId,
+        advance: () => inContext(() => app.payoutCalls.advance(followUp)),
+      };
+    }
+
+    return {
+      appended,
+      fake,
+      tag,
+      answer,
+      create,
+      holdAsked,
+      captureAsked,
+      captured,
+      refund,
+      advance,
+      dispute,
+      report,
+      payable,
+      releaseAsked,
+      rollBackAfter: (key: string | undefined) => {
+        rollBackAfter = key;
+      },
+    };
+  }
+  type Stage = ReturnType<typeof stage>;
+
+  const OPENED_AT = new Date(Date.now() - 60_000);
+
+  /** Registered so that its readers go live first; the change that publishes it moves it to `CASES`. */
+  const NOT_PUBLISHED_YET = [
+    // G-COM-004-9 step 1 registered it; step 2 publishes it (`docs/implementation/G-COM-004-9-plan.md`)
+    'fixora.commerce.reconciliation_exception_created@2',
+  ];
+
+  /** What causes each event. The keys must be the events Commerce publishes, no more and no fewer. */
+  const CASES: Readonly<Record<string, (s: Stage) => Promise<Change>>> = {
+    'fixora.commerce.payment_created@1': (s) => Promise.resolve(s.create),
+    'fixora.commerce.payment_authorized@1': async (s) => {
+      const hold = await s.holdAsked();
+      s.fake.scripts.authorize.script(s.answer('SUCCEEDED', `pi_${s.tag}`, PRICE));
+      return hold.advance;
+    },
+    'fixora.commerce.payment_authorization_failed@1': async (s) => {
+      const hold = await s.holdAsked();
+      s.fake.scripts.authorize.script(s.answer('DECLINED', `pi_${s.tag}`, null));
+      return hold.advance;
+    },
+    'fixora.commerce.payment_captured@1': async (s) => {
+      const capture = await s.captureAsked();
+      s.fake.scripts.capture.script(s.answer('SUCCEEDED', `pi_${s.tag}`, PRICE));
+      return capture.advance;
+    },
+    'fixora.commerce.payment_capture_failed@1': async (s) => {
+      const capture = await s.captureAsked();
+      s.fake.scripts.capture.script(s.answer('DECLINED', `pi_${s.tag}`, null));
+      return capture.advance;
+    },
+    'fixora.commerce.refund_requested@1': async (s) => (await s.refund()).ask,
+    'fixora.commerce.refund_completed@1': async (s) => {
+      const asked = await (await s.refund()).ask();
+      s.fake.scripts.refund.script(s.answer('SUCCEEDED', `re_${s.tag}`, usd(500n)));
+      return () => s.advance(asked.followUp);
+    },
+    'fixora.commerce.dispute_opened@1': async (s) => {
+      await s.captured();
+      return () => s.dispute('OPENED', OPENED_AT);
+    },
+    'fixora.commerce.dispute_resolved@1': async (s) => {
+      await s.captured();
+      await s.dispute('OPENED', OPENED_AT);
+      return () => s.dispute('CLOSED_WON', new Date());
+    },
+    'fixora.commerce.payout_eligible@1': async (s) => (await s.payable()).evaluate,
+    'fixora.commerce.payout_held@1': async (s) => (await s.payable()).evaluate,
+    'fixora.commerce.payout_released@1': async (s) => {
+      const release = await s.releaseAsked();
+      s.fake.scripts.createPayout.script(s.answer('SUCCEEDED', `po_${s.tag}`, PAYOUT));
+      return release.advance;
+    },
+    'fixora.commerce.payout_failed@1': async (s) => {
+      const release = await s.releaseAsked();
+      s.fake.scripts.createPayout.script(s.answer('DECLINED', `po_${s.tag}`, null));
+      return release.advance;
+    },
+    'fixora.commerce.payout_paid@1': async (s) => {
+      const release = await s.releaseAsked();
+      s.fake.scripts.createPayout.script(s.answer('SUCCEEDED', `po_${s.tag}`, PAYOUT));
+      await release.advance();
+      return () =>
+        s.report({
+          subject: 'PAYOUT_PAID',
+          outcome: 'CONFIRMED',
+          providerReference: `po_${s.tag}`,
+          amount: PAYOUT,
+          occurredAt: new Date(),
+        });
+    },
+    'fixora.commerce.reconciliation_exception_created@1': async (s) => {
+      const hold = await s.holdAsked();
+      s.fake.scripts.authorize.script(fail(new Error('no answer')));
+      return hold.advance;
+    },
+  };
+
+  const stored = async (events: readonly EventEnvelope[]): Promise<string[]> => {
+    const { rows } = await inTx((tx) =>
+      tx.query<{ id: string }>('SELECT id FROM platform.outbox_events WHERE id = ANY($1::uuid[])', [
+        events.map((event) => event.event_id) as unknown as string,
+      ]),
+    );
+    return rows.map((row) => row.id).sort();
+  };
+  const idsOf = (events: readonly EventEnvelope[]) => events.map((event) => event.event_id).sort();
+
+  const publisher = createMemoryEventPublisher();
+  /** Ticks the real dispatcher until nothing is due; what this drain published. */
+  const drain = async (): Promise<readonly EventEnvelope[]> => {
+    const before = publisher.published.length;
+    const dispatcher = createOutboxDispatcher({
+      database: db(),
+      publisher,
+      logger,
+      settings: {
+        batchSize: 50,
+        maxAttempts: 3,
+        backoffBaseMs: 100,
+        backoffMaxMs: 1_000,
+        publishTimeoutMs: 2_000,
+      },
+    });
+    for (let tick = 0; tick < 20; tick += 1) {
+      const result = await dispatcher.tick();
+      expect(result).toMatchObject({ failed: 0, parked: 0 });
+      if (result.claimed === 0) return publisher.published.slice(before);
+    }
+    throw new Error('the outbox never drained');
+  };
+
+  test('every published event has a case, and every registered one is published or named as not yet', () => {
+    const published = COMMERCE_PUBLISHED_EVENTS.map(
+      (event) => `${event.eventType}@${String(event.version)}`,
+    );
+    expect(Object.keys(CASES).sort()).toEqual(published.sort());
+    expect([...published, ...NOT_PUBLISHED_YET].sort()).toEqual([...REGISTERED].sort());
+  });
+
+  test.each(Object.keys(CASES))(
+    '%s: rolled back, nothing is published; committed, published once and valid',
+    async (key) => {
+      const s = stage();
+      const prepare = CASES[key];
+      if (prepare === undefined) throw new Error('no case');
+      const change = await prepare(s);
+      await drain();
+
+      const before = s.appended.length;
+      s.rollBackAfter(key);
+      await expect(change()).rejects.toThrow(/rolled back after the append/);
+      s.rollBackAfter(undefined);
+      const lost = s.appended.slice(before);
+      expect(lost.filter((event) => keyOf(event) === key)).toHaveLength(1);
+      expect(await stored(lost)).toEqual([]);
+      expect(await drain()).toEqual([]);
+
+      const again = s.appended.length;
+      await change();
+      const kept = s.appended.slice(again);
+      expect(kept.filter((event) => keyOf(event) === key)).toHaveLength(1);
+      expect(await stored(kept)).toEqual(idsOf(kept));
+      const published = await drain();
+      expect(idsOf(published)).toEqual(idsOf(kept));
+      for (const event of published) {
+        expect(validateEvent(contracts, event), keyOf(event)).toMatchObject({ ok: true });
+      }
+      const [event] = published.filter((one) => keyOf(one) === key);
+      expect(event?.metadata).toMatchObject({ producer: 'commerce' });
+      expect(await drain()).toEqual([]);
+    },
+  );
+});

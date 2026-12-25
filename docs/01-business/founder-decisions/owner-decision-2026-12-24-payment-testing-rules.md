@@ -98,7 +98,8 @@ Decided by a part-owner of Fixora. The engineering lead passed on the question a
 
 - The rule in full is part A of the amendment of 2026-12-24 to ADR-0019. The person who released cannot press the repeat; the server and the database both refuse it.
 - **An answer that got lost after Fixora sent the request is not covered.** The question names a Stripe that is too busy or cannot be reached. A timeout is a different case: it keeps its own rule (staff ask the provider, and a person confirms the answer), and Fixora does not send it again.
-- The window ends one hour before the 24 hours do, so that a slow request cannot arrive too late. That margin is an engineering value.
+- The window ends one hour before the 24 hours do, so that a slow request cannot arrive too late. That margin is engineering's choice, not the owner's.
+- **The wider case was not answered.** The question said that Fixora "doesn't know if it went out". The two causes it named, "too busy" and "can't be reached", are covered. A request whose answer was lost (a timeout) was not put to the owner as a case of its own, so it stays with a person.
 - Test money only. It lifts nothing that blocks live keys. Nothing is built from it yet.
 
 **Not decided.** Questions B, C, D and E are open.

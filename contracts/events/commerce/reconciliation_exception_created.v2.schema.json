@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:commerce:reconciliation_exception_created:v2",
+  "title": "fixora.commerce.reconciliation_exception_created payload, version 2",
+  "description": "Something the payment provider reported that Commerce could not apply by itself became a reconciliation item a person resolves (OD-W6-25 option A: nothing is corrected automatically). The version 1 payload with payment_id nullable and five more kinds (G-COM-004-9, G-COM-005-7): UNMATCHED_AUTHORIZATION, UNMATCHED_CAPTURE, UNMATCHED_REFUND, UNMATCHED_DISPUTE and UNMATCHED_PAYOUT name a provider report that matches no payment, so they always carry a null payment_id. Appended through the transactional outbox in the transaction of the change. Identifiers, closed codes and amounts only: never a provider reference, token or card field, a payer id, a fee, a reason text or a staff note (Commerce specification sections 9 and 18).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reconciliation_item_id", "payment_id", "kind", "difference"],
+  "properties": {
+    "reconciliation_item_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "payment_id": {
+      "description": "The payment the item is about; null when the provider's report matches no payment.",
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "PROVIDER_OUTCOME_UNKNOWN",
+        "PROVIDER_NOT_APPLIED",
+        "PROVIDER_CALL_MISMATCH",
+        "PROVIDER_ANSWER_CONFLICT",
+        "PROVIDER_FACT_REFUSED",
+        "PROVIDER_DECLINED",
+        "CONFIRMATION_REQUIRED",
+        "APPLY_CONFLICT",
+        "PROVIDER_CALL_NOT_SENT",
+        "SWEEP_ADVANCE_FAILED",
+        "WORK_ORDER_NOT_CHARGEABLE",
+        "PAYOUT_NOT_CREATED",
+        "DISPUTE_OPENED",
+        "DISPUTE_CLOSED",
+        "DISPUTE_NOT_RECORDED",
+        "UNMATCHED_AUTHORIZATION",
+        "UNMATCHED_CAPTURE",
+        "UNMATCHED_REFUND",
+        "UNMATCHED_DISPUTE",
+        "UNMATCHED_PAYOUT"
+      ]
+    },
+    "difference": {
+      "type": "object",
+      "description": "The provider-reported amount less the Fixora-recorded one (ADR-0018 M-7 with a sign); zero when the mismatch is not an amount.",
+      "required": ["amount_minor", "currency"],
+      "additionalProperties": false,
+      "properties": {
+        "amount_minor": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": { "kind": { "type": "string", "pattern": "^UNMATCHED_" } }
+  },
+  "then": {
+    "properties": { "payment_id": { "type": "null" } }
+  }
+}

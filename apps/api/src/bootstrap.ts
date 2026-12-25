@@ -10,6 +10,7 @@ import {
   createDeclaredPolicies,
   createComplianceRequirementsReader,
   createEligibilityBlockStateReader,
+  createOpenClaimStateReader,
   createTrustRiskFacade,
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
@@ -103,6 +104,7 @@ import {
   createPaymentPartiesAdapter,
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
+  createWorkOrderClaimsAdapter,
   createTechnicianWorkAdapter,
 } from './composition/commerce.js';
 import {
@@ -591,6 +593,10 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-COM-002 Part 3 (OD-W6-07 A): the payee's risk hold, Trust & Risk's block read
       riskHolds: createPayoutRiskAdapter(
         createEligibilityBlockStateReader({ database: decisionDatabase, logger }),
+      ),
+      // G-COM-004-3: the work order's open claims as Trust & Risk itself knows them
+      workOrderClaims: createWorkOrderClaimsAdapter(
+        createOpenClaimStateReader({ database: decisionDatabase, logger }),
       ),
       // FIX-COM-002 Part 11 (P11-D2): the payee company exists, Supply's facade
       payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),

@@ -210,6 +210,28 @@ describe('FIX-OPS-004 D-15: the entries of one event', () => {
     expect(JSON.stringify(entries)).not.toContain(T);
   });
 
+  test('G-COM-004-9: version 2 of a reconciliation exception is on its payment, or nowhere without one', () => {
+    const source = sourceOf('fixora.commerce.reconciliation_exception_created');
+    const payload = (payment: string | null, kind: string) => ({
+      reconciliation_item_id: W,
+      payment_id: payment,
+      kind,
+      difference: { amount_minor: 12_345, currency: 'USD' },
+    });
+    const named = timelineEntriesOf(
+      source,
+      envelope(source.eventType, payload(R, 'PROVIDER_OUTCOME_UNKNOWN'), 2),
+    );
+    expect(named.map((e) => [e.eventVersion, e.subjectType, e.subjectId])).toEqual([
+      [2, 'PAYMENT', R],
+    ]);
+    // the item is no case subject, and neither its kind nor its amount is read
+    expect(JSON.stringify(named)).not.toMatch(new RegExp(`${W}|12345|PROVIDER_OUTCOME_UNKNOWN`));
+    expect(
+      timelineEntriesOf(source, envelope(source.eventType, payload(null, 'UNMATCHED_REFUND'), 2)),
+    ).toEqual([]);
+  });
+
   test('a null or absent subject field adds nothing; no other field is read', () => {
     const source = sourceOf('fixora.marketplace_supply.credential_rejected');
     const entries = timelineEntriesOf(
