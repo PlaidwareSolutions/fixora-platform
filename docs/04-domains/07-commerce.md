@@ -728,6 +728,8 @@ Approved by the engineering lead, for test money only. Record: `docs/implementat
 8. **An older "not taken" ends nothing.** Before "not taken" is applied, the call record is read again under the request's lock. If the call was sent again since, nothing changes: that attempt's answer decides. A repeat not sent yet is ended only by the reconciliation sweep, after its margin, never by a repeated key or a person's `READ`.
 9. **Record.** `commerce.payout_release_repeats`: one row for each repeat, with the number of attempts made before it; what was asked is fixed and the result written once. The request's own row does not change. Audit: `payout.release.repeat`. Kept like every Commerce record (OD-W6-14).
 10. **What staff read** (`getPayoutAsStaff`, 2026-12-25, FIX-OPSW-008). `way_out` is `SEND_SAME_AGAIN` when points 3 and 4 allow a repeat, otherwise null. The command and the read ask one function. It is a hint about the payout: it leaves out who is reading (point 2) and the release checks, which the command makes and names. Each release request also carries `asked_by_user_id`, as a payment's requests do.
+    - **`stuck_step`** (added the same day) says in the same way what else moves the payout: `START_NEW` when `StartPayoutAgain` may make a new request, `ASK_PROVIDER` when `ReconcilePayout` can read it, `CONFIRM_FOUND` when the latest read found it paid or failed and nothing was added since, otherwise null. At most one of the two fields has a value.
+    - **An open item of a payment** (`getPaymentAsStaff`) says what it is `about`: `CUSTOMER_RECORD`, `PAYOUT` or `PAYMENT`. It names no person, identifier or provider reference.
 
 # Amendment 2026-12-24: a payout answer that contradicts an applied report (FIX-COM-002 Part 14; section 7)
 

@@ -555,6 +555,12 @@ export interface ReconciliationItem {
   readonly updatedAt: Date;
 }
 
+/**
+ * What an item is about: a request for the homeowner's customer record at the provider, a payout of the
+ * payment, or the payment itself (a hold, a charge, a refund, a dispute).
+ */
+export type ReconciliationItemSubject = 'CUSTOMER_RECORD' | 'PAYOUT' | 'PAYMENT';
+
 export interface NewReconciliationItem {
   readonly id?: string;
   readonly kind: string;
@@ -583,6 +589,11 @@ export interface ReconciliationRepository {
     tx: Transaction,
     paymentId: string,
   ): Promise<readonly ReconciliationItem[]>;
+  /** FIX-OPSW-008 P-7: what each item of the payment is about, by the item's id. */
+  listItemSubjectsForPayment(
+    tx: Transaction,
+    paymentId: string,
+  ): Promise<ReadonlyMap<string, ReconciliationItemSubject>>;
   /**
    * FIX-OPSW-008: the open items, oldest first (ties by id), at most `limit` (1 to 51). The item of a
    * company's onboarding request also names that company (G-COM-002-11 (b)).
