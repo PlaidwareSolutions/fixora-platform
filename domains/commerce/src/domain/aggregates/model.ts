@@ -893,12 +893,20 @@ export interface ProviderEventRepository {
   ): Promise<readonly ProviderEventFact[]>;
   /**
    * G-COM-005-9: every provider report about the payout, with the request it is about, in the order
-   * the provider says they happened, then in the order they were received.
+   * the provider says they happened, then in the order they were received. A report that names none of
+   * its requests is about the request for which `named`, or a report that names it, holds the same
+   * provider payout (G-COM-002-20): the provider's own "paid" and "failed" reports carry no request.
    */
   listPayoutRequestReports(
     tx: Transaction,
     payoutId: string,
+    named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /** G-COM-002-20: the payout request whose own report names this provider payout, the earliest. */
+  findPayoutRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
   /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
    * when it named none), as applied when it was received.
