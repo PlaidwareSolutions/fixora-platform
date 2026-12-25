@@ -54,10 +54,10 @@ Step 3 is deployed after step 1 is live, and every screen that reads the payment
 
 Step 2 has two migrations, not one. The coordinator accepted the second before it was built; the author of this plan has no conflict with it for step 3.
 
-- **`0156_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
-- **`0157_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
+- **`0160_platform-payment-hold-release.sql`** (in the plan): the call record accepts `releaseAuthorization`. It also gains one nullable column, `hold_already_ended`, so the reason ADR-0023 RH-9 asks for survives a crash.
+- **`0161_commerce-hold-release-report.sql`** (new): Commerce's record of a payment webhook accepts the subject `AUTHORIZATION_RELEASE`. **Reason:** once `payment_intent.canceled` is mapped, that record is where the report is stored. Without the change the insert is refused, the API answers an error and Stripe keeps retrying.
 
-Both only widen: longer lists and one nullable column. They come after 0155 (#823). The numbers must have no gap, so the final ones are given at the merge.
+Both only widen: longer lists and one nullable column. **0160 and 0161 are provisional:** other open work holds 0156 to 0159. The numbers must have no gap, so the migration check fails on this branch until the final numbers are given, just before the merge. Until then the branch is tested in a copy in which the two follow the last merged number.
 
 ### Step 2 as built
 
@@ -82,6 +82,8 @@ Both only widen: longer lists and one nullable column. They come after 0155 (#82
 - **A hold already charged** is answered `DECLINED`.
 - **An unclear answer** is settled only by a read of the hold or by the report with the release's key, and both need a person (PC-5a). The read needs the account and the hold's reference as its scope.
 - **Only news of the same hold counts** (review of #862). The call record keeps no hold, only the fingerprint of the request. So before an answer, a read or a report settles a release, the hold it names is compared with the one asked for. News of another hold settles nothing, even with the right amount and the right key: a report is kept and one `UNMATCHED_AUTHORIZATION` item tells a person, and a read or an answer leaves the release unclear.
+- **A lost answer is never sent again.** The repeat that a person may ask for since G-COM-002-9 (#827) is for a customer or a company record only; a release asked for that way is answered from the record, and nothing is sent.
+- **The shared port suite** of FIX-COM-006 (#872) has the release's cases, for the fake and the Stripe adapter: ended by this call, already ended, already charged, another amount than the recorded hold, and the four failures.
 - **Nothing calls the operation yet.** Step 3 does.
 
 ### Rules step 3 must hold itself (review of #862)
@@ -105,7 +107,7 @@ Both only widen: longer lists and one nullable column. They come after 0155 (#82
 
 | Order | What | Why |
 | --- | --- | --- |
-| 1 | Migrations 0156 and 0157 | The new code reads the new column on every payment call |
+| 1 | Migrations 0160 and 0161 (provisional numbers) | The new code reads the new column on every payment call |
 | 2 | `fixora-worker` of step 2 | An older worker cannot read the new subject. Its sweep fails on the report and marks it as waiting for a person (`SWEEP_FAILED`) for good: a later worker does not take it up |
 | 3 | `fixora-api` of step 2 | It holds both the Stripe mapping and the code that stores the report, so neither is live without the other |
 | 4 | The Stripe endpoint is subscribed to `payment_intent.canceled` (the mapping list has it since #838) | Reports of a release are read only from row 3 on. Reports without a Fixora key are read since #838 |
