@@ -1247,6 +1247,27 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     await heldUntilClosed(job, paymentId, charge, 'DISPUTE_NOT_RECORDED');
   });
 
+  test('G-COM-006-2: a report resent after its marker is gone is a DUPLICATE to Commerce, and its new marker lets the first record be applied', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { paymentId, answered } = await captureAsked(job, charge);
+    const report = { reference, charge, stage: 'OPENED', amount: job.price } as const;
+    // no marker is what the retention job leaves
+    expect(await dispute(evt, report, undefined, false)).toMatchObject({ disposition: 'KEPT' });
+    const first = await eventRow(evt);
+    // resent with another amount: Commerce keeps and applies what it recorded first
+    expect(await dispute(evt, { ...report, amount: usd(1n) })).toEqual({ kind: 'DUPLICATE' });
+    expect(await eventRow(evt)).toEqual(first);
+    await answered();
+    await sweepAfter(0);
+    const { state, disputes } = await app.queries.getPaymentAsStaff(paymentId);
+    expect(state).toBe('DISPUTED');
+    expect(disputes.map((one) => one.amount)).toEqual([
+      { amount_minor: Number(job.price.amountMinor), currency: 'USD' },
+    ]);
+  });
+
   test('G-COM-005-2: no refund is taken while a dispute of the charge waits to be joined', async () => {
     const job = seedJob(world);
     const { charge, reference, evt } = refs();

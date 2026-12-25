@@ -1,6 +1,6 @@
 # FIX-OPSW-008 - Payment/payout exception workbench
 
-**Status:** IN PROGRESS (planned, `docs/implementation/FIX-OPSW-008-plan.md`; waits for FIX-COM-002, 004 and 005 before it can be DONE)
+**Status:** IN PROGRESS (screens and actions built on stubs, `docs/implementation/FIX-OPSW-008-plan.md` section 4b; waits for FIX-COM-002, 004 and 005 before it can be DONE)
 **Wave:** 8 - Operations Hardening
 **Sequence:** 26 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-COM-002, 004, 005 (Wave 6). Required before real money (Wave 11), not before the Wave 8 exit (W8-C11).
 **Priority:** P1
@@ -31,7 +31,7 @@ Staff holding the Commerce staff permissions (`platform_admin`; `ops_agent` hold
 
 1. `/ops/payments`: the payment and payout exception cases (FIX-OPS-004 Part B consumes `PAYMENT_CAPTURE_FAILED`, `PAYOUT_FAILED`) and Commerce's reconciliation items.
 2. A payment's workbench: the Commerce record and its provider and internal timeline; the allowed Commerce commands (for example the staff capture round 18 describes, a refund or a payout retry as Wave 6 builds them), each with the amount and effect stated first.
-3. Every money action is a manual action (FIX-OPSW-011) with a sign-in within 15 minutes, a reason and an audit record (round 18 item 5).
+3. Every money action is sent straight from the payment to Commerce's own staff command, with a sign-in within 15 minutes, a reason and an audit record (round 18 item 5). Corrected 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-staff-money-actions.md`, G-OPSW-008-4). Earlier text, superseded: "Every money action is a manual action (FIX-OPSW-011) with a sign-in within 15 minutes, a reason and an audit record (round 18 item 5)."
 
 ## Business Rules / Invariants
 

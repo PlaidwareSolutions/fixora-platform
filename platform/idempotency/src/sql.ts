@@ -85,13 +85,24 @@ export const WEBHOOK_OPERATION_PREFIX = 'webhook:';
  * one is behind the same tried, never-waited transaction-scoped advisory lock as an HTTP key, so a
  * concurrent delivery is answered at once and never waits on the other transaction's row (D6, amended
  * in review). The marker is written `completed` inside the transaction that carries the handler's
- * effects. The body hash is kept for diagnosis only.
+ * effects. The body hash is kept for diagnosis only. A payment receipt is stamped with the
+ * `webhook-receipt-marker` window (`$4` years, `$5` days, UTC); any other receipt with none (both null).
  */
 export const TRY_WEBHOOK_LOCK_SQL =
   'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS locked';
 
 export const CLAIM_WEBHOOK_RECEIPT_SQL =
-  "INSERT INTO platform.idempotency_records (operation, idempotency_key, request_hash, status) VALUES ($1, $2, $3, 'completed') ON CONFLICT (operation, idempotency_key) DO NOTHING";
+  "INSERT INTO platform.idempotency_records (operation, idempotency_key, request_hash, status, expires_at) VALUES ($1, $2, $3, 'completed', CASE WHEN $4::int IS NULL THEN NULL ELSE (now() AT TIME ZONE 'UTC' + make_interval(years => $4::int, days => $5::int)) AT TIME ZONE 'UTC' END) ON CONFLICT (operation, idempotency_key) DO NOTHING";
+
+/**
+ * G-COM-006-2: expiry of the class `webhook-receipt-marker`, as the consumer markers'. The statement
+ * names the `webhook:payments.` namespace literally: email and partner receipts are never touched.
+ */
+export const EXPIRE_WEBHOOK_RECEIPTS_SQL =
+  "DELETE FROM platform.idempotency_records WHERE (operation, idempotency_key) IN (SELECT operation, idempotency_key FROM platform.idempotency_records WHERE expires_at IS NOT NULL AND expires_at <= $1 AND operation LIKE 'webhook:payments.%' ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)";
+
+export const OLDEST_WEBHOOK_RECEIPT_OVERDUE_SQL =
+  "SELECT min(expires_at) AS stamped FROM platform.idempotency_records WHERE expires_at IS NOT NULL AND expires_at <= $1 AND operation LIKE 'webhook:payments.%'";
 
 export const READ_WEBHOOK_RECEIPT_SQL =
   'SELECT request_hash FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2';
