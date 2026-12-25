@@ -178,8 +178,13 @@ describe('FIX-CON-010: GetContractorPayouts', () => {
   test('the newest 100, and has_more when there are older ones', async () => {
     const company = randomUUID();
     const seeded: Seeded[] = [];
-    for (let index = 0; index < 101; index += 1)
+    for (let index = 0; index < 100; index += 1)
       seeded.push(await seedPayout(company, 'NOT_ELIGIBLE'));
+    // exactly 100: all of them, and none older
+    const full = await app.queries.getContractorPayouts(company);
+    expect(full.payouts).toHaveLength(100);
+    expect(full.has_more).toBe(false);
+    seeded.push(await seedPayout(company, 'NOT_ELIGIBLE'));
     const answer = await app.queries.getContractorPayouts(company);
     expect(answer.payouts).toHaveLength(100);
     expect(answer.has_more).toBe(true);
