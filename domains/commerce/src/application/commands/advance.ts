@@ -24,10 +24,12 @@ import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js'
 import { COMMERCE_ACTOR_NOT_PERMITTED } from '../../domain/errors/commerce-rule-errors.js';
 import type { FactSource, TransitionRecord } from '../../domain/state-machines/common.js';
 import {
+  type UntakenBasis,
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmCapture,
+  endUntakenAuthorization,
   failAuthorization,
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
@@ -687,13 +689,17 @@ export async function applyResult(
         });
       }
       return Object.freeze({ kind: 'WAITING', reason: 'PENDING' });
-    case 'NOT_APPLIED':
+    case 'NOT_APPLIED': {
+      // G-COM-002-2: a hold the provider did not take ends its payment; the homeowner starts again
+      const ended = await endIfUntaken(runtime, tx, intent, 'NOT_TAKEN', actor);
+      if (ended !== undefined) return ended;
       // PROVIDER_UNAVAILABLE was not sent: a person may advance it again (the next attempt, PC-3);
       // PROVIDER_REJECTED was refused by the provider: a person decides what follows
       return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
         resolve: !(result.retryable && run.canResend === true),
         actor,
       });
+    }
     case 'UNKNOWN':
       return openReconciliation(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
         resolve: false,
@@ -800,6 +806,62 @@ export async function applyEstablished(
     await auditAppliedAnswer(runtime, tx, intent, before, actor);
   }
   return Object.freeze({ kind: 'APPLIED', transitions: applied.transitions });
+}
+
+/** The items an ended request may already have: each says that nothing reached the provider. */
+export const UNTAKEN_ITEM_KINDS: ReadonlySet<string> = new Set([
+  'PROVIDER_NOT_APPLIED',
+  'PROVIDER_CALL_NOT_SENT',
+]);
+
+/**
+ * G-COM-002-2 (owner decision 2026-12-24, test money only): a request for a hold that clearly did
+ * nothing at the provider ends its payment, so that the homeowner may enter a card again. In the
+ * caller's transaction and under the intent's lock:
+ *
+ * - the call record must say so: answered as not taken, or never claimed at all. The intent is closed
+ *   here, and the claim checks that it is open (`intentStillOpen`), so nothing is sent afterwards. An
+ *   overlapping advance that claimed the call again is seen here, and the payment stays as it is;
+ * - no provider report about the call is recorded, and no item of another kind is open on it: either
+ *   one means the provider may know the call after all, and a person looks first;
+ * - a person still gets the item, because Fixora could be wrong and a hold could sit on the card.
+ *
+ * `undefined`: the rule does not apply, nothing was written, and the caller goes on as before.
+ */
+async function endIfUntaken(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  basis: UntakenBasis,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  if (intent.providerOperation !== 'authorize') return undefined;
+  const recorded = await readPaymentCall(tx, intent.operationId);
+  const untaken =
+    basis === 'NEVER_SENT' ? recorded === undefined : recorded?.status === 'NOT_APPLIED';
+  if (!untaken) return undefined;
+  if (await runtime.providerEvents.hasReportOfCall(tx, intent.operationId)) return undefined;
+  if (intent.reconciliationItemId !== null) {
+    const item = await runtime.reconciliation.loadReconciliationItem(
+      tx,
+      intent.reconciliationItemId,
+    );
+    if (item === undefined || !UNTAKEN_ITEM_KINDS.has(item.kind)) return undefined;
+  }
+  const before = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (before?.state !== 'AUTHORIZATION_PENDING') return undefined;
+  const ended = endUntakenAuthorization(before, { basis });
+  const opened = await openReconciliation(
+    runtime,
+    tx,
+    intent,
+    basis === 'NEVER_SENT' ? 'PROVIDER_CALL_NOT_SENT' : 'PROVIDER_NOT_APPLIED',
+    { resolve: true, actor },
+  );
+  await runtime.payments.savePayment(tx, ended.change);
+  await handOver(runtime, tx, intent.command, ended.transitions, actor);
+  await auditAppliedAnswer(runtime, tx, intent, before, actor);
+  return opened;
 }
 
 /** One audit row per applied answer (D-6): ids, states and versions only. */
@@ -1121,6 +1183,12 @@ async function advanceInContext(
         if (intent === undefined) throw new Error('advance: the intent vanished');
         if (intent.resolution !== null) {
           return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+        }
+        if (recordOnly) {
+          // G-COM-002-2: ten minutes on, the first attempt is gone. Closing the intent here also stops
+          // it, should it still come: its claim finds the intent closed and sends nothing
+          const ended = await endIfUntaken(runtime, tx, intent, 'NEVER_SENT', run.actor);
+          if (ended !== undefined) return ended;
         }
         // review round 2, B1: the intent stays open, so a late answer of a call still on its way
         // (a READ ahead of the first attempt's claim) is applied, or confirmed, not lost

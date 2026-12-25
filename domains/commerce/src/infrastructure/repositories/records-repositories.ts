@@ -774,6 +774,18 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.rows.length > 0;
     },
 
+    async hasReportOfCall(tx: Transaction, operationId) {
+      const operation = 'hasReportOfCall';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      const rows = await tx.query(
+        `SELECT 1 FROM commerce.provider_event_facts
+          WHERE ask_operation_id = $1 OR echoed_operation_id = $1 LIMIT 1`,
+        [operationId],
+      );
+      return rows.rows.length > 0;
+    },
+
     async loadProviderEventFact(tx: Transaction, providerEventId) {
       const operation = 'loadProviderEventFact';
       assertTransaction(tx, operation);

@@ -20,7 +20,7 @@ import { DATABASE_UNAVAILABLE } from './errors.js';
 import { formatMigrationFinding, formatVersion } from './migrations/findings.js';
 import { runMigrations } from './migrations/runner.js';
 import { validateMigrationSet } from './migrations/validate.js';
-import { createPgDriver } from './pg-driver.js';
+import { type ConnectionUse, createPgDriver } from './pg-driver.js';
 import { leastPrivilegeStatements } from './roles.js';
 
 /**
@@ -55,7 +55,7 @@ export interface CliIo {
   /** The driver factory; `pg` by default. Tests inject a fake. */
   readonly createDriver?: (
     connectionString: string,
-    onIdleError: (error: unknown) => void,
+    onConnectionLost: (error: unknown, use: ConnectionUse) => void,
   ) => Driver;
   /** The migrations directory; the package's own by default. */
   readonly directory?: string;
@@ -232,9 +232,9 @@ async function migrate(io: CliIo, plan: boolean): Promise<number> {
   );
   if (connectionUrl === null) return 1;
   const createDriver = io.createDriver ?? createPgDriver;
-  const driver = createDriver(connectionUrl, (error) => {
+  const driver = createDriver(connectionUrl, (error, use) => {
     log.warn(
-      'database idle connection failed',
+      use === 'idle' ? 'database idle connection failed' : 'database connection lost while in use',
       describeError(new AppError(DATABASE_UNAVAILABLE, { cause: error })),
     );
   });
