@@ -595,13 +595,14 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     });
 
     test('the request deadline passes while the reader runs: one reader call', async () => {
-      // the checks take most of the deadline, so the reader's own limit ends after it
+      // the checks take more than half of the deadline, so the reader's own limit (2 s) ends after it;
+      // what is left has to hold the rest of the checks on a slow machine
       const { consent } = a().diagnosis;
       const read = consent.readMediaConsent.bind(consent);
       let checks = 0;
       const slow = vi.spyOn(consent, 'readMediaConsent').mockImplementation(async (userId) => {
         checks += 1;
-        if (checks === 2) await new Promise((resolve) => setTimeout(resolve, DEADLINE_MS - 1000));
+        if (checks === 2) await new Promise((resolve) => setTimeout(resolve, DEADLINE_MS - 1800));
         return read(userId);
       });
       answer = () => new Promise(() => undefined);
