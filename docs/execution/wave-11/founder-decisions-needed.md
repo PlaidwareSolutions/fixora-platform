@@ -326,6 +326,37 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** The command still exits 1 and the release stops; whoever runs it reads the ledger with `db:migrate --plan` before deciding anything.
 
+### G-PROD-004-1 Places that hold a database connection while waiting on an outside service (lead item; raised by the review of pull request #798)
+
+- **Question.** Pull request #798 ends the wait for a silent file store with the request. Five other places ask an outside service inside an open transaction. Each is bounded, so none can wait forever, but each holds a connection meanwhile. Which must change, and before what?
+
+  | Place | Longest wait | Proposal |
+  | --- | --- | --- |
+  | Building a privacy export (`privacy-export-preparation.ts`) | 10 seconds a storage call, set in `deploy/railway/`; about ten calls in one transaction, which also locks the request row. The job's run limit does not end a call in progress | **Blocks live use**: read and write the files outside the transaction |
+  | The three section writers of that export (Home Intelligence, Diagnosis & AI, Engagement) | One call of 10 seconds in each consumer's transaction | **Blocks live use**, with the row above |
+  | Testing an integration and syncing an external catalog (`testIntegration`, `syncExternalCatalog`) | 10 seconds a call, inside the request | Before a real partner is connected; none is today |
+  | Confirming completion evidence (`attachCompletionEvidence`) | Ends with the request, as #798 does | Not blocking; it needs its own test with a silent store |
+  | Deleting Diagnosis media (`deletion-operations.ts`) | One call with the job's storage limit; one file a transaction | Not blocking; the object must be gone before the row says so |
+
+- **Options.** (A) As proposed in the table. (B) Accept all five for the pilot and watch the connection pools.
+- **Engineering recommendation.** A.
+- **Decided 2026-12-24 (lead, option A; an engineering choice).** The privacy export is changed in its own pull request before live use. Until then every wait keeps the limit it has.
+
+### G-PROD-004-2 to 5 Gaps the provider drills found (lead items; raised by the FIX-PROD-004 plan, section 5)
+
+- **Question.** The drills passed, but four things are missing. When must each be there?
+
+  | Gap | What is missing | What it blocks |
+  | --- | --- | --- |
+  | G-PROD-004-2 | A way to send a refused or unknown email again. `FAILED_FINAL` is final and no command or script does it | Any service notice or real campaign by email |
+  | G-PROD-004-3 | An alert for an email with an unknown outcome. Today it is a log line and, later, an audit row that late delivery reports share | The same |
+  | G-PROD-004-4 | The provider's error code in the AI worker's log, to tell an outage from a rejected request or a case with nothing to send | Running AI for real customers |
+  | G-PROD-004-5 | `PROVIDER_UNAVAILABLE` in the published answers of the upload confirmations, which already return it | Nothing; it goes with the next contract change |
+
+- **Options.** (A) Each is built before what it blocks. (B) Accept them and rely on people reading logs.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** No service notice goes by email, campaigns are switched off, and Production refuses the real AI provider. The runbooks say what is missing.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.

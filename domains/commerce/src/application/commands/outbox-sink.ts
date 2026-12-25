@@ -80,6 +80,9 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
     fact: 'AUTHORIZATION_CONFIRMED' as const,
   }),
   'Payment:failAuthorization': PAYMENT_AUTHORIZATION_FAILED,
+  // G-COM-002-2: the provider was not reached or did not take the request. Nobody declined the card, so
+  // no PAYMENT_AUTHORIZATION_FAILED (a fraud signal); the reconciliation item announces it to a person
+  'Payment:endUntakenAuthorization': NO_EVENT,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded

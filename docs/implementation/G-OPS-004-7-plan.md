@@ -50,12 +50,14 @@ No provider is switched on in any environment today, so no such call can be made
 | AI work finished before the deployment | It has no marker. Once its job is cleaned up it is sent once more, finds nothing to do and writes the marker |
 | Already past the cutoff | They stay failure records for a person. Their timeline entries are not filled in |
 
-**The two workers can be deployed in either order**, and either can be rolled back alone:
+**The two workers can be deployed in either order**, and either can be rolled back alone, with the one exception below:
 
 - **New main worker, old AI worker.** The timeline is filled. Finished AI work has no marker, so it is sent to `ai-media` again each time its job is cleaned up, as before this change. The old worker finds the work done.
 - **Old main worker, new AI worker.** The old one still sends to `ai-media` alone and repeats. The new AI worker sees its marker and runs nothing. The timeline half stays owed, and the new main worker sends it.
 
-A row is never settled by an old main worker while the timeline is owed, except at the cutoff, so no event is lost in between.
+A row is never settled by an old main worker while the timeline is owed, except at the cutoff.
+
+**The exception: an old main worker and a lost Redis job together.** The old sweep knows only the timeline half. When that half is done and the AI half is still owed, it settles the event. If Redis then loses the AI job, nothing sends it again, not even the new sweep, and no failure record is written. It needs both an old main worker (during the deployment, or after a rollback) and a Redis loss; before this change that job came back. After such a combination, look for cases that stay in `SUBMITTED` and for photos that stay unprocessed. The review proved this case with the old sweep's code.
 
 ## 5. Limits
 

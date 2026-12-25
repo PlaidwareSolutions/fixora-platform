@@ -2,7 +2,8 @@
 
 **Owner:** platform (FIX-PROD-006; handed over by FIX-DATA-006). **Record:**
 `docs/implementation/FIX-PROD-006-plan.md`. **Applies to:** every environment. **Last drilled:**
-never (FIX-PROD-004). **Escalation:** the platform on-call role; person not named (FD-15, OD-W11-09).
+never (FIX-PROD-004). **Rehearsed:** locally and in CI,
+`apps/api/src/outage-drills.integration.test.ts` (FIX-PROD-004 Part 1; not a Staging drill). **Escalation:** the platform on-call role; person not named (FD-15, OD-W11-09).
 
 Steps marked **[owner]** need the owner's approval before they are run (operating model section 6).
 
@@ -16,7 +17,7 @@ was not yet published: every event stays in `platform.outbox_events` in PostgreS
 
 | Signal | Where |
 | --- | --- |
-| The worker's `/health/ready` reports `redis:failed`; log `worker not ready` | `fixora-worker` logs |
+| The worker's `/health/ready` answers 503 with `redis` at `timeout` (the queue client keeps trying to reconnect, so the check runs out of time instead of failing); log `worker not ready` with `checks` `redis:timeout` | `fixora-worker` logs |
 | `redis queue connection error` (BullMQ reconnects on its own) | `fixora-worker`, `fixora-ai-worker` logs |
 | `outbox dispatch tick skipped: the queue connection is not available` | `fixora-worker` logs |
 | `outbox.backlog.pending` and `outbox.backlog.oldest_age` grow | worker telemetry (log exporter until a sink exists) |
@@ -35,17 +36,23 @@ was not yet published: every event stays in `platform.outbox_events` in PostgreS
 
 1. **Redis restarting or briefly unreachable:** wait. The dispatcher skips its ticks without spending
    attempts and publishes the held events once the connection is ready; consumers resume.
-2. **Redis lost its data (restarted empty):** the outbox republishes nothing it already published.
-   Jobs that were published but not yet consumed are lost with Redis (gap DATA6-1, no re-dispatch
-   tool). List what may be missing through the job-failures read (`listJobFailures`, the staff script
-   on Development and Staging) and the needs-a-person lists; each repair goes through the owning
-   domain's command. Never insert or edit an outbox or ledger row by hand.
+2. **Redis lost its data (restarted empty):** wait a few minutes. Events not yet published go out as
+   usual. An event that was published but whose job is gone is sent again from PostgreSQL by the
+   worker's redispatch sweep, which runs every minute (FIX-EVT-003B; it closed gap DATA6-1); a
+   consumer that already applied it ignores the repeat. The worker logs `event redispatched` for
+   each. Two kinds are not sent again by themselves; both are open records in the job-failures read
+   (`listJobFailures`), handled with `event-redelivery.md`: an event past the sweep's cutoff
+   (`event-redispatch`), and an event for a consumer that already has an open failure record for it
+   (`event-consumer:<consumer>`). The AI half of the two diagnosis events has another name
+   (`ai-media:...`), and that runbook's command cannot send it: look for cases that stay in `SUBMITTED`
+   instead. Only events come back this way: work that existed as a Redis job and nothing else is
+   outside the sweep. Never insert or edit an outbox or ledger row by hand.
 3. **Redis must be recreated or flushed:** **[owner]** (`postgresql-restore.md`, "Redis: rebuilt,
    never restored"). Redis is never restored from a backup.
 
 ## Verification
 
-- The worker's `/health/ready` reports `redis:ok`; `outbox dispatch` lines resume.
+- The worker's `/health/ready` reports `redis` at `pass`; `outbox dispatch` lines resume.
 - `outbox.backlog.pending` falls back and `outbox.backlog.oldest_age` drops.
 - No new rows in `listJobFailures` that were caused by the outage, or each one handled.
 
