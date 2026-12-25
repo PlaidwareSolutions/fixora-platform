@@ -388,7 +388,7 @@ describe('the mapping (SC-6)', () => {
     // the named first payout is enough by itself
     expect(
       await payloadOf(event('payout.created', { ...reversal(), amount: 11900 })),
-    ).toMatchObject({ subject: 'PAYOUT_RELEASE', provider_reference: reversed });
+    ).toMatchObject({ subject: 'PAYOUT_RELEASE', provider_reference: reversed, amount: null });
     for (const type of ['payout.paid', 'payout.failed', 'payout.canceled']) {
       expect(await payloadOf(event(type, reversal())), type).toMatchObject({
         subject: 'PAYOUT_PAID',
