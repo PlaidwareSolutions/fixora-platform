@@ -294,7 +294,9 @@ export interface MarketplacePayoutProvider {
   /**
    * The provider's own record of a payout. `SUCCEEDED` means the provider shows it PAID (accepted or
    * on its way is `PENDING`), `DECLINED` that it failed or was canceled (ADR-0019 PC-5, amendment
-   * 2026-12-24: a person's confirmed read of it settles the payout).
+   * 2026-12-24: a person's confirmed read of it settles the payout). `found: false` means the provider's
+   * whole record was read; a read that could not reach its end is a provider failure instead. Even so,
+   * absence alone never proves that nothing was made (PC-5).
    */
   getPayoutStatus(input: StatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
 }
