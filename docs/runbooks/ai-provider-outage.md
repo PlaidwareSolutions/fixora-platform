@@ -21,7 +21,7 @@ No customer-facing result is ever made up: a case the AI cannot analyse goes to 
 | Signal | Where |
 | --- | --- |
 | `orchestrator step` with step `RunMultimodalAnalysis` and outcome `error` or `timeout`, then step `RecordAIAnalysis` with `failure_recorded` | `fixora-ai-worker` logs |
-| How many `error` lines one case has: one per attempt for a 429, a 5xx or a lost connection (`AI_PROVIDER_FAILED`), **only one** for a request the provider rejects (`AI_PROVIDER_REJECTED`, other 4xx). The log names neither code | the same lines |
+| How many `error` lines one case has: one per attempt for a 429, a 5xx or a lost connection (`AI_PROVIDER_FAILED`), **only one** for a request the provider rejects (`AI_PROVIDER_REJECTED`, other 4xx) **or** for a case with nothing to send (`AI_PROVIDER_NO_INPUT`; the provider was not called). The log names none of these codes (G-PROD-004-4) | the same lines |
 | The same step `RecordAIAnalysis` with outcome `malformed`: the provider answered something unreadable | the same lines |
 | **Not a signal of this outage:** `orchestrator job failed` and `orchestrator job exhausted`. The outage is handled inside the job, which succeeds, so these stay silent; they mean another fault (`AI_PROVIDER_BUSY`: another worker holds the same case) | the same logs |
 | More cases in `REVIEW_REQUIRED` without an analysis | the human review queue |
@@ -47,8 +47,9 @@ No customer-facing result is ever made up: a case the AI cannot analyse goes to 
 2. **A long outage:** **[owner]** may turn processing off (`DIAGNOSIS_PROCESSING`) so new cases wait
    in `ai-media` for the provider instead of going to a person (the two diagnosis events route there
    and wait while processing is off).
-3. **A rejected request (one `error` line per case) on many cases:** a Fixora change or a provider
-   change; the fix is a code change. Never edit a case by hand.
+3. **One `error` line per case, on many cases:** either the provider rejects the request, or the cases
+   had nothing to send. Check first whether they have usable media and answers. If they do, it is a Fixora
+   change or a provider change; the fix is a code change. Never edit a case by hand.
 
 ## Verification
 

@@ -96,10 +96,11 @@ each upload confirmation (#798).
 | `redis-unavailable.md` and `postgresql-restore.md` said no tool sends lost jobs again; FIX-EVT-003B does | Runbooks corrected |
 
 | **Part 2.** A file store that never answers kept the API's database connection after the request had ended; ten such uploads would stop the API | Fixed with tests in #798. The other waits inside a transaction are G-PROD-004-1; the privacy export blocks live use |
-| When R2 is down, confirming a homeowner's or a contractor's upload answers `PROVIDER_UNAVAILABLE` (503, retryable), a code those operations do not publish. Both apps show the general "unavailable" state, so people are not misled | Open: publish the code, or answer the domain's own; a change of the API contract, for its owners |
-| An email with an unknown outcome is flagged once, in the audit log only: no Operations case, no count | Open: Engagement; nobody sees it without looking |
+| When R2 is down, confirming a homeowner's or a contractor's upload answers `PROVIDER_UNAVAILABLE` (503, retryable), a code those operations do not publish. Both apps show the general "unavailable" state, so people are not misled | Open: publish the code, or answer the domain's own; a change of the API contract, for its owners (G-PROD-004-5) |
+| An email with an unknown outcome is flagged once, in the audit log only: no Operations case, no count | Open: Engagement; nobody sees it without looking (G-PROD-004-3) |
+| Nothing can send a refused or unknown email again; the runbook pointed to a command and a script that do not exist | Runbook corrected; the way to send again is open (G-PROD-004-2) |
 | `messaging-provider-outage.md` said a refused email (429) is sent again by itself. It is not: it ends `FAILED_FINAL` and is escalated. It also named a delivery state `UNKNOWN` that does not exist, and a missing count that exists since G-ENG-005-3 | Runbook corrected |
-| `ai-provider-outage.md` said an outage shows as failed and exhausted jobs. It does not: the job succeeds and the case goes to a person, so those signals stay silent. The log also never names the provider's error code: an outage and a rejected request differ only in the number of `error` lines | Runbook corrected; naming the code in the log is open, for Diagnosis & AI |
+| `ai-provider-outage.md` said an outage shows as failed and exhausted jobs. It does not: the job succeeds and the case goes to a person, so those signals stay silent. The log also never names the provider's error code: an outage and a rejected request differ only in the number of `error` lines | Runbook corrected; naming the code in the log is open, for Diagnosis & AI (G-PROD-004-4). A case with nothing to send also gives one `error` line |
 | `r2-upload-failure.md` did not name a store that never answers | Runbook corrected |
 
 Not covered here: `fixora-ai-worker` in a PostgreSQL or Redis outage (no drill runs it), a database

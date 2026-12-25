@@ -342,6 +342,21 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A.
 - **Decided 2026-12-24 (lead, option A; an engineering choice).** The privacy export is changed in its own pull request before live use. Until then every wait keeps the limit it has.
 
+### G-PROD-004-2 to 5 Gaps the provider drills found (lead items; raised by the FIX-PROD-004 plan, section 5)
+
+- **Question.** The drills passed, but four things are missing. When must each be there?
+
+  | Gap | What is missing | What it blocks |
+  | --- | --- | --- |
+  | G-PROD-004-2 | A way to send a refused or unknown email again. `FAILED_FINAL` is final and no command or script does it | Any service notice or real campaign by email |
+  | G-PROD-004-3 | An alert for an email with an unknown outcome. Today it is a log line and, later, an audit row that late delivery reports share | The same |
+  | G-PROD-004-4 | The provider's error code in the AI worker's log, to tell an outage from a rejected request or a case with nothing to send | Running AI for real customers |
+  | G-PROD-004-5 | `PROVIDER_UNAVAILABLE` in the published answers of the upload confirmations, which already return it | Nothing; it goes with the next contract change |
+
+- **Options.** (A) Each is built before what it blocks. (B) Accept them and rely on people reading logs.
+- **Engineering recommendation.** A.
+- **Placeholder (fails closed).** No service notice goes by email, campaigns are switched off, and Production refuses the real AI provider. The runbooks say what is missing.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-DEP-001-06** (where Production lives): OD-W11-03. **OD-DEP-001-03** and **OD-DEP-004-08** (infrastructure as code later): not reopened.

@@ -189,6 +189,7 @@ describe('FIX-PROD-004 Part 2: the email provider fails', () => {
     const named = (name: string) => events.filter((event) => event.event_type.endsWith(name));
     return {
       state: notification?.state,
+      ...(notification?.finalReason ? { reason: notification.finalReason } : {}),
       outcomes: attempts.map((attempt) => attempt.outcomeCode),
       delivered: named('.notification_delivered').length,
       // the final failure, the one that opens an Operations case (`escalate`)
@@ -255,6 +256,8 @@ describe('FIX-PROD-004 Part 2: the email provider fails', () => {
     expect([requests.length, sent.length]).toEqual([1, 0]);
     expect(await facts(n.id)).toEqual({
       state: 'FAILED_FINAL',
+      // decided with no retry setting at all: the in-app one is never lent to an email
+      reason: 'RETRY_POLICY_UNCONFIGURED',
       outcomes: ['FAILED_TRANSIENT'],
       delivered: 0,
       failed: 1,

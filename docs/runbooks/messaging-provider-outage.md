@@ -12,15 +12,18 @@ Steps marked **[owner]** need the owner's approval before they are run (operatin
 
 ## Symptom
 
-Emails (confirmations, notices) do not arrive. In-app notices are unaffected.
+Emails do not arrive. In-app notices are unaffected.
+
+What goes by email today: nothing a customer waits for. The service notices (confirmations and the like)
+are in-app only. The only email type is the seasonal maintenance reminder, and it is switched off.
 
 ## Detection
 
 | Signal | Meaning |
 | --- | --- |
 | `engagement email refused by the provider`; code `PROVIDER_UNAVAILABLE` (a 429); attempt `FAILED_TRANSIENT`, then the notice `FAILED_FINAL` | the provider refused, nothing was sent. An email is **not** sent again by itself; the failure is escalated and opens a `NOTIFICATION_FAILURE` case |
-| `engagement email outcome unknown`; code `PROVIDER_OUTCOME_UNKNOWN` (a 5xx, a timeout or a lost connection); the notice stays `SENT` and its attempt has no outcome | the email may or may not have gone out; **never sent again**, so nobody gets it twice |
-| Audit action `engagement.notification.stale-sent`, once per notice when the attempt has been open too long | the only flag of an unknown outcome: no case is opened and nothing counts it, so somebody must look (FIX-PROD-004 plan, section 5; the query is in `account-erasure.md`) |
+| `engagement email outcome unknown`; code `PROVIDER_OUTCOME_UNKNOWN` (a 5xx, a timeout or a lost connection) or `PROVIDER_INVALID_RESPONSE` (a 200 that cannot be read); the notice stays `SENT` and its attempt has no outcome | the email may or may not have gone out; **never sent again**, so nobody gets it twice |
+| Audit action `engagement.notification.stale-sent`, once per notice when the attempt has been open too long | two different things: an unknown outcome, **or** an email the provider accepted whose delivery report is late. Only the log line above tells an unknown outcome. No case is opened and nothing counts either, so somebody must look (G-PROD-004-3; the query is in `account-erasure.md`) |
 | `engagement.notification.failed_final` **rising** | failed notices, all kinds together; it never falls, so watch the change and not the level |
 | `engagement.commands{operation,result,error_code}` | the command counter (log exporter until a sink exists) |
 | The daily and monthly sending caps of the account reached | the provider refuses until the next period |
@@ -35,22 +38,24 @@ Emails (confirmations, notices) do not arrive. In-app notices are unaffected.
 
 ## Steps
 
-1. **Provider refusing (429):** waiting does not send those notices; each ended `FAILED_FINAL` with an
-   Operations case, and is decided as in step 2. New notices go out once the provider accepts again.
+1. **Provider refusing (429):** waiting does not send those notices. Each ended `FAILED_FINAL` with an
+   Operations case, and that state is final. **Today nothing can send such a notice again**: no command,
+   script or screen does it (G-PROD-004-2). If the message matters, a person contacts the customer another
+   way and records that on the case. New notices go out once the provider accepts again.
 2. **Outcome unknown:** those notices stay `SENT` without an outcome by design. A later delivery report
    for them is refused (`ENGAGEMENT_DELIVERY_FACT_UNMATCHED`), because Fixora never learned the
-   provider's message id. Whether a notice is sent again is decided per notice by a person through
-   Engagement's own commands with the audited staff script (OD-W7-19 A; Development and Staging today,
-   a Production target is gap G-PROD-006-1). Until decided, a final failure stays `FAILED_FINAL` and nothing is resent.
+   provider's message id. Nothing can send these again either (G-PROD-004-2). If the message matters, a
+   person contacts the customer another way, knowing that the email may have arrived.
 3. **Caps reached:** **[owner]** decides whether to raise them (spend, provider plan).
 4. **A rejected template or address:** a code or data fix through review; never a hand edit.
 
 ## Verification
 
 New sends succeed; the `engagement.commands` error codes stop; each failed notice and each notice
-without an outcome from the outage has a recorded decision.
+without an outcome from the outage was looked at by a person.
 
 ## Customers
 
-A missed email can matter (a confirmation, a time change). **[owner]** decides whether customers are
-told another way; any statement is worded with counsel where it is a legal notice (OD-W11-14).
+No email a customer depends on is sent today (see Symptom). Once one is, a missed email can matter:
+**[owner]** decides whether customers are told another way; any statement is worded with counsel where it
+is a legal notice (OD-W11-14).
