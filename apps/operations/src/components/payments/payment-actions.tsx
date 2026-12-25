@@ -9,7 +9,12 @@ import {
   itemKind,
 } from '../../lib/payments/labels';
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
-import type { CallAction, PaymentIntent, PaymentItem } from '../../lib/payments/offer';
+import {
+  type CallAction,
+  type PaymentIntent,
+  type PaymentItem,
+  isAboutPayout,
+} from '../../lib/payments/offer';
 import {
   type Asker,
   askRefundAgain,
@@ -257,8 +262,9 @@ export function CloseItemForm({
   const id = `close-${item.id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
-  const text = itemKind(item.kind);
-  const before = beforeClosing(item);
+  const aboutPayout = isAboutPayout(payment, item);
+  const text = itemKind(item.kind, aboutPayout);
+  const before = beforeClosing(item, aboutPayout);
   return (
     <PaymentCommand
       context={context}

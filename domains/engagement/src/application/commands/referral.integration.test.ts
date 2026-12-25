@@ -507,7 +507,11 @@ describe('FIX-ENG-008 Part A: referrals as a share link', () => {
     const referred = newId();
     await attribute(made.data.reference, referred);
     const storage = createPrivacyExportStorage(createMemoryObjectBytesStore());
-    const consumer = world().worker.privacyExportConsumer({ storage, storageTimeoutMs: 5_000 });
+    const consumer = world().worker.privacyExportConsumer({
+      storage,
+      storageTimeoutMs: 5_000,
+      exportState: () => Promise.resolve('open'),
+    });
     const sectionOf = async (userId: string) => {
       const exportId = newId();
       await deliver(

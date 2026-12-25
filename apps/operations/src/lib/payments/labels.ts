@@ -175,14 +175,27 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
 });
 
+/**
+ * FIX-COM-004: the kind `SWEEP_ADVANCE_FAILED` about a payout has two causes, and in one of them the money
+ * may have left. The payment's page cannot tell which: only the payout lists the items of its requests.
+ */
+const PAYOUT_STEP_FAILED = kind(
+  'Fixora could not finish something about a payout',
+  'Open the payout first. If one of its requests to send it names this item, the money may already have left: ask the provider for the answer on that page. If none names it, Fixora could not check whether the payout may wait for release: close this only when that check works again. Never pay the company outside Fixora because of this item: it could be paid twice.',
+);
+
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */
-export const itemKind = (code: string): ItemKindText =>
+export const itemKind = (code: string, aboutPayout = false): ItemKindText =>
+  (aboutPayout && code === 'SWEEP_ADVANCE_FAILED' ? PAYOUT_STEP_FAILED : undefined) ??
   (Object.hasOwn(ITEM_KIND, code) ? ITEM_KIND[code] : undefined) ??
   kind(`Another kind of item (${code})`, LOOKED, true);
 
 /** What to do or check before this item is closed. */
-export const beforeClosing = (item: { readonly kind: string; readonly difference: unknown }) => {
-  const text = itemKind(item.kind);
+export const beforeClosing = (
+  item: { readonly kind: string; readonly difference: unknown },
+  aboutPayout = false,
+) => {
+  const text = itemKind(item.kind, aboutPayout);
   return isNoAmount(item.difference) ? (text.beforeAtZero ?? text.before) : text.before;
 };
 

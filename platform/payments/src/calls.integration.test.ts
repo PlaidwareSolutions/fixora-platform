@@ -27,8 +27,8 @@ import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import {
-  listUncomparedAnswers,
   listOwnAnswers,
+  listUncomparedAnswers,
   markAnswerCompared,
   readUncomparedAnswer,
 } from './call-answers.js';
@@ -1598,10 +1598,6 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
           compared: false,
         },
       ]);
-      // G-COM-005-13: with what it named, which the call's record does not show
-      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual([
-        { state: 'SUCCEEDED', conflict: true, providerReference: c.reference, amount: USD(1_200n) },
-      ]);
       const replay = await callPaymentProvider(db(), c.fake.providers, c.call, CONTEXT);
       expect(replay).toMatchObject({
         kind: 'RESULT',
@@ -1616,6 +1612,22 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         kind: 'RESULT',
         conflict: false,
       });
+    });
+
+    test('G-COM-002-19: the own answers of a call name what it answered, also one that contradicts the record, compared or not', async () => {
+      const c = await contradicted();
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual([]);
+      await inTx((tx) => completeWithConflict(tx, c.dispatched));
+      // G-COM-005-13: with the amount, which the call's record does not show either
+      const own = [
+        { state: 'SUCCEEDED', conflict: true, providerReference: c.reference, amount: USD(1_200n) },
+      ];
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
+      await inTx((tx) => markAnswerCompared(tx, c.operationId));
+      expect(await inTx((tx) => listOwnAnswers(tx, c.operationId))).toEqual(own);
+      expect(await inTx((tx) => listOwnAnswers(tx, randomUUID()))).toEqual([]);
+      await expect(inTx((tx) => listOwnAnswers(tx, 'nope'))).rejects.toThrow(TypeError);
+      await expect(listOwnAnswers(db() as never, randomUUID())).rejects.toThrow(TypeError);
     });
 
     test('a completion that rolls back keeps no answer; an unknown outcome is no answer', async () => {
