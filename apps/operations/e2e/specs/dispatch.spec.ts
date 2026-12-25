@@ -1,7 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { type MeAnswer, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  DISCONNECTED,
+  type MeAnswer,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+} from '../fixtures';
 import {
   DISPATCHER_ME,
   DispatchStub,
@@ -379,6 +386,7 @@ test('offline: actions are switched off, and coming back online reads again befo
   page,
   context,
 }) => {
+  expectConsoleErrors(DISCONNECTED);
   const ds = new DispatchStub();
   ds.serviceRequests = [
     serviceRequest(1, { state: 'MANUAL_DISPATCH', candidates: [stubCandidate(1)] }),

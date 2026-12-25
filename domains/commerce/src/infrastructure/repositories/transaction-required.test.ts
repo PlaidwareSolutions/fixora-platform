@@ -44,7 +44,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-002-10: the reports about a payout that were not applied (one; the silent releases are
     // in the payout release repository, outside this walk)
     // FIX-COM-005: whether a charge was ever reported for a payment (one)
-    expect(entries).toHaveLength(73);
+    expect(entries).toHaveLength(74);
   });
 
   test.each(entries)('$name', async ({ call }) => {
