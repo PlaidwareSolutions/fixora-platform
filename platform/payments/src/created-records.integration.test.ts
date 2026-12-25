@@ -278,14 +278,14 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       expect((query.notBefore as Date).getTime()).toBeLessThan(Date.now() - 29 * 24 * HOUR * 1000);
       if (operation === 'createCustomerReference') expect(query.payeeReference).toBe('acct_1');
       expect(
-        await confirmCreatedRecord(db(), fake.providers, call, 'rec_1', CONTEXT),
+        await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({
         kind: 'RECORDED',
         result: { status: 'SUCCEEDED', providerReference: 'rec_1' },
       });
       // a recorded reference is never replaced
       expect(
-        await confirmCreatedRecord(db(), fake.providers, call, 'rec_1', CONTEXT),
+        await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT),
       ).toMatchObject({ kind: 'NOT_CONFIRMED', search: { kind: 'NOT_OPEN' } });
       expect(fake.scripts[find].callCount).toBe(2);
     });
@@ -293,7 +293,12 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
     test.each([
       ['none', () => found(), 'NONE'],
       ['two', () => found('rec_1', 'rec_2'), 'SEVERAL'],
-      ['another one', () => found('rec_2'), 'FOUND'],
+      [
+        'one created at another time',
+        () =>
+          succeed([{ reference: 'rec_2', occurredAt: new Date(PROVIDER_TIME.getTime() + 1000) }]),
+        'FOUND',
+      ],
       ['something that is no record', () => succeed([{ reference: '' }]), 'UNREADABLE'],
       [
         'a list it could not finish',
@@ -307,7 +312,7 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         const call = await lost(fake);
         fake.scripts[find].script(list());
         expect(
-          await confirmCreatedRecord(db(), fake.providers, call, 'rec_1', CONTEXT),
+          await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT),
         ).toMatchObject({ kind: 'NOT_CONFIRMED', search: { kind } });
         expect(await recorded(call)).toMatchObject({ status: 'UNKNOWN' });
       },
@@ -325,7 +330,9 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         gateway: { ...fake.gateway, findCustomerReferences: answered },
         payouts: { ...fake.payouts, findPayees: answered },
       });
-      expect(await confirmCreatedRecord(db(), providers, call, 'rec_1', CONTEXT)).toMatchObject({
+      expect(
+        await confirmCreatedRecord(db(), providers, call, PROVIDER_TIME, CONTEXT),
+      ).toMatchObject({
         kind: 'NOT_CONFIRMED',
         search: { kind: 'NOT_OPEN', result: { providerReference: 'rec_9' } },
       });

@@ -68,7 +68,7 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   sends the same request again under the same id, within 23 hours of the first claim. If that attempt is
   not taken or refused, the call stays unknown, because the earlier attempt may have made the record.
   `findCreatedRecord` looks for the record at any time and changes nothing; `confirmCreatedRecord` looks
-  again and records the reference a person confirmed, only when it is the one record listed. Who may ask
+  again and records the reference, only when it is the one record listed and the one the person was shown. Who may ask
   is the owning domain's rule; no command uses these yet.
 
 ## Provider facts

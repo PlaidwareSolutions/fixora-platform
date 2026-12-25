@@ -115,18 +115,19 @@ export async function findCreatedRecord(
 }
 
 /**
- * Records the reference a person confirmed, after looking again: only when the provider still lists
- * exactly one record and it is that one. By compare-and-set, so an answer that arrived meanwhile stays.
+ * Records the one record a person confirmed, after looking again: only when the provider still lists
+ * exactly one, created when the person was told (`seenAt`; a reference is never shown to anyone). By
+ * compare-and-set, so an answer that arrived meanwhile stays.
  */
 export async function confirmCreatedRecord(
   database: Database,
   providers: RegisteredPaymentProviders,
   call: RecordCallRequest,
-  reference: string,
+  seenAt: Date,
   context: ProviderCallContext,
 ): Promise<ConfirmRecordOutcome> {
   const search = await findCreatedRecord(database, providers, call, context);
-  if (search.kind !== 'FOUND' || search.reference !== reference) {
+  if (search.kind !== 'FOUND' || search.occurredAt.getTime() !== seenAt.getTime()) {
     return Object.freeze({ kind: 'NOT_CONFIRMED', search });
   }
   const { operationId } = call.input;

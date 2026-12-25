@@ -24,7 +24,7 @@ Until 2 and 3 exist, nobody can use this. Who may ask, the reason, two-step sign
 | B-2 | The window is checked in the statement that claims the call again, on the database clock, from the first claim: 23 hours | The last moment before the send. The hour is engineering's choice |
 | B-3 | **A repeat that is not taken or refused leaves the call unknown** | It says nothing about the first request. Recorded as "not taken", PC-3 could send it again after the window, when Stripe has forgotten the id |
 | B-4 | Looking and confirming name the whole request, compared with the recorded fingerprint | A search on another company's account is refused |
-| B-5 | Confirming looks again and records the reference only if it is still the one record listed | Nobody types a reference, and the answer is not older than the confirmation |
+| B-5 | Confirming looks again. It records the reference only if there is still exactly one record, created at the time the person was shown | Nobody types or sees a reference, and the answer is not older than the confirmation |
 | B-6 | A confirmed reference is recorded as settled by a read | The record shows that it did not come from the call's own answer |
 | B-7 | The search reads every page. A page that fails, or a list longer than 50 pages, is unclear, never "none" | "None" lets a person repeat |
 | B-8 | The first attempt's late answer that names another record is a conflict | Then Stripe made two. The caller gets `conflict: true`, as for other calls |
