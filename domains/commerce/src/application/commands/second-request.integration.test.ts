@@ -599,10 +599,15 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
         'PROVIDER_ANSWER_CONFLICT',
         'PROVIDER_DECLINED',
       ]);
-      await closeItems(call.paymentId);
+      // FIX-COM-005 box 4: the payment still waits for a charge that was made, so its last alert stays
+      await expect(closeItems(call.paymentId)).rejects.toMatchObject({
+        details: { reason: 'REQUEST_STUCK' },
+      });
+      const left = await openKinds(call.paymentId);
+      expect(left).toHaveLength(1);
       await anHourLater(call.operationId);
       await sweep();
-      expect(await openKinds(call.paymentId)).toEqual([]);
+      expect(await openKinds(call.paymentId)).toEqual(left);
     },
   );
 
