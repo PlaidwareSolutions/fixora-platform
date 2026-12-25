@@ -100,6 +100,7 @@ export {
   setEngagementConsumers,
 } from './engagement-fixtures.js';
 export type { NoticeRow } from './engagement-fixtures.js';
+export { runHomeRedeliveries, setHomeConsumers } from './home-learning-fixtures.js';
 export {
   checkMockedAnswer,
   servesMalformedOnPurpose,

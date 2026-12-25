@@ -36,7 +36,9 @@ rebuildAnalyticsProjection
 reconcilePayment
 reconcilePayout
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion
@@ -68,6 +70,7 @@ scheduleCampaign
 sendTestDelivery
 startCampaignRun
 startPayeeOnboarding
+startPayoutAgain
 suspendUser
 syncExternalCatalog
 takeOverServiceRequest

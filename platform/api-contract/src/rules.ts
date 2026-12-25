@@ -81,6 +81,7 @@ const OPERATION_KEYS: ReadonlySet<string> = new Set([
   'responses',
   'deprecated',
   'x-fixora-stream',
+  'x-fixora-single-attempt',
   'x-fixora-error-codes',
 ]);
 
@@ -104,6 +105,8 @@ export interface OperationSummary {
   readonly versioned: boolean;
   /** Whether the operation is a status stream, `x-fixora-stream: sse` (FIX-API-006). */
   readonly stream: boolean;
+  /** Set when no client may repeat it by itself, `x-fixora-single-attempt: true` (FIX-DIAG-013). */
+  readonly singleAttempt?: true;
   /**
    * The error codes the operation publishes, `x-fixora-error-codes` (FIX-ID-002 D13), in code-point
    * order; empty when the operation declares none.
@@ -331,6 +334,14 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
       const stream = operation['x-fixora-stream'] !== undefined;
       if (stream)
         checkStreamOperation(method, path, security, idempotent, operation, opAt, finding);
+      const singleAttempt = operation['x-fixora-single-attempt'];
+      if (singleAttempt !== undefined && (singleAttempt !== true || !idempotent)) {
+        finding(
+          'OAS_SHAPE',
+          `${opAt}/x-fixora-single-attempt`,
+          'x-fixora-single-attempt is true when present, on an operation that takes an Idempotency-Key (FIX-DIAG-013)',
+        );
+      }
       if (path === '/webhooks' || path.startsWith('/webhooks/')) {
         checkWebhookOperation(method, security, idempotent, operation, opAt, finding);
       } else {
@@ -347,6 +358,7 @@ export function analyseDocument(raw: unknown): DocumentAnalysis {
             idempotent,
             versioned,
             stream,
+            ...(singleAttempt === true ? { singleAttempt } : {}),
             errorCodes: Object.freeze(errorCodes),
           }),
         );

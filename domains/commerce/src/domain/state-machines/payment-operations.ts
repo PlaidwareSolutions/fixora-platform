@@ -141,6 +141,20 @@ const refundTotal = (payment: Payment, refunds: readonly Refund[]): Money =>
     refunds.filter((r) => r.status !== 'FAILED').map((r) => r.amount),
   );
 
+/** Whether these refunds together take more than was captured (G-COM-002-23, asked again at the send). */
+export const refundsExceedCapture = (
+  payment: Payment,
+  captures: readonly PaymentCapture[],
+  refunds: readonly Pick<Refund, 'amount'>[],
+): boolean =>
+  compare(
+    sum(
+      payment.currency,
+      refunds.map((r) => r.amount),
+    ),
+    capturedAmount(payment, captures),
+  ) > 0;
+
 // CreatePayment ---------------------------------------------------------------------------------
 
 /**

@@ -775,11 +775,13 @@ Raised by `docs/implementation/FIX-OPS-003-plan.md` (2026-11-30). No founder, le
 
 ### OD-OPSW-006-01 May FIX-OPSW-006 be DONE before its live proof (part-owner; raised by the FIX-OPSW-006 plan, section 12.7)
 
+**2026-12-25 (a part-owner, by the instruction to go ahead with the recommended option): decided, reading 1 (option A)** (`docs/01-business/founder-decisions/owner-decision-2026-12-25-staff-screens-done-before-staging.md`). DONE once fully built and tested in the repository; no real staff data before FIX-SEC-005's Staging proof. FIX-OPSW-007 is read in the same way.
+
 - **Question.** All four acceptance boxes of FIX-OPSW-006 ask for a proof on the stubbed API, and that proof exists. Two things are still open: (1) the row's dependency line has `live: FIX-SEC-005`, whose proof on Staging is not done; (2) step 5 of the flow says to record an action as a `ManualAction`, and a takeover done directly on the workbench writes none (G-OPSW-006-5; it is audited). May the row be DONE now?
 - **Reading 1: yes.** The Wave 8 sequence treats a `live:` entry as a condition for staff using real data, not for building. FIX-MGMT-001 has the same entry and is DONE on stubs; its live proof belongs to FIX-SEC-005. G-OPSW-006-5 was decided A: with a case linked, the takeover is done in the case and is a `ManualAction`.
 - **Reading 2: no.** This row's own plan (sections 11.7 and 11.8) keeps it IN PROGRESS until the live proof, and says the owner decides about step 5 before DONE.
 - **Engineering recommendation.** Reading 1, with rule R-1 unchanged: the "not for real data" notice stays, no staff member uses real data in the screen, and the staff script stays the current path until FIX-SEC-005's live proof is recorded.
-- **Placeholder (fails closed).** Reading 2: the row stays IN PROGRESS.
+- **Placeholder until the decision.** Reading 2: the row stayed IN PROGRESS.
 
 ### G-OPSW-006-5 A dispatch action done on the workbench is not a manual action of the case (decided; raised by the FIX-OPSW-006 plan, Part 2, P2-F3, and its review)
 
@@ -1124,6 +1126,28 @@ Plan: `docs/implementation/FIX-OPSW-008-plan.md`. No founder, legal or commercia
 - **Signing out.** It drops the kept request. The page warns beside the request itself; the sign-out button, which every staff screen shares, does not ask.
 - **To decide before live keys** (also on the paid-pilot readiness checklist, Z-57). Is that window acceptable with real money, or must the server hold one refund of a payment at a time, or show a refund as asked for before it is recorded? It does not block test money.
 - **Placeholder (as built).** The screen offers only the same request again; the server's answer to it settles the matter.
+
+### G-OPSW-008-7 No staff button starts a payout again (lead; Commerce and Operations; raised by the join of #834 and #811)
+
+- **Gap.** `StartPayoutAgain` (G-COM-005-9, C and D) is a server command without a button. For a payout that Stripe refused or that Fixora withheld, the payout's page says that nothing on it moves the payout and sends staff to the commerce lead. That stays true.
+- **What would close it.** The rule of the command in one function that also answers without a person, as `mayRepeat` does; `way_out` with the value `START_NEW` from it; the button with its confirmation, its kept request (D-15) and its refusals in words.
+- **Placeholder (as built).** `way_out` is null for such a payout. It is the next staff button; no owner question.
+- **The same for reading a stuck payout.** Staff can read and confirm such a payout through `ReconcilePayout` (#823), and the page offers no button for it either.
+- **Built 2026-12-25** (plan of FIX-OPSW-008, section 4d), with a field of its own, `stuck_step`, because a published list of values must not grow. Closed when that pull request merges.
+
+### G-OPSW-008-8 The payment read does not say what an open item is about (lead; Commerce; raised by the screen for lost records)
+
+- **Gap.** An item about a homeowner's lost customer record looks like any other item with an unknown outcome in `getPaymentAsStaff`. The page takes it for one when nothing was ever asked about the payment. A record lost on a payment that has an older request gets no buttons.
+- **What would close it.** The item says what it is about, as the list already names the company of an onboarding item.
+- **Placeholder (as built).** The rule above. When it is wrong the server refuses in words (`NOT_RECOVERABLE`), and nothing changes.
+- **Built 2026-12-25** (plan of FIX-OPSW-008, section 4d): each item says what it is `about`, and the guess is gone. Closed when that pull request merges.
+
+### G-OPSW-008-9 After 23 hours an answered or untaken record request has no way out (lead; Commerce; raised by the screen for lost records)
+
+- **Gap.** `LOOK` can answer `ANSWERED` or `NOT_TAKEN`. Only `REPEAT` or `CONFIRM` then stores the answer or ends the request. `REPEAT` is refused after 23 hours, also when it would send nothing, and `CONFIRM` needs a `provider_created_at` that these two answers do not carry. The item cannot be closed either (`INTENT_OPEN`).
+- **What would close it.** `CONFIRM` without a time when the request already has its answer, or no window check for such a repeat.
+- **Placeholder, until 2026-12-25.** The page said that it was too late and sent staff to the commerce lead.
+- **Built 2026-12-25.** The server confirms such an answer without a time, and closing the item ends a request that was not taken, once it can no longer be sent again. The page offers both (plan of FIX-OPSW-008, L-9). Closed when that pull request merges.
 
 ## 29. Raised at planning: FIX-OPSW-014 (realtime queue refresh)
 

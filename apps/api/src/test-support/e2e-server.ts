@@ -162,6 +162,7 @@ import { FULFILLMENT_POLICY_DEFINITIONS } from '../fulfillment-policy-definition
 import { parseCorsOrigins } from '../http/cors.js';
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
 import { advanceCase, isPipelineStep } from './diagnosis-pipeline.js';
+import { createHomeLearning } from './e2e-home-learning.js';
 import { createE2eStorage } from './e2e-storage.js';
 import { fulfillmentRows, seedActiveTechnicians, seedFulfillmentWorld } from './e2e-fulfillment.js';
 import { createRouter } from '../http/router.js';
@@ -589,6 +590,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // homeowner's notice) and the Operations case intake (a final failure opens a case), switched the
   // same way through `POST /engagement/consumers` (off by default: no earlier spec gets a notice)
   let engagementConsumers: typeof consumers = [];
+  // FIX-VS-008 Part 2a: the Home Intelligence learning consumers of `fixora-worker` (the service
+  // history and the technician-confirmed facts), switched through `POST /home/consumers` (off by
+  // default: no earlier spec's completed job reaches the home's history)
+  const homeLearning = createHomeLearning({ database, outbox, logger });
   const dispatcher = createOutboxDispatcher({
     database,
     logger,
@@ -608,6 +613,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             ),
           );
         }
+        await homeLearning.deliver(event);
       },
     },
     settings: {
@@ -1079,7 +1085,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               ),
               parties: createPaymentPartiesAdapter({
                 requestFacts: (id) => decisionFulfillmentLookups.requestFacts(id),
-                technicianOfRequest: (id) => decisionFulfillmentLookups.technicianOfRequest(id),
+                assignmentContext: (id) => decisionFulfillmentLookups.assignmentContext(id),
                 supply: fulfillmentSupply,
               }),
               memberships: createOrganizationMembershipAdapter(identityFacade),
@@ -1846,6 +1852,25 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         }
         if (request.method === 'GET' && url.pathname === '/payments/holds') {
           send(response, 200, { holds: payments.holdsAsked() });
+          return;
+        }
+        // FIX-VS-008 Part 2a: the worker's Home learning consumers on or off (off by default), with
+        // at most one named consumer that refuses (the forced projection failure)
+        if (request.method === 'POST' && url.pathname === '/home/consumers') {
+          const body = (await readJson(request)) as { on?: unknown; refuse?: unknown };
+          const valid =
+            typeof body.on === 'boolean' &&
+            (body.refuse === undefined || typeof body.refuse === 'string') &&
+            homeLearning.configure({
+              on: body.on,
+              ...(body.refuse === undefined ? {} : { refuse: body.refuse }),
+            });
+          send(response, valid ? 204 : 400, {});
+          return;
+        }
+        // FIX-VS-008 Part 2a: one run of the worker's `event-redelivery` job for those consumers
+        if (request.method === 'POST' && url.pathname === '/home/redeliveries/run') {
+          send(response, 200, { outcomes: await homeLearning.runRedeliveries() });
           return;
         }
         // FIX-TECH-003: counts the browser run left (assignments and offer states), ids and counts only

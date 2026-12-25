@@ -8,6 +8,7 @@ import {
 import type { PayoutRequestReport } from '../../domain/aggregates/model.js';
 import type { Precondition } from '../../domain/state-machines/common.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { payoutFailureConfirmed } from './payout-stuck.js';
 
 /**
  * Whether the provider call of an earlier request can still turn out to have paid (G-COM-002-19). The
@@ -119,18 +120,30 @@ export async function reportsAboutPayout(
  * earlier request, so nothing holds it here.
  *
  * An open item about two answers that disagree is refused before this (`earlierAnswerInConflict`).
+ * `userId` undefined: the staff view asks about the payout alone, before anybody presses.
  */
 export async function earlierPayoutInTheWay(
   runtime: Pick<PayoutRuntime, 'releaseIntents' | 'reconciliation' | 'providerEvents'>,
   tx: Transaction,
-  input: { readonly payoutId: string; readonly userId: string; readonly except?: string },
+  input: {
+    readonly payoutId: string;
+    readonly userId: string | undefined;
+    readonly except?: string;
+  },
 ): Promise<Precondition | undefined> {
   const { payoutId, userId, except } = input;
   const earlier = (await runtime.releaseIntents.listReleaseIntents(tx, payoutId)).filter(
     (request) => request.operationId !== except,
   );
   if (earlier.length === 0) return undefined;
-  for (const { operationId } of earlier) {
+  // G-COM-005-9: a person read every payout named for this request at the provider, all had failed, and
+  // nothing said otherwise since. That answers its reports and its own answers
+  const confirmed = new Set<string>();
+  for (const request of earlier) {
+    if (await payoutFailureConfirmed(runtime, tx, request)) confirmed.add(request.operationId);
+  }
+  const unconfirmed = earlier.filter(({ operationId }) => !confirmed.has(operationId));
+  for (const { operationId } of unconfirmed) {
     if (!(await isSettled(tx, operationId))) return 'EARLIER_REQUEST_UNDECIDED';
   }
   // a report that names none of these requests, nor a payout known for one, is unexplained
@@ -142,9 +155,16 @@ export async function earlierPayoutInTheWay(
   if (reports.some((r) => !earlier.some((request) => request.operationId === r.operationId))) {
     return 'EARLIER_REQUEST_UNDECIDED';
   }
-  for (const { operationId } of earlier) {
+  for (const { operationId } of unconfirmed) {
     const about = reports.filter((r) => r.operationId === operationId);
     if (!(await statementsAllow(tx, operationId, about))) return 'EARLIER_REQUEST_UNDECIDED';
+  }
+  if (userId === undefined) return undefined;
+  // G-COM-005-9: whoever confirmed that a request failed does not also send the payout again
+  for (const operationId of confirmed) {
+    if (await runtime.reconciliation.closedItemOfOperation(tx, operationId, userId)) {
+      return 'SECOND_PERSON_NEEDED';
+    }
   }
   // OD-COM-002-04: whoever closed a conflict about this payout does not also send it again
   if (await runtime.reconciliation.closedPayoutConflict(tx, payoutId, userId)) {

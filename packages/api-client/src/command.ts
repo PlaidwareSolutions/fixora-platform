@@ -9,7 +9,8 @@ import { type IdGenerator, type Intent, createIntent } from './ids.js';
  * key after a wait, up to `attempts`; a replayed result is a success; everything else ends the run
  * with its client state. `VERSION_CONFLICT` hands back `current_version` so the screen refetches and
  * never overwrites (AC-10). `IDEMPOTENCY_KEY_REUSED` is a client defect and is never retried with a
- * new key.
+ * new key. An operation the contract marks `x-fixora-single-attempt` (FIX-DIAG-013) is sent once: only the
+ * person repeats it.
  */
 
 export type CommandOutcome<Data> =
@@ -84,7 +85,7 @@ export async function runCommand<Data>(
     const state = classifyFailure(failure);
     const asked = failure.kind === 'api' ? failure.retryAfterMs : undefined;
     const tooLong = asked !== undefined && asked > MAX_RETRY_AFTER_SLEEP_MS;
-    if (RETRIED.has(state) && attempt < attempts && !tooLong) {
+    if (RETRIED.has(state) && attempt < attempts && !tooLong && failure.singleAttempt !== true) {
       await sleep(asked ?? backoff);
       backoff *= 2;
       continue;

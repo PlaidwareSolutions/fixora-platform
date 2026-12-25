@@ -11,6 +11,14 @@ let handedOn: string | undefined;
 const nothingFocused = (): boolean =>
   document.activeElement === null || document.activeElement === document.body;
 
+/**
+ * A `ref` for the text that takes the place of the button just pressed (with `tabIndex={-1}`): it gets
+ * the focus when it appears and nothing else has it.
+ */
+export const takeFocus = (element: HTMLElement | null): void => {
+  if (element !== null && nothingFocused()) element.focus();
+};
+
 /** The panel is gone for good, with its button: the refusal that says why is the nearest place. */
 function focusRefusal(): void {
   const refusal = document.querySelector<HTMLElement>('main [data-refusal]');
@@ -94,7 +102,7 @@ export function useConfirmFocus<T extends HTMLElement>(
     if (!owed.current || waiting) return;
     owed.current = false;
     // still owed means that nothing has the focus: whatever took it since would have cleared it, and
-    // this hook is the only code in the app that moves the focus
+    // nothing but this file and the answer of a payment command moves the focus
     trigger.current?.focus();
   }, [confirming, waiting]);
   return { step, trigger };

@@ -1,0 +1,408 @@
+import assert from 'node:assert/strict';
+
+import { type Money, isMoney, money } from '@fixora/money';
+import {
+  NEVER_CANCELLED,
+  type ProviderCallContext,
+  type ProviderFailureCode,
+  isProviderFailure,
+} from '@fixora/platform-adapters';
+import { isRecord } from '@fixora/shared-types';
+
+import {
+  isProviderReference,
+  readCustomerReferenceAnswer,
+  readMoneyCallAnswer,
+  readPayeeOnboardingAnswer,
+  readPayeeStatusAnswer,
+  readPaymentEntry,
+  readReleaseAuthorizationAnswer,
+  readStatusAnswer,
+} from './answers.js';
+import {
+  type MarketplacePayoutProvider,
+  type MoneyCallStatus,
+  PAYEE_STATUSES,
+  type PaymentGateway,
+  type StatusAnswer,
+  isMutatingOperation,
+} from './ports.js';
+
+/**
+ * The one suite every payment provider passes (FIX-COM-006, box 4: "the adapter passes the same port
+ * suite as the fake"). TEST-ONLY, on `@fixora/platform-payments/testing`. It names no vendor and no
+ * test framework: a provider's test file turns each case into a test.
+ *
+ * A provider's side (`PortUnderTest`) only prepares its ports to give the outcome a case names. What
+ * is asked, and what must then come back, is written here once: the port's own validators accept the
+ * answer, the amount is the one the provider stated (the amount asked for, and another one when the
+ * provider states another), a failure is one of the four codes under the provider's
+ * and the method's labels, and a call that may change something reaches the provider once, under
+ * Fixora's operation id.
+ *
+ * `CASES` is keyed by the methods of the two interfaces, so a new port method does not compile without
+ * its cases; and the first case compares the table with the methods the provider's objects really
+ * have, so it does not pass without them either.
+ */
+type MethodsOf<Port> = Exclude<keyof Port, 'provider'>;
+export type PortMethod = MethodsOf<PaymentGateway> | MethodsOf<MarketplacePayoutProvider>;
+
+/** What a provider can be made to do. `ANSWERED`: the call has one good answer and no status. */
+export type PortOutcome =
+  | 'ANSWERED'
+  | MoneyCallStatus
+  | (typeof PAYEE_STATUSES)[number]
+  | 'NOT_FOUND'
+  /** A release only: the hold had ended before this call (ADR-0023 RH-9). */
+  | 'ALREADY_ENDED'
+  /** A success that states `PORT_SUITE_OTHER_AMOUNT` instead of the amount asked for. */
+  | 'OTHER_AMOUNT'
+  /** A search for a lost record: exactly one record carries the operation id, or two do. */
+  | 'FOUND'
+  | 'SEVERAL'
+  | ProviderFailureCode;
+
+export interface PortUnderTest {
+  readonly gateway: PaymentGateway;
+  readonly payouts: MarketplacePayoutProvider;
+  /**
+   * The operation ids the provider received to act under, one for each request that may change
+   * something. The id a search looks for is not one of them.
+   */
+  sentOperationIds(): readonly string[];
+}
+
+export interface PortSuiteHost {
+  /** The provider's own form of the references a call names. */
+  readonly references: {
+    readonly payee: string;
+    readonly customer: string;
+    readonly paymentMethod: string;
+    readonly authorization: string;
+    readonly capture: string;
+    readonly refund: string;
+    readonly payout: string;
+  };
+  /** Fresh ports that will give this outcome to the next call of this method. */
+  prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest;
+}
+
+const USD = (minor: bigint): Money => money(minor, 'USD');
+/** Test amounts: what each call asks for, so what a good answer must state. */
+export const PORT_SUITE_AMOUNTS = Object.freeze({
+  authorize: USD(12_550n),
+  adjustAuthorization: USD(15_000n),
+  releaseAuthorization: USD(15_000n),
+  capture: USD(14_000n),
+  platformFee: USD(2_100n),
+  refund: USD(4_000n),
+  createPayout: USD(11_464n),
+});
+/** What a provider states in the `OTHER_AMOUNT` outcome: no call of the suite asks for it. */
+export const PORT_SUITE_OTHER_AMOUNT = USD(9_900n);
+export const PORT_SUITE_OPERATION_ID = '00000000-0000-4000-8000-0000000005e7';
+const CLAIMED_AT = new Date('2026-12-01T12:00:00.000Z');
+const PERSON = '00000000-0000-4000-8000-0000000005e8';
+const CONTEXT: ProviderCallContext = Object.freeze({
+  correlationId: 'payment-port-suite',
+  cancellation: NEVER_CANCELLED,
+});
+
+type References = PortSuiteHost['references'];
+/** Which reference a money answer or a status read must name. */
+type Acted = 'authorization' | 'capture' | 'refund' | 'payout';
+interface MethodCases {
+  readonly call: (ports: PortUnderTest, references: References) => Promise<unknown>;
+  /** Every outcome but the four failures, which every method has, with what the answer must be. */
+  readonly answers: Readonly<
+    Partial<Record<PortOutcome, (answer: unknown, references: References) => void>>
+  >;
+}
+
+const id = { operationId: PORT_SUITE_OPERATION_ID };
+
+/**
+ * A call that moves money: a success states the amount the provider stated. The record compares it
+ * with the ask, so a provider's side that repeats the ask would hide a wrong amount (`OTHER_AMOUNT`).
+ * Every answer names the object the provider acted on (`acted`): the record keeps that reference, and
+ * a later read asks with it.
+ */
+function moneyAnswers(asked: Money, acted: Acted): MethodCases['answers'] {
+  const read =
+    (status: MoneyCallStatus, stated = asked) =>
+    (answer: unknown, references: References) => {
+      const valid = readMoneyCallAnswer(answer);
+      assert.equal(valid.status, status);
+      assertReference(valid.providerReference, references[acted], status);
+      if (status === 'SUCCEEDED') assertAmount(valid.amount, stated);
+    };
+  return {
+    SUCCEEDED: read('SUCCEEDED'),
+    PENDING: read('PENDING'),
+    DECLINED: read('DECLINED'),
+    OTHER_AMOUNT: read('SUCCEEDED', PORT_SUITE_OTHER_AMOUNT),
+  };
+}
+
+/** A status read: what the provider shows, or that it shows nothing (which proves nothing). */
+function readAnswers(
+  subjects: Parameters<typeof readStatusAnswer>[1],
+  recorded: Money,
+  acted: Acted,
+): MethodCases['answers'] {
+  const read =
+    (status: MoneyCallStatus, stated = recorded) =>
+    (answer: unknown, references: References) => {
+      const valid: StatusAnswer = readStatusAnswer(answer, subjects);
+      assert.ok(valid.found, 'the provider shows it');
+      assert.equal(valid.status, status);
+      assert.equal(valid.providerReference, references[acted], 'the object that was read');
+      if (status === 'SUCCEEDED') assertAmount(valid.amount, stated);
+    };
+  return {
+    SUCCEEDED: read('SUCCEEDED'),
+    PENDING: read('PENDING'),
+    DECLINED: read('DECLINED'),
+    OTHER_AMOUNT: read('SUCCEEDED', PORT_SUITE_OTHER_AMOUNT),
+    NOT_FOUND: (answer) => {
+      assert.deepEqual(readStatusAnswer(answer, subjects), { found: false });
+    },
+  };
+}
+
+/**
+ * A release (ADR-0023): it names the hold it was asked to end, and says whether that hold had ended
+ * before. It has no pending answer: a hold is there or it is not.
+ */
+function releaseAnswers(asked: Money): MethodCases['answers'] {
+  const ended =
+    (already: boolean, stated = asked) =>
+    (answer: unknown, references: References) => {
+      const valid = readReleaseAuthorizationAnswer(answer);
+      assert.equal(valid.status, 'SUCCEEDED');
+      assertAmount(valid.amount, stated);
+      assert.equal(valid.providerReference, references.authorization, 'the hold asked for');
+      assert.equal(valid.holdAlreadyEnded, already);
+    };
+  return {
+    SUCCEEDED: ended(false),
+    ALREADY_ENDED: ended(true),
+    // the hold that ended was of another amount: said as it is, never as the hold Fixora recorded
+    OTHER_AMOUNT: ended(false, PORT_SUITE_OTHER_AMOUNT),
+    DECLINED: (answer, references) => {
+      const valid = readReleaseAuthorizationAnswer(answer);
+      assert.equal(valid.status, 'DECLINED');
+      assert.equal(valid.providerReference, references.authorization, 'the hold asked for');
+    },
+  };
+}
+
+/**
+ * A search for a record whose answer was lost (G-COM-002-9): the records that carry the operation id
+ * and no other, every one of them, so that two are never taken for one. The provider's side lists a
+ * record of another call next to them in each outcome.
+ */
+function searchAnswers(reference: 'customer' | 'payee'): MethodCases['answers'] {
+  const read = (count: number) => (answer: unknown, references: References) => {
+    assert.ok(Array.isArray(answer), 'a list of records');
+    const found = answer.map((item: unknown) => {
+      assert.ok(isRecord(item) && isProviderReference(item.reference), 'each has its reference');
+      assert.ok(
+        item.occurredAt instanceof Date && Number.isFinite(item.occurredAt.getTime()),
+        'each has the time it was created',
+      );
+      return item.reference;
+    });
+    assert.equal(new Set(found).size, count, 'every record of this operation, and no other');
+    assert.equal(found.length, count, 'each once');
+    if (count > 0) assert.ok(found.includes(references[reference]), 'the record that was made');
+  };
+  return { FOUND: read(1), SEVERAL: read(2), NOT_FOUND: read(0) };
+}
+
+/** A provider may decline without making an object, so only a decline may name none. */
+function assertReference(stated: string | null, expected: string, status: MoneyCallStatus): void {
+  if (status === 'DECLINED' && stated === null) return;
+  assert.equal(stated, expected, 'the object the provider acted on');
+}
+
+function assertAmount(stated: Money | null, expected: Money): void {
+  assert.ok(isMoney(stated), 'a success states its amount');
+  assert.deepEqual(
+    [stated.amountMinor, stated.currency],
+    [expected.amountMinor, expected.currency],
+    'the amount the provider stated',
+  );
+}
+
+const AMOUNTS = PORT_SUITE_AMOUNTS;
+
+const CASES: Readonly<Record<PortMethod, MethodCases>> = {
+  createCustomerReference: {
+    call: ({ gateway }, { payee }) =>
+      gateway.createCustomerReference(
+        { ...id, customerId: PERSON, payeeReference: payee },
+        CONTEXT,
+      ),
+    answers: { ANSWERED: (answer) => void readCustomerReferenceAnswer(answer) },
+  },
+  createPaymentEntry: {
+    call: ({ gateway }, { customer }) =>
+      gateway.createPaymentEntry({ ...id, customerReference: customer, currency: 'USD' }, CONTEXT),
+    answers: { ANSWERED: (answer) => void readPaymentEntry(answer) },
+  },
+  authorize: {
+    call: ({ gateway }, { customer, paymentMethod }) =>
+      gateway.authorize(
+        {
+          ...id,
+          customerReference: customer,
+          paymentMethodReference: paymentMethod,
+          amount: AMOUNTS.authorize,
+        },
+        CONTEXT,
+      ),
+    answers: moneyAnswers(AMOUNTS.authorize, 'authorization'),
+  },
+  adjustAuthorization: {
+    call: ({ gateway }, { authorization }) =>
+      gateway.adjustAuthorization(
+        { ...id, authorizationReference: authorization, amount: AMOUNTS.adjustAuthorization },
+        CONTEXT,
+      ),
+    answers: moneyAnswers(AMOUNTS.adjustAuthorization, 'authorization'),
+  },
+  releaseAuthorization: {
+    call: ({ gateway }, { authorization }) =>
+      gateway.releaseAuthorization(
+        { ...id, authorizationReference: authorization, amount: AMOUNTS.releaseAuthorization },
+        CONTEXT,
+      ),
+    answers: releaseAnswers(AMOUNTS.releaseAuthorization),
+  },
+  capture: {
+    call: ({ gateway }, { authorization }) =>
+      gateway.capture(
+        {
+          ...id,
+          authorizationReference: authorization,
+          amount: AMOUNTS.capture,
+          platformFee: AMOUNTS.platformFee,
+        },
+        CONTEXT,
+      ),
+    answers: moneyAnswers(AMOUNTS.capture, 'capture'),
+  },
+  refund: {
+    call: ({ gateway }, { capture }) =>
+      gateway.refund({ ...id, captureReference: capture, amount: AMOUNTS.refund }, CONTEXT),
+    answers: moneyAnswers(AMOUNTS.refund, 'refund'),
+  },
+  getPaymentStatus: {
+    call: ({ gateway }, { capture }) =>
+      gateway.getPaymentStatus({ subject: 'CAPTURE', providerReference: capture }, CONTEXT),
+    answers: readAnswers(['CAPTURE'], AMOUNTS.capture, 'capture'),
+  },
+  findCustomerReferences: {
+    call: ({ gateway }, { payee }) =>
+      gateway.findCustomerReferences(
+        { ...id, notBefore: CLAIMED_AT, payeeReference: payee },
+        CONTEXT,
+      ),
+    answers: searchAnswers('customer'),
+  },
+  onboardPayee: {
+    call: ({ payouts }) => payouts.onboardPayee({ ...id, payeeOrganizationId: PERSON }, CONTEXT),
+    answers: { ANSWERED: (answer) => void readPayeeOnboardingAnswer(answer) },
+  },
+  getPayeeStatus: {
+    call: ({ payouts }, { payee }) => payouts.getPayeeStatus({ payeeReference: payee }, CONTEXT),
+    answers: Object.fromEntries(
+      PAYEE_STATUSES.map((status) => [
+        status,
+        (answer: unknown) => {
+          assert.equal(readPayeeStatusAnswer(answer).status, status);
+        },
+      ]),
+    ),
+  },
+  createPayout: {
+    call: ({ payouts }, { payee }) =>
+      payouts.createPayout({ ...id, payeeReference: payee, amount: AMOUNTS.createPayout }, CONTEXT),
+    answers: moneyAnswers(AMOUNTS.createPayout, 'payout'),
+  },
+  getPayoutStatus: {
+    call: ({ payouts }, { payout }) =>
+      payouts.getPayoutStatus({ providerReference: payout }, CONTEXT),
+    answers: readAnswers(['PAYOUT_RELEASE', 'PAYOUT_PAID'], AMOUNTS.createPayout, 'payout'),
+  },
+  findPayees: {
+    call: ({ payouts }) => payouts.findPayees({ ...id, notBefore: CLAIMED_AT }, CONTEXT),
+    answers: searchAnswers('payee'),
+  },
+};
+
+const FAILURES: readonly ProviderFailureCode[] = Object.freeze([
+  'PROVIDER_UNAVAILABLE',
+  'PROVIDER_REJECTED',
+  'PROVIDER_OUTCOME_UNKNOWN',
+  'PROVIDER_INVALID_RESPONSE',
+]);
+
+const methodsOf = (port: object): string[] => Object.keys(port).filter((key) => key !== 'provider');
+
+/** The suite for one provider: a name and a check for each case. */
+export function paymentPortSuite(
+  host: PortSuiteHost,
+): readonly { readonly name: string; readonly run: () => Promise<void> }[] {
+  const suite: { name: string; run: () => Promise<void> }[] = [
+    {
+      name: 'every method of both ports has its cases in this suite',
+      run: () =>
+        Promise.resolve().then(() => {
+          const { gateway, payouts } = host.prepare('capture', 'SUCCEEDED');
+          assert.deepEqual(
+            [...methodsOf(gateway), ...methodsOf(payouts)].sort(),
+            Object.keys(CASES).sort(),
+          );
+        }),
+    },
+  ];
+  for (const [name, { call, answers }] of Object.entries(CASES)) {
+    const method = name as PortMethod;
+    const sentOnce = (ports: PortUnderTest) => {
+      assert.deepEqual(
+        ports.sentOperationIds(),
+        isMutatingOperation(method) ? [PORT_SUITE_OPERATION_ID] : [],
+      );
+    };
+    for (const [outcome, check] of Object.entries(answers)) {
+      suite.push({
+        name: `${method}: ${outcome}`,
+        run: async () => {
+          const ports = host.prepare(method, outcome as PortOutcome);
+          check(await call(ports, host.references), host.references);
+          sentOnce(ports);
+        },
+      });
+    }
+    for (const code of FAILURES) {
+      suite.push({
+        name: `${method}: ${code}`,
+        run: async () => {
+          const ports = host.prepare(method, code);
+          const failed: unknown = await call(ports, host.references).then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+          assert.ok(isProviderFailure(failed), 'one of the four provider failures');
+          assert.equal(failed.code, code);
+          assert.equal(failed.details?.provider, ports.gateway.provider);
+          assert.equal(failed.details.operation, method);
+          sentOnce(ports);
+        },
+      });
+    }
+  }
+  return Object.freeze(suite);
+}

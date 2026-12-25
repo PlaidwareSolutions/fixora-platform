@@ -5,9 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import { PAY, WO, paymentBody } from './fixtures.test-support';
 import type { ServicePayment } from './load';
-import { type PaymentView, PAYMENT_STATES, parsePayment } from './read';
+import { HOLD_RAISES, type PaymentView, PAYMENT_STATES, parsePayment } from './read';
 import {
   PAYMENT_POLL,
+  RAISE_COPY,
   STATUS_COPY,
   copyKey,
   offerOf,
@@ -31,6 +32,7 @@ const data = (payment: PaymentView | null, priced = true, workMoves = true): Ser
   workMoves,
   scope: { text: 'x', price: priced && price !== undefined ? price : null },
   payment,
+  raise: null,
 });
 
 describe('FIX-HO-013 D-4: the status copy table', () => {
@@ -70,12 +72,63 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
   });
 });
 
+describe('FIX-HO-013 H-5: the words of raising the hold', () => {
+  it('has exactly one row per word of the published contract', () => {
+    const spec = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, '../../../../../contracts/generated/api/openapi.json'),
+        'utf8',
+      ),
+    ) as {
+      components: {
+        schemas: {
+          PaymentStatusResponse: {
+            properties: {
+              payment: { properties: { hold_raise: { enum: (string | null)[] } } };
+            };
+          };
+        };
+      };
+    };
+    const contract =
+      spec.components.schemas.PaymentStatusResponse.properties.payment.properties.hold_raise.enum;
+    expect([...HOLD_RAISES, null]).toEqual(contract);
+    expect(Object.keys(RAISE_COPY)).toEqual([...HOLD_RAISES]);
+  });
+
+  it('a button only where the server allows a request; a person is named where the way on may need one', () => {
+    expect(HOLD_RAISES.filter((k) => RAISE_COPY[k].ask !== undefined)).toEqual([
+      'NEEDED',
+      'NOT_RAISED',
+    ]);
+    expect(HOLD_RAISES.filter((k) => RAISE_COPY[k].support)).toEqual(['NOT_RAISED', 'CHECKING']);
+  });
+
+  it('never says that money was charged, and names no amount', () => {
+    for (const { text } of Object.values(RAISE_COPY)) {
+      expect(text.replace(/Nothing was charged|never charges your card/, '')).not.toMatch(
+        /charged|charges|paid|\$|\d/i,
+      );
+    }
+    // only an open item means that a person was told; an outcome never learned is not "did not hold"
+    expect(HOLD_RAISES.filter((k) => /person/i.test(RAISE_COPY[k].text))).toEqual(['CHECKING']);
+    expect(RAISE_COPY.NOT_RAISED.text).toContain('no confirmation');
+  });
+});
+
 describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
   it('start with a priced scope and no payment; authorize on CREATED; retry on AUTH_FAILED; nothing else', () => {
     expect(offerOf(data(null))).toBe('start');
     expect(offerOf(data(null, false))).toBe('none');
     expect(
-      offerOf({ kind: 'payment', workOrderId: WO, workMoves: true, scope: null, payment: null }),
+      offerOf({
+        kind: 'payment',
+        workOrderId: WO,
+        workMoves: true,
+        scope: null,
+        payment: null,
+        raise: null,
+      }),
     ).toBe('none');
     expect(offerOf(data(view({ state: 'CREATED' })))).toBe('authorize');
     for (const state of PAYMENT_STATES.filter((s) => s !== 'CREATED' && s !== 'AUTH_FAILED')) {
@@ -115,6 +168,8 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
   it('review round 2026-12-01 MAJOR-1: after an unsettled send a CREATED payment (or none yet) is read every 5 s', () => {
     expect(refreshDelay(data(view({ state: 'CREATED' })), true)).toBe(PAYMENT_POLL.waitingMs);
     expect(refreshDelay(data(null, true, false), true)).toBe(PAYMENT_POLL.waitingMs);
+    // H-5 adds no timer: an AUTHORIZED payment is read every 60 s, a waiting request every 5 s
+    expect(refreshDelay(data(view({ state: 'AUTHORIZED' })), true)).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay(data(view({ state: 'AUTH_FAILED' })), true)).toBeUndefined();
     expect(refreshDelay(data(view({ state: 'CREATED' })), false)).toBeUndefined();
   });

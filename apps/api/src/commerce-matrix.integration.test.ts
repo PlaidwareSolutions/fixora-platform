@@ -169,7 +169,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (27 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (30 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -755,6 +755,31 @@ describe('FIX-COM-005 the Commerce authorization matrix (27 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
     },
     {
+      // G-COM-002-9: a staff member settles a homeowner's unclear customer record
+      operationId: 'recoverCustomerRecord',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) =>
+        `/manage/payments/${s.paymentId}/reconciliation-items/${randomUUID()}/customer-record`,
+      body: () => ({ expected_version: 1, action: 'LOOK', reason: 'matrix' }),
+      allow: { who: ['staff'], status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
+      // G-COM-002-11 (b): the same for a company's account; no company is known for an unknown item
+      operationId: 'recoverPayeeAccount',
+      permission: 'payee.onboard',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/reconciliation-items/${randomUUID()}/payee-account`,
+      body: () => ({ expected_version: 1, action: 'LOOK', reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND' },
+    },
+    {
       operationId: 'evaluatePayoutEligibility',
       permission: 'payout.evaluate',
       staff: true,
@@ -799,6 +824,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (27 routes x 16 actor ki
       recent: true,
       stage: 'CREATED',
       path: () => `/manage/payouts/${randomUUID()}/repeat`,
+      body: () => ({ expected_version: 1, reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
+    },
+    {
+      // G-COM-005-9 (rules C and D): a staff member starts a refused or withheld payout again
+      operationId: 'startPayoutAgain',
+      permission: 'payout.release',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payouts/${randomUUID()}/start-again`,
       body: () => ({ expected_version: 1, reason: 'matrix' }),
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYOUT_NOT_FOUND' },
     },
@@ -916,9 +953,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (27 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 27 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 30 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(27);
+    expect(ROWS).toHaveLength(30);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

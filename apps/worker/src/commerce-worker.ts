@@ -179,6 +179,18 @@ export function createCommerceWorker(deps: {
                 operationId: request.operationId,
                 actor: request.actor,
               }),
+            preview: (request: {
+              readonly policyName: string;
+              readonly subject: { readonly type: string; readonly id: string };
+              readonly scope: unknown;
+              readonly context: unknown;
+            }) =>
+              trustRisk.previewPolicy({
+                policyName: request.policyName,
+                subject: request.subject,
+                scope: request.scope,
+                context: request.context,
+              }),
             valuesOf: async (decision: {
               readonly policyName: string;
               readonly policyVersion: string;

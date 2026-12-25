@@ -5,18 +5,29 @@ import {
   type PaymentCommandResponse,
   type PayoutCommandResponse,
   type ReconciliationItemListResponse,
+  type RecoverCustomerRecordResponse,
+  type RecoverPayeeAccountRequest,
+  type RecoverPayeeAccountResponse,
   type ResolveReconciliationItemResponse,
   type ResolveUnmatchedReconciliationItemResponse,
   type StaffPaymentResponse,
   type StaffPayoutResponse,
+  createCorrelation,
   createIntent,
 } from '@fixora/api-client';
 import type { Money } from '@fixora/money';
 
-import { type DispatchDeps, keyed, readCall, submitCommand } from '../dispatch/dispatch-api';
+import {
+  type DispatchDeps,
+  isExpiredForCommand,
+  keyed,
+  readCall,
+  submitCommand,
+} from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
 import { amountToSend } from './money';
-import { type PaymentRefusal, mayHaveActed, paymentRefusalOf } from './refusals';
+import type { LostSubject } from './lost-records';
+import { type PaymentRefusal, mayHaveActed, paymentRefusalOf, recoveryRefusalOf } from './refusals';
 import type {
   HeldRefund,
   HeldRelease,
@@ -94,7 +105,11 @@ const submit = <T>(
   scope: string,
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
-): Promise<PaymentResult<T>> => submitCommand(deps, scope, body, send, paymentRefusalOf);
+  attempts?: number,
+): Promise<PaymentResult<T>> => submitCommand(deps, scope, body, send, paymentRefusalOf, attempts);
+
+/** One press is one request (section 4d, P-4): a lost answer is said, and only a person asks again. */
+const ONCE = 1;
 
 /** Asks to charge exactly the amount held on the card; the server takes no amount. */
 export function capturePayment(
@@ -214,8 +229,12 @@ export function reconcilePayout(
     reason,
     ...(providerReadId === undefined ? {} : { provider_read_id: providerReadId }),
   };
-  return submit(deps, `${payoutScope(payoutId)}:${action}:${operationId}`, body, (intent) =>
-    deps.api.call('reconcilePayout', { params: { payoutId }, body, ...keyed(intent) }),
+  return submit(
+    deps,
+    `${payoutScope(payoutId)}:${action}:${operationId}`,
+    body,
+    (intent) => deps.api.call('reconcilePayout', { params: { payoutId }, body, ...keyed(intent) }),
+    ONCE,
   );
 }
 
@@ -237,6 +256,7 @@ async function sendKept<T>(
   keep: (key: string) => HeldRequest,
   key: string | undefined,
   send: (intent: Intent) => Promise<ApiResult<T>>,
+  attempts?: number,
 ): Promise<PaymentResult<T>> {
   const { id, scope } = record;
   // a kept request is sent again under its own code, whatever this page still remembers
@@ -248,11 +268,17 @@ async function sendKept<T>(
   const held = keep(intent.idempotencyKey);
   asker.keys.keep(asker.person, id, held);
   let unanswered = key !== undefined;
-  const result = await submit(deps, scope, body, async (sent) => {
-    const answer = await send(sent);
-    if (!answer.ok && mayHaveActed(answer.failure)) unanswered = true;
-    return answer;
-  });
+  const result = await submit(
+    deps,
+    scope,
+    body,
+    async (sent) => {
+      const answer = await send(sent);
+      if (!answer.ok && mayHaveActed(answer.failure)) unanswered = true;
+      return answer;
+    },
+    attempts,
+  );
   // refused before anything started, with no earlier attempt in doubt: nothing is left to ask about
   if (!result.ok && (result.refusal.settled || !unanswered)) asker.keys.remove(id);
   if (result.ok || !unanswered) return result;
@@ -326,14 +352,18 @@ function sendRelease(
     body,
     (code) => ({ ...held, key: code }),
     key,
-    (sent) =>
-      kind === 'release'
-        ? deps.api.call('releasePayout', { params, body, ...keyed(sent) })
-        : deps.api.call('retryFailedPayout', { params, body, ...keyed(sent) }),
+    (sent) => {
+      const call = { params, body, ...keyed(sent) };
+      if (kind === 'start') return deps.api.call('startPayoutAgain', call);
+      return kind === 'release'
+        ? deps.api.call('releasePayout', call)
+        : deps.api.call('retryFailedPayout', call);
+    },
+    kind === 'start' ? ONCE : undefined,
   );
 }
 
-/** A new release or retry. Never called while an earlier request of the payout may be unanswered. */
+/** A new release, retry or start of a stuck payout. Never called while an earlier request of the payout may be unanswered. */
 export const releasePayout = (
   deps: PaymentDeps,
   asker: Asker,
@@ -344,6 +374,24 @@ export const releasePayout = (
 ): Promise<PaymentResult<PayoutCommandResponse>> =>
   sendRelease(deps, asker, payoutId, { kind, version, reason }, undefined);
 
+/**
+ * Asks the server to send a payout again that the provider was too busy to take (G-COM-005-9). The
+ * payout's version does not move, so the code belongs to this end of the request (`endedAt`): when this
+ * try ends as well, another one is a new command and never the stored answer of this one.
+ */
+export function sendSameAgain(
+  deps: PaymentDeps,
+  payoutId: string,
+  payoutVersion: number,
+  endedAt: string | null,
+  reason: string,
+): Promise<PaymentResult<PayoutCommandResponse>> {
+  const body = { expected_version: payoutVersion, reason };
+  return submit(deps, `${payoutScope(payoutId)}:same:${endedAt ?? ''}`, body, (intent) =>
+    deps.api.call('repeatPayoutRelease', { params: { payoutId }, body, ...keyed(intent) }),
+  );
+}
+
 /** The same release again: the same code and the same body, so it is never a second release (D-15). */
 export const askReleaseAgain = (
   deps: PaymentDeps,
@@ -352,3 +400,72 @@ export const askReleaseAgain = (
   held: HeldRelease,
 ): Promise<PaymentResult<PayoutCommandResponse>> =>
   sendRelease(deps, asker, payoutId, held, held.key);
+
+/** One step about a lost record: look for it, confirm the one that was found, or send again (L-2). */
+export type Recovery =
+  | { readonly action: 'LOOK' | 'REPEAT' }
+  /** `createdAt` is the time the last look answered, sent back as it came; null when the request has its answer. */
+  | { readonly action: 'CONFIRM'; readonly createdAt: string | null };
+
+const recoveryBody = (
+  recovery: Recovery,
+  itemVersion: number,
+  reason: string,
+): RecoverPayeeAccountRequest => ({
+  expected_version: itemVersion,
+  action: recovery.action,
+  reason,
+  ...(recovery.action === 'CONFIRM' && recovery.createdAt !== null
+    ? { provider_created_at: recovery.createdAt }
+    : {}),
+});
+
+/**
+ * One press is one request (L-4). These operations take no `Idempotency-Key`, so nothing is kept and no
+ * lost answer is asked for again by itself: a second send could lose a company's setup address without
+ * anyone knowing. Only an expired credential, refused before anything was read, is renewed.
+ */
+async function askOnce<T>(
+  deps: PaymentDeps,
+  subject: LostSubject,
+  send: (correlationId: string) => Promise<ApiResult<T>>,
+): Promise<PaymentResult<T>> {
+  const { correlationId } = createCorrelation();
+  const answer = await deps.session.withRenewal(() => send(correlationId), isExpiredForCommand);
+  return answer.ok
+    ? { ok: true, data: answer.data, replayed: false }
+    : { ok: false, refusal: recoveryRefusalOf(answer.failure, subject) };
+}
+
+/** A homeowner's lost customer record, at the ITEM's version (G-COM-002-9); it moves no money. */
+export const recoverCustomerRecord = (
+  deps: PaymentDeps,
+  paymentId: string,
+  itemId: string,
+  itemVersion: number,
+  recovery: Recovery,
+  reason: string,
+): Promise<PaymentResult<RecoverCustomerRecordResponse>> =>
+  askOnce(deps, 'customer', (correlationId) =>
+    deps.api.call('recoverCustomerRecord', {
+      params: { paymentId, reconciliationItemId: itemId },
+      body: recoveryBody(recovery, itemVersion, reason),
+      correlationId,
+    }),
+  );
+
+/** A company's lost account, from its item alone (G-COM-002-11 b). The answer may carry a secret (L-6). */
+export const recoverPayeeAccount = (
+  deps: PaymentDeps,
+  itemId: string,
+  itemVersion: number,
+  recovery: Recovery,
+  reason: string,
+): Promise<PaymentResult<RecoverPayeeAccountResponse>> =>
+  askOnce(deps, 'company', (correlationId) =>
+    deps.api.call('recoverPayeeAccount', {
+      params: { reconciliationItemId: itemId },
+      body: recoveryBody(recovery, itemVersion, reason),
+      correlationId,
+    }),
+  );

@@ -19,14 +19,19 @@ export {
   PAYOUT_PROVIDER_METHODS,
   isMoneyOperation,
   isMutatingOperation,
+  isRecordOperation,
 } from './ports.js';
 export type {
   AdjustAuthorizationInput,
+  ReleaseAuthorizationAnswer,
+  ReleaseAuthorizationInput,
   AuthorizeInput,
   CaptureInput,
   CreateCustomerReferenceInput,
   CreatePaymentEntryInput,
   CreatePayoutInput,
+  CreatedRecord,
+  CreatedRecordQuery,
   CustomerReferenceAnswer,
   MarketplacePayoutProvider,
   MoneyCallAnswer,
@@ -49,6 +54,7 @@ export type {
   PaymentStatusQuery,
   PayoutProviderMethod,
   ProviderReference,
+  RecordOperation,
   RefundInput,
   StatusAnswer,
   StatusQuery,
@@ -121,6 +127,13 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
+export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
+export type {
+  ConfirmRecordOutcome,
+  CreatedRecordOptions,
+  CreatedRecordSearch,
+  RecordCallRequest,
+} from './created-records.js';
 export {
   findCallOfAnswer,
   listOwnAnswers,
@@ -129,8 +142,15 @@ export {
   readUncomparedAnswer,
 } from './call-answers.js';
 export type { UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
-export { latestSilentPayoutRead, readSilentPayout } from './silent-payouts.js';
+export {
+  latestPayoutFailureRead,
+  latestSilentPayoutRead,
+  readSilentPayout,
+  readStuckPayout,
+} from './silent-payouts.js';
 export type {
+  PayoutFailureRead,
+  PayoutReadBasis,
   SilentPayoutFinding,
   SilentPayoutRead,
   SilentPayoutReadOutcome,
