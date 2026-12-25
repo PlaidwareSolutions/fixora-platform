@@ -40,6 +40,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { providerEventRepository } from '../../infrastructure/repositories/records-repositories.js';
+import { translateWriteFailure } from '../../infrastructure/repositories/sql.js';
 import {
   type Job,
   type World,
@@ -911,10 +912,9 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     test('the database refuses a second open charge request of one payment', async () => {
       const p = await held();
       await captureAsked(p);
-      await expect(
-        inTx((tx) =>
-          tx.query(
-            `INSERT INTO commerce.provider_call_intents
+      const error: unknown = await inTx((tx) =>
+        tx.query(
+          `INSERT INTO commerce.provider_call_intents
                (operation_id, payment_id, currency, command, provider_operation, amount_minor,
                 payment_authorization_id, split_policy_name, split_policy_version, split_rate_bps,
                 asked_by_user_id, asked_at)
@@ -923,14 +923,19 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
                     split_rate_bps, asked_by_user_id, asked_at
                FROM commerce.provider_call_intents
               WHERE payment_id = $1 AND command = 'CapturePayment'`,
-            [p.paymentId],
-          ),
+          [p.paymentId],
         ),
-      ).rejects.toMatchObject({
+      ).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(error).toMatchObject({
         cause: expect.objectContaining({
           constraint: 'provider_call_intents_open_capture_key',
         }) as unknown,
       });
+      // through a repository it is a conflict (409), not a server error
+      expect(translateWriteFailure(error)).toMatchObject({ code: 'COMMERCE_WRITE_CONFLICT' });
     });
   });
 });
