@@ -45,6 +45,7 @@ registerWebhookEndpoint
 reinstateUser
 releasePayout
 releaseRetentionHold
+repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem

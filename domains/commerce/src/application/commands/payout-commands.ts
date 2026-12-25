@@ -346,8 +346,8 @@ export async function earlierAnswerInConflict(
 
 /**
  * G-COM-002-13: whether an answer from before answers were kept was saved before its request was
- * closed. Both times are the database's: a closed request is never written again, so `updated_at` is
- * its closing. A server clock (`resolved_at`) that runs behind would judge a settled answer again.
+ * closed. Both times are the database's, and `updated_at` of a closed request is its latest closing: only a
+ * repeat (G-COM-005-9) opens one again, and a person had been told of the earlier answer by then. A server clock (`resolved_at`) that runs behind would judge a settled answer again.
  */
 export const closedAfterAnswer = (
   request: { readonly resolution: string | null; readonly updatedAt: Date },

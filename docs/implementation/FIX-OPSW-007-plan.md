@@ -199,3 +199,26 @@ Checks after the round: operations-web unit 330 of 330; typecheck and lint clean
 The page needs four reads. An operations agent holds the keys of three; the company's own record needs `contractor.read`, so the whole page was closed, although the credential screens link to it. Now the page shows the rest by the identifier in the address and says that the account may not see the company's record. Without the key that record is not asked for, so normal work adds no refusals to the ones watched in an outage; the server still decides, and its refusal for exactly the missing permission is taken the same way. Any other failed read still closes the page, an unknown company included. No role, route or server rule changed.
 
 **Tests.** `credential-api.test.ts` ("the company page"), `credential-workbench.test.tsx`, `onboarding.spec.ts`. The role's keys were read in the migrations, not tried against a live server.
+
+## 11. Two server rules after Part 2 (2026-12-25, its own pull request)
+
+Tier HIGH. No role change and no migration. They close the register entries G-OPSW-007-5 and G-OPSW-007-6.
+
+| Entry | Rule | Where | Test |
+| --- | --- | --- | --- |
+| G-OPSW-007-5 | A member or technician of a company neither starts the verification of its credential nor reads its documents as staff. Unknown membership refuses. Same check and codes as verify and reject; for the read, before the audit row and before any link | Supply: `startVerification`, `getCredentialEvidence` | `supply-independence.integration` |
+| G-OPSW-007-6 | Inviting a `contractor_admin` needs a sign-in within 15 minutes, for staff and for the company. Refused before anything is looked at. A technician's invitation is unchanged | API: `recentAuthenticationWhen` on the invite route (ADR-0014 note 2026-12-25) | `step-up`, `staff-routes`, `organization.integration` |
+
+Each rule was broken by hand once, and a test failed each time:
+
+| Broken | Test that failed |
+| --- | --- |
+| Start: the membership check; the check of the company's technicians | `supply-independence`: "startCredentialVerification: P1 to P4 are refused with nothing written ..." (both) |
+| Read: the whole check; the check of the company's technicians | `supply-independence`: "getCredentialEvidence: a person of the company reads no document ..." (both) |
+| Invite: the pipeline ignores the rule | `step-up`: "a route where only some requests need it ..." |
+| Invite: asked for every role; asked only when the role comes first | `organization.integration`: "G-OPSW-007-6: ..." (both) |
+| Invite: the route does not declare it | `staff-routes`: "exactly these routes ask for a recent sign-in for some of their requests" |
+
+**The screens.** The invitation of Part 2 already answers this refusal: the person signs in again and the same request is repeated (`onboarding.test`, "power actions"). The contractor application invites technicians only.
+
+Left open: G-OPSW-007-8, the same role given to an existing member (rule adopted, built next).

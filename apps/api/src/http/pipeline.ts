@@ -6,6 +6,7 @@ import {
   type AuthenticationProvider,
   type Authorizer,
   type Principal,
+  AUTH_REQUIRED,
   authorize,
   enforceStaffGrantStrength,
   SESSION_AGE_RULES,
@@ -759,6 +760,12 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
       });
       const access = route.access;
       if (access !== undefined) {
+        // ADR-0014 decision 2, on a route where only some requests need it. First, as for a route
+        // that always does: a stale session learns nothing about the resource or a stored answer
+        if (access.recentAuthenticationWhen?.(apiRequest) === true) {
+          if (principal.kind !== 'authenticated') throw new AppError(AUTH_REQUIRED);
+          requireRecentAuthentication(principal, { now: wallClock() });
+        }
         // ADR-0011 S5: after the body and before any transaction or handler, under the deadline,
         // so a denied request runs nothing and a replay is authorised again. The resource function
         // fails closed with what it threw (its owner's 404, an outage's retryable code).
