@@ -24,18 +24,29 @@ export interface PersonTable extends PlantOverride {
   readonly left: readonly Leftover[];
   /** Columns that hold another person's id or no person's words, and whose they are. */
   readonly exempt?: Readonly<Record<string, string>>;
+  /** Further rows of the same table, each with its own `set`: the person can be in it in two ways. */
+  readonly also?: readonly NonNullable<PlantOverride['set']>[];
   /** Written by the run itself, so nothing is planted. */
   readonly writtenByRun?: true;
 }
+/** A table that does not name the person directly: no account id, contact, street or written words. */
 export interface OtherTable {
   readonly person: false;
   readonly why: string;
+  /**
+   * The open question when a row still leads to the person through another record's id (a technician,
+   * a payment, a work order). The drill does not search such rows: it looks for the person's own
+   * values. They are named here so that nobody reads "no person" as "nothing about the person".
+   */
+  readonly open?: string;
   readonly exempt?: Readonly<Record<string, string>>;
 }
 export type RegisterLine = PersonTable | OtherTable;
 
 export const DRILL_BUCKET = 'privacy-drill';
+/** The id of whoever pressed the button on a staff screen; plan section 11 names the writer of each. */
 const STAFF = 'a staff member';
+const STAFF_OR_SYSTEM = 'a staff member, or the program that recorded the row';
 const SYSTEM = 'the program that recorded the row';
 const SETTING = 'a setting, written by staff or a release';
 
@@ -60,13 +71,20 @@ const none = (why: string, exempt?: Readonly<Record<string, string>>): OtherTabl
   ...(exempt === undefined ? {} : { exempt }),
 });
 
+/** Does not name the person, but leads to them through the id of `record`; `open` is the question that waits. */
+const linked = (
+  record: string,
+  open: string,
+  exempt?: Readonly<Record<string, string>>,
+): OtherTable => ({ ...none(`linked through the id of ${record}`, exempt), open });
+
 const ACCEPTED = {
   status: 'ACCEPTED',
   sent_at: '2026-01-01T00:00:00Z',
   accepted_at: '2026-01-02T00:00:00Z',
 };
 
-// why a table cannot hold the person
+// why a table does not name the person directly
 const CATALOGUE = 'a list of kinds or settings';
 const JOB_RECORD = 'ids, dates, amounts and codes of a job; no person id and no written words';
 const MESSAGE_KEYS = 'the ids of commands already done';
@@ -74,9 +92,20 @@ const TECHNICAL = 'technical state';
 const ORGANIZATION = "a company's settings";
 const COUNTS = 'counts and definitions';
 
+// the records whose id still leads to the person
+const PAYMENT = 'a payment, its work order or its payout';
+const CASE = 'a diagnostic case, which the service request still names';
+const REQUEST = 'a service request, its work order or its technician';
+const THE_HOME = 'a home, which the access grant still names';
+const OPS_SUBJECT = 'the request, work order, technician or payment the case is about';
+const RISK_SUBJECT = 'a work order, payment, case, technician or company';
+const TECHNICIAN = 'a technician, whose row still names the account';
+
 // the decisions that allow keeping, and the questions still open
 const FD14_2 = 'FD-14 statement 2';
-const FD14_3 = 'FD-14 statement 3';
+const FD14_2_RECORDS = 'FD-14 statement 2; how long is open (F-3)';
+const FD14_3 = 'FD-14 statement 3 (internal ids only); how long is open (F-3)';
+const AUDIT_WORDS = 'G-PROD-005-2';
 const FD14_8 = 'FD-14 statement 8 (30 days)';
 const FD14_8_YEAR = 'FD-14 statement 8 (one year after it is resolved)';
 const USER_ROW = 'ADR-0011 "Account deletion" (the anonymous id stays, stamped erased)';
@@ -94,7 +123,7 @@ const OPERATIONS = 'OD-W8-12 (G-OPS-001-1)';
 const SUPPLY = 'OD-SUP-RET-01 (G-SUP-DEL-1)';
 const SUPPLY_DOCUMENTS = 'OD-W3-09 (G-SUP-DEL-1)';
 const COMMERCE = 'OD-W6-14 (G-COM-DEL-1)';
-const QUEUE_JOBS = 'G-PROD-005-1 (at most 30 days)';
+const QUEUE_JOBS = 'G-PROD-005-1';
 
 export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Commerce: payments are a record the law requires; what points at the person's provider account is not decided
@@ -103,44 +132,51 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     set: { provider_customer_reference: 'cus_{code}' },
   }),
   'commerce.customer_reference_intents': leaves([id({ open: COMMERCE })]),
-  'commerce.disputes': none(JOB_RECORD),
-  'commerce.payee_amounts': none(JOB_RECORD),
+  'commerce.disputes': linked(PAYMENT, COMMERCE),
+  'commerce.payee_amounts': linked(PAYMENT, COMMERCE),
   'commerce.payee_onboarding_intents': none(ORGANIZATION, { asked_by_user_id: STAFF }),
   'commerce.payee_provider_references': none(ORGANIZATION),
-  'commerce.payment_authorizations': none(JOB_RECORD),
-  'commerce.payment_captures': none(JOB_RECORD),
-  'commerce.payments': leaves([id({ kept: FD14_2 })]),
-  'commerce.payout_adjustments': none(JOB_RECORD),
-  'commerce.payout_claim_holds': none(JOB_RECORD),
-  'commerce.payout_release_intents': none(JOB_RECORD, { asked_by_user_id: STAFF }),
-  'commerce.payouts': none(JOB_RECORD),
-  'commerce.platform_fees': none(JOB_RECORD),
-  'commerce.processing_fees': none(JOB_RECORD),
-  'commerce.provider_call_intents': none(JOB_RECORD, { asked_by_user_id: STAFF }),
-  'commerce.provider_call_read_attempts': none(JOB_RECORD),
-  'commerce.provider_event_fact_amounts': none(JOB_RECORD),
-  'commerce.provider_event_fact_sweep_failures': none(JOB_RECORD),
-  'commerce.provider_event_fact_sweeps': none(JOB_RECORD),
-  'commerce.provider_event_facts': none(JOB_RECORD),
-  'commerce.provider_events': none(JOB_RECORD),
-  'commerce.reconciliation_item_operations': none(JOB_RECORD),
-  'commerce.reconciliation_items': none(JOB_RECORD, { resolved_by_user_id: STAFF }),
-  'commerce.refunds': none(JOB_RECORD),
-  'commerce.work_order_service_facts': none(JOB_RECORD),
+  'commerce.payment_authorizations': linked(PAYMENT, COMMERCE),
+  'commerce.payment_captures': linked(PAYMENT, COMMERCE),
+  'commerce.payments': leaves([id({ kept: FD14_2_RECORDS })]),
+  'commerce.payout_adjustments': linked(PAYMENT, COMMERCE),
+  'commerce.payout_claim_holds': linked(PAYMENT, COMMERCE),
+  'commerce.payout_release_intents': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
+  'commerce.payouts': linked(PAYMENT, COMMERCE),
+  'commerce.platform_fees': linked(PAYMENT, COMMERCE),
+  'commerce.processing_fees': linked(PAYMENT, COMMERCE),
+  // the payer's own id when a homeowner authorises a payment or a hold is raised; staff's otherwise
+  'commerce.provider_call_intents': leaves([id({ open: COMMERCE })], {
+    set: {
+      command: 'AuthorizePayment',
+      provider_operation: 'authorize',
+      scope_version_id: '{id:service.scope_versions}',
+    },
+  }),
+  'commerce.provider_call_read_attempts': linked(PAYMENT, COMMERCE),
+  'commerce.provider_event_fact_amounts': linked(PAYMENT, COMMERCE),
+  'commerce.provider_event_fact_sweep_failures': linked(PAYMENT, COMMERCE),
+  'commerce.provider_event_fact_sweeps': linked(PAYMENT, COMMERCE),
+  'commerce.provider_event_facts': linked(PAYMENT, COMMERCE),
+  'commerce.provider_events': linked(PAYMENT, COMMERCE),
+  'commerce.reconciliation_item_operations': linked(PAYMENT, COMMERCE),
+  'commerce.reconciliation_items': linked(PAYMENT, COMMERCE, { resolved_by_user_id: STAFF }),
+  'commerce.refunds': linked(PAYMENT, COMMERCE),
+  'commerce.work_order_service_facts': linked(PAYMENT, COMMERCE),
 
   // Diagnosis & AI: answers, transcripts and notes go; the case is given to an anonymous id
-  'diagnosis.ai_analyses': none(JOB_RECORD, {
+  'diagnosis.ai_analyses': linked(CASE, DIAGNOSIS, {
     input_references: 'kinds and ids of files and answers',
   }),
-  'diagnosis.ai_hypotheses': none(JOB_RECORD),
+  'diagnosis.ai_hypotheses': linked(CASE, DIAGNOSIS),
   'diagnosis.ai_provider_calls': none(TECHNICAL),
   'diagnosis.ai_rollouts': none(CATALOGUE, { proposed_by: STAFF, decided_by: STAFF }),
-  'diagnosis.case_openings': none(JOB_RECORD),
+  'diagnosis.case_openings': linked(CASE, DIAGNOSIS),
   'diagnosis.case_operations': none(MESSAGE_KEYS),
   'diagnosis.deletion_intents': erased({ writtenByRun: true }),
   'diagnosis.diagnostic_cases': erased({ set: { status: 'CLOSED' } }),
   'diagnosis.estimate_versions': leaves([words({ open: DIAGNOSIS })]),
-  'diagnosis.estimates': none(JOB_RECORD),
+  'diagnosis.estimates': linked(CASE, DIAGNOSIS),
   'diagnosis.human_reviews': erased({ exempt: { reviewer_user_id: STAFF } }),
   'diagnosis.intake_answers': erased(),
   'diagnosis.media_assets': erased({
@@ -156,10 +192,10 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.model_versions': none(CATALOGUE),
   'diagnosis.preliminary_scopes': leaves([words({ open: DIAGNOSIS })]),
   'diagnosis.prompt_versions': none(CATALOGUE),
-  'diagnosis.recommendations': none(JOB_RECORD),
+  'diagnosis.recommendations': linked(CASE, DIAGNOSIS),
   'diagnosis.rule_versions': none(CATALOGUE),
-  'diagnosis.safety_checks': none(JOB_RECORD),
-  'diagnosis.safety_findings': none(JOB_RECORD),
+  'diagnosis.safety_checks': linked(CASE, DIAGNOSIS),
+  'diagnosis.safety_findings': linked(CASE, DIAGNOSIS),
   'diagnosis.transcripts': erased({ set: { source_type: 'HUMAN_REVIEWED' } }),
 
   // Ecosystem: partner companies and staff ids only (G-ECO-DEL-1)
@@ -200,14 +236,14 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Marketplace Fulfillment
   'fulfillment.aggregate_operations': none(MESSAGE_KEYS),
   'fulfillment.appointment_reschedules': leaves([id({ open: FULFILLMENT })]),
-  'fulfillment.appointments': none(JOB_RECORD),
-  'fulfillment.assignments': none(JOB_RECORD),
-  'fulfillment.dispatch_attempts': none(JOB_RECORD, { actor_user_id: STAFF }),
-  'fulfillment.eta_records': none(JOB_RECORD),
-  'fulfillment.fulfillment_decisions': none(JOB_RECORD),
-  'fulfillment.job_offers': none(JOB_RECORD),
-  'fulfillment.match_candidates': none(JOB_RECORD),
-  'fulfillment.request_availability_windows': none(JOB_RECORD),
+  'fulfillment.appointments': linked(REQUEST, FULFILLMENT),
+  'fulfillment.assignments': linked(REQUEST, FULFILLMENT),
+  'fulfillment.dispatch_attempts': linked(REQUEST, FULFILLMENT, { actor_user_id: STAFF }),
+  'fulfillment.eta_records': linked(REQUEST, FULFILLMENT),
+  'fulfillment.fulfillment_decisions': linked(REQUEST, FULFILLMENT),
+  'fulfillment.job_offers': linked(REQUEST, FULFILLMENT),
+  'fulfillment.match_candidates': linked(REQUEST, FULFILLMENT),
+  'fulfillment.request_availability_windows': linked(REQUEST, FULFILLMENT),
   'fulfillment.service_requests': leaves([id({ open: FULFILLMENT })], {
     set: { postal_code: '77406' },
     exempt: { geography_scope: 'market, region and trade ids' },
@@ -237,7 +273,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
 
   // Home Intelligence: the home keeps its history (FD-14 statement 2); its address and the ids of who said it are not decided
   'home.communities': none(CATALOGUE),
-  'home.equipment': none('the home, not the person'),
+  'home.equipment': linked(THE_HOME, IDENTITY),
   'home.equipment_categories': none(CATALOGUE),
   'home.equipment_identifiers': leaves([words({ kept: `${FD14_2} (serial numbers)` })]),
   'home.fact_disputes': leaves([id({ open: HOME })]),
@@ -259,8 +295,8 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     set: { subject_type: 'property' },
   }),
   'home.markets': none(CATALOGUE),
-  'home.part_equipment_fact_records': none(JOB_RECORD, { recorded_by: SYSTEM }),
-  'home.properties': none('the home, not the person'),
+  'home.part_equipment_fact_records': linked(THE_HOME, IDENTITY, { recorded_by: SYSTEM }),
+  'home.properties': linked(THE_HOME, IDENTITY),
   'home.property_addresses': leaves([{ kind: 'street address', open: HOME }], {
     set: {
       line1: '{street}',
@@ -271,7 +307,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
       postal_code: '77406',
     },
   }),
-  'home.property_systems': none('the home, not the person'),
+  'home.property_systems': linked(THE_HOME, IDENTITY),
   'home.service_history_entries': leaves([id({ open: HOME_HISTORY })], {
     exempt: { recorded_by: SYSTEM },
   }),
@@ -309,7 +345,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   }),
   'identity.household_role_permissions': none(CATALOGUE),
   'identity.household_roles': none(CATALOGUE),
-  'identity.households': none('a household number and nothing else'),
+  'identity.households': linked(THE_HOME, IDENTITY),
   'identity.organization_invitations': leaves([id({ open: IDENTITY })], {
     set: { ...ACCEPTED, secret_hash: '{hash}' },
   }),
@@ -352,20 +388,20 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'operations.manual_actions': leaves([words({ open: OPERATIONS })], {
     exempt: { proposed_by_user_id: STAFF, authorized_by_user_id: STAFF },
   }),
-  'operations.ops_assignments': none(JOB_RECORD, {
+  'operations.ops_assignments': linked(OPS_SUBJECT, OPERATIONS, {
     assignee_user_id: STAFF,
     assigned_by_user_id: STAFF,
   }),
-  'operations.ops_case_signals': none(JOB_RECORD),
-  'operations.ops_cases': none(JOB_RECORD),
-  'operations.ops_escalations': none(JOB_RECORD, { escalated_by_user_id: STAFF }),
+  'operations.ops_case_signals': linked(OPS_SUBJECT, OPERATIONS),
+  'operations.ops_cases': linked(OPS_SUBJECT, OPERATIONS),
+  'operations.ops_escalations': linked(OPS_SUBJECT, OPERATIONS, { escalated_by_user_id: STAFF }),
   'operations.ops_queues': none(CATALOGUE),
   'operations.runbook_references': none(CATALOGUE),
   'operations.slas': none(CATALOGUE),
-  'operations.timeline_entries': none(JOB_RECORD),
+  'operations.timeline_entries': linked(OPS_SUBJECT, OPERATIONS),
 
   // Platform
-  'platform.audit_events': leaves([id({ kept: FD14_3 }), words({ kept: FD14_3 })], {
+  'platform.audit_events': leaves([id({ kept: FD14_3 }), words({ open: AUDIT_WORDS })], {
     set: { resource_type: 'user', resource_id: '{person}' },
     exempt: { before_summary: 'states and counts', after_summary: 'states and counts' },
   }),
@@ -376,8 +412,18 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     rules: SETTING,
   }),
   'platform.feature_flags': none(CATALOGUE, { rules: SETTING }),
-  'platform.idempotency_records': erased({
+  // the person's own requests are forgotten; somebody else's saved answer can still name them, as when
+  // the closing of another account made them the owner of the household
+  'platform.idempotency_records': leaves([id({ expires: FD14_8 })], {
     set: { operation: 'http:drill', actor_id: 'drill:{subject}', idempotency_key: '{code}' },
+    also: [
+      {
+        operation: 'http:drill',
+        actor_id: 'drill:somebody-else',
+        idempotency_key: 'other-{code}',
+        response_snapshot_or_hash: '{"data":{"promotions":[{"user_id":"{person}"}]}}',
+      },
+    ],
   }),
   'platform.job_failures': leaves([id({ expires: FD14_8_YEAR })], {
     set: {
@@ -389,9 +435,9 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     },
   }),
   'platform.outbox_events': leaves([id({ expires: FD14_8 })], { writtenByRun: true }),
-  'platform.payment_payout_reads': none(JOB_RECORD),
-  'platform.payment_provider_call_amounts': none(JOB_RECORD),
-  'platform.payment_provider_calls': none(JOB_RECORD),
+  'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
+  'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),
+  'platform.payment_provider_calls': linked(PAYMENT, COMMERCE),
   'platform.scheduled_jobs': none(TECHNICAL, { last_summary: 'counts of the last run' }),
   'platform.schema_versions': none(TECHNICAL, {
     name: 'the name of a migration file',
@@ -399,19 +445,19 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   }),
 
   // Trust & Risk
-  'risk.claim_evidence': leaves([id({ kept: `${FD14_2} (claims)` })]),
-  'risk.claim_transitions': leaves([id({ kept: `${FD14_2} (claims)` })]),
-  'risk.claims': leaves([id({ kept: `${FD14_2} (claims)` })]),
+  'risk.claim_evidence': leaves([id({ kept: `${FD14_2_RECORDS} (claims)` })]),
+  'risk.claim_transitions': leaves([id({ kept: `${FD14_2_RECORDS} (claims)` })]),
+  'risk.claims': leaves([id({ kept: `${FD14_2_RECORDS} (claims)` })]),
   'risk.complaint_transitions': leaves([id({ open: 'OD-RISK-008-03' })], {
     set: { from_status: 'OPEN', to_status: 'TRIAGED' },
   }),
   'risk.complaints': leaves([id({ open: 'OD-RISK-008-03' })]),
   'risk.deletion_decisions': leaves([id({ open: RISK })], { writtenByRun: true }),
-  'risk.eligibility_blocks': none(JOB_RECORD, {
+  'risk.eligibility_blocks': linked(RISK_SUBJECT, RISK, {
     created_by_actor_id: STAFF,
     cleared_by_actor_id: STAFF,
   }),
-  'risk.fraud_signals': none(JOB_RECORD, { created_by_actor_id: SYSTEM }),
+  'risk.fraud_signals': linked(RISK_SUBJECT, RISK, { created_by_actor_id: SYSTEM }),
   'risk.incidents': leaves([id({ open: 'OD-RISK-007-01' })]),
   'risk.manual_overrides': leaves([words({ open: RISK })], {
     set: { kind: 'TECHNICIAN_REINSTATEMENT' },
@@ -421,7 +467,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
       after_summary: 'states and counts',
     },
   }),
-  'risk.payment_facts': none(JOB_RECORD, { recorded_by_actor_id: SYSTEM }),
+  'risk.payment_facts': linked(RISK_SUBJECT, RISK, { recorded_by_actor_id: SYSTEM }),
   'risk.policy_conditions': none(CATALOGUE, { value: SETTING }),
   'risk.policy_decisions': leaves([id({ open: RISK })], {
     set: { subject_type: 'user', subject_id: '{person}' },
@@ -439,7 +485,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     writtenByRun: true,
     exempt: { placed_by_actor_id: STAFF, released_by_actor_id: STAFF },
   }),
-  'risk.risk_findings': none(JOB_RECORD, { created_by_actor_id: SYSTEM }),
+  'risk.risk_findings': linked(RISK_SUBJECT, RISK, { created_by_actor_id: STAFF_OR_SYSTEM }),
 
   // Service Execution
   'service.aggregate_operations': none(MESSAGE_KEYS),
@@ -454,51 +500,51 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     exempt: { recorded_by_user_id: STAFF },
   }),
   'service.installed_parts': leaves([words({ open: SERVICE })]),
-  'service.needs_person_records': none(JOB_RECORD),
-  'service.refused_completions': none(JOB_RECORD),
+  'service.needs_person_records': linked(REQUEST, SERVICE),
+  'service.refused_completions': linked(REQUEST, SERVICE),
   'service.rejection_path_choices': leaves([id({ open: SERVICE })], {
     set: { confirmed_at: '2026-01-02T00:00:00Z' },
   }),
   'service.scope_changes': leaves([id({ open: SERVICE })], {
     set: { status: 'APPROVED', decided_at: '2026-01-02T00:00:00Z' },
   }),
-  'service.scope_confirmations': none(JOB_RECORD),
-  'service.scope_version_price_lines': none(JOB_RECORD),
-  'service.scope_version_prices': none(JOB_RECORD),
+  'service.scope_confirmations': linked(REQUEST, SERVICE),
+  'service.scope_version_price_lines': linked(REQUEST, SERVICE),
+  'service.scope_version_prices': linked(REQUEST, SERVICE),
   'service.scope_versions': leaves([words({ open: SERVICE })]),
   'service.service_outcomes': leaves([id({ open: SERVICE }), words({ open: SERVICE })]),
-  'service.technician_completions': none(JOB_RECORD),
+  'service.technician_completions': linked(REQUEST, SERVICE),
   'service.technician_findings': leaves([words({ open: SERVICE })]),
-  'service.work_orders': none(JOB_RECORD),
+  'service.work_orders': linked(REQUEST, SERVICE),
   'service.work_tasks': leaves([words({ open: SERVICE })]),
 
   // Marketplace Supply: the person as a technician and as the owner of a one-person company
   'supply.aggregate_operations': none(MESSAGE_KEYS),
-  'supply.availability': none('a technician by technician id'),
-  'supply.background_checks': none('a technician by technician id'),
+  'supply.availability': linked(TECHNICIAN, SUPPLY),
+  'supply.background_checks': linked(TECHNICIAN, SUPPLY_DOCUMENTS),
   'supply.contractor_agreement_acceptances': leaves([id({ open: SUPPLY })]),
   'supply.contractors': leaves([words({ open: SUPPLY })]),
-  'supply.credentials': none('a technician by technician id', { decided_by_user_id: STAFF }),
-  'supply.eligibility_decisions': none('a technician by technician id'),
+  'supply.credentials': linked(TECHNICIAN, SUPPLY_DOCUMENTS, { decided_by_user_id: STAFF }),
+  'supply.eligibility_decisions': linked(TECHNICIAN, SUPPLY),
   'supply.eligibility_recalculation_requests': none(TECHNICAL),
-  'supply.equipment_expertise': none('a technician by technician id'),
+  'supply.equipment_expertise': linked(TECHNICIAN, SUPPLY),
   'supply.evidence_objects': leaves([id({ open: SUPPLY_DOCUMENTS })], {
     set: { object_key: 'credentials/{id:supply.credentials}/{id:supply.evidence_objects}' },
   }),
   'supply.insurance_policies': leaves([words({ open: SUPPLY_DOCUMENTS })]),
-  'supply.job_preferences': none('a technician by technician id'),
+  'supply.job_preferences': linked(TECHNICIAN, SUPPLY),
   'supply.licenses': leaves([words({ open: SUPPLY_DOCUMENTS })]),
-  'supply.manual_confirmations': none('a technician by technician id', {
+  'supply.manual_confirmations': linked(TECHNICIAN, SUPPLY, {
     confirmed_by_user_id: STAFF,
   }),
-  'supply.minimum_tickets': none('a technician by technician id'),
-  'supply.service_profiles': none('a technician by technician id', { approved_by_user_id: STAFF }),
-  'supply.service_zones': none('a technician by technician id'),
+  'supply.minimum_tickets': linked(TECHNICIAN, SUPPLY),
+  'supply.service_profiles': linked(TECHNICIAN, SUPPLY, { approved_by_user_id: STAFF }),
+  'supply.service_zones': linked(TECHNICIAN, SUPPLY),
   'supply.skills': none(CATALOGUE),
-  'supply.technician_skills': none('a technician by technician id'),
+  'supply.technician_skills': linked(TECHNICIAN, SUPPLY),
   'supply.technicians': leaves([id({ open: SUPPLY })]),
   'supply.trades': none(CATALOGUE),
-  'supply.training_records': none('a technician by technician id', { recorded_by_user_id: STAFF }),
+  'supply.training_records': linked(TECHNICIAN, SUPPLY, { recorded_by_user_id: STAFF }),
 });
 
 /** Rows without the person that a command of the run needs: the planted rows point at them. */
@@ -512,6 +558,6 @@ export const SUPPORTING_TABLES = [
 export const PLACES: Readonly<Record<string, readonly Leftover[]>> = Object.freeze({
   'files:credentials': [words({ open: SUPPLY_DOCUMENTS })],
   'files:work-orders': [words({ open: SERVICE })],
-  // a finished queue job keeps its event, with the account id, for a worker setting of at most 30 days
-  'redis:queue': [id({ kept: QUEUE_JOBS })],
+  // a finished queue job keeps its event, with the account id, for as long as a worker setting says
+  'redis:queue': [id({ open: QUEUE_JOBS })],
 });

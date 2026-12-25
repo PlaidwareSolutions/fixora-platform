@@ -555,7 +555,11 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
   const plantOne = (person: SyntheticPerson, table: string, line: RegisterLine) =>
     h().database.transaction(async (tx) => {
       await tx.query('SET LOCAL session_replication_role = replica');
-      await createPlanter(inTransaction(tx), columns)(person, table, line.person ? line : {});
+      const plant = createPlanter(inTransaction(tx), columns);
+      await plant(person, table, line.person ? line : {});
+      for (const set of line.person ? (line.also ?? []) : []) {
+        await plant(person, table, { ...line, set });
+      }
     });
   const FILES: readonly (readonly [string, (person: SyntheticPerson) => string])[] = [
     [
@@ -853,7 +857,7 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     expect(await found(me)).toEqual(clean);
   });
 
-  test('what the anonymous account id still leads to: the street address of the home', async () => {
+  test('what the anonymous account id still leads to: the home’s street address, the technician, the payments', async () => {
     // G-ID-RET-1 and G-HOME-RET-1: neither the grant nor the address has a decision yet
     const [link] = await rows<{ line1: string }>(
       `SELECT a.line1 FROM identity.property_access_grants g
@@ -862,6 +866,15 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
       [me.userId],
     );
     expect(link?.line1).toBe(me.street);
+    // and through these ids to every table the register calls linked (G-SUP-DEL-1, G-COM-DEL-1)
+    const records = await rows<{ id: string }>(
+      `SELECT id FROM supply.technicians WHERE user_id = $1
+       UNION ALL SELECT payment_id FROM commerce.provider_call_intents WHERE asked_by_user_id = $1`,
+      [me.userId],
+    );
+    expect(records.map((row) => row.id).sort()).toEqual(
+      ['supply.technicians', 'commerce.payments'].map((table) => plantedId(me, table)).sort(),
+    );
   });
 
   test('expire: 30 days and one year later the decided short-lived records are gone', async () => {
