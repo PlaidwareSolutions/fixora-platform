@@ -825,6 +825,14 @@ export interface SweepFact {
   readonly swept: boolean;
 }
 
+/** One report about a refund, as `listRefundReports` answers it. */
+export interface RefundReport {
+  readonly outcome: ProviderEventFact['outcome'];
+  readonly providerReference: string | null;
+  readonly amount: Money | null;
+  readonly storedAt: Date;
+}
+
 export interface ProviderEventRepository {
   /** The same `(provider, providerEventId)` twice is `COMMERCE_WRITE_CONFLICT` (invariant 3). */
   recordProviderEvent(tx: Transaction, input: NewProviderEvent): Promise<ProviderEvent>;
@@ -897,6 +905,18 @@ export interface ProviderEventRepository {
     providerEventId: string,
     options?: { readonly lock?: boolean },
   ): Promise<SweepFact | undefined>;
+  /**
+   * G-COM-005-13: every report recorded about one refund, by the call it joined or named, or by the
+   * refund's provider reference, applied or not. `storedAt` is the database's own time.
+   */
+  listRefundReports(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly operationId: string;
+      readonly providerReference: string;
+    },
+  ): Promise<readonly RefundReport[]>;
   /**
    * G-COM-002-10: the paid and failed reports recorded about a payout call, by the call it joined or
    * by the payout's provider reference (a report not joined yet), that were not applied.
