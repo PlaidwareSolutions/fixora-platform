@@ -1,5 +1,6 @@
 import {
   type ApiResult,
+  type CheckCaptureAgainResponse,
   type Intent,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
@@ -116,6 +117,19 @@ export function retryDeclinedCapture(
   const body = { expected_version: version, reason };
   return submit(deps, `${paymentScope(paymentId)}:charge-again`, body, (intent) =>
     deps.api.call('retryDeclinedCapture', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Asks to read the provider's record of a charge again whose amount differed; no amount is sent. */
+export function checkCaptureAgain(
+  deps: PaymentDeps,
+  paymentId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<CheckCaptureAgainResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:check-charge`, body, (intent) =>
+    deps.api.call('checkCaptureAgain', { params: { paymentId }, body, ...keyed(intent) }),
   );
 }
 

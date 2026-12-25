@@ -166,6 +166,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FIELDS: Readonly<Record<string, readonly string[]>> = {
   capture: ['expected_version', 'reason'],
   'capture-retry': ['expected_version', 'reason'],
+  'capture-check': ['expected_version', 'reason'],
   refund: ['amount', 'expected_version', 'reason'],
   'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
   resolve: ['expected_version', 'reason'],
@@ -177,6 +178,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
 const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
   ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
+  ['capture-check', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/check-again$/],
   ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
   ['payment-reconcile', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconcile$/],
   [
@@ -204,6 +206,10 @@ export class PaymentStub {
   ineligible: string[] = [];
   /** The server refuses to charge again, for this precondition. */
   captureRetryRefused: string | undefined;
+  /** What the provider shows for a charge whose amount differed, when it is read again. */
+  chargeShown: 'equal' | 'other' = 'other';
+  /** The fee of the charge is recorded: its amounts agreed, whatever an item shows. */
+  feeRecorded = false;
   /** Every matching request gets this answer, before anything is done. */
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
@@ -448,6 +454,16 @@ export class PaymentStub {
       ];
       return this.waiting({ payment });
     }
+    if (name === 'capture-check') {
+      if (!this.amountDiffers(payment)) {
+        return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOTHING_TO_CHECK' });
+      }
+      const request = { payment_capture_id: payment.capture?.id ?? NIL, status: 'WAITING' };
+      const answer = ok({ payment: { ...payment }, request }, 202);
+      // the read follows the answer
+      if (this.chargeShown === 'equal') this.setUpPayout(payment);
+      return answer;
+    }
     if (name === 'refund') {
       if (payment.state !== 'CAPTURED' && payment.state !== 'PARTIALLY_REFUNDED') {
         return err(409, 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE');
@@ -496,11 +512,31 @@ export class PaymentStub {
     return ok({ payment, result: 'APPLIED' });
   }
 
+  private readonly amountDiffers = (payment: StubPayment): boolean =>
+    !this.feeRecorded &&
+    payment.payouts.length === 0 &&
+    payment.reconciliation_items.some(
+      (i) => i.kind === 'PAYOUT_NOT_CREATED' && i.difference.amount_minor !== 0,
+    );
+
+  private setUpPayout(payment: StubPayment): void {
+    const { id, amount, version, state_changed_at } = stubPayout(1);
+    payment.payouts = [{ id, amount, version, state: 'NOT_ELIGIBLE', state_changed_at }];
+    payment.reconciliation_items = payment.reconciliation_items.map((i) =>
+      i.kind === 'PAYOUT_NOT_CREATED' && i.status === 'OPEN'
+        ? { ...i, status: 'RESOLVED' as const, resolved_by_user_id: ME_ID, resolved_at: AT }
+        : i,
+    );
+  }
+
   private resolve(payment: StubPayment, id: string, fields: Record<string, unknown>): ApiAnswer {
     const item = payment.reconciliation_items.find((i) => i.id === id);
     if (item === undefined) return err(404, 'COMMERCE_RECONCILIATION_ITEM_NOT_FOUND');
     if (fields.expected_version !== item.version) {
       return err(409, 'VERSION_CONFLICT', { current_version: item.version });
+    }
+    if (item.difference.amount_minor !== 0 && this.amountDiffers(payment)) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'AMOUNT_DIFFERS' });
     }
     const closed: StubItem = {
       ...item,

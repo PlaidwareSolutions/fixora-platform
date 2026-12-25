@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { chargeNotMade } from '../../lib/payments/charge-again';
+import { missingPayoutItem } from '../../lib/payments/charge-check';
 import {
   COMMAND_LABEL,
   PAYMENT_STATE,
@@ -22,6 +23,7 @@ import { usePayment } from '../../lib/payments/use-payment-data';
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
 import { ChargeAgainForm } from './charge-again';
+import { CheckChargeForm } from './charge-check';
 import {
   CallForm,
   CaptureForm,
@@ -204,6 +206,7 @@ export function PaymentBody({
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
   const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
   const notMade = chargeNotMade(payment);
+  const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
   const calls = payment.intents.flatMap((intent) => {
     const action = callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
@@ -212,11 +215,13 @@ export function PaymentBody({
   const offered =
     (moneyAction === undefined ? 0 : 1) +
     (notMade === undefined ? 0 : 1) +
+    (unsettled === null ? 0 : 1) +
     calls.length +
     items.length;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
     (notMade !== undefined && holds('capture') ? 1 : 0) +
+    (unsettled !== null && holds('ask') ? 1 : 0) +
     (holds('ask') ? calls.length + items.length : 0);
   return (
     <>
@@ -249,6 +254,14 @@ export function PaymentBody({
               />
             ))
           : null}
+        {unsettled !== null && holds('ask') ? (
+          <CheckChargeForm
+            key={`check-charge:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            charged={unsettled}
+          />
+        ) : null}
         {holds('close')
           ? items.map((item) => (
               <CloseItemForm

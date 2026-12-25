@@ -365,6 +365,16 @@ const BY_DETAIL: Readonly<
         'The payout behind this item is stuck',
         `This item cannot be closed until that payout has moved: it is what shows that the payout still needs somebody. Tell the commerce lead. ${NOTHING}`,
       ),
+      AMOUNT_DIFFERS: entry(
+        'refetch',
+        'The provider shows another amount for this charge',
+        `This item cannot be closed while the two amounts differ and no payout is set up: it is what shows that the payout still needs somebody. Once the provider shows the right amount, use “Read the charge again at the provider”. If it stays wrong, tell the commerce lead. ${NOTHING}`,
+      ),
+      NOTHING_TO_CHECK: entry(
+        'refetch',
+        'The two amounts of this charge do not differ now',
+        `The payout may be set up already. If this page shows none, the card fee may be larger than the company’s share: tell the commerce lead. ${NOTHING}`,
+      ),
       READ_REPLACED: entry(
         'refetch',
         'The provider was asked again after the answer you saw',
