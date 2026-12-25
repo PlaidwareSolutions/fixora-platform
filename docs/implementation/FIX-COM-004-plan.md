@@ -560,6 +560,8 @@ Files: **CN** `consumers.integration`, **CU** `consumers.test`, **E** `events.in
 
 ## What must be settled before live keys
 
+Beside the entries below: what is still open of G-COM-004-9 (the item for a report that matches no payment names neither the provider's record nor the amount; checklist line Z-37), and the G-COM-002 entries, which are listed in `docs/implementation/FIX-COM-002-plan.md`, section P16-1.
+
 Nothing blocks DONE: FIX-COM-002 is DONE (#768), as are the other requirements this one names as a dependency.
 
 **Blocks live keys, not DONE:** the card hold of a cancelled job, which nothing frees by itself yet (G-COM-004-1; decided by an owner on 2026-12-24, its own pull requests, `docs/implementation/G-COM-004-1-plan.md`; no box asks for it), G-COM-004-10 (the read limit against the provider's own limits), G-COM-005-7 (an unmatched dispute does not stop a payout; staff see a warning since #824) and the other G-COM-005 entries of the register.
@@ -585,7 +587,7 @@ Nothing blocks DONE: FIX-COM-002 is DONE (#768), as are the other requirements t
 
 **Tests.** `commands.integration.test.ts` and `payouts.integration.test.ts` (a refund and a payout replayed after every key is gone: refused, nothing sent), `retention.integration.test.ts` (cutoff, batch, its largest size, oldest first, a row another transaction holds, the oldest overdue key, second run, refused actors), `system-actors.test.ts`, `retention.test.ts` (this class alone is active), `erasure-held-report.test.ts` (the account-deletion report says `EXPIRES`, 30 days), the worker's `bindings.test.ts` and `bootstrap.integration.test.ts`, and the registry's own suites.
 
-**What remains of FIX-COM-004:** Trust & Risk's claims read (G-COM-004-3, built the same day, next section), a person's item for a report that matches no payment (G-COM-004-9) and the cancellation rule (G-COM-004-1, an owner decision). The requirement stays IN PROGRESS. **Later (2026-12-25):** the first two are built and merged; the third was decided and is built under its own register entry. See "Completion evidence".
+**What remains of FIX-COM-004:** Trust & Risk's claims read (G-COM-004-3, built the same day, next section), a person's item for a report that matches no payment (G-COM-004-9) and the cancellation rule (G-COM-004-1, an owner decision). The requirement stays IN PROGRESS. **Later (2026-12-25):** the first two are built and merged; the third was decided, and only its first step (a cancelled job is announced, #753) is on `main`: the card hold is not freed by itself yet. It has its own register entry, G-COM-004-1, and no box asks for it. See "Completion evidence".
 
 # G-COM-004-3: Trust & Risk's own claims before a payout (2026-12-24)
 
