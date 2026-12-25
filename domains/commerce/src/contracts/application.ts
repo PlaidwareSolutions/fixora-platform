@@ -50,6 +50,7 @@ import {
   type StartPayeeOnboardingInput,
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
+import type { CustomerReferenceRuntime } from '../application/commands/held-asks.js';
 import { payeeOnboardingIntentRepository } from '../infrastructure/repositories/payee-onboarding-repository.js';
 import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
 import {
@@ -665,6 +666,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     onboardingIntents: payeeOnboardingIntentRepository,
     payeeCompanies: deps.payeeCompanies,
   });
+  const resolveRuntime: PayoutRuntime & CustomerReferenceRuntime = Object.freeze({
+    ...payoutRuntime,
+    customerReferences: customerReferenceIntentRepository,
+  });
   return Object.freeze({
     paymentEntry: Object.freeze({
       prepare: (input: PreparePaymentEntryInput) => preparePaymentEntryCommand(entryRuntime, input),
@@ -681,7 +686,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
-        resolveReconciliationItemCommand(payoutRuntime, tx, input),
+        resolveReconciliationItemCommand(resolveRuntime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(runtime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>

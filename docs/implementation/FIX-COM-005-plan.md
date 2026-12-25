@@ -338,7 +338,28 @@ Tier HIGH. A change of lock order only: no rule, state, event, contract or migra
 
 **Broken by hand, caught and restored.** `FOR UPDATE` removed: two reports at once. The lock of a joined report removed: "two refund reports" (a deadlock) and "a refund report and the creation of the payout" (a write conflict).
 
-**Not raced:** a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. G-COM-005-3 stays open for these two.
+**The last two pairs (2026-12-24, its own pull request, tests only).** First left unraced here: a raise of a hold (`AUTHORIZATION_ADJUSTMENT`) and the reports of a payout that was retried. Five tests in `report-races.integration`, 12 rounds each, found no defect, so no product source changes. The kept order above holds for both.
+
+| Raced | Always true |
+| --- | --- |
+| A raise reported twice, the first hold reported again, and the raise's own answer | One report applied, the others already applied; two holds, no item |
+| A raise reported while the sweep applies the report it held | Applied once; the sweep fails nothing |
+| A raise reported while staff ask for the capture and read the raise | The report is applied. In every round seen the capture was refused; if it is ever accepted, it must be for the raised amount |
+| A staff retry of a failed payout and the failed attempt's report again | The report is accepted; the retry stays open; one payout asked per attempt |
+| A retried payout: both attempts' reports, its own answer, the evaluation job, a refund report and a dispute | The second attempt is released, then paid, once; the replaced attempt's reports move nothing and reach a person |
+
+**Broken by hand, caught and restored.**
+
+| Broken | Caught by |
+| --- | --- |
+| The lock of the release's record | "a retried payout" |
+| The locks of the call's record and of the payment, both. With only one removed, the other still protects the raise | "a raise reported twice" |
+| The same two locks and the sweep's second try, with a pause before each save so that the two overlap | "a raise reported while the sweep applies the report it held". The pause alone fails nothing |
+| The comparison of the hold with the approved price | "a raise reported while staff ask for the capture" |
+
+No break makes the fourth row fail. The staff retry and the failed attempt's report share no row lock, so that test proves only that neither side is refused.
+
+**After the review.** The staff read in the third row may also be refused with `COMMERCE_RECONCILIATION_NOT_APPLICABLE`: it waited for the raise's lock and found the raise settled. That refusal is right, and the first version of the test did not allow it. Both payout tests now also check that the provider is asked for exactly one payout per attempt.
 
 # G-COM-005-2 (2026-12-24): a dispute reported before its capture is recorded
 
@@ -440,7 +461,7 @@ Tier HIGH. Decided by a part-owner (`docs/01-business/founder-decisions/owner-de
 
 | ID | Topic | Decision |
 | --- | --- | --- |
-| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute |
+| E-19 | One read | `closedDisputeItem` (payment, person) reads the items' recorded closer. A `PROVIDER_FACT_REFUSED` item counts only when its report is about a dispute. An `UNMATCHED_DISPUTE` item, which names no payment, counts when its report is one of the payment's (added with G-COM-004-9) |
 | E-20 | Where | `askRelease`, so a release and a retry; after the eligibility rule and before any write. Eligibility needs every dispute item closed, so a close that races the release is either seen or refuses it. Again just before the call, for the person who released |
 | E-21 | The answer | `COMMERCE_PRECONDITION_NOT_MET`, `details.precondition: SECOND_PERSON_NEEDED`. A code of its own would be an added error code on two published operations; not needed |
 

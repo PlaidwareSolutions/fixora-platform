@@ -51,6 +51,22 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup).toContain('data-testid="payouts-export"');
   });
 
+  it('a state newer than this app reads as words with its code, and the rest of the report stays (D-10)', () => {
+    const markup = body({
+      kind: 'current',
+      report: report([
+        { ...row, status: 'ON_REVIEW' },
+        { ...row, payout_id: '44444444-4444-4444-8444-444444444442' },
+      ]),
+    });
+    expect(markup).toContain('Status not known <code>ON_REVIEW</code>');
+    expect(markup).toContain('The payout did not go through. Contact Fixora support');
+    expect(markup.match(/82\.00 USD/g)).toHaveLength(2);
+    expect(markup).toContain('data-testid="payouts-export"');
+    // the code stands beside unknown words only
+    expect(markup).not.toContain('<code>FAILED</code>');
+  });
+
   it('none recorded: the empty state, and nothing to export (G-COM-002-6)', () => {
     const markup = body({ kind: 'current', report: report() });
     expect(markup).toContain(NONE_YET);

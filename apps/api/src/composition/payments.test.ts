@@ -136,7 +136,7 @@ describe('the composed /webhooks/payments/stripe route (ADR-0019 PC-8)', () => {
       settings: { bodyLimitBytes: 65536, requestTimeoutMs: 2000 },
       database,
     });
-    const address = await server.listen(0);
+    const address = await server.listen(0, '127.0.0.1');
     open.push(server);
     return `http://127.0.0.1:${String(address.port)}/webhooks/payments/stripe`;
   }

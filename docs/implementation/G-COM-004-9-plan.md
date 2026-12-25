@@ -42,13 +42,14 @@ One report can therefore never open two items. A new report about the same objec
 - **D-1. An item with no payment.** A row of `commerce.reconciliation_items` with `payment_id` and `payout_id` empty, `provider_event_id` set, and a difference of zero, because nothing is compared. No migration: the columns already allow it.
 - **D-2. Five kinds, one for each thing a person checks at the provider:** `UNMATCHED_AUTHORIZATION` (a hold or a raise), `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE`, `UNMATCHED_PAYOUT`. The technical reason stays on the sweep record.
 - **D-3. One open item for each provider object.** Under a transaction lock named by the provider and its object reference, a report is covered when an item of the same kind about the same object is open, or was opened after the report was recorded. A report that came while the item was open, and was not yet joined to it when it was closed, therefore opens one new item: nobody has looked since it arrived. A covered report opens nothing. A report with no reference is covered only by an item that names the same event.
-- **D-4. An item never releases a payout by itself.** The rule that stops a payout reads the item the *report's own record* names. For row 6 the record names none, so closing the item does not mark the dispute as dealt with. If its capture arrives later, the dispute is applied and the payout is refused as today. A test holds this.
+- **D-4. Closing an item never settles its report.** The rule that stops a payout reads the item the *report's own record* names. For row 6 the record names none, so closing the item does not mark the dispute as dealt with. If its capture arrives later, the dispute is applied and the payout is refused as today. A test holds this.
+- **D-4a. Closing the last item can free the payout of an ended dispute, so it needs a second person** (corrected 2026-12-24, review of #772). When the dispute is joined and the homeowner then loses it, the unmatched item still holds the payout until somebody closes it. That person may not release or retry the payout: `closedDisputeItem` counts an `UNMATCHED_DISPUTE` item when its report is one of the payment's (G-COM-005-4). Before this correction one person could do both.
 - **D-5. The event.** `RECONCILIATION_EXCEPTION_CREATED` version 2 is version 1 with `payment_id` nullable (still required) and the five kinds. An `UNMATCHED_*` kind never names a payment; every other kind may name one or none, because a contractor's onboarding item will have none either. Commerce publishes version 2 for every item, so a consumer reads one version; version 1 stays registered.
 - **D-6. Operations reads versions 1 and 2** through the timeline consumer that exists. An event with no payment names no case subject, so it writes no timeline entry and is finished. Staff see these items in the list, not on a case.
-- **D-7. One staff list.** `listReconciliationItems` (FIX-OPSW-008, pull request #761, in review and not on `main`) is the only list, agreed with its builder. It holds both ids empty for these items.
+- **D-7. One staff list.** `listReconciliationItems` (FIX-OPSW-008, on `main` with pull request #761) is the only list. It holds both ids empty for these items.
 - **D-8. The staff close.** A new command on the item's id and version, for items with no payment only; an item of a payment keeps today's close. `ResolveUnmatchedReconciliationItem`, `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/resolve`. It needs a reason, the payment permission today's close uses (`payment.reconcile`), and a sign-in with two steps in the last 15 minutes. It writes one audit row. It changes the item and nothing else. The checks "not the payer" and "not a member of the company being paid" cannot run, because no payment is known; the audit row names the person.
 
-## 4. Not decided here: the question for the lead
+## 4. May a contractor be paid while such an item is open? (decided for test money, not built)
 
 **May a contractor be paid while such an item is open?** Example: the provider reports a $300 dispute that Fixora cannot match to a job. Meanwhile a staff member presses Pay on a $300 job. It may be the same job, and Fixora cannot tell.
 
@@ -58,7 +59,9 @@ One report can therefore never open two items. A new report about the same objec
 | B | Staff see a warning before they release any payout | A person must read it |
 | C | Every payout waits while an `UNMATCHED_DISPUTE` item is open | One unknown report stops every contractor's pay |
 
-This is a money rule for an owner. Until it is answered the behaviour stays as it is today (A): a person presses Pay for every payout. G-COM-005-7 blocks live keys until then.
+**Decided 2026-12-24: option B, for test money only.** Staff see a warning before they release any payout while an `UNMATCHED_DISPUTE` item is open. It does not block. This is the recommended option, taken under a part-owner's standing instruction of 2026-12-24 to take recommended options; it was not a separate answer. Pull request #764 holds the decision record.
+
+**Not built.** It is a separate pull request after this one: the server tells the release screen that such an item is open, and the screen shows it. Until then the behaviour is A: a person presses Pay for every payout and sees no warning. **G-COM-005-7 blocks live keys until the warning is built.**
 
 ## 5. Tests
 
@@ -80,7 +83,7 @@ This is a money rule for an owner. Until it is answered the behaviour stays as i
 
 **Step 1 must be merged, its `fixora-worker` live, and every older `fixora-worker` stopped in an environment before step 2 is deployed there.** A worker built before step 1 does not know version 2. It refuses the event, and its sweep marks the event finished within about a minute, so the new worker does not pick it up by itself.
 
-**What the wrong order loses:** timeline entries of payments, because step 2 publishes version 2 for every item. No item is lost: the staff list will read Commerce's own table, never the event (it is not on `main` yet, #761).
+**What the wrong order loses:** timeline entries of payments, because step 2 publishes version 2 for every item. No item is lost: the staff list reads Commerce's own table, never the event.
 
 **How to find and repair an event that an old worker refused**
 
@@ -133,7 +136,7 @@ The text above is unchanged. This says which proof is enough in which environmen
 - That the older worker has stopped. Only Railway's list shows that.
 - The live value of `PAYMENT_PROVIDER`. Only the committed manifest was read.
 
-The Production check is row Z-54 of `docs/execution/wave-11/paid-pilot-readiness-checklist.md`.
+The Production check is row Z-56 of `docs/execution/wave-11/paid-pilot-readiness-checklist.md`.
 
 ## 7. Built in step 2, and what stays open
 
@@ -146,4 +149,8 @@ The Production check is row Z-54 of `docs/execution/wave-11/paid-pilot-readiness
 
 - **A report of a known payment that the sweep fails on opens nothing here.** It was applied when it arrived, or its payment already has the item; only a repeated settlement was owed.
 - **Open: staff cannot see which record at the provider an item is about.** The list shows the kind and the time. The provider's own reference is never shown, and the reported amount is not on the list. A later read could add the amount and the provider's time. Registered at G-COM-004-9.
-- **Open: the payout question of section 4.**
+- **Open: staff are not told which item holds a payout.** When a dispute is joined late and has ended, the payment's own items may all be closed while the `UNMATCHED_DISPUTE` item is still open. The refusal says only `DISPUTE_RECORDED`, and the open item is on the general list, which names no payment. The runbook tells staff to look there.
+- **Decided, not built: the payout question of section 4.**
+- **Open: a contractor's onboarding item is not announced yet.** FIX-COM-002 Part 15 (pull request #769) opens such an item without a payment and waits for version 2 before it announces it. Version 2 can carry it, but this step does not add that announcement: it belongs to G-COM-002-11 (b). The staff list shows the item, and `ResolveUnmatchedReconciliationItem` refuses it.
+- **A guard removed.** `itemOfUnmatched` also asked whether the recorder had opened an item. Every such item comes with the payment, so asking for the payment is enough.
+- **Two runs at once.** The re-check under the lock ("already swept") is held by a test that gives one run an older list than the other, not by racing two runs.

@@ -520,7 +520,8 @@ async function itemOfUnmatched(
   tx: Transaction,
   kept: SweepFact,
 ): Promise<string | null> {
-  if (kept.event.paymentId !== null || kept.fact.reconciliationItemId !== null) return null;
+  // an item the recorder opened always comes with the payment, so the payment alone decides
+  if (kept.event.paymentId !== null) return null;
   const told = await tellPersonOfUnmatched(runtime, tx, kept, RUN.actor);
   return isKeptDispute(kept) ? null : told.itemId;
 }

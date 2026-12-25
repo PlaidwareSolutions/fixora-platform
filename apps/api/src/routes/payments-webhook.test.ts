@@ -101,7 +101,7 @@ describe('paymentWebhookRoutes', () => {
       settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
       database,
     });
-    const address = await server.listen(0);
+    const address = await server.listen(0, '127.0.0.1');
     open.push(server);
     for (const provider of ['acme', 'scripted', 'any-provider']) {
       const response = await fetch(

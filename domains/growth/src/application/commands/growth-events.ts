@@ -101,7 +101,7 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   // Part B (FIX-ENG-007 I-2): section 9 names no sent or failed event; Part B decides
   'CampaignRecipient:recordSent': NO_EVENT,
   'CampaignRecipient:recordSendFailure': NO_EVENT,
-  // OD-W9-10 deferred: CAMPAIGN_CONVERTED stays pending; the command always refuses
+  // OD-W9-10 A (facts only): CAMPAIGN_CONVERTED stays pending; the command always refuses
   'CampaignRecipient:recordConversion': UNDECIDED_EVENT,
 });
 
