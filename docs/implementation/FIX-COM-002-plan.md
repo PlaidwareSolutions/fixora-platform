@@ -1026,13 +1026,7 @@ A payout whose last release request was refused or withheld stays `RELEASE_PENDI
 - A report that Fixora cannot link to the payout does not stop it (G-COM-004-9).
 - The staff payment screen has no button for it yet.
 
-**To do when this meets the change that lets a person confirm a stuck payout from the provider's record** (its plan: `G-COM-005-9-read-stuck-plan.md`, section 3). Whichever of the two is merged second does it, with the test:
-
-1. The `isSettled` of `payout-start-again.ts` counts a request as settled when a person confirmed that its payout failed (`payoutFailureConfirmed` in `payout-stuck.ts`), whatever its call record says.
-2. That change already does the same in `earlierPayoutInTheWay`, for the reports too. The function turns false for good once a later report says anything but "failed", also after a person closed the alert about it.
-3. The test: a stuck payout is confirmed failed, another person retries, and one new payout goes out.
-
-Without it every retry after a confirmed failure is refused for good.
+**A stuck payout that a person confirmed as failed** (`G-COM-005-9-read-stuck-plan.md`, section 3). Its request counts as settled here too (`payoutFailureConfirmed`), whatever its call record says, so another person can retry it. Once a later report says anything but "failed", it no longer counts, also after a person closed the alert about it. "Send again" stays stricter: after any report about the payout it is refused.
 
 ## P20-3. Acceptance mapped to tests
 

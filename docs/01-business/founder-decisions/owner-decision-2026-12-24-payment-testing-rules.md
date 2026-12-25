@@ -176,3 +176,13 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 **Where the rules are.** D and E: the register, G-COM-005-9. The homeowner's customer record: part B of the amendment to ADR-0019. OD-COM-002-04: its register entry. The unmatched dispute is recorded only here for now; its register entry (G-COM-005-7) changes on the branch that holds it (pull request #772).
 
 **Consequences (engineering reading).** Nothing is built by this, and nothing that blocks live keys is lifted.
+
+## Addition 2026-12-24, night: the lead's reading of "once Stripe confirms"
+
+**This is the lead's reading, not the owner's words.** A payout whose answer was lost is not sent again without Stripe's confirmation. With that confirmation, after 24 hours, it may be.
+
+The following are recommended options taken under the part-owner's standing instruction of 2026-12-24, not separate answers from them. Test money only, looked at again before live keys. Nothing is built by this.
+
+- **What Stripe confirms:** that the payout never went out. A payout that was made and then failed is the ordinary retry.
+- **What counts:** Stripe's written reply for that exact request, with the case number, the date, and that the request can no longer act.
+- **Who:** two different people. One records the reply, another starts the payout again. Neither is the payer or a member of the company being paid.
