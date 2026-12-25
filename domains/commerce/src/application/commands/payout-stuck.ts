@@ -70,7 +70,11 @@ export async function showStuckPayout(
   });
 }
 
-/** The release request is applied. A person who repeated it settled the item that let them (G-COM-005-9). */
+/**
+ * The release request is applied. A repeat the provider took settles the item it was asked from, under
+ * the person who repeated (G-COM-005-9). A repeat that ended with a person holds that item already: a
+ * later report applied by itself leaves it for a person to close (G-COM-004-8).
+ */
 export async function resolveApplied(
   runtime: PayoutRuntime,
   tx: Transaction,
@@ -80,7 +84,7 @@ export async function resolveApplied(
     resolution: 'APPLIED',
     resolvedAt: runtime.clock(),
   });
-  await closeRepeatedItem(runtime, tx, intent);
+  if (intent.reconciliationItemId === null) await closeRepeatedItem(runtime, tx, intent);
 }
 
 /** Closes the item a repeat was asked from, under the person who repeated. */

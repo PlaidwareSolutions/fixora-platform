@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { isPaymentCallInRepeatWindow, readPaymentCall } from '@fixora/platform-payments';
+import {
+  type PaymentCallResult,
+  isPaymentCallInRepeatWindow,
+  readPaymentCall,
+} from '@fixora/platform-payments';
 
 import type { Payout, PayoutReleaseIntent } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
@@ -71,6 +75,23 @@ export async function repeatRefusal(
     }
   }
   return (await isPaymentCallInRepeatWindow(tx, operationId)) ? null : 'REPEAT_WINDOW_OVER';
+}
+
+/**
+ * Whether the answer the call record holds is a repeat's own "no": refused, or declined without making
+ * a payout. It speaks about that attempt only; the first one may have arrived and may still pay. So
+ * the payout never becomes `FAILED` from it (a retry sends a new id), the request stays open, and a
+ * later report of the payout does not contradict it.
+ */
+export function isRepeatTurnedDown(
+  release: Pick<PayoutReleaseIntent, 'repeat'>,
+  answer: PaymentCallResult | undefined,
+): boolean {
+  if (release.repeat === null || answer === undefined) return false;
+  if (answer.status === 'NOT_APPLIED') return !answer.retryable;
+  if (answer.status !== 'DECLINED') return false;
+  const { fact } = answer;
+  return fact?.origin.kind === 'PROVIDER_RESPONSE' && fact.providerReference === null;
 }
 
 export async function repeatPayoutReleaseCommand(

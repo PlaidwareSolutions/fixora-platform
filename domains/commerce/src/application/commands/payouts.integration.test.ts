@@ -1695,30 +1695,122 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:RESOLVED']);
       });
 
-      test('the repeat is refused by the provider: that says nothing about the first request, so the payout stays blocked', async () => {
-        const { s, operationId } = await notTaken();
-        fake.scripts.createPayout.script(scriptedFailure(PROVIDER_REJECTED, 'createPayout'));
-        await app.payoutCalls.advance(followUpOf(await repeat(s.payout.id)));
-        const before = calls();
-        // blocked, still shown, and still marked as repeated: never one that was clearly refused
-        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
-        expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
-        expect((await intents(s.payout.id))[0]).toMatchObject({
-          operationId,
-          resolution: 'RECONCILIATION',
-          repeat: { askedByUserId: STAFF },
+      /** The first request was recorded as not taken; its repeat ends with `answer`, a "no". */
+      const turnedDown = async (answer: ScriptedOutcome<unknown>) => {
+        const one = await notTaken();
+        fake.scripts.createPayout.script(answer);
+        expect(
+          await app.payoutCalls.advance(followUpOf(await repeat(one.s.payout.id))),
+        ).toMatchObject({ reconciliationKind: 'PROVIDER_NOT_APPLIED', resolved: false });
+        return one;
+      };
+      const declined = () =>
+        succeed({
+          status: 'DECLINED' as const,
+          providerReference: null,
+          amount: null,
+          occurredAt: PROVIDER_TIME,
         });
-        // no second repeat, and no new request under a new id by any command
+      const noes: readonly (readonly [string, () => ScriptedOutcome<unknown>])[] = [
+        ['refused', () => scriptedFailure(PROVIDER_REJECTED, 'createPayout')],
+        ['declined, no payout made', declined],
+      ];
+
+      test.each(noes)(
+        'the repeat is %s: that says nothing about the first request, so no new id goes out, and its late paid report is applied once',
+        async (_name, answer) => {
+          const { s, operationId } = await turnedDown(answer());
+          const before = calls();
+          const blocked = async () => {
+            expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
+            expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+            expect(await intents(s.payout.id)).toEqual([
+              expect.objectContaining({ operationId, resolution: null }),
+            ]);
+            expect(calls()).toBe(before);
+          };
+          await blocked();
+          // no second repeat, and no new request under a new id by any command
+          expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
+          expect((await appRejection(retry(s.payout.id, STAFF))).code).toBe(
+            'COMMERCE_INVALID_STATE_TRANSITION',
+          );
+          expect((await appRejection(release(s.payout.id, STAFF))).code).toBe(
+            'COMMERCE_INVALID_STATE_TRANSITION',
+          );
+          const [item] = await itemsOf(s.payout.id);
+          const closing = inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(STAFF),
+              paymentId: s.payout.paymentId,
+              reconciliationItemId: item?.id,
+              reason: 'looks done',
+              expectedVersion: 1,
+            }),
+          );
+          expect((await appRejection(closing)).details).toMatchObject({ reason: 'INTENT_OPEN' });
+          // neither the advance run again nor the sweep moves or sends anything
+          await app.payoutCalls.advance({ operationId });
+          await sweep();
+          await blocked();
+
+          // the first request had arrived after all
+          const paid = {
+            subject: 'PAYOUT_PAID' as const,
+            outcome: 'CONFIRMED' as const,
+            providerReference: `po_${randomUUID().slice(0, 8)}`,
+            operationId,
+          };
+          expect((await deliver(paid)).disposition).toBe('APPLIED');
+          expect((await payoutNow(s.payout.id)).state).toBe('PAID');
+          const settledAt = (await payoutNow(s.payout.id)).version;
+          expect((await deliver(paid)).disposition).toBe('ALREADY_APPLIED');
+          expect((await payoutNow(s.payout.id)).version).toBe(settledAt);
+          // the report was applied by itself, so a person still closes the item
+          expect(await itemStates(s.payout.id)).toEqual(['PROVIDER_NOT_APPLIED:OPEN']);
+          expect((await appRejection(retry(s.payout.id, STAFF))).code).toBe(
+            'COMMERCE_INVALID_STATE_TRANSITION',
+          );
+          expect(calls()).toBe(before);
+        },
+      );
+
+      test.each(noes)(
+        'the repeat is %s, then the first request is reported failed: only now may staff retry under a new id',
+        async (_name, answer) => {
+          const { s, operationId } = await turnedDown(answer());
+          const failed = await deliver({
+            subject: 'PAYOUT_PAID',
+            outcome: 'DECLINED',
+            providerReference: `po_${randomUUID().slice(0, 8)}`,
+            operationId,
+          });
+          expect(failed.disposition).toBe('APPLIED');
+          expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          expect(followUpOf(await retry(s.payout.id, STAFF)).operationId).not.toBe(operationId);
+        },
+      );
+
+      test('the repeat is declined, then a report of another amount: nothing moves, a person looks', async () => {
+        const { s, operationId } = await turnedDown(declined());
+        const reported = await deliver({
+          subject: 'PAYOUT_PAID',
+          outcome: 'CONFIRMED',
+          providerReference: `po_${randomUUID().slice(0, 8)}`,
+          amountMinor: 8_600n,
+          operationId,
+        });
+        expect(reported.disposition).toBe('RECONCILIATION');
+        expect((await payoutNow(s.payout.id)).state).toBe('RELEASE_PENDING');
         expect(await refusal(repeat(s.payout.id))).toBe('REPEAT_NOT_APPLICABLE');
-        expect((await appRejection(retry(s.payout.id, STAFF))).code).toBe(
-          'COMMERCE_INVALID_STATE_TRANSITION',
-        );
-        expect((await appRejection(release(s.payout.id, STAFF))).code).toBe(
-          'COMMERCE_INVALID_STATE_TRANSITION',
-        );
-        await sweep();
-        expect(calls()).toBe(before);
-        expect(await intents(s.payout.id)).toHaveLength(1);
+      });
+
+      test('a first request that is declined with no payout made still fails the payout, as before', async () => {
+        const s = await held();
+        const followUp = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(declined());
+        await app.payoutCalls.advance(followUp);
+        expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
       });
 
       test('the item was closed before and shown again by the sweep: the repeat finds it by its request', async () => {
