@@ -182,3 +182,12 @@ Decided by a part-owner of Fixora. The engineering lead passed on the questions 
 1. When a refund's request was closed without a result and the payment company shows that it was paid, a staff member may record it as paid. Staff record only what the payment company shows.
 2. One staff member may confirm. Whoever closed an alert about conflicting answers on that refund may not. The payer and members of the company being paid never may.
 3. Fixora keeps who asked, what the payment company's record said, and who confirmed.
+
+## Addition 2026-12-24: recording a charge that worked after all (standing instruction, not a separate answer)
+
+**The recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only and looked at again before live keys.** Adopted by the engineering lead for G-COM-005-12.
+
+1. When Fixora has a charge as declined or unknown, and the payment company shows that the held money was charged, a staff member may record it as charged. Staff record only what the payment company shows, and only the exact amount held.
+2. One staff member may confirm, with the same exceptions as for a refund. Alerts about every try to charge this payment count.
+3. Fixora keeps who asked, what the payment company's record said, and who confirmed.
+4. What happens when the hold turns out to be cancelled is not decided (register G-COM-005-14).

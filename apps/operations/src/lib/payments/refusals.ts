@@ -372,8 +372,8 @@ const BY_DETAIL: Readonly<
       ),
       CONFIRMATION_WAITING: entry(
         'refetch',
-        'The provider shows this refund as paid',
-        `Confirm it on the payment’s page first; that closes the item. Until then nothing more of this payment can be refunded. ${NOTHING}`,
+        'The provider shows that this money has moved',
+        `Confirm it on the payment’s page first; that closes the item. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',

@@ -570,3 +570,24 @@ Two findings from the breaking. The payment lock at the send was first held by n
 **Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
 
 **With the declined-refund change** (sending a declined refund again), a refund marked `FAILED` must count again before it is recorded as paid. Whichever of the two is merged second adds that and its test.
+
+## A charge that worked although its attempt reads declined or unknown (G-COM-005-12, 2026-12-24, its own pull request, on the refund part above)
+
+**The case.** Staff charge $300. Stripe says declined, or the answer is lost, but the customer's card was charged. The payment stayed `CAPTURE_PENDING`, the contractor could not be paid, and nothing could record the charge.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| K-1 | The hold is read, by its own reference | Searching for the charge by Fixora's id: at the provider a charge leaves no object of its own |
+| K-2 | The last request that was sent answers for all of them | One finding per attempt: one hold can be charged only once, so two findings could both say "charged" |
+| K-3 | "Last" is judged by the call records, on the database's clock | The time the request was made: two servers' clocks can disagree |
+| K-4 | A lost charge is asked about by its own id first, as before, and then through its hold. Only a confirmation that names the read closes it | A new action for lost charges |
+| K-5 | One module for refunds and charges (`provider-record.ts`), one confirmation path | A second copy for charges |
+| K-6 | A report about a lost charge that repeats exactly what a person confirmed opens nothing | Sending the same question to a person again |
+| K-7 | A cancelled hold is shown and records nothing | Inventing a state (G-COM-005-14) |
+
+**Acceptance mapped to tests.**
+
+- `closed-charge.integration.test.ts` (Commerce): each kind of attempt recorded once; a second try, sent or stopped; what does not count; each change between the read and the confirmation; who may confirm; the card not asked again, also when the second try is pressed during the read; late reports; two confirmations at once; a confirmation and a report at once.
+- `calls.integration.test.ts` (payments): a charge is read only by its hold's reference.
+
+**Not proven.** That Stripe shows a captured PaymentIntent the way the hand-written examples do: only its sandbox can show that (G-COM-005-11).
