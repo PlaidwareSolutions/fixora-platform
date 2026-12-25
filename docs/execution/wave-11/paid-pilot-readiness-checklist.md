@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 280 lines below, **20 are met, 245 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 280 lines below, **22 are met, 243 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -96,7 +96,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 
 `outline.md` section 4.
 
-5 met, 31 blocking, 1 not checked.
+6 met, 30 blocking, 1 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -131,7 +131,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | G-4 | A requirement that lifts the refusals | Engineering | met | FIX-PROD-008 exists (READY); the refusals themselves are section 3 |
 | G-5 | Named requirements for the first staff screens | Engineering | met | Founder round 23, OD-W8-16 A; their state is H-17 |
 | G-6 | What counts as pilot evidence | Owner | blocking | OD-W11-12 open |
-| G-7 | The twelve incident guides | Engineering | blocking | Eleven are indexed in `docs/runbooks/README.md`; the payment provider outage guide is not written |
+| G-7 | The twelve incident guides | Engineering | met | All twelve are written and indexed in `docs/runbooks/README.md`. The people to call are G-8 |
 | G-8 | Named people for incidents | Owner | blocking | "Not named" in every guide; FD-15, OD-W11-09 |
 | G-9 | Somewhere for alerts to go | Owner (vendor) | blocking | No monitoring vendor is chosen; OD-W11-06 |
 | G-10 | A load test and an expected volume | Owner; engineering | blocking | FIX-PROD-003 is IN PROGRESS: the scenarios run on a developer machine and in CI, not on Staging; the volume is OD-W11-10 |
@@ -265,7 +265,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 `founder-decisions-needed.md`. "Met" here means the owner's decision is recorded, not that its work is finished.
 
-4 met, 19 blocking, 0 not checked, 8 adopted by the lead.
+5 met, 18 blocking, 0 not checked, 8 adopted by the lead.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -297,8 +297,8 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-DEP-008-2 | An approval cannot prove a person approved it | Owner | blocking | Open; a second account for engineering sessions is suggested before the first release |
 | G-PROD-004-1 | Privacy export holding a database connection while the file store works | Engineering | met | Files are read and written with no transaction open (`docs/implementation/G-PROD-004-1-plan.md`). Two partner calls of the same register entry must change before a real partner is connected; none is today |
 | G-PROD-006-1 | Staff script for Production | Engineering | blocking | RG-07 |
-| G-PROD-006-2 | A way to restart a stopped background job | Engineering | blocking | Open. `requestEventRedelivery` covers one event for one consumer (`docs/runbooks/event-redelivery.md`) |
-| G-PROD-006-3 | A count of failed notices | Engineering | blocking | Open |
+| G-PROD-006-2 | A way to restart a stopped background job | Engineering | blocking | Half built. `requestEventRedelivery` covers one event for one consumer (`docs/runbooks/event-redelivery.md`). An event that never reached the queue cannot be started again; who may do so is the owner's to say |
+| G-PROD-006-3 | A count of failed notices | Engineering | met | `fixora-worker` counts them by channel (`engagement.notification.failed_final` and `needs_person`, G-ENG-005-3). No alert uses the count yet: G-9 |
 | G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Open |
 
 ## 11. Requirements the sign-off waits for
