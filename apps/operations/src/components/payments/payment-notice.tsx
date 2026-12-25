@@ -5,7 +5,7 @@ export function PaymentNotice({ refusal }: { readonly refusal: PaymentRefusal })
   const copy = paymentCopy(refusal.id);
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
-      <h3>{copy.title}</h3>
+      <p className="notice-title">{copy.title}</p>
       <p>{copy.body}</p>
       {refusal.reasons === undefined || refusal.reasons.length === 0 ? null : (
         <ul data-testid="refusal-conditions">

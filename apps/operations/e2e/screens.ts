@@ -512,7 +512,8 @@ export const SCREENS: readonly ScreenRow[] = [
     empty: { handler: payments(false), marker: '[data-testid="open-items-empty"]' },
     checkedFields: ['open-payment-id', 'open-payout-id'],
     noAction: 'it lists what needs a person; the commands are on the payment and payout pages',
-    recordText: ['00009101', '2026-12-21'],
+    // not the payment's identifier: its link names it, and the browser fetches that page ahead
+    recordText: ['2026-12-21'],
   },
   {
     page: '/ops/payments/[paymentId]',
