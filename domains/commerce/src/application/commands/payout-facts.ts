@@ -1,5 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
-import type { PaymentProviderFact } from '@fixora/platform-payments';
+import { type PaymentProviderFact, readPaymentCall } from '@fixora/platform-payments';
 
 import type {
   Payout,
@@ -19,8 +19,9 @@ import type { CommerceEventActor } from '../ports/ports.js';
 import { type ReconciliationKind, asksReconciliation, isWriteConflict } from './advance.js';
 import { openItem, openItemForRelease } from './payout-advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { isLaterAttemptTurnedDown } from './payout-repeat.js';
 import { disagreesWithUnconfirmedRead, failureAwaits, recordPaid } from './payout-silence.js';
-import { openItemOfRelease } from './payout-stuck.js';
+import { openItemOfRelease, resolveApplied } from './payout-stuck.js';
 import { handOver } from './runtime.js';
 
 /**
@@ -210,8 +211,14 @@ export async function applyPayoutFact(
     return settled('APPLIED');
   }
 
-  // the open intent: a fact that contradicts the call's own recorded answer is never applied
-  if (await context.contradicts()) return linked('PROVIDER_ANSWER_CONFLICT', true);
+  // the open intent: a fact that contradicts the call's own recorded answer is never applied. A later
+  // attempt that was turned down says nothing about an earlier one, so this may be that one's payout
+  const turnedDown = await isLaterAttemptTurnedDown(
+    tx,
+    intent.operationId,
+    await readPaymentCall(tx, intent.operationId),
+  );
+  if (!turnedDown && (await context.contradicts())) return linked('PROVIDER_ANSWER_CONFLICT', true);
   if (await conflictsWithKept()) {
     return unlinked('PROVIDER_ANSWER_CONFLICT');
   }
@@ -232,10 +239,7 @@ export async function applyPayoutFact(
     if (asksReconciliation(error)) return linked('PROVIDER_FACT_REFUSED', true);
     throw error;
   }
-  await runtime.releaseIntents.resolveReleaseIntent(tx, intent.operationId, {
-    resolution: 'APPLIED',
-    resolvedAt: runtime.clock(),
-  });
+  await resolveApplied(runtime, tx, intent);
   if (applied.outcome === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
   let saved = await runtime.payoutRecords.savePayout(tx, applied.change);
   await handOver(runtime, tx, 'ReleasePayout', applied.transitions, context.actor);
