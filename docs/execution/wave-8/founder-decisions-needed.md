@@ -559,6 +559,8 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 ### G-OPSW-007-2 No staff read lists active or suspended technicians, or states a background check outside the queue (lead; raised by the FIX-OPSW-007 plan, F8)
 
+**Narrowed 2026-12-24 (FIX-OPSW-007 Part 2):** the company page lists the technicians of one company, also active and suspended ones. A list across companies, and the background check outside the queue, are still missing.
+
 - **Gap.** `listTechnicianActivationReview` lists `IDENTITY_PENDING` to `APPROVED` only, and no staff read lists `ACTIVE` or `SUSPENDED` technicians across companies; `background_check_recorded` is only on the queue's items. Suspending an active technician, or clearing an active technician's block, needs the technician's identifier.
 - **What would close it.** The search of FIX-OPSW-004 (OD-W8-19), or a Supply staff read of one technician's review facts.
 - **Placeholder.** The workbench opens by identifier (a deep link or the queue's "Open a technician" field); the background check is shown only as the server's answer to a record.
@@ -567,6 +569,13 @@ Registered by `docs/implementation/FIX-PLAT-009-plan.md` (section 4). Neither ch
 
 - **Gap.** The onboarding legs "Create the company" (`createContractor`) and "Invite its first administrator" (`inviteToOrganization`, a one-time link) are company administration, not credential review, and the staff block creation (`createEligibilityBlock`, FIX-RISK-014) is not in FIX-OPSW-007's flow. None is on the screen.
 - **Placeholder.** The audited staff script stays their path (OD-W8-27 A: the script stays for every leg without a live screen); which requirement builds them is the lead's.
+- **Closed on the screen by FIX-OPSW-007 Part 2 (2026-12-24, on stubs).** All three legs, and a reviewed technician's skills, are on the credential screens. The script stays the current path until those are live on Staging (OD-W8-27 A).
+
+### G-OPSW-007-4 Staff cannot look up a company by name, or list a company's invitations (lead; raised by the FIX-OPSW-007 plan, section 10.3)
+
+- **Gap.** `createContractor` accepts the same name twice, and no staff read finds a company by its name. Example: a staff member creates "Ali's Plumbing", the browser reloads before the answer is seen, and they create it again. Now there are two. In the same way no staff read lists the invitations of a company, so a lost link cannot be found again after a reload.
+- **What would close it.** A staff search of companies by name, and a list of a company's open invitations (Supply and Identity; no founder value).
+- **Placeholder (as built).** The form warns that a company may already exist. A repeat on the same open page is safe, because it keeps its key. An invitation that cannot be found stays open until it expires.
 
 ## 8. Raised at planning: FIX-ID-009 (staff administration reads and the Wave 8 staff roles)
 
