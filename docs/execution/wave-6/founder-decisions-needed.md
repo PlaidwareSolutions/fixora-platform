@@ -419,7 +419,7 @@ Not a founder decision; a gap for the lead to assign. `AuthorizePayment` sends t
 
 Not a founder decision. No payment method is kept (FIX-COM-001 D-15, OD-W6-18 option A), so the method reference `AuthorizePayment` sends travels in memory to its call and is never stored. When that call was never made (the after-commit step was lost) or the provider did not take it (`PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`), the payment stays `AUTHORIZATION_PENDING`: the record cannot send it again and section 5 has no arrow back to `CREATED`. **Now:** a reconciliation item (`PROVIDER_CALL_NOT_SENT` or `PROVIDER_NOT_APPLIED`) reaches a person; nothing is force-set. **Remedy options:** (A) an arrow `AUTHORIZATION_PENDING -> AUTH_FAILED` applied from a recorded not-applied or never-claimed call, after which a new payment follows (an amendment with a FIX-COM-003 table row); (B) the homeowner re-enters the method and a new operation is asked under the same payment (a new arrow or operation). Recommendation: A.
 
-**Checked again 2026-12-24 (lead). It needed the owner's answer: question I below, answered the same day. The build is a pull request of its own.**
+**Checked again 2026-12-24 (lead). It needed the owner's answer: question I below, answered the same day. Built (`docs/implementation/G-COM-002-2-plan.md`).**
 
 - **Asking again under the same id does not work.** ADR-0019 PC-3 allows only the identical request, card included. The card is not kept, and a card entered again makes another request, which the old id refuses. FIX-COM-002 D-4 works for a raise, a capture and a refund because they need no card.
 - **Its item can be closed too.** `ResolveReconciliationItem` closes a `PROVIDER_NOT_APPLIED` item while the payment stays `AUTHORIZATION_PENDING`, and then nothing shows it.
@@ -440,7 +440,7 @@ Not a founder decision. No payment method is kept (FIX-COM-001 D-15, OD-W6-18 op
 | A payment that failed never moves again | `transitions.ts`: `AUTH_FAILED` is terminal | `machines.test.ts`, "every (from, to) state pair is legal exactly when it is an arrow" |
 | A late report about the first hold records no hold; a person gets an item. Staff cannot charge that payment. The second one is charged exactly once | `requestCapture` charges only a hold recorded on its own payment | `provider-webhook.integration.test.ts`, "G-COM-002-2: a hold reported after its payment failed can never be charged; only the hold of the next payment is" |
 
-**Limits of that proof.** The test ends the first payment with a declined card, because the rule of option 1 is not built; the build must repeat it with its own step. Someone with access to Stripe's own dashboard could still charge the first hold there. Nothing was run against Stripe.
+**Limits of that proof.** The test ends the first payment with a declined card, from before the rule was built; `untaken-hold.integration.test.ts` repeats it with the rule's own step. Someone with access to Stripe's own dashboard could still charge the first hold there. Nothing was run against Stripe.
 
 **Answered and built 2026-12-24 (question I, part-owner, test money only; `docs/implementation/G-COM-002-2-plan.md`).** When the provider clearly did not take the request, or Fixora never sent it, the payment ends and the homeowner may enter a card again right away. Anything unclear stays with a person. Limits: plan section 5.
 
