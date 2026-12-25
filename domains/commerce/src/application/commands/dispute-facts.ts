@@ -147,6 +147,9 @@ export async function applyDisputeFact(
   const tellPerson = async () =>
     handedOver(await openItem(runtime, tx, payment, 'PROVIDER_FACT_REFUSED', context));
   const refused = async () => settled('RECONCILIATION', await tellPerson());
+  // only reports already dealt with: of two that contradict, the second one tells a person, once
+  const knownReports = async () =>
+    (await runtime.providerEvents.listDisputeReports(tx, payment.id)).filter((r) => r.recorded);
   const handedOver = async (itemId: string) => {
     await handOver(runtime, tx, 'OpenDispute', [], context.actor, [
       { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: itemId },
@@ -209,8 +212,8 @@ export async function applyDisputeFact(
   // a report that closes nothing: the dispute it opened, or kept with the recorded one
   if (outcome === undefined) {
     if (openedItemId !== null) return settled('APPLIED', openedItemId);
-    const held = await runtime.providerEvents.listDisputeReports(tx, payment.id);
-    return settled('KEPT', shownOpenAfterWin([thisReport], held) ? await tellPerson() : null);
+    const known = await knownReports();
+    return settled('KEPT', shownOpenAfterWin([thisReport], known) ? await tellPerson() : null);
   }
 
   let resolved;
@@ -241,8 +244,7 @@ export async function applyDisputeFact(
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: itemId },
   ]);
   // such a report came first: the closing's own item does not say that the payout stays refused
-  const held = await runtime.providerEvents.listDisputeReports(tx, payment.id);
-  if (shownOpenAfterWin(held, [thisReport])) await tellPerson();
+  if (shownOpenAfterWin(await knownReports(), [thisReport])) await tellPerson();
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('applyDisputeFact: the payment vanished');
   await audit(

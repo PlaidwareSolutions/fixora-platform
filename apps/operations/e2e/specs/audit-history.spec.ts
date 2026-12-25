@@ -11,7 +11,7 @@ import {
   auditRow,
 } from '../case-stub';
 import type { MeAnswer } from '../fixtures';
-import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { DISCONNECTED, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 
 /**
  * The audit trails of the case workspace in a real browser (FIX-OPSW-012 D-1 to D-5; AC-1, AC-2):
@@ -159,6 +159,7 @@ test('a manual action has its own trail; offline switches the audit buttons off'
   page,
   context,
 }) => {
+  expectConsoleErrors(DISCONNECTED);
   const cs = new CaseStub();
   await enter(page, cs, CASE_ADMIN_ME);
   // propose an action so the case has one

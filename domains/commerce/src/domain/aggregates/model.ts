@@ -570,6 +570,11 @@ export interface ReconciliationRepository {
     providerEventId: string,
     kind: string,
   ): Promise<string | undefined>;
+  /**
+   * G-COM-005-4: whether this person closed any item about a dispute of the payment. A
+   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute.
+   */
+  closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,

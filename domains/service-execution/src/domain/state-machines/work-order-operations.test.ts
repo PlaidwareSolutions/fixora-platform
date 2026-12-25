@@ -336,6 +336,10 @@ describe('after the decision (OD-W5-06)', () => {
         scope,
       });
       expect(result.change.state).toBe(to);
+      // G-COM-004-1 step 1: only the move into CANCELLED states a cause
+      expect(result.transition.cancellationCause).toBe(
+        to === 'CANCELLED' ? 'REJECTED_SCOPE_CHANGE' : undefined,
+      );
       expect([result.chosenByTechnicianId, result.confirmedByUserId]).toEqual([TECH_ID, STAFF_ID]);
       // the choice must be the work order's own technician
       expect(
@@ -446,6 +450,7 @@ describe('supersedeWorkOrder: OD-SVC-003-01 option N (FIX-SVC-002 D-3)', () => {
           versionRead: 7,
           from: state,
           to: 'CANCELLED',
+          cancellationCause: 'SUPERSEDED',
         },
         assignmentEndedAt: T1,
       });

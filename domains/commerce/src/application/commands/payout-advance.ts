@@ -319,9 +319,14 @@ async function withholdIfNotEligible(
         userId: intent.askedByUserId,
       });
       const facts = await eligibilityFactsOf(runtime, tx, payout);
-      return evaluatePayoutEligibility(payout, facts, rule, runtime.clock()).eligible
-        ? 'ELIGIBLE'
-        : 'NOT_ELIGIBLE';
+      if (!evaluatePayoutEligibility(payout, facts, rule, runtime.clock()).eligible) {
+        return 'NOT_ELIGIBLE';
+      }
+      // G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the release
+      const { reconciliation } = runtime;
+      return (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId))
+        ? 'NOT_ELIGIBLE'
+        : 'ELIGIBLE';
     });
   } catch {
     state = 'UNKNOWN';
