@@ -290,7 +290,7 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 
 # Completion evidence (2026-12-25)
 
-**FIX-COM-005 is not DONE.** This part lists the proof of each of the 7 acceptance boxes, read test by test at `main` `dcf42524a`, and again for what changed up to `bdb0326b4` (2026-12-25); box 2 also for #803, on `main` at `c9eb16aa9`, and what each open box waits for. **6 are ticked, 1 stays open** (4). Read again at `main` `ddcb79c20` for #768, #814, #815, #830 and #837. No box is ticked on a change that is not on `main`. File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integration`, **RR** `report-races.integration`, **CR** `capture-retry.integration`, **UH** `untaken-hold.integration`, **UI** `unmatched-items.integration` and **WE** `apps/worker/src/commerce-events.integration`.
+**FIX-COM-005 is not DONE.** This part lists the proof of each of the 7 acceptance boxes, read test by test at `main` `dcf42524a`, and again for what changed up to `bdb0326b4` (2026-12-25); box 2 also for #803, on `main` at `c9eb16aa9`, and what each open box waits for. **6 are ticked, 1 stays open** (4). Read again at `main` `ddcb79c20` for #768, #814, #815, #830 and #837, and at `a747f500f` for #860 and #782 (FIX-COM-004 is DONE). No box is ticked on a change that is not on `main`. File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integration`, **RR** `report-races.integration`, **CR** `capture-retry.integration`, **UH** `untaken-hold.integration`, **UI** `unmatched-items.integration` and **WE** `apps/worker/src/commerce-events.integration`.
 
 **Run at `bdb0326b4`:** the Commerce database suite (728), the API access matrix, Commerce routes and payout reads (42), the worker's Commerce events and jobs (32) and the Commerce unit tests (728). All passed. At `dcf42524a`, 10 rules were broken by hand once more, for the boxes and routes that are new since the last read: the permission of the two newest routes, a decline that is not proven, the close of a stuck payout's alert, two audited reasons, who may confirm on payments and payouts, and the confirmer in the audit row on both ways to confirm a payout. Every one was caught, and each was restored. Two more, for a charge whose answer is unknown: when the first answer is treated as "still waiting", PF "D-8 capture x UNKNOWN" fails. When a later look at the same unclear charge is, nothing failed at first; the same test now checks that the second look still says "unknown" and names the open alert, for every kind of call.
 
@@ -379,7 +379,7 @@ A card fee as large as the contractor's share needs no way out here: the owner d
 | Step 3, the fallback | Open for the rows above |
 | Policy name and version; a missing or placeholder version refuses | Built: PF "D-10"; C and P for no active version |
 | Each manual money action records actor, reason, before and after | Built: PF "D-11"; C "G-COM-005-1"; P "Part 10"; CR "is audited with its reason"; UI. A refused second person leaves no trace (G-COM-005-10, before real money) |
-| Each job's terminal failure and escalation | Built for the payment sweeps: S and PS "handed to a person", D "a sweep that keeps failing". A payout evaluation that keeps failing opens no alert on `main`; #818 adds it, for FIX-COM-004 |
+| Each job's terminal failure and escalation | Built for the payment sweeps: S and PS "handed to a person", D "a sweep that keeps failing". A payout evaluation that keeps failing five counted times opens an alert (#818, FIX-COM-004) |
 | Each key rule broken by hand | Recorded: section 7, P2b-3 and each later section |
 | Independent review | Every part on `main` was reviewed and approved, #770 included. The parts not merged are each reviewed before they merge |
 
@@ -395,15 +395,15 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 | The rules at a second try of a declined charge | CR | RT, the same test: declined, tried again, taken, the alert closed |
 | A company blocked by Trust & Risk | P | RT "a real Trust & Risk block on the company stops its payout, at the evaluation and at the release" |
 | An open claim | P | `apps/worker/src/commerce-worker.integration.test.ts`: the real read, open and none |
-| The scheduled evaluation of payouts | P, S | **Open: the job's own actor is refused by the real Trust & Risk.** Being repaired for FIX-COM-004, with a worker test |
+| The scheduled evaluation of payouts | P, S | WE "G-COM-004-11: the worker's payout job asks the REAL Trust & Risk for the release rule: none, a rule that says no, a rule that says yes" (#860). The real job was refused until then |
 | That a payment may be created after the work is completed (OD-COM-004-01) | C | **Open: refused with the real Fulfillment, because the completion ends the assignment.** Being repaired, starting with a test that shows it |
 
 ## What blocks what
 
 **Blocks DONE**
 
-1. FIX-COM-004 is IN PROGRESS; the precondition asks that it is DONE. #782 completes it. FIX-COM-002 is DONE (#768).
-2. Box 2 is ticked. #814 is on `main` and was read for it: a repeat needs a second person, the same request key and less than 23 hours since the first send, so the provider answers it once. #795 and #811 each add a new way to send money, so this box is read again after each of them merges.
+1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
+2. Box 2 is ticked. #814 is on `main` and was read for it: a repeat needs a second person, the same request key and less than 23 hours since the first send, so the provider answers it once. #795 and #811 each add a new way to send money, so this box is read again after each of them merges. #853 (approved, not on `main` when this was read) only refuses more retries.
 3. Box 4: the eight rows left. Six are built or being built; rows 1 and 2 are rules A and B, adopted and not built yet. The alerts that can still be closed are repaired with them.
 
 **Blocks live keys, not DONE:** G-COM-005-6, -7 (#824), -9, -10, -11, -12 and -14 to -18; G-COM-002-12, -16, -17 and -20; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
