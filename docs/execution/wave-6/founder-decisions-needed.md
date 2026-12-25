@@ -419,6 +419,29 @@ Not a founder decision; a gap for the lead to assign. `AuthorizePayment` sends t
 
 Not a founder decision. No payment method is kept (FIX-COM-001 D-15, OD-W6-18 option A), so the method reference `AuthorizePayment` sends travels in memory to its call and is never stored. When that call was never made (the after-commit step was lost) or the provider did not take it (`PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`), the payment stays `AUTHORIZATION_PENDING`: the record cannot send it again and section 5 has no arrow back to `CREATED`. **Now:** a reconciliation item (`PROVIDER_CALL_NOT_SENT` or `PROVIDER_NOT_APPLIED`) reaches a person; nothing is force-set. **Remedy options:** (A) an arrow `AUTHORIZATION_PENDING -> AUTH_FAILED` applied from a recorded not-applied or never-claimed call, after which a new payment follows (an amendment with a FIX-COM-003 table row); (B) the homeowner re-enters the method and a new operation is asked under the same payment (a new arrow or operation). Recommendation: A.
 
+**Checked again 2026-12-24 (lead). It needed the owner's answer: question I below, answered the same day. The build is a pull request of its own.**
+
+- **Asking again under the same id does not work.** ADR-0019 PC-3 allows only the identical request, card included. The card is not kept, and a card entered again makes another request, which the old id refuses. FIX-COM-002 D-4 works for a raise, a capture and a refund because they need no card.
+- **Its item can be closed too.** `ResolveReconciliationItem` closes a `PROVIDER_NOT_APPLIED` item while the payment stays `AUTHORIZATION_PENDING`, and then nothing shows it.
+- **Trust & Risk must hear nothing of it.** `PAYMENT_AUTHORIZATION_FAILED` gives a fraud signal about the homeowner. A provider that is down is not the homeowner's doing, so the build needs a step of its own that publishes no such event.
+
+**Question I (part-owner, test money only). Answered 2026-12-24: option 1.** "A homeowner enters a card for a $300 repair, but Stripe is down for a minute. As far as Fixora can tell, nothing was held on the card. Today that homeowner can never pay for this job. What should happen?"
+
+1. **They may enter a card again right away (recommended).** Only when Stripe clearly did not take the request. When Fixora is unsure, a staff member checks first, as today.
+2. **A staff member must allow it each time.** One more check, but the homeowner waits.
+
+**The risk of 1:** if Fixora is wrong that nothing was sent, there could be two $300 holds on the card until the bank drops one, about 7 days. Only one of them can be charged through Fixora.
+
+**What shows that last sentence**
+
+| Step | Code | Test |
+| --- | --- | --- |
+| A hold takes no money by itself | `platform/payments-stripe/src/adapter.ts`: `capture_method: 'manual'` | `adapter.test.ts` checks the sent field |
+| A payment that failed never moves again | `transitions.ts`: `AUTH_FAILED` is terminal | `machines.test.ts`, "every (from, to) state pair is legal exactly when it is an arrow" |
+| A late report about the first hold records no hold; a person gets an item. Staff cannot charge that payment. The second one is charged exactly once | `requestCapture` charges only a hold recorded on its own payment | `provider-webhook.integration.test.ts`, "G-COM-002-2: a hold reported after its payment failed can never be charged; only the hold of the next payment is" |
+
+**Limits of that proof.** The test ends the first payment with a declined card, because the rule of option 1 is not built; the build must repeat it with its own step. Someone with access to Stripe's own dashboard could still charge the first hold there. Nothing was run against Stripe.
+
 ### G-COM-002-3 Applying a provider answer writes no audit row, and no transition is published (lead item; raised by the FIX-COM-002 review, MINOR-3)
 
 Not a founder decision. A person's money command is audited when it asks; the application of the provider's answer after the commit is not a person's action and no Commerce system actor is registered, so it writes no audit row (it is recorded on the intent and in the transition records), and the transition records go to the pending sink. **Now:** `composeCommerceApplication` refuses to compose a payment provider with the pending sink (a start-up refusal), and no deployable composes a provider. **Remedy:** FIX-COM-004 registers the Commerce system actor, audits each applied answer under it, and composes the outbox writer.
@@ -837,7 +860,11 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 2. **Never created.** A payment can get a `PAYOUT_NOT_CREATED` item instead of a payout, and no command creates the payout later. For a disputed payment that holds even after the contractor wins. **The dispute is not the cause (corrected 2026-12-24, read in the code).** Disputed or not, the item opens when the card fee cannot be read for 24 hours, when the provider's record shows another amount, or when the fee is as large as the payee share or larger (decided: staff, case by case). From then on the payment is never read again, whether its item is open or closed. Whether Fixora may check again, and who starts it, is question E below (settled for test money, not built).
 3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
+4. **Not taken, refused or in conflict (added 2026-12-24, completion review of #768).** The provider was too busy, could not be reached or refused the request; its answers disagree or do not fit the payout; or the request's id was already used for another request (`PROVIDER_CALL_MISMATCH`). The release request ends, the payout stays `RELEASE_PENDING`, and release, retry, `READ` and `CONFIRM` are all refused.
+
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
+
+**Items 1 and 4 stay visible since 2026-12-24 (`docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **No command moves such a payout yet, so this still blocks live keys.** For "too busy" and "could not be reached", a part-owner allowed a second person to send it again within 24 hours (question A below, 2026-12-24, test money only); that is not built. The `PAYOUT_NOT_CREATED` item of case 2 can still be closed, and then nothing shows that payout.
 
 **Settled 2026-12-24 for test money. Nothing is built.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Each is looked at again before real money, and this entry still blocks live keys.
 
