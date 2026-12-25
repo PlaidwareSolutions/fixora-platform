@@ -90,6 +90,8 @@ If the worker stopped between the delivery and writing the outcome, the next run
 
 (FIX-VS-008 H-2; FIX-HOME-008 D-8; FIX-SVC-008 H-3.) After a job, `fixora-worker` runs six Home Intelligence consumers. One that fails never changes the job: the work order stays completed, and only the home's record is behind. No Operations case is opened (`ops_case_id` is null), so the open failure record is the only trace: look for it when a homeowner reports a missing visit, finding or part, or an old model or serial number, and after any database incident.
 
+**What a person must decide leaves no failure record.** For example, when a second technician reports another model or serial number than the one a technician already confirmed, nothing failed: the home keeps the confirmed number and the audit trail gets the entry `home.equipment-fact.needs-person` for a person to decide. So when a number looks old and step 1 finds nothing, look for that audit entry (resource type `installed_part`, the part's id). Do not redeliver: it would change nothing.
+
 1. Read the open failures of the consumer that fits what is missing:
 
    | Missing for the homeowner | Consumer |
@@ -109,7 +111,7 @@ If the worker stopped between the delivery and writing the outcome, the next run
 
 2. Fix the cause first. A request made while the cause remains reads `FAILED`, and the record stays open.
 3. Ask for the redelivery of that one event to that one consumer, with a reason, and read the outcome (steps 2 and 3 above). `DELIVERED` or `ALREADY_APPLIED` closes the record.
-4. Check with the homeowner's own view that the visit now shows. When several records are open for one job, repeat for each.
+4. Check with the homeowner's own view that the visit now shows. When several records are open for one job, repeat for each, `home-intelligence.service-requested` first: the others need the home it links.
 
 **A corrected part.** When a technician corrects a part, the correction waits for the part it corrects. If that part arrived later than the retries allow, the correction is the open record of `home-intelligence.part-installed-equipment-facts`: check that the first part has no open record of its own (redeliver it first if it has), then redeliver the correction.
 
