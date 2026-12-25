@@ -10,10 +10,11 @@ import {
 } from '@fixora/platform-payments';
 
 import type { Payment, PaymentCapture, ReconciliationItem } from '../../domain/aggregates/model.js';
+import type { CommerceEventActor } from '../ports/ports.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
-import type { ReconciliationKind } from './advance.js';
+import { type ReconciliationKind, closeItem } from './advance.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { handOver, requireDatabase } from './runtime.js';
+import { type UserActor, handOver, personActor, requireDatabase } from './runtime.js';
 
 /**
  * G-COM-002-6 (FIX-COM-002 Part 4; ADR-0021 SC-3 item 4; Commerce section 14): the step after a
@@ -40,8 +41,8 @@ import { handOver, requireDatabase } from './runtime.js';
  * capture handed over only because its fee could not be read is read again on every run, after the
  * captures without an item, until its payout is set up. The item is closed by a staff member, never
  * here; one closed too early is opened again by the next read that fails. An item that shows a
- * difference stays with a person for good: that capture is not read again, and a later match does
- * not set its payout up. The payment is locked first, so two sweeps set up one payout and a failed
+ * difference stays with a person: no run reads that capture again. Only a staff member can ask for one
+ * more read (`capture-check.ts`), and its payout is set up when the amounts then match. The payment is locked first, so two sweeps set up one payout and a failed
  * read never opens an item for a payout another sweep has just set up.
  *
  * No amount, reference or id is logged; the summary holds counts only.
@@ -74,7 +75,7 @@ export interface PayoutCreationSummary {
   readonly interrupted: boolean;
 }
 
-type CaptureOutcome =
+export type CaptureOutcome =
   | 'created'
   | 'already_recorded'
   | 'not_readable_yet'
@@ -83,7 +84,7 @@ type CaptureOutcome =
   | 'handed_share_not_above_fee'
   | 'already_with_person';
 
-const KIND: ReconciliationKind = 'PAYOUT_NOT_CREATED';
+export const PAYOUT_NOT_CREATED = 'PAYOUT_NOT_CREATED' satisfies ReconciliationKind;
 const OPERATION = 'CreateCapturePayout';
 const ACTOR = RECONCILE_PROVIDER_FACTS_ACTOR;
 
@@ -245,6 +246,51 @@ async function record(
 ): Promise<CaptureOutcome> {
   const { payment, items, settled } = await lockForCapture(runtime, tx, capture);
   if (settled !== undefined) return settled;
+  return apply(runtime, tx, { capture, reading, now, payment, items, actor: ACTOR });
+}
+
+/**
+ * The same for a read a staff member asked for although an item shows a difference (G-COM-005-9,
+ * `capture-check.ts`). Once the amounts are equal, the open items about the missing payout are closed
+ * under that person; while they differ, one open item shows the difference as it is now.
+ */
+export async function recordForPerson(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  capture: PaymentCapture,
+  reading: CaptureFeeReading,
+  now: Date,
+  person: UserActor,
+): Promise<CaptureOutcome> {
+  const { payment, items, settled } = await lockForCapture(runtime, tx, capture);
+  if (settled === 'already_recorded') return settled;
+  return apply(runtime, tx, {
+    capture,
+    reading,
+    now,
+    payment,
+    items,
+    actor: personActor(person),
+    closer: person.userId,
+  });
+}
+
+interface Reading {
+  readonly capture: PaymentCapture;
+  readonly reading: CaptureFeeReading;
+  readonly now: Date;
+  readonly payment: Payment;
+  readonly items: readonly ReconciliationItem[];
+  readonly actor: CommerceEventActor;
+  /** The person whose read closes the open items once the amounts are equal. */
+  readonly closer?: string;
+}
+
+async function apply(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  { capture, reading, now, payment, items, actor, closer }: Reading,
+): Promise<CaptureOutcome> {
   if (
     !equals(reading.amount, capture.amount) ||
     reading.processingFee.currency !== capture.amount.currency
@@ -258,7 +304,13 @@ async function record(
       now,
       'handed_amount_differs',
       differenceOf(reading.amount, capture.amount),
+      actor,
     );
+  }
+  let left = items;
+  if (closer !== undefined) {
+    for (const item of items) await closeItem(runtime, tx, item.id, closer);
+    left = [];
   }
   const split = (await runtime.payments.listFeeSplits(tx, payment.id)).find(
     (candidate) => candidate.payeeAmount.paymentCaptureId === capture.id,
@@ -276,10 +328,11 @@ async function record(
       runtime,
       tx,
       capture,
-      items,
+      left,
       now,
       'handed_share_not_above_fee',
       subtract(share.amount, reading.processingFee),
+      actor,
     );
   }
   const payout = await runtime.payoutRecords.createPayout(tx, {
@@ -294,7 +347,7 @@ async function record(
     provider: payment.provider,
   });
   await runtime.audit(tx, {
-    actor: { type: ACTOR.type, id: ACTOR.id },
+    actor: { type: actor.type, id: actor.id },
     action: 'payout.create',
     resource: { type: 'payout', id: payout.id },
     after: { state: payout.state, version: payout.version, payment_id: payment.id },
@@ -321,7 +374,7 @@ async function lockForCapture(
   const fees = await runtime.payments.listProcessingFees(tx, payment.id);
   const items = (
     await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id)
-  ).filter((item) => item.kind === KIND);
+  ).filter((item) => item.kind === PAYOUT_NOT_CREATED);
   const settled = fees.some((fee) => fee.paymentCaptureId === capture.id)
     ? 'already_recorded'
     : items.some((item) => !isZero(item.difference))
@@ -340,12 +393,22 @@ async function handToPerson(
 ): Promise<CaptureOutcome> {
   const { items, settled } = await lockForCapture(runtime, tx, capture);
   if (settled !== undefined) return settled;
-  return openItem(runtime, tx, capture, items, now, outcome, money(0n, capture.amount.currency));
+  return openItem(
+    runtime,
+    tx,
+    capture,
+    items,
+    now,
+    outcome,
+    money(0n, capture.amount.currency),
+    ACTOR,
+  );
 }
 
 /**
  * One `PAYOUT_NOT_CREATED` item. One that shows no difference says nothing an open one does not say
- * already (a fee exactly as large as the share, or a record in another currency), so it is not doubled.
+ * already (a fee exactly as large as the share, or a record in another currency), so it is not doubled;
+ * nor is one that shows the same difference as an open one.
  */
 async function openItem(
   runtime: PayoutRuntime,
@@ -355,18 +418,20 @@ async function openItem(
   now: Date,
   outcome: CaptureOutcome,
   difference: Money,
+  actor: CommerceEventActor,
 ): Promise<CaptureOutcome> {
-  if (isZero(difference) && items.some((item) => item.status === 'OPEN')) {
+  const open = items.filter((item) => item.status === 'OPEN');
+  if (open.some((item) => isZero(difference) || equals(item.difference, difference))) {
     return 'already_with_person';
   }
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
-    kind: KIND,
+    kind: PAYOUT_NOT_CREATED,
     paymentId: capture.paymentId,
     difference,
     detectedAt: now,
   });
-  await handOver(runtime, tx, OPERATION, [], ACTOR, [
+  await handOver(runtime, tx, OPERATION, [], actor, [
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
   ]);
   return outcome;

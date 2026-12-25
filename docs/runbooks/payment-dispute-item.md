@@ -50,12 +50,13 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 | Difference | What happened | What to do |
 | --- | --- | --- |
 | Zero | Usually Fixora could not read Stripe's card fee. **It keeps trying by itself, every 5 minutes** | Leave the item open until the payment shows a payout, then close it. If you close it earlier, Fixora opens a new one |
-| Not zero | Stripe shows another amount, or the fee is larger than the contractor's share. Fixora does not try again | Tell the commerce lead. Staff decide case by case |
+| Not zero | Stripe showed another amount. Fixora does not try again by itself | Look at the charge at Stripe. Once it shows the right amount, ask Fixora to read it again (`CheckCaptureAgain`): the payout is then set up and the item closes. While the amounts differ, the item cannot be closed (`AMOUNT_DIFFERS`). If Stripe's amount stays wrong, tell the commerce lead |
+| Not zero, and `CheckCaptureAgain` answers `NOTHING_TO_CHECK` | The fee is larger than the contractor's share | Tell the commerce lead. Staff decide case by case, then close the item |
 | Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
 
 - **Setting the payout up pays nobody.** A person still releases it, after every check. A dispute, a refund or an open claim still blocks it.
-- **A staff member must close the item.** Fixora never does.
-- **A payment can have two such items:** the first shows zero, and a later one shows the difference. Close both once the case is decided.
+- **A staff member must close the item,** except after `CheckCaptureAgain` found equal amounts: that closes it in the name of the person who asked.
+- **A payment can have several such items:** the first shows zero, and later ones show a difference. Close what is still open once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
 **Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.

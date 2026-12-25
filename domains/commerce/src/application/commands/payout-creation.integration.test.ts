@@ -456,7 +456,11 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
         { status: 'OPEN', difference: '-500' },
       ]);
       expect(await run(LATER)).toMatchObject({ captures: 0 });
-      await closeItems(seeded);
+      // the item that shows the difference stays (G-COM-005-9)
+      await expect(closeItems(seeded)).rejects.toMatchObject({
+        details: { reason: 'AMOUNT_DIFFERS' },
+      });
+      expect((await fullItemsOf(seeded)).map((item) => item.status)).toEqual(['RESOLVED', 'OPEN']);
       expect(await run(LATER)).toMatchObject({ captures: 0 });
       expect(await feesOf(seeded)).toEqual([]);
       expect(await payoutsOf(seeded)).toEqual([]);
@@ -563,7 +567,195 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
           captureRead(differs, 9_500n, 300n),
         );
         expect((await fullItemsOf(differs)).map((item) => item.difference)).toEqual(['0', '-500']);
+
+        // one shows another amount, one the right one: if the difference came first, it stands
+        const split = await handedOver();
+        await together(split, captureRead(split, 9_500n, 300n), captureRead(split, 10_000n, 320n));
+        const shown = (await fullItemsOf(split)).some((item) => item.difference === '-500');
+        expect(await payoutsOf(split)).toHaveLength(shown ? 0 : 1);
       }
+    });
+
+    describe('G-COM-005-9: a staff member asks to read a capture again whose amount differs', () => {
+      /** Fixora charged $100.00; Stripe's record showed $95.00. */
+      async function differing(minor = 10_000n, shown = 9_500n): Promise<Seeded> {
+        const seeded = await seedCapture(minor);
+        fake.scripts.getPaymentStatus.script(captureRead(seeded, shown, 3n));
+        expect(await run(SOON)).toMatchObject({ outcomes: { handed_amount_differs: 1 } });
+        world.recorded.length = 0;
+        return seeded;
+      }
+      const ask = (seeded: Seeded, userId = STAFF, expectedVersion?: number) =>
+        inContext((tx) =>
+          app.commands.checkCaptureAgain(tx, {
+            actor: person(userId),
+            paymentId: seeded.paymentId,
+            reason: 'looked at the provider',
+            ...(expectedVersion === undefined ? {} : { expectedVersion }),
+          }),
+        );
+      /** The ask, then the read the route runs after its commit. */
+      const check = async (seeded: Seeded, userId = STAFF) =>
+        app.captureChecks.run((await ask(seeded, userId)).followUp, userId);
+      const nothingToCheck = { details: { reason: 'NOTHING_TO_CHECK' } };
+      const auditOf = async (seeded: Seeded) =>
+        (await readAuditEvents(db(), { actorId: STAFF }))
+          .filter((row) => row.resource_id === seeded.paymentId)
+          .map((row) => [row.action, (row.after_summary as { result?: unknown } | null)?.result]);
+
+      test('the amounts are equal now: the fee and the payout are recorded once, the items closed under that person, nothing sent', async () => {
+        const seeded = await differing();
+        const asked = await ask(seeded);
+        expect(asked.data.request).toEqual({
+          payment_capture_id: seeded.capture.id,
+          status: 'WAITING',
+        });
+        // the ask alone reads and changes nothing
+        expect(fake.scripts.getPaymentStatus.callCount).toBe(1);
+        expect(await payoutsOf(seeded)).toEqual([]);
+
+        fake.scripts.getPaymentStatus.script(captureRead(seeded, 10_000n, 320n));
+        expect(await app.captureChecks.run(asked.followUp, STAFF)).toBe('created');
+        expect(fake.sentInputs('getPaymentStatus').at(-1)).toEqual({
+          subject: 'CAPTURE',
+          providerReference: seeded.reference,
+        });
+        expect(await payoutsOf(seeded)).toMatchObject([
+          { state: 'NOT_ELIGIBLE', amount_minor: '8680' },
+        ]);
+        expect(await feesOf(seeded)).toHaveLength(1);
+        expect(await fullItemsOf(seeded)).toMatchObject([{ status: 'RESOLVED' }]);
+        expect(
+          await rows(
+            'SELECT resolved_by_user_id FROM commerce.reconciliation_items WHERE payment_id = $1',
+            [seeded.paymentId],
+          ),
+        ).toEqual([{ resolved_by_user_id: STAFF }]);
+        expect(await auditOf(seeded)).toEqual([
+          ['payment.capture.check-again', undefined],
+          ['payment.capture.check-again.result', 'created'],
+        ]);
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+        expect(fake.scripts.capture.callCount).toBe(0);
+
+        // repeated (a replayed key), or asked again: nothing is read
+        expect(await app.captureChecks.run(asked.followUp, STAFF)).toBe('already_settled');
+        await expect(ask(seeded)).rejects.toMatchObject(nothingToCheck);
+        expect(fake.scripts.getPaymentStatus.callCount).toBe(2);
+        expect(await run(LATER)).toMatchObject({ captures: 0 });
+
+        // a check that names another capture than the one that differs reads nothing
+        const other = await differing();
+        const reads = fake.scripts.getPaymentStatus.callCount;
+        expect(
+          await app.captureChecks.run(
+            { paymentId: other.paymentId, paymentCaptureId: randomUUID() },
+            STAFF,
+          ),
+        ).toBe('already_settled');
+        expect(fake.scripts.getPaymentStatus.callCount).toBe(reads);
+      });
+
+      test('still another amount: no payout; the same difference opens no second item, a new one does', async () => {
+        const seeded = await differing();
+        for (const [shown, differences] of [
+          [9_500n, ['-500']],
+          [9_900n, ['-500', '-100']],
+          [10_001n, ['-500', '-100', '1']],
+        ] as const) {
+          fake.scripts.getPaymentStatus.script(captureRead(seeded, shown, 300n));
+          await check(seeded);
+          const items = await fullItemsOf(seeded);
+          expect(items.map((item) => item.difference).sort()).toEqual([...differences].sort());
+          expect(items.every((item) => item.status === 'OPEN')).toBe(true);
+          expect(await payoutsOf(seeded)).toEqual([]);
+          expect(await feesOf(seeded)).toEqual([]);
+          await expect(closeItems(seeded)).rejects.toMatchObject({
+            details: { reason: 'AMOUNT_DIFFERS' },
+          });
+        }
+        expect(world.recorded.map((entry) => entry.actor)).toEqual([
+          { type: 'user', id: STAFF },
+          { type: 'user', id: STAFF },
+        ]);
+        fake.scripts.getPaymentStatus.script(captureRead(seeded, 10_000n, 320n));
+        expect(await check(seeded)).toBe('created');
+        expect((await fullItemsOf(seeded)).every((item) => item.status === 'RESOLVED')).toBe(true);
+      });
+
+      test('a read that fails, finds nothing or shows no fee changes nothing, and says so in the audit', async () => {
+        const seeded = await differing();
+        for (const answer of [
+          scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
+          unreadable(),
+          captureRead(seeded, 10_000n, null),
+        ]) {
+          fake.scripts.getPaymentStatus.script(answer);
+          expect(await check(seeded)).toBe('not_read');
+        }
+        expect(await fullItemsOf(seeded)).toMatchObject([{ status: 'OPEN', difference: '-500' }]);
+        expect(await payoutsOf(seeded)).toEqual([]);
+        expect((await auditOf(seeded)).filter(([, result]) => result === 'not_read')).toHaveLength(
+          3,
+        );
+      });
+
+      test('equal amounts and a fee as large as the share: the old item is closed, one shows the fee, staff can close that one', async () => {
+        const seeded = await differing(100n, 95n);
+        // the share is 90; the shortfall is the same number as the old difference
+        fake.scripts.getPaymentStatus.script(captureRead(seeded, 100n, 95n));
+        expect(await check(seeded)).toBe('handed_share_not_above_fee');
+        expect(await feesOf(seeded)).toHaveLength(1);
+        expect(await payoutsOf(seeded)).toEqual([]);
+        expect(
+          (await fullItemsOf(seeded)).map((item) => [item.status, item.difference]).sort(),
+        ).toEqual([
+          ['OPEN', '-5'],
+          ['RESOLVED', '-5'],
+        ]);
+        await expect(ask(seeded)).rejects.toMatchObject(nothingToCheck);
+        await closeItems(seeded);
+        expect((await fullItemsOf(seeded)).every((item) => item.status === 'RESOLVED')).toBe(true);
+      });
+
+      test('refused: nothing differs, the payer, a member of the payee company, a stale version', async () => {
+        const waiting = await seedCapture(10_000n);
+        await expect(ask(waiting)).rejects.toMatchObject(nothingToCheck);
+        // an unreadable fee is read again by the job, not by a person
+        fake.scripts.getPaymentStatus.script(unreadable());
+        await run(NEXT_DAY);
+        await expect(ask(waiting)).rejects.toMatchObject(nothingToCheck);
+
+        const seeded = await differing();
+        const payment = await inTx((tx) => paymentRepository.loadPayment(tx, seeded.paymentId));
+        const member = randomUUID();
+        world.memberships.set(member, [seeded.payeeOrganizationId]);
+        for (const userId of [payment?.payerUserId ?? '', member]) {
+          await expect(ask(seeded, userId)).rejects.toMatchObject({
+            code: 'COMMERCE_ACTOR_NOT_PERMITTED',
+          });
+        }
+        await expect(ask(seeded, STAFF, (payment?.version ?? 0) + 1)).rejects.toMatchObject({
+          code: 'VERSION_CONFLICT',
+        });
+        expect(await ask(seeded, STAFF, payment?.version)).toMatchObject({ outcome: 'unchanged' });
+      });
+
+      test('two people at once: one fee and one payout, whichever read decides first', async () => {
+        for (let round = 0; round < 6; round += 1) {
+          const seeded = await differing();
+          const other = randomUUID();
+          fake.scripts.getPaymentStatus.script(
+            captureRead(seeded, 10_000n, 320n),
+            captureRead(seeded, round % 2 === 0 ? 10_000n : 9_500n, 320n),
+          );
+          await Promise.all([check(seeded), check(seeded, other)]);
+          expect(await feesOf(seeded)).toHaveLength(1);
+          expect(await payoutsOf(seeded)).toHaveLength(1);
+          expect(await fullItemsOf(seeded)).toMatchObject([{ status: 'RESOLVED' }]);
+          fake.scripts.getPaymentStatus.reset();
+        }
+      });
     });
 
     test('captures that stay unreadable do not hold up another one; captures without an item come first', async () => {
