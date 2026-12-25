@@ -154,6 +154,18 @@ whose half is owed gets the event again. A row is settled once nothing is owed. 
 id; never the payload); metrics `events.redispatch.redispatched`, `events.redispatch.expired`.
 A row is deleted by the retention job 30 days after publication whether or not it was settled.
 
+### Scheduled work: finished jobs leave Redis (G-PROD-005-1)
+
+A finished job holds its whole event, the account id included, and may keep it for at most 30 days (owner
+decision of 2026-12-24). BullMQ applies `EVENT_CONSUMER_JOB_RETENTION_MS` only when another job of the
+queue finishes, so the scheduler job `finished-job-cleanup` (at start, then hourly; run bound 60 s;
+engineering constants, no variable) removes from all four queues, the AI worker's included, the completed
+and failed jobs that ended more than 29 days ago. The day between is room for a failed run. A job that has
+not ended has no limit. Redis down: the run reports `failed` and the next one tries again. Failure records
+(`platform.job_failures`) are not touched. The redispatch sweep goes by the consumer markers and the open
+failure records, not by the finished job, so removing one makes it send nothing again that was applied or
+has an open failure record.
+
 ### Scheduled work: operator redelivery of one event to one consumer (G-PLAT-EVT-REDELIVER-1)
 
 The sweep never resends an event to a consumer with an open failure record or past its cutoff. An

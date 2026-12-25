@@ -93,6 +93,7 @@ import {
 import {
   createBullmqEventPublisher,
   createEventJobWorker,
+  createFinishedJobCleaner,
   createLoggedQueueFactory,
   createQueueConnection,
   REDIS_UNAVAILABLE,
@@ -142,6 +143,7 @@ import {
   type KeepOutBefore,
   createRedispatchJob,
 } from './redispatch.js';
+import { createFinishedJobCleanupJob } from './finished-jobs.js';
 import { REMOTE_DELIVERIES } from './remote-deliveries.js';
 import { createRedeliveryJob, redeliverySettingsFor } from './redelivery.js';
 import {
@@ -280,8 +282,8 @@ export interface WorkerBootstrapOptions {
     readonly fixtureDeletionRule?: FixtureDeletionRule;
   };
   /**
-   * Test-only: a queue prefix replacing `fixora:{environment}:queue` for the consumer runner and the
-   * `payments` queue (its producer and its runner).
+   * Test-only: a queue prefix replacing `fixora:{environment}:queue` for the consumer runner, the
+   * `payments` queue (its producer and its runner) and the clean-up of finished jobs.
    */
   readonly consumerQueuePrefix?: string;
 }
@@ -518,6 +520,15 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         connection,
         environment: config.runtime.APP_ENV,
         logger,
+      });
+      // G-PROD-005-1: removes finished jobs from every queue, the quiet ones too
+      const finishedJobs = createFinishedJobCleaner({
+        connection,
+        environment: config.runtime.APP_ENV,
+        logger,
+        ...(options.consumerQueuePrefix === undefined
+          ? {}
+          : { prefix: options.consumerQueuePrefix }),
       });
       // FIX-COM-004 Part 3 (P3-D11; ADR-0019 PC-11): the `payments` queue the provider sweep's
       // trigger adds to; its errors are logged, never printed raw
@@ -939,6 +950,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           }),
           redispatchJob,
           redeliveryJob,
+          // G-PROD-005-1: a finished job, with the account id in its event, is gone within 30 days
+          createFinishedJobCleanupJob({
+            cleaner: finishedJobs,
+            isAvailable: () => publisher.isAvailable(),
+            logger,
+          }),
         ];
         const scheduler = createScheduler({
           database,
@@ -1064,6 +1081,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
         await policyHealth.drain();
         await engagementHealth.drain();
         await depth.close();
+        await finishedJobs.close();
         await paymentsQueue.close();
         await publisher.close();
       }

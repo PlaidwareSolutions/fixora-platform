@@ -325,9 +325,9 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) The owner confirms that statement 8's 30 days covers queue jobs too, and the setting stays below it. (B) Finished jobs are removed at once.
 - **Engineering recommendation.** A: the outbox keeps the same event for 30 days already.
 - **Decided 2026-12-24 (A).** A part-owner answered directly: a finished job may keep an account id for at most 30 days, the same as sent events; counsel may shorten it later (`docs/01-business/founder-decisions/owner-decision-2026-12-24-finished-jobs-30-days.md`).
-- **Status.** OPEN: decided, **not enforced yet**. The first limit below still lets a job stay longer, and the build that ends it is to come.
-- **Today (nothing changed).** Both settings that keep an event's job (`EVENT_CONSUMER_JOB_RETENTION_MS` and `DIAGNOSIS_PROCESSING_JOB_RETENTION_MS`) already refuse a value above 30 days, and Commerce's own queue keeps one day.
-- **Limits of A.** The queue removes old jobs only when another job on it finishes, so on a queue with no traffic a job can stay longer. A job that is still waiting has no limit. Erasure stays switched off for real people for the other open reasons.
+- **Status.** Decided, and enforced once the G-PROD-005-1 pull request is on `main` and deployed: every hour the worker removes the finished jobs, successful or failed, of every queue that ended more than 29 days ago, with or without traffic (`docs/implementation/G-PROD-005-1-plan.md`).
+- **The settings (unchanged).** Both settings that keep an event's job (`EVENT_CONSUMER_JOB_RETENTION_MS` and `DIAGNOSIS_PROCESSING_JOB_RETENTION_MS`) already refuse a value above 30 days, and Commerce's own queue keeps one day.
+- **Limits of A.** The 30 days count from the end of the job. A job that has not ended (waiting, delayed or running) has no limit. The clean-up needs a running worker and Redis: if either is away for more than a day, an old job can outlast the limit until the first clean-up after they return. Erasure stays switched off for real people for the other open reasons.
 
 ### G-PROD-005-2 The reason typed into an audit record can name a person (lead item; raised by the review of the FIX-PROD-005 drill)
 

@@ -39,6 +39,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   // FIX-OPSW-006: the dispatch exception list and workbench (Marketplace Fulfillment and Service
   // Execution staff routes)
   'listOpenDispatchExceptions',
+  'getDispatchRequest',
   'getMatchCandidates',
   'listWorkOrdersForServiceRequestAsStaff',
   'startMatching',
