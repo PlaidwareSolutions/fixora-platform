@@ -9,6 +9,7 @@ import {
   stub,
   test,
 } from '../fixtures';
+import { FORWARDED_OPERATIONS } from '../../src/lib/server/forwarded-operations';
 import { API_ORIGIN, PROVIDER_ORIGIN } from '../playwright.config';
 import { REVIEWER_ME, ReviewStub, review, reviewId } from '../review-stub';
 
@@ -122,6 +123,36 @@ test('AC-12: a state-changing call from another origin, or with none, is refused
   expect((await page.context().cookies()).map((c) => c.name)).toEqual([COOKIE]);
   const state = await page.request.get('/session');
   expect(await state.json()).toMatchObject({ state: 'signed_in' });
+});
+
+test('FIX-OPSW-015 D-8: every state-changing operation this app forwards is refused from another origin, with none and cross-site, and nothing reaches the API', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource/);
+  const { stubs } = await signInFully(page);
+  const before = stubs.apiRequests.length;
+  const mutations = FORWARDED_OPERATIONS.filter((operation) => operation.method !== 'GET');
+  expect(mutations.length).toBeGreaterThan(40);
+  const urlOf = (path: string) => path.replace(/\{[^}]+\}/g, reviewId(1));
+  for (const { method, path } of mutations) {
+    for (const headers of [
+      { origin: 'http://127.0.0.1:1', 'content-type': 'application/json' },
+      { 'content-type': 'application/json' },
+      { origin: APP_ORIGIN, 'sec-fetch-site': 'cross-site', 'content-type': 'application/json' },
+    ]) {
+      const answer = await page.request.fetch(urlOf(path), { method, headers, data: {} });
+      expect(answer.status(), `${method} ${path} ${JSON.stringify(headers)}`).toBe(403);
+    }
+  }
+  expect(stubs.apiRequests.length).toBe(before);
+  // the control: from this app's own origin each one is forwarded, so the refusals above are the
+  // origin check and not a wrong address
+  for (const { method, path } of mutations) {
+    const headers = { origin: APP_ORIGIN, 'content-type': 'application/json' };
+    await page.request.fetch(urlOf(path), { method, headers, data: {} });
+    expect(stubs.apiRequests.at(-1)).toBe(`${method} ${urlOf(path)}`);
+  }
+  expect(stubs.apiRequests.length).toBe(before + mutations.length);
 });
 
 test('AC-12: an operation this app does not call is not forwarded', async ({ page }) => {

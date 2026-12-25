@@ -790,6 +790,8 @@ Not a founder decision. The provider sweep records a fact it cannot tie to a pay
 
 **Sized 2026-12-24, not built.** No migration is needed (`reconciliation_items.payment_id` may already be empty), but published contracts change: version 2 of `RECONCILIATION_EXCEPTION_CREATED` with an optional payment, consumed by Operations before Commerce publishes it, and two new staff operations, one to list these items and one to close one (today's close route needs a payment id). It also touches the sweep that G-COM-005-2 changes, so it follows that merge.
 
+**Planned 2026-12-24, first half built, not merged** (`docs/implementation/G-COM-004-9-plan.md`): version 2 of the event is registered and the Operations timeline reads versions 1 and 2. Commerce still publishes version 1 and opens no item for such a report, so the gap above stays open until the second pull request. **Deployment order:** the worker that reads version 2 must be live in an environment before Commerce publishes it there; plan section 6 has the check.
+
 ### G-COM-004-10 An unknown call is read at most three times by the sweep (lead item; raised by the FIX-COM-004 Part 3 plan, P3-D6, P3-D9)
 
 Not a founder decision. The provider sweep reads an unknown call (an intent with a person whose call record is unknown or lapsed) with `resolvePaymentCall`, at most three times, an hour apart, each read claimed under the intent's lock and committed before it is made, then its outcome recorded (`commerce.provider_call_read_attempts`, HIGH review M-1), so concurrent runs read once and a crash after a read still counts it. A call still unsettled after the third read is left to a person's `ReconcilePayment READ`; its item stays open. **Now:** engineering constants (no provider is composed, OD-W6-17). **Remedy:** before a provider is chosen, check the limit and the spacing against that provider's rate limits. Owner: the lead.
@@ -828,6 +830,8 @@ A dispute report finds its payment by the charge it names. One that names no cha
 
 **Can Stripe send one?** Not through today's adapter: it takes the disputed PaymentIntent, or the charge when there is none, and refuses an event with neither (`WEBHOOK_PAYLOAD_INVALID`; that event then reaches no person, G-COM-006-3). Whether Stripe ever sends one with neither is unknown; ADR-0021 does not say. **Remedy, before live keys:** an unmatched dispute opens an item a person sees (with G-COM-004-9), and a rule for payouts while one is open. Owner: the lead.
 
+**Question for the lead, then an owner (2026-12-24, money rule, undecided):** may a contractor be paid while an unmatched dispute waits for a person? Example: the provider reports a $300 dispute that Fixora cannot match, and a staff member presses Pay on a $300 job that may be the same one. Options: (A) nothing stops, as today; (B) staff see a warning before they release any payout; (C) every payout waits until the item is closed. The options and their costs are in `docs/implementation/G-COM-004-9-plan.md` section 4. Nothing is built for it.
+
 ### G-COM-005-5 A second dispute, and a changed outcome, are not recorded (lead item; raised by the ended-dispute amendment of 2026-12-24). **Blocks live keys.**
 
 Fixora records one dispute per payment and one outcome per dispute. When the provider reports a second dispute of the same charge, or `LOST` after `WON`, the report is refused and a person gets a `PROVIDER_FACT_REFUSED` item. **Now (fails closed):** the payout is refused from then on, also after the item is closed, and no command lifts it. The payment screen does not show the second dispute or the new outcome. **Remedy:** record both, with the states and events they need, by a dated amendment to the Commerce specification. Owner: the lead.
@@ -851,6 +855,10 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 3. **Withheld because Trust & Risk gave no answer (G-COM-004-3).** Nothing was sent and the request stays open. Only the person who released can repeat it, with the same request key, while that key is kept (30 days). If the key is lost or gone, the payout stays `RELEASE_PENDING` and no command moves it.
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
+
+### G-COM-005-10 A refused second-person attempt is not audited (lead item; raised by the review of #744)
+
+Someone who closed a dispute item and then tries to release or retry that payout is refused with `SECOND_PERSON_NEEDED`. The attempt leaves no audit row. **Now:** the refusal is safe; only the trace is missing. **Remedy:** an audit row for the refused attempt, written outside the refused transaction. **Deadline:** before real money. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 

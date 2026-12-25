@@ -8,6 +8,7 @@ import { useServices } from '../../lib/app-context';
 import { type DispatchException, useExceptions } from '../../lib/dispatch/use-dispatch-data';
 import { useShell } from '../../lib/shell-context';
 import { shortRef, when } from '../review/labels';
+import { OfflineNotice } from '../offline-notice';
 import { NotForRealData } from '../review/not-for-real-data';
 import { DispatchNotice } from './dispatch-notice';
 import { requestStateLabel } from './labels';
@@ -43,7 +44,7 @@ function Row({ entry }: { readonly entry: DispatchException }) {
 }
 
 export function DispatchList() {
-  const { state, refresh, busy } = useExceptions();
+  const { state, refresh, busy, offline } = useExceptions();
   const shell = useShell();
   const { reporter } = useServices();
 
@@ -75,6 +76,9 @@ export function DispatchList() {
           Refresh
         </button>
       </p>
+      {offline ? (
+        <OfflineNotice>The list is read again when you are back online.</OfflineNotice>
+      ) : null}
       {state.phase === 'loading' ? <p role="status">Reading the open exceptions.</p> : null}
       {state.phase === 'failed' ? <DispatchNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' ? (

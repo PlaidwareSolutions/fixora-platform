@@ -22,6 +22,7 @@ import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { ActionPanel } from '../review/action-panel';
+import { SupportReference } from './case-notice';
 import { shortRef } from '../review/labels';
 import { ReasonSelect } from '../reason-select';
 
@@ -170,9 +171,14 @@ export function AssignForm({
     >
       {staff.state.phase === 'loading' ? <p role="status">Reading the staff list.</p> : null}
       {staff.state.phase === 'failed' ? (
-        <p className="notice" role="status" data-testid="staff-failed">
+        <p
+          className="notice"
+          role="status"
+          data-testid="staff-failed"
+          data-refusal={staff.state.refusal.id}
+        >
           {caseCopy(staff.state.refusal.id).title}. The staff list could not be read, so no one can
-          be picked.
+          be picked. <SupportReference reference={staff.state.refusal.reference} />
         </p>
       ) : null}
       <label htmlFor="assign-staff">Staff member</label>
