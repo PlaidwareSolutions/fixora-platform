@@ -214,6 +214,8 @@ export class PaymentStub {
   providerAnswers = false;
   /** What the provider's own record shows about a refund whose request was closed. */
   refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /** The same about a charge or a hold whose request was closed. */
+  requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** Something reported the refund as paid: it is not sent again. */
   refundReportedPaid = false;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
@@ -479,6 +481,12 @@ export class PaymentStub {
     if (intent.resolution === 'RECONCILIATION' && refund?.status === 'REQUESTED') {
       return this.reconcileClosedRefund(payment, refund, intent, fields);
     }
+    const waits =
+      (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
+      (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
+    if (waits && intent.resolution === 'RECONCILIATION') {
+      return this.reconcileClosedRequest(payment, intent, fields);
+    }
     if (intent.resolution !== null) return refused('RESOLVED');
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
@@ -602,6 +610,35 @@ export class PaymentStub {
           }
         : r,
     );
+    this.closeItems(payment, intent.reconciliation_item_id);
+    return ok({ payment, result: 'APPLIED' });
+  }
+
+  /** A charge or a hold whose request was closed: asked about, then settled by naming the read. */
+  private reconcileClosedRequest(
+    payment: StubPayment,
+    intent: StubIntent,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    if (fields.action === 'READ') {
+      const provider_read = { id: uuid(9950 + this.counter), found: this.requestRead, read_at: AT };
+      payment.intents = payment.intents.map((i) => (i === intent ? { ...i, provider_read } : i));
+      return this.waiting({ payment });
+    }
+    const read = intent.provider_read;
+    if (read === null) return refused('NOTHING_TO_CONFIRM');
+    if (fields.provider_read_id !== read.id) return refused('READ_REPLACED');
+    const charge = intent.command === 'CapturePayment';
+    if (read.found !== (charge ? 'SUCCEEDED' : 'DECLINED')) return refused('NOTHING_TO_CONFIRM');
+    const judged = payment.reconciliation_items.some(
+      (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolved_by_user_id === ME_ID,
+    );
+    if (judged) return refused('SECOND_PERSON_NEEDED');
+    payment.version += 1;
+    payment.state = charge ? 'CAPTURED' : 'AUTH_FAILED';
+    if (charge) payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
     this.closeItems(payment, intent.reconciliation_item_id);
     return ok({ payment, result: 'APPLIED' });
   }

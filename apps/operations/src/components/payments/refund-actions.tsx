@@ -4,12 +4,8 @@ import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { amountText, readAmount } from '../../lib/payments/money';
 import type { PaymentIntent } from '../../lib/payments/offer';
-import {
-  paymentScope,
-  reconcilePayment,
-  sendRefundAgain,
-  withdrawRefund,
-} from '../../lib/payments/payment-api';
+import { paymentScope, sendRefundAgain, withdrawRefund } from '../../lib/payments/payment-api';
+import type { ProviderRead } from '../../lib/payments/read-offer';
 import type { Refund, RefundOffer } from '../../lib/payments/refund-offer';
 import { when } from '../review/labels';
 import {
@@ -19,10 +15,10 @@ import {
   PaymentCommand,
   type PaymentContext,
   ReasonField,
-  confirmed,
   useExceptionReport,
   useReason,
 } from './payment-forms';
+import { CheckAtProviderForm, ConfirmReadForm } from './provider-read-forms';
 
 /**
  * The commands of a refund that did not go through (FIX-OPSW-008, the refund buttons): send it again,
@@ -92,12 +88,11 @@ function WithdrawForm({ context, payment, refund }: RefundProps) {
   );
 }
 
-const FOUND: Readonly<Record<NonNullable<PaymentIntent['provider_read']>['found'], string>> =
-  Object.freeze({
-    SUCCEEDED: 'The provider showed it as paid',
-    DECLINED: 'The provider showed it as declined',
-    NOTHING: 'The provider gave no clear answer about it',
-  });
+const FOUND: Readonly<Record<ProviderRead['found'], string>> = Object.freeze({
+  SUCCEEDED: 'The provider showed it as paid',
+  DECLINED: 'The provider showed it as declined',
+  NOTHING: 'The provider gave no clear answer about it',
+});
 
 function CheckForm({
   context,
@@ -105,39 +100,20 @@ function CheckForm({
   refund,
   request,
 }: RefundProps & { readonly request: PaymentIntent }) {
-  const id = `refund-check-${refund.id}`;
-  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const read = request.provider_read;
   return (
-    <PaymentCommand
+    <CheckAtProviderForm
       context={context}
-      id={id}
+      payment={payment}
+      request={request}
+      id={`refund-check-${refund.id}`}
+      testId={`refund-read-${refund.id}`}
       reportAs="check_refund"
       title={`Check with the provider: refund of ${amountText(refund.amount)}`}
-      statement={`This asks the provider what became of the refund of ${nameOf(refund)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider shows it as paid, a person confirms that next. ${NEEDS_SIGN_IN}`}
-      valid={reason.valid}
-      send={() =>
-        reconcilePayment(
-          context.deps,
-          payment.id,
-          payment.version,
-          request.operation_id,
-          'READ',
-          reason.toSend,
-        )
-      }
-      onOk={() => {
-        reason.set('');
-        return 'The provider was asked. This page shows what it said, with the time.';
-      }}
-    >
-      <p data-testid={`refund-read-${refund.id}`}>
-        {read === null
-          ? 'No staff member has asked the provider about it yet.'
-          : `${FOUND[read.found]}, ${when(read.read_at)}.`}
-      </p>
-      <ReasonField id={id} reason={reason} />
-    </PaymentCommand>
+      about={`what became of the refund of ${nameOf(refund)}`}
+      next="If the provider shows it as paid, a person confirms that next."
+      found={read === null ? undefined : FOUND[read.found]}
+    />
   );
 }
 
@@ -151,43 +127,22 @@ function ConfirmPaidForm({
   refund,
   request,
   read,
-}: RefundProps & {
-  readonly request: PaymentIntent;
-  readonly read: NonNullable<PaymentIntent['provider_read']>;
-}) {
-  const id = `refund-confirm-${refund.id}`;
-  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
-  const settled = useExceptionReport();
+}: RefundProps & { readonly request: PaymentIntent; readonly read: ProviderRead }) {
   const shown = amountText(request.amount);
-  const found = `Asked ${when(read.read_at)}, the provider showed this refund as paid, with exactly ${shown}.`;
   return (
-    <PaymentCommand
+    <ConfirmReadForm
       context={context}
-      id={id}
+      payment={payment}
+      request={request}
+      read={read}
+      id={`refund-confirm-${refund.id}`}
+      testId={`refund-found-${refund.id}`}
       reportAs="confirm_refund_paid"
       title={`Confirm that the refund was paid: ${shown}`}
-      statement={`${found} Confirming records the refund of ${nameOf(refund)} as paid under your name, and closes the open items about it. It sends nothing to the provider. It cannot be undone. ${NEEDS_SIGN_IN}`}
-      valid={reason.valid && readAmount(request.amount) !== undefined}
-      send={() =>
-        reconcilePayment(
-          context.deps,
-          payment.id,
-          payment.version,
-          request.operation_id,
-          'CONFIRM',
-          reason.toSend,
-          read.id,
-        )
-      }
-      onOk={(data) => {
-        reason.set('');
-        if (data.result === 'APPLIED') settled();
-        return confirmed(data.result);
-      }}
-    >
-      <p data-testid={`refund-found-${refund.id}`}>{found}</p>
-      <ReasonField id={id} reason={reason} />
-    </PaymentCommand>
+      found={`Asked ${when(read.read_at)}, the provider showed this refund as paid, with exactly ${shown}.`}
+      effect={`Confirming records the refund of ${nameOf(refund)} as paid under your name, and closes the open items about it.`}
+      valid={readAmount(request.amount) !== undefined}
+    />
   );
 }
 

@@ -368,7 +368,11 @@ const BY_DETAIL: Readonly<
   COMMERCE_RECONCILIATION_NOT_APPLICABLE: {
     field: 'reason',
     of: Object.freeze({
-      RESOLVED: entry('refetch', 'This is already settled', READ_AGAIN),
+      RESOLVED: entry(
+        'refetch',
+        'This is already settled, or it cannot be settled here',
+        `${READ_AGAIN} If the payment or payout still waits, tell the commerce lead.`,
+      ),
       NOT_UNMATCHED: entry(
         'refetch',
         'This item belongs to a payment or a payout',
@@ -377,7 +381,7 @@ const BY_DETAIL: Readonly<
       NOTHING_TO_CONFIRM: entry(
         'refetch',
         'There is no provider answer to confirm',
-        `Ask the provider first. ${NOTHING}`,
+        `Ask the provider first, and read what it shows. ${NOTHING}`,
       ),
       NOT_CONFIRMABLE: entry(
         'refetch',
@@ -407,7 +411,7 @@ const BY_DETAIL: Readonly<
       REQUEST_STUCK: entry(
         'refetch',
         'The payment behind this item is stuck',
-        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. A charge the provider rejected can be tried again, and that closes the item. In every other case tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider rejected can be tried again, which closes it too. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',

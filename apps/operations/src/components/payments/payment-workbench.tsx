@@ -21,6 +21,7 @@ import {
   paymentOffer,
 } from '../../lib/payments/offer';
 import { type Asker, isUuid } from '../../lib/payments/payment-api';
+import { readOffer } from '../../lib/payments/read-offer';
 import { refundInWords, refundOffer } from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
@@ -36,6 +37,7 @@ import {
 } from './payment-actions';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
+import { ReadActions } from './read-actions';
 import { RefundActions } from './refund-actions';
 
 /**
@@ -223,11 +225,14 @@ export function PaymentBody({
   const refundReads = count(
     refunds.flatMap(({ offer }) => [offer.check, offer.confirm !== undefined]),
   );
+  // a charge that may have been made after all, or a hold of another amount than asked
+  const toRead = readOffer(payment);
+  const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const offered =
-    (moneyAction === undefined ? 0 : 1) + calls.length + items.length + refundSteps + refundReads;
+    (moneyAction === undefined ? 0 : 1) + calls.length + items.length + refundSteps + reads;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
-    (holds('ask') ? calls.length + items.length + refundReads : 0) +
+    (holds('ask') ? calls.length + items.length + reads : 0) +
     (holds('refundAgain') ? refundSteps : 0);
   return (
     <>
@@ -260,6 +265,14 @@ export function PaymentBody({
               />
             ))
           : null}
+        {toRead !== undefined && holds('ask') ? (
+          <ReadActions
+            key={`read:${toRead.request.operation_id}:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            offer={toRead}
+          />
+        ) : null}
         {refunds.map(({ refund, offer }) => (
           <RefundActions
             key={`${refund.id}:${String(payment.version)}`}

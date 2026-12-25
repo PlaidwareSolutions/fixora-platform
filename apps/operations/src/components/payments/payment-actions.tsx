@@ -24,6 +24,7 @@ import {
   reconcilePayment,
   refundPayment,
 } from '../../lib/payments/payment-api';
+import { readInWords } from '../../lib/payments/read-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
@@ -215,6 +216,7 @@ export function CallForm({
   const settled = useExceptionReport();
   const asked = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
   const found = answerInWords(intent);
+  const read = readInWords(intent);
   const confirm = action === 'confirm';
   return (
     <PaymentCommand
@@ -249,6 +251,9 @@ export function CallForm({
       }}
     >
       {confirm ? <p data-testid="provider-found">{found ?? ANSWER_UNREADABLE}</p> : null}
+      {!confirm && intent.provider_read !== null && read !== undefined ? (
+        <p data-testid="provider-read">{`Asked ${when(intent.provider_read.read_at)}. ${read}.`}</p>
+      ) : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );

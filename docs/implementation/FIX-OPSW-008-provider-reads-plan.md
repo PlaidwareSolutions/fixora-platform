@@ -1,0 +1,51 @@
+# FIX-OPSW-008: staff check a charge or a wrong hold at the provider, and confirm what it shows (plan)
+
+**Requirement:** `docs/requirements/wave-8/FIX-OPSW-008.md`. It stays IN PROGRESS.
+**Review tier:** STANDARD. **Test money only.** No contract, migration or permission change.
+**Follows:** `FIX-OPSW-008-refund-buttons-plan.md` (the same two steps for a refund). **Needs first:** #858 (the server part for a hold), the charge read (G-COM-005-12) it stands on, and the refund buttons.
+
+## 1. Two examples
+
+- Ana's $300 charge reads "declined", but Stripe did take the money. Until somebody records it, the company cannot be paid.
+- Fixora asked to hold $300 on Ben's card and Stripe held $280. Fixora never uses that hold. Staff cancel it at Stripe; then somebody must tell Fixora, or Ben can never enter a card again.
+
+The server can settle both. The payment's page had no button for either.
+
+## 2. What the page offers
+
+The server decides; the fields only say what to show. Both buttons need `payment.reconcile`, two sign-in steps, a sign-in from the last 15 minutes and a reason.
+
+| Case | Check with the provider | Confirm |
+| --- | --- | --- |
+| A charge; the payment is `CAPTURE_PENDING` | The last charge request that was sent is closed without a result, and no other one is open | The latest read shows it as made (`SUCCEEDED`) |
+| A hold; the payment is `AUTHORIZATION_PENDING` | The request is closed without a result, and its own answer is not a hold of exactly the amount asked | The latest read shows that the hold is gone (`DECLINED`) |
+
+A request that is still open keeps the one question it had ("Ask the provider what happened"). The page now also shows what a read found there, and offers the same confirmation.
+
+## 3. Decisions
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| P-1 | One pair of forms, `CheckAtProviderForm` and `ConfirmReadForm`, for a refund, a charge and a hold | What is sent, and what is said before the click, exists once. The refund buttons only give their words |
+| P-2 | The offer is one pure function, `readOffer`, tested as a table | Easy to read against the server's `providerReadStanding` |
+| P-3 | `DECLINED` has its own words for a charge ("not charged, tell the commerce lead") and for a hold ("gone") | The server uses one word for two meanings |
+| P-4 | A read that settles nothing says that it is no proof | Somebody could take "not shown" for "not charged" |
+| P-5 | The second-person rule is said in the statement, before the click, for all three cases | Until now it was only seen as a refusal |
+| P-6 | Whether this person may confirm is the server's answer, shown in words | The page cannot know all of it (D-9) |
+| P-7 | The page says that it does not cancel a hold | Staff do that at the provider first |
+| P-8 | "Already settled" now reads "or it cannot be settled here", and tells who to ask | The server gives the same code (`RESOLVED`) when a request got two holds |
+
+## 4. Tests
+
+| Rule | Test |
+| --- | --- |
+| Which button in which case | `read-offer.test.ts` |
+| The buttons per permission and per finding, and the words | `reads.test.tsx` |
+| Each request, a refusal of the same person, a read replaced meanwhile, a lost answer with one key, an old sign-in, accessibility | `e2e/specs/provider-reads.spec.ts` |
+| The refund buttons on the shared forms, unchanged tests | `refunds.test.tsx`, `e2e/specs/refunds.spec.ts` |
+
+## 5. Not here
+
+- A charge whose hold is gone has no ending yet (G-COM-005-14): the page says to tell the commerce lead.
+- "Charge the card again" (#844) can be shown beside "Confirm that the card was charged". The server refuses it then (`CONFIRMATION_WAITING`). Whoever joins the two branches second hides it while a read waits for its confirmation.
+- A screen against the real server. Rule R-1: stubs only.

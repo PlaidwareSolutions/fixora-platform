@@ -310,6 +310,11 @@ same request is sent with the same key.
   sent again as one new refund, one that was never sent is withdrawn, and one whose outcome is unclear is
   checked with the provider. When that read shows it as paid, a person confirms exactly that read. A refund is
   tied to its request by `refund_id` only, never by its amount.
+- **A charge that may have been made after all, and a hold of another amount than asked**
+  (`src/lib/payments/read-offer.ts`, tested as a table): checked with the provider, then confirmed by naming
+  exactly the read that is shown. A charge is confirmed when the provider shows it as made; a hold when it is
+  gone, which ends the payment. Both steps are the same two forms as for a refund
+  (`src/components/payments/provider-read-forms.tsx`), so what is sent and what is said about it exist once.
 - **A lost refund is settled only by the server's answer to the same request,** never by a read: a refund on
   the record names no request, so two of one amount cannot be told apart (G-OPSW-008-6).
 
@@ -491,7 +496,8 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `confirm_refund_paid`.
+`ask_refund_again`, `send_refund_again`, `withdraw_refund`, `check_refund`, `confirm_refund_paid`,
+`check_charge`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`.
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not
