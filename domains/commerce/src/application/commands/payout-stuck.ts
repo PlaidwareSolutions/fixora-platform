@@ -65,8 +65,8 @@ async function reportsOf(
  *
  * - no reference is held;
  * - a report speaks of a payout and names none;
- * - the call's own answer is not in its record. An answer that contradicted a settled record is not
- *   stored on `main` (G-COM-002-13), so it may name a payout that nobody would ask about;
+ * - the call's own answer is not in its record: it was lost, or it contradicted a settled record and is
+ *   kept beside it (G-COM-002-13). It may name a payout that this read would not ask about;
  * - the operation id belongs to another request (`PROVIDER_CALL_MISMATCH`): its payout is not ours.
  */
 export async function stuckBasis(

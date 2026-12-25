@@ -22,9 +22,11 @@ Staff release a $400 payout. Stripe takes it, and its report then states $390. F
 | W-6 | **A report after a confirmed failure** | If it does not say "failed", the failure no longer counts, also after its item is closed: the payout may have been paid, so it is not sent again (`EARLIER_ANSWER_IN_CONFLICT`) | Letting a closed item free the retry: it could pay twice |
 | W-7 | **The request's record** | Its resolution stays `RECONCILIATION`: it is written once. A later report is compared with the payout, as for an applied request | Rewriting how it ended |
 
-**Not readable** (as before: `RESOLVED`): no reference is held; the operation id belongs to another request; or the call's own answer is not in its record. The last one happens when an answer contradicted a record that a report had already settled: `main` does not store that answer, so it may name a payout nobody would ask about. G-COM-002-13 stores it; that branch can then widen this.
+**Not readable** (as before: `RESOLVED`): no reference is held; the operation id belongs to another request; or the call's own answer is not in its record. The last one happens when an answer was lost, or contradicted a record that a report had already settled. G-COM-002-13 keeps the contradicting answer beside the record, but a read does not ask about the payout it names, so this stays refused for now.
 
-**Migration:** four nullable columns on `platform.payment_payout_reads`, no row changed. Numbered 0152 here; the final number is given at the merge. **Order:** the migration first, then the services. The old release ignores the columns. **Way back:** the old release shows such a payout as stuck again; what was confirmed stays.
+**The own answer nobody compared (G-COM-002-13).** When the process stopped after the call's own answer was saved, the confirmation also marks that answer as compared, in the same transaction. Without this, a retry after the confirmed failure was held, and the sweep opened a second item about something the person had just decided. An answer that contradicts the call record is never marked here: the sweep still tells a person.
+
+**Migration:** four nullable columns on `platform.payment_payout_reads`, no row changed. Numbered 0153 here; the final number is given at the merge. **Order:** the migration first, then the services. The old release ignores the columns. **Way back:** the old release shows such a payout as stuck again; what was confirmed stays.
 
 ## 3. JOINING CONDITION with `StartPayoutAgain` (pull request #811) and the payout-retry guard
 

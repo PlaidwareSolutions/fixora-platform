@@ -26,7 +26,7 @@ const identity = {
 } as const;
 const HEALTH = { checks: [], checkTimeoutMs: 100, draining: () => false };
 const verifier = createTestWebhookVerifier({ secret: 'payments-route-secret' });
-const recorder = { record: () => Promise.resolve() };
+const recorder = { record: () => Promise.resolve('RECORDED' as const) };
 const joinDatabase = {
   transaction: () => Promise.reject(new Error('not reached')),
 } as unknown as Database;

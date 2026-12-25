@@ -1,4 +1,4 @@
--- 0152_platform-payment-payout-read-basis.sql (G-COM-005-9, way 1)
+-- 0153_platform-payment-payout-read-basis.sql (G-COM-005-9, way 1)
 -- owner: platform
 --
 -- A staff member asks again about a stuck payout: its request ended without moving it, because the

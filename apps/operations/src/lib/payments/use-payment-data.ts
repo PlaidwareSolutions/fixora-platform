@@ -1,0 +1,74 @@
+'use client';
+
+import type {
+  OpsQueueCasePageResponse,
+  ReconciliationItemListResponse,
+  StaffPaymentResponse,
+  StaffPayoutResponse,
+} from '@fixora/api-client';
+import { useCallback, useMemo } from 'react';
+
+import { readQueueCases, readQueues } from '../queues/queues-api';
+import type { QueueRefusal } from '../queues/refusals';
+import type { ActionResult } from '../review/use-action';
+import { useReviewDeps } from '../review/use-review-data';
+import { type ReadState, useRead } from '../use-read';
+import { type PaymentDeps, readOpenItems, readPayment, readPayout } from './payment-api';
+import type { PaymentRefusal } from './refusals';
+
+/**
+ * The reads of the payment screens (FIX-OPSW-008 D-10), through the shared `useRead`: on open, on
+ * Refresh, when the tab is visible again and when back online, with no timer.
+ */
+
+const REPORT = Object.freeze({ name: 'payment_load_failed', route: '/ops/payments' });
+
+export type PaymentRead<T> = ReadState<T, PaymentRefusal>;
+export const usePaymentDeps = (): PaymentDeps | undefined => useReviewDeps();
+
+export function useOpenItems(): PaymentRead<ReconciliationItemListResponse> {
+  return useRead(usePaymentDeps(), readOpenItems, REPORT);
+}
+
+/** `undefined` reads nothing (an identifier that is not one, or not known yet). */
+export function usePayment(paymentId: string | undefined): PaymentRead<StaffPaymentResponse> {
+  const read = useMemo(
+    () => (paymentId === undefined ? undefined : (d: PaymentDeps) => readPayment(d, paymentId)),
+    [paymentId],
+  );
+  return useRead(usePaymentDeps(), read, REPORT);
+}
+
+export function usePayout(
+  payoutId: string | undefined,
+  onSuccess: (payout: StaffPayoutResponse) => void,
+): PaymentRead<StaffPayoutResponse> {
+  const read = useMemo(
+    () => (payoutId === undefined ? undefined : (d: PaymentDeps) => readPayout(d, payoutId)),
+    [payoutId],
+  );
+  return useRead(usePaymentDeps(), read, REPORT, onSuccess);
+}
+
+/** The key of the queue the failed captures and payouts go to (FIX-OPS-004 Part B). */
+const PAYMENT_QUEUE_KEY = 'PAYMENT';
+
+/** The open cases of the payments queue; `null` when the server lists no such queue. */
+export function usePaymentCases(
+  enabled: boolean,
+): ReadState<OpsQueueCasePageResponse | null, QueueRefusal> {
+  const read = useCallback(
+    async (
+      d: PaymentDeps,
+    ): Promise<ActionResult<OpsQueueCasePageResponse | null, QueueRefusal>> => {
+      const queues = await readQueues(d);
+      if (!queues.ok) return queues;
+      const queue = queues.data.queues.find((q) => q.queue_key === PAYMENT_QUEUE_KEY);
+      return queue === undefined
+        ? { ok: true, data: null, replayed: false }
+        : readQueueCases(d, queue.id, { order: 'oldest' });
+    },
+    [],
+  );
+  return useRead(usePaymentDeps(), enabled ? read : undefined, REPORT);
+}

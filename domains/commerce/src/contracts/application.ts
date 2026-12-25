@@ -65,6 +65,7 @@ import {
   createCapturePayoutsJob,
 } from '../application/commands/payout-creation.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
+import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -96,6 +97,11 @@ import {
   reconcilePaymentCommand,
   resolveReconciliationItemCommand,
 } from '../application/commands/reconcile.js';
+import {
+  type ResolveUnmatchedItemData,
+  type ResolveUnmatchedItemInput,
+  resolveUnmatchedItemCommand,
+} from '../application/commands/unmatched-items.js';
 import {
   COMMERCE_SYSTEM_ACTORS,
   PROVIDER_ANSWER_ACTOR,
@@ -364,6 +370,8 @@ export type {
   RefundDto,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
+  ResolveUnmatchedItemData,
+  ResolveUnmatchedItemInput,
   RefundPaymentInput,
   StaffPaymentDto,
 };
@@ -439,6 +447,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ResolveReconciliationItemInput,
     ) => Promise<CommandResult<ResolveReconciliationItemData>>;
+    /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
+    readonly resolveUnmatchedReconciliationItem: (
+      tx: Transaction,
+      input: ResolveUnmatchedItemInput,
+    ) => Promise<CommandResult<ResolveUnmatchedItemData>>;
     /** FIX-COM-002 Part 3 (P3-D5): a staff member evaluates one payout (OD-W6-07 A). */
     readonly evaluatePayoutEligibility: (
       tx: Transaction,
@@ -589,7 +602,10 @@ export interface CommerceApplication {
     ) => Promise<ProviderWebhookOutcome>;
     /** The same record in the route's `PaymentWebhookRecorder` shape. */
     readonly recorder: {
-      readonly record: (transaction: Transaction, delivery: PaymentWebhookFact) => Promise<void>;
+      readonly record: (
+        transaction: Transaction,
+        delivery: PaymentWebhookFact,
+      ) => Promise<ProviderWebhookOutcome['kind']>;
     };
   };
 }
@@ -678,6 +694,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
+      resolveUnmatchedReconciliationItem: (tx, input) =>
+        resolveUnmatchedItemCommand(runtime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
@@ -758,12 +776,21 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     jobs: Object.freeze({
       // FIX-COM-002 Part 6 (G-COM-002-8): the payment half, then the payout release half, in one run
       reconcilePayments: async (run?: SweepRun) => {
+        // G-COM-002-13: first the saved answers nobody compared, so a contradiction gets its own item
+        // before a later step finds the same request undecided
+        const answers = await compareSavedAnswersSweep(payoutRuntime, run);
+        if (answers.interrupted) return answers;
         const payments = await reconcilePaymentsSweep(runtime, run);
-        if (payments.interrupted) return payments;
+        const both = Object.freeze({
+          examined: answers.examined + payments.examined,
+          outcomes: Object.freeze({ ...answers.outcomes, ...payments.outcomes }),
+          interrupted: payments.interrupted,
+        });
+        if (both.interrupted) return both;
         const releases = await reconcilePayoutReleasesSweep(payoutRuntime, run);
         return Object.freeze({
-          examined: payments.examined + releases.examined,
-          outcomes: Object.freeze({ ...payments.outcomes, ...releases.outcomes }),
+          examined: both.examined + releases.examined,
+          outcomes: Object.freeze({ ...both.outcomes, ...releases.outcomes }),
           interrupted: releases.interrupted,
         });
       },
@@ -783,13 +810,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         ),
       recorder: Object.freeze({
         record: async (transaction: Transaction, delivery: PaymentWebhookFact) => {
-          await recordProviderWebhook(
+          const recorded = await recordProviderWebhook(
             runtime,
             runtime.providerEvents,
             transaction,
             delivery,
             payoutRuntime,
           );
+          return recorded.kind;
         },
       }),
     }),

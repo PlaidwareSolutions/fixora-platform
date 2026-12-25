@@ -4,6 +4,7 @@ import {
   type PaymentProviderFact,
   type PayoutReadBasis,
   latestSilentPayoutRead,
+  markAnswerCompared,
   readPaymentCall,
 } from '@fixora/platform-payments';
 
@@ -212,6 +213,10 @@ async function confirmRead(
       resolvedAt: runtime.clock(),
     });
   }
+  // G-COM-002-13: this person has compared the call's own answer with the provider's record, so the
+  // sweep does not ask about it again. An answer that contradicts the call record keeps no mark
+  const result = await readPaymentCall(tx, operationId);
+  if (result !== undefined) await markAnswerCompared(tx, operationId, { result, conflict: false });
   let after = await runtime.payoutRecords.savePayout(tx, applied.change);
   await handOver(runtime, tx, name, applied.transitions, personActor(actor));
   if (pending && paid) after = await recordPaid(runtime, tx, after, move, name, personActor(actor));

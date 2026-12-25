@@ -1,6 +1,7 @@
 import {
   CONSUMER_MARKER_RETENTION,
   HTTP_IDEMPOTENCY_RETENTION,
+  WEBHOOK_RECEIPT_RETENTION,
 } from '@fixora/platform-idempotency';
 import {
   DELIVERED_OUTBOX_RETENTION,
@@ -33,6 +34,8 @@ export const PLATFORM_RETENTION_BINDINGS: RetentionBindings = Object.freeze({
   'resolved-job-failure': RESOLVED_JOB_FAILURE_RETENTION,
   // FIX-ID-004 D13: the consumer markers, activated with the first consumer runner
   'consumer-dedupe-marker': CONSUMER_MARKER_RETENTION,
+  // G-COM-006-2 (ADR-0021 SC-9): the receipts of payment webhooks
+  'webhook-receipt-marker': WEBHOOK_RECEIPT_RETENTION,
 });
 
 /**
