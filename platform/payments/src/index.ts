@@ -19,6 +19,7 @@ export {
   PAYOUT_PROVIDER_METHODS,
   isMoneyOperation,
   isMutatingOperation,
+  isRecordOperation,
 } from './ports.js';
 export type {
   AdjustAuthorizationInput,
@@ -27,6 +28,8 @@ export type {
   CreateCustomerReferenceInput,
   CreatePaymentEntryInput,
   CreatePayoutInput,
+  CreatedRecord,
+  CreatedRecordQuery,
   CustomerReferenceAnswer,
   MarketplacePayoutProvider,
   MoneyCallAnswer,
@@ -49,6 +52,7 @@ export type {
   PaymentStatusQuery,
   PayoutProviderMethod,
   ProviderReference,
+  RecordOperation,
   RefundInput,
   StatusAnswer,
   StatusQuery,
@@ -121,6 +125,12 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
+export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
+export type {
+  ConfirmRecordOutcome,
+  CreatedRecordSearch,
+  RecordCallRequest,
+} from './created-records.js';
 export {
   findCallOfAnswer,
   listOwnAnswers,

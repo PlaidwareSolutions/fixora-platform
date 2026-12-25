@@ -22,6 +22,9 @@ only module of the repository that imports the Stripe server SDK (`src/transport
 - It never computes a fee: the platform fee comes from Commerce's active `commerce.platform-fee`
   version; refunds always set `refund_application_fee` so Stripe returns the fee in proportion.
 - It has no call that writes a dispute (SC-11).
+- `findCustomerReferences` and `findPayees` read every page of Stripe's list since the claim and compare
+  `metadata.fixora_operation_id`. A list that fails, or does not end within 50 pages, is a failure, never
+  "none" (SC-7, amendment 2026-12-24).
 - No Stripe message, request id or key is put in a failure; only the static labels.
 
 ## Withheld until decided (fail closed, nothing sent)
