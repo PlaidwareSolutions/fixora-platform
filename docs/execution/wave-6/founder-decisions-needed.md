@@ -946,7 +946,9 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Step 2 merged (2026-12-25, pull request #896):** the provider call that ends a hold. Nothing calls it.
 
-**Step 3, first part, built 2026-12-25 (on its branch; `docs/implementation/G-COM-004-1-step-3-plan.md`):** the states `VOID_PENDING` and `VOIDED`, the database rules, the whole release and what the screens show. Nothing starts a release yet; the second part does. So the residual risk stays until both are live.
+**Step 3, first part, built 2026-12-25 (on its branch; `docs/implementation/G-COM-004-1-step-3-plan.md`):** the states `VOID_PENDING` and `VOIDED`, the database rules, the whole release and what the screens show. Nothing starts a release yet.
+
+**Step 3, second part, built 2026-12-25 (on its branch):** the news of a cancelled work order asks for the release, and a regular check sends it and finds every other ended job. The residual risk above ends in an environment when `docs/runbooks/card-hold-release.md` was followed there.
 
 **Left open by step 3:**
 

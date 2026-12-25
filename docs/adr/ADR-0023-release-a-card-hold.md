@@ -62,4 +62,5 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 - **RH-4, once.** One release for each payment, for all time; the database refuses a second one.
 - **RH-6, a request that was not sent.** When the provider was not reached, the request stays open and a person has it sent again under the same operation id.
 - **No fee** is taken, assumed or recorded.
+- **RH-3, the send.** The news of the cancellation records the ask; the regular check sends it, up to five minutes later.
 - Build record: `docs/implementation/G-COM-004-1-step-3-plan.md`.

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { StaffPaymentResponse } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { intent, item, payment, payout, release } from './fixtures';
@@ -316,9 +317,21 @@ it('FIX-COM-004: a step that failed about a payout never says that nothing was s
   // an item no request of the payment names is about one of its payouts
   const failed = item({ kind: 'SWEEP_ADVANCE_FAILED' });
   const other = intent({ reconciliation_item_id: null });
-  expect(isAboutPayout(payment({ intents: [other] }), failed)).toBe(true);
+  expect(isAboutPayout(payment({ state: 'CAPTURED', intents: [other] }), failed)).toBe(true);
   const own = intent({ reconciliation_item_id: failed.id });
-  expect(isAboutPayout(payment({ intents: [own] }), failed)).toBe(false);
+  expect(isAboutPayout(payment({ state: 'CAPTURED', intents: [own] }), failed)).toBe(false);
+});
+
+it('G-COM-004-1: before a charge there is no payout, so an item no request names is about the hold', () => {
+  const failed = item({ kind: 'SWEEP_ADVANCE_FAILED' });
+  const before: Partial<StaffPaymentResponse>[] = [
+    { state: 'AUTHORIZED' },
+    { state: 'CAPTURE_PENDING' },
+    { state: 'AUTHORIZED', hold_release: 'PENDING' },
+    { state: 'CREATED', hold_release: 'RELEASED' },
+  ];
+  for (const held of before) expect(isAboutPayout(payment(held), failed)).toBe(false);
+  expect(isAboutPayout(payment({ state: 'CAPTURED' }), failed)).toBe(true);
 });
 
 it('closing an item about two answers says that the payout can then be sent again', () => {
