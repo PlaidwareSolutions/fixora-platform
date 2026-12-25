@@ -221,6 +221,7 @@ export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'platform.idempotency_records',
   'platform.job_failures',
   'platform.outbox_events',
+  'platform.payment_call_answer_amounts',
   'platform.payment_call_answers',
   'platform.payment_closed_call_reads',
   'platform.payment_payout_reads',

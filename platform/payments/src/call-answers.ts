@@ -4,6 +4,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { type MoneyOperation, isMoneyOperation } from './ports.js';
 import type { PaymentCallResult, PaymentCallState } from './record.js';
 import {
+  INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CALL_ANSWER_SQL,
   LIST_CALL_ANSWERS_SQL,
   LIST_UNCOMPARED_ANSWERS_SQL,
@@ -63,8 +64,13 @@ export async function keepOwnAnswer(
     answer.state,
     conflict,
     answer.reference,
-    answer.answered === null ? null : answer.answered.amountMinor.toString(),
-    answer.answered?.currency ?? null,
+  ]);
+  if (answer.answered === null) return;
+  await tx.query(INSERT_CALL_ANSWER_AMOUNT_SQL, [
+    call.operationId,
+    call.attempt,
+    answer.answered.currency,
+    answer.answered.amountMinor.toString(),
   ]);
 }
 

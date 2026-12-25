@@ -102,6 +102,7 @@ const PROGRAM_TEXT: ReadonlySet<string> = new Set([
   'platform.outbox_events.event_type',
   'platform.outbox_events.last_error',
   'platform.payment_call_answers.provider_reference',
+  'platform.payment_closed_call_reads.provider_reference',
   'platform.payment_provider_calls.provider_reference',
   'platform.payment_provider_calls.settled_event_id',
   'risk.complaint_transitions.from_status',
