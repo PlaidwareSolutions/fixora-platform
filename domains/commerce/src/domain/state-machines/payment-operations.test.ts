@@ -347,7 +347,12 @@ describe('D-8: a person charges exactly the current held approved price (OD-W6-0
 });
 
 describe('FIX-COM-005: a person tries a declined charge again (OD-COM-003-03)', () => {
-  const PROVEN = { everyDeclineProven: true, chargeReported: false, otherItemOpen: false };
+  const PROVEN = {
+    everyDeclineProven: true,
+    chargeReported: false,
+    otherItemOpen: false,
+    doubtClosedByActor: false,
+  };
   const again = (overrides: Record<string, unknown> = {}) => ({
     actor: STAFF as unknown,
     authorizations: [authorization(1)],
@@ -381,14 +386,22 @@ describe('FIX-COM-005: a person tries a declined charge again (OD-COM-003-03)', 
     }
   });
 
-  test('a reported charge is named first, then an unproven decline, then another open alert', () => {
-    const worst = { everyDeclineProven: false, chargeReported: true, otherItemOpen: true };
+  test('a reported charge is named first, then an unproven decline, another open alert, and who closed one', () => {
+    const worst = {
+      everyDeclineProven: false,
+      chargeReported: true,
+      otherItemOpen: true,
+      doubtClosedByActor: true,
+    };
     expect(refusal(() => run({ standing: worst }))).toEqual(unmet('CHARGE_REPORTED'));
     expect(refusal(() => run({ standing: { ...worst, chargeReported: false } }))).toEqual(
       unmet('DECLINE_NOT_PROVEN'),
     );
-    expect(refusal(() => run({ standing: { ...PROVEN, otherItemOpen: true } }))).toEqual(
+    expect(refusal(() => run({ standing: { ...worst, ...PROVEN, otherItemOpen: true } }))).toEqual(
       unmet('RECONCILIATION_ITEM_OPEN'),
+    );
+    expect(refusal(() => run({ standing: { ...PROVEN, doubtClosedByActor: true } }))).toEqual(
+      unmet('SECOND_PERSON_NEEDED'),
     );
   });
 
