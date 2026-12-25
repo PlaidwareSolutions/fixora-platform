@@ -1,8 +1,15 @@
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 
-import { type AdvanceOutcome, advancePaymentIntent, openReconciliation } from './advance.js';
+import {
+  type AdvanceOutcome,
+  advancePaymentIntent,
+  openReconciliation,
+  openUnlinkedItem,
+} from './advance.js';
+import type { ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
+import { requestInTheWay } from './earlier-requests.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 
 /**
@@ -29,6 +36,11 @@ export const RECONCILE_PAYMENTS_SETTINGS = Object.freeze({
   marginMs: 10 * 60 * 1000,
   /** Intents per run. */
   batch: 100,
+  /**
+   * G-COM-002-14: how far back a run looks for ended requests that still hold back the next one.
+   * Each is met on the first run past the margin, so this only has to outlast a stopped worker.
+   */
+  unansweredWindowMs: 7 * 24 * 60 * 60 * 1000,
 });
 
 export type SweepOutcomeKey =
@@ -122,6 +134,16 @@ async function sweep(runtime: CommerceRuntime, run: SweepRun): Promise<SweepSumm
       }
     }
   }
+  if (!interrupted) {
+    try {
+      const told = await handOverUnanswered(runtime, now, margin, batch, run);
+      if (told.items > 0) outcomes.item_unanswered_request = told.items;
+      interrupted = told.interrupted;
+    } catch (error) {
+      count('failed');
+      codes.add(isAppError(error) ? error.code : 'INTERNAL');
+    }
+  }
   if (codes.size > 0) {
     try {
       // review NOTE (D-15): counts and stable codes only, never an id
@@ -135,6 +157,70 @@ async function sweep(runtime: CommerceRuntime, run: SweepRun): Promise<SweepSumm
     }
   }
   return Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+}
+
+/**
+ * G-COM-002-14: a hold, raise or refund that ended and is still in the way (its call never answered
+ * for itself, its answer was saved and never compared, or its item was closed too early) holds back
+ * every later request of its kind. One item tells a person, unless one about it is open already.
+ * Nothing is sent or moved; closing the item is what lets a new request through. A run looks at every
+ * such request of the window, a page at a time, so handled ones never crowd out a new one.
+ */
+async function handOverUnanswered(
+  runtime: CommerceRuntime,
+  now: Date,
+  margin: number,
+  page: number,
+  run: SweepRun,
+): Promise<{ readonly items: number; readonly interrupted: boolean }> {
+  const database = requireDatabase(runtime);
+  const bounds = {
+    from: new Date(now.getTime() - RECONCILE_PAYMENTS_SETTINGS.unansweredWindowMs),
+    before: new Date(now.getTime() - margin),
+    limit: page,
+  };
+  let items = 0;
+  let after: ProviderCallIntent | undefined;
+  do {
+    if (run.shouldStop?.() === true) return { items, interrupted: true };
+    const read = await database.transaction(async (tx) => {
+      const requests = await runtime.intents.listDoubtfulRequests(tx, {
+        ...bounds,
+        ...(after === undefined ? {} : { after }),
+      });
+      const undecided: string[] = [];
+      for (const request of requests) {
+        if ((await requestInTheWay(runtime, tx, request)) === 'EARLIER_REQUEST_UNDECIDED') {
+          undecided.push(request.operationId);
+        }
+      }
+      return { last: requests.length === page ? requests.at(-1) : undefined, undecided };
+    });
+    for (const operationId of read.undecided) {
+      if (await tellOnce(runtime, database, operationId)) items += 1;
+    }
+    after = read.last;
+  } while (after !== undefined);
+  return { items, interrupted: false };
+}
+
+/** Looks again under the request's lock, and opens the item when none is open. */
+async function tellOnce(
+  runtime: CommerceRuntime,
+  database: ReturnType<typeof requireDatabase>,
+  operationId: string,
+): Promise<boolean> {
+  return database.transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) return false;
+    if ((await requestInTheWay(runtime, tx, intent)) !== 'EARLIER_REQUEST_UNDECIDED') return false;
+    const about = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
+    if (about.some((item) => item.status === 'OPEN')) return false;
+    await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', {
+      actor: RECONCILE_PAYMENTS_ACTOR,
+    });
+    return true;
+  });
 }
 
 /** A `SWEEP_ADVANCE_FAILED` item for an intent the sweep could not advance (review MAJOR-2). */

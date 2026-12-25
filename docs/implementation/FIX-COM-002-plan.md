@@ -836,7 +836,7 @@ Two provider calls move no money but keep a request open: creating a payer's cus
 
 # Part 16: completion evidence (2026-12-24)
 
-**FIX-COM-002 is not DONE.** This part lists the proof of each of the 26 acceptance boxes, read again on `main` at `c7ee3e100` on 2026-12-24. Rows 1, 5, 14, 23, 24 and 26 were corrected on 2026-12-25 for #772 and #810, which are on `main` (`bdb0326b4`). **24 are ticked,** each proven by a named test on `main` or in this pull request. **Two stay open, 23 and 26:** what they wait for is in P16-2. No box is ticked on a change that is not merged.
+**FIX-COM-002 is not DONE.** This part lists the proof of each of the 26 acceptance boxes, read again on `main` at `c7ee3e100` on 2026-12-24. Rows 1, 5, 14, 23, 24 and 26 were corrected on 2026-12-25 for #772 and #810, which are on `main`, and for #803 (`c9eb16aa9`). **24 are ticked,** each proven by a named test on `main` or in this pull request. **Two stay open, 23 and 26:** what they wait for is in P16-2. No box is ticked on a change that is not merged.
 
 **What changed since the first version:** box 10 is ticked, because #762 is on `main`. Box 26 stays open although #762 is on `main`: later reviews found that the item can be lost, and that a second request can be sent. Rows 1, 2, 4, 10, 19, 23 and 26 and section P16-1 are corrected.
 
@@ -866,10 +866,10 @@ Test files are in `domains/commerce/src/application/commands/` unless a path is 
 | 20 | The ask is recorded first and its id is the call's; another ask's fact is refused | `payouts`: "the intent is recorded before any call". Rules: "the ask must be the one Commerce asked under" and "the asked operation is compared on every fact" |
 | 21 | Applied in a later transaction; a crash replays the same result | `commands`: "a crash between the completion and the apply: the next advance replays the record and calls nothing (PC-8)" |
 | 22 | A lost answer is applied only with a confirmer | Rules: "PC-5a option B (second review Maj1): a fact settling a lost answer needs an operator argument". `provider-webhook`: "a fact that settles a lost answer waits for a person on the intent item" |
-| 23 | Each unclear result has a stable code and an item | **Open: waits for #815,** and for "nothing is retried blindly" on #803 and #837. **On `main`:** `MISMATCH`: `reconcile`, `payouts`, `payment-entry` and `payee-onboarding`, tests "Part 15". `IN_PROGRESS`: `sweep`: "a call still in flight within its lease is waiting, never an item". `RECONCILE`: `commands`: "leaves the payment pending with one reconciliation item". `UNRESOLVED`: `reconcile`: "a read that finds another amount does not settle the call". `NOT_RESOLVABLE`: no money call gets it, and only money calls are read. A `conflict`: `provider-webhook`: "PC-9: an answer disagreeing with an early webhook already applied reaches a person". `HELD`, a report that matches no payment: `unmatched-items`: "report that joins nothing opens one ... item after the margin", for each kind of report (#772). **Missing:** a `conflict` item can be lost (G-COM-002-13) until #815 |
+| 23 | Each unclear result has a stable code and an item | **Open: waits for #815,** and for "nothing is retried blindly" on #837. **On `main`:** `MISMATCH`: `reconcile`, `payouts`, `payment-entry` and `payee-onboarding`, tests "Part 15". `IN_PROGRESS`: `sweep`: "a call still in flight within its lease is waiting, never an item". `RECONCILE`: `commands`: "leaves the payment pending with one reconciliation item". `UNRESOLVED`: `reconcile`: "a read that finds another amount does not settle the call". `NOT_RESOLVABLE`: no money call gets it, and only money calls are read. A `conflict`: `provider-webhook`: "PC-9: an answer disagreeing with an early webhook already applied reaches a person". `HELD`, a report that matches no payment: `unmatched-items`: "report that joins nothing opens one ... item after the margin", for each kind of report (#772). **Missing:** a `conflict` item can be lost (G-COM-002-13) until #815 |
 | 24 | Who may confirm | `reconcile`: "the payer and a member of the payee company may not confirm". Matrix: "D-11 over HTTP: ... weak staff sessions and the payee member are refused", which also reads `confirmed_by_user_id` from the audit row. **Lead ruling, 2026-12-24:** the audit row is the durable record of who confirmed. No table of transitions exists and none is added for this: the transition record holds `confirmedByUserId` in memory only. This is the engineering lead's reading of the acceptance box, a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; the part-owner may overrule it. It answers the same box of FIX-COM-005 |
 | 25 | A refund's completion uses its own ask | `commands`: "a staff refund of part of the capture, against its own recorded ask" |
-| 26 | A confirmation refused after an applied decline becomes an item, never a retry | **Open: waits for #803, #815 and #837.** **On `main`, when nothing stops in between,** the item opens: `payouts`: "Part 14: the call answers after a report was applied"; `provider-webhook`: "PC-9: an answer disagreeing with an early webhook already applied reaches a person", "review MAJOR-1: the answer arrives before the after-commit settlement and disagrees: one item" and "review MAJOR-2: a raise declined by its answer, then confirmed by a webhook: one item, the hold unchanged". **Missing:** the item is lost when the process stops between saving the answer and comparing it (G-COM-002-13, #815); a second hold, raise or refund is sent before the first answered (G-COM-002-14, #803); so is a second payout (G-COM-002-19, #837) |
+| 26 | A confirmation refused after an applied decline becomes an item, never a retry | **Open: waits for #815 and #837.** **On `main`, when nothing stops in between,** the item opens: `payouts`: "Part 14: the call answers after a report was applied"; `provider-webhook`: "PC-9: an answer disagreeing with an early webhook already applied reaches a person", "review MAJOR-1: the answer arrives before the after-commit settlement and disagrees: one item" and "review MAJOR-2: a raise declined by its answer, then confirmed by a webhook: one item, the hold unchanged". **Missing:** the item is lost when the process stops between saving the answer and comparing it (G-COM-002-13, #815); a second payout is sent before the first answered (G-COM-002-19, #837). A second hold, raise or refund is refused while the first may still succeed (#803): `second-request`, for each of the three, before and after each kind of late answer (Part 17) |
 
 **Broken by hand on 2026-12-24, 13 rules, all caught and restored.** Box 2: the item left open after the confirmation. Box 10: the request closed when the conflict lasts; the rule not run again for a payout. Box 13: no answer about a risk hold read as clear. Box 16: a pending price change accepted. Box 19: the read of a silent payout inside a transaction. Box 22: a read applied without a person. Box 23: an unclear call left waiting with no item; a `MISMATCH` left open. Box 25: another refund completed than the one asked. Box 26: a reported conflict ignored; a later answer not compared; the same for a payout.
 
@@ -879,12 +879,12 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 
 | What | Register | State |
 | --- | --- | --- |
-| **A raise or refund whose answer is lost, and that the provider does not know, can never be ended.** A lost raise always ends here with Stripe, because a read never finds a raise | G-COM-002-16 (registered in #803); blocks live keys | Nobody |
-| **A charge whose answer is lost** has the same end with Stripe, unless a report arrives | G-COM-005-12; blocks live keys | Nobody |
-| After a stop, a refund's only item says "declined" although the provider answered that it was made | G-COM-002-17 (registered in #803); blocks live keys | Nobody |
-| A retry sends a second payout before the first call answered. **Boxes 23 and 26 need it** | G-COM-002-19 (registered in #803); blocks live keys | #837 |
+| **A raise or refund whose answer is lost, and that the provider does not know, can never be ended.** A lost raise always ends here with Stripe, because a read never finds a raise | G-COM-002-16; blocks live keys | Nobody |
+| **A charge whose answer is lost** has the same end with Stripe, unless a report arrives | G-COM-005-12; blocks live keys | Being built: a staff read of the hold (2026-12-25) |
+| After a stop, a refund's only item says "declined" although the provider answered that it was made | G-COM-002-17; blocks live keys | Nobody |
+| A retry sends a second payout before the first call answered. **Boxes 23 and 26 need it** | G-COM-002-19; blocks live keys | #837 |
 | A payout whose reports and reads never agree can drop out of sight | G-COM-002-12; blocks live keys | Nobody; needs an owner's answer |
-| An unclear customer record or onboarding stays blocked with its item; no staff command ends it | G-COM-002-9, G-COM-002-11 (b); block live keys | Nobody |
+| An unclear customer record or onboarding stays blocked with its item; no staff command ends it | G-COM-002-9, G-COM-002-11 (b); block live keys | #827 (part 1); the two staff commands follow it |
 | A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Nobody |
 | A stuck payout stays visible (#778, on `main`), but no command moves it | G-COM-005-9; blocks live keys | #811 (refused or withheld) and #814 (the provider was too busy) |
 | A payout withheld because Trust & Risk gave no answer: only the person who released can repeat it, with the same key | G-COM-005-9, item 3; blocks live keys | Nobody |
@@ -901,11 +901,50 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 
 ## P16-2. What the two open boxes wait for
 
-| Box | #772 | #803 | #815 | Payout-retry guard |
-| --- | --- | --- | --- | --- |
-| 23 Each unclear result has a stable code and an item; nothing is retried blindly | Yes: the item for `HELD` | Yes | Yes: the `conflict` item is never lost | Yes |
-| 26 A confirmation refused after an applied decline becomes an item, never a retry | No | Yes | Yes | Yes |
+| Box | #815 | #837 |
+| --- | --- | --- |
+| 23 Each unclear result has a stable code and an item; nothing is retried blindly | Yes: the `conflict` item is never lost | Yes: a payout retry waits for the first call |
+| 26 A confirmation refused after an applied decline becomes an item, never a retry | Yes | Yes |
 
 - **No box waits for #795, #811, #814 or #821.** Each adds a command. Whichever is on `main` when this requirement completes must be added to rows 1, 4, 5, 6 and 7.
-- **#810 opens no box,** but it makes the proof of boxes 1, 5 and 14 stronger. Rows 1, 5 and 14 are updated when it is on `main`.
-- **The completing change:** merge `main`; run every named suite once; correct rows 1, 5, 14, 23 and 26 and the route count; tick 23 and 26; and, once the lead confirms, set the status, the ledger row and `node scripts/reconcile.mjs --sync`.
+- **The completing change:** merge `main`; run every named suite once; correct rows 23 and 26 and the route count; tick 23 and 26; and, once the lead confirms, set the status, the ledger row and `node scripts/reconcile.mjs --sync`.
+
+# Part 17: no second hold, raise or refund while the first may still succeed (G-COM-002-14, item 2; 2026-12-24)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no published contract field. It uses `readPaymentCallStanding` of the payments package (ADR-0019 PC-9, clarification 2026-12-24).
+
+## P17-1. Check before building
+
+Run on `main` at 1ada59e00 with the scripted provider and a real test database: after a declined report, a second hold, raise or partial refund was sent in 48 of 48 cases (16 each), before and after the first call's own late "succeeded", and also while an open conflict item said the two disagreed. A late "succeeded" opened no item for a refund when the call record was not settled first, and a late "pending" under another reference opened none for any of the three.
+
+## P17-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P17-D1 | **What clears an earlier request** | Never sent; applied success; the call's own answer that it took nothing, at its only attempt; or, for a request that has ended, an item about it that a person closed once the call could no longer answer, with none open. Everything else is in the way | Trusting a declined report (it is what let the second request out); trusting a lookup that finds nothing |
+| P17-D2 | **Only one attempt** | A second attempt's decline says nothing about the first attempt, so it does not clear the request (G-COM-005-9) | Reading the last answer only |
+| P17-D3 | **Where a hold is looked for** | On every payment of the work order: a new card means a new payment | The payment itself, which never has an earlier hold |
+| P17-D4 | **Twice** | At the request, and in the claim just before the send. A request held back there stays open and nothing is sent; the sweep hands it to a person | Closing it at once with an item, as a payout retry does: once the earlier request is cleared, a repeated key may still send this one |
+| P17-D5 | **A late "pending"** | Another reference than the report's opens the conflict item. The same reference opens none, because news can arrive out of order, but the request still counts as undecided | An item for every pending answer |
+| P17-D6 | **A call that never answers** | The sweep opens one `PROVIDER_OUTCOME_UNKNOWN` item past the margin, unless one about the request is open. It looks back seven days, page by page, at every ended request that was reported declined or had an item. A request sent twice and then declined gets its item in the transaction that applies the decline | Ending the wait by time alone |
+| P17-D7 | **A person's check** | Closing an item counts only when the call could no longer answer at that moment: its lease had ended, or its caller had already recorded that it got no answer. If it was closed earlier, the sweep opens a new one | Counting any closed item |
+| P17-D8 | **A success reported and applied** | Does not hold back the next partial refund: it counts against the charge under the same lock | Waiting for the call's own answer |
+| P17-D9 | **A saved success beside a reported decline** (review of #803, HIGH 1) | Not proof. The report ended the request as declined; the call's own "succeeded" is saved first and compared in a second transaction. Between the two, or when the process stops there, the next request is refused | Waiting for the conflict item, which does not exist yet |
+| P17-D10 | **Who closed the item, and when** (same review, MEDIUM 3) | Only a closing after the request ended is a person's check. The transaction that applies the call's own answer closes the item it settles in the name of whoever pressed READ, and that is no check of an earlier attempt. All times are the database's (`updated_at`), never the server's clock | Comparing the server's time with the database's |
+
+The homeowner sees the message the app already shows for this error code. A decline that is the call's own answer still lets them enter another card at once (part-owner's answer of 2026-12-24).
+
+## P17-3. Acceptance mapped to tests
+
+- `second-request.integration.test.ts`: for a hold, a raise and a refund, with the call record settled by the report and not: refused before the late answer and after each kind of late answer; one item; allowed after a person's check; at once after the call's own decline; the sweep's item when no answer comes; a contradicting report between the request and the send (hold and raise). Also: an item closed too early; a second attempt; the refund limit after a reported success, and two refunds at once.
+- `report-races.integration.test.ts`: five races between two open refunds of one payment. The rule now prevents that start, so they are set up as asked before it.
+
+- Payments package `calls.integration.test.ts`, "G-COM-002-14": until when an answer is possible, for a call that gave up, one past its lease and one settled by a read; the answer of an earlier attempt never speaks for the latest one.
+
+**Broken by hand, 26 rules at first, each caught and restored:** an open conflict ignored; an undecided request let through; an applied success not accepted, or accepted only with the call's own answer; "pending" read as nothing taken; the attempts not counted; the call's own decline not enough; an answer still expected ignored; a second open item ignored; an item closed too early counted; no item needed; a hold looked for on its own payment only; the check left out at each of the four requests and before the send; a late "succeeded" and a late "pending" elsewhere that tell nobody; every late "pending" a conflict; the sweep telling nobody, or twice when two run at once; and in the package, the attempt not compared, the end of the lease used for every call, an early report ending the wait, and the time of a read used past the lease. Five were not caught at first; tests were added.
+
+**After the review of #803 (2026-12-24), all 26 again and eight more, each caught and restored:** a saved "succeeded" taken as proof beside a reported decline; the advance's own closing counted as a check; a person's CONFIRM not counted; the server's clock used instead of the database's; a request sent twice that tells nobody, or tells twice; the sweep reading its first page only, or only requests a report declined. One of the 26 (an answer still expected ignored) became impossible to break: with one clock for both times, a closing after the last possible answer already implies it, so that condition was removed. Tests: `second-request.integration.test.ts` and `earlier-requests.test.ts`.
+
+## P17-4. Limits
+
+Those of the register entry G-COM-002-14. The payout retry is item 3 there and is not part of this change. FIX-COM-002 stays IN PROGRESS.

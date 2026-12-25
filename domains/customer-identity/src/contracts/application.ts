@@ -61,6 +61,7 @@ import {
   type ExportCleanupSummary,
   type PrivacyExportSettings,
   createPrivacyExportPreparationJob,
+  exportSectionState,
   runExportObjectCleanupPass,
 } from '../application/commands/privacy-export-preparation.js';
 import {
@@ -914,6 +915,15 @@ export interface CustomerIdentityWorker {
     readonly batchSize: number;
     readonly signal?: AbortSignal;
   }) => Promise<ExportCleanupSummary>;
+  /**
+   * For the contributing domains' section writers (G-PROD-004-1): whether the export still takes a
+   * section, read in the writer's own transaction and locked `FOR SHARE` until it ends. `closed` when it
+   * failed, expired, does not exist or its person is erased.
+   */
+  readonly exportSectionState: (
+    tx: Transaction,
+    exportId: string,
+  ) => Promise<'open' | 'ready' | 'closed'>;
   /** `ExpireOrganizationInvitations`; present only when the lifetime setting is (FIX-ID-007 AC-06). */
   readonly organizationInvitationExpiryJob?: ScheduledJob;
   /**
@@ -978,6 +988,7 @@ export function createCustomerIdentityWorker(
       readonly batchSize: number;
       readonly signal?: AbortSignal;
     }) => runExportObjectCleanupPass(runtime, database, passOptions),
+    exportSectionState,
     runErasureHardDeletePass: (passOptions: ErasureHardDeleteOptions) =>
       runErasureHardDeletePass(runtime, database, passOptions),
     recordMarketingOptOut: (

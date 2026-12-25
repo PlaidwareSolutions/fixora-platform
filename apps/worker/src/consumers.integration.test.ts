@@ -8,6 +8,7 @@ import {
   UNRESOLVED_RETENTION_HOLDS,
 } from '@fixora/domain-customer-identity/application';
 import { createCustomerIdentityFacade } from '@fixora/domain-customer-identity';
+import { PROVIDER_OUTCOME_UNKNOWN, providerFailure } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
 import { AppError } from '@fixora/platform-errors';
 import { DECISION_POOL_SETTINGS, type Database, createDatabase } from '@fixora/platform-database';
@@ -513,6 +514,48 @@ describe('FIX-ID-004 consumer runner against real PostgreSQL and Redis', () => {
             r.outcome === 'failed',
         ),
       ).toBe(true);
+    } finally {
+      await run.stop();
+    }
+  });
+
+  test('G-PROD-004-1: a failure in a step around a consumer is an ordinary failed attempt: retried, then one failure record, and no marker', async () => {
+    let attempts = 0;
+    const handled: string[] = [];
+    const failing = defineEventConsumer({
+      name: 'customer-identity.fixture-step',
+      eventType: 'fixora.home_intelligence.property_created',
+      versions: [1],
+      around: () => {
+        attempts += 1;
+        return Promise.reject(
+          providerFailure(PROVIDER_OUTCOME_UNKNOWN, { provider: 'fixture', operation: 'write' }),
+        );
+      },
+      handle(_tx, event) {
+        handled.push(event.event_id);
+        return Promise.resolve('applied' as const);
+      },
+    });
+    const run = runner([failing]);
+    try {
+      const owner = await householdOwner();
+      const created = await appendPropertyCreated(owner.householdId, owner.userId);
+      const failed = () =>
+        failures('event-consumer:customer-identity.fixture-step', created.eventId);
+      await run.dispatch();
+      await until(async () => (await failed()).length === 1);
+      expect(attempts).toBe(2);
+      expect(handled).toEqual([]);
+      expect(await failed()).toEqual([
+        { last_error_code: 'PROVIDER_OUTCOME_UNKNOWN', status: 'open', attempt_count: 2 },
+      ]);
+      expect(
+        await ta().rows(
+          "SELECT 1 FROM platform.idempotency_records WHERE idempotency_key = $1 AND operation = 'event-consumer:customer-identity.fixture-step'",
+          [created.eventId],
+        ),
+      ).toEqual([]);
     } finally {
       await run.stop();
     }
