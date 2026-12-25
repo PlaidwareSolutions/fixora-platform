@@ -130,6 +130,7 @@ export const stubIntent = (n: number, overrides: Partial<StubIntent> = {}): Stub
   reconciliation_item_id: null,
   refund_id: null,
   provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+  provider_read: null,
   ...overrides,
 });
 

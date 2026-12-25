@@ -795,6 +795,22 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **`AuthorizePayment`, `AdjustAuthorization` and `RefundPayment`** are refused with `EARLIER_ANSWER_IN_CONFLICT` also when the contradiction about the earlier request is saved and the item is not open yet. A person's check of that request counts from the moment its call answered.
 - **`RetryFailedPayout`** is refused (`EARLIER_ANSWER_IN_CONFLICT`) also when the contradicting answer is saved and the item is not open yet. Staff then see no item until the sweep has run. An answer that agrees delays nothing.
 
+# Amendment 2026-12-24: a refund that was paid although its request was closed (G-COM-005-13; sections 7, 8 and 15)
+
+**Status: in force for test money only; looked at again before live keys.** The recommended options, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Recorded on ADR-0019 PC-5, second amendment of 2026-12-24. Implementation record: `docs/implementation/FIX-COM-005-plan.md`.
+
+- **Section 7: `ReconcilePayment` also serves a refund whose request was closed without a result.** `READ` keeps what the provider's own record shows for exactly that refund and moves nothing. `CONFIRM` names that read (`provider_read_id`) and records the refund as paid; the payment moves as for any completed refund. Nobody types a result.
+- **Refused** (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`): `OPEN` while the call's own answer may still come; `NOTHING_TO_CONFIRM` when nothing was read, or the read did not show it paid; `READ_REPLACED` when a newer read exists; `REPORT_DISAGREES` when a provider report stands against the read; `SECOND_PERSON_NEEDED` for whoever closed an alert about conflicting answers on this refund; `RESOLVED` once it is recorded.
+- **Who.** One staff member, as for every `ReconcilePayment`: two factors within 15 minutes, a reason, never the payer, never a member of the payee company.
+- **Until it is recorded.** While the latest read that found anything says paid, no other refund of that payment is asked for or sent (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_REQUEST_UNDECIDED`), because the money may have moved. A read that shows it as not paid lifts this.
+- **A refund shown as paid is not sent again.** `RetryDeclinedRefund` is refused (`REFUND_REPORTED_PAID`), when staff ask and in the claim. If the refund was replaced already, the read makes it count again and the new one is not sent. This settles the first case that the declined-refund amendment left open; the next amendment settles the second, a new refund that was not sent.
+- **One refund at the provider is one refund here.** A confirmation is refused when another refund of the payment already holds that reference (`PROVIDER_REFERENCE_MISMATCH`).
+- **Alerts.** A read that shows the refund as paid opens `CONFIRMATION_REQUIRED`, unless that alert or one about conflicting answers is open. The last such alert cannot be closed by hand (`CONFIRMATION_WAITING`). The confirmation closes every open item about that request, an open alert about conflicting answers included: the provider's record is the answer to them.
+- **Later reports, and the call's own late answer.** One that says the same changes nothing. One that says otherwise moves nothing and opens an alert.
+- **Section 8.** `getPaymentAsStaff` shows the latest read of each refund request (`provider_read`).
+- **Section 15.** `payment.reconcile.read` records who asked and why, `payment.reconcile.read-result` what the provider's record said, and `payment.reconcile.confirm` who confirmed which read.
+- **Not covered.** A refund shown as not paid stays with a person. A charge that worked but reads as declined is G-COM-005-12.
+
 # Amendment 2026-12-24: a refund that was never sent may be withdrawn (G-COM-005-13; sections 7, 8, 15 and 17)
 
 **Status: in force for test money only; looked at again before live keys.** The recommended options, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). Implementation record: `docs/implementation/FIX-COM-005-plan.md`. The text above is unchanged; this amendment adds to it.

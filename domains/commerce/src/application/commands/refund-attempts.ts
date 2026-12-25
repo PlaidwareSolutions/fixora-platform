@@ -6,6 +6,7 @@ import {
   type RefundStanding,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
+import { isShownPaidOnly } from './closed-refund.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -83,6 +84,8 @@ export async function readRefundStanding(
   for (const intent of intents) {
     if (!(await isProvenDecline(tx, intent))) declineProven = false;
     if (await runtime.providerEvents.hasReportedRefund(tx, intent.operationId)) paidReported = true;
+    // G-COM-005-13: the provider's own record shows it paid, and nobody recorded that yet
+    if (await isShownPaidOnly(runtime, tx, intent)) paidReported = true;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   return Object.freeze({

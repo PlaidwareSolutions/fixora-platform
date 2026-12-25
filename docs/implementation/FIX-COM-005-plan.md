@@ -568,6 +568,39 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 
 **Broken by hand, each caught and restored (19).** Sent more than once; any answer as proof; reports not read, or read only when joined; the chain; open items; the same person after a conflict; no check before the call; the payment not locked there; a paid report that does not count again, is kept under the declined item, or opens an item each time; a failed refund that still counts; the company; the declined item left open; the version not read again; the payer sees both; the new status published; the old refund not named. **Not caught, on their own (3).** In the chain, reading the reports and reading the status each cover for the other; without both, two tests fail. The refusal while a reported dispute waits has no test here: the first refund is already refused then, so the case cannot be set up in order.
 
+## A refund that was paid although its request was closed (G-COM-005-13, 2026-12-24, its own pull request)
+
+**The case.** Staff refund $50. Stripe declines, so Fixora closes the request and a person gets an item. Later Stripe's own record shows the $50 as paid. Before this change nothing could record it: the refund stayed `REQUESTED` for good.
+
+| # | Decision | Rejected |
+| --- | --- | --- |
+| C-1 | `ReconcilePayment` serves it, with the same route, permission and actions as every other lost answer | A new command and route |
+| C-2 | What the read showed is kept in `platform.payment_closed_call_reads` (migration 0155), append only | Changing the call's row: it keeps the provider's first answer |
+| C-3 | `CONFIRM` names the read; the newest one counts | Confirming "whatever is latest": a colleague's newer read would be confirmed unseen |
+| C-4 | The request keeps `RECONCILIATION`; the completed refund itself says that the step is recorded (`isStepRecorded`), so later news is compared, not applied | Reopening a request: its resolution is written once |
+| C-5 | Reports are judged when confirming: "not paid" received since the read began, by the database's clock, and "paid" with another reference or amount at any time | Judging only open alerts: a person can close those |
+| C-6 | The confirmation closes every open item about the request | Leaving an alert open that the confirmation answered |
+| C-7 | A finding "not paid" cannot be confirmed: there is nothing to record | A new state for it; that is the declined-refund rule |
+| C-8 | A refund shown as paid holds back every other refund of the payment until it is recorded: one check (`earlierRequestInTheWay`, G-COM-002-14), used when staff ask and in the claim | Judging by open alerts: a person can close those |
+| C-9 | It holds until a read shows the refund as not paid. A failed read or "nothing" does not lift it | The latest read alone: one failed read would allow a second refund |
+| C-10 | A read that shows it paid opens its own alert, and the last one cannot be closed by hand | Counting on the "declined" alert: it does not say the refund was paid |
+| C-11 | Another refund that holds the same reference is refused in the refund's own transition, so answers and reports are covered too | A database constraint: every recording takes the payment's version, so two cannot pass at once, and a constraint would fail the transaction that saves the provider's answer instead of telling a person |
+
+**Acceptance mapped to tests.**
+
+- `closed-refund.integration.test.ts` (Commerce): the read moves nothing; the confirmation records and publishes once; the binding to account, payment, amount and currency; everything that does not count; each change between the read and the confirmation; who may confirm; late reports in both directions; two confirmations at once; a confirmation and a contrary report at once; what is refused while the refund waits to be recorded; one provider refund for two refunds; the call's own late answer; the sweep joining a report kept since before the call.
+- `calls.integration.test.ts` (payments): what counts, how the read is bound, the latest read, append only.
+- `commerce.test.ts` and `commerce-matrix.integration.test.ts` (API): the field, and every kind of person.
+
+**Not proven.** Whether Stripe ever pays a refund it declined: only its sandbox can show that, before live keys. Fixora cannot see a change that it neither read nor was told about.
+
+**With the declined-refund change** (sending a declined refund again):
+
+- A refund whose record shows it as paid is not sent again (`REFUND_REPORTED_PAID`), when staff ask and in the claim, also if a later read finds nothing.
+- If it was replaced already, the read makes it count again (`FAILED` to `REQUESTED`) in the transaction that opens its alert. The new refund is then not sent. If that one was paid too, both are recorded, because both were paid.
+
+**With the kept answers** (G-COM-002-13): a call's own late "succeeded" that was saved and not compared is compared by the next sweep with the refund a person recorded. One that agrees opens nothing; another refund reaches a person once.
+
 ## A refund that was never sent may be withdrawn (G-COM-005-13, 2026-12-24, its own pull request)
 
 | ID | Topic | Decision |
@@ -577,7 +610,8 @@ Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026
 | W-3 | What it becomes | `FAILED`, as a refund that was replaced. No migration, no new state |
 | W-4 | Locks | The request, then the payment. The claim writes its call record before it locks the request, and is undone when the request is closed |
 | W-5 | In which states | Also `REFUNDED` and `DISPUTED`, where the refund can be left over |
+| W-6 | A report that joined no call (it names our request and another reference) | It is news about money all the same: it stops the withdrawal of the refund that took its place, and every further refund of the payment |
 
-**Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (7): the result and its audit; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
+**Tests:** `refund-retry.integration`, "a refund that was never sent is withdrawn" (9): the result and its audit; a refund it replaced, reported as paid under another reference; a report about a withdrawn refund; an item closed before; every refund that was sent; one waiting, reported as paid, completed, or of another payment; who may; the send holding the request first; a withdrawal racing the send that Fixora stops.
 
-**Broken by hand (12), each restored.** Caught: a sent refund, a reported one, a waiting one and one already withdrawn accepted; a member of the company; the item left open; the provider asked after all; the refund not marked failed. **Not caught on their own (4).** The payer: the domain rule refuses the payer too. The version is compared twice, before and under the lock, and each covers for the other. The lock on the request: once a request is closed nothing can send it, and a report locks the payment, so the payment's lock is enough. It is kept so that every path takes its locks in one order.
+**Broken by hand (14), each restored.** Caught: a sent refund, a reported one, one that replaced a reported one, a further refund while a refund that does not count is reported as paid, a waiting one and one already withdrawn accepted; a member of the company; the item left open; the provider asked after all; the refund not marked failed. **Not caught on their own (4).** The payer: the domain rule refuses the payer too. The version is compared twice, before and under the lock, and each covers for the other. The lock on the request: once a request is closed nothing can send it, and a report locks the payment, so the payment's lock is enough. It is kept so that every path takes its locks in one order.

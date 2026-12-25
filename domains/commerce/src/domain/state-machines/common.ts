@@ -213,7 +213,8 @@ export const PRECONDITIONS = Object.freeze([
   'PROVIDER_REPORTED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',
-  // review m3: the provider names another payout object than the one recorded
+  // review m3: the provider names another payout object than the one recorded; G-COM-005-13: or a
+  // refund that another refund of the payment already holds
   'PROVIDER_REFERENCE_MISMATCH',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];

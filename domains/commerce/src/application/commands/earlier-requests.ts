@@ -12,6 +12,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
+import { isShownPaidOnly } from './closed-refund.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -92,7 +93,8 @@ export function isCheckByPerson(
 /**
  * The first earlier request of the same kind that is in the way. A hold is looked for on every
  * payment of the work order, because a new card means a new payment; a raise and a refund on their
- * own payment. `except` is the request about to be sent.
+ * own payment. `except` is the request about to be sent. A refund the provider's own record shows as
+ * paid, and which nobody recorded yet, is in the way whatever its call answered (G-COM-005-13).
  */
 export async function earlierRequestInTheWay(
   runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'payments' | 'intents'>,
@@ -119,6 +121,7 @@ export async function earlierRequestInTheWay(
       if (failed && (await runtime.providerEvents.hasReportedRefund(tx, intent.operationId))) {
         return 'EARLIER_REQUEST_UNDECIDED';
       }
+      if (await isShownPaidOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
   }
   return undefined;

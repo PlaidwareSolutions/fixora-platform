@@ -309,7 +309,7 @@ const BY_DETAIL: Readonly<
       ),
       PROVIDER_REFERENCE_MISMATCH: entry(
         'refetch',
-        'The provider’s answer is about another payout',
+        'The provider’s answer is about another payout or refund',
         `Tell the commerce lead. ${NOTHING}`,
       ),
     }),
@@ -403,6 +403,16 @@ const BY_DETAIL: Readonly<
         'refetch',
         'The provider was asked again after the answer you saw',
         `Look at the newer answer before you confirm. ${NOTHING}`,
+      ),
+      CONFIRMATION_WAITING: entry(
+        'refetch',
+        'The provider shows this refund as paid',
+        `Confirm it on the payment’s page first; that closes the item. Until then nothing more of this payment can be refunded. ${NOTHING}`,
+      ),
+      SECOND_PERSON_NEEDED: entry(
+        'keep',
+        'Another staff member must confirm this',
+        `You closed an item about two answers that disagree on this same request. Ask a staff member who closed no such item. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',
