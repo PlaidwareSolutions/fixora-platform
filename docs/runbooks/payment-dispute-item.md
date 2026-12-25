@@ -22,7 +22,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## Two people
 
-Whoever closes an item about a dispute can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. Whoever asked for a check of the disputes (below) is refused in the same way. If several people each did one of these, each of them is refused. **So let one person ask for the check and close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
+Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. Whoever asked for a check of the disputes (below) is refused in the same way. If several people each did one of these, each of them is refused. **So let one person ask for the check and close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
 **If you already released this payout, do not close a new dispute item on the payment, and do not ask for a check.** When the payout has not gone out yet, either one stops it for good, and no command sends it later (G-COM-005-9). Let someone else do it.
 
@@ -79,6 +79,8 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A payment can have two such items:** the first shows zero, and a later one shows the difference. Close both once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
+**Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
+
 The payment still shows `DISPUTED` after a win. That is expected, and it cannot be refunded.
 
 ## What never to write in a reason
@@ -91,3 +93,20 @@ A long reference number is sometimes refused by chance. Write only its last four
 
 1. **Look for open `PROVIDER_FACT_REFUSED` items about a dispute.** The version before this one (pull request #734) used that kind also for a dispute Fixora could not record. Their kind does not change. Treat each as `DISPUTE_NOT_RECORDED` above.
 2. **Replace all `fixora-worker` instances together.** An old worker does not know the new kind and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again, as [Redelivering one event to one consumer](event-redelivery.md) describes.
+
+## An item that names no payment (`UNMATCHED_...`)
+
+The provider reported something that Fixora cannot match to a payment (G-COM-004-9). Nothing at Fixora has changed because of it.
+
+| Item kind | What it usually means |
+| --- | --- |
+| `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard |
+| `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
+| `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
+| `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours |
+
+1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
+2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, and it does not warn you yet (a warning is decided for test money, not built).
+3. Close the item (`ResolveUnmatchedReconciliationItem`) and write in the reason what you found. Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
+
+If the provider reports something new about the same record later, you get a new item.

@@ -35,6 +35,7 @@ import {
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { consumedFactRepository } from '../../infrastructure/repositories/consumed-fact-repository.js';
 import {
+  paymentRepository,
   providerEventRepository,
   reconciliationRepository,
 } from '../../infrastructure/repositories/repositories.js';
@@ -149,7 +150,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
   async function dispute(
     eventId: string,
     input: {
-      readonly reference: string;
+      readonly reference: string | null;
       readonly charge: string | null;
       readonly stage: PaymentDisputeStage;
       readonly amount: Money | null;
@@ -955,12 +956,15 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect(fake.scripts.createPayout.callCount).toBe(0);
 
     // a second run, and the same dispute reported again, change nothing
-    const count = appended.length;
+    // (a report another test left behind may get its own item in the same run: it names no payment)
+    const published = () =>
+      appended.filter((e) => JSON.stringify(e.payload).includes(paymentId)).length;
+    const count = published();
     await sweepAfter(30);
     expect(
       await dispute(`${evt}_2`, { reference, charge, stage: 'UPDATED', amount: job.price }),
     ).toMatchObject({ disposition: 'KEPT' });
-    expect(appended.length).toBe(count);
+    expect(published()).toBe(count);
     expect(await itemsOf(paymentId)).toHaveLength(1);
   });
 
@@ -1211,16 +1215,20 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['DISPUTE_NOT_RECORDED']);
   });
 
-  test('G-COM-005-7: a dispute that names no charge reaches no payment: no item on it, and its payout stays eligible (an open gap)', async () => {
+  test('G-COM-005-7: a dispute that names no charge reaches a person as an item of its own; no payment has it, and a payout is not stopped (a warning is decided, not built)', async () => {
     await drainCaptures();
     const job = seedJob(world);
     const { charge, reference, evt } = refs();
     const paymentId = await captured(job, charge);
     await dispute(evt, { reference, charge: null, stage: 'OPENED', amount: job.price });
     await sweepAfter(11);
-    const { evaluated } = await payable(job, paymentId, charge);
-    // records the behaviour the register entry describes; the entry's remedy changes this
+    await sweepAfter(30);
+    expect(await unmatchedOf([evt])).toEqual([
+      expect.objectContaining({ kind: 'UNMATCHED_DISPUTE', status: 'OPEN', payment_id: null }),
+    ]);
     expect(await itemsOf(paymentId)).toEqual([]);
+    // decided for test money: a warning, no stop; not built (docs/implementation/G-COM-004-9-plan.md 4)
+    const { evaluated } = await payable(job, paymentId, charge);
     expect(evaluated.data.eligibility).toMatchObject({ eligible: true, reasons: [] });
   });
 
@@ -1279,6 +1287,241 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     await sweepAfter(60 * 24 + 1);
     expect(await listed()).toEqual([]);
     expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
+  });
+
+  /** The items about no payment that the provider's reports with these event ids opened. */
+  const unmatchedOf = (eventIds: readonly string[]) =>
+    rows<{
+      id: string;
+      kind: string;
+      status: string;
+      payment_id: string | null;
+      payout_id: string | null;
+      version: number;
+      difference_minor: string;
+    }>(
+      `SELECT i.id, i.kind, i.status, i.payment_id, i.payout_id, i.version,
+              i.difference_minor::text AS difference_minor
+         FROM commerce.reconciliation_items i
+         JOIN commerce.provider_events e ON e.id = i.provider_event_id
+        WHERE e.provider_event_id = ANY($1) AND i.kind LIKE 'UNMATCHED_%'
+        ORDER BY i.detected_at, i.id`,
+      [eventIds],
+    );
+  /** A dispute kept with no payment although its capture is recorded: the race the sweep joins. */
+  async function recordKeptDispute(
+    tx: Transaction,
+    input: { readonly eventId: string; readonly reference: string; readonly charge: string },
+  ): Promise<void> {
+    await recordTestWebhookReceipt(tx, fake.providers.provider, input.eventId);
+    const event = await providerEventRepository.recordProviderEvent(tx, {
+      provider: fake.providers.provider,
+      providerEventId: input.eventId,
+      eventKind: 'DISPUTE_CONFIRMED',
+      providerObjectReference: input.reference,
+      occurredAt: AT,
+      receivedAt: world.now,
+    });
+    await providerEventRepository.recordProviderEventFact(tx, {
+      providerEventId: event.id,
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      amount: usd(500n),
+      echoedOperationId: null,
+      ask: { kind: 'NONE' },
+      dispute: { stage: 'OPENED', disputedReference: input.charge },
+      needsConfirmation: false,
+      disposition: 'KEPT',
+      reconciliationItemId: null,
+      recordedAt: world.now,
+    });
+  }
+  const closeUnmatched = (
+    item: { readonly id: string; readonly version: number } | undefined,
+    userId: string = STAFF,
+  ) =>
+    inTx((tx) =>
+      app.commands.resolveUnmatchedReconciliationItem(tx, {
+        actor: person(userId),
+        reconciliationItemId: item?.id,
+        reason: 'looked at the provider: no charge of ours yet',
+        expectedVersion: item?.version,
+      }),
+    );
+  const DAY = 60 * 24 + 1;
+
+  test.each([true, false])(
+    'G-COM-004-9 D-4: the item of an unmatched dispute (closed before a late capture: %s) never lets that payout go',
+    async (closed) => {
+      await drainCaptures();
+      const job = seedJob(world);
+      const { charge, reference, evt } = refs();
+      const { paymentId, answered } = await captureAsked(job, charge);
+      await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+      await sweepAfter(DAY);
+      const [item] = await unmatchedOf([evt]);
+      expect(item).toMatchObject({ kind: 'UNMATCHED_DISPUTE', status: 'OPEN', payment_id: null });
+      // the report itself is not concluded and names no item: that is what keeps it blocking
+      expect(await sweptOf(evt)).toBeUndefined();
+      if (closed) await closeUnmatched(item);
+
+      // the capture arrives late: the payout is refused before any run joins the dispute
+      await answered();
+      const { evaluated, release, stateNow } = await payable(job, paymentId, charge);
+      expect(evaluated.data.eligibility).toMatchObject({
+        eligible: false,
+        reasons: ['DISPUTE_RECORDED'],
+      });
+      await app.jobs.evaluatePayouts();
+      expect(await stateNow()).toBe('NOT_ELIGIBLE');
+      expect((await appRejection(askRefund(paymentId, 500n))).details).toEqual({
+        precondition: 'DISPUTE_REPORTED',
+      });
+
+      // and after a run joined it
+      await sweepAfter(DAY);
+      expect(await sweptOf(evt)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
+      expect((await evaluatedAgain(paymentId))?.reasons).toContain('DISPUTE_RECORDED');
+      await appRejection(release());
+      expect(await stateNow()).toBe('NOT_ELIGIBLE');
+      expect(fake.scripts.createPayout.callCount).toBe(0);
+      expect((await itemsOf(paymentId)).map((i) => i.kind)).toEqual(['DISPUTE_OPENED']);
+      expect(await unmatchedOf([evt])).toHaveLength(1);
+    },
+  );
+
+  test('G-COM-004-9 D-4: a dispute that names its charge and is concluded with no payment never names its item, so closing it does not free the payout', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    // reported while no capture is found (as before the capture), and concluded by a run that still
+    // cannot find it
+    const blind = {
+      ...runtimeFor(db(), world, fake.providers),
+      payments: { ...paymentRepository, lockPaymentOfCapture: () => Promise.resolve(undefined) },
+    };
+    await inTx((tx) => recordKeptDispute(tx, { eventId: evt, reference, charge }));
+    await reconcileProviderFactsSweep(blind, { now: new Date(world.now.getTime() + 11 * 60_000) });
+    expect(await sweptOf(evt)).toEqual({ outcome: 'AWAITING_PERSON', awaiting_code: 'DISPUTE' });
+    const [item] = await unmatchedOf([evt]);
+    await closeUnmatched(item);
+    const { evaluated } = await payable(job, paymentId, charge);
+    expect(evaluated.data.eligibility?.reasons).toContain('DISPUTE_RECORDED');
+  });
+
+  test('G-COM-004-9 row 6: many runs, runs at once and more reports of one unmatched dispute open one item', async () => {
+    const { charge, reference, evt } = refs();
+    const report = (step: string) =>
+      dispute(`${evt}_${step}`, { reference, charge, stage: 'UPDATED', amount: usd(500n) });
+    const all = ['1', '2', '3'].map((step) => `${evt}_${step}`);
+    await report('1');
+    await report('2');
+    await sweepAfter(60 * 24 - 1);
+    expect(await unmatchedOf(all)).toEqual([]);
+    await Promise.all([sweepAfter(DAY), sweepAfter(DAY), sweepAfter(DAY)]);
+    await sweepAfter(DAY + 5);
+    const [item, ...more] = await unmatchedOf(all);
+    expect(more).toEqual([]);
+    expect(item).toMatchObject({ payout_id: null, difference_minor: '0' });
+    await closeUnmatched(item);
+    await sweepAfter(DAY + 10);
+    expect(await unmatchedOf(all)).toHaveLength(1);
+
+    // a later step of the dispute, reported after the item was opened, is news: one new item
+    world.now = new Date(world.now.getTime() + 60_000);
+    await report('3');
+    await sweepAfter(DAY);
+    await sweepAfter(DAY + 5);
+    expect((await unmatchedOf(all)).map((i) => i.status)).toEqual(['RESOLVED', 'OPEN']);
+  });
+
+  test('G-COM-004-9 D-3: an open item covers a later step of the same dispute; a dispute of another provider with that reference gets its own', async () => {
+    const { charge, reference, evt } = refs();
+    const step = (n: number, provider?: string) =>
+      dispute(
+        `${evt}_${String(n)}`,
+        { reference, charge, stage: 'UPDATED', amount: usd(500n) },
+        provider,
+      );
+    await step(1);
+    await sweepAfter(DAY);
+    expect(await unmatchedOf([`${evt}_1`])).toHaveLength(1);
+    // reported an hour after the item was opened, and nobody has closed the item
+    world.now = new Date(world.now.getTime() + 2 * DAY * 60_000);
+    await step(2);
+    await sweepAfter(DAY);
+    expect(await unmatchedOf([`${evt}_1`, `${evt}_2`])).toHaveLength(1);
+    await step(3, 'another-provider');
+    await sweepAfter(DAY);
+    expect(await unmatchedOf([`${evt}_3`])).toHaveLength(1);
+  });
+
+  test('G-COM-004-9 D-3: a dispute without a reference of its own is covered by its own item on every later run', async () => {
+    const { charge, evt } = refs();
+    await dispute(evt, { reference: null, charge, stage: 'OPENED', amount: usd(500n) });
+    for (const minutes of [DAY, DAY + 5, DAY + 10]) await sweepAfter(minutes);
+    const [item, ...more] = await unmatchedOf([evt]);
+    expect(more).toEqual([]);
+    await closeUnmatched(item);
+    await sweepAfter(DAY + 15);
+    expect(await unmatchedOf([evt])).toHaveLength(1);
+  });
+
+  test('G-COM-004-9: a report whose payment is known opens no unmatched item, also when its receipt is gone', async () => {
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const paymentId = await captured(job, charge);
+    const report = { reference, charge, stage: 'OPENED', amount: job.price } as const;
+    expect(await dispute(evt, report, undefined, false)).toMatchObject({ disposition: 'APPLIED' });
+    await sweepAfter(11);
+    expect(await sweptOf(evt)).toEqual({ outcome: 'AWAITING_PERSON', awaiting_code: 'NO_RECEIPT' });
+    expect(await unmatchedOf([evt])).toEqual([]);
+    expect((await itemsOf(paymentId)).map((item) => item.kind)).toEqual(['DISPUTE_OPENED']);
+  });
+
+  test('G-COM-004-9: a run whose list is older than another run concludes nothing twice', async () => {
+    await drainCaptures();
+    const job = seedJob(world);
+    const { charge, reference, evt } = refs();
+    const { answered } = await captureAsked(job, charge);
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+    await dispute(`${evt}_none`, { reference: null, charge: null, stage: 'OPENED', amount: null });
+    const ids = [(await eventRow(evt))?.id ?? '', (await eventRow(`${evt}_none`))?.id ?? ''];
+    const real = runtimeFor(db(), world, fake.providers);
+    const read = await Promise.all(
+      ids.map((id) => inTx((tx) => providerEventRepository.loadSweepFact(tx, id))),
+    );
+    const before = read.flatMap((fact) => (fact === undefined ? [] : [fact]));
+    // the other run: the charge is recorded, the dispute joined, the other report with a person
+    await answered();
+    await sweepAfter(DAY);
+    const stale = {
+      ...real,
+      providerEvents: {
+        ...providerEventRepository,
+        listSweepFacts: () => Promise.resolve(before),
+        listUntoldDisputes: () => Promise.resolve(ids),
+        // what this run read first; the read under the lock is the real one
+        loadSweepFact: (
+          tx: Transaction,
+          id: string,
+          options?: Parameters<typeof providerEventRepository.loadSweepFact>[2],
+        ) =>
+          options?.lock === true
+            ? providerEventRepository.loadSweepFact(tx, id, options)
+            : Promise.resolve(before.find((fact) => fact.event.id === id)),
+      },
+    };
+    const { outcomes } = await reconcileProviderFactsSweep(stale, {
+      now: new Date(world.now.getTime() + DAY * 60_000),
+    });
+    expect(outcomes).toMatchObject({ fact_already_swept: 2 });
+    expect(outcomes.fact_failed).toBeUndefined();
+    expect(outcomes.unmatched_dispute_item_opened).toBeUndefined();
+    expect(await unmatchedOf([evt])).toEqual([]);
+    expect(await unmatchedOf([`${evt}_none`])).toHaveLength(1);
   });
 
   test('G-COM-005-2: a dispute of another charge, or of another provider, stops nothing', async () => {
@@ -2201,6 +2444,92 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           }),
         );
         await closeAll(ready.paymentId, undefined, STAFF);
+        await ready.release(STAFF);
+        expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+      });
+
+      /**
+       * G-COM-004-9 (review of #772): the dispute waited a day for its charge, so its item names no
+       * payment. The capture then arrived, the dispute was joined, and the homeowner lost it.
+       */
+      async function endedAfterUnmatched(closedEarly: boolean, closer: string) {
+        const early: string[] = [];
+        const ready = await withPayout(async ({ report, evt }) => {
+          await report('OPENED', OPENED_AT);
+          early.push(`${evt}_1`);
+          await sweepAfter(DAY);
+          if (closedEarly) await closeUnmatched((await unmatchedOf(early))[0], closer);
+        });
+        await sweepAfter(0);
+        await ready.report('CLOSED_WON', CLOSED_AT);
+        await closeAll(ready.paymentId, undefined, OTHER_STAFF);
+        if (!closedEarly) {
+          // the payment's own items are closed; the item without a payment still holds the payout
+          expect(await evaluatedAgain(ready.paymentId)).toMatchObject({ eligible: false });
+          await closeUnmatched((await unmatchedOf(early))[0], closer);
+        }
+        expect((await unmatchedOf(early)).map((item) => item.status)).toEqual(['RESOLVED']);
+        await evaluated(ready);
+        return ready;
+      }
+
+      test.each([
+        ['before the charge arrived', true],
+        ['last, after the dispute ended', false],
+      ] as const)(
+        'whoever closed the UNMATCHED_DISPUTE item %s is refused the release and a retry; another person does both',
+        async (_when, closedEarly) => {
+          const ready = await endedAfterUnmatched(closedEarly, STAFF);
+          await secondPerson(ready.release(STAFF));
+          expect(await ready.stateNow()).toBe('HOLD');
+          const followUp = await sendOf(ready, THIRD_STAFF);
+          fake.scripts.createPayout.script(
+            succeed({
+              status: 'DECLINED',
+              providerReference: `po_${randomUUID().slice(0, 8)}`,
+              amount: null,
+              occurredAt: AT,
+            }),
+          );
+          await app.payoutCalls.advance(followUp);
+          expect(await ready.stateNow()).toBe('FAILED');
+          await secondPerson(ready.retry(STAFF));
+          await ready.retry(THIRD_STAFF);
+          expect(await ready.stateNow()).toBe('RELEASE_PENDING');
+        },
+      );
+
+      test('an UNMATCHED_DISPUTE item closed by the releaser between the release and the call: nothing is sent', async () => {
+        const ready = await withPayout();
+        const followUp = await sendOf(ready, STAFF);
+        await ended(ready);
+        await closeAll(ready.paymentId, undefined, OTHER_STAFF);
+        // no path opens this item once the charge is recorded, so the test writes it
+        const report = await eventRow(`${ready.evt}_1`);
+        const item = await inTx((tx) =>
+          reconciliationRepository.createReconciliationItem(tx, {
+            id: randomUUID(),
+            kind: 'UNMATCHED_DISPUTE',
+            providerEventId: report?.id ?? '',
+            difference: usd(0n),
+            detectedAt: world.now,
+          }),
+        );
+        await closeUnmatched(item, STAFF);
+        expect(await app.payoutCalls.advance(followUp)).toMatchObject({
+          kind: 'RECONCILIATION',
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+          resolved: true,
+        });
+        expect(fake.scripts.createPayout.callCount).toBe(0);
+      });
+
+      test('an UNMATCHED_DISPUTE item about another charge, or one another person closed, refuses nobody', async () => {
+        const { charge, reference, evt } = refs();
+        await dispute(evt, { reference, charge, stage: 'OPENED', amount: usd(500n) });
+        await sweepAfter(DAY);
+        await closeUnmatched((await unmatchedOf([evt]))[0], STAFF);
+        const ready = await endedAfterUnmatched(false, OTHER_STAFF);
         await ready.release(STAFF);
         expect(await ready.stateNow()).toBe('RELEASE_PENDING');
       });

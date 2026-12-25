@@ -588,9 +588,26 @@ export interface ReconciliationRepository {
     limit: number,
   ): Promise<readonly ReconciliationItem[]>;
   /**
+   * G-COM-004-9: serialises, until the transaction ends, everyone who may open an item about this
+   * object of the provider (a refund, a dispute, a payout), so two reports of it open one item.
+   */
+  lockProviderObject(tx: Transaction, provider: string, providerReference: string): Promise<void>;
+  /**
+   * G-COM-004-9 (plan D-3): the item of `kind` about no payment that already covers the report: its
+   * own, or one about the same provider object that is `OPEN` or was opened after the report was
+   * recorded (the person who looked saw it). `undefined`: nobody has been told.
+   */
+  findUnmatchedItemFor(
+    tx: Transaction,
+    providerEventId: string,
+    kind: string,
+  ): Promise<string | undefined>;
+  /**
    * G-COM-005-4: whether this person closed any item about a dispute of the payment. A
-   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute. Whoever
-   * asked the provider for the payment's disputes counts as well (G-COM-005-5).
+   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute. An
+   * `UNMATCHED_DISPUTE` item names no payment, so it counts when its report turned out to be about a
+   * dispute of this one (G-COM-004-9).
+   * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
@@ -837,6 +854,14 @@ export interface ProviderEventRepository {
   ): Promise<readonly (string | null)[]>;
   /** G-COM-005-2: kept disputes recorded before `recordedBefore` whose charge no capture holds. */
   countUnjoinedDisputes(tx: Transaction, input: { readonly recordedBefore: Date }): Promise<number>;
+  /**
+   * G-COM-004-9 (plan section 2, row 6): of those disputes, the ones no `UNMATCHED_DISPUTE` item
+   * covers yet, oldest first. They stay unconcluded, so a late capture still joins them.
+   */
+  listUntoldDisputes(
+    tx: Transaction,
+    input: { readonly recordedBefore: Date; readonly limit: number },
+  ): Promise<readonly string[]>;
   /**
    * G-COM-005-2: whether the provider reported a dispute of a capture of this payment that nobody has
    * dealt with: still to be joined, or handed to a person whose item is `OPEN`. A report the provider

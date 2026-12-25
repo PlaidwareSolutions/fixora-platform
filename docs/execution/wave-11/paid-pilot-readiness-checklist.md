@@ -408,6 +408,8 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-53 | G-COM-005-7: a dispute that names no charge does not stop its payout | Engineering | blocking | "Blocks live keys" |
 | Z-54 | G-COM-002-13: a contradicting payout or payment answer can be lost, and a second payout sent | Engineering | blocking | "Blocks live keys" |
 | Z-55 | G-COM-002-14: a second hold, raise or refund can be sent while the first may still succeed | Engineering | blocking | "Blocks live keys" |
+| Z-56 | G-COM-004-9: an older `fixora-worker` refuses version 2 of the reconciliation event | Person with Railway access | not checked | Before version 2 is published in Production, see in Railway that only the new worker runs (`docs/implementation/G-COM-004-9-plan.md` section 6). GitHub's status is not enough there |
+| Z-61 | G-COM-005-5 and G-COM-005-8: the staff check of a payment's disputes has not run against the Stripe sandbox, and three rules taken for test money are to be looked at again | Owner; engineering | blocking | "Blocks live keys"; built for test money |
 
 ## 14. Refusals that stay
 

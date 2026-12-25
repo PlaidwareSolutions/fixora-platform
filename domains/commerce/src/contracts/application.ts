@@ -105,6 +105,11 @@ import {
   resolveReconciliationItemCommand,
 } from '../application/commands/reconcile.js';
 import {
+  type ResolveUnmatchedItemData,
+  type ResolveUnmatchedItemInput,
+  resolveUnmatchedItemCommand,
+} from '../application/commands/unmatched-items.js';
+import {
   COMMERCE_SYSTEM_ACTORS,
   PROVIDER_ANSWER_ACTOR,
   PROVIDER_WEBHOOK_ACTOR,
@@ -372,6 +377,8 @@ export type {
   RefundDto,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
+  ResolveUnmatchedItemData,
+  ResolveUnmatchedItemInput,
   RefundPaymentInput,
   StaffPaymentDto,
 };
@@ -455,6 +462,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: CheckPaymentDisputesInput,
     ) => Promise<CheckPaymentDisputesResult>;
+    /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
+    readonly resolveUnmatchedReconciliationItem: (
+      tx: Transaction,
+      input: ResolveUnmatchedItemInput,
+    ) => Promise<CommandResult<ResolveUnmatchedItemData>>;
     /** FIX-COM-002 Part 3 (P3-D5): a staff member evaluates one payout (OD-W6-07 A). */
     readonly evaluatePayoutEligibility: (
       tx: Transaction,
@@ -702,6 +714,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
       checkPaymentDisputes: (tx, input) => checkPaymentDisputesCommand(runtime, tx, input),
+      resolveUnmatchedReconciliationItem: (tx, input) =>
+        resolveUnmatchedItemCommand(runtime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),

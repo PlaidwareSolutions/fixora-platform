@@ -51,7 +51,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-002-2: whether a report about a call is recorded (one)
     // G-COM-005-5: the payment of a recorded dispute, and the start, the record and the latest of a
     // staff check of a payment's disputes (four)
-    expect(entries).toHaveLength(85);
+    expect(entries).toHaveLength(88);
   });
 
   test.each(entries)('$name', async ({ call }) => {

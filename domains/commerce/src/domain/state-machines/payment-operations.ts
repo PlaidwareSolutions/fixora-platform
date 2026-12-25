@@ -490,6 +490,8 @@ export interface CaptureStanding {
   readonly chargeReported: boolean;
   /** An open item that is not about a declined charge. */
   readonly otherItemOpen: boolean;
+  /** The person who asks closed an item that put an earlier attempt in doubt (OD-COM-002-05). */
+  readonly doubtClosedByActor: boolean;
 }
 
 /**
@@ -514,6 +516,7 @@ export function retryDeclinedCapture(
   requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
   requireRetryStillSafe(input);
   if (input.standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
+  if (input.standing.doubtClosedByActor) throw precondition('SECOND_PERSON_NEEDED');
   const capture = heldPrice(payment, input, operation);
   return Object.freeze({ ...keep(payment), capture });
 }

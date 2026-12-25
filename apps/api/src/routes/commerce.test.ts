@@ -43,6 +43,7 @@ const OPERATIONS = [
   // G-COM-005-5: the staff check of every dispute of a payment
   'checkPaymentDisputes',
   'resolveReconciliationItem',
+  'resolveUnmatchedReconciliationItem',
   'getPaymentAsStaff',
   // FIX-OPSW-008: the open reconciliation items
   'listReconciliationItems',
