@@ -641,7 +641,47 @@ Not a founder decision. Example: the homeowner's payment names Ali. Staff then t
 - **Why.** The hold and the charge read the approved price and the state of the work order. They do not ask how its assignment ended, and the work order stays open until the next one replaces it, or a person closes it. After that they are refused.
 - **The contractor is not paid out:** the payout is set up but never becomes payable, because it needs the completion of that work order, which can no longer come.
 - **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-22-plan.md`).** The card entry, the hold, the raise, the charge and another try of a declined charge ask the same question about the assignment, also just before the send. Work the company completed stays payable. A hold already made is G-COM-004-1.
-- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once, no payout becomes payable, and staff can refund it.
+- **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. Nobody is told: G-COM-002-27.
+
+### G-COM-002-27 A charge can land on a job that was taken back during the call, and nobody is told (lead item; found in the review of #883). **Blocks live keys.**
+
+Not a founder decision. Example: staff press charge for Ali's job. While the card provider is working, another staff member takes the job back from Ali. The homeowner is charged for a job that Ali no longer has.
+
+- **What happens now:** the charge is recorded once, as it happened, and Ali's payout never becomes payable. **No item is opened,** so nobody is told that the homeowner paid for nothing.
+- **Giving it back takes two steps.** A full refund of a payment that is only charged is refused (409, `FULL_REFUND_FROM_CAPTURED`, OD-COM-003-01), so staff need two partial refunds.
+- **Owed before any live provider key is composed, not built:** when a charge is recorded, ask once more how the job stands. If it was taken back before the work was completed, open an item for a person. The charge itself stays recorded.
+
+### G-COM-002-23 A refund of a closed or cancelled job was recorded and never sent (lead item; found while building G-COM-002-22). **Blocks live keys until this fix is merged.**
+
+Not a founder decision. Example: a job is closed and staff refund Maria $100. Fixora wrote the refund down, but just before the send it asked whether the job may still be charged. The answer was no, so Maria got nothing.
+
+- **Before:** the refund ended with an item and could not be sent again. It also kept counting, so a new refund of the same money was refused as too much.
+- **Built:** a refund is sent whatever became of the job, also when the job cannot be read. The rule is only for holds, raises and charges.
+- **A refund that was already held back:** staff ask for it again with `RefundPayment` and then close the old item. A refund that ended without reaching the provider no longer counts. An open, unclear, declined or retried one still counts.
+- **Paid twice, found in review and fixed on the branch.** The provider refused a refund of $120, staff asked again, and the first was then reported paid. The second was still sent: $240 on a charge of $125.50. Now all refunds that were or may be paid are added up once more just before the send, and a report that arrives before the send stops it.
+- **What cannot be stopped:** a report that arrives after the second refund was sent. A person gets an item of its own about it.
+- **Not closed, and it keeps blocking live keys after this fix is merged:** a report with no usable name. It names neither Fixora's request nor a refund Fixora knows, so it cannot be joined to the payment and stops nothing: a refused refund that was paid after all could be paid twice. A refused refund often has no reference to match. This is point 5 of G-COM-005-13 (checklist Z-63), and it blocks until the sandbox check shows what Stripe really sends.
+- **Two more found in review, each with an entry of its own that blocks live keys:** G-COM-002-25 and G-COM-002-26.
+- **Closing the old item:** a person closes it, before or after the new refund is sent. Nothing closes it by itself.
+- **What stays:** the old request stays listed as asked for, and never completes.
+- **Checked in reverse:** the check has one caller. A payout, its repeat, a read and a report from the provider do not pass through it. A payout has a check of its own, which asks about the payout and not about the job's price.
+- **Not known:** nothing here was tried with real Stripe.
+
+### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Blocks live keys.**
+
+Not a founder decision. Example: staff refund Maria $120 and the provider refuses the request. A moment later its report says the same: declined. No money moved, but that $120 can no longer be refunded.
+
+- **Proven:** `RefundPayment` answers `REFUND_EXCEEDS_REFUNDABLE`, `RetryDeclinedRefund` answers `DECLINE_NOT_PROVEN`, and closing the item changes nothing. If staff had already asked again and the report comes before the send, the new refund is closed as not sent and the amount is stuck in the same way.
+- **Why:** a refund that took nothing stops counting only when no report at all is about it (`refundsThatTookNothing` asks `hasReportOfCall`). A report that says "declined" is a report too.
+- **It fails closed:** too little can be refunded, never too much. Maria can be paid back only outside Fixora.
+- **Proposed fix, not built (it needs a review of its own):** a report that says declined takes no money. For a refund that was never sent, or whose every attempt was answered with a "no", count it only when a report says anything else than declined. `wasRefundReported` already asks that, also by the references the call named. An attempt with no clear answer ("could not be reached") is not a "no", so that refund keeps counting. The check before the send stays, so a later "paid" report still stops the second refund.
+
+### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys.**
+
+Not a founder decision. Example: staff refund Maria $120. Before it is sent, her bank reports that she disputes the charge. The refund is sent anyway, and the bank may take the same money back as well.
+
+- **Proven:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, is refused. That is not asked again just before the send. The refund goes out once. Fixora then cannot record it, because no refund leaves a `DISPUTED` payment: it stays `REQUESTED`, and a person gets the item `PROVIDER_FACT_REFUSED`.
+- **Likely remedy (owed before any live provider key is composed), not built:** ask it again in the claim, under the payment's lock, for a payment that is `DISPUTED` or has a reported dispute that is not joined yet. Nothing is then sent and a person gets an item. A dispute that is reported after the send cannot be stopped.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
@@ -666,7 +706,7 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 - **Why.** If the first person is wrong, the contractor is paid twice. The two-person rule decided on 2026-12-24 covers disputes only.
 - **Options.** (A) One person may do both (today). (B) The person who closed the conflict may not retry that payout; another staff member must.
 - **Recommendation.** B, the same rule as for disputes.
-- **Settled 2026-12-24 for test money: B. Built 2026-12-25** (FIX-COM-002 plan, Part 18). Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
+- **Settled 2026-12-24 for test money: B. Built 2026-12-25** (FIX-COM-002 plan, Part 18), also for `StartPayoutAgain` (Part 20). Not a separate answer of a part-owner: the lead took the recommended option under a part-owner's standing instruction (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Looked at again before real money.
 - **As before:** staff with two factors within 15 minutes and a reason, never a member of the payee company, audited.
 
 ### OD-COM-002-05 May the person who closed a refund or charge conflict then refund or charge again alone (beside OD-COM-002-04)
@@ -1005,7 +1045,9 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 **Now (fails closed):** a person has the item, and the contractor waits. **Remedy:** a staff command for each, by a dated amendment. Owner: the lead.
 
-**Items 1 and 4 stay visible since 2026-12-24 (`docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **Most such payouts still have no command, so this still blocks live keys.** For "too busy" and "could not be reached", a part-owner allowed a second person to send it again within 24 hours (question A, 2026-12-24, test money only; pull request #764). **Built since 2026-12-24** (`RepeatPayoutRelease`, `docs/implementation/G-COM-005-9-repeat-plan.md`). After the window, or after a repeat that was unclear, refused or declined, no command moves the payout. The `PAYOUT_NOT_CREATED` item of case 2 can still be closed. When only the fee could not be read, the next read that fails opens a new one, so the payout stays in sight (rule E). When the amount differs, staff can ask for one more read (`CheckCaptureAgain`, 2026-12-25, `docs/implementation/G-COM-005-9-check-capture-again-plan.md`): the payout is set up once the amounts are equal, and until then the item cannot be closed. **An amount that never becomes equal has no command and blocks live keys.** When the fee is as large as the share, nothing shows that payout once its items are closed.
+**Items 1 and 4 stay visible since 2026-12-24 (`docs/implementation/G-COM-005-9-plan.md`).** Until then staff could close the item, and nothing showed the payout again. Now the item cannot be closed while the payout is stuck, and the sweep opens a new one where it was closed before. **Many such payouts still have no command, so this still blocks live keys.** One whose answers disagree can be moved (way 1 below). For "too busy" and "could not be reached", a part-owner allowed a second person to send it again within 24 hours (question A, 2026-12-24, test money only; pull request #764). **Built since 2026-12-24** (`RepeatPayoutRelease`, `docs/implementation/G-COM-005-9-repeat-plan.md`). After the window, or after a repeat that was unclear, refused or declined, no command moves the payout. The `PAYOUT_NOT_CREATED` item of case 2 can still be closed. When only the fee could not be read, the next read that fails opens a new one, so the payout stays in sight (rule E). When the amount differs, staff can ask for one more read (`CheckCaptureAgain`, 2026-12-25, `docs/implementation/G-COM-005-9-check-capture-again-plan.md`): the payout is set up once the amounts are equal, and until then the item cannot be closed. **An amount that never becomes equal has no command and blocks live keys.** When the fee is as large as the share, nothing shows that payout once its items are closed.
+
+**A stuck payout whose answers disagree, or that stays unclear (2026-12-24, `docs/implementation/G-COM-005-9-read-stuck-plan.md`).** A person can now ask Stripe about every payout named for the request and confirm what it shows: paid or failed (way 1, built). A lost answer, or a payout not taken, that is still unclear after 24 hours may be sent again once Stripe confirms in writing that it never went out (way 2, not built). The answers to its open points are recommended options taken under the part-owner's standing instruction of 2026-12-24, not separate answers from them; test money only, looked at again before live keys. **Three endings stay open and block live keys:** Stripe paid another amount, two payouts of one request are both paid, or a reported payout cannot be found at Stripe.
 
 **Settled 2026-12-24 for test money. Only A and E are built.** Record: `docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`. Each is looked at again before real money, and this entry still blocks live keys.
 
@@ -1017,6 +1059,7 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 | B, a homeowner's customer record | The same as for the account | **Not a separate answer.** The lead took the recommended option under a part-owner's standing instruction; not on a card |
 | D | Option 1: staff may start it again, every check included, only when no provider-call record exists for any request of the payout | **Not a separate answer.** On a card, but the part-owner picked no option and told the lead to take the recommended ones |
 | D, for a payout withheld for another reason, such as a new claim | The same rule, once that reason is settled | **Not a separate answer.** The lead's recommendation under the same instruction; not shown to the part-owner |
+| C and D in one payout | A payout may be started again when every request of it is closed and either provably never sent (no provider-call record exists, read under the lock that a send takes) or settled as C says. The last request must be one of the two as well. Anything unclear, in conflict or still open refuses | **Not a separate answer.** The two lists below did not cover a payout that was refused once and withheld once. The lead took the recommended option on 2026-12-24 under the same instruction. Looked at again before live keys |
 | E | Option 1, for a fee that could not be read: Fixora keeps checking by itself; a person releases. **Narrower than the text below:** a different amount stays with a person | **Not a separate answer.** The lead took the recommended option under the same instruction; not on a card; the lead told the part-owner afterwards |
 
 **The questions as they were raised (2026-12-24).** Three kinds of payout stay stuck because no command moves them. FIX-COM-005 has the box "each exception kind is resolved by the fallback through commands only"; it needs all three built, and also A and B of the amendment to ADR-0019 (a payout Stripe was too busy to take or could not be reached for; a customer record or a company's account whose answer was lost, G-COM-002-9 and G-COM-002-11). All for test money only.
@@ -1053,6 +1096,8 @@ A refused or declined repeat stays under the ending of question A: blocked until
 
 With exactly these conditions D also covers a payout withheld for another reason, such as a new claim, once that reason is settled.
 
+**C and D are built (2026-12-24)** as `StartPayoutAgain`: `docs/implementation/FIX-COM-002-plan.md`, Part 20. A provider report about the payout blocks D as well as C (approved by the lead). A and E are built too, each in its own change. Not built: an end for a request that is still open.
+
 **Two cases are excluded:**
 
 - **A request that is still open** (item 3 above). It could still be sent. Whoever ends it must lock it, read the call record again, and close it only when there is still none. Only then can D apply.
@@ -1074,7 +1119,7 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 **Where a new id is still possible although an earlier attempt may have paid** (A, C, D and the ordinary retry read together, 2026-12-24):
 
-- **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, which is not built yet. It lowers this risk and does not remove it.
+- **A person closes a `PROVIDER_ANSWER_CONFLICT` item wrongly.** Then a retry, or C after it, is allowed. The guard is the second person of OD-COM-002-04, built since (FIX-COM-002 plan, Parts 18 and 20). It lowers this risk and does not remove it.
 - **The conflict was never recorded** (G-COM-002-13). Nobody is told. Blocks live keys.
 - **Stripe's contradicting answer arrives after the retry was sent.** Example: a report says a $400 payout failed, staff send it again under a new id, and only then does Stripe answer that the first one was made. A conflict item opens and a person is told, but the second $400 has left (`docs/implementation/FIX-COM-002-plan.md`, P14-4). The retry looks for an open conflict only; it does not ask whether the first call has answered for itself. Chosen by the lead on 2026-12-24, not built: a retry, or C, waits until the earlier call has answered for itself (`readPaymentCallStanding`, G-COM-002-14, pull request #785 and the payout pull request after it).
 - **A report that Fixora cannot link** to the payout (above). G-COM-004-9 shows such a report to a person; it does not stop a payout.
@@ -1143,9 +1188,9 @@ Four cases stop at a person with no command that finishes them. (a) The provider
 
 1. **Not proven.** Whether the provider can still pay a refund whose request it declined. Try it in the sandbox: a refused refund, its status later, and every event about it. If it can, sending it again risks paying twice. The provider also lists a refund as pending first and may report its failure later. Such a report is no proof under the rule, so that refund cannot be sent again; whether it should be is part of this check. **The check must also establish which reference Stripe returns with a refusal** (point 5).
 2. **A failed refund that was paid after all.** It counts again and a person has an item. No command records it as completed, so the payment's state does not show it.
-3. **A new refund that was not sent,** because a report about the first one arrived in between. Its request is closed, it stays `REQUESTED` and keeps counting. No command withdraws it, so that amount cannot be refunded again.
+3. **A new refund that was not sent,** because a report about the first one arrived in between. Its request is closed, it stays `REQUESTED` and keeps counting. No command withdraws it, so that amount cannot be refunded again. **Built 2026-12-25 (G-COM-002-23):** a refund that was never sent no longer counts, so the rest can be refunded. The first refund counts again, so nothing is paid twice.
 4. **A declined refund while a charge amount differs** (added 2026-12-25, review of #795). While the item of `CheckCaptureAgain` about a charge with another amount is open, the refund cannot be sent again (`RECONCILIATION_ITEM_OPEN`), and staff cannot close that item until the amounts agree (`AMOUNT_DIFFERS`).
-5. **An early "paid" report that nothing connects** (added 2026-12-25, review of #795). A report can come before the refund's call has answered and name only the provider's reference. When the decline then names no reference, or another one, nothing connects the two, and the refund can be sent again: the homeowner could be paid twice. A refusal without a reference may be the common case at Stripe, so the sandbox check of point 1 must establish what Stripe really returns. This one does not fail closed.
+5. **An early "paid" report that nothing connects** (added 2026-12-25, review of #795). A report can come before the refund's call has answered and name only the provider's reference. When the decline then names no reference, or another one, nothing connects the two, and the refund can be sent again: the homeowner could be paid twice. A refusal without a reference may be the common case at Stripe, so the sandbox check of point 1 must establish what Stripe really returns. This one does not fail closed. The same holds for a refund that was refused and asked for again (G-COM-002-23): this point blocks live keys until the sandbox check is done, whatever else is merged.
 
 **Now (fails closed, except point 5):** in case 4 nothing is refunded again until the amounts agree. In cases 2 and 3 less can be refunded than is really left, never more. **Remedy to design:** a staff step that records the outcome a person established, confirmed as `ReconcilePayment` is. Owner: the lead.
 

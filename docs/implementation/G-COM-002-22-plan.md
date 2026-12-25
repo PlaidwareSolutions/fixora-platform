@@ -1,6 +1,6 @@
 # G-COM-002-22: no new charge once a job is taken from a company (plan)
 
-**Status:** built on its branch, not merged. Independent review still owed.
+**Status:** built on its branch, not merged. Independently reviewed on 2026-12-25 and approved for test money. The completion during the last check (section 4) was corrected after that review.
 **Register:** G-COM-002-22 (blocks live keys), and the open end of G-COM-002-21. **Follows:** OD-COM-004-01, G-COM-002-21 (#864).
 **Review tier:** HIGH (payments). Test money only. No migration, no new permission, event or error code. No deployed service composes a payment provider.
 
@@ -33,7 +33,11 @@ Recommended options taken under the part-owner's standing instruction of 2026-12
 ## 4. The takeover and the charge at the same moment
 
 - **The takeover commits before the last check:** nothing is sent.
-- **It commits after the last check:** the charge is sent once and recorded as it happened. No second charge is possible. The company's payout never becomes payable, because the completion it needs can no longer come. Staff can refund the homeowner.
+- **It commits after the last check:** the charge is sent once and recorded as it happened. No second charge is possible. The company's payout never becomes payable, because the completion it needs can no longer come.
+  - **Nobody is told.** The charge succeeded, so no item is opened. Staff find it only if they look at the payment.
+  - **A full refund in one step is refused** (409, `FULL_REFUND_FROM_CAPTURED`, OD-COM-003-01). Staff need two partial refunds to give everything back.
+  - **Owed before live keys (G-COM-002-27):** an item must be opened when a charge lands on a job that was taken back.
+- **The work is completed and the job cancelled during the last check.** The check reads the work order first and its assignment after. Read in between, completed work looked taken back, and its charge was closed for good. Before it concludes that, the whole question is now asked again. The check when a person asks is not repeated: it writes nothing, and the person can press again.
 
 The second case cannot be ruled out: Fulfillment and Commerce do not share a transaction, and the provider is a third party. It is normally a few milliseconds long. It is longer when the send has to wait for a lock. A cancelled or closed work order has had the same window since FIX-COM-004.
 
@@ -47,13 +51,14 @@ The second case cannot be ruled out: Fulfillment and Commerce do not share a tra
 | Hold, raise and charge: at the request and between the request and the send; an unknown end | `commands.integration.test.ts`, "G-COM-002-22" |
 | Another try of a declined charge; a charge sent again by a staff read | `capture-retry.integration.test.ts` and `commands.integration.test.ts`, "G-COM-002-22" |
 | An answer already on its way, a refund, a staff read and confirmation still work | `commands.integration.test.ts`, "G-COM-002-22" |
+| The work is completed and the job cancelled between the two reads of the last check; the second answer closed, still open or unreadable | `commands.integration.test.ts`, "between the two reads of the last check" |
 | The rule itself | `assignment-standing.test.ts`; `apps/api` `commerce.test.ts` |
 
-**Broken by hand, one at a time, all caught and restored:** the completed work ignored; no check at the request; no check before the send; an unknown end let through; a refund made to ask.
+**Broken by hand, one at a time, all caught and restored:** the completed work ignored; no check at the request; no check before the send; an unknown end let through; a refund made to ask; the question not asked again; a job taken back in both answers let through.
 
 ## 6. Limits
 
 - **A hold already made stays on the card** until the provider ends it. Releasing it is G-COM-004-1.
 - **A request closed just before the send leaves its payment waiting** (`CAPTURE_PENDING` or `AUTHORIZATION_PENDING`), as for a cancelled work order today. The item tells staff.
-- **The exception for a refund** just before the send is the change of G-COM-002-23 (#877), taken over here in the same words. Without it a refund for a job taken back would be stopped by this rule.
+- **The exception for a refund** just before the send is the rule of G-COM-002-23 (#877), which merges first. It is in one place. Without it a refund for a job taken back would be stopped by this rule.
 - What real Stripe does is not tested.

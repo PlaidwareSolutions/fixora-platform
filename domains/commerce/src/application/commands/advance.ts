@@ -40,7 +40,7 @@ import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
-import { replacedRefundsStillFailed } from './refund-attempts.js';
+import { refundsFitTheCharge, replacedRefundsStillFailed } from './refund-attempts.js';
 import {
   type CommerceRuntime,
   handOver,
@@ -931,6 +931,13 @@ export const UNTAKEN_ITEM_KINDS: ReadonlySet<string> = new Set([
   'PROVIDER_CALL_NOT_SENT',
 ]);
 
+/** The items of an ended refund that say it took nothing (G-COM-002-23). */
+export const UNPAID_REFUND_ITEM_KINDS: ReadonlySet<string> = new Set([
+  ...UNTAKEN_ITEM_KINDS,
+  'PROVIDER_DECLINED',
+  'WORK_ORDER_NOT_CHARGEABLE',
+]);
+
 /**
  * G-COM-002-2 (owner decision 2026-12-24, test money only): a request for a hold that clearly did
  * nothing at the provider ends its payment, so that the homeowner may enter a card again. In the
@@ -1177,12 +1184,12 @@ export function intentStillOpen(
 }
 
 /**
- * A refund sent in place of a failed one that must not be sent (FIX-COM-005, plan F-8): since the
- * staff member asked, something said that an earlier one was paid.
+ * A refund sent in place of an earlier one that must not be sent (FIX-COM-005, plan F-8;
+ * G-COM-002-23): since the staff member asked, something said that an earlier one was paid.
  */
 export class RefundRetryBlocked extends Error {
   constructor() {
-    super('advance: the declined refund may no longer be sent again');
+    super('advance: an earlier refund may have been paid, so this one may not be sent');
     this.name = 'RefundRetryBlocked';
   }
 }
@@ -1361,6 +1368,7 @@ async function advanceInContext(
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
           throw new RefundRetryBlocked();
         }
+        if (!(await refundsFitTheCharge(runtime, tx, operationId))) throw new RefundRetryBlocked();
         await withholdBehindEarlierRequest(runtime, tx, operationId);
       },
     }).catch((error: unknown) =>
