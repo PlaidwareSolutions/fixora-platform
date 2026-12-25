@@ -241,6 +241,10 @@ describe('FIX-COM-004 Part 3: restoreRecordedWebhookFact and the lease-aware rea
     const early = await paid({ named: operationId });
     expect(early.fact.ask).toEqual({ kind: 'HELD' });
     expect(early.named).toEqual({ request: operationId, account: 'acct_1' });
+    // nor is it believed against the key, also while no call of the key is recorded
+    const torn = await paid({ named: operationId, operationId: randomUUID() });
+    expect(torn.fact.ask).toEqual({ kind: 'HELD' });
+    expect(torn.named?.request).toBe('UNCLEAR');
 
     fake.scripts.createPayout.script(answer(reference, 500n));
     await run(fake, {

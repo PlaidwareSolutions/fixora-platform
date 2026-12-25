@@ -3508,6 +3508,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           expect(await itemsAbout(one.unknown)).toEqual([
             { kind: 'UNMATCHED_PAYOUT', payout_id: null },
           ]);
+          // the number that was not believed is not kept either
+          expect(
+            await rows(
+              'SELECT f.named_request FROM commerce.provider_event_facts f JOIN commerce.provider_events e ON e.id = f.provider_event_id WHERE e.provider_object_reference = $1',
+              [one.unknown],
+            ),
+          ).toEqual([{ named_request: 'UNCLEAR' }]);
           expect((await retry(one.s.payout.id)).outcome).toBe('changed');
         }
       });
