@@ -77,34 +77,34 @@ Set by the plan, following the specification, the ADR and the FIX-FUL-002 and FI
 
 ## Acceptance Criteria
 
-- [ ] Each command is idempotent: a replay with the same key returns the prior result and calls the provider at most once.
-- [ ] A provider timeout leaves the payment pending with a reconciliation item; a later read of the provider's state settles it.
-- [ ] An amount supplied by a client is ignored or refused; the authorized amount equals the approved scope amount.
-- [ ] Capture, refund and payout release are refused with no active fee, refund or release policy.
-- [ ] A non-payer, another organization's administrator and a technician are refused with the non-participant answer.
-- [ ] No route accepts or returns card data.
+- [x] Each command is idempotent: a replay with the same key returns the prior result and calls the provider at most once.
+- [x] A provider timeout leaves the payment pending with a reconciliation item; a later read of the provider's state settles it.
+- [x] An amount supplied by a client is ignored or refused; the authorized amount equals the approved scope amount.
+- [x] Capture, refund and payout release are refused with no active fee, refund or release policy.
+- [x] A non-payer, another organization's administrator and a technician are refused with the non-participant answer.
+- [x] No route accepts or returns card data.
 
 ## Hand-off from FIX-COM-003 (2026-11-25)
 
 Acceptance items added by the FIX-COM-003 review (`docs/implementation/FIX-COM-003-plan.md`, sections 4 and 8). They add to the criteria above; nothing above is changed.
 
-- [ ] Every route authorizes its actor (the non-participant answer) before calling a FIX-COM-003 rule: the rules check their own actor before the state, but no state may be revealed to an actor the route refuses.
-- [ ] Each command reads the root, then its children, in one transaction; saves the change the rule minted (the save compares the change's own version, the root version read); then writes each child under the version the save returned (FIX-COM-003 D-22).
-- [ ] Any refusal on a provider path (`details.reconciliation_required` true) records the provider fact and opens a reconciliation item; it is never retried as if it had succeeded (OD-W6-25, OD-W6-24). An `ALREADY_APPLIED` outcome (the same fact delivered again) is acknowledged with nothing written and no reconciliation item.
+- [x] Every route authorizes its actor (the non-participant answer) before calling a FIX-COM-003 rule: the rules check their own actor before the state, but no state may be revealed to an actor the route refuses.
+- [x] Each command reads the root, then its children, in one transaction; saves the change the rule minted (the save compares the change's own version, the root version read); then writes each child under the version the save returned (FIX-COM-003 D-22).
+- [x] Any refusal on a provider path (`details.reconciliation_required` true) records the provider fact and opens a reconciliation item; it is never retried as if it had succeeded (OD-W6-25, OD-W6-24). An `ALREADY_APPLIED` outcome (the same fact delivered again) is acknowledged with nothing written and no reconciliation item.
 - [ ] A `VERSION_CONFLICT` or `COMMERCE_WRITE_CONFLICT` on a provider path (the from-state one carries `details.conflict: 'STATE_CHANGED'`) re-reads and re-runs the rule, or opens a reconciliation item; the provider fact is never dropped (second review m-3).
-- [ ] Every confirmation passes Fixora's clock as `appliedAt`; the provider's time is never compared with Fixora's (FIX-COM-003 D-26).
-- [ ] At most one live payment per work order holds under concurrency: migration `0055` has only the non-unique `payments_work_order_idx`, so a partial unique index on `payments (work_order_id) WHERE state <> 'AUTH_FAILED'` or a work-order lock, with a racing-creation test (FIX-COM-003 D-2, D-13).
-- [ ] The payout release rule (OD-W6-07) is read as a versioned governed configuration and passed to the eligibility rule; with none, nothing is eligible; each eligibility fact the command cannot read is passed as unknown (`null`).
+- [x] Every confirmation passes Fixora's clock as `appliedAt`; the provider's time is never compared with Fixora's (FIX-COM-003 D-26).
+- [x] At most one live payment per work order holds under concurrency: migration `0055` has only the non-unique `payments_work_order_idx`, so a partial unique index on `payments (work_order_id) WHERE state <> 'AUTH_FAILED'` or a work-order lock, with a racing-creation test (FIX-COM-003 D-2, D-13).
+- [x] The payout release rule (OD-W6-07) is read as a versioned governed configuration and passed to the eligibility rule; with none, nothing is eligible; each eligibility fact the command cannot read is passed as unknown (`null`).
 
 ## Hand-off from FIX-SVC-006 (2026-11-25)
 
 Acceptance items added by the FIX-SVC-006 review (`docs/implementation/FIX-SVC-006-plan.md`, section 6). They add to the criteria above; nothing above is changed.
 
-- [ ] Declare a port in Commerce's own vocabulary over Service Execution's facade read `GetApprovedScopeVersion` (`createServiceExecutionFacade(...).getApprovedScopeVersion(workOrderId)`, exported from `@fixora/domain-service-execution`; manifest port on `service-execution GetApprovedScopeVersion`, kind `query`), composed in `apps/api` on the decision pool (ADR-0011 S2, P1).
-- [ ] Pass `approvedPrice = { scopeVersionId: current.scopeVersionId, amount: current.price.total }` (the `Money` as returned, never re-parsed) to `requestAuthorization`, `confirmAuthorization`, the adjustment operations and `requestCapture`.
-- [ ] Refuse with a stable code, and never read as zero: an unknown work order, `current: null` (no confirmed scope), `current.price: null` (a version recorded without a price, OD-SVC-006-02) and `changePending: true` (a proposal's price is not approved).
-- [ ] Never call the read inside a Commerce transaction: it opens its own (ADR-0011 T2; review lesson 8).
-- [ ] The payment authorization is the homeowner's approval of the FIRST price: only the request's creator may give it, with a recent sign-in (founder round 18, OD-W6-18 option A), and it is bound to the scope version id it was given for; Service Execution has no separate approval of the first confirmed scope (FIX-SVC-006 D-6).
+- [x] Declare a port in Commerce's own vocabulary over Service Execution's facade read `GetApprovedScopeVersion` (`createServiceExecutionFacade(...).getApprovedScopeVersion(workOrderId)`, exported from `@fixora/domain-service-execution`; manifest port on `service-execution GetApprovedScopeVersion`, kind `query`), composed in `apps/api` on the decision pool (ADR-0011 S2, P1).
+- [x] Pass `approvedPrice = { scopeVersionId: current.scopeVersionId, amount: current.price.total }` (the `Money` as returned, never re-parsed) to `requestAuthorization`, `confirmAuthorization`, the adjustment operations and `requestCapture`.
+- [x] Refuse with a stable code, and never read as zero: an unknown work order, `current: null` (no confirmed scope), `current.price: null` (a version recorded without a price, OD-SVC-006-02) and `changePending: true` (a proposal's price is not approved).
+- [x] Never call the read inside a Commerce transaction: it opens its own (ADR-0011 T2; review lesson 8).
+- [x] The payment authorization is the homeowner's approval of the FIRST price: only the request's creator may give it, with a recent sign-in (founder round 18, OD-W6-18 option A), and it is bound to the scope version id it was given for; Service Execution has no separate approval of the first confirmed scope (FIX-SVC-006 D-6).
 
 ## Tests
 
@@ -131,15 +131,15 @@ As the Wave 3 to Wave 5 domain requirement files: plan approved, independent rev
 
 Acceptance items added by the FIX-COM-006 Part 1 reviews (`docs/implementation/FIX-COM-006-plan.md`, section 11; ADR-0019, accepted by the owner on 2026-11-25). They add to the criteria above.
 
-- [ ] Every provider call goes through `callPaymentProvider` of `@fixora/platform-payments`, **never inside the command's own transaction** (it refuses there: `isInsideTransaction` of `@fixora/platform-database`); a source scan of this domain's `application/` holds that no call sits inside a `database.transaction` callback.
-- [ ] Before calling, the command records its intent, the operation id it will send, in its own transaction (`commerce.aggregate_operations`, FIX-COM-001 D-16), and uses that same id as the provider call's operation id (ADR-0019 PC-1, PC-4); every confirmation passes it as `askedUnder` (second review Maj2), so a fact whose recorded ask names another operation is refused (`RECORDED_ASK_MISMATCH`).
-- [ ] The command applies the call's fact in its own later transaction; after a crash between the completion and that transaction, `readPaymentCall` returns the same result (PC-8).
-- [ ] A fact with `needsConfirmation` (a read or a webhook that settled a lost answer; PC-5a option B) is applied only with an operator passed as the operation's `confirmer`; it otherwise opens a reconciliation item.
+- [x] Every provider call goes through `callPaymentProvider` of `@fixora/platform-payments`, **never inside the command's own transaction** (it refuses there: `isInsideTransaction` of `@fixora/platform-database`); a source scan of this domain's `application/` holds that no call sits inside a `database.transaction` callback.
+- [x] Before calling, the command records its intent, the operation id it will send, in its own transaction (`commerce.aggregate_operations`, FIX-COM-001 D-16), and uses that same id as the provider call's operation id (ADR-0019 PC-1, PC-4); every confirmation passes it as `askedUnder` (second review Maj2), so a fact whose recorded ask names another operation is refused (`RECORDED_ASK_MISMATCH`).
+- [x] The command applies the call's fact in its own later transaction; after a crash between the completion and that transaction, `readPaymentCall` returns the same result (PC-8).
+- [x] A fact with `needsConfirmation` (a read or a webhook that settled a lost answer; PC-5a option B) is applied only with an operator passed as the operation's `confirmer`; it otherwise opens a reconciliation item.
 - [ ] `MISMATCH`, `IN_PROGRESS`, `RECONCILE`, a `conflict` result, `UNRESOLVED`, `NOT_RESOLVABLE` and a `HELD` fact each map to a stable code and, where the provider may have acted, a reconciliation item; nothing is retried blindly.
-- [ ] **Who may confirm (ADR-0019 PC-5a option B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are this requirement's (with FIX-COM-005's matrix). The persisted audit row and transition record store `confirmedByUserId`.
+- [x] **Who may confirm (ADR-0019 PC-5a option B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are this requirement's (with FIX-COM-005's matrix). The persisted audit row and transition record store `confirmedByUserId`.
 
 ## Hand-off from FIX-COM-006 (2026-11-25, final check)
 
-- [ ] **The ask of a refund.** `askedUnder` for a refund's completion comes from that refund's own `commerce.aggregate_operations` record (the operation id the `RefundPayment` command recorded before calling the provider); the rules do not tie a `refundId` to an operation id themselves.
+- [x] **The ask of a refund.** `askedUnder` for a refund's completion comes from that refund's own `commerce.aggregate_operations` record (the operation id the `RefundPayment` command recorded before calling the provider); the rules do not tie a `refundId` to an operation id themselves.
 - [ ] **A confirmation refused after an applied decline.** When a declining webhook was applied and the provider's own answer then confirms (or the other way round), the call record reports `conflict: true` and the rules refuse the second fact; that refusal becomes a reconciliation item, never a retry.
 
