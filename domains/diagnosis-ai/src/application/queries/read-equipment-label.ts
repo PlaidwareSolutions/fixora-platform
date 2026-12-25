@@ -77,6 +77,13 @@ export interface ReadEquipmentLabelInput {
   };
 }
 
+export interface ExtractEquipmentIdentityInput extends ReadEquipmentLabelInput {
+  readonly body: unknown;
+  readonly signal?: AbortSignal;
+  /** Called just before the paid provider call: a failure after it must not be retried unasked. */
+  readonly onReaderCall?: () => void;
+}
+
 export interface EquipmentLabelReadResponse {
   readonly outcome: 'READ' | 'COULD_NOT_READ';
   readonly make: LabelValueResponse | null;
@@ -186,7 +193,7 @@ const valueOf = (value: LabelValue | null): LabelValueResponse | null =>
  */
 export async function readEquipmentLabel(
   deps: LabelReadDeps,
-  input: ReadEquipmentLabelInput & { readonly body: unknown; readonly signal?: AbortSignal },
+  input: ExtractEquipmentIdentityInput,
 ): Promise<EquipmentLabelReadResponse> {
   const subject = subjectOf(input);
   const photo = photoOf(input.body, input.purpose);
@@ -195,6 +202,7 @@ export async function readEquipmentLabel(
     subject,
     photo,
     ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(input.onReaderCall === undefined ? {} : { onReaderCall: input.onReaderCall }),
   });
   const outcome = outcomeOf(answer);
   count(deps, input.purpose, outcome, performance.now() - startedAt);

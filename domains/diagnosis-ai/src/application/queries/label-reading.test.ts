@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import {
-  type LabelAccessPort,
-  type LabelReaderPort,
-  type LabelSubject,
-  createScriptedLabelReader,
-} from '../ports/label-reader.js';
+import type { LabelAccessPort, LabelReaderPort, LabelSubject } from '../ports/label-reader.js';
+import { createScriptedLabelReader } from '../ports/label-reader.test-support.js';
 import {
   type LabelReading,
   type LabelReadingDependencies,

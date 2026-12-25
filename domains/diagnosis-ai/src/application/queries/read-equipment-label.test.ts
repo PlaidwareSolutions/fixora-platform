@@ -8,9 +8,9 @@ import {
   type LabelReadingComposition,
   type ReadEquipmentLabelInput,
   createDiagnosisApplication,
-  createScriptedLabelReader,
   createStaticMediaConsent,
 } from '../../contracts/application.js';
+import { createScriptedLabelReader } from '../ports/label-reader.test-support.js';
 
 const USER = '00000000-0000-4000-8000-000000000001';
 const PROPERTY = '00000000-0000-4000-8000-000000000002';
@@ -128,6 +128,22 @@ describe('readEquipmentLabel (FIX-DIAG-013 step 2)', () => {
     await expect(
       w.app.queries.extractEquipmentIdentity({ ...w.input(), body: BODY }),
     ).rejects.toThrow('audit down');
+  });
+
+  test('the caller is told just before the reader is called, and only then; if that throws, nothing is sent', async () => {
+    const w = world();
+    const read = (onReaderCall: () => void, body: unknown = BODY) =>
+      w.app.queries.extractEquipmentIdentity({ ...w.input(), body, onReaderCall });
+    await read(() => w.steps.push('told'));
+    expect(w.steps).toEqual(['told', 'read', 'commit']);
+    const never = () => {
+      throw new Error('told');
+    };
+    w.consent.withdraw(USER);
+    await expect(read(never)).rejects.toEqual(code('DIAGNOSIS_MEDIA_CONSENT_REQUIRED'));
+    w.consent.grant(USER);
+    await expect(read(never)).rejects.toThrow('told');
+    expect(w.reader.calls).toBe(1);
   });
 
   test('a failed read is recorded with its reason and says so', async () => {

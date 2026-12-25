@@ -139,7 +139,17 @@ describe('defineRoute', () => {
         /bodyLimitBytes/,
       );
     }
+    expect(defineRoute({ ...counted, outsideCallTimeoutMs: 9 }).outsideCallTimeoutMs).toBe(9);
+    for (const outsideCallTimeoutMs of [0, -1, 1.5, Number.NaN]) {
+      expect(() => defineRoute({ ...counted, outsideCallTimeoutMs })).toThrow(
+        /outsideCallTimeoutMs/,
+      );
+    }
+    expect(() =>
+      defineRoute({ ...counted, idempotency: 'required', outsideCallTimeoutMs: 9 }),
+    ).toThrow(/outsideCallTimeoutMs/);
     // a hand-made route meets the same rules
+    expect(() => createRouter([{ ...route, outsideCallTimeoutMs: 0 }])).toThrow(TypeError);
     expect(() => createRouter([{ ...route, idempotency: 'required' }])).toThrow(TypeError);
     expect(() => createRouter([{ ...route, beforeBody: undefined as never }])).toThrow(TypeError);
   });

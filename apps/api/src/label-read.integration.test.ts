@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 
-import {
-  type LabelReadingComposition,
-  createScriptedLabelReader,
-} from '@fixora/domain-diagnosis-ai/application';
+import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
+import { createApiClient, runCommand } from '@fixora/api-client';
 import { SecretValue } from '@fixora/platform-config';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { type RedisStore, createRedisStore, redisSection } from '@fixora/platform-queues';
 import { type RateLimiter, createRateLimiter } from '@fixora/platform-security';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { LABEL_READ_BUCKET } from './routes/diagnosis.js';
 import { setUpDiagnosisActors } from './test-support/diagnosis-actors.js';
@@ -21,6 +19,7 @@ import {
   type Principal,
   startIdentityApi,
 } from './test-support/identity-api.js';
+import { createScriptedLabelReader } from './test-support/label-reader.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
 /**
@@ -506,23 +505,94 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
     expect(sent).toHaveLength(LIMIT + 1);
   });
 
-  test('a read that cannot be recorded gives no value', async () => {
-    await world.sql(
-      `CREATE FUNCTION platform.label_audit_down() RETURNS trigger LANGUAGE plpgsql AS $$
-         BEGIN RAISE EXCEPTION 'audit down'; END $$`,
-    );
-    await world.sql(
-      `CREATE TRIGGER label_audit_down BEFORE INSERT ON platform.audit_events FOR EACH ROW
-         WHEN (NEW.action = 'equipment-label.read') EXECUTE FUNCTION platform.label_audit_down()`,
-    );
-    try {
-      const got = await readHome();
-      expect(got.status).toBeGreaterThanOrEqual(500);
-      expect(JSON.stringify(got.body)).not.toContain('CANARY');
-    } finally {
-      await world.sql('DROP TRIGGER label_audit_down ON platform.audit_events');
-      await world.sql('DROP FUNCTION platform.label_audit_down()');
-    }
+  describe('one press never pays for a second read (review of #725)', () => {
+    /** Runs `during` while the audit row of a label read does `body` first (`RAISE`, a wait). */
+    const withAudit = async (body: string, during: () => Promise<void>) => {
+      await world.sql(
+        `CREATE FUNCTION platform.label_audit_slow() RETURNS trigger LANGUAGE plpgsql AS $$
+           BEGIN ${body}; RETURN NEW; END $$`,
+      );
+      await world.sql(
+        `CREATE TRIGGER label_audit_slow BEFORE INSERT ON platform.audit_events FOR EACH ROW
+           WHEN (NEW.action = 'equipment-label.read') EXECUTE FUNCTION platform.label_audit_slow()`,
+      );
+      try {
+        await during();
+      } finally {
+        await world.sql('DROP TRIGGER label_audit_slow ON platform.audit_events');
+        await world.sql('DROP FUNCTION platform.label_audit_slow()');
+      }
+    };
+    /** One press in an app: the shared client's own runner, with its default three attempts. */
+    const press = () =>
+      runCommand(
+        (intent) =>
+          createApiClient({
+            baseUrl: a().base,
+            client: { app: 'homeowner-web', version: 'test', buildId: 'test' },
+            credential: () => owner.principal.token,
+          }).call('readEquipmentLabel', {
+            params: { propertyId },
+            body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: PHOTO },
+            idempotencyKey: intent.idempotencyKey,
+          }),
+        { sleep: () => Promise.resolve() },
+      );
+    const FAILED = {
+      ok: false,
+      failure: { kind: 'api', status: 502, code: 'DIAGNOSIS_LABEL_READ_FAILED', retryable: false },
+    };
+
+    test('the audit row cannot be written: no value, one reader call', async () => {
+      await withAudit("RAISE EXCEPTION 'audit down'", async () => {
+        const got = await press();
+        expect(got).toMatchObject(FAILED);
+        expect(JSON.stringify(got)).not.toContain('CANARY');
+      });
+      expect(sent).toHaveLength(1);
+    });
+
+    test('the request deadline passes after the reader answered: one reader call', async () => {
+      await withAudit(`PERFORM pg_sleep(${String(DEADLINE_MS / 1000 + 1)})`, async () => {
+        expect(await press()).toMatchObject(FAILED);
+      });
+      expect(sent).toHaveLength(1);
+    });
+
+    test('the request deadline passes while the reader runs: one reader call', async () => {
+      // the checks take most of the deadline, so the reader's own limit ends after it
+      const { consent } = a().diagnosis;
+      const read = consent.readMediaConsent.bind(consent);
+      let checks = 0;
+      const slow = vi.spyOn(consent, 'readMediaConsent').mockImplementation(async (userId) => {
+        checks += 1;
+        if (checks === 2) await new Promise((resolve) => setTimeout(resolve, DEADLINE_MS - 1000));
+        return read(userId);
+      });
+      answer = () => new Promise(() => undefined);
+      try {
+        expect(await press()).toMatchObject(FAILED);
+      } finally {
+        slow.mockRestore();
+      }
+      expect(sent).toHaveLength(1);
+    });
+
+    test('the reader fails: one reader call', async () => {
+      answer = () => {
+        throw new Error('down');
+      };
+      expect(await press()).toMatchObject(FAILED);
+      expect(sent).toHaveLength(1);
+    });
+
+    test('a refusal before the reader is still repeated, and calls no reader', async () => {
+      a().diagnosis.consent.fail(new Error('consent down'));
+      const readsBefore = a().diagnosis.consent.reads;
+      expect(await press()).toMatchObject({ ok: false, failure: { status: 503 } });
+      expect(a().diagnosis.consent.reads - readsBefore).toBe(3);
+      expect(sent).toHaveLength(0);
+    });
   });
 
   // the last of this group: an ended assignment is not reopened

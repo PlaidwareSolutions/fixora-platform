@@ -35,6 +35,8 @@ export interface LabelReadingRequest {
   readonly photo: Uint8Array;
   /** The caller's own deadline: once it has passed nothing is sent, and a call under way is aborted. */
   readonly signal?: AbortSignal;
+  /** Called just before the photo goes to the reader; if it throws, nothing is sent. */
+  readonly onReaderCall?: () => void;
 }
 
 /** Why a read is refused before the photo is looked at. */
@@ -119,7 +121,7 @@ export async function labelReadRefusal(
 
 export async function extractEquipmentIdentity(
   dependencies: LabelReadingDependencies,
-  { subject, photo, signal }: LabelReadingRequest,
+  { subject, photo, signal, onReaderCall }: LabelReadingRequest,
 ): Promise<LabelReadingAnswer> {
   const refusal = await labelReadRefusal(dependencies, subject);
   if (refusal !== undefined) return { kind: refusal };
@@ -137,6 +139,7 @@ export async function extractEquipmentIdentity(
   // nobody is waiting any more: nothing is sent, so this is not a read
   if (signal?.aborted === true) return { kind: 'CHECK_UNAVAILABLE' };
 
+  onReaderCall?.();
   let raw: unknown;
   try {
     raw = await within(timeoutMs, (limit) => reader.readLabel(cleaned, limit), signal);

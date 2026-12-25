@@ -10,7 +10,6 @@ import { createCustomerIdentityApplication } from '@fixora/domain-customer-ident
 import {
   createDiagnosisApplication,
   type LabelReadingComposition,
-  createScriptedLabelReader,
 } from '@fixora/domain-diagnosis-ai/application';
 import { composeEcosystemApplication } from '@fixora/domain-ecosystem/application';
 import { createHomeIntelligenceApplication } from '@fixora/domain-home-intelligence/application';
@@ -54,6 +53,7 @@ import { REFUSING_BLOCK_SUBJECT } from '../composition/block-subject.js';
 import { composeServiceHistoryText } from '../composition/service-history.js';
 import { REFUSING_SOLE_HOLDER_QUERY } from '../composition/trust-risk.js';
 import type { ApiDomains } from '../routes/index.js';
+import { createScriptedLabelReader } from './label-reader.js';
 
 const NO_DATABASE = Object.freeze({
   transaction: () => Promise.reject(new Error('the route-table stub runs no transaction')),

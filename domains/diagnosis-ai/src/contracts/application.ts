@@ -122,6 +122,7 @@ import {
 import { aiProviderCallRepository } from '../infrastructure/repositories/ai-provider-call-repository.js';
 import {
   type EquipmentLabelReadResponse,
+  type ExtractEquipmentIdentityInput,
   type LabelReadingComposition,
   type ReadEquipmentLabelInput,
   assertLabelMayBeRead,
@@ -413,7 +414,6 @@ export {
   LABEL_PURPOSES,
   type LabelPurpose,
   type LabelReaderPort,
-  createScriptedLabelReader,
 } from '../application/ports/label-reader.js';
 export {
   DIAGNOSIS_LABEL_READS_COUNTER,
@@ -609,14 +609,15 @@ export interface DiagnosisApplication {
     readonly assertLabelMayBeRead: (input: ReadEquipmentLabelInput) => Promise<void>;
     /** FIX-DIAG-013: `ExtractEquipmentIdentity`; a proposal, and one audit row that a read happened. */
     readonly extractEquipmentIdentity: (
-      input: ReadEquipmentLabelInput & { readonly body: unknown; readonly signal?: AbortSignal },
+      input: ExtractEquipmentIdentityInput,
     ) => Promise<EquipmentLabelReadResponse>;
   };
   /**
-   * FIX-DIAG-013: set where a reader is composed: the largest photo, which bounds the request body.
+   * FIX-DIAG-013: set where a reader is composed: the largest photo, which bounds the request body,
+   * and the reader's time limit, which has to end inside the request deadline.
    * The routes count such reads against a rate limit; `undefined` means no photo is ever received.
    */
-  readonly labelReading: { readonly maxPhotoBytes: number } | undefined;
+  readonly labelReading: { readonly maxPhotoBytes: number; readonly timeoutMs: number } | undefined;
   /** The event consumers of this domain, for the composition's consumer runner (FIX-DIAG-006). */
   readonly consumers: readonly EventConsumer[];
   readonly permissions: typeof DIAGNOSIS_PERMISSIONS;
@@ -823,7 +824,10 @@ export function createDiagnosisApplication(
     labelReading:
       labelReading === undefined
         ? undefined
-        : Object.freeze({ maxPhotoBytes: labelReading.maxPhotoBytes }),
+        : Object.freeze({
+            maxPhotoBytes: labelReading.maxPhotoBytes,
+            timeoutMs: labelReading.timeoutMs,
+          }),
     consumers: Object.freeze([createMediaUploadedConsumer(runtime)]),
     permissions: DIAGNOSIS_PERMISSIONS,
     retentionHold: options.retentionHold,

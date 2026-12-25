@@ -338,6 +338,7 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         : {
             bodyLimitBytes: Math.ceil(composed.maxPhotoBytes / 3) * 4 + LABEL_BODY_OVERHEAD_BYTES,
             rateLimit: { bucket: LABEL_READ_BUCKET },
+            outsideCallTimeoutMs: composed.timeoutMs,
           }),
       access: input.access,
       errors: [
@@ -359,6 +360,13 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
             ...readOf(request),
             body: request.body,
             signal: request.signal,
+            onReaderCall: () => {
+              // a paid read is never answered with an error the client repeats by itself
+              if (request.answerFailuresWith === undefined) {
+                throw new Error('a label read needs a route that marks a paid call');
+              }
+              request.answerFailuresWith(error('DIAGNOSIS_LABEL_READ_FAILED'));
+            },
           }),
         ),
       ),

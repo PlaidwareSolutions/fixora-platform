@@ -6,6 +6,7 @@ import type {
   QueryRow,
   Transaction,
 } from '@fixora/platform-database';
+import { type ErrorDefinition, defineError } from '@fixora/platform-errors';
 import { type MemorySink, createLogger, createMemorySink } from '@fixora/platform-observability';
 import type { JsonValue } from '@fixora/shared-types';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -291,5 +292,90 @@ describe('idempotent routes', () => {
         settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000 },
       }),
     ).toThrow(/needs deps.database/);
+  });
+
+  test('FIX-DIAG-013: a paid outside call has to end inside the request deadline', () => {
+    const build = (outsideCallTimeoutMs: number) =>
+      createApiServer({
+        router: createRouter([
+          defineRoute({
+            method: 'POST',
+            path: '/api/v1/things',
+            operationId: 'readThing',
+            auth: 'authenticated',
+            access: TEST_ROUTE_ACCESS,
+            idempotency: 'exclusive',
+            outsideCallTimeoutMs,
+            handle: () => Promise.resolve({ status: 204 }),
+          }),
+        ]),
+        logger: createLogger({ identity, sink: createMemorySink() }),
+        provider: createFakeAuthenticationProvider({ credentials: {} }),
+        authorizer: TEST_ROUTE_AUTHORIZER,
+        actorResolver: createStubActorResolver(),
+        database: { transaction: () => Promise.reject(new Error('unused')) } as never,
+        settings: { bodyLimitBytes: 1024, requestTimeoutMs: 1000 },
+      });
+    expect(() => build(999)).not.toThrow();
+    for (const limit of [1000, 1001]) {
+      expect(() => build(limit)).toThrow(/readThing must end inside the request deadline/);
+    }
+  });
+
+  test('FIX-DIAG-013: after a paid call every failure is the declared one, which must be one no client repeats', async () => {
+    const failure = (status: 429 | 502 | 503, retryable: boolean) =>
+      defineError({
+        code: 'THING_READ_FAILED',
+        category: 'PROVIDER',
+        status,
+        retryable,
+        message: 'no',
+        owner: 'FIX-DIAG-013',
+      });
+    const paid: string[] = [];
+    const answerOf = async (definition: ErrorDefinition) => {
+      const server = createApiServer({
+        router: createRouter([
+          defineRoute({
+            method: 'POST',
+            path: '/api/v1/things',
+            operationId: 'readThing',
+            auth: 'authenticated',
+            access: TEST_ROUTE_ACCESS,
+            idempotency: 'exclusive',
+            handle: (request) => {
+              request.answerFailuresWith?.(definition);
+              paid.push(String(definition.status));
+              return Promise.reject(new Error('anything'));
+            },
+          }),
+        ]),
+        logger: createLogger({ identity, sink: createMemorySink() }),
+        provider: createFakeAuthenticationProvider({
+          credentials: { 'token-1': { subject: 'user-1' } },
+        }),
+        authorizer: TEST_ROUTE_AUTHORIZER,
+        actorResolver: createStubActorResolver(),
+        database: {
+          transaction: (work: (tx: unknown) => unknown) =>
+            work({ query: () => Promise.resolve({ rows: [{ lease: 'l' }], rowCount: 1 }) }),
+        } as never,
+        settings: { bodyLimitBytes: 1024, requestTimeoutMs: 2000 },
+      });
+      open.push(server);
+      const { port } = await server.listen(0);
+      const response = await fetch(`http://127.0.0.1:${String(port)}/api/v1/things`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer token-1', 'idempotency-key': 'key-of-the-press-1' },
+      });
+      const { error } = (await response.json()) as { error: { code: string } };
+      return [response.status, error.code];
+    };
+    expect(await answerOf(failure(502, false))).toEqual([502, 'THING_READ_FAILED']);
+    // refused as a programming error, before the call is paid for
+    for (const wrong of [failure(502, true), failure(503, false), failure(429, false)]) {
+      expect((await answerOf(wrong))[0]).toBe(500);
+    }
+    expect(paid).toEqual(['502']);
   });
 });

@@ -229,6 +229,12 @@ export interface ApiRequest {
   /** Aborts when the request deadline passes; a long handler should observe it. */
   readonly signal: AbortSignal;
   /**
+   * On an `exclusive` route only (FIX-DIAG-013): called just before an outside call that is paid for.
+   * From then on every failure of this request, its deadline included, is answered with `failure`,
+   * which a client must not repeat by itself: nothing is remembered, so a repeat pays again.
+   */
+  readonly answerFailuresWith?: (failure: ErrorDefinition) => void;
+  /**
    * On an idempotent route only: the transaction the idempotency record lives in. Every effect of
    * the handler goes through it; an effect outside the database is not covered (FIX-API-003 D2).
    * It writes one domain schema at most (ADR-0011 T1); the one sanctioned effect outside it is a
@@ -295,6 +301,11 @@ export interface RouteInput {
    * neither may use it. Only on an `exclusive` route with a JSON body.
    */
   readonly beforeBody?: RouteGate;
+  /**
+   * The limit of the paid outside call of an `exclusive` route (FIX-DIAG-013). A server whose request
+   * deadline does not outlast it is not built: the answer would be lost after it was paid for.
+   */
+  readonly outsideCallTimeoutMs?: number;
   /** `expected-version` makes the route a versioned command (FIX-API-004); `none` by default. */
   readonly concurrency?: RouteConcurrency;
   /**
@@ -353,6 +364,8 @@ export interface RouteDefinition {
   readonly bodyLimitBytes?: number;
   /** FIX-DIAG-013: present only on a route that is checked before its body is read. */
   readonly beforeBody?: RouteGate;
+  /** FIX-DIAG-013: present only on a route that declared the limit of its paid outside call. */
+  readonly outsideCallTimeoutMs?: number;
   readonly concurrency: RouteConcurrency;
   /** Retries of the whole unit of work after a serialization failure; 0 unless the route opts in. */
   readonly serializationRetries: number;
@@ -513,7 +526,17 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       'defineRoute: concurrency "expected-version" needs a POST, PUT, PATCH or DELETE route with a json body carrying expected_version',
     );
   }
-  const { bodyLimitBytes, beforeBody } = input;
+  const { bodyLimitBytes, beforeBody, outsideCallTimeoutMs } = input;
+  if (
+    outsideCallTimeoutMs !== undefined &&
+    (!Number.isSafeInteger(outsideCallTimeoutMs) ||
+      outsideCallTimeoutMs < 1 ||
+      idempotencyKind !== 'exclusive')
+  ) {
+    throw new TypeError(
+      'defineRoute: outsideCallTimeoutMs is a positive integer, only on an "exclusive" route',
+    );
+  }
   if (
     beforeBody !== undefined &&
     (typeof beforeBody !== 'function' || idempotencyKind !== 'exclusive' || bodyKind !== 'json')
@@ -592,6 +615,7 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     handle: input.handle ?? STREAM_HANDLE,
     ...(bodyLimitBytes === undefined ? {} : { bodyLimitBytes }),
     ...(beforeBody === undefined ? {} : { beforeBody }),
+    ...(outsideCallTimeoutMs === undefined ? {} : { outsideCallTimeoutMs }),
     ...(afterReplay === undefined ? {} : { afterReplay: afterReplay as RouteAfterReplay }),
   };
   return Object.freeze(route);
@@ -960,6 +984,10 @@ function isRouteDefinition(value: unknown): value is RouteDefinition {
       (Number.isSafeInteger(value.bodyLimitBytes) &&
         Number(value.bodyLimitBytes) > 0 &&
         value.beforeBody !== undefined)) &&
+    (value.outsideCallTimeoutMs === undefined ||
+      (Number.isSafeInteger(value.outsideCallTimeoutMs) &&
+        Number(value.outsideCallTimeoutMs) > 0 &&
+        value.idempotency === 'exclusive')) &&
     (value.concurrency === 'none' || value.concurrency === 'expected-version') &&
     // the access rules of defineRoute, again (ADR-0011 S5)
     (value.access === undefined) ===

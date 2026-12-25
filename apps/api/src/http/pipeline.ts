@@ -14,7 +14,7 @@ import {
   requireSessionWithin,
 } from '@fixora/platform-auth';
 import { type Database, readExpectedVersion } from '@fixora/platform-database';
-import { AppError, toAppError } from '@fixora/platform-errors';
+import { AppError, type ErrorDefinition, toAppError } from '@fixora/platform-errors';
 import {
   IDEMPOTENCY_KEY_HEADER,
   type IdempotentResult,
@@ -428,6 +428,13 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
     throw new TypeError(
       'createRequestListener: an authenticated route needs deps.actorResolver (FIX-ID-002 D4)',
     );
+  }
+  for (const { operationId, outsideCallTimeoutMs } of router.routes) {
+    if (outsideCallTimeoutMs !== undefined && outsideCallTimeoutMs >= settings.requestTimeoutMs) {
+      throw new TypeError(
+        `createRequestListener: the outside call of ${operationId} must end inside the request deadline`,
+      );
+    }
   }
   if (
     database === undefined &&
@@ -908,6 +915,14 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           // defineRoute and createRequestListener make this unreachable; fail closed if it ever is not.
           throw new Error('an exclusive route was reached without its key, database or identity');
         }
+        let paidFailure: ErrorDefinition | undefined;
+        const answerFailuresWith = (definition: ErrorDefinition): void => {
+          // what the shared client repeats by itself (`runCommand`) must not follow a paid call
+          if (definition.retryable || definition.status === 503 || definition.status === 429) {
+            throw new TypeError('answerFailuresWith needs an error a client does not retry');
+          }
+          paidFailure = definition;
+        };
         const result = await underDeadline(
           runExclusive(
             database,
@@ -922,13 +937,23 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
             },
             async () =>
               route.handle(
-                early === undefined
-                  ? apiRequest
-                  : Object.freeze({ ...apiRequest, body: await readBodyOf(route) }),
+                Object.freeze({
+                  ...apiRequest,
+                  ...(early === undefined ? {} : { body: await readBodyOf(route) }),
+                  answerFailuresWith,
+                }),
               ),
           ),
           controller.signal,
-        );
+        ).catch((cause: unknown) => {
+          if (
+            paidFailure === undefined ||
+            (cause instanceof AppError && cause.code === paidFailure.code)
+          ) {
+            throw cause;
+          }
+          throw new AppError(paidFailure, { cause });
+        });
         if (onceOf(result) !== undefined) {
           throw new Error('a route without an idempotency record returned a one-time field');
         }

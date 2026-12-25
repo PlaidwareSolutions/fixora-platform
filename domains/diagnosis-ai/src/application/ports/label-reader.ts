@@ -39,23 +39,3 @@ export interface LabelAccessPort {
   mayRead(subject: LabelSubject): Promise<boolean>;
   hasConsent(subject: LabelSubject): Promise<boolean>;
 }
-
-/** The consumer's fake: answers what the test scripted and keeps no photo. */
-export interface ScriptedLabelReader extends LabelReaderPort {
-  readonly calls: number;
-}
-
-export function createScriptedLabelReader(
-  answer: (photo: LabelPhoto, signal: AbortSignal) => unknown,
-): ScriptedLabelReader {
-  let calls = 0;
-  return {
-    get calls() {
-      return calls;
-    },
-    async readLabel(photo, signal) {
-      calls += 1;
-      return Promise.resolve(answer(photo, signal));
-    },
-  };
-}

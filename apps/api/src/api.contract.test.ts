@@ -190,6 +190,13 @@ describe('the API and its OpenAPI contract', () => {
   // under a loaded CI runner)
   const contract = loadApiContract({ repositoryRoot, baseline: false });
 
+  test('FIX-DIAG-013: both label routes declare the limit of their paid call, so the deadline is checked at start', () => {
+    const limits = ROUTES.filter((route) => route.operationId.startsWith('readEquipmentLabel')).map(
+      (route) => route.outsideCallTimeoutMs,
+    );
+    expect(limits).toEqual([STUB_LABEL_READING.timeoutMs, STUB_LABEL_READING.timeoutMs]);
+  });
+
   test('declare the same operations, with the same authentication', () => {
     const declared = ROUTES.map((route) => ({
       operationId: route.operationId,
