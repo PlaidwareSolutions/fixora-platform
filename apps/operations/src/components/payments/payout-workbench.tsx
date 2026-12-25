@@ -74,6 +74,28 @@ function evaluated(data: PayoutCommandResponse): string {
   return `Not ready to be sent. ${eligibility.reasons.map(eligibilityReason).join(' ')}`;
 }
 
+/** G-COM-005-7: a warning, never a lock. It comes first in each confirmation that sends the payout. */
+const DISPUTE_FIRST =
+  'A dispute that matches no payment is open. It could be about this payout. Look at it first. ';
+
+const warnedStatement = (payout: StaffPayoutResponse, statement: string): string =>
+  `${payout.unmatched_dispute_open ? DISPUTE_FIRST : ''}${statement}`;
+
+function UnmatchedDispute() {
+  return (
+    <div className="notice" role="status" data-testid="unmatched-dispute">
+      <p>
+        A dispute that matches no payment is open. It could be about this payout: Fixora cannot
+        tell. Look at it before you send this payout. If you cannot find out which job it is about,
+        ask the commerce lead first. You can still send the payout.
+      </p>
+      <p>
+        <Link href="/ops/payments">Look at the open items</Link>
+      </p>
+    </div>
+  );
+}
+
 function EvaluateForm({ context, payout }: FormProps) {
   return (
     <PaymentCommand
@@ -115,7 +137,10 @@ function ReleaseForm({
       id={id}
       reportAs={kind}
       title={kind === 'release' ? `Send ${shown} to the company` : `Try again to send ${shown}`}
-      statement={`This asks the provider to send ${shown} to company ${company}. The server checks every condition again first and refuses if one does not hold. Money that was sent cannot be taken back from here. ${NEEDS_SIGN_IN}`}
+      statement={warnedStatement(
+        payout,
+        `This asks the provider to send ${shown} to company ${company}. The server checks every condition again first and refuses if one does not hold. Money that was sent cannot be taken back from here. ${NEEDS_SIGN_IN}`,
+      )}
       valid={reason.valid}
       send={() =>
         releasePayout(context.deps, asker, payout.id, kind, payout.version, reason.toSend)
@@ -144,7 +169,10 @@ function AskAgainForm({
       id="payout-ask-again"
       reportAs="ask_release_again"
       title={`Ask again to send ${shown}`}
-      statement={`This sends your same request again: ${shown} to company ${shortRef(payout.payee_organization_id)}. The server knows it is the same request, so the payout is never sent twice. ${NEEDS_SIGN_IN}`}
+      statement={warnedStatement(
+        payout,
+        `This sends your same request again: ${shown} to company ${shortRef(payout.payee_organization_id)}. The server knows it is the same request, so the payout is never sent twice. ${NEEDS_SIGN_IN}`,
+      )}
       valid={readAmount(payout.amount) !== undefined}
       send={() => askReleaseAgain(context.deps, asker, payout.id, held)}
       onOk={sent}
@@ -356,6 +384,9 @@ export function PayoutBody({
       <PaymentPart read={payment} />
       <section aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
+        {payout.unmatched_dispute_open && (action !== undefined || again) ? (
+          <UnmatchedDispute />
+        ) : null}
         {notice}
         {allowed.some((a) => !holds(a)) ? (
           <p className="hint" data-testid="not-your-action">

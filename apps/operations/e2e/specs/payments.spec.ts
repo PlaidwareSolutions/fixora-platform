@@ -1078,6 +1078,65 @@ test('the keyboard alone charges a payment: every control is reached, with a vis
   noViolations(ps);
 });
 
+test('a dispute that matches no payment: the page and the confirmation warn, and the payout can still be sent', async ({
+  page,
+}) => {
+  const ps = new PaymentStub();
+  ps.payments = [captured(1)];
+  ps.payouts = [stubPayout(1)];
+  await enter(page, ps, payoutPath(1));
+  await expect(review(page, 'payout-release')).toBeVisible();
+  const warning = page.getByTestId('unmatched-dispute');
+  await expect(warning).toHaveCount(0);
+
+  // it is reported while the page is open: the next read says so, aloud too
+  ps.payouts = [stubPayout(1, { unmatched_dispute_open: true })];
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(warning).toBeVisible();
+  await expect(warning).toHaveRole('status');
+  await expect(warning).toContainText('matches no payment');
+  const overflow = () =>
+    page.evaluate(() => {
+      const { scrollWidth, clientWidth } = document.documentElement;
+      return scrollWidth - clientWidth;
+    });
+  expect(await overflow()).toBe(0);
+  await axe(page);
+
+  // the keyboard alone: the link to the open items, the reason, then the confirmation
+  const tabTo = async (target: Locator) => {
+    for (let i = 0; i < 60; i += 1) {
+      await page.keyboard.press('Tab');
+      if (await target.evaluate((el) => el === document.activeElement)) {
+        const outline = await target.evaluate((el) => getComputedStyle(el).outlineWidth);
+        expect(outline).not.toBe('0px');
+        return;
+      }
+    }
+    throw new Error('not reached with Tab');
+  };
+  const link = warning.getByRole('link', { name: 'Look at the open items' });
+  await expect(link).toHaveAttribute('href', '/ops/payments');
+  await tabTo(link);
+  await tabTo(panel(page, 'payout-release').getByLabel('Reason (required)'));
+  await page.keyboard.type(REASON);
+  await tabTo(review(page, 'payout-release'));
+  await page.keyboard.press('Enter');
+  const step = panel(page, 'payout-release').getByRole('group', { name: /^Confirm: / });
+  await expect(step).toBeFocused();
+  await expect(step).toHaveAccessibleDescription(
+    /^A dispute that matches no payment is open\..*send \$261\.00/,
+  );
+  expect(await overflow()).toBe(0);
+  await axe(page);
+  await tabTo(step.getByRole('button', { name: /^Confirm: / }));
+  await page.keyboard.press('Enter');
+  await expect(done(page)).toBeVisible();
+  expect(ps.requestsTo(/\/release$/)).toHaveLength(1);
+  noViolations(ps);
+});
+
 test('each key opens only its own actions', async ({ page }) => {
   const ps = new PaymentStub();
   ps.payments = [captured(1, { reconciliation_items: [stubItem(1)] })];

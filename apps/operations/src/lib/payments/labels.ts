@@ -148,6 +148,15 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
     'Close it ONLY when you have looked at the provider and seen that there is no dispute of this charge. If one is open, or one has ended, leave this item open: it is what stops the payout and any refund. Write in the reason what you looked at and when.',
     true,
   ),
+  UNMATCHED_AUTHORIZATION: kind('A card hold was reported that matches no payment', LOOKED),
+  UNMATCHED_CAPTURE: kind('A charge was reported that matches no payment', LOOKED),
+  UNMATCHED_REFUND: kind('A refund was reported that matches no payment', LOOKED),
+  UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
+  UNMATCHED_DISPUTE: kind(
+    'A dispute was reported that matches no payment',
+    'Close it only when you have found out at the provider which charge the dispute is about.',
+    true,
+  ),
 });
 
 /** A kind added to the server later is shown as sent, treated as a possible dispute (careful side). */

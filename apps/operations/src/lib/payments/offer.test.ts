@@ -197,7 +197,7 @@ describe('an item', () => {
     expect(itemKind('UNMATCHED_SOMETHING').dispute).toBe(true);
   });
 
-  it('the four kinds of the dispute runbook are treated as about a dispute', () => {
+  it('the five kinds of the dispute runbook are treated as about a dispute', () => {
     expect(
       Object.entries(ITEM_KIND)
         .filter(([, text]) => text.dispute)
@@ -208,6 +208,7 @@ describe('an item', () => {
       'DISPUTE_NOT_RECORDED',
       'DISPUTE_OPENED',
       'PROVIDER_FACT_REFUSED',
+      'UNMATCHED_DISPUTE',
     ]);
   });
 });
