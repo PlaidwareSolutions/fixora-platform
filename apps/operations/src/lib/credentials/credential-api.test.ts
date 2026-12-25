@@ -264,13 +264,30 @@ describe('the reads (D-3, D-6)', () => {
     it.each([
       ['an unknown company', 404, 'SUPPLY_CONTRACTOR_NOT_FOUND', 'contractor_not_found'],
       ['any other 403', 403, 'API_CORS_ORIGIN_NOT_ALLOWED', undefined],
-      ['the second factor', 403, 'AUTH_MFA_REQUIRED', undefined],
+      ['the second factor', 401, 'AUTH_MULTI_FACTOR_REQUIRED', 'second_factor'],
+      ['a server fault', 500, 'INTERNAL_UNEXPECTED', undefined],
     ])('%s still closes the page and reads nothing else', async (_name, status, code, id) => {
       const { deps, seen } = await setup([problem(status, code), ...rest()]);
       const result = await readCompanyPage(deps, CONTRACTOR_ID, true);
       expect(result.ok).toBe(false);
       if (id !== undefined) expect(result.ok ? 'ok' : result.refusal.id).toBe(id);
       expect(seen).toHaveLength(1);
+    });
+
+    it('an ended sign-in closes the page: the company is tried once more, and nothing else is read', async () => {
+      const ended = () => problem(401, 'AUTH_CREDENTIAL_EXPIRED');
+      const { deps, seen } = await setup([ended(), ended(), ...rest()]);
+      const result = await readCompanyPage(deps, CONTRACTOR_ID, true);
+      expect(result.ok).toBe(false);
+      expect(new Set(seen.map((request) => request.url)).size).toBe(1);
+      expect(seen).toHaveLength(2);
+    });
+
+    it('a company the server does not know, refused on every read as not permitted, closes the page', async () => {
+      const refused = () => problem(403, 'AUTH_FORBIDDEN');
+      const { deps } = await setup([refused(), refused(), refused(), refused()]);
+      const result = await readCompanyPage(deps, CONTRACTOR_ID, true);
+      expect(result.ok ? 'ok' : result.refusal.id).toBe('forbidden');
     });
 
     it('a refusal of any other read still closes the page', async () => {

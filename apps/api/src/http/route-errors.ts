@@ -92,7 +92,12 @@ export function pipelineErrors(route: RouteDefinition): readonly ErrorDefinition
       AUTH_SESSION_TOO_OLD,
     );
   }
-  if (route.access?.recentAuthentication === true) errors.push(AUTH_RECENT_SIGN_IN_REQUIRED);
+  if (
+    route.access?.recentAuthentication === true ||
+    route.access?.recentAuthenticationWhen !== undefined
+  ) {
+    errors.push(AUTH_RECENT_SIGN_IN_REQUIRED);
+  }
   if (route.access?.requiredFactors !== undefined) errors.push(AUTH_MULTI_FACTOR_REQUIRED);
   if (route.access?.sessionAge !== undefined) errors.push(AUTH_SESSION_TOO_OLD);
   if (route.body === 'json') {
