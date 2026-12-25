@@ -169,6 +169,8 @@ const POWER_ACTIONS = [
   'retireWebhookEndpoint',
   // FIX-COM-005 (owner's answer of 2026-12-24): a declined charge tried again, as capturePayment
   'retryDeclinedCapture',
+  // FIX-COM-005 (OD-COM-003-03): a declined refund sent again, as refundPayment
+  'retryDeclinedRefund',
   // FIX-COM-002 Part 10 (owner decision 2026-12-02; as releasePayout)
   'retryFailedPayout',
   // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
@@ -285,19 +287,22 @@ describe('the staff-route declaration (AC-01)', () => {
   });
 
   test('exactly these routes ask for a recent sign-in for some of their requests', () => {
-    // G-OPSW-007-6: inviting a company's administrator, whoever invites
+    // G-OPSW-007-6, G-OPSW-007-8: inviting or making a company's administrator, whoever does it
     expect(
       ROUTES.filter((route) => route.access?.recentAuthenticationWhen !== undefined).map(
         (route) => route.operationId,
       ),
-    ).toEqual(['inviteToOrganization']);
-    const when = ROUTES.find((route) => route.operationId === 'inviteToOrganization')?.access
-      ?.recentAuthenticationWhen;
-    const asks = (body: unknown) => when?.({ body } as unknown as ApiRequest);
+    ).toEqual(['inviteToOrganization', 'changeOrganizationMemberRoles']);
+    const rules = ROUTES.flatMap((route) => route.access?.recentAuthenticationWhen ?? []);
+    const asks = (body: unknown) => {
+      const answers = rules.map((rule) => rule({ body } as unknown as ApiRequest));
+      expect(new Set(answers).size).toBe(1);
+      return answers[0];
+    };
     expect(asks({ role_keys: ['contractor_admin'] })).toBe(true);
     expect(asks({ role_keys: ['technician', 'contractor_admin'] })).toBe(true);
     expect(asks({ role_keys: ['technician'] })).toBe(false);
-    // the command refuses these, so nobody is invited
+    // the command refuses these, so nobody becomes one
     for (const body of [null, [], {}, 'contractor_admin', { role_keys: 'contractor_admin' }]) {
       expect(asks(body), JSON.stringify(body)).toBe(false);
     }
