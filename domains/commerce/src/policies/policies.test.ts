@@ -28,6 +28,7 @@ describe('the Commerce policies hold no founder value', () => {
     expect(COMMERCE_DECIDED_VALUE_POLICIES).toEqual([
       PLATFORM_FEE_POLICY_NAME,
       PAYOUT_RELEASE_POLICY_NAME,
+      REFUND_POLICY_NAME,
     ]);
   });
 
