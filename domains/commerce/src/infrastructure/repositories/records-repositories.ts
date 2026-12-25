@@ -202,6 +202,24 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return Object.freeze(rows.map(toItem));
     },
 
+    async closedDisputeItem(tx: Transaction, paymentId, userId) {
+      const operation = 'closedDisputeItem';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+             SELECT 1 FROM commerce.reconciliation_items i
+               LEFT JOIN commerce.provider_event_facts f ON f.provider_event_id = i.provider_event_id
+              WHERE i.payment_id = $1 AND i.resolved_by_user_id = $2
+                AND (i.kind IN ('DISPUTE_OPENED', 'DISPUTE_CLOSED', 'DISPUTE_NOT_RECORDED')
+                  OR (i.kind = 'PROVIDER_FACT_REFUSED' AND f.subject = 'DISPUTE'))
+           ) AS found`,
+        [paymentId, userId],
+      );
+      return rows[0]?.found === true;
+    },
+
     async resolveReconciliationItem(tx: Transaction, input) {
       const operation = 'resolveReconciliationItem';
       assertTransaction(tx, operation);
@@ -780,6 +798,60 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.found === true;
     },
 
+    async listDisputeReports(tx: Transaction, paymentId) {
+      const operation = 'listDisputeReports';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        {
+          readonly stage: ProviderDisputeStage | null;
+          readonly provider_reference: string | null;
+          readonly occurred_at: Date;
+          readonly recorded: boolean;
+          readonly item_open: boolean;
+        } & QueryRow
+      >(
+        `SELECT f.dispute_stage AS stage, e.provider_object_reference AS provider_reference,
+                e.occurred_at,
+                CASE
+                  WHEN f.disposition IN ('APPLIED', 'ALREADY_APPLIED') THEN true
+                  WHEN f.disposition <> 'KEPT' THEN false
+                  WHEN s.outcome IS NULL THEN e.payment_id IS NOT NULL
+                  ELSE s.outcome IN ('APPLIED', 'ALREADY_APPLIED')
+                END AS recorded,
+                EXISTS (SELECT 1 FROM commerce.reconciliation_items i
+                  WHERE i.status = 'OPEN' AND (i.provider_event_id = e.id
+                    OR i.id IN (f.reconciliation_item_id, s.reconciliation_item_id))) AS item_open
+           FROM (
+             SELECT e.id FROM commerce.provider_events e WHERE e.payment_id = $1
+             UNION
+             SELECT f.provider_event_id FROM ${DISPUTE_OF_CAPTURE} WHERE c.payment_id = $1
+             UNION
+             SELECT e.id FROM commerce.disputes d
+               JOIN commerce.provider_events e ON e.provider = d.provider
+                AND e.provider_object_reference = d.provider_reference
+              WHERE d.payment_id = $1
+           ) held
+           JOIN commerce.provider_events e ON e.id = held.id
+           JOIN commerce.provider_event_facts f
+             ON f.provider_event_id = e.id AND f.subject = 'DISPUTE'
+           LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = e.id
+          ORDER BY e.occurred_at, e.id`,
+        [paymentId],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            stage: row.stage,
+            providerReference: row.provider_reference,
+            occurredAt: row.occurred_at,
+            recorded: row.recorded,
+            itemOpen: row.item_open,
+          }),
+        ),
+      );
+    },
+
     async hasUnjoinedDispute(tx: Transaction, paymentId) {
       const operation = 'hasUnjoinedDispute';
       assertTransaction(tx, operation);
@@ -816,20 +888,20 @@ export function createProviderEventRepository(): ProviderEventRepository {
         'a whole number of milliseconds',
       );
       // the caller holds the fact's lock, so two runs number their failures one after the other
-      const last = (
+      const counted = (
         await tx.query<{ attempt: number; failed_at: Date } & QueryRow>(
           `SELECT attempt, failed_at FROM commerce.provider_event_fact_sweep_failures
-            WHERE provider_event_id = $1 ORDER BY attempt DESC LIMIT 1`,
+            WHERE provider_event_id = $1 ORDER BY attempt DESC`,
           [input.providerEventId],
         )
-      ).rows[0];
-      if (
-        last !== undefined &&
-        // either way: a failure recorded by a clock that was once ahead must not stop the count
-        Math.abs(input.failedAt.getTime() - last.failed_at.getTime()) < input.spacingMs
-      ) {
-        return last.attempt;
-      }
+      ).rows;
+      const last = counted[0];
+      // near ANY counted one, before or after it: two workers whose clocks disagree must not count
+      // faster than one, and a failure recorded by a clock once far ahead must not stop the count
+      const near = counted.some(
+        (row) => Math.abs(input.failedAt.getTime() - row.failed_at.getTime()) < input.spacingMs,
+      );
+      if (last !== undefined && near) return last.attempt;
       const row = await insertOne<{ attempt: number } & QueryRow>(
         tx,
         operation,

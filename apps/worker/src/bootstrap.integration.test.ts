@@ -336,6 +336,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'operations.erasure-held-report',
         // FIX-OPS-004 Part A2 (plan D-20): the timeline consumers, one per source event type
         'ops-timeline.service_execution.work_order_created',
+        // G-COM-004-1 step 1: the cancelled work order is on the timeline
+        'ops-timeline.service_execution.work_order_cancelled',
         // G-SUP-DEL-1 (reporting half): the Marketplace Supply held report of the ADR-0017 run
         'marketplace-supply.erasure-held-report',
         // G-ECO-DEL-1 (reporting half): the Ecosystem held report of the ADR-0017 run
@@ -489,6 +491,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment-aggregate-operation', // FIX-FUL-004 D-16
         'identity-privacy-export', // FIX-ID-006 Part C, founder round 15
         'service-aggregate-operation', // FIX-SVC-004 D-12
+        'commerce-aggregate-operation', // FIX-COM-004 Part 4
         'engagement-aggregate-operation', // FIX-ENG-004 D-13
         'ecosystem-aggregate-operation', // FIX-ECO-002 D-16
         'growth-aggregate-operation', // FIX-GROW-004 D-14
@@ -553,7 +556,6 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-customer-reference-intent',
         // FIX-COM-002 Part 11 (migration 0146)
         'commerce-payee-onboarding-intent',
-        'commerce-aggregate-operation',
         // FIX-ENG-001 D-13: every engagement table, deferred (OD-W7-14)
         'engagement-message-template',
         'engagement-template-version',
@@ -725,7 +727,7 @@ describe('fixora-worker bootstrap against real services', () => {
     expect(state?.last_succeeded_at).toBeInstanceOf(Date);
     expect(state?.last_finished_at).toBeInstanceOf(Date);
     expect(state?.last_summary).toEqual({
-      batches: 11, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
+      batches: 12, // FIX-SVC-004 D-12: + service-aggregate-operation; FIX-COM-004 Part 4: + commerce; FIX-ENG-004 D-13: + engagement; FIX-ECO-002 D-16: + ecosystem; FIX-GROW-004 D-14: + growth
       deleted: 0,
       classes: [
         'http-idempotency-key',
@@ -736,6 +738,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'fulfillment-aggregate-operation',
         'identity-privacy-export',
         'service-aggregate-operation',
+        'commerce-aggregate-operation',
         'engagement-aggregate-operation',
         'ecosystem-aggregate-operation',
         'growth-aggregate-operation',
@@ -1228,6 +1231,7 @@ describe('fixora-worker bootstrap against real services', () => {
           'fulfillment-aggregate-operation',
           'identity-privacy-export',
           'service-aggregate-operation',
+          'commerce-aggregate-operation',
           'engagement-aggregate-operation',
           'ecosystem-aggregate-operation',
           'growth-aggregate-operation',

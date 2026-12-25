@@ -98,6 +98,8 @@ publishes:
   - CUSTOMER_SIGNED_OFF
   - SERVICE_OUTCOME_RECORDED
   - WORK_ORDER_CLOSED
+  # Amendment 2026-12-24 (G-COM-004-1 step 1): every path into CANCELLED
+  - WORK_ORDER_CANCELLED
 # Section 10
 consumes:
   - TECHNICIAN_ASSIGNED

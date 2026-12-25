@@ -52,7 +52,7 @@ export function boundaryFindings(source: string): string[] {
  */
 export function importFindings(source: string): string[] {
   const allowed =
-    /^@fixora\/(money|platform-adapters|platform-audit|platform-auth|platform-database|platform-errors|platform-observability|platform-payments|platform-payments\/facts|platform-policy|shared-types)$/;
+    /^@fixora\/(money|platform-adapters|platform-audit|platform-auth|platform-database|platform-errors|platform-observability|platform-payments|platform-payments\/facts|platform-policy|platform-retention|shared-types)$/;
   return [...stripComments(source).matchAll(/from '([^']+)'/g)]
     .map((m) => m[1] ?? '')
     .filter((s) => !(s.startsWith('.') || s === 'node:crypto' || allowed.test(s)));

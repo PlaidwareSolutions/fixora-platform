@@ -236,6 +236,22 @@ export interface Dispute {
   readonly updatedAt: Date;
 }
 
+/**
+ * One report of a dispute Fixora holds for a payment (the ended-dispute amendment of 2026-12-24):
+ * joined by the payment, by the charge one of its captures holds, or by its dispute's reference.
+ */
+export interface DisputeReport {
+  /** `null` on a row written before the stage was kept (migration 0149). */
+  readonly stage: ProviderDisputeStage | null;
+  readonly providerReference: string | null;
+  /** The provider's own time. */
+  readonly occurredAt: Date;
+  /** Applied to a dispute, or kept as a report about one; not refused, waiting or given up. */
+  readonly recorded: boolean;
+  /** Whether an item about it is still `OPEN`. */
+  readonly itemOpen: boolean;
+}
+
 export interface NewDispute {
   readonly id?: string;
   readonly amount: Money;
@@ -528,6 +544,11 @@ export interface ReconciliationRepository {
     tx: Transaction,
     paymentId: string,
   ): Promise<readonly ReconciliationItem[]>;
+  /**
+   * G-COM-005-4: whether this person closed any item about a dispute of the payment. A
+   * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute.
+   */
+  closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** Compare-and-set on the item's version; a resolved item stays resolved. */
   resolveReconciliationItem(
     tx: Transaction,
@@ -753,6 +774,8 @@ export interface ProviderEventRepository {
    * declined is none, and a report whose item a person closed no longer counts.
    */
   hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
+  /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
+  listDisputeReports(tx: Transaction, paymentId: string): Promise<readonly DisputeReport[]>;
   /**
    * G-COM-005-2: whether such a report came before the capture and is not applied to the payment yet:
    * the payment does not read `DISPUTED`, although the provider said it is.
@@ -933,6 +956,13 @@ export interface OperationRepository {
     aggregate: { readonly type: OperationAggregate; readonly id: string },
     operationId: string,
   ): Promise<string | undefined>;
+  /**
+   * FIX-COM-004 Part 4 (owner decision 2026-12-24): deletes, within one batch of at most `limit`, the keys
+   * recorded at or before `cutoff`; returns how many went. Only the retention operation calls it.
+   */
+  expireOperations(tx: Transaction, cutoff: Date, limit: number): Promise<number>;
+  /** The oldest stored key recorded at or before `cutoff` that is still held, or `null`. */
+  oldestOverdueOperation(tx: Transaction, cutoff: Date): Promise<Date | null>;
 }
 
 // provider-call intent (FIX-COM-002 plan D-3) ---------------------------------------------------
