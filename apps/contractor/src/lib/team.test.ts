@@ -116,6 +116,8 @@ describe('the refusals', () => {
     expect(changeRefusal(api('IDENTITY_ORGANIZATION_MEMBER_NOT_FOUND'))).toBe('already_gone');
     expect(changeRefusal(api('IDENTITY_ROLE_NOT_FOUND'))).toBe('role_unavailable');
     expect(changeRefusal(api('IDENTITY_ROLE_SCOPE_NOT_ALLOWED'))).toBe('role_unavailable');
+    expect(changeRefusal(api('AUTH_RECENT_SIGN_IN_REQUIRED'))).toBe('sign_in_again');
+    expect(changeRefusal(api('AUTH_REQUIRED'))).toBeUndefined();
     expect(changeRefusal(api('OTHER'))).toBeUndefined();
     expect(changeRefusal({ kind: 'network', correlationId: 'c' })).toBeUndefined();
   });
@@ -128,6 +130,8 @@ describe('the refusals', () => {
     expect(reloadsAfter({ ok: false, failure: api('IDENTITY_ORGANIZATION_ADMIN_REQUIRED') })).toBe(
       false,
     );
+    // the review stays open, so the change is confirmed again after the sign-in
+    expect(reloadsAfter({ ok: false, failure: api('AUTH_RECENT_SIGN_IN_REQUIRED') })).toBe(false);
     expect(reloadsAfter({ ok: false, failure: { kind: 'network', correlationId: 'c' } })).toBe(
       false,
     );

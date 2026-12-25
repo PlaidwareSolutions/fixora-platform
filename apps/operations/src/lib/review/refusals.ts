@@ -56,8 +56,9 @@ export interface Refusal {
   /** The support reference: the correlation identifier of the call. */
   readonly reference: string;
   /**
-   * The server said exactly that the account lacks the route's permission. `forbidden` alone is wider:
-   * it is also what a 403 with an unknown code becomes.
+   * The server refused with exactly its permission code. `forbidden` alone is wider: it is also what
+   * a 403 with an unknown code becomes. On a company's routes the server answers this for a company
+   * that does not exist too, so it is no proof that the record exists.
    */
   readonly permissionMissing?: true;
 }
