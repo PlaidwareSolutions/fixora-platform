@@ -26,7 +26,7 @@ import {
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type {
   CommerceApplication,
@@ -232,6 +232,8 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       readonly outcome?: 'CONFIRMED' | 'DECLINED';
       readonly amount?: Money | null;
     },
+    /** Runs in the report's own transaction, before it commits. */
+    beforeCommit?: () => Promise<void>,
   ) {
     const verified = await verifiedPaymentWebhook(
       `evt_${randomUUID().slice(0, 12)}`,
@@ -246,7 +248,9 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     );
     return inTx(async (tx) => {
       const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
-      return { delivery, outcome: await app.providerWebhooks.record(tx, delivery) };
+      const outcome = await app.providerWebhooks.record(tx, delivery);
+      await beforeCommit?.();
+      return { delivery, outcome };
     });
   }
 
@@ -658,6 +662,36 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
       // and a later step sends nothing either
       expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'RESOLVED' });
+      expect(fake.scripts.capture.callCount).toBe(1);
+    });
+
+    test('being recorded at the moment of the send: the send waits for it, then sends nothing', async () => {
+      const p = await declined();
+      const second = await retried(p.paymentId);
+      const recorded = deferred();
+      const commit = deferred();
+      const reporting = report(p, { operationId: p.first.operationId }, () => {
+        recorded.resolve();
+        return commit.promise;
+      });
+      await recorded.promise;
+      const sending = app.providerCalls.advance(second);
+      try {
+        await vi.waitFor(
+          async () => {
+            expect(
+              await rows(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%commerce.payments%'",
+              ),
+            ).toHaveLength(1);
+          },
+          { timeout: 10_000 },
+        );
+      } finally {
+        commit.resolve();
+      }
+      await reporting;
+      expect(await sending).toMatchObject({ reconciliationKind: 'PROVIDER_CALL_NOT_SENT' });
       expect(fake.scripts.capture.callCount).toBe(1);
     });
   });

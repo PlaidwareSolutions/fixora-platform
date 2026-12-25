@@ -466,3 +466,25 @@ Tier HIGH. Test money only. Part of OD-COM-003-03. Owner's answer: `docs/01-busi
 **Invariant.** At most one successful capture for each payment, whatever order the answers and reports arrive in. An unknown answer to any attempt blocks every further attempt.
 
 **Not solved here (register).** G-COM-005-10: a success reported for an attempt recorded as declined, and an unknown second attempt at the chosen provider, have no command that finishes the case. G-COM-005-11: the sandbox proof.
+
+**Tests.** `capture-retry.integration` (33 tests, real PostgreSQL, scripted provider) unless named otherwise. Each rule was broken by hand once, caught and restored.
+
+| Rule | Broken by hand | Caught by |
+| --- | --- | --- |
+| R-1 | The hold not compared; a rejection always; the error type ignored; the HTTP status ignored | `adapter.test` (recorded examples) |
+| R-2 | The payer allowed; the reason not read | "to the payer, without a reason, ..." |
+| R-3 | Any payment state | "before any charge was asked, and after it worked" and five more |
+| R-4 | No proof asked; a decline from a status read counts | "after an unknown answer" and five more; "after a decline that only a status read showed" |
+| R-5 | A reported charge ignored; the hold's reference not matched; another provider's reference counts; a conflicting answer not read | "stops every further try for good" (four forms); "a hold of the same reference at another payment provider"; "the attempt's own answer said charged" |
+| R-6 | Another open item ignored | "while the alert about an unclear answer is open" |
+| R-7 | Age ignored; the boundary moved by one; the approved price not compared | "once the hold is seven days old"; "... or its approved price changed" |
+| R-8 | The version not compared under the lock | "two staff members press at once" |
+| R-9 | No check at the send; no payment lock at the send | "between the press and the send"; "being recorded at the moment of the send" |
+| R-10 | The declined item left open | "declined again: one open item, ..." |
+| R-11 | The event for every attempt | the same |
+| R-12 | The late charge kept with the declined item | "opens an alert of its own" |
+| R-13 | An index that is not unique | "the database refuses a second open charge request" |
+
+Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
+
+**Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or a recorded example.
