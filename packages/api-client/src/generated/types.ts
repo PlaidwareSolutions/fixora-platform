@@ -3174,6 +3174,7 @@ export type PaymentStatusResponse = {
     readonly state: "CREATED" | "AUTHORIZATION_PENDING" | "AUTHORIZED" | "AUTH_FAILED" | "CAPTURE_PENDING" | "CAPTURED" | "PARTIALLY_REFUNDED" | "REFUNDED" | "DISPUTED";
     readonly version: number;
     readonly state_changed_at: string;
+    readonly hold_raise: "NEEDED" | "WAITING" | "NOT_RAISED" | "CHECKING" | null;
   } | null;
 };
 

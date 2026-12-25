@@ -198,21 +198,22 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     ).toEqual(['createCustomerReference', 'createPaymentEntry']);
     const advance = sources.find((s) => s.name === 'commands/advance.ts');
     if (advance === undefined) throw new Error('scan missed advance.ts');
+    // G-COM-002-23: only a refund is sent without it, because it gives money back
     expect(advance.text).toMatch(
-      /const withheld = await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
+      /const withheld =\s*prepared\.request\.operation === 'refund'\s*\? undefined\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
     // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then the
-    // refunds this one replaces; G-COM-002-14: and that no earlier hold, raise or refund is in the way
+    // refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) throw new RefundRetryBlocked\(\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
       advance.text.indexOf('export interface AdvanceOptions'),
     );
     expect(check).toMatch(/readPaymentCall\(tx, operationId\)/);
-    expect(check).toMatch(/approvedScopeOf\(runtime, workOrderId\)/);
-    expect(check).toMatch(/WORK_ORDER_STATES_REFUSING_CHARGE\.has/);
+    // G-COM-002-22: the work order's state and the job's assignment, in the one place that knows both
+    expect(check).toMatch(/await mayStillAskFor\(runtime, workOrderId\)/);
     // PR #579 HIGH review, finding 1: the payout send re-reads the rule and the facts right before it
     const payout = sources.find((s) => s.name === 'commands/payout-advance.ts');
     if (payout === undefined) throw new Error('scan missed payout-advance.ts');

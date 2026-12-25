@@ -1,11 +1,12 @@
 import { AppError } from '@fixora/platform-errors';
 
 import { COMMERCE_REFUND_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
+import { holdRaiseOf } from '../commands/hold-raise.js';
 import {
   type CommerceRuntime,
   approvedScopeOf,
   notParticipant,
-  portUnavailable,
+  partiesOf,
   readId,
   requireDatabase,
 } from '../commands/runtime.js';
@@ -75,13 +76,7 @@ export async function getPaymentStatus(
   const id = readId(workOrderId, 'work_order_id');
   const scope = await approvedScopeOf(runtime, id);
   if (scope === undefined) throw notParticipant();
-  if (runtime.parties === undefined) throw portUnavailable();
-  let parties;
-  try {
-    parties = await runtime.parties.partiesOfRequest(scope.serviceRequestId, scope.assignmentId);
-  } catch {
-    throw portUnavailable();
-  }
+  const parties = await partiesOf(runtime, scope);
   if (parties?.payerUserId !== viewer.userId) throw notParticipant();
   return requireDatabase(runtime).transaction(async (tx) => {
     const payments = (await runtime.payments.listPaymentsForWorkOrder(tx, id)).filter(
@@ -100,6 +95,11 @@ export async function getPaymentStatus(
               state: newest.state,
               version: newest.version,
               state_changed_at: newest.stateChangedAt.toISOString(),
+              // FIX-HO-013 H-5: the rules of `AdjustAuthorization`, as a statement
+              hold_raise: await holdRaiseOf(runtime, tx, {
+                payment: newest,
+                actor: { type: 'user', userId: viewer.userId },
+              }),
             }),
     });
   });
