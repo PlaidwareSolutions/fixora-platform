@@ -313,8 +313,8 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
       now,
       markerWindow: { years: 0, days: 30 },
     });
-    const restarted = await append(8);
-    const never = await append(9);
+    const never = await append(8); // recorded first, so past the limit too
+    const restarted = await append(9);
     clock = Date.parse(restarted.recorded_at) + 1_000;
     await db().transaction((tx) =>
       parkEvent(tx, restarted.event_id, { code: 'UNKNOWN', parkedAt: now() }).then(() =>
