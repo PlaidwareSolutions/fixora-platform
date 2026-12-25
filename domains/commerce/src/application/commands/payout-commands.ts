@@ -5,6 +5,8 @@ import {
   type SilentPayoutFinding,
   type SilentPayoutRead,
   latestSilentPayoutRead,
+  readPaymentCall,
+  readUncomparedAnswer,
 } from '@fixora/platform-payments';
 import { isNoActiveVersion } from '@fixora/platform-policy';
 
@@ -33,6 +35,7 @@ import { moveTarget, precondition } from '../../domain/state-machines/common.js'
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
 import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
+import { answerDisagrees } from './payout-advance.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -110,6 +113,12 @@ export interface PayoutReleaseRequestDto {
 
 export interface StaffPayoutDto extends PayoutDto {
   readonly release_requests: readonly PayoutReleaseRequestDto[];
+  /**
+   * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
+   * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
+   * It may be about this payout's job, and Fixora cannot tell. A warning: it stops no release.
+   */
+  readonly unmatched_dispute_open: boolean;
 }
 
 /** Ids, amounts, states and Fixora times: never a provider or payee reference. */
@@ -176,6 +185,7 @@ export async function getPayoutAsStaff(
     return Object.freeze({
       ...toPayoutDto(payout),
       release_requests: Object.freeze(requests),
+      unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
     });
   });
 }
@@ -328,8 +338,44 @@ export async function earlierAnswerInConflict(
       'PROVIDER_ANSWER_CONFLICT',
     );
     if (open !== undefined) return true;
+    if (await savedAnswerDisagrees(runtime, tx, payoutId, operationId)) return true;
   }
   return false;
+}
+
+/**
+ * G-COM-002-13: whether an answer from before answers were kept was saved before its request was
+ * closed. Both times are the database's, and `updated_at` of a closed request is its latest closing: only a
+ * repeat (G-COM-005-9) opens one again, and a person had been told of the earlier answer by then. A server clock (`resolved_at`) that runs behind would judge a settled answer again.
+ */
+export const closedAfterAnswer = (
+  request: { readonly resolution: string | null; readonly updatedAt: Date },
+  answer: { readonly carriedOver: boolean; readonly savedAt: Date },
+): boolean =>
+  answer.carriedOver && request.resolution !== null && request.updatedAt >= answer.savedAt;
+
+/**
+ * G-COM-002-13: the provider's own answer is saved, but the step that compares it and opens the item was
+ * lost or has not run yet. It is judged here, from the record, so a contradiction holds the retry
+ * before anyone was told, and an answer that agrees delays nobody. The sweep opens the item.
+ */
+async function savedAnswerDisagrees(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+  operationId: string,
+): Promise<boolean> {
+  const saved = await readUncomparedAnswer(tx, operationId);
+  if (saved === undefined) return false;
+  if (saved.conflict) return true;
+  const intent = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+  const payout = await runtime.payoutRecords.loadPayout(tx, payoutId);
+  const result = await readPaymentCall(tx, operationId);
+  if (intent?.resolution !== 'APPLIED' || payout === undefined || result === undefined)
+    return false;
+  // answered before the request was closed: what closed it was compared with this answer then
+  if (closedAfterAnswer(intent, saved)) return false;
+  return answerDisagrees(runtime, tx, { intent, payout }, result);
 }
 
 export async function loadPayoutForStaff(

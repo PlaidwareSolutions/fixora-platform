@@ -23,11 +23,14 @@ describe('the entry point', () => {
       'MAX_LEASE_MS', // FIX-DIAG-013
       'MAX_WEBHOOK_SOURCE_LENGTH',
       'WEBHOOK_OPERATION_PREFIX',
+      'WEBHOOK_RECEIPT_RETENTION', // G-COM-006-2
       'actorScope',
       'canonicalJson',
       'consumeOnce',
       'consumerOperation',
       'defineEventConsumer',
+      'deliverEvent', // G-PROD-004-1
+      'fileAround', // G-PROD-004-1
       'forgetHttpRecordsOf',
       'httpOperation',
       'isConsumerName',

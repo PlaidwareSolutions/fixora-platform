@@ -10,8 +10,10 @@ import {
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
   callPaymentProvider,
+  markAnswerCompared,
   readPaymentCall,
   readSilentPayout,
+  readUncomparedAnswer,
   resolvePaymentCall,
 } from '@fixora/platform-payments';
 
@@ -225,7 +227,25 @@ async function answerOnResolvedRelease(
   outcome: CallOutcome,
   actor: CommerceEventActor,
 ): Promise<void> {
-  if (outcome.kind !== 'RESULT') return;
+  // G-COM-002-13: marked with what is done about it, and never compared twice
+  if (
+    outcome.kind === 'RESULT' &&
+    (await markAnswerCompared(tx, intent.operationId, outcome)) === 'SEEN'
+  ) {
+    return;
+  }
+  await compareOnResolvedRelease(runtime, tx, intent, outcome, actor);
+}
+
+/** The comparison itself; the caller holds the release's lock and has marked the answer. True when an item tells a person. */
+export async function compareOnResolvedRelease(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  intent: PayoutReleaseIntent,
+  outcome: CallOutcome,
+  actor: CommerceEventActor,
+): Promise<boolean> {
+  if (outcome.kind !== 'RESULT') return false;
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
   if (payout === undefined) throw new Error('payout advance: the intent names no payout');
   const release = { intent, payout };
@@ -233,19 +253,20 @@ async function answerOnResolvedRelease(
     outcome.conflict ||
     (intent.resolution === 'APPLIED' &&
       (await answerDisagrees(runtime, tx, release, outcome.result)));
-  if (!disagrees) return;
+  if (!disagrees) return false;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   // one item, whoever compared first (the caller holds the release's lock)
   const open = await runtime.reconciliation.findOpenItemOfOperation(tx, intent.operationId, kind);
-  if (open !== undefined) return;
+  if (open !== undefined) return true;
   await openItemForRelease(runtime, tx, release, kind, {
     actor,
     fact: 'fact' in outcome.result ? outcome.result.fact : null,
   });
+  return true;
 }
 
 /** Whether the call's own answer disagrees with what an applied release recorded. */
-async function answerDisagrees(
+export async function answerDisagrees(
   runtime: PayoutRuntime,
   tx: Transaction,
   release: { readonly intent: PayoutReleaseIntent; readonly payout: Payout },
@@ -324,7 +345,7 @@ async function notTakenNow(
   return Object.freeze({ ...outcome, result: now });
 }
 
-async function applyPayoutOutcome(
+export async function applyPayoutOutcome(
   runtime: PayoutRuntime,
   tx: Transaction,
   operationId: string,
@@ -345,6 +366,8 @@ async function applyPayoutOutcome(
     await answerOnResolvedRelease(runtime, tx, intent, outcome, actor);
     return Object.freeze({ kind: 'RESOLVED', resolution: intent.resolution });
   }
+  // G-COM-002-13: marked in the transaction that applies the answer or hands it to a person
+  if (outcome.kind === 'RESULT') await markAnswerCompared(tx, operationId, outcome);
   const payout = await runtime.payoutRecords.loadPayout(tx, intent.payoutId);
   if (payout === undefined) throw new Error('payout advance: the intent names no payout');
   const item = (kind: ReconciliationKind, resolve: boolean, fact?: PaymentProviderFact | null) =>
@@ -760,11 +783,12 @@ async function readUnknownRelease(
     return recorded;
   }
   if (resolved.kind !== 'RESOLVED' && resolved.kind !== 'NOT_OPEN') return recorded;
+  const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));
   return Object.freeze({
     kind: 'RESULT',
     result: resolved.result,
     replayed: true,
-    conflict: false,
+    conflict: saved?.conflict === true,
   });
 }
 

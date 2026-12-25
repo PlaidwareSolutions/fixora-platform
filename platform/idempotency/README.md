@@ -201,9 +201,12 @@ and hold connections. Acquired, it records the receipt `completed` and runs `han
 transaction, whose result is `applied`; the receipt and the owning domain's effects commit or roll back
 together. A handler that throws has its receipt released, so the provider's retry applies; the
 caller's transaction rolls back with it. A receipt keeps the id and the body hash, never the payload;
-`expires_at` stays null: FD-14 statement 8 gives webhook markers 30 days, but they must outlive the
-provider's redelivery horizon, which no provider binds yet (FD-11), so the registry lists them as the
-deferred class `webhook-receipt-marker` and nothing deletes them (FIX-DATA-007).
+A payment receipt (`webhook:payments.*`) expires 30 days after the claim (class
+`webhook-receipt-marker`, G-COM-006-2): FD-14 statement 8 allows that only when the provider redelivers
+for less, and Stripe's horizons are recorded. Receipts of other senders keep a null `expires_at` and
+nothing deletes them (deferred class `other-webhook-receipt-marker`), because their horizons are not
+recorded. After a marker is gone a replay runs `handle` again, so the owning domain must keep its own
+record of the event, as Commerce does.
 
 ## Tests
 
@@ -213,9 +216,18 @@ transaction of `@fixora/platform-outbox/testing` and the static migration checks
 real-database proof through the shared test administration of `@fixora/platform-database/testing`
 (marker guard, nothing left behind); CI runs it with the other integration suites one task at a time.
 
+## Delivery and the step around it (G-PROD-004-1)
+
+`deliverEvent(transaction, consumer, event)` is what the worker's runner calls: the consumer's one
+transaction under `consumeOnce`. A consumer that writes a file may declare `around`, which runs outside
+that transaction and must return what `apply()` answered; without it nothing changes. `fileAround` is the
+step the privacy-export section writers share: read in a short transaction, write the file with none open,
+`apply` (whose handler checks again that the file is still wanted), and remove the file when it is not. It
+suits only a write that is safe to repeat, such as a file that is never overwritten.
+
 ## Bounds
 
-In-transaction effects only. A consumer whose effect is external (a message sent, a vendor called)
+Otherwise in-transaction effects only. A consumer whose external effect is not safe to repeat (a message sent, a vendor called)
 needs a claim-then-complete protocol with a lease for crashed consumers, which this foundation does
 not define; the first requirement with such a consumer decides it. No expiry of consumer or webhook
 markers (deferred classes), no ordering guarantee, no dispatcher, no metric; the retention expiry
