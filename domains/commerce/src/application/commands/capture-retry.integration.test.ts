@@ -851,7 +851,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await refused(p.paymentId)).toEqual(precondition('CHARGE_REPORTED'));
       expect(await capturesOf(p.paymentId)).toBe('0');
       // a status read that shows the charge, confirmed by a person, finishes it (the chosen provider
-      // cannot answer this read today: G-COM-005-10)
+      // cannot answer this read today: G-COM-005-12)
       const read = followUpOf(await reconcile(p.paymentId, second.operationId, 'READ'));
       fake.scripts.getPaymentStatus.script(
         succeed({
