@@ -39,6 +39,31 @@ import { StateView } from './state-view';
  * replay of the creating request cannot show it again, and says so.
  */
 
+/** Before anything is created: what the link is, and the warning not to send it yet. */
+export function CreatePanel({
+  working,
+  onCreate,
+}: {
+  readonly working: boolean;
+  readonly onCreate: () => void;
+}) {
+  return (
+    <div className="card narrow">
+      <h2>A link you share yourself</h2>
+      <p>Fixora does not email the link.</p>
+      <p className="caution" data-testid="do-not-send-yet">
+        Technician sign-in is not open in the live environments yet, so do not send this link to
+        anyone yet.
+      </p>
+      <p className="actions">
+        <button type="button" disabled={working} onClick={onCreate}>
+          Create invitation
+        </button>
+      </p>
+    </div>
+  );
+}
+
 /** The link panel (props in, markup out). The link field is read-only and selectable. */
 export function LinkPanel({
   link,
@@ -284,19 +309,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         lead="This adds a technician to your company in the invited state and gives you a one-time link."
       />
       {view.kind === 'idle' || view.kind === 'working' ? (
-        <div className="card narrow">
-          <h2>A link you share yourself</h2>
-          <p>Fixora does not email the link.</p>
-          <p className="caution">
-            Technician sign-in is not open in the live environments yet, so do not send this link to
-            anyone yet.
-          </p>
-          <p className="actions">
-            <button type="button" disabled={view.kind === 'working'} onClick={() => void start()}>
-              Create invitation
-            </button>
-          </p>
-        </div>
+        <CreatePanel working={view.kind === 'working'} onCreate={() => void start()} />
       ) : null}
       {view.kind === 'working' ? <StateView state="loading" /> : null}
       {view.kind === 'shown' ? (

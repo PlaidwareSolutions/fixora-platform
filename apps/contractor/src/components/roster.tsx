@@ -26,7 +26,7 @@ import {
 import { type LoadState, useLoad } from '../lib/use-server';
 import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
-import { BackLink, Empty, More, PageHead, RefusedPage } from './page';
+import { BackLink, Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -198,15 +198,13 @@ export function EligibilityBlock({
         <span className="row-note">as of now, as Fixora reports it.</span>
       </p>
       {eligibility.reason_codes.length === 0 ? null : (
-        <More summary="The reasons, as codes Fixora support can look up">
-          <ul className="codes" aria-label="Reasons">
-            {eligibility.reason_codes.map((code) => (
-              <li key={code}>
-                <code>{code}</code>
-              </li>
-            ))}
-          </ul>
-        </More>
+        <ul className="codes" aria-label="Reasons">
+          {eligibility.reason_codes.map((code) => (
+            <li key={code}>
+              <code>{code}</code>
+            </li>
+          ))}
+        </ul>
       )}
       {eligibility.policy_name === null ? null : (
         <p className="help">

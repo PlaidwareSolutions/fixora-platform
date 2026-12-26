@@ -51,6 +51,8 @@ describe('the roster views (FIX-CON-003)', () => {
     expect(markup).toContain('data-eligible="false"');
     expect(markup).toContain('Not eligible');
     expect(markup).toContain('<code>NO_ACTIVE_POLICY</code>');
+    // the reasons are in the open, never behind a closed line
+    expect(markup).not.toContain('<details');
     expect(markup).not.toContain('Requirement set');
   });
 

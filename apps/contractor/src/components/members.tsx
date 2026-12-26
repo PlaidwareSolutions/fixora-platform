@@ -22,7 +22,7 @@ import { ROUTES } from '../lib/routes';
 import { dateOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { Empty, PageHead, RefusedPage } from './page';
+import { Empty, PageHead, RefusedPage, focusOnMount } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -39,6 +39,7 @@ export function MemberRow({
   member,
   identity,
   confirming,
+  refocus = false,
   pending,
   refusal,
   onAsk,
@@ -48,6 +49,8 @@ export function MemberRow({
   readonly member: Member;
   readonly identity: Identity;
   readonly confirming: boolean;
+  /** The question was closed again: the button that opened it takes the focus back. */
+  readonly refocus?: boolean;
   readonly pending: boolean;
   readonly refusal: string | undefined;
   readonly onAsk: () => void;
@@ -71,6 +74,8 @@ export function MemberRow({
       </div>
       {confirming ? (
         <div
+          ref={focusOnMount}
+          tabIndex={-1}
           className="row-more confirm"
           role="group"
           aria-label={`Confirm removal of member ${memberRef(member.user_id)}`}
@@ -93,6 +98,7 @@ export function MemberRow({
         </div>
       ) : (
         <button
+          ref={refocus ? focusOnMount : undefined}
           type="button"
           className="secondary"
           aria-label={`Remove member ${memberRef(member.user_id)}`}
@@ -124,6 +130,7 @@ function Row({
   const { api, reporter } = useServices();
   const command = useCommand<RemovedOrganizationMemberResponse>();
   const [confirming, setConfirming] = useState(false);
+  const [asked, setAsked] = useState(false);
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   const refusal =
     failed === undefined
@@ -138,9 +145,11 @@ function Row({
       member={member}
       identity={identity}
       confirming={confirming}
+      refocus={asked}
       pending={command.pending}
       refusal={refusal}
       onAsk={() => {
+        setAsked(true);
         setConfirming(true);
       }}
       onCancel={() => {

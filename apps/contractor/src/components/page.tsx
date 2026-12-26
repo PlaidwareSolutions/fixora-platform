@@ -84,6 +84,15 @@ export function More({
   );
 }
 
+/**
+ * Puts the focus on an element when it appears. For a step that takes the place of the button that
+ * opened it: without this the focus falls to the page and nothing is announced. Used as a `ref`, so it
+ * runs once when the element is mounted.
+ */
+export function focusOnMount(element: HTMLElement | null): void {
+  element?.focus();
+}
+
 /** A whole page this account may not open: the shared refusal, as the page's name, and the way back. */
 export function RefusedPage() {
   return (
