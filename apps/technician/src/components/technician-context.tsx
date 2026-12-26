@@ -51,11 +51,13 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
       </dl>
       {index >= 0 ? (
         <>
-          <div className="progress" aria-hidden="true">
-            {ONBOARDING_PATH.map((step, position) => (
-              <span key={step} data-done={position <= index} />
-            ))}
-          </div>
+          {index === last ? null : (
+            <div className="progress" aria-hidden="true">
+              {ONBOARDING_PATH.map((step, position) => (
+                <span key={step} data-done={position <= index} />
+              ))}
+            </div>
+          )}
           <details className="more" open={index < last}>
             <summary>
               Onboarding: step {index + 1} of {last + 1}
@@ -342,7 +344,6 @@ export function TechnicianContextScreen() {
         <div>
           {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
           <CredentialPanels context={result.data} full={false} />
-          <Shortcuts />
         </div>
         <div>
           <ContextView
@@ -353,6 +354,7 @@ export function TechnicianContextScreen() {
           />
         </div>
       </div>
+      <Shortcuts />
     </>
   );
 }

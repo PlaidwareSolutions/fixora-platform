@@ -195,9 +195,11 @@ export function EditorBody(props: {
             {view.windows.map((w) => (
               <li key={`${w.startsAt}|${w.endsAt}`} data-testid="held-window">
                 <span className="icon-chip" data-icon="history" aria-hidden="true" />
-                <span className="row-text row-title">
-                  <TimeRange startsAt={w.startsAt} endsAt={w.endsAt} zone={UTC_ZONE} />
-                </span>
+                <div className="row-text">
+                  <p className="row-title">
+                    <TimeRange startsAt={w.startsAt} endsAt={w.endsAt} zone={UTC_ZONE} />
+                  </p>
+                </div>
               </li>
             ))}
           </ul>

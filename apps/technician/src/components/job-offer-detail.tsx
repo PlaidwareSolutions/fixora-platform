@@ -448,96 +448,103 @@ function DetailContent({
   return (
     <>
       {BACK}
-      <OfferCard offer={offer} nowMs={nowMs} />
-      {sending ? (
-        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
-          <h2>{detail.action === 'accept' ? 'Sending your acceptance' : 'Sending your decline'}</h2>
-          <p>It is not confirmed yet. Wait for Fixora to answer.</p>
-        </section>
-      ) : null}
-      {detail.phase === 'unconfirmed' ? (
-        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
-          <h2>
-            {detail.action === 'accept'
-              ? 'We could not confirm your acceptance'
-              : 'We could not confirm your decline'}
-          </h2>
-          <p>
-            It is not final. Fixora may or may not have received it. Check with Fixora to find out;
-            this cannot create a second {detail.action === 'accept' ? 'assignment' : 'response'}.
-          </p>
-          <p>
-            <button type="button" onClick={handlers.check}>
-              Check with Fixora
-            </button>
-          </p>
-        </section>
-      ) : null}
-      {detail.phase === 'ready' && detail.offline === true ? (
-        <section
-          className="state"
-          data-state="accept_offline"
-          tabIndex={-1}
-          ref={focusRef}
-          data-testid="offline-refusal"
-        >
-          <h2>{OFFLINE_TITLE}</h2>
-          <p>{OFFLINE_BODY}</p>
-        </section>
-      ) : null}
-      {detail.phase === 'ready' && detail.blocked === true ? (
-        <p className="notice" data-testid="intent-blocked">
-          Another response to this offer has not been confirmed yet on this device. Reload the page
-          to check it.
-        </p>
-      ) : null}
-      {detail.phase === 'ready' && open ? (
-        detail.confirmingDecline ? (
-          <Sheet
-            state="confirm_decline"
-            titleId="confirm-heading"
-            title="Decline this offer?"
-            onDismiss={handlers.keepOffer}
-            focusRef={focusRef}
-          >
-            <p>Declining is final for this offer. No reason is asked for.</p>
-            <p className="stacked">
-              <button type="button" onClick={handlers.confirmDecline}>
-                Confirm decline
-              </button>
-              <button type="button" className="quiet" onClick={handlers.keepOffer}>
-                Keep the offer
-              </button>
+      <div className="split">
+        <OfferCard offer={offer} nowMs={nowMs} />
+        <div>
+          {sending ? (
+            <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+              <h2>
+                {detail.action === 'accept' ? 'Sending your acceptance' : 'Sending your decline'}
+              </h2>
+              <p>It is not confirmed yet. Wait for Fixora to answer.</p>
+            </section>
+          ) : null}
+          {detail.phase === 'unconfirmed' ? (
+            <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+              <h2>
+                {detail.action === 'accept'
+                  ? 'We could not confirm your acceptance'
+                  : 'We could not confirm your decline'}
+              </h2>
+              <p>
+                It is not final. Fixora may or may not have received it. Check with Fixora to find
+                out; this cannot create a second{' '}
+                {detail.action === 'accept' ? 'assignment' : 'response'}.
+              </p>
+              <p>
+                <button type="button" onClick={handlers.check}>
+                  Check with Fixora
+                </button>
+              </p>
+            </section>
+          ) : null}
+          {detail.phase === 'ready' && detail.offline === true ? (
+            <section
+              className="state"
+              data-state="accept_offline"
+              tabIndex={-1}
+              ref={focusRef}
+              data-testid="offline-refusal"
+            >
+              <h2>{OFFLINE_TITLE}</h2>
+              <p>{OFFLINE_BODY}</p>
+            </section>
+          ) : null}
+          {detail.phase === 'ready' && detail.blocked === true ? (
+            <p className="notice" data-testid="intent-blocked">
+              Another response to this offer has not been confirmed yet on this device. Reload the
+              page to check it.
             </p>
-          </Sheet>
-        ) : (
-          <>
-            <p className="footnote">
-              The job is yours once Fixora confirms your answer. You then set your arrival time from
-              My jobs, inside the homeowner's times.
-            </p>
-            <p className="stacked" data-testid="offer-actions">
-              <button type="button" onClick={handlers.accept} data-testid="accept">
-                Accept this job
-              </button>
-              <button
-                type="button"
-                className="quiet"
-                onClick={handlers.decline}
-                data-testid="decline"
+          ) : null}
+          {detail.phase === 'ready' && open ? (
+            detail.confirmingDecline ? (
+              <Sheet
+                state="confirm_decline"
+                titleId="confirm-heading"
+                title="Decline this offer?"
+                onDismiss={handlers.keepOffer}
+                focusRef={focusRef}
               >
-                Decline
-              </button>
+                <p>Declining is final for this offer. No reason is asked for.</p>
+                <p className="stacked">
+                  <button type="button" onClick={handlers.confirmDecline}>
+                    Confirm decline
+                  </button>
+                  <button type="button" className="quiet" onClick={handlers.keepOffer}>
+                    Keep the offer
+                  </button>
+                </p>
+              </Sheet>
+            ) : (
+              <>
+                <p className="footnote">
+                  The job is yours once Fixora confirms your answer. You then set your arrival time
+                  from My jobs, inside the homeowner's times.
+                </p>
+                <p className="stacked" data-testid="offer-actions">
+                  <button type="button" onClick={handlers.accept} data-testid="accept">
+                    Accept this job
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={handlers.decline}
+                    data-testid="decline"
+                  >
+                    Decline
+                  </button>
+                </p>
+              </>
+            )
+          ) : null}
+          {detail.phase === 'ready' && !open ? (
+            <p className="notice" data-testid="not-open">
+              This offer is not open any more, so it cannot be accepted or declined. Fixora will
+              confirm its state when you reload.
             </p>
-          </>
-        )
-      ) : null}
-      {detail.phase === 'ready' && !open ? (
-        <p className="notice" data-testid="not-open">
-          This offer is not open any more, so it cannot be accepted or declined. Fixora will confirm
-          its state when you reload.
-        </p>
-      ) : null}
+          ) : null}
+        </div>
+      </div>
     </>
   );
 }

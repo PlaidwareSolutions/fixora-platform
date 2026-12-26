@@ -122,6 +122,13 @@ export function rangeIn(startsAt: string, endsAt: string, zone: Zone): readonly 
   return [whenIn(startsAt, zone), whenIn(endsAt, zone)];
 }
 
+/** The same window without its day, for a page that already names it: "9:00 AM to 11:00 AM CST". */
+export function clockRangeIn(startsAt: string, endsAt: string, zone: Zone): string {
+  const [from, to] = rangeIn(startsAt, endsAt, zone);
+  const day = `${dayIn(startsAt, zone)}, `;
+  return `${from.startsWith(day) ? from.slice(day.length) : from} to ${to}`;
+}
+
 export interface LocalTime {
   readonly year: number;
   readonly month: number;

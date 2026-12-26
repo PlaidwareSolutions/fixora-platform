@@ -556,7 +556,7 @@ function VisitForm({
   return (
     <>
       {notice}
-      <section aria-labelledby="visit-form-heading" data-testid="visit-form">
+      <section className="card" aria-labelledby="visit-form-heading" data-testid="visit-form">
         <h2 id="visit-form-heading">Choose when you will arrive</h2>
         <p>
           Choose a day and a start time. The arrival window then runs for the length Fixora sets for
@@ -591,54 +591,56 @@ function VisitForm({
             onDay={chooseDay}
             onStart={chooseStart}
           />
-          <p>
-            <label htmlFor="visit-date">Day</label>
-            <select
-              id="visit-date"
-              ref={dateRef}
-              value={date}
-              data-testid="visit-date"
-              aria-invalid={problem === 'date' ? true : undefined}
-              aria-describedby={problem === 'date' ? 'visit-problem' : undefined}
-              onChange={(e) => {
-                chooseDay(e.target.value);
-              }}
-            >
-              <option value="">Choose a day</option>
-              {[...groups.entries()].map(([key, starts]) => (
-                <option key={key} value={key}>
-                  {dayIn(new Date(starts[0] ?? 0).toISOString(), zone)}
-                </option>
-              ))}
-            </select>
-          </p>
-          <p>
-            <label htmlFor="visit-start">Start of the arrival window</label>
-            <select
-              id="visit-start"
-              ref={timeRef}
-              value={start}
-              data-testid="visit-start"
-              disabled={dayStarts.length === 0}
-              aria-invalid={problem === 'time' ? true : undefined}
-              aria-describedby={problem === 'time' ? 'visit-problem' : undefined}
-              onChange={(e) => {
-                chooseStart(e.target.value);
-              }}
-            >
-              <option value="">
-                {dayStarts.length === 0 ? 'Choose a day first' : 'Choose a time'}
-              </option>
-              {dayStarts.map((at) => {
-                const iso = new Date(at).toISOString();
-                return (
-                  <option key={iso} value={iso}>
-                    {clockIn(iso, zone)}
+          <div className="fields">
+            <p>
+              <label htmlFor="visit-date">Day</label>
+              <select
+                id="visit-date"
+                ref={dateRef}
+                value={date}
+                data-testid="visit-date"
+                aria-invalid={problem === 'date' ? true : undefined}
+                aria-describedby={problem === 'date' ? 'visit-problem' : undefined}
+                onChange={(e) => {
+                  chooseDay(e.target.value);
+                }}
+              >
+                <option value="">Choose a day</option>
+                {[...groups.entries()].map(([key, starts]) => (
+                  <option key={key} value={key}>
+                    {dayIn(new Date(starts[0] ?? 0).toISOString(), zone)}
                   </option>
-                );
-              })}
-            </select>
-          </p>
+                ))}
+              </select>
+            </p>
+            <p>
+              <label htmlFor="visit-start">Start of the arrival window</label>
+              <select
+                id="visit-start"
+                ref={timeRef}
+                value={start}
+                data-testid="visit-start"
+                disabled={dayStarts.length === 0}
+                aria-invalid={problem === 'time' ? true : undefined}
+                aria-describedby={problem === 'time' ? 'visit-problem' : undefined}
+                onChange={(e) => {
+                  chooseStart(e.target.value);
+                }}
+              >
+                <option value="">
+                  {dayStarts.length === 0 ? 'Choose a day first' : 'Choose a time'}
+                </option>
+                {dayStarts.map((at) => {
+                  const iso = new Date(at).toISOString();
+                  return (
+                    <option key={iso} value={iso}>
+                      {clockIn(iso, zone)}
+                    </option>
+                  );
+                })}
+              </select>
+            </p>
+          </div>
           <p data-testid="visit-preview" aria-live="polite">
             {window === undefined ? (
               'Choose a day and a time to see the arrival window.'
@@ -800,8 +802,12 @@ function VisitContent({
       return (
         <>
           {BACK}
-          <JobCard job={visit.job} onVisitPage />
-          <VisitForm visit={visit} onSubmit={handlers.submit} focusRef={focusRef} />
+          <div className="split facts-first">
+            <JobCard job={visit.job} onVisitPage />
+            <div>
+              <VisitForm visit={visit} onSubmit={handlers.submit} focusRef={focusRef} />
+            </div>
+          </div>
         </>
       );
     case 'sending':

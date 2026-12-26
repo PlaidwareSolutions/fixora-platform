@@ -146,7 +146,7 @@ function Waiting({
                 </strong>
                 , kept on this device at {when(op.created_at)}
               </p>
-              <p className="finding-text" data-testid="sync-waiting-text">
+              <p className="finding-text quoted" data-testid="sync-waiting-text">
                 {op.payload.description}
               </p>
               {tried === undefined ? null : <p data-testid="sync-waiting-last-try">{tried}</p>}
@@ -240,7 +240,7 @@ function CurrentRecord({ state }: { readonly state: CurrentState | undefined }) 
       {view.findings.length === 0 ? (
         <p>Fixora holds no finding of yours on this job.</p>
       ) : (
-        <ul aria-label="Findings Fixora holds now">
+        <ul className="plain quoted" aria-label="Findings Fixora holds now">
           {view.findings.map((f) => (
             <li key={f.id} className="finding-text" data-testid="sync-current-finding">
               {f.text}
@@ -291,7 +291,7 @@ function ReviewItem({
               ? ''
               : ' They were a correction of an earlier finding.'}
           </p>
-          <p className="finding-text" data-testid="sync-review-text">
+          <p className="finding-text quoted" data-testid="sync-review-text">
             {answer.words.text}
           </p>
         </>
@@ -330,40 +330,44 @@ function ReviewItem({
           Need help? {SUPPORT_PATH}. Reference: <code>{answer.correlationId}</code>
         </p>
       )}
-      <JobLink subjectId={answer.subjectId} text="Open the job’s findings" />
-      {confirming ? (
-        <div data-testid="sync-remove-confirm" tabIndex={-1} ref={confirmRef}>
-          <p>Remove it from this list? Your words are kept nowhere else, so they will be gone.</p>
-          <button
-            type="button"
-            onClick={() => {
-              handlers.remove(answer.operationId);
-            }}
-            data-testid="sync-remove-yes"
-          >
-            Remove
-          </button>{' '}
+      <div className="actions">
+        <JobLink subjectId={answer.subjectId} text="Open the job’s findings" />
+        {confirming ? (
+          <div data-testid="sync-remove-confirm" tabIndex={-1} ref={confirmRef}>
+            <p>Remove it from this list? Your words are kept nowhere else, so they will be gone.</p>
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() => {
+                  handlers.remove(answer.operationId);
+                }}
+                data-testid="sync-remove-yes"
+              >
+                Remove
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                onClick={handlers.cancelRemove}
+                data-testid="sync-remove-no"
+              >
+                Keep it
+              </button>
+            </div>
+          </div>
+        ) : (
           <button
             type="button"
             className="quiet"
-            onClick={handlers.cancelRemove}
-            data-testid="sync-remove-no"
+            onClick={() => {
+              handlers.askRemove(answer.operationId);
+            }}
+            data-testid="sync-remove"
           >
-            Keep it
+            Remove from this list
           </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="quiet"
-          onClick={() => {
-            handlers.askRemove(answer.operationId);
-          }}
-          data-testid="sync-remove"
-        >
-          Remove from this list
-        </button>
-      )}
+        )}
+      </div>
     </li>
   );
 }

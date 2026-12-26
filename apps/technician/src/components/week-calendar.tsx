@@ -27,7 +27,7 @@ import {
   weekOf,
   weekdayName,
 } from '../lib/week';
-import { clockIn, localDateKey, whenIn } from '../lib/zoned-time';
+import { clockRangeIn, localDateKey } from '../lib/zoned-time';
 import { ScheduleBlocked, StateChip, VisitsFreshness, VisitsNote } from './appointments';
 import { Sheet } from './sheet';
 import { StateView } from './state-view';
@@ -136,13 +136,9 @@ export function VisitCard({
   readonly onCopy: (visit: BookedVisit, from: HTMLElement) => void;
 }) {
   const heading = `visit-${visit.appointment.id}`;
-  const endsSameDay = localDateKey(Date.parse(visit.endsAt), visit.zone.id) === visit.day;
   return (
     <article className="profile" aria-labelledby={heading} data-testid="calendar-visit">
-      <h3 id={heading}>
-        {clockIn(visit.startsAt, visit.zone)} to{' '}
-        {endsSameDay ? clockIn(visit.endsAt, visit.zone) : whenIn(visit.endsAt, visit.zone)}
-      </h3>
+      <h3 id={heading}>{clockRangeIn(visit.startsAt, visit.endsAt, visit.zone)}</h3>
       <p>
         {tradeOf(visit)}
         {visit.postalCode === null ? '' : ` • ZIP ${visit.postalCode}`}
@@ -289,36 +285,40 @@ export function WeekCalendar({
       <p className="footnote" data-testid="calendar-zone">
         Booked visits • {answer.zone.label}
       </p>
-      <WeekStrip selected={selected} today={today} busy={busy} onSelect={select} />
-      {next === undefined ? null : (
-        <p>
-          <button
-            type="button"
-            className="quiet"
-            data-testid="next-visit"
-            onClick={() => {
-              select(next);
-            }}
-          >
-            Jump to next visit
-          </button>
-        </p>
-      )}
-      <section aria-labelledby="calendar-day-heading">
-        <h2 id="calendar-day-heading" aria-live="polite" data-testid="calendar-day-heading">
-          {dayTitle(selected)}
-        </h2>
-        {visits.length === 0 ? (
-          <p data-testid="calendar-empty">No visits booked on this day.</p>
-        ) : (
-          visits.map((visit) => (
-            <VisitCard key={visit.appointment.id} visit={visit} onCopy={open} />
-          ))
-        )}
-        <p role="status" className="footnote" data-testid="copy-message">
-          {message}
-        </p>
-      </section>
+      <div className="split">
+        <div>
+          <WeekStrip selected={selected} today={today} busy={busy} onSelect={select} />
+          {next === undefined ? null : (
+            <p>
+              <button
+                type="button"
+                className="quiet"
+                data-testid="next-visit"
+                onClick={() => {
+                  select(next);
+                }}
+              >
+                Jump to next visit
+              </button>
+            </p>
+          )}
+        </div>
+        <section aria-labelledby="calendar-day-heading">
+          <h2 id="calendar-day-heading" aria-live="polite" data-testid="calendar-day-heading">
+            {dayTitle(selected)}
+          </h2>
+          {visits.length === 0 ? (
+            <p data-testid="calendar-empty">No visits booked on this day.</p>
+          ) : (
+            visits.map((visit) => (
+              <VisitCard key={visit.appointment.id} visit={visit} onCopy={open} />
+            ))
+          )}
+          <p role="status" className="footnote" data-testid="copy-message">
+            {message}
+          </p>
+        </section>
+      </div>
       {copying === undefined ? null : (
         <CopySheet
           visit={copying}

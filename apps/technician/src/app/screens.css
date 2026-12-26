@@ -206,8 +206,12 @@ main > h1 {
 /* the week calendar: the month between two round arrows, then seven days edge to edge, so each
    day keeps its 44 px on the narrowest phone */
 .week {
-  margin-inline: -0.75rem;
   padding: 0.75rem 0;
+}
+@media (max-width: 47.99rem) {
+  .week {
+    margin-inline: -0.75rem;
+  }
 }
 .week-head {
   display: flex;
@@ -353,7 +357,7 @@ button.choice[aria-pressed='true'] {
 /* on a phone the bottom bar holds five sections and the profile page the other four; Sync comes back
    into the header while something needs the person's review */
 @media (min-width: 18rem) and (max-width: 47.99rem) {
-  .workspace header.shell li:not(.dock) > a:not([data-testid='nav-sync']),
+  .workspace header.shell li:not(.dock, [data-icon='sync'], [data-icon='exit']),
   .workspace header.shell li > a[data-review='0'],
   .not-phone {
     display: none;
@@ -720,4 +724,82 @@ details.more > summary::marker {
 }
 details.more > summary::after {
   content: none;
+}
+
+/* the bottom bar keeps its own look: the shared menu's colours are for the menu beside or above the page */
+@media (min-width: 18rem) and (max-width: 47.99rem) {
+  .workspace header.shell li.dock[data-slot='3'] > a::before {
+    width: 3rem;
+    height: 3rem;
+    background: #063f38;
+    mask: var(--icon) center / 1.625rem no-repeat;
+  }
+  .workspace header.shell li.dock > a[aria-current='page'] {
+    background: var(--bar);
+    color: #9cffe2;
+  }
+  .workspace header.shell li.dock[data-slot='3'] > a[aria-current='page'] {
+    background: none;
+  }
+}
+/* inside a card: the first heading starts at the top, and a list is not a second card */
+.workspace :is(.profile, .state) > :is(h2, h3):first-child {
+  margin-top: 0;
+}
+.workspace :is(.profile, .card) .rows {
+  margin: 0.5rem 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace :is(.profile, .card) .empty {
+  padding: 1.25rem;
+}
+.row-text {
+  flex-basis: 11rem;
+}
+.answer > ul {
+  margin: 0;
+}
+/* the way back is a quiet line with an arrow, above what the page is about */
+.workspace p > a[data-testid^='back-to']:only-child {
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.workspace p > a[data-testid^='back-to']::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid currentcolor;
+  border-width: 0 0 2px 2px;
+  transform: rotate(45deg);
+}
+/* a person's own words, set apart from the app's */
+.quoted {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0 0.5rem 1rem;
+  border-left: 3px solid var(--accent);
+}
+.split > section.profile,
+.split > article {
+  margin: 0;
+}
+.welcome > .shell-footer {
+  max-width: 27rem;
+}
+.welcome .stacked {
+  max-width: none;
+}
+.workspace > main {
+  padding-bottom: 1rem;
+}
+
+/* the job in the narrow column, the form in the wide one */
+@media (min-width: 48rem) {
+  .workspace .split.facts-first {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
 }
