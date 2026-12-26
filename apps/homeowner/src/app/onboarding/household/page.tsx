@@ -29,7 +29,12 @@ function CreateHousehold() {
   }, [context, router]);
   if (result.phase === 'error')
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Create your household"
+      />
     );
   if (context === undefined) return <StateView state="loading" />;
   const create = () => {
@@ -46,6 +51,7 @@ function CreateHousehold() {
           kind: 'funnel',
           name: 'household_created_viewed',
           route: ROUTES.onboardingHousehold,
+          correlationId: outcome.intent.correlationId,
         });
         router.replace(ROUTES.home);
       });
