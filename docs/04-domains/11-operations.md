@@ -462,3 +462,24 @@ Recorded with the plan `docs/implementation/G-COM-004-9-plan.md` (D-5, D-6). The
 Recorded with `docs/implementation/G-OPS-004-7-plan.md`. The text above is unchanged and reads together with this note.
 
 - `TimelineProjection` receives `DIAGNOSTIC_CASE_SUBMITTED` and `MEDIA_UPLOADED`. Both were registered before, but were sent to the AI worker's queue alone. They now go to both workers.
+
+# Amendment 2026-12-26: G-OPS-004-8 (a complaint opens a case)
+
+Recorded with `docs/implementation/G-OPS-004-8-plan.md` (OD-W8-15 A). The text above is unchanged and reads together with this note. It adds one consumer and its system actor; no queue, route, permission, event, job or migration.
+
+- **Consumed events (section 10).** The case intake also consumes `COMPLAINT_OPENED`: a `COMPLAINT_CLAIM` case about the complaint, with the linking rule of Part A1. The case decides nothing of the complaint and sends no message.
+- **Incidents.** Superseded the same day by the next amendment. Earlier text: `INCIDENT_OPENED` opens no case.
+
+# Amendment 2026-12-26: G-OPS-004-9 (an incident opens a case)
+
+Recorded with `docs/implementation/G-OPS-004-9-plan.md` and the owner's answer of 2026-12-26. The text above is unchanged and reads together with this note. It adds one consumer, its system actor and one subject type; no queue, route, permission, event, job or migration.
+
+- **Consumed events (section 10).** The case intake also consumes `INCIDENT_OPENED`: a `SAFETY` case about the incident, with the linking rule of Part A1. The case holds the incident's id, never its reason code or its job, and sets no severity.
+- **Subject types.** A `SAFETY` case may also be about an `INCIDENT`. Its timeline shows the incident's own event and a claim that names the incident.
+- **Not included.** Nobody is paged (G-OPS-004-10).
+
+# Amendment 2026-12-26: G-OPS-004-10 (an open incident case comes first)
+
+Recorded with `docs/implementation/G-OPS-004-10-plan.md` and the owner's answer of 2026-12-26. The text above is unchanged and reads together with this note. It adds no severity, stored priority, route, permission, event, job or migration.
+
+- **Section 8, ListOpsQueues.** A queue's page lists the cases about an incident that are neither resolved nor closed before all others, the oldest first, whichever order was asked. Each queue also answers how many of those cases nobody has taken, and when the newest of them was opened.

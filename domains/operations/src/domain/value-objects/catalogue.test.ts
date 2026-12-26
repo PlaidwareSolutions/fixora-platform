@@ -24,6 +24,12 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
     expect(caseKindEntry('PAYMENT')?.subjectTypes).toEqual(['PAYMENT', 'PAYOUT']);
     // FIX-GROW-006 D-4: a campaign case is about Growth's run record, never a person
     expect(caseKindEntry('CAMPAIGN')?.subjectTypes).toEqual(['CAMPAIGN_RUN']);
+    // G-OPS-004-9 D-1, D-2: an incident goes to the safety queue, as itself and not as its job
+    expect(caseKindEntry('SAFETY')?.subjectTypes).toEqual([
+      'DIAGNOSTIC_CASE',
+      'WORK_ORDER',
+      'INCIDENT',
+    ]);
   });
 
   test('one queue per kind, the queue key equal to the kind; every code is a schema code', () => {
@@ -59,6 +65,8 @@ describe('FIX-OPS-002 D-3: the case-kind catalogue', () => {
       // FIX-OPS-004 D-13: a credential that names no technician is the contractor's
       'CONTRACTOR',
       'DIAGNOSTIC_CASE',
+      // G-OPS-004-9 D-2: Trust & Risk's incident by reference (no reason code, no severity)
+      'INCIDENT',
       'NOTIFICATION',
       // FIX-OPS-004 D-22: Commerce's records by reference (FIX-OPS-001 D-2 names "a payment"); the
       // word is the record's kind, never a fact about it (no amount, no state, no failure)

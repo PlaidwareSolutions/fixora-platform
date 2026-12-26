@@ -32,7 +32,7 @@ import { createConsumerRouter } from './consumers.js';
 
 /**
  * FIX-OPS-004 Part A1 acceptance criterion 1 and Part B (criterion 4) over a REAL PostgreSQL and a
- * REAL Redis: each of the eight failure signals, appended through the real outbox and published by the dispatcher to BullMQ,
+ * REAL Redis: each of the eleven signals, appended through the real outbox and published by the dispatcher to BullMQ,
  * is consumed by the Operations case intake through the real runner and router (which validates the
  * envelope against its registered contract) and opens exactly one case with one signal record and
  * one OPS_CASE_CREATED; the same event published again creates nothing more. Redis keys live under
@@ -139,6 +139,10 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
       'claim_id',
       // FIX-GROW-006 (plan D-4)
       'campaign_run_id',
+      // G-OPS-004-8 (plan D-1)
+      'complaint_id',
+      // G-OPS-004-9 (plan D-2)
+      'incident_id',
     ]) {
       if (field in payload) payload[field] = subjectId;
     }
@@ -165,7 +169,8 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
     };
   }
 
-  test('each of the nine signals (Part A1, Part B and FIX-GROW-006) received twice opens one case', async () => {
+  /** The real dispatcher, publisher, router and event worker over the test database and Redis. */
+  function pipeline() {
     if (connection === undefined || harness === undefined) throw new Error('not initialised');
     const intake = createOperationsCaseIntake({ outbox, logger, telemetry: NOOP_TELEMETRY });
     const router = createConsumerRouter({
@@ -204,8 +209,14 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
       process: (job) => router.process(job),
       onExhausted: (job, error) => router.onExhausted(job, error),
     });
-    const casesAbout = (subjectId: string) =>
-      count('SELECT count(*) AS n FROM operations.ops_cases WHERE subject_id = $1', [subjectId]);
+    return { harness, connection, publisher, dispatcher, worker };
+  }
+
+  const casesAbout = (subjectId: string) =>
+    count('SELECT count(*) AS n FROM operations.ops_cases WHERE subject_id = $1', [subjectId]);
+
+  test('each of the eleven signals (Part A1, Part B, FIX-GROW-006, G-OPS-004-8 and G-OPS-004-9) received twice opens one case', async () => {
+    const { harness, connection, publisher, dispatcher, worker } = pipeline();
     const signalsAbout = (subjectId: string) =>
       count(
         `SELECT count(*) AS n FROM operations.ops_case_signals s
@@ -253,6 +264,45 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
     } finally {
       controller.abort();
       await running;
+    }
+  });
+
+  test('G-OPS-004-9: an incident whose case the database keeps refusing ends in one open failure record for staff, with nothing written and no detail of it', async () => {
+    const { dispatcher, worker } = pipeline();
+    const incidentId = randomUUID();
+    const input = signalInput('fixora.trust_risk.incident_opened', incidentId);
+    const failuresOf = (eventId: string) =>
+      ta().rows<{ job_type: string; status: string }>(
+        'SELECT * FROM platform.job_failures WHERE job_id = $1',
+        [eventId],
+      );
+    await ta().rows(`CREATE FUNCTION operations.test_refuse_incident() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`);
+    await ta().rows(`CREATE TRIGGER test_refuse_incident BEFORE INSERT ON operations.ops_cases
+      FOR EACH ROW WHEN (NEW.subject_type = 'INCIDENT')
+      EXECUTE FUNCTION operations.test_refuse_incident()`);
+    const controller = new AbortController();
+    const running = worker.run(controller.signal);
+    try {
+      const published = await runWithContext({ correlation_id: randomUUID() }, () =>
+        db().transaction((tx) => outbox.append(tx, input)),
+      );
+      await dispatcher.tick();
+      await until(async () => (await failuresOf(published.event_id)).length > 0);
+      const failures = await failuresOf(published.event_id);
+      expect(failures.map((f) => [f.job_type, f.status])).toEqual([
+        ['event-consumer:operations.incident-opened', 'open'],
+      ]);
+      expect(await casesAbout(incidentId)).toBe(0);
+      const { work_order_id, service_request_id, reason_code, policy_version_id } = input.payload;
+      for (const fact of [work_order_id, service_request_id, reason_code, policy_version_id]) {
+        expect(typeof fact).toBe('string');
+        expect(JSON.stringify([failures, sink.records])).not.toContain(fact);
+      }
+    } finally {
+      controller.abort();
+      await running;
+      await ta().rows('DROP FUNCTION operations.test_refuse_incident() CASCADE');
     }
   });
 });

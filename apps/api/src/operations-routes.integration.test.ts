@@ -484,6 +484,84 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(rows).toHaveLength(1);
   });
 
+  test('G-OPS-004-9 D-7: staff open a SAFETY case about an incident by hand; another kind refuses that subject', async () => {
+    const subject = { subject_type: 'INCIDENT', subject_id: randomUUID() };
+    const opened = await call(admin, 'createOpsCase', 'POST', '/cases', {
+      case_kind: 'SAFETY',
+      ...subject,
+    });
+    expect(opened.status).toBe(201);
+    expect(caseOf(opened.data).state).toBe('OPEN');
+    const refused = await call(admin, 'createOpsCase', 'POST', '/cases', {
+      case_kind: 'COMPLAINT_CLAIM',
+      ...subject,
+    });
+    expect(refused.status).toBe(400);
+    const rows = await a().admin.rows(
+      'SELECT case_kind FROM operations.ops_cases WHERE subject_id = $1',
+      [subject.subject_id],
+    );
+    expect(rows).toEqual([{ case_kind: 'SAFETY' }]);
+  });
+
+  test('G-OPS-004-10: an incident case comes first on a page of one, the queue list says nobody took it, and a person without the key learns nothing', async () => {
+    const open = (subjectType: string) =>
+      call(admin, 'createOpsCase', 'POST', '/cases', {
+        case_kind: 'SAFETY',
+        subject_type: subjectType,
+        subject_id: randomUUID(),
+      });
+    const queueId = caseOf((await open('WORK_ORDER')).data).ops_queue_id;
+    type Facts = {
+      id: string;
+      untaken_incident_count: number;
+      newest_untaken_incident_opened_at: string | null;
+    };
+    const factsOf = async (who: Principal) => {
+      const listed = await call(who, 'listOpsQueues', 'GET', '/queues');
+      expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+      const found = (listed.data.queues as Facts[]).find((q) => q.id === queueId);
+      if (found === undefined) throw new Error('no queue');
+      return found;
+    };
+    const before = await factsOf(opsAgent);
+    const incident = caseOf((await open('INCIDENT')).data);
+    const after = await factsOf(opsAgent);
+    expect(after.untaken_incident_count).toBe(before.untaken_incident_count + 1);
+    expect(after.newest_untaken_incident_opened_at).not.toBeNull();
+    for (const order of ['oldest', 'newest']) {
+      const page = await call(
+        opsAgent,
+        'listOpsQueueCases',
+        'GET',
+        `/queues/${queueId}/cases?limit=1&order=${order}`,
+      );
+      expect(page.status).toBe(200);
+      expect((page.data.cases as { subject_type: string }[]).map((c) => c.subject_type)).toEqual([
+        'INCIDENT',
+      ]);
+      expect(page.data.has_more).toBe(true);
+    }
+    for (const path of ['/queues', `/queues/${queueId}/cases`]) {
+      const operation = path === '/queues' ? 'listOpsQueues' : 'listOpsQueueCases';
+      const refused = await call(nobody, operation, 'GET', path);
+      expect(refused.status).toBe(403);
+      expect(JSON.stringify(refused.body)).not.toMatch(/incident/i);
+    }
+    const taken = await call(
+      opsAgent,
+      'assignOpsCase',
+      'POST',
+      `/cases/${incident.id}/assignment`,
+      {
+        assignee_user_id: opsAgentId,
+        expected_version: incident.version,
+      },
+    );
+    expect(taken.status, JSON.stringify(taken.body)).toBe(200);
+    expect((await factsOf(opsAgent)).untaken_incident_count).toBe(before.untaken_incident_count);
+  });
+
   test('a versioned command without expected_version, an unknown body key or query parameter is refused 400', async () => {
     const opened = caseOf((await create(admin)).data);
     const missing = await call(

@@ -171,6 +171,8 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-09 Incident ownership, support hours and paging (founder register FD-15; owner; possible spend) — **Must ask** (Pre-pilot round, L7)
 
+**Answered in part 2026-12-26 (a part-owner):** an injury or safety incident alerts staff and opens a case. An AI agent that answers customers first is an idea, not a decision. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** every question below. Nobody is paged by an incident (G-OPS-004-10).
+
 - **Question.** During the pilot, who is the escalation owner for each runbook, in which hours is Fixora supported, who is woken up for what, and through which tool?
 - **Why.** FD-15 is "Required before pilot" and OPEN (`COFOUNDER_DEVELOPMENT_PROGRESS.md:159`). Founder round 23 (OD-W8-05 option B) kept Wave 8 to case age only and left the FD-15 values (support hours, escalation roster, incident ownership, response targets) to before the pilot, so they land in Wave 11. FIX-PROD-006's title includes "escalation ownership". Every interim fallback so far is "a named engineer" with the audited staff script (OD-W5-02, OD-W6-08, OD-W7-19). A paging tool is a vendor.
 - **Blocks.** FIX-PROD-006's escalation column; FIX-PROD-007's operations line. Not the runbooks' steps.

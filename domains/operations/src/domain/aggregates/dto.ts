@@ -69,6 +69,10 @@ export interface OpsQueueView {
   readonly oldest_opened_at: string | null;
   /** FIX-OPSW-002 D-2: of them, the cases holding the viewer's current assignment. */
   readonly my_case_count: number;
+  /** G-OPS-004-10 D-5: of the open cases, those about an incident that nobody has taken. */
+  readonly untaken_incident_count: number;
+  /** `opened_at` of the newest of those, or null. */
+  readonly newest_untaken_incident_opened_at: string | null;
 }
 
 export interface OpsQueueCasePage {

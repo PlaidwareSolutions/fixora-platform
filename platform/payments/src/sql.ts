@@ -177,3 +177,20 @@ export const FIND_CALL_OF_ANSWER_SQL =
 export const MARK_ANSWER_COMPARED_SQL = `UPDATE platform.payment_call_answers a SET compared_at = clock_timestamp() WHERE a.operation_id = $1::uuid AND a.compared_at IS NULL AND ${NO_LATER_ANSWER} AND ($2::boolean IS NULL OR (a.conflict = $2::boolean AND ($2::boolean OR a.state IN ($3::text, 'PENDING'))))`;
 
 export const LIST_UNCOMPARED_ANSWERS_SQL = `SELECT a.operation_id::text AS operation_id, a.conflict, a.carried_over, a.saved_at, false AS compared, a.saved_at::text || '|' || a.operation_id::text AS cursor FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE a.compared_at IS NULL AND a.saved_at <= $2::timestamptz AND ($3::text IS NULL OR (a.saved_at, a.operation_id) > ($3::timestamptz, $4::uuid)) AND c.operation = ANY($1::text[]) AND ${NO_LATER_ANSWER} ORDER BY a.saved_at, a.operation_id LIMIT $5`;
+
+/**
+ * G-COM-002-28 (`record-answers.ts`): a kept customer or payee reference that differs: it contradicted
+ * the call when it was saved, or the call is settled with another one since. Every attempt counts.
+ */
+const RECORD_DIFFERS =
+  "(a.conflict OR (c.state = 'SUCCEEDED' AND a.provider_reference IS DISTINCT FROM c.provider_reference))";
+
+export const UNCOMPARED_RECORD_SQL = `SELECT 1 AS found FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE a.operation_id = $1::uuid AND a.compared_at IS NULL AND ${RECORD_DIFFERS} LIMIT 1`;
+
+export const MARK_RECORDS_COMPARED_SQL = `UPDATE platform.payment_call_answers a SET compared_at = clock_timestamp() FROM platform.payment_provider_calls c WHERE c.operation_id = a.operation_id AND a.operation_id = $1::uuid AND a.compared_at IS NULL AND ${RECORD_DIFFERS}`;
+
+export const LIST_UNCOMPARED_RECORDS_SQL = `SELECT a.operation_id::text AS operation_id, a.conflict, a.carried_over, a.saved_at, false AS compared, a.saved_at::text || '|' || a.operation_id::text AS cursor FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE a.compared_at IS NULL AND a.saved_at <= $2::timestamptz AND ($3::text IS NULL OR (a.saved_at, a.operation_id) > ($3::timestamptz, $4::uuid)) AND c.operation = ANY($1::text[]) AND ${RECORD_DIFFERS} ORDER BY a.saved_at, a.operation_id LIMIT $5`;
+
+/** A record the provider listed for a call that is settled with another one; once per reference. */
+export const KEEP_LISTED_RECORD_SQL =
+  "INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) SELECT c.operation_id, 1 + GREATEST(c.attempt, (SELECT max(k.attempt) FROM platform.payment_call_answers k WHERE k.operation_id = c.operation_id)), 'SUCCEEDED', true, $2 FROM platform.payment_provider_calls c WHERE c.operation_id = $1::uuid AND c.state = 'SUCCEEDED' AND c.provider_reference IS DISTINCT FROM $2 AND NOT EXISTS (SELECT 1 FROM platform.payment_call_answers k WHERE k.operation_id = c.operation_id AND k.provider_reference = $2)";

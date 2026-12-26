@@ -110,6 +110,14 @@ function signalFor(
     case 'operations.campaign-run-failed':
       payload.campaign_run_id = subjectId;
       break;
+    // G-OPS-004-8 (plan D-1): the case is about the complaint
+    case 'operations.complaint-opened':
+      payload.complaint_id = subjectId;
+      break;
+    // G-OPS-004-9 (plan D-2): the case is about the incident
+    case 'operations.incident-opened':
+      payload.incident_id = subjectId;
+      break;
     default:
       throw new Error(definition.consumer);
   }
@@ -175,7 +183,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     inTx((tx) => opsCaseRepository.listCasesBySubject(tx, subjectType, subjectId));
   const signalsOf = (caseId: string) => inTx((tx) => opsCaseRepository.listSignals(tx, caseId));
 
-  test('intake consumers exist for exactly the nine signals (Part A1, Part B and FIX-GROW-006), each with its registered actor', () => {
+  test('intake consumers exist for exactly the eleven signals (Part A1, Part B, FIX-GROW-006, G-OPS-004-8 and G-OPS-004-9), each with its registered actor', () => {
     expect(intake.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual(
       CASE_SIGNALS.map((d) => [d.consumer, d.eventType, d.versions]),
     );
@@ -386,6 +394,130 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
       'fixora.operations.ops_case_resolved',
     ]);
     expect((await casesAbout(runId, 'CAMPAIGN_RUN')).map((c) => c.state)).toEqual(['RESOLVED']);
+  });
+
+  test('G-OPS-004-8: a complaint opens one COMPLAINT_CLAIM case about it, two complaints on one work order open two, and the case holds nothing of the complaint but its id', async () => {
+    const def = definition('operations.complaint-opened');
+    const consumer = consumerOf(def.consumer);
+    const workOrderId = newId();
+    const requestId = newId();
+    const policyVersionId = newId();
+    const facts = {
+      work_order_id: workOrderId,
+      service_request_id: requestId,
+      policy_version_id: policyVersionId,
+      subject_kind: 'TECHNICIAN',
+      category_code: 'TEST_COMPLAINT_CATEGORY_A',
+    };
+    const first = newId();
+    const second = newId();
+    const event = signalFor(def, first, facts);
+    await deliver(event, consumer);
+    await deliver(event, consumer);
+    await deliver(signalFor(def, second, facts), consumer);
+    for (const id of [first, second]) {
+      const cases = await casesAbout(id, 'COMPLAINT');
+      expect(cases).toHaveLength(1);
+      const [opened] = cases;
+      if (opened === undefined) throw new Error('no case');
+      expect(opened).toMatchObject({ caseKind: 'COMPLAINT_CLAIM', state: 'OPEN' });
+      const signals = await signalsOf(opened.id);
+      expect(signals.map((s) => s.effect)).toEqual(['OPENED']);
+      const stored = JSON.stringify([
+        opened,
+        signals,
+        await readOutboxEvents(db(), { aggregateId: opened.id }),
+        (await readAuditEvents(db(), { actorId: actorIdOf(def.consumer) })).filter(
+          (a) => a.resource_id === opened.id,
+        ),
+      ]);
+      // not the job, the request, the category, whom it is about, or who recorded it
+      for (const fact of [...Object.values(facts), PRODUCER_ACTOR]) {
+        expect(stored).not.toContain(fact);
+      }
+    }
+  });
+
+  describe('G-OPS-004-9: an incident opens one SAFETY case about it', () => {
+    const def = () => definition('operations.incident-opened');
+    const factsOf = () => ({
+      work_order_id: newId(),
+      service_request_id: newId(),
+      policy_version_id: newId(),
+      reason_code: 'TEST_INCIDENT_REASON_INJURY',
+      incident_occurred_at: '2026-11-29T07:08:09.123Z',
+    });
+
+    test('the same event delivered eight times at once opens one case', async () => {
+      const consumer = consumerOf(def().consumer);
+      const incidentId = newId();
+      const event = signalFor(def(), incidentId, factsOf());
+      const outcomes = await Promise.all(Array.from({ length: 8 }, () => deliver(event, consumer)));
+      expect(outcomes.filter((o) => o.outcome === 'applied')).toHaveLength(1);
+      const cases = await casesAbout(incidentId, 'INCIDENT');
+      expect(cases.map((c) => [c.caseKind, c.state])).toEqual([['SAFETY', 'OPEN']]);
+      expect(await signalsOf(cases[0]?.id ?? '')).toHaveLength(1);
+      expect(await readOutboxEvents(db(), { aggregateId: cases[0]?.id ?? '' })).toHaveLength(1);
+    });
+
+    test('two incidents on one job, at once, open two cases; nothing of either but its id is stored or logged', async () => {
+      const consumer = consumerOf(def().consumer);
+      const facts = factsOf();
+      const ids = [newId(), newId()];
+      const logsBefore = sink.records.length;
+      await Promise.all(ids.map((id) => deliver(signalFor(def(), id, facts), consumer)));
+      // no case is about the job: the second incident is never folded into the first one's case
+      expect(await casesAbout(facts.work_order_id, 'WORK_ORDER')).toHaveLength(0);
+      for (const id of ids) {
+        const cases = await casesAbout(id, 'INCIDENT');
+        expect(cases.map((c) => [c.caseKind, c.state])).toEqual([['SAFETY', 'OPEN']]);
+        const caseId = cases[0]?.id ?? '';
+        const signals = await signalsOf(caseId);
+        expect(signals.map((s) => s.effect)).toEqual(['OPENED']);
+        const events = await readOutboxEvents(db(), { aggregateId: caseId });
+        expect(events).toHaveLength(1);
+        const audits = (await readAuditEvents(db(), { actorId: actorIdOf(def().consumer) })).filter(
+          (a) => a.resource_id === caseId,
+        );
+        expect(audits).toHaveLength(2);
+        const logs = sink.records.slice(logsBefore);
+        expect(logs.length).toBeGreaterThan(0);
+        const stored = JSON.stringify([cases, signals, events, audits, logs]);
+        for (const fact of [...Object.values(facts), PRODUCER_ACTOR]) {
+          expect(stored).not.toContain(fact);
+        }
+        // the audit rows and the logs do not name the incident either
+        expect(JSON.stringify([audits, logs])).not.toContain(id);
+      }
+    });
+
+    test('the database refuses the case: nothing is written, and the next delivery opens it', async () => {
+      const consumer = consumerOf(def().consumer);
+      const incidentId = newId();
+      const event = signalFor(def(), incidentId, factsOf());
+      const auditsOfConsumer = async () =>
+        (await readAuditEvents(db(), { actorId: actorIdOf(def().consumer) })).length;
+      const auditsBefore = await auditsOfConsumer();
+      await inTx((tx) =>
+        tx.query(`CREATE FUNCTION operations.test_refuse_incident() RETURNS trigger LANGUAGE plpgsql
+          AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$`),
+      );
+      await inTx((tx) =>
+        tx.query(`CREATE TRIGGER test_refuse_incident BEFORE INSERT ON operations.ops_cases
+          FOR EACH ROW WHEN (NEW.subject_type = 'INCIDENT')
+          EXECUTE FUNCTION operations.test_refuse_incident()`),
+      );
+      try {
+        await expect(deliver(event, consumer)).rejects.toThrow();
+        expect(await casesAbout(incidentId, 'INCIDENT')).toHaveLength(0);
+        expect(await auditsOfConsumer()).toBe(auditsBefore);
+      } finally {
+        await inTx((tx) => tx.query('DROP FUNCTION operations.test_refuse_incident() CASCADE'));
+      }
+      // the failed delivery left no marker behind, so the retry is not taken for a duplicate
+      expect(await deliver(event, consumer)).toEqual({ outcome: 'applied', result: 'applied' });
+      expect(await casesAbout(incidentId, 'INCIDENT')).toHaveLength(1);
+    });
   });
 
   test('D-5 out of order: a signal older than the resolution, delivered after it, opens a new case; the older duplicate redelivered is skipped', async () => {

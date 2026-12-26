@@ -4024,7 +4024,7 @@ export type NotificationDeliveryStatusResponse = {
 /** A new Operations case (FIX-OPS-002 D-3): a case kind of the closed catalogue and a record of another domain by reference. The subject type must be one the kind allows. */
 export type CreateOpsCaseRequest = {
   readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM" | "PAYMENT" | "CAMPAIGN";
-  readonly subject_type: "CAMPAIGN_RUN" | "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
+  readonly subject_type: "CAMPAIGN_RUN" | "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "INCIDENT" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
   readonly subject_id: string;
 };
 
@@ -4114,10 +4114,12 @@ export type OpsQueueListResponse = {
     readonly open_case_count: number;
     readonly oldest_opened_at: string | null;
     readonly my_case_count: number;
+    readonly untaken_incident_count: number;
+    readonly newest_untaken_incident_opened_at: string | null;
   }>;
 };
 
-/** One queue's cases that are not CLOSED, oldest first. */
+/** One queue's cases that are not CLOSED, oldest first; open incident cases before all others (G-OPS-004-10). */
 export type OpsQueueCasePageResponse = {
   readonly queue: {
     readonly id: string;

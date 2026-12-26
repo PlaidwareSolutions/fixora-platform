@@ -27189,7 +27189,7 @@ paths:
     get:
       operationId: listOpsQueueCases
       summary: "List a queue's open cases (staff)"
-      description: "ListOpsQueues, one queue's page (FIX-OPS-002 D-2): the queue's cases that are not CLOSED, oldest first, with has_more. FIX-OPSW-002 D-1: narrowed server-side by state, by assignee (me: the signed-in caller's current assignment, never an id the request names; unassigned: no current assignment) and ordered by order. No other query parameter is accepted; a parameter named twice or another value is refused 400 naming the field. At most 100 cases, with no cursor (G-OPSW-002-1). Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
+      description: "ListOpsQueues, one queue's page (FIX-OPS-002 D-2): the queue's cases that are not CLOSED, oldest first, with has_more. Open incident cases (subject INCIDENT, not RESOLVED) come before all others, oldest first, in either order (G-OPS-004-10). FIX-OPSW-002 D-1: narrowed server-side by state, by assignee (me: the signed-in caller's current assignment, never an id the request names; unassigned: no current assignment) and ordered by order. No other query parameter is accepted; a parameter named twice or another value is refused 400 naming the field. At most 100 cases, with no cursor (G-OPSW-002-1). Permission ops-queue.read. A staff route: two sign-in factors and the staff session age; not a power action (OD-W8-24 A)."
       security:
         - bearerAuth: []
       parameters:
@@ -27234,7 +27234,7 @@ paths:
         - name: order
           in: query
           required: false
-          description: 'FIX-OPSW-002 D-1: oldest (the default, opened_at then id) or newest (both descending).'
+          description: 'FIX-OPSW-002 D-1: oldest (the default, opened_at then id) or newest (both descending). Open incident cases stay first, oldest first, in either order (G-OPS-004-10).'
           schema:
             type: string
             enum:
@@ -43495,6 +43495,7 @@ components:
               COMPLAINT,
               CONTRACTOR,
               DIAGNOSTIC_CASE,
+              INCIDENT,
               NOTIFICATION,
               PAYMENT,
               PAYOUT,
@@ -43646,7 +43647,16 @@ components:
           type: array
           items:
             type: object
-            required: [id, queue_key, open_case_count, oldest_opened_at, my_case_count]
+            required:
+              [
+                id,
+                queue_key,
+                open_case_count,
+                oldest_opened_at,
+                my_case_count,
+                untaken_incident_count,
+                newest_untaken_incident_opened_at,
+              ]
             additionalProperties: false
             properties:
               id: { type: string, format: uuid }
@@ -43657,8 +43667,16 @@ components:
                 type: integer
                 minimum: 0
                 description: "FIX-OPSW-002 D-2: of the open cases, those holding the signed-in caller's current assignment."
+              untaken_incident_count:
+                type: integer
+                minimum: 0
+                description: 'G-OPS-004-10: of the open cases, those about an incident, not RESOLVED, that nobody holds.'
+              newest_untaken_incident_opened_at:
+                type: [string, 'null']
+                format: date-time
+                description: 'G-OPS-004-10: opened_at of the newest of those; null when there is none.'
     OpsQueueCasePageResponse:
-      description: "One queue's cases that are not CLOSED, oldest first."
+      description: "One queue's cases that are not CLOSED, oldest first; open incident cases before all others (G-OPS-004-10)."
       type: object
       required: [queue, cases, has_more]
       additionalProperties: false

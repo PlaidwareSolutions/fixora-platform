@@ -1066,6 +1066,29 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Limits.** While AI processing is off, its half still files a failure record after about 28 days. If the AI worker stops between a provider's answer and saving the result, the next try pays for one more answer. No provider is switched on today.
 - **No owner decision is needed.**
 
+### G-OPS-004-8 A recorded complaint reached no queue (engineering; found while the staff screens were redesigned, 2026-12-26)
+
+- **Gap.** `COMPLAINT_OPENED` was read by the case timeline only. A claim opened a case; a complaint did not, although OD-W8-15 A names the complaint/claim queue.
+- **Remedy (built, `docs/implementation/G-OPS-004-8-plan.md`; HIGH review pending).** Each complaint opens one case in the `COMPLAINT_CLAIM` queue. The case holds the complaint's id and nothing else about it. No message is sent and nothing follows for the technician, the contractor or a payout, so the OD-W6-15 placeholder stands.
+- **Recommended option taken under the part-owner's standing instruction;** the owner may reopen.
+- **Older complaints** get no case by themselves (plan section 4).
+
+### G-OPS-004-9 A recorded incident reached no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
+
+- **Decided 2026-12-26 (a part-owner): a case, yes.** The queue was not named; option A, the engineering recommendation, is used. An injury or safety incident alerts staff and opens a case (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2).
+- **Gap.** Staff record an incident, for example an injury during a job. Nobody was told and no queue showed it.
+- **Remedy (built, `docs/implementation/G-OPS-004-9-plan.md`; HIGH review pending).** Each incident opens one case in the existing `SAFETY` queue. The case holds the incident's id and nothing else about it. It sets no severity, no response time and no consequence.
+- **The options were.** (A) A case in the existing `SAFETY` queue. (B) A case in a queue of its own. (C) No case: an incident stays a record.
+- **Only half of the answer is met.** Nobody is paged and the case is not marked urgent: G-OPS-004-10.
+- **Older incidents** get no case by themselves (plan section 4).
+
+### G-OPS-004-10 Nobody is paged for an incident, and no case is marked urgent (founder; safety; possible spend; links OD-W8-05, OD-W11-09, FD-15)
+
+- **Gap.** The answer of 2026-12-26 asks for staff to be alerted right away and for an urgent case. Today staff see a new incident only when they open the staff screens. It is counted on the staff home, and it stands at the end of the Safety queue, because a queue shows the oldest case first and a case has no priority.
+- **What is missing.** (1) A way to reach a person who is not looking at the screens: email, text message or an on-call page. None is approved or built for staff. (2) An approved order or mark for urgent cases.
+- **Needed from the owner.** Who is told, at which hours and by which channel. A paid paging service is a cost. A severity scale is OD-RISK-007-02.
+- **Until then.** During any real job, a named person has to check the Safety queue, and whoever records an incident has to tell that person directly.
+
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
 ### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)

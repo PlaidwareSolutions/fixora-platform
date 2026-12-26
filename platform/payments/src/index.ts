@@ -158,6 +158,11 @@ export {
 } from './call-answers.js';
 export type { OwnAnswer, UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
 export {
+  hasUncomparedRecord,
+  listUncomparedRecords,
+  markRecordsCompared,
+} from './record-answers.js';
+export {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
   readSilentPayout,

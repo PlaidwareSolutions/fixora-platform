@@ -52,7 +52,8 @@ async function caseOf(runtime: OperationsRuntime, tx: Transaction, caseId: unkno
 
 /**
  * ListOpsQueues: every queue with its count of cases not CLOSED and the oldest `opened_at`.
- * FIX-OPSW-002 D-2: and how many of them hold the viewer's current assignment.
+ * FIX-OPSW-002 D-2: and how many of them hold the viewer's current assignment. G-OPS-004-10 D-5: and
+ * how many are about an incident nobody has taken, with the newest one's `opened_at`.
  */
 export async function listOpsQueues(
   runtime: OperationsRuntime,
@@ -73,6 +74,9 @@ export async function listOpsQueues(
           open_case_count: count?.openCaseCount ?? 0,
           oldest_opened_at: count === undefined ? null : count.oldestOpenedAt.toISOString(),
           my_case_count: count?.myCaseCount ?? 0,
+          untaken_incident_count: count?.untakenIncidentCount ?? 0,
+          newest_untaken_incident_opened_at:
+            count?.newestUntakenIncidentOpenedAt?.toISOString() ?? null,
         });
       }),
     ),
@@ -98,6 +102,7 @@ export interface QueueCaseOptions {
  * ListOpsQueues, one queue's page: its cases not CLOSED, oldest first. FIX-OPSW-002 D-1: narrowed
  * to one state, to the viewer's current assignment (`me`, from the authenticated actor and never
  * from the request) or to cases with none (`unassigned`), and newest first on `order=newest`.
+ * G-OPS-004-10 D-2, D-3: open incident cases come before all others, oldest first, in either order.
  */
 export async function listOpsQueueCases(
   runtime: OperationsRuntime,
