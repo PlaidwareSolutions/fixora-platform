@@ -52,7 +52,7 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 
 You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing the item alone does not change that.
 
-1. Ask for the check with a reason: `CheckPaymentDisputes`, `POST /api/v1/manage/payments/{paymentId}/disputes/check`. The payment must read `DISPUTED`. There is no button on the payment screen yet.
+1. Ask for the check with a reason: `CheckPaymentDisputes`, `POST /api/v1/manage/payments/{paymentId}/disputes/check`. The payment must read `DISPUTED`. On the staff payment page it is the button "Check the disputes at the provider".
 2. Read the answer on the payment (`dispute_check`). It appears shortly after you ask.
 3. Do what the table says.
 

@@ -465,6 +465,11 @@ const BY_DETAIL: Readonly<
         'The two amounts of this charge do not differ now',
         `The payout may be set up already. If this page shows none, the card fee may be larger than the company’s share: tell the commerce lead. ${NOTHING}`,
       ),
+      NOT_DISPUTED: entry(
+        'refetch',
+        'This payment is not marked as disputed',
+        `Its disputes can be checked only while it is. If an open item speaks of a dispute, look at the provider. ${NOTHING}`,
+      ),
       READ_REPLACED: entry(
         'refetch',
         'The provider was asked again after the answer you saw',
