@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { AGREEMENT_STATUS_COPY, LEGAL_NAME_MAX, dateOf, legalNameProblem } from './agreement';
+import { AGREEMENT_STATUS_COPY, LEGAL_NAME_MAX, acceptedAt, legalNameProblem } from './agreement';
 
 /** The statuses the contract lists, read from the OpenAPI document so a new value fails here. */
 function contractStatuses(): string[] {
@@ -44,8 +44,15 @@ describe('the legal name rules (a convenience; the server decides)', () => {
     expect(legalNameProblem('x'.repeat(LEGAL_NAME_MAX))).toBeUndefined();
   });
 
-  it('reads an instant as the same UTC date everywhere', () => {
-    expect(dateOf('2026-11-09T23:30:00.000Z')).toBe('Nov 9, 2026');
-    expect(dateOf('not a date')).toBe('an unknown date');
+  it("writes the moment of an acceptance in the viewer's own zone, named, so the day is theirs", () => {
+    const before = process.env.TZ;
+    try {
+      expect(acceptedAt('2026-11-10T02:30:00.000Z')).toBe('Nov 10, 2026, 2:30 AM UTC');
+      process.env.TZ = 'America/Chicago';
+      expect(acceptedAt('2026-11-10T02:30:00.000Z')).toBe('Nov 9, 2026, 8:30 PM CST');
+    } finally {
+      process.env.TZ = before;
+    }
+    expect(acceptedAt('not a date')).toBe('an unknown date');
   });
 });

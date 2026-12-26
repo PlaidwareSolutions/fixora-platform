@@ -23,6 +23,9 @@ const ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '55555555-5555-4555-8555-555555555555';
 const meta = { request_id: '66666666-6666-4666-8666-666666666666' };
 
+// the acceptance is shown in the viewer's own zone
+test.use({ timezoneId: 'UTC' });
+
 async function answer(route: Route, status: number, body: unknown): Promise<void> {
   await route.fulfill({
     status,
@@ -276,7 +279,7 @@ test('AC: an acceptance names its version and when; reloading shows it accepted'
   await agreement.getByRole('button', { name: 'Accept version FIXTURE-V1' }).click();
   await expect(agreement).toHaveAttribute('data-status', 'ACCEPTED');
   await expect(agreement.getByTestId('agreement-acceptance')).toHaveText(
-    'Accepted version FIXTURE-V1 on Nov 9, 2026.',
+    'Accepted version FIXTURE-V1 on Nov 9, 2026, 3:30 PM UTC.',
   );
   await expect(agreement.getByRole('button')).toHaveCount(0);
   expect(world.accepts).toEqual([{ version_label: 'FIXTURE-V1' }]);

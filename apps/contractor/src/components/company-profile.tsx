@@ -3,7 +3,7 @@
 import type { ContractorAgreementResponse, ContractorResponse } from '@fixora/api-client';
 import { useEffect, useId, useState } from 'react';
 
-import { AGREEMENT_STATUS_COPY, dateOf, legalNameProblem } from '../lib/agreement';
+import { AGREEMENT_STATUS_COPY, acceptedAt, legalNameProblem } from '../lib/agreement';
 import { useServices } from '../lib/app-context';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
@@ -122,7 +122,8 @@ export function AgreementPanel({
       )}
       {history === null ? null : (
         <p className="help" data-testid="agreement-acceptance">
-          Accepted version <code>{history.version_label}</code> on {dateOf(history.accepted_at)}.
+          Accepted version <code>{history.version_label}</code> on {acceptedAt(history.accepted_at)}
+          .
         </p>
       )}
       {agreement.status === 'PENDING' && label !== null ? (

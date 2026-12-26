@@ -93,6 +93,8 @@ describe('the insurance views (FIX-CON-006)', () => {
     expect(markup).toContain('Policy number');
     expect(markup).toContain('Policy starts on');
     expect(markup).toContain('The list of required credentials has not been published yet');
+    // FIX-CON-005 D-5: no code is suggested
+    expect(markup).not.toMatch(/<datalist| list=/);
     expect(markup).not.toMatch(/minimum|coverage|limit/i);
   });
 });

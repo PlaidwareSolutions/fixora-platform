@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { windowParts } from './availability';
 import { dayText, localDayText, minuteText, timeText, zoneText } from './dates';
+import { dateOf, happenedOn } from './technician-status';
 
 /** A window as the screen reads: its start, then its end. */
 const windowText = (startsAt: string, endsAt: string): string | undefined => {
@@ -25,6 +26,21 @@ describe('dates as a person writes them', () => {
       inZone(zone);
       expect(dayText(at('2026-11-01T00:00:00Z'))).toBe('Nov 1, 2026');
     }
+  });
+
+  it('an expiry stays its calendar day in every zone; the day something happened is the viewer’s', () => {
+    const joined = '2026-11-10T02:30:00.000Z';
+    for (const [zone, day] of [
+      ['UTC', 'Nov 10, 2026'],
+      ['America/Chicago', 'Nov 9, 2026'],
+      ['Pacific/Kiritimati', 'Nov 10, 2026'],
+    ] as const) {
+      inZone(zone);
+      expect(dateOf('2031-02-03T00:00:00.000Z')).toBe('Feb 3, 2031');
+      expect(happenedOn(joined)).toBe(day);
+    }
+    inZone('Pacific/Kiritimati');
+    expect(dateOf('2031-02-03T23:00:00.000Z')).toBe('Feb 3, 2031');
   });
 
   it("writes an instant in the viewer's own zone, with the zone's short name", () => {

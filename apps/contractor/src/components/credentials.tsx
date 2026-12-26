@@ -120,37 +120,17 @@ export function CredentialRows({
   );
 }
 
-/** The codes already held, as suggestions beside their words. */
-export function HeldCodes({
-  id,
-  codes,
-}: {
-  readonly id: string;
-  readonly codes: readonly string[];
-}) {
-  return (
-    <datalist id={id}>
-      {[...new Set(codes)].map((code) => (
-        <option key={code} value={code} label={codeWords(code)} />
-      ))}
-    </datalist>
-  );
-}
-
 export function AddCredentialForm({
   pending,
   serverProblem,
   onSubmit,
   headingLevel = 2,
-  heldCodes = [],
 }: {
   readonly pending: boolean;
   readonly serverProblem?: string | undefined;
   readonly onSubmit: (form: CredentialForm) => void;
   /** The level of the form's heading: 2 on the company screen, 3 inside a technician section. */
   readonly headingLevel?: 2 | 3;
-  /** The codes already on the list, offered while typing: a renewal uses the same code. */
-  readonly heldCodes?: readonly string[];
 }) {
   const id = useId();
   const [form, setForm] = useState<CredentialForm>(EMPTY_FORM);
@@ -221,13 +201,10 @@ export function AddCredentialForm({
             'code',
             'Credential code',
             'code',
-            { autoComplete: 'off', maxLength: 64, list: `${id}-codes` },
-            <>
-              <HeldCodes id={`${id}-codes`} codes={heldCodes} />
-              <p className="help" data-testid="code-hint">
-                {CODE_HINT}
-              </p>
-            </>,
+            { autoComplete: 'off', maxLength: 64 },
+            <p className="help" data-testid="code-hint">
+              {CODE_HINT}
+            </p>,
           )}
           {licence
             ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128 })
@@ -467,7 +444,6 @@ export function CredentialsPanel({
       ) : null}
       <AddCredentialForm
         headingLevel={headingLevel}
-        heldCodes={result.data.credentials.map((credential) => credential.credential_code)}
         key={formKey}
         pending={command.pending}
         serverProblem={shown === 'validation' ? 'Check what you entered and try again.' : undefined}

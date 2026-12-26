@@ -22,7 +22,7 @@ import { ROUTES } from '../lib/routes';
 import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf, toneOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
-import { HeldCodes, UPLOADABLE, type UploadState, UploadControl } from './credentials';
+import { UPLOADABLE, type UploadState, UploadControl } from './credentials';
 import { OrganizationView } from './organization-view';
 import { AddPanel, PageHead, RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
@@ -90,13 +90,10 @@ export function RecordInsuranceForm({
   pending,
   serverProblem,
   onSubmit,
-  heldCodes = [],
 }: {
   readonly pending: boolean;
   readonly serverProblem?: string | undefined;
   readonly onSubmit: (form: InsuranceForm) => void;
-  /** The codes already on the list, offered while typing: a renewal uses the same code. */
-  readonly heldCodes?: readonly string[];
 }) {
   const id = useId();
   const [form, setForm] = useState<InsuranceForm>(EMPTY_INSURANCE_FORM);
@@ -142,13 +139,10 @@ export function RecordInsuranceForm({
           {text(
             'code',
             'Insurance code',
-            { autoComplete: 'off', maxLength: 64, list: `${id}-codes` },
-            <>
-              <HeldCodes id={`${id}-codes`} codes={heldCodes} />
-              <p className="help" data-testid="code-hint">
-                {CODE_HINT}
-              </p>
-            </>,
+            { autoComplete: 'off', maxLength: 64 },
+            <p className="help" data-testid="code-hint">
+              {CODE_HINT}
+            </p>,
           )}
           {text('carrier', 'Insurance company', { maxLength: 200 })}
           {text('policyNumber', 'Policy number', { maxLength: 128, autoComplete: 'off' })}
@@ -238,7 +232,6 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
         />
       ) : null}
       <RecordInsuranceForm
-        heldCodes={records.map((record) => record.credential_code)}
         key={formKey}
         pending={command.pending}
         serverProblem={shown === 'validation' ? 'Check what you entered and try again.' : undefined}

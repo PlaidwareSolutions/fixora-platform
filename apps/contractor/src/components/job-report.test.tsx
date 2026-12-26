@@ -113,6 +113,10 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     );
     expect(markup).toContain('data-known="false"');
     expect(markup).toContain('<th scope="row">Unknown status</th><td data-testid="count">4</td>');
+    // it has work, so it is in sight and never among the rows at zero
+    const row = /<tr[^>]*data-known="false"[^>]*>/.exec(markup)?.[0];
+    expect(row).toBeDefined();
+    expect(row).not.toMatch(/hidden|data-zero/);
   });
 
   it('refuses calmly, naming no other company', () => {

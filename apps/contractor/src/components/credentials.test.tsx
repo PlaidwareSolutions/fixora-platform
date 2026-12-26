@@ -110,6 +110,8 @@ describe('the credential views (FIX-CON-005)', () => {
     expect(markup).toContain('Licence number');
     expect(markup).toContain('Issued by');
     expect(markup).toContain('The list of required credentials has not been published yet');
+    // FIX-CON-005 D-5: no code is suggested
+    expect(markup).not.toMatch(/<datalist| list=/);
     expect(markup).not.toContain('<option value="INSURANCE"');
     expect(markup).toContain('A renewal is a new credential');
   });
