@@ -13,8 +13,8 @@ import { ROUTES } from '../lib/routes';
 /** What the app does today, in the order a person meets it. */
 const STEPS = [
   { icon: 'spark', title: 'Show what needs fixing', note: 'Photos and a few questions.' },
-  { icon: 'file', title: 'See the first result', note: 'Before anybody visits your home.' },
-  { icon: 'calendar', title: 'Ask for a visit', note: 'Choose a time that suits you.' },
+  { icon: 'file', title: 'See the first result', note: 'It is preliminary, before any visit.' },
+  { icon: 'calendar', title: 'Ask for a visit', note: 'Say when you are available.' },
   { icon: 'history', title: 'Keep the record', note: 'Your home and its finished work.' },
 ] as const;
 
@@ -32,6 +32,16 @@ export default function EntryPage() {
   const ready = provider.methods.length > 0;
   return (
     <>
+      {/* what stands in the way of signing in comes before the button */}
+      <SessionNotice />
+      {status === 'unavailable' ? (
+        <StateView
+          state="provider_unavailable"
+          onRetry={() => {
+            void session.restore();
+          }}
+        />
+      ) : null}
       <div className="hero entry-hero">
         <h1>Take care of your home with Fixora</h1>
         <p>Sign in to see your household and add your home.</p>
@@ -49,18 +59,12 @@ export default function EntryPage() {
         ) : null}
         <HousePicture />
       </div>
-      <SessionNotice />
-      {status === 'unavailable' ? (
-        <StateView
-          state="provider_unavailable"
-          onRetry={() => {
-            void session.restore();
-          }}
-        />
-      ) : null}
       {ready ? null : <StateView state="sign_in_unavailable" />}
       <section aria-labelledby="how" className="plain">
         <h2 id="how">How it works</h2>
+        <p>
+          <strong className="chip">Placeholder — not for release.</strong>
+        </p>
         <ul className="grid small steps">
           {STEPS.map(({ icon, title, note }) => (
             <li key={title} className="card">

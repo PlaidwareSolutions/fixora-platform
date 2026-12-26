@@ -59,9 +59,13 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   aborted: { title: 'Cancelled', body: 'The request was cancelled.' },
   unexpected: {
     title: 'Something went wrong',
-    body: 'Try again. If it keeps happening, contact support with the reference below.',
+    body: 'Try again. If it keeps happening, contact support.',
   },
 };
+
+/** The same, when there is a reference to name. */
+const UNEXPECTED_WITH_REFERENCE =
+  'Try again. If it keeps happening, contact support with the reference below.';
 
 const ICON: Readonly<Partial<Record<ViewState, string>>> = {
   loading: 'sync',
@@ -121,7 +125,9 @@ export function StateView({
     >
       <span className="icon-chip" data-icon={ICON[state] ?? 'alert'} aria-hidden="true" />
       <h2>{copy.title}</h2>
-      <p>{copy.body}</p>
+      <p>
+        {state === 'unexpected' && reference !== undefined ? UNEXPECTED_WITH_REFERENCE : copy.body}
+      </p>
       {state === 'rate_limited' && retryAfterMs !== undefined ? (
         <p data-testid="retry-wait">
           Please wait about {Math.max(1, Math.ceil(retryAfterMs / 1000))} seconds before trying
@@ -139,7 +145,7 @@ export function StateView({
           <Link href={ROUTES.support}>Contact support</Link>
         </p>
       ) : null}
-      {state === 'account_restricted' && reference === undefined ? (
+      {(state === 'account_restricted' || state === 'unexpected') && reference === undefined ? (
         <p>
           <Link href={ROUTES.support}>Contact support</Link>
         </p>

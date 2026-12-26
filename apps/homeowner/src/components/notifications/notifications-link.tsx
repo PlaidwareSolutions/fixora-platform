@@ -9,6 +9,7 @@ import { useServices } from '../../lib/app-context';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { badgeView } from '../../lib/notifications/badge';
 import { inboxSignal } from '../../lib/notifications/inbox-signal';
+import { unreadCount } from '../../lib/notifications/unread-count';
 import { loadUnreadCount } from '../../lib/notifications/load';
 import { ROUTES } from '../../lib/routes';
 import { POLL } from '../../lib/status/polling';
@@ -32,12 +33,22 @@ export function NotificationsLink() {
     const controller = new AbortController();
     const { correlationId } = createCorrelation();
     void loadUnreadCount(api, correlationId, controller.signal).then((value) => {
-      if (!controller.signal.aborted) setCount(value);
+      if (controller.signal.aborted) return;
+      setCount(value);
+      unreadCount.set(value);
     });
     return () => {
       controller.abort();
     };
   }, [api, path, attempt]);
+
+  // the link leaves with the session: the number was that person's
+  useEffect(
+    () => () => {
+      unreadCount.set(undefined);
+    },
+    [],
+  );
 
   useEffect(() => {
     const loop = createRefreshLoop({

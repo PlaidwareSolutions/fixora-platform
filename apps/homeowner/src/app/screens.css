@@ -23,6 +23,7 @@
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1.12;
+  overflow-wrap: anywhere;
 }
 .front-card {
   max-width: 27rem;
@@ -234,6 +235,18 @@ a.button.secondary {
     display: inline-flex;
     align-items: center;
     padding: 0.25rem 1rem;
+  }
+  .has-dock .tablet-menu .badge {
+    min-width: 1.25rem;
+    margin-left: 0.5rem;
+    padding: 0 0.3125rem;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: #b3261e;
+    color: #ffffff;
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+    text-align: center;
   }
   .has-dock header.shell .tablet-menu + nav {
     flex-basis: 100%;
@@ -470,8 +483,12 @@ main fieldset p {
   margin: 1rem 0;
 }
 .workspace main dl:not([class]):has(> dt) {
-  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: 0.625rem 1.25rem;
+}
+.workspace main dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .workspace main dd {
   margin: 0;
@@ -529,7 +546,7 @@ details.more > summary::after {
   margin: 0 0 0.75rem;
 }
 .workspace main dl.values {
-  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
 }
 .workspace main dl.facts-line {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
