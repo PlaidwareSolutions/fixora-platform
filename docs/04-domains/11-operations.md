@@ -462,3 +462,10 @@ Recorded with the plan `docs/implementation/G-COM-004-9-plan.md` (D-5, D-6). The
 Recorded with `docs/implementation/G-OPS-004-7-plan.md`. The text above is unchanged and reads together with this note.
 
 - `TimelineProjection` receives `DIAGNOSTIC_CASE_SUBMITTED` and `MEDIA_UPLOADED`. Both were registered before, but were sent to the AI worker's queue alone. They now go to both workers.
+
+# Amendment 2026-12-26: G-OPS-004-8 (a complaint opens a case)
+
+Recorded with `docs/implementation/G-OPS-004-8-plan.md` (OD-W8-15 A). The text above is unchanged and reads together with this note. It adds one consumer and its system actor; no queue, route, permission, event, job or migration.
+
+- **Consumed events (section 10).** The case intake also consumes `COMPLAINT_OPENED`: a `COMPLAINT_CLAIM` case about the complaint, with the linking rule of Part A1. The case decides nothing of the complaint and sends no message.
+- **Incidents.** `INCIDENT_OPENED` opens no case. What follows an incident is the founder's (OD-RISK-007-02, G-OPS-004-9).

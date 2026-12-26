@@ -15,7 +15,7 @@ import {
 } from './payment-commands.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { reasonText } from './reason-text.js';
-import { intentOfRefund, readRefundStanding } from './refund-attempts.js';
+import { intentOfRefund, isDisputeOnlyReported, readRefundStanding } from './refund-attempts.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -75,8 +75,8 @@ export async function retryDeclinedRefundCommand(
       throw new Error(`${name}: the payment or its request vanished`);
     }
     requireExpectedVersion(payment.version, input.expectedVersion);
-    // G-COM-005-2, as RefundPayment: a dispute was reported and is not joined to the payment yet
-    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+    // G-COM-005-2, G-COM-002-26, as RefundPayment: a dispute was reported and nobody dealt with it
+    if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
     }
     const refunds = await runtime.payments.listRefunds(tx, paymentId);
