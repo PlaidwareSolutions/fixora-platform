@@ -796,3 +796,13 @@ main:has(.form-page) .test-mark {
 .workspace .split > * {
   min-width: 0;
 }
+/* a name on one line is still tall enough to tap at (the whole card is the link's own area) */
+.workspace .tile-text > a {
+  display: inline-block;
+  min-height: 1.5rem;
+}
+.workspace main :is(button, a.button) {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}

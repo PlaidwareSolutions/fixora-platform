@@ -62,6 +62,7 @@ test('text at 200%: the pages before signing in', async ({ page }) => {
 });
 
 test('text at 200%: the signed-in pages', async ({ page }) => {
+  test.setTimeout(120_000);
   await ensureFixtureZone();
   const person = await mintPrincipal('homeowner');
   const propertyId = await createPropertyFor(person, await createHouseholdFor(person));
@@ -90,6 +91,18 @@ test('text at 200%: the signed-in pages', async ({ page }) => {
     `/diagnose/status?case=${draft}`,
     `/diagnose/result?case=${draft}`,
     `/diagnose/book?case=${draft}`,
+    `/property?property=${propertyId}`,
+    `/property/equipment?property=${propertyId}`,
+    `/property/onboard`,
+    `/property/onboard/equipment?property=${propertyId}`,
+    `/property/onboard/done?property=${propertyId}`,
+    `/maintenance?property=${propertyId}`,
+    `/history?property=${propertyId}`,
+    '/waitlist',
+    '/notifications',
+    '/account/privacy',
+    '/account/preferences',
+    '/account/passkeys',
   ]) {
     await page.goto(path);
     await expect(page.locator('main h1').first(), path).toBeAttached();
