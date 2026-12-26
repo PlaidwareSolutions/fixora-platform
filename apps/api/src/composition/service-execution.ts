@@ -1,4 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import type { AppEnvironment } from '@fixora/platform-config';
+import { getContext } from '@fixora/platform-observability';
+import { recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
 import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
@@ -6,6 +10,7 @@ import {
   MINIMUM_JOB_PRICE_POLICY_NAME,
   PROVISIONAL_CLOSE_REASONS,
   type FulfillmentContextLookups,
+  type MinimumPriceAlertPort,
   type ServicePolicyPort,
   type ServicePropertyAccessPort,
   type ServiceTechnicianPort,
@@ -102,6 +107,33 @@ export function interimSignoffStatementVersion(appEnv: AppEnvironment): string |
  * placeholder, such as a sample minimum job price, may act everywhere except in production.
  */
 export const acceptPlaceholderValues = (appEnv: AppEnvironment): boolean => appEnv !== 'production';
+
+/** What staff read on the list of failed jobs when a placeholder is in the way of a minimum price. */
+export const MINIMUM_PRICE_ALERT = Object.freeze({
+  jobType: 'service-minimum-price-placeholder',
+  /** One record, for good: the staff read shows only a uuid as a record's id (as Commerce's checks). */
+  jobId: '00000000-0000-4000-8000-000000000061',
+  code: 'SERVICE_MINIMUM_PRICE_PLACEHOLDER_ACTIVE',
+});
+
+/**
+ * G-SVC-006-1: the alert over `platform.job_failures`, which staff read in the Operations app (the
+ * G-COM-002-31 precedent). It names the first work order priced without a minimum, never an amount.
+ */
+export const minimumPriceAlert: MinimumPriceAlertPort = Object.freeze<MinimumPriceAlertPort>({
+  open: (tx, alert) =>
+    recordJobFailure(tx, {
+      jobType: MINIMUM_PRICE_ALERT.jobType,
+      jobId: MINIMUM_PRICE_ALERT.jobId,
+      entityType: 'WorkOrder',
+      entityId: alert.workOrderId,
+      code: MINIMUM_PRICE_ALERT.code,
+      attemptCount: 1,
+      failedAt: alert.at,
+      correlationId: getContext()?.correlation_id ?? randomUUID(),
+    }),
+  close: (tx) => resolveJobFailure(tx, MINIMUM_PRICE_ALERT.jobType, MINIMUM_PRICE_ALERT.jobId),
+});
 
 /**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the

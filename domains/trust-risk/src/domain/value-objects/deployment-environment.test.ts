@@ -38,6 +38,13 @@ describe('holdsTestValue', () => {
     },
   );
 
+  test('a version that marks itself a placeholder is one, and only the exact mark counts (G-SVC-006-1)', () => {
+    const minimum = { minimumAmountMinor: 5_000, currency: 'USD' };
+    expect(holdsTestValue({ ...minimum, placeholder: true })).toBe(true);
+    expect(holdsTestValue({ ...minimum, placeholder: false })).toBe(false);
+    expect(holdsTestValue({ ...minimum, other: true })).toBe(false);
+  });
+
   test('no test value: other prefixes, inner matches, other kinds and placeholders', () => {
     expect(holdsTestValue({ outcomeCodes: ['REAL_A', 'A_TEST_B', 'TESTX', 'a_test_b'] })).toBe(
       false,

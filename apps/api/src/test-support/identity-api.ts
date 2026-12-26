@@ -115,6 +115,7 @@ import {
   SERVICE_DECIDED_VALUE_POLICIES,
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
+  minimumPriceAlert,
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
@@ -1218,6 +1219,7 @@ export async function startIdentityApi(
         : { policy: sampleMinimumPricePolicy() }),
       // G-SVC-006-1: as the bootstrap outside production
       acceptPlaceholderValues: options.serviceExecution?.acceptPlaceholderValues ?? true,
+      minimumPriceAlert,
     }),
     requestProperty: async (serviceRequestId: string) =>
       (await serviceFulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,

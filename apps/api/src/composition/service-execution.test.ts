@@ -52,6 +52,7 @@ describe('the Service Execution composition', () => {
                 requesterUserId: ID(7),
                 serviceRegionId: null,
                 postalCode: '77406',
+                geographyScope: { geography: { country: 'US', state: 'US-TX' } },
               }
             : undefined,
         ),
@@ -68,14 +69,33 @@ describe('the Service Execution composition', () => {
       liveAppointment: { appointmentId: ID(4), state: 'ARRIVED' },
     });
     expect(await port.assignment(ID(9))).toBeNull();
-    // only the three facts the domain needs: no case, area or postal code crosses
+    // only the facts the domain needs: no case or postal code crosses; the area is the policy scope
     expect(await port.request(ID(2))).toEqual({
       serviceRequestId: ID(2),
       propertyId: ID(5),
       requesterUserId: ID(7),
+      // G-SVC-006-1: a minimum price of the job's area applies to the job
+      geography: { country: 'US', state: 'US-TX' },
     });
     expect(await port.request(ID(9))).toBeNull();
   });
+
+  test.each([null, {}, { geography: {} }, { geography: { country: 1 } }, { geography: 'US' }])(
+    'G-SVC-006-1: a stored scope of %j is an unknown area, never an empty one',
+    async (geographyScope) => {
+      const port = createServiceFulfillmentAdapter({
+        assignmentContext: () => Promise.resolve(undefined),
+        requestFacts: () =>
+          Promise.resolve({
+            id: ID(2),
+            propertyId: ID(5),
+            requesterUserId: ID(7),
+            geographyScope: geographyScope,
+          }),
+      });
+      expect(await port.request(ID(2))).toMatchObject({ geography: null });
+    },
+  );
 
   test('the technician adapter keeps id, contractor and status only; a failure propagates', async () => {
     const port = createServiceTechnicianAdapter({
@@ -171,7 +191,7 @@ describe('the Service Execution composition', () => {
     expect(acceptPlaceholderValues('development')).toBe(true);
     expect(acceptPlaceholderValues('staging')).toBe(true);
     expect(readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8')).toMatch(
-      /acceptPlaceholderValues: acceptPlaceholderValues\(config\.runtime\.APP_ENV\),/,
+      /acceptPlaceholderValues: acceptPlaceholderValues\(config\.runtime\.APP_ENV\),\n\s+minimumPriceAlert,/,
     );
   });
 });

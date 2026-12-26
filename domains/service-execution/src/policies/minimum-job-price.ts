@@ -8,8 +8,8 @@ import { definePolicy } from '@fixora/platform-policy';
  * exists**, and until one is active no minimum applies. The policy says whether the version in force
  * is usable; the command compares the price with it. The price is never part of
  * the context, because a recorded decision is readable by staff and a price is not
- * (OD-SVC-006-03 option C). A placeholder version is refused where the composition does not accept
- * placeholders (Production).
+ * (OD-SVC-006-03 option C). A placeholder version is no approved amount: where the composition
+ * accepts none (Production) the policy denies it and the command applies no minimum.
  */
 export const contextSchema = {
   type: 'object',
@@ -20,6 +20,9 @@ export const contextSchema = {
     placeholder_accepted: { type: 'boolean' },
   },
 };
+
+/** The deny that means "no approved amount", not "a fault": no minimum applies (G-SVC-006-1). */
+export const PLACEHOLDER_NOT_FOR_RELEASE = 'PLACEHOLDER_NOT_FOR_RELEASE';
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
@@ -33,7 +36,7 @@ export const minimumJobPricePolicy = definePolicy({
   name: 'service.minimum-job-price',
   owner: 'service-execution',
   description:
-    'The lowest total a technician may price a job at, in minor units of one currency; a lower price is refused (OD-W6-05). A version marked placeholder is a sample, never an approved amount, and is refused in Production.',
+    'The lowest total a technician may price a job at, in minor units of one currency; a lower price is refused (OD-W6-05). A version marked placeholder is a sample, never an approved amount, and sets no minimum in Production.',
   parameters: { minimumAmountMinor: 'integer', currency: 'string', placeholder: 'boolean' },
   reasons: [
     'MINIMUM_SET',

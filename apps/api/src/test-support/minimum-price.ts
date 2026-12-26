@@ -9,7 +9,7 @@ import { noActiveVersionError } from '@fixora/platform-policy';
 /**
  * G-SVC-006-1 (OD-W6-05), test-only: the sample minimum job price of the suites, the browser tests
  * and the local test server. NOT an approved amount: nobody has decided one. The version is marked
- * `placeholder`, so Production refuses it, and its reason says the same to whoever reads the version.
+ * `placeholder`, so it sets no minimum in Production, and its reason says the same to whoever reads the version.
  */
 export const SAMPLE_MINIMUM_PRICE = Object.freeze({
   minimumAmountMinor: 5_000,

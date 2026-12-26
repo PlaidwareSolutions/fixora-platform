@@ -606,3 +606,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 # Amendment 2026-12-26: who reads the complaint and incident events (G-OPS-004-8; section 9)
 
 - **Section 9, Published events.** The amendments of 2026-11-27 say that no consumer exists. Since then the Operations case timeline reads INCIDENT_OPENED, COMPLAINT_OPENED and COMPLAINT_RESOLVED (identifiers only). COMPLAINT_OPENED also opens an Operations case for staff. Nothing follows for the technician, the contractor or a payout (OD-W6-15 placeholder). INCIDENT_OPENED opens no case: OD-RISK-007-02 is open and blocks an incident queue.
+
+# Amendment 2026-12-26: a version marked as a placeholder (G-SVC-006-1; section 14)
+
+- **Section 14, Policy integration.** ApprovePolicyVersion and ActivatePolicyVersion refuse a version whose values hold `placeholder: true` in Production (and with any other or missing APP_ENV) with POLICY_TEST_VALUES_NOT_PERMITTED, before any write, as they already refuse TEST_ values. Only `service.minimum-job-price` has that parameter today (`docs/implementation/G-SVC-006-1-plan.md`, D-4).

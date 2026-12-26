@@ -126,13 +126,19 @@ const priceAudit = (
  */
 function minimumPriceOf(
   runtime: ServiceRuntime,
+  tx: Transaction,
   c: { readonly workOrder: WorkOrder; readonly actor: { readonly userId: string } },
   price: ScopePrice | null,
 ): Promise<MinimumPriceApplied> {
   if (price === null) return Promise.reject(requestInvalid(['price']));
   return requireMinimumPrice(
     runtime,
-    { workOrderId: c.workOrder.id, actorUserId: c.actor.userId },
+    tx,
+    {
+      workOrderId: c.workOrder.id,
+      serviceRequestId: c.workOrder.serviceRequestId,
+      actorUserId: c.actor.userId,
+    },
     price.total,
   );
 }
@@ -259,7 +265,7 @@ export const confirmScopeCommand = (
       price,
       scope: before,
     });
-    const minimum = await minimumPriceOf(runtime, c, price);
+    const minimum = await minimumPriceOf(runtime, tx, c, price);
     const { scopeVersion } = await runtime.workOrders.appendScopeVersion(
       tx,
       c.workOrder.id,
@@ -336,7 +342,7 @@ export const requestScopeChangeCommand = (
       price,
       scope: before,
     });
-    const minimum = await minimumPriceOf(runtime, c, price);
+    const minimum = await minimumPriceOf(runtime, tx, c, price);
     const { scopeVersion } = await runtime.workOrders.appendScopeVersion(
       tx,
       c.workOrder.id,

@@ -323,7 +323,7 @@
       "modules": [
         {
           "path": "domains/service-execution/src/policies/minimum-job-price.ts",
-          "sha256": "be06279fd714d7f8ee90f229960570aca1ef3d149eb521882c583b106307e33e"
+          "sha256": "682d8c8e91c61c310da98a15b8d8d5cbdd9ed62551d726c5df6d843b43ddea7d"
         }
       ],
       "name": "service.minimum-job-price",

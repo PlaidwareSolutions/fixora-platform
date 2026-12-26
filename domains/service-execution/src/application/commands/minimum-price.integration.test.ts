@@ -167,16 +167,39 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
     expect(await outcomeOf(confirm(labor(MINIMUM)))).toEqual(NOT_USABLE);
   });
 
-  test('a placeholder acts outside Production, says that it is one, and is refused in Production or when the composition says nothing', async () => {
+  test('a placeholder acts outside Production and says that it is one', async () => {
     world.minimumPrice = minimum({ placeholder: true });
     expect(await outcomeOf(confirm(labor(MINIMUM - 1)))).toEqual(below(MINIMUM, true));
-    for (const acceptPlaceholderValues of [false, 'absent'] as const) {
+    expect(world.priceAlerts).toEqual([]);
+  });
+
+  test.each([false, 'absent'] as const)(
+    'in Production a placeholder is no minimum: the price passes, the audit says why and staff are told (placeholders accepted: %s)',
+    async (acceptPlaceholderValues) => {
+      world.minimumPrice = minimum({ placeholder: true });
       compose({ acceptPlaceholderValues });
-      expect(await outcomeOf(confirm(labor(MINIMUM)))).toEqual(NOT_USABLE);
-    }
-    // an approved amount acts there
-    world.minimumPrice = minimum();
-    expect(await outcomeOf(confirm(labor(MINIMUM)))).toEqual({ code: 'ACCEPTED' });
+      expect(await outcomeOf(confirm(labor(1)))).toEqual({ code: 'ACCEPTED' });
+      const rows = await readAuditEvents(db(), { actorId: party.technicianUserId });
+      const row = JSON.stringify(rows.find((r) => r.action === 'work-order.scope.confirm'));
+      expect(row).toMatch(/"minimum_price":"PLACEHOLDER_NOT_APPLIED"/);
+      expect(row).toMatch(/"policy_version":1/);
+      expect(world.priceAlerts).toEqual([`open ${id}`]);
+      // an approved amount acts there, and the alert is closed
+      world.minimumPrice = minimum();
+      await inTx((tx) => app.commands.startWork(tx, input()));
+      expect(await outcomeOf(change(labor(MINIMUM - 1)))).toEqual(below());
+      expect(await outcomeOf(change(labor(MINIMUM)))).toEqual({ code: 'ACCEPTED' });
+      expect(world.priceAlerts).toEqual([`open ${id}`, 'close']);
+    },
+  );
+
+  test('the area of the job reaches the policy for both commands', async () => {
+    await started(MINIMUM);
+    await change(labor(MINIMUM));
+    expect(world.priceDecisions.map((d) => d.scope)).toEqual([
+      { geography: { country: 'US', state: 'US-TX' } },
+      { geography: { country: 'US', state: 'US-TX' } },
+    ]);
   });
 
   test('the price never reaches the policy: a recorded decision holds ids and a flag', async () => {
@@ -208,6 +231,16 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
     expect([await versions(), await state()]).toEqual([1, 'IN_PROGRESS']);
     expect(await outcomeOf(change(labor(MINIMUM)))).toEqual({ code: 'ACCEPTED' });
     expect([await versions(), await state()]).toEqual([2, 'SCOPE_CHANGE_PENDING']);
+  });
+
+  test('open owner question: a job approved below a minimum set later cannot be changed at its old price or in between', async () => {
+    world.minimumPrice = null;
+    await started(4_000);
+    world.minimumPrice = minimum();
+    for (const minor of [4_000, 4_500]) {
+      expect(await outcomeOf(change(labor(minor)))).toEqual(below());
+    }
+    expect(await outcomeOf(change(labor(MINIMUM)))).toEqual({ code: 'ACCEPTED' });
   });
 
   test('a minimum raised later binds the next price, never a price already accepted or proposed', async () => {

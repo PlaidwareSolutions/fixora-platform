@@ -58,10 +58,11 @@ retention registry this package owns, held under its class (`erasure-held-report
 and reads and writes no `service` row; the erasure half stays open.
 
 **G-SVC-006-1: the minimum job price** (plan `docs/implementation/G-SVC-006-1-plan.md`). Both scope
-commands refuse a total below the active version of `service.minimum-job-price`
-(`minimum-price.ts`). With no active version no minimum applies; an unusable one refuses every price; a version marked `placeholder`
-acts only where the composition passes `acceptPlaceholderValues`, which `fixora-api` does everywhere
-except Production.
+commands refuse a total below the active version of `service.minimum-job-price` for the area of the job
+(`minimum-price.ts`). With no active version for that area no minimum applies. A version marked
+`placeholder` acts only where the composition passes `acceptPlaceholderValues`, which `fixora-api` does
+everywhere except Production; there it sets no minimum and `minimumPriceAlert` tells staff. An invalid
+version, or an unknown area with no version for everywhere, refuses the price.
 
 **FIX-SVC-006: the price on the technician-confirmed scope version** (implementation record
 `docs/implementation/FIX-SVC-006-plan.md`; founder round 18, OD-W6-04 option A; ADR-0018).

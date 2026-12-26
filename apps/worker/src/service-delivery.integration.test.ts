@@ -322,7 +322,13 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
         outbox,
         fulfillment: {
           assignment: (id) => Promise.resolve(assignments.get(id) ?? null),
-          request: () => Promise.resolve(null),
+          request: (id) =>
+            Promise.resolve({
+              serviceRequestId: id,
+              propertyId: randomUUID(),
+              requesterUserId: randomUUID(),
+              geography: { country: 'US' },
+            }),
         },
         technicians: {
           techniciansOfUser: (userId) =>
@@ -334,7 +340,7 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
           ownerOfTechnician: () => Promise.resolve(null),
           isTechnicianOfContractor: () => Promise.resolve(false),
         },
-        // G-SVC-006-1: a scope is priced only with a minimum in force (a sample one here)
+        // G-SVC-006-1: the sample minimum is in force here
         policy: {
           evaluate: ({ policyName }) =>
             Promise.resolve({

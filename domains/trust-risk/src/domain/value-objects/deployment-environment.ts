@@ -27,9 +27,11 @@ function isTestString(value: unknown): boolean {
 /**
  * True when a policy version value, or any entry of a list value, begins with `TEST_` (review of
  * pull request #494: after leading white space and in any letter case, so ` TEST_X` and `test_x`
- * count too).
+ * count too). G-SVC-006-1: so does a version that marks itself a sample with `placeholder: true` (the
+ * minimum job price), so a placeholder is neither approved nor activated in Production.
  */
 export function holdsTestValue(conditions: Readonly<Record<string, unknown>>): boolean {
+  if (conditions.placeholder === true) return true;
   return Object.values(conditions).some((value) =>
     Array.isArray(value) ? value.some(isTestString) : isTestString(value),
   );

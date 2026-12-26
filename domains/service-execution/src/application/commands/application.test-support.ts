@@ -61,7 +61,14 @@ export interface World {
    * decisions are kept apart, so a suite that counts completion decisions counts only those.
    */
   minimumPrice: MinimumPriceValues | null;
-  readonly priceDecisions: { outcome: string; reasonCodes: readonly string[]; context: unknown }[];
+  readonly priceDecisions: {
+    outcome: string;
+    reasonCodes: readonly string[];
+    context: unknown;
+    scope: unknown;
+  }[];
+  /** What staff were told about the minimum price, in order. */
+  readonly priceAlerts: string[];
   /** FIX-TECH-012 D-3: how many previews the stand-in answered (a preview records no decision). */
   previews: number;
   outcomeCodes: ServiceOutcomeCodes | null;
@@ -199,6 +206,7 @@ export function newWorld(store: TestStore): World {
     decisions: [],
     minimumPrice: TEST_MINIMUM_PRICE,
     priceDecisions: [],
+    priceAlerts: [],
     previews: 0,
     outcomeCodes: null,
     closeReasons: null,
@@ -312,6 +320,16 @@ export function composeFor(
         );
       },
     },
+    minimumPriceAlert: {
+      open: (_tx, alert) => {
+        world.priceAlerts.push(`open ${alert.workOrderId}`);
+        return Promise.resolve();
+      },
+      close: () => {
+        if (world.priceAlerts.at(-1)?.startsWith('open') === true) world.priceAlerts.push('close');
+        return Promise.resolve();
+      },
+    },
     ...(options.acceptPlaceholderValues === 'absent'
       ? {}
       : { acceptPlaceholderValues: options.acceptPlaceholderValues ?? true }),
@@ -397,6 +415,7 @@ function withMinimumPrice(world: World, inner: ServicePolicyPort): ServicePolicy
         outcome: evaluation.outcome,
         reasonCodes: evaluation.reasons,
         context: request.context,
+        scope: request.scope,
       });
       return Promise.resolve({
         decisionId: randomUUID(),
@@ -454,6 +473,7 @@ export function seedAssignment(
     serviceRequestId: party.requestId,
     propertyId: party.propertyId,
     requesterUserId: party.homeownerUserId,
+    geography: { country: 'US', state: 'US-TX' },
   });
   const access = world.propertyAccess.get(party.homeownerUserId) ?? [];
   world.propertyAccess.set(party.homeownerUserId, [...access, party.propertyId]);

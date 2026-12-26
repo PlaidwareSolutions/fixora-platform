@@ -120,6 +120,7 @@ import {
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
   acceptPlaceholderValues,
+  minimumPriceAlert,
   interimSignoffStatementVersion,
 } from './composition/service-execution.js';
 import {
@@ -596,6 +597,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       signoffStatementVersion: interimSignoffStatementVersion(config.runtime.APP_ENV),
       // G-SVC-006-1 (OD-W6-05): a sample minimum job price acts outside production only
       acceptPlaceholderValues: acceptPlaceholderValues(config.runtime.APP_ENV),
+      minimumPriceAlert,
       // review M4: CompleteWork evaluates service.completion-evidence through Trust & Risk
       policy: createServicePolicyAdapter(trustRiskFacade),
       ...(objectStore === undefined ? {} : { objectStore }),

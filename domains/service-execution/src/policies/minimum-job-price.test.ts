@@ -3,7 +3,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, test } from 'vitest';
 
-import { MINIMUM_JOB_PRICE_POLICY_NAME, minimumJobPricePolicy } from './minimum-job-price.js';
+import {
+  MINIMUM_JOB_PRICE_POLICY_NAME,
+  PLACEHOLDER_NOT_FOR_RELEASE,
+  minimumJobPricePolicy,
+} from './minimum-job-price.js';
 
 /**
  * G-SVC-006-1 (OD-W6-05): the amount is a value of a version, never of the code, and a sample
@@ -45,7 +49,7 @@ describe('service.minimum-job-price', () => {
     for (const accepted of [false, undefined, 'true', 1]) {
       expect(minimumJobPricePolicy.evaluate(context(accepted), sample)).toEqual({
         outcome: 'deny',
-        reasons: ['PLACEHOLDER_NOT_FOR_RELEASE'],
+        reasons: [PLACEHOLDER_NOT_FOR_RELEASE],
       });
     }
     expect(minimumJobPricePolicy.evaluate(null, sample).outcome).toBe('deny');

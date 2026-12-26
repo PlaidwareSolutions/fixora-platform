@@ -303,6 +303,7 @@ describe('approve (PE-19)', () => {
         { outcomeCodes: ['TEST_CLAIM_OUTCOME_A', 'TEST_CLAIM_OUTCOME_B'] },
         { outcomeCodes: ['REAL_LOOKING', 'TEST_HIDDEN'] },
         { label: 'TEST_LABEL' },
+        { amount: 5_000, placeholder: true },
       ]) {
         const error = appError(() =>
           approve(withTest(conditions), {
@@ -386,6 +387,7 @@ describe('activate (PE-16, PE-7)', () => {
         { outcomeCodes: ['TEST_CLAIM_OUTCOME_A'] },
         { outcomeCodes: ['REAL_LOOKING', ' test_hidden'] },
         { label: 'Test_Label' },
+        { amount: 5_000, placeholder: true },
       ]) {
         const error = appError(() =>
           activate(approvedWith(conditions), {

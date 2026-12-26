@@ -137,8 +137,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     const requestId = randomUUID();
     await world.sql(
       `INSERT INTO fulfillment.service_requests
-         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
-       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state, geography_scope)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED', '{"geography":{"country":"US","state":"US-TX"}}'::jsonb)`,
       [requestId, owner.userId, propertyId, randomUUID()],
     );
     const candidateId = randomUUID();

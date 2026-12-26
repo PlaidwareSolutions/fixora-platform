@@ -153,6 +153,7 @@ import {
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
   acceptPlaceholderValues,
+  minimumPriceAlert,
   interimSignoffStatementVersion,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
@@ -894,8 +895,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   let blocksFixture: { readonly id: string; readonly version: number } | undefined;
   /** FIX-TECH-012: the FIXTURE completion evidence version a spec activated, retired by the spec. */
   let completionFixture: { readonly id: string; readonly version: number } | undefined;
-  // G-SVC-006-1 (OD-W6-05): without a minimum in force no price is accepted, so the test server starts
-  // with the sample one, whose recorded reason says it is a placeholder
+  // G-SVC-006-1 (OD-W6-05): the test server starts with a sample minimum, so the browser tests
+  // meet the rule; its recorded reason says it is a placeholder
   await activateVersion(
     'service.minimum-job-price',
     { ...SAMPLE_MINIMUM_PRICE },
@@ -974,6 +975,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
     // G-SVC-006-1: as the bootstrap, a sample minimum job price acts outside production
     acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
+    minimumPriceAlert,
   });
   // FIX-VS-005 Part 2a: the worker side of Service Execution, composed as `fixora-worker` composes it
   // (the outbox sink, the lookups of a Fulfillment instance on the decision pool); its consumers are

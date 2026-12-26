@@ -150,18 +150,18 @@ export const SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED = defineError({
 });
 
 /**
- * G-SVC-006-1 (OD-W6-05): no usable minimum job price is in force, so no price can be judged. A
- * missing minimum refuses; it never lets a price through. Nothing is written.
+ * G-SVC-006-1 (OD-W6-05): it cannot be told which minimum applies, so the price is refused and nothing
+ * is written. No approved amount is not this error: then no minimum applies.
  */
 export const SERVICE_MINIMUM_PRICE_NOT_USABLE = defineError({
   code: 'SERVICE_MINIMUM_PRICE_NOT_USABLE',
   category: 'POLICY',
   status: 422,
   retryable: false,
-  message: 'The minimum job price in force cannot be used; no price is accepted.',
+  message: 'The minimum job price for this job cannot be read; the price is not accepted.',
   owner: OWNER,
   description:
-    'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values, another currency, or a placeholder in Production). With no active version no minimum applies.',
+    'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known. With no active version for a known area, or a placeholder in Production, no minimum applies.',
 });
 
 /** G-SVC-006-1 (owner decision of 2026-12-24): the price is below the minimum. Nothing is written. */

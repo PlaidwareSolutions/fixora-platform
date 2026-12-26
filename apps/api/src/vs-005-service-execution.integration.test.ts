@@ -714,7 +714,7 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
       afternoonEndMinute: 1020,
       offeredWeekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
     });
-    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder; without it no price is accepted
+    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder (OD-W6-05), so the journey meets the rule
     await activatePolicy('service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicy('fulfillment.eligibility-freshness', {
       eligibilityFindingMaxAgeSeconds: 300,

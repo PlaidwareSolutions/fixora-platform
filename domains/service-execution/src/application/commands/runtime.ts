@@ -33,6 +33,7 @@ import type {
   ServiceCloseReasonsPort,
   ServiceOutcomeCodesPort,
 } from '../ports/governed-configuration.js';
+import type { MinimumPriceAlertPort } from '../ports/minimum-price-alert.js';
 import type { ServicePolicyPort } from '../ports/policy.js';
 import type { ServicePropertyAccessPort } from '../ports/property-access.js';
 import type { ServiceTechnicianPort } from '../ports/technician-identity.js';
@@ -100,6 +101,8 @@ export interface ServiceRuntime {
    * whenever the composition does not say.
    */
   readonly acceptPlaceholderValues: boolean;
+  /** G-SVC-006-1: tells staff that a placeholder is in the way of a minimum price. */
+  readonly minimumPriceAlert: MinimumPriceAlertPort | undefined;
   /** OD-SVC-003-04 option D: Customer & Identity's property access; absent, the staff close refuses. */
   readonly propertyAccess: ServicePropertyAccessPort | undefined;
   readonly store: EvidenceStore | undefined;

@@ -1115,7 +1115,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await activatePolicy('fulfillment.eligibility-freshness', {
       eligibilityFindingMaxAgeSeconds: 300,
     });
-    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder; without it no price is accepted
+    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder (OD-W6-05), so the journey meets the rule
     await activatePolicy('service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicy('service.completion-evidence', {
       minimumBeforeCount: 0,
