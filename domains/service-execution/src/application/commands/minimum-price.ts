@@ -42,8 +42,8 @@ function minimumOf(values: Readonly<Record<string, unknown>>): Money | undefined
 
 /** Trust & Risk's label `v<n>` as the number an audit row holds (as the completion's row does). */
 const versionNumberOf = (label: string): number | undefined => {
-  const digits = /^v([1-9]\d*)$/.exec(label)?.[1];
-  return digits === undefined ? undefined : Number(digits);
+  const version = Number(/^v(?<digits>\d+)$/.exec(label)?.groups?.digits);
+  return version > 0 && Number.isSafeInteger(version) ? version : undefined;
 };
 
 export async function requireMinimumPrice(
