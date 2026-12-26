@@ -28,7 +28,7 @@ export const RELEASE_HOLDS_SETTINGS = Object.freeze({
   runBoundMs: 60 * 1000,
   /** Requests, and then payments, per run. */
   batch: 100,
-  /** How long a charge, hold or raise in the way may still settle by itself before a person is told. */
+  /** How long the latest charge, hold or raise may still settle by itself before a person is told. */
   marginMs: 10 * 60 * 1000,
   /** Counted failures in a row before a person is told, and the time between two that count. */
   alertAfterFailures: 5,
@@ -182,15 +182,20 @@ export function createReleaseHoldsSweep(
         const end = await jobEndOf(runtime, payment.workOrderId);
         count(`job_${end.toLowerCase()}`);
         if (end === 'ENDED') {
-          const release = await database.transaction((tx) =>
-            askForRelease(runtime, tx, payment.id, ACTOR),
-          );
+          const { release, lastAskedAt } = await database.transaction(async (tx) => ({
+            release: await askForRelease(runtime, tx, payment.id, ACTOR),
+            lastAskedAt: Math.max(
+              payment.stateChangedAt.getTime(),
+              ...(await runtime.intents.listIntentsForPayment(tx, payment.id)).map((intent) =>
+                intent.askedAt.getTime(),
+              ),
+            ),
+          }));
           if (release.kind === 'ASKED') await send(release.operationId);
           else {
             count(`ask_${release.kind.toLowerCase()}`);
             // a request on its way settles by itself, or the sweep of open requests tells a person
-            const settled =
-              now.getTime() - payment.stateChangedAt.getTime() >= RELEASE_HOLDS_SETTINGS.marginMs;
+            const settled = now.getTime() - lastAskedAt >= RELEASE_HOLDS_SETTINGS.marginMs;
             if (release.kind !== 'NOT_HELD' && settled) await tell(payment.id, NOT_RELEASED);
           }
         } else if (end !== 'RUNNING') {

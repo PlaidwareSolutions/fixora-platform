@@ -1063,12 +1063,14 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
         expect(await itemsOf(paymentId)).toEqual([]);
         await nothingCharged(paymentId);
-        const actors = await rows<{ actor_id: string }>(
-          `SELECT DISTINCT actor_id FROM platform.audit_events
-          WHERE resource_id = $1 AND action = 'payment.hold-release.ask'`,
-          [paymentId],
-        );
-        expect(actors).toEqual([{ actor_id: COMMERCE_SYSTEM_ACTORS['commerce.release-hold'] }]);
+        const audited = await readAuditEvents(db(), {
+          actorId: COMMERCE_SYSTEM_ACTORS['commerce.release-hold'],
+        });
+        expect(
+          audited.filter(
+            (row) => row.resource_id === paymentId && row.action === 'payment.hold-release.ask',
+          ),
+        ).toHaveLength(1);
       },
     );
 
@@ -1238,6 +1240,74 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await check({ now: new Date(at.getTime() + 21 * 60_000) });
       expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
       expect(await stateOf(paymentId)).toBe('CAPTURE_PENDING');
+    });
+
+    test('the work is completed between the ask and the send of one check: the finished work can be charged', async () => {
+      const { job, paymentId } = await held();
+      world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+      const during = appOn(
+        racedDatabase(db(), /INSERT INTO commerce\.provider_call_intents/i, () => {
+          inState(job, 'COMPLETED');
+          return Promise.resolve();
+        }),
+      );
+      await check({}, during);
+      await check();
+      await check({ now: minutes(60) });
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      expect(await releases(paymentId)).toHaveLength(1);
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+      fake.scripts.capture.script(confirmed('ch_1', job.price));
+      await app.providerCalls.advance(followUpOf(await captureAsk(paymentId)));
+      expect(await stateOf(paymentId)).toBe('CAPTURED');
+    });
+
+    test('a raise still on its way when the job ends: a person is told ten minutes after that request, not after the hold', async () => {
+      const { job, paymentId } = await held();
+      const [payment] = await rows<{ at: Date }>(
+        'SELECT state_changed_at AS at FROM commerce.payments WHERE id = $1',
+        [paymentId],
+      );
+      const raisedAt = new Date((payment?.at.getTime() ?? 0) + 60 * 60_000);
+      world.now = raisedAt;
+      const raised = usd(20_000n);
+      approveChange(world, job, raised);
+      const raise = followUpOf(await raiseAsk(job, paymentId));
+      cancelled(job);
+      await news(job);
+      await check({ now: new Date(raisedAt.getTime() + 60_000) });
+      expect(await itemsOf(paymentId)).toEqual([]);
+      await check({ now: new Date(raisedAt.getTime() + 11 * 60_000) });
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+      await app.providerCalls.advance(raise);
+    });
+
+    test('a worker that cannot call the provider of the payment asks for nothing; one that can does', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      const other = createScriptedPaymentProvider({ provider: 'other' });
+      for (const providers of [undefined, other.providers]) {
+        expect(await news(job, composeFor(db(), world, providers, { outbox }))).toBe('skipped');
+      }
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a release asked for at another provider is left alone too', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      await news(job);
+      const other = createScriptedPaymentProvider({ provider: 'other' });
+      expect(
+        await composeFor(db(), world, other.providers, { outbox }).jobs.releaseHolds(),
+      ).toMatchObject({ examined: 0, outcomes: {} });
+      expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
     });
 
     test('a work order that cannot be read is taken up later; when it keeps failing a person is told once', async () => {

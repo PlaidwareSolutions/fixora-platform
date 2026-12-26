@@ -211,6 +211,9 @@ function workOrderCancelledConsumer(runtime: CommerceRuntime): CommerceEventCons
       }
       let asked = false;
       for (const payment of await runtime.payments.listPaymentsForWorkOrder(tx, workOrderId)) {
+        // only a worker that can call the provider which holds the money asks: another one could never
+        // send it, and the payment would wait in VOID_PENDING. The check of the right worker finds it
+        if (payment.provider !== runtime.providers?.provider) continue;
         const release = await askForRelease(runtime, tx, payment.id, RELEASE_HOLD_ACTOR);
         if (release.kind === 'ASKED') asked = true;
       }

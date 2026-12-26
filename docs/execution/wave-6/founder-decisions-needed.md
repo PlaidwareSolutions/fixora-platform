@@ -959,8 +959,9 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Left open by step 3:**
 
-- **For the owner, with OD-W6-12: the homeowner's sentences.** None is approved for "your card hold is being freed" and "your card hold was freed, nothing was charged". Until then the page shows what it shows for a held card, and afterwards no hold at all.
+- **For the owner, with OD-W6-12: the homeowner's sentences.** None is approved for "your card hold is being freed" and "your card hold was freed, nothing was charged". Until then the page shows what it shows for a held card, also while a refused release waits, and afterwards no hold at all, under its approved title "Not authorized yet".
 - **Blocks live keys (engineering): a release that was sent and did not free the hold.** The provider refused it, or says that the hold was charged, or could not be reached and the work was completed meanwhile. The payment stays `VOID_PENDING` with an open item: it cannot be charged and no command settles it. Only a later report that the hold is gone ends it, and only after a refusal. Not built in step 3, because the provider's answers must be seen in the sandbox first (ADR-0023 RH-10). When nothing was ever sent there is a way back.
+- **Blocks live keys (engineering): the failures of the regular check are counted in the memory of one worker.** Frequent restarts, or several workers in turn, can delay or prevent the item that tells a person about a job that cannot be read. The check itself keeps trying. A shared count needs a table; `EvaluatePayouts` has the same limit.
 - **Sandbox check:** whether Stripe sends `refund.*` events with the release's key.
 
 ### OD-COM-004-01 In which work order states payment steps are allowed (owner; raised by the FIX-COM-004 review fix round, MAJOR-1; DECIDED 2026-11-28)
