@@ -1024,6 +1024,38 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       }
     });
 
+    test('a confirmation and a new refund of everything that was free before: never more than was charged', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const of = await declined();
+        const newRefund = async (amount: bigint, version: number) =>
+          inTx((tx) =>
+            app.commands.refundPayment(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: of.paymentId,
+              expectedVersion: version,
+              amount: { amount_minor: Number(amount), currency: 'USD' },
+              reason: 'nothing of the work was done',
+            }),
+          );
+        const readId = await seenPaid(of);
+        const version = await versionOf(of.paymentId);
+        const rest = of.job.price.amountMinor - FIFTY.amountMinor;
+        const [confirmed, asked] = await Promise.allSettled([
+          confirm(of, readId, { version }),
+          newRefund(rest, version),
+        ]);
+        // the refund shown as paid holds the new one back until it is recorded
+        expect([confirmed.status, asked.status]).toEqual(['fulfilled', 'rejected']);
+        const recorded = await versionOf(of.paymentId);
+        await appRejection(newRefund(rest + 1n, recorded));
+        await expect(newRefund(rest, recorded)).resolves.toBeDefined();
+        const refunds = (await paymentOf(of.paymentId)).refunds;
+        expect(refunds.reduce((sum, r) => sum + r.amount.amount_minor, 0)).toBe(
+          Number(of.job.price.amountMinor),
+        );
+      }
+    });
+
     test('a colleague confirms while the provider is asked again: nothing is left to confirm', async () => {
       const of = await declined();
       const readId = await seenPaid(of);
