@@ -3,13 +3,18 @@ import type { Page } from '@playwright/test';
 import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
 import {
   FIXTURE_SESSION_KEY,
+  activateSchedulingFixture,
   api,
+  concludedCase,
   createHouseholdFor,
   createPropertyFor,
   data,
   ensureFixtureZone,
+  ensureTrade,
   expect,
+  mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
@@ -30,24 +35,28 @@ async function openHome(page: Page, principal: TestPrincipal, path = '/home'): P
   await expect(page.getByTestId('household-role')).toBeVisible();
 }
 
-async function addFurnace(principal: TestPrincipal, propertyId: string): Promise<void> {
+async function addEquipment(
+  principal: TestPrincipal,
+  propertyId: string,
+  [system_key, category_key]: readonly [string, string],
+): Promise<string> {
   const system = data<{ version: number; system: { system_id: string } }>(
     await api(principal, 'POST', `/properties/${propertyId}/systems`, {
       expected_version: 1,
-      category_key: 'heating_cooling',
+      category_key: system_key,
     }),
     201,
     'addPropertySystem',
   );
-  data(
+  return data<{ equipment: { equipment_id: string } }>(
     await api(principal, 'POST', `/properties/${propertyId}/equipment`, {
       expected_version: system.version,
       system_id: system.system.system_id,
-      category_key: 'furnace',
+      category_key,
     }),
     201,
     'addEquipment',
-  );
+  ).equipment.equipment_id;
 }
 
 test.beforeAll(async () => {
@@ -81,7 +90,7 @@ test('the passport counts what the server holds, a tile opens the one diagnosis,
   // the passport opens the home; with equipment recorded, it is complete
   await passport.click();
   await expect(page).toHaveURL(new RegExp(`/property\\?property=${propertyId}$`));
-  await addFurnace(person, propertyId);
+  await addEquipment(person, propertyId, ['heating_cooling', 'furnace']);
   await page.goto('/home');
   await expect(passport).toContainText('1 equipment item saved');
 
@@ -184,6 +193,45 @@ test('what is kept from before a failed read is labelled once, and one tap reads
   await expect(rows).toHaveCount(5);
   // the five cases hold no request: they are not asked one by one again
   expect(asked).toEqual([]);
+});
+
+test('a request made in another tab is on the home page when the person comes back to it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const staff = await mintPlatformAdmin();
+  await ensureTrade(staff, 'PLUMBING');
+  await activateSchedulingFixture();
+  try {
+    const person = await mintPrincipal('homeowner');
+    const propertyId = await createPropertyFor(person, await createHouseholdFor(person));
+    const equipmentId = await addEquipment(person, propertyId, ['plumbing', 'garbage_disposal']);
+    const caseId = await concludedCase(person, staff, 'PLUMBING', { propertyId, equipmentId });
+    await openHome(page, person);
+    const row = page.getByTestId('open-services').getByTestId('service-row');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Open case');
+
+    // booked on the real screens of a second tab, while the home page stays open
+    const other = await page.context().newPage();
+    await openHome(other, person);
+    await other.goto(`/diagnose/result?case=${caseId}`);
+    await other.getByTestId('booking-entry').click();
+    await other.getByTestId('booking-window').first().check();
+    await other.getByTestId('booking-review-button').click();
+    await other.getByTestId('booking-send').click();
+    await expect(other).toHaveURL(/\/diagnose\/request\?request=[0-9a-f-]{36}$/);
+    await other.close();
+
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(row).toContainText('Looking for a technician');
+    await expect(row).toHaveCount(1);
+    await expect(page.getByTestId('stale-notice')).toHaveCount(0);
+  } finally {
+    await retireSchedulingFixture();
+  }
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
