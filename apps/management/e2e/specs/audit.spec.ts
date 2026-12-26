@@ -95,6 +95,7 @@ test.describe('the audit history (FIX-MGMT-013)', () => {
     as.pageSize = 4;
     await enter(page, as);
     await expect(page.getByRole('heading', { level: 1, name: 'Audit history' })).toBeVisible();
+    await openAll(page);
     await expect(page.getByTestId('audit-rules')).toBeVisible();
     await expect(entries(page)).toHaveCount(4);
     expect(

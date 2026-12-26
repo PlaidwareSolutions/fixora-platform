@@ -416,7 +416,7 @@ function FilterForm({ onApply }: { readonly onApply: (filter: AuditFilter) => vo
   return (
     <form className="card" onSubmit={onSubmit} aria-labelledby="filter-heading">
       <h2 id="filter-heading">Filter</h2>
-      <div className="fields">
+      <div className="fields four">
         <div>
           <label htmlFor="filter-area">Area</label>
           <select

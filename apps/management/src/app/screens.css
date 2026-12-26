@@ -389,3 +389,52 @@ dl.pairs > .wide {
 .workspace main .card > h3 + .raw {
   display: block;
 }
+/* large text on a small window: a long word breaks, and a tile's words go under its picture */
+.workspace main {
+  overflow-wrap: break-word;
+}
+.workspace main :is(label, legend, .help) {
+  overflow-wrap: anywhere;
+}
+.workspace .tile {
+  flex-wrap: wrap;
+}
+.workspace .tile-text {
+  flex: 1 1 9rem;
+}
+.workspace main .actions > :is(button, .button) {
+  max-width: 100%;
+}
+/* four short fields on one line */
+.fields.four {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+}
+/* a link inside a sentence stays part of it, even when it is the only one */
+.workspace main :is(.help, .row-note, .notice) > a:only-child {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+}
+/* a list inside a card is not a second card */
+.workspace main .card .rows {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+/* a state is a word of its own: it starts with a capital, whatever the record says */
+.chip {
+  display: inline-block;
+}
+.chip::first-letter {
+  text-transform: uppercase;
+}
+.table-wrap :is(th, td) {
+  min-width: 6.5rem;
+  box-sizing: border-box;
+}
+.workspace .notice-box :is(h4, h5) {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}

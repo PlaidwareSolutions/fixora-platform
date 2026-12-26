@@ -55,7 +55,10 @@ async function enter(
 const account = (id: string): string => `/manage/access/${id}`;
 
 async function openAccount(page: Page, id: string): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1, name: `Account ${id}` })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: `Account ${id.slice(0, 8)}` }),
+  ).toBeVisible();
+  await expect(page.locator('.page-head code')).toHaveText(id);
   await expect(page.getByTestId('account-status')).toBeVisible();
   await openAll(page);
 }
@@ -109,6 +112,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Accounts and access' }),
     ).toBeVisible();
+    await openAll(page);
     await expect(page.getByTestId('identifiers-only')).toBeVisible();
     const list = page.getByTestId('user-list');
     await expect(list.locator('[data-user]')).toHaveCount(3);
@@ -127,7 +131,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
 
     await page.getByLabel('Email address').fill(PERSON_EMAIL);
     await page.getByRole('button', { name: 'Find', exact: true }).click();
-    const found = page.getByRole('table', { name: 'Accounts with this exact address' });
+    const found = page.getByRole('list', { name: 'Accounts with this exact address' });
     await expect(found.locator(`[data-user="${PERSON}"]`)).toBeVisible();
     const lookup = as.requestsTo(/user-lookups\/email/);
     expect(lookup.map((r) => r.body)).toEqual([{ email: PERSON_EMAIL }]);
@@ -191,7 +195,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(proposed).toContainText('nothing changes until another administrator');
     await confirm(page, `assign-${PERSON}`);
     await expect(page.getByTestId('outcome')).toContainText('The change was proposed');
-    await expect(page.getByTestId('pending')).toContainText('Give ops_agent');
+    await expect(page.getByTestId('pending')).toContainText('Give Ops agent');
     expect(as.active(PERSON).map((a) => a.role_key)).toEqual(['homeowner']);
     const request = as.proposals[0]?.id ?? '';
 

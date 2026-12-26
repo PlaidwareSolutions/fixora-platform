@@ -194,7 +194,7 @@ export function UserScreen({ userId }: { readonly userId: string }) {
     <>
       <ScreenHead
         back={{ href: '/manage/access', label: 'All accounts' }}
-        kind={self ? 'Your own account' : 'Account'}
+        kind={self ? 'Your own account' : undefined}
         title={`Account ${shortId(userId)}`}
         code={userId}
         lead="Its state, the roles it holds, and what can be changed on it."
@@ -304,7 +304,9 @@ export function UserScreen({ userId }: { readonly userId: string }) {
             </section>
           )}
 
-          {context === undefined || user.erased ? null : (
+          {context === undefined ||
+          user.erased ||
+          (data?.roles === undefined && revocable.length === 0) ? null : (
             <section aria-labelledby="change-heading" data-testid="changes">
               <div className="section-title">
                 <h2 id="change-heading">Change this account</h2>
