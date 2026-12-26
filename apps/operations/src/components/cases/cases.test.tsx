@@ -412,11 +412,23 @@ describe('the case as answered (D-1, D-7)', () => {
       `<a data-testid="incident-link" href="/ops/incidents/${incidentId}">Open the incident</a>`,
     );
     expect(reader).not.toContain('incident-no-access');
-    // an operations agent may take the case, not open the incident (G-OPS-004-10 D-12)
+    // an operations agent may assign the case, not open the incident (G-OPS-004-10 D-12)
     const agent = facts(ALL);
     expect(agent).toContain(
-      'Your account cannot open this incident. Pass this case to an administrator, who can.',
+      'Your account cannot open this incident. Under &#x27;Assign to a staff member&#x27;, choose a person marked platform_admin, and tell them yourself: no message is sent.',
     );
+    // the words are the ones on the form and in its list
+    expect(staffLabel(member(OTHER, 'platform_admin'), ME)).toMatch(/: platform_admin$/);
+    // only where the form is there: not without the key to assign or to read staff, nor once it ended
+    for (const missing of [OPS_CASE_ASSIGN_PERMISSION, STAFF_USER_READ_PERMISSION]) {
+      const without = facts(ALL.filter((key) => key !== missing));
+      expect(without, missing).not.toContain('incident-');
+    }
+    for (const state of ['RESOLVED', 'CLOSED'] as const) {
+      expect(facts(ALL, { ...view, case: { ...view.case, state } }), state).not.toContain(
+        'incident-',
+      );
+    }
     expect(agent).not.toContain('incident-link');
     expect(facts(ALL, base)).not.toContain('incident-');
   });

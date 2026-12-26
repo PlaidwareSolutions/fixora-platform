@@ -193,6 +193,40 @@ test('one read at a time: while an answer is owed neither the clock nor coming b
   answer();
 });
 
+test('focus stays on Refresh through a timed read and a pressed one; a press during a read asks nothing', async ({
+  page,
+}) => {
+  const qs = new QueueStub();
+  await onClock(page, qs);
+  let asked = 0;
+  let answer: () => void = () => undefined;
+  await page.route(`**${QUEUES_PATH}`, async (route) => {
+    asked += 1;
+    await new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await route.continue();
+  });
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await refresh.focus();
+  const reads: [string, () => Promise<void>][] = [
+    ['timed', () => page.clock.runFor(MINUTE)],
+    ['pressed', () => page.keyboard.press('Enter')],
+  ];
+  for (const [index, [name, start]] of reads.entries()) {
+    await start();
+    await expect.poll(() => asked, name).toBe(index + 1);
+    await expect(refresh, name).toHaveAttribute('aria-disabled', 'true');
+    await expect(refresh, name).toBeFocused();
+    await page.keyboard.press('Enter');
+    await pass(page, 1_000);
+    expect(asked, name).toBe(index + 1);
+    answer();
+    await expect(refresh, name).toHaveAttribute('aria-disabled', 'false');
+    await expect(refresh, name).toBeFocused();
+  }
+});
+
 test('after failed reads the notice stays and says how old it is; the next tries come later; one good read ends it', async ({
   page,
 }) => {

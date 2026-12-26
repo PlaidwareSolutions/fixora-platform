@@ -106,23 +106,28 @@ export function CaseFacts({ view, userId }: DetailsProps) {
               </Link>
             </>
           ) : null}
-          {c.subject_type === 'INCIDENT' ? (
-            // G-OPS-004-9: a route, no call; without its key the page would refuse, so say who can (D-12)
+          {c.subject_type === 'INCIDENT' && permissions?.includes(INCIDENT_READ_PERMISSION) ? (
+            // G-OPS-004-9: a route, no call; the incident page checks its own key
             <>
               {' '}
-              {permissions?.includes(INCIDENT_READ_PERMISSION) === true ? (
-                <Link
-                  href={`/ops/incidents/${encodeURIComponent(c.subject_id)}`}
-                  data-testid="incident-link"
-                >
-                  Open the incident
-                </Link>
-              ) : (
-                <span data-testid="incident-no-access">
-                  Your account cannot open this incident. Pass this case to an administrator, who
-                  can.
-                </span>
-              )}
+              <Link
+                href={`/ops/incidents/${encodeURIComponent(c.subject_id)}`}
+                data-testid="incident-link"
+              >
+                Open the incident
+              </Link>
+            </>
+          ) : null}
+          {c.subject_type === 'INCIDENT' &&
+          !permissions?.includes(INCIDENT_READ_PERMISSION) &&
+          caseOffer(view, permissions ?? [], userId).assign ? (
+            // D-12: said only beside the form it names, in the words of that form and its list
+            <>
+              {' '}
+              <span data-testid="incident-no-access">
+                Your account cannot open this incident. Under &apos;Assign to a staff member&apos;,
+                choose a person marked platform_admin, and tell them yourself: no message is sent.
+              </span>
             </>
           ) : null}
           {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (

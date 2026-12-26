@@ -154,6 +154,7 @@ export function QueueOverview({
 }) {
   const queues = useHomeQueues(showQueues);
   const reviews = useReviewCount(showReviews);
+  const reading = (showQueues && queues.busy) || (showReviews && reviews.busy);
   const deps = useQueueDeps();
   const listened =
     queues.state.phase === 'ready'
@@ -184,8 +185,10 @@ export function QueueOverview({
           <button
             className="secondary"
             type="button"
-            disabled={(showQueues && queues.busy) || (showReviews && reviews.busy)}
+            // never `disabled`: the home reads by itself, and that would drop the focus (G-OPS-004-10 D-7)
+            aria-disabled={reading}
             onClick={() => {
+              if (reading) return;
               if (showQueues) {
                 queues.refresh();
                 live.reconnect();

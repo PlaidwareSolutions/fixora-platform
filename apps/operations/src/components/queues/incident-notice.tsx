@@ -48,7 +48,9 @@ export function IncidentNotice({
   // an answer that does not count says nothing, so it neither speaks nor clears what was said
   const next = counted || queue !== undefined ? hear(heard, queue) : heard;
   if (next !== heard) setHeard(next);
-  const unchecked = state.phase === 'failed' || (queues !== undefined && !counted);
+  // a failed re-read with no incident known: one may have come since. A known one shows its age instead
+  const missed = state.phase === 'ready' && state.stale !== undefined && queue === undefined;
+  const unchecked = state.phase === 'failed' || (queues !== undefined && !counted) || missed;
   const safety = queues?.find((q) => q.queue_key === INCIDENT_QUEUE_KEY);
   return (
     <>

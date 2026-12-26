@@ -158,7 +158,12 @@ describe('the home’s queue sections (D-2, D-3)', () => {
   it('G-OPS-004-10 D-10: what could not be checked is said, never shown as none', () => {
     const older = QUEUES.map(asOlderApi);
     const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
-    for (const state of [ready(older), { phase: 'failed', refusal } as const]) {
+    // the last: read before without an incident, and not since
+    for (const state of [
+      ready(older),
+      { phase: 'failed', refusal } as const,
+      ready(QUEUES, refusal),
+    ]) {
       const markup = markupOf(<IncidentNotice state={state} />);
       expect(markup).toContain('Fixora could not check for open incidents.');
       expect(markup).not.toContain('Urgent');
