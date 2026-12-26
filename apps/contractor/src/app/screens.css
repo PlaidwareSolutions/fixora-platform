@@ -763,9 +763,6 @@ main a.row-link {
   .workspace header.shell .menu-button + nav ul {
     padding: 0.25rem;
   }
-  .workspace header.shell .menu-button + nav li {
-    min-width: 0;
-  }
   .workspace header.shell .menu-button + nav li > :is(a, button) {
     gap: 0.5rem;
     padding-right: 0.25rem;
@@ -821,6 +818,11 @@ main a.row-link {
   white-space: normal;
   overflow-wrap: anywhere;
   user-select: all;
+}
+/* a row's action while a form is being sent: it keeps the focus and says it is not available */
+.rows button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 /* payouts where the columns do not fit: a list, its values under one another */
 .payouts-wrap {

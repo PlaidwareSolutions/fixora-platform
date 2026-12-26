@@ -35,6 +35,7 @@ import {
   RefusedPage,
   RenewButton,
   RenewPanel,
+  SavedNote,
   focusOnMount,
   focusRenewButton,
 } from './page';
@@ -51,10 +52,12 @@ import { StateView } from './state-view';
 export function InsuranceRows({
   records,
   onRenew,
+  busy = false,
   renderUpload,
 }: {
   readonly records: readonly SupplyCredentialResponse[];
   readonly onRenew?: ((record: SupplyCredentialResponse) => void) | undefined;
+  readonly busy?: boolean;
   readonly renderUpload?: ((record: SupplyCredentialResponse) => ReactNode) | undefined;
 }) {
   if (records.length === 0) {
@@ -97,6 +100,7 @@ export function InsuranceRows({
               <RenewButton
                 recordId={record.id}
                 name={codeWords(record.credential_code)}
+                busy={busy}
                 onRenew={() => {
                   onRenew(record);
                 }}
@@ -228,11 +232,14 @@ function sendInsurance(
 function RenewInsurance({
   record,
   contractorId,
+  onSending,
   onRenewed,
   onCancel,
 }: {
   readonly record: SupplyCredentialResponse;
   readonly contractorId: string;
+  /** True while the answer is awaited: no other row opens then. */
+  readonly onSending: (sending: boolean) => void;
   readonly onRenewed: () => void;
   readonly onCancel: () => void;
 }) {
@@ -253,9 +260,11 @@ function RenewInsurance({
           focusRenewButton(record.id);
         }}
         onSubmit={(form) => {
+          onSending(true);
           void command
             .submit((intent) => sendInsurance(api, contractorId, form, intent))
             .then((outcome) => {
+              onSending(false);
               if (!outcome.ok) return;
               reporter.report({
                 kind: 'funnel',
@@ -281,8 +290,13 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
   const command = useCommand<SupplyCredentialResponse>(retry);
   const [formKey, setFormKey] = useState(0);
   const [renewing, setRenewing] = useState<SupplyCredentialResponse | undefined>(undefined);
+  const [sending, setSending] = useState(false);
+  const [saved, setSaved] = useState<{ readonly name: string; readonly at: number }>();
   const [uploads, setUploads] = useState<Readonly<Record<string, UploadState>>>({});
   const loaded = result.phase === 'success';
+  // the forms stay in place while the list is read again, so nothing typed is lost
+  const [opened, setOpened] = useState(false);
+  if (loaded && !opened) setOpened(true);
   const viewed = useRef(false);
   useEffect(() => {
     if (loaded && !viewed.current) {
@@ -290,38 +304,49 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
       reporter.report({ kind: 'funnel', name: 'insurance_viewed', route: ROUTES.insurance });
     }
   }, [loaded, reporter]);
-  if (result.phase === 'loading') return <StateView state="loading" />;
-  if (result.phase === 'error') {
-    return (
+  const list =
+    result.phase === 'loading' ? (
+      <StateView state="loading" />
+    ) : result.phase === 'error' ? (
       <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
-    );
-  }
-  const records = insuranceOf(result.data.credentials);
+    ) : undefined;
+  if (!loaded && !opened) return list;
+  const save = (code: string): void => {
+    setSaved({ name: codeWords(code), at: Date.now() });
+    retry();
+  };
+  const records = loaded ? insuranceOf(result.data.credentials) : [];
   const uploadOffered = settings.storageOrigin !== undefined;
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   return (
     <>
-      <InsuranceRows
-        records={records}
-        onRenew={setRenewing}
-        renderUpload={
-          uploadOffered
-            ? (record) => (
-                <UploadControl
-                  credentialId={record.id}
-                  code={codeWords(record.credential_code)}
-                  uploadedEvent="insurance_document_uploaded"
-                  route={ROUTES.insurance}
-                  state={uploads[record.id] ?? { phase: 'idle' }}
-                  setState={(next) => {
-                    setUploads((held) => ({ ...held, [record.id]: next }));
-                  }}
-                  onReceived={retry}
-                />
-              )
-            : undefined
-        }
-      />
+      {list ?? (
+        <InsuranceRows
+          records={records}
+          busy={command.pending || sending}
+          onRenew={(record) => {
+            setSaved(undefined);
+            setRenewing(record);
+          }}
+          renderUpload={
+            uploadOffered
+              ? (record) => (
+                  <UploadControl
+                    credentialId={record.id}
+                    code={codeWords(record.credential_code)}
+                    uploadedEvent="insurance_document_uploaded"
+                    route={ROUTES.insurance}
+                    state={uploads[record.id] ?? { phase: 'idle' }}
+                    setState={(next) => {
+                      setUploads((held) => ({ ...held, [record.id]: next }));
+                    }}
+                    onReceived={retry}
+                  />
+                )
+              : undefined
+          }
+        />
+      )}
       <p className="notice" data-testid="insurance-note">
         {INSURANCE_NOTE}
       </p>
@@ -330,6 +355,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
           {UPLOAD_OFF_NOTE}
         </p>
       )}
+      {saved === undefined ? null : <SavedNote key={saved.at} name={saved.name} />}
       {renewing === undefined ? null : (
         <RenewInsurance
           key={renewing.id}
@@ -338,9 +364,10 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
           onCancel={() => {
             setRenewing(undefined);
           }}
+          onSending={setSending}
           onRenewed={() => {
-            setRenewing((open) => (open === renewing ? undefined : open));
-            retry();
+            setRenewing(undefined);
+            save(renewing.credential_code);
           }}
         />
       )}
@@ -354,6 +381,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
             failed?.state === 'validation' ? 'Check what you entered and try again.' : undefined
           }
           onSubmit={(form) => {
+            setSaved(undefined);
             void command
               .submit((intent) => sendInsurance(api, contractorId, form, intent))
               .then((outcome) => {
@@ -364,7 +392,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
                   route: ROUTES.insurance,
                 });
                 setFormKey((value) => value + 1);
-                retry();
+                save(form.code.trim());
               });
           }}
         />
@@ -383,7 +411,7 @@ export function InsuranceScreen() {
         title="Insurance"
         lead="Your company's insurance policies and when each one expires."
       />
-      <InsurancePanel contractorId={view.organizationId} />
+      <InsurancePanel key={view.organizationId} contractorId={view.organizationId} />
     </>
   );
 }

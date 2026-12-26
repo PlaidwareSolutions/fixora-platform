@@ -218,6 +218,8 @@ test('a policy is renewed with its own code sent unchanged; Cancel gives the foc
   await mockRecord(page, rows);
   await signIn(page);
   await page.goto('/insurance');
+  await openForm(page);
+  await page.getByLabel('Insurance company').fill('Draft Mutual');
   const renew = page.getByRole('button', { name: 'Renew Fixture policy' });
   await renew.press('Enter');
   const form = page.getByRole('form', { name: 'Renew Fixture policy' });
@@ -233,6 +235,8 @@ test('a policy is renewed with its own code sent unchanged; Cancel gives the foc
   await form.getByLabel('Policy starts on').fill('2027-01-01');
   await form.getByRole('button', { name: 'Record insurance' }).click();
   await expect(page.getByTestId('insurance-row')).toHaveCount(2);
+  await expect(page.getByTestId('saved')).toBeFocused();
+  await expect(page.getByLabel('Insurance company')).toHaveValue('Draft Mutual');
   expect(posted).toHaveLength(1);
   expect(posted[0]).toMatchObject({ credential_code: 'FIXTURE_POLICY', policy_number: 'FX-2' });
 });

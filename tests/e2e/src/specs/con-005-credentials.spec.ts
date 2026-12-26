@@ -182,6 +182,7 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await page.getByLabel(/Jurisdiction/).fill('XX-YY');
   await page.getByRole('button', { name: 'Submit credential' }).click();
   await expect(page.getByTestId('credential-row')).toHaveCount(2);
+  await expect(page.getByTestId('saved')).toBeFocused();
   // the new one is the server's SUBMITTED: nothing in the app made it anything else
   await expect(
     page.getByTestId('credential-row').nth(1).getByTestId('credential-status'),
@@ -240,8 +241,79 @@ test('a row is renewed with its own kind and code sent unchanged; Cancel gives t
   await expect(page.getByTestId('credential-row')).toHaveCount(2);
   await expect(page.getByTestId('credential-status')).toHaveText(['Expiring', 'Submitted']);
   await expect(form).toHaveCount(0);
+  // the result has the focus, and the draft of the other form is still there
+  await expect(page.getByTestId('saved')).toBeFocused();
+  await expect(page.getByTestId('saved')).toHaveText(
+    'Fixture trade licence 9 is recorded. It has not been reviewed.',
+  );
+  await expect(page.getByLabel('Credential code')).toHaveValue('FIXTURE_DRAFT');
+  await checkAccessibility();
   expect(posted).toHaveLength(1);
   expect(posted[0]).toMatchObject({ kind: 'LICENSE', credential_code: 'FIXTURE_TRADE_LICENSE_9' });
+});
+
+test('a renewal is sent under its own key, and no other row opens until its answer is in', async ({
+  page,
+}) => {
+  const rows: unknown[] = [
+    credential(C1, { credential_code: 'FIXTURE_ONE', kind: 'OTHER' }),
+    credential(C2, { credential_code: 'FIXTURE_TWO', kind: 'OTHER' }),
+  ];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  const sent: { code: string; key: string | undefined }[] = [];
+  let answerNow: () => void = () => undefined;
+  let held: Promise<void> | undefined;
+  await page.route(LIST, async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const body = request.postDataJSON() as { credential_code: string };
+    sent.push({ code: body.credential_code, key: request.headers()['idempotency-key'] });
+    await held;
+    return answer(route, 422, refusal('VALIDATION_FAILED'));
+  });
+  await signIn(page);
+  await page.goto('/credentials');
+  const submit = async (scope: ReturnType<Page['getByRole']>) => {
+    await scope.getByRole('button', { name: 'Submit credential' }).click();
+    await expect(scope.getByTestId('submit-problem')).toBeVisible();
+  };
+  // the add form fails first and keeps its key
+  await openForm(page);
+  const add = page.getByRole('form', { name: 'Add a credential' });
+  await add.getByLabel('Kind').selectOption('OTHER');
+  await add.getByLabel('Credential code').fill('FIXTURE_NEW');
+  await submit(add);
+
+  const one = page.getByRole('form', { name: 'Renew Fixture one' });
+  const two = page.getByRole('form', { name: 'Renew Fixture two' });
+  const renewTwo = page.getByRole('button', { name: 'Renew Fixture two' });
+  await page.getByRole('button', { name: 'Renew Fixture one' }).click();
+  held = new Promise((resolve) => {
+    answerNow = resolve;
+  });
+  await one.getByRole('button', { name: 'Submit credential' }).click();
+  await expect(renewTwo).toHaveAttribute('aria-disabled', 'true');
+  await renewTwo.press('Enter');
+  await expect(renewTwo).toBeFocused();
+  await expect(two).toHaveCount(0);
+  answerNow();
+  held = undefined;
+  // the failure is in sight, and only now does another row open
+  await expect(one.getByTestId('submit-problem')).toBeVisible();
+  await expect(renewTwo).not.toHaveAttribute('aria-disabled');
+  await submit(one);
+  await renewTwo.click();
+  await submit(two);
+
+  const keys = (code: string) => sent.filter((s) => s.code === code).map((s) => s.key);
+  const [added] = keys('FIXTURE_NEW');
+  const [first, again] = keys('FIXTURE_ONE');
+  const [second] = keys('FIXTURE_TWO');
+  expect([added, first, second].every((key) => key !== undefined && key !== '')).toBe(true);
+  // the same submission again keeps its key; another one never borrows it
+  expect(again).toBe(first);
+  expect(new Set([added, first, second]).size).toBe(3);
 });
 
 test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({

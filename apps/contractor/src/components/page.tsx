@@ -114,10 +114,13 @@ export function RenewPanel({
 export function RenewButton({
   recordId,
   name,
+  busy,
   onRenew,
 }: {
   readonly recordId: string;
   readonly name: string;
+  /** A form is being sent: its answer is awaited in sight before another one opens. */
+  readonly busy: boolean;
   readonly onRenew: () => void;
 }) {
   return (
@@ -126,7 +129,10 @@ export function RenewButton({
       className="secondary"
       id={renewButtonId(recordId)}
       aria-label={`Renew ${name}`}
-      onClick={onRenew}
+      aria-disabled={busy ? true : undefined}
+      onClick={() => {
+        if (!busy) onRenew();
+      }}
     >
       Renew
     </button>
@@ -136,6 +142,15 @@ const renewButtonId = (recordId: string): string => `renew-${recordId}`;
 /** Puts the focus back on the button that opened a renewal. */
 export function focusRenewButton(recordId: string): void {
   document.getElementById(renewButtonId(recordId))?.focus();
+}
+
+/** What was just saved. It takes the focus, since the form that had it is gone. */
+export function SavedNote({ name }: { readonly name: string }) {
+  return (
+    <p className="done" tabIndex={-1} ref={focusOnMount} data-testid="saved">
+      {name} is recorded. It has not been reviewed.
+    </p>
+  );
 }
 
 /**

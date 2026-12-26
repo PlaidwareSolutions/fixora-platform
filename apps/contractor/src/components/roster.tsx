@@ -317,6 +317,7 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
       <section aria-label="Credentials">
         <h2>Credentials</h2>
         <CredentialsPanel
+          key={technicianId}
           scope={{ kind: 'technician', technicianId }}
           route={ROUTES.technicians}
           headingLevel={3}

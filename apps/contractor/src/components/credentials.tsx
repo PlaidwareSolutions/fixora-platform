@@ -51,6 +51,7 @@ import {
   RefusedPage,
   RenewButton,
   RenewPanel,
+  SavedNote,
   focusOnMount,
   focusRenewButton,
 } from './page';
@@ -74,11 +75,13 @@ export const UPLOADABLE: ReadonlySet<string> = new Set(['SUBMITTED', 'VERIFYING'
 export function CredentialRows({
   credentials,
   onRenew,
+  busy = false,
   renderUpload,
 }: {
   readonly credentials: readonly SupplyCredentialResponse[];
   /** Opens the renewal of a row; insurance is renewed on its own screen. */
   readonly onRenew?: ((credential: SupplyCredentialResponse) => void) | undefined;
+  readonly busy?: boolean;
   readonly renderUpload?: ((credential: SupplyCredentialResponse) => ReactNode) | undefined;
 }) {
   if (credentials.length === 0) {
@@ -131,6 +134,7 @@ export function CredentialRows({
               <RenewButton
                 recordId={credential.id}
                 name={codeWords(credential.credential_code)}
+                busy={busy}
                 onRenew={() => {
                   onRenew(credential);
                 }}
@@ -295,6 +299,7 @@ function RenewCredential({
   scope,
   route,
   headingLevel,
+  onSending,
   onRenewed,
   onCancel,
 }: {
@@ -303,6 +308,8 @@ function RenewCredential({
   readonly scope: CredentialScope;
   readonly route: string;
   readonly headingLevel: 2 | 3;
+  /** True while the answer is awaited: no other row opens then. */
+  readonly onSending: (sending: boolean) => void;
   readonly onRenewed: () => void;
   readonly onCancel: () => void;
 }) {
@@ -325,9 +332,11 @@ function RenewCredential({
         }}
         onSubmit={(form) => {
           const body = toSubmission(form);
+          onSending(true);
           void command
             .submit((intent) => submitCredential(api, scope, body, intent))
             .then((outcome) => {
+              onSending(false);
               if (!outcome.ok) return;
               reporter.report({ kind: 'funnel', name: 'credential_submitted', route });
               onRenewed();
@@ -528,8 +537,13 @@ export function CredentialsPanel({
   const command = useCommand<SupplyCredentialResponse>(retry);
   const [formKey, setFormKey] = useState(0);
   const [renewing, setRenewing] = useState<SupplyCredentialResponse | undefined>(undefined);
+  const [sending, setSending] = useState(false);
+  const [saved, setSaved] = useState<{ readonly name: string; readonly at: number }>();
   const [uploads, setUploads] = useState<Readonly<Record<string, UploadState>>>({});
   const loaded = result.phase === 'success';
+  // the forms stay in place while the list is read again, so nothing typed is lost
+  const [opened, setOpened] = useState(false);
+  if (loaded && !opened) setOpened(true);
   // once per mount: a retry or a reload of the list is not another view
   const viewed = useRef(false);
   useEffect(() => {
@@ -538,45 +552,58 @@ export function CredentialsPanel({
       reporter.report({ kind: 'funnel', name: 'credentials_viewed', route });
     }
   }, [loaded, reporter, route]);
-  if (result.phase === 'loading') return <StateView state="loading" />;
-  if (result.phase === 'error') {
-    return (
+  const list =
+    result.phase === 'loading' ? (
+      <StateView state="loading" />
+    ) : result.phase === 'error' ? (
       <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
-    );
-  }
+    ) : undefined;
+  if (!loaded && !opened) return list;
+  const save = (code: string): void => {
+    setSaved({ name: codeWords(code), at: Date.now() });
+    retry();
+  };
+  const credentials = loaded ? result.data.credentials : [];
   const uploadOffered = settings.storageOrigin !== undefined;
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   const renewal = renewing === undefined ? undefined : renewalOf(renewing);
   return (
     <>
-      <CredentialRows
-        credentials={result.data.credentials}
-        onRenew={setRenewing}
-        renderUpload={
-          uploadOffered
-            ? (credential) => (
-                <UploadControl
-                  credentialId={credential.id}
-                  code={codeWords(credential.credential_code)}
-                  route={route}
-                  state={uploads[credential.id] ?? { phase: 'idle' }}
-                  setState={(next) => {
-                    setUploads((held) => ({ ...held, [credential.id]: next }));
-                  }}
-                  onReceived={retry}
-                />
-              )
-            : undefined
-        }
-      />
+      {list ?? (
+        <CredentialRows
+          credentials={credentials}
+          busy={command.pending || sending}
+          onRenew={(credential) => {
+            setSaved(undefined);
+            setRenewing(credential);
+          }}
+          renderUpload={
+            uploadOffered
+              ? (credential) => (
+                  <UploadControl
+                    credentialId={credential.id}
+                    code={codeWords(credential.credential_code)}
+                    route={route}
+                    state={uploads[credential.id] ?? { phase: 'idle' }}
+                    setState={(next) => {
+                      setUploads((held) => ({ ...held, [credential.id]: next }));
+                    }}
+                    onReceived={retry}
+                  />
+                )
+              : undefined
+          }
+        />
+      )}
       <p className="help" data-testid="review-note">
         {REVIEW_NOTE}
       </p>
-      {uploadOffered || result.data.credentials.length === 0 ? null : (
+      {uploadOffered || credentials.length === 0 ? null : (
         <p className="help" data-testid="upload-off">
           {UPLOAD_OFF_NOTE}
         </p>
       )}
+      {saved === undefined ? null : <SavedNote key={saved.at} name={saved.name} />}
       {renewing === undefined || renewal === undefined ? null : (
         <RenewCredential
           key={renewing.id}
@@ -588,9 +615,10 @@ export function CredentialsPanel({
           onCancel={() => {
             setRenewing(undefined);
           }}
+          onSending={setSending}
           onRenewed={() => {
-            setRenewing((open) => (open === renewing ? undefined : open));
-            retry();
+            setRenewing(undefined);
+            save(renewing.credential_code);
           }}
         />
       )}
@@ -606,6 +634,7 @@ export function CredentialsPanel({
           }
           onSubmit={(form) => {
             const body = toSubmission(form);
+            setSaved(undefined);
             void command
               .submit((intent) => submitCredential(api, scope, body, intent))
               .then((outcome) => {
@@ -616,7 +645,7 @@ export function CredentialsPanel({
                   route,
                 });
                 setFormKey((value) => value + 1);
-                retry();
+                save(form.code.trim());
               });
           }}
         />
@@ -636,6 +665,7 @@ export function CredentialsScreen() {
         lead="Your company's licences and certificates, and where each one stands."
       />
       <CredentialsPanel
+        key={view.organizationId}
         scope={{ kind: 'company', contractorId: view.organizationId }}
         route={ROUTES.credentials}
       />
