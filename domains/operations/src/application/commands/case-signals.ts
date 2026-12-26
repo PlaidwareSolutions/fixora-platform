@@ -13,9 +13,7 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
  * shown as a tile) and `TECHNICIAN_SUSPENDED` (D-4, G-OPS-004-3: the event carries no open-work fact).
  * Part B (plan D-21): Commerce's declined capture and failed payout, and Trust & Risk's opened claim.
  * FIX-GROW-006: Growth's failed campaign run. G-OPS-004-8: Trust & Risk's opened complaint.
- *
- * `INCIDENT_OPENED` opens no case: what follows an incident, its queue included, is the founder's
- * (OD-W5-14, OD-RISK-007-02; G-OPS-004-9).
+ * G-OPS-004-9: Trust & Risk's opened incident (owner answer of 2026-12-26).
  */
 export interface SignalSubject {
   readonly subjectType: string;
@@ -143,5 +141,11 @@ export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
     CONSUMED_EVENT_TYPES.COMPLAINT_OPENED,
     'COMPLAINT_CLAIM',
     (c, p) => subject('COMPLAINT', idOf(c, p, 'complaint_id')),
+  ),
+  // G-OPS-004-9 (plan D-1 to D-3). Trust & Risk: staff recorded an incident; a person looks at it in
+  // the safety queue. The case is about the incident, never its job (two incidents on one job would
+  // share one case) or its reason code, and it sets no severity, order or consequence
+  define('operations.incident-opened', CONSUMED_EVENT_TYPES.INCIDENT_OPENED, 'SAFETY', (c, p) =>
+    subject('INCIDENT', idOf(c, p, 'incident_id')),
   ),
 ]);

@@ -1075,7 +1075,7 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 
 ### G-OPS-004-9 A recorded incident reached no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
 
-- **Decided 2026-12-26 (a part-owner): option A.** An injury or safety incident alerts staff and opens a case (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2).
+- **Decided 2026-12-26 (a part-owner): a case, yes.** The queue was not named; option A, the engineering recommendation, is used. An injury or safety incident alerts staff and opens a case (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2).
 - **Gap.** Staff record an incident, for example an injury during a job. Nobody was told and no queue showed it.
 - **Remedy (built, `docs/implementation/G-OPS-004-9-plan.md`; HIGH review pending).** Each incident opens one case in the existing `SAFETY` queue. The case holds the incident's id and nothing else about it. It sets no severity, no response time and no consequence.
 - **The options were.** (A) A case in the existing `SAFETY` queue. (B) A case in a queue of its own. (C) No case: an incident stays a record.

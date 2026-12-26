@@ -468,4 +468,12 @@ Recorded with `docs/implementation/G-OPS-004-7-plan.md`. The text above is uncha
 Recorded with `docs/implementation/G-OPS-004-8-plan.md` (OD-W8-15 A). The text above is unchanged and reads together with this note. It adds one consumer and its system actor; no queue, route, permission, event, job or migration.
 
 - **Consumed events (section 10).** The case intake also consumes `COMPLAINT_OPENED`: a `COMPLAINT_CLAIM` case about the complaint, with the linking rule of Part A1. The case decides nothing of the complaint and sends no message.
-- **Incidents.** `INCIDENT_OPENED` opens no case. What follows an incident is the founder's (OD-RISK-007-02, G-OPS-004-9).
+- **Incidents.** Superseded the same day by the next amendment. Earlier text: `INCIDENT_OPENED` opens no case.
+
+# Amendment 2026-12-26: G-OPS-004-9 (an incident opens a case)
+
+Recorded with `docs/implementation/G-OPS-004-9-plan.md` and the owner's answer of 2026-12-26. The text above is unchanged and reads together with this note. It adds one consumer, its system actor and one subject type; no queue, route, permission, event, job or migration.
+
+- **Consumed events (section 10).** The case intake also consumes `INCIDENT_OPENED`: a `SAFETY` case about the incident, with the linking rule of Part A1. The case holds the incident's id, never its reason code or its job, and sets no severity.
+- **Subject types.** A `SAFETY` case may also be about an `INCIDENT`. Its timeline shows the incident's own event and a claim that names the incident.
+- **Not included.** Nobody is paged, and no case is marked urgent (G-OPS-004-10).

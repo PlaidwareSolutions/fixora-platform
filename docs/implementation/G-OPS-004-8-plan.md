@@ -4,6 +4,8 @@
 **Register:** G-OPS-004-8 (complaints, built here) and G-OPS-004-9 (incidents, not built: the founder decides), `docs/execution/wave-8/founder-decisions-needed.md` section 30.
 **Extends:** FIX-OPS-004 Part B (`docs/implementation/FIX-OPS-004-plan.md`, D-5, D-9, D-10, D-14, D-21).
 
+**Later the same day** a part-owner decided that an incident opens a case too. `docs/implementation/G-OPS-004-9-plan.md` replaces what this plan says about incidents (section 2, D-2, sections 5 and 6).
+
 ## 1. The gap
 
 Staff record a complaint or an incident. Each writes its event through the outbox (`COMPLAINT_OPENED`, `INCIDENT_OPENED`). Only the case timeline reads them, and it opens no case. So no queue shows that somebody must act. A claim (`CLAIM_OPENED`) does open a case.

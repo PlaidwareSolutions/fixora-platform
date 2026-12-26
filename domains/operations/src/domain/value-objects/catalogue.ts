@@ -31,8 +31,9 @@ export const CASE_KINDS: readonly CaseKindEntry[] = Object.freeze([
   entry('SERVICE_RECOVERY', ['WORK_ORDER', 'SERVICE_REQUEST']),
   // Engagement: a notice that could not be delivered (NOTIFICATION_FAILED)
   entry('NOTIFICATION_FAILURE', ['NOTIFICATION']),
-  // Diagnosis and Service Execution: a safety escalation (SAFETY_ESCALATED)
-  entry('SAFETY', ['DIAGNOSTIC_CASE', 'WORK_ORDER']),
+  // Diagnosis and Service Execution: a safety escalation (SAFETY_ESCALATED); Trust & Risk: an
+  // incident by reference (INCIDENT_OPENED), never its reason or its job (G-OPS-004-9 D-1, D-2)
+  entry('SAFETY', ['DIAGNOSTIC_CASE', 'WORK_ORDER', 'INCIDENT']),
   // Trust & Risk: a complaint or a claim (COMPLAINT_OPENED, CLAIM_OPENED)
   entry('COMPLAINT_CLAIM', ['COMPLAINT', 'CLAIM']),
   // Commerce: a declined capture (PAYMENT_CAPTURE_FAILED) or a failed payout (PAYOUT_FAILED); the
