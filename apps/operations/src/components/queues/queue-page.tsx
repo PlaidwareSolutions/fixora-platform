@@ -29,6 +29,7 @@ import {
 import { type QueueDeps, queueScope, takeCase } from '../../lib/queues/queues-api';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { useQueueCases, useQueueDeps } from '../../lib/queues/use-queue-data';
+import { isUrgent } from '../../lib/queues/urgent';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
@@ -39,12 +40,13 @@ import { OfflineNotice } from '../offline-notice';
 import { ConfirmButton } from '../review/confirm-button';
 import { PageHead, RefreshButton } from '../page-head';
 import { shortRef } from '../review/labels';
+import { UrgentMark } from './incident-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
  * One queue's page (FIX-OPSW-002 D-4 to D-7): the server's page for the filters in the URL, at most
- * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort, no colour and no
- * threshold. "Take" assigns a case to the signed-in person after a confirmation that states what
+ * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort and no threshold; an
+ * open incident case comes first from the server and says so (G-OPS-004-10). "Take" assigns a case to the signed-in person after a confirmation that states what
  * changes (D-5); offline, a stale read or a read in flight switch it off (D-6). Each row links to the
  * case workspace (FIX-OPSW-010 D-6).
  */
@@ -110,6 +112,7 @@ function Row({
       <RowHead>
         <Link href={`/ops/cases/${entry.id}`}>{shortRef(entry.id)}</Link>
         <span className="row-note">{readableCode(entry.case_kind)}</span>
+        {isUrgent(entry) ? <UrgentMark /> : null}
       </RowHead>
       <Cell label="About">
         {readableCode(entry.subject_type)}

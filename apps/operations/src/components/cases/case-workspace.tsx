@@ -25,8 +25,10 @@ import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { readableCode } from '../../lib/words';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { isUrgent } from '../../lib/queues/urgent';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { LiveStatus } from '../live-status';
+import { UrgentMark } from '../queues/incident-notice';
 import { shortRef, when } from '../review/labels';
 import { AuditHistorySection } from './audit-history';
 import { CaseAgeSection } from './case-age';
@@ -369,6 +371,11 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           }}
         />
       </PageHead>
+      {view !== undefined && isUrgent(view.case) ? (
+        <p className="urgent-line">
+          <UrgentMark />
+        </p>
+      ) : null}
       {offline ? (
         <OfflineNotice>
           Every action is switched off; the case is read again when you are back online. What you

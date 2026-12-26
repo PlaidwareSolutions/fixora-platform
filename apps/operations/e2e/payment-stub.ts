@@ -386,6 +386,8 @@ export class PaymentStub {
             open_case_count: this.cases.length,
             oldest_opened_at: null,
             my_case_count: 0,
+            untaken_incident_count: 0,
+            newest_untaken_incident_opened_at: null,
           },
         ],
       });

@@ -288,6 +288,33 @@ main dd > code,
 .workspace .waiting > a.button {
   margin: 0;
 }
+/* an open safety incident: the words say it, the line and the tint only help */
+.workspace .card.urgent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  border: 2px solid #b3402c;
+  background: color-mix(in srgb, #d0523b 12%, var(--surface));
+}
+.card.urgent > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.card.urgent :is(h2, p) {
+  margin: 0;
+}
+.urgent-line {
+  margin: 0 0 1rem;
+}
+.heard-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 /* the card's title already says what its one form does; the form keeps the longer name for a reader */
 :is([data-section='open-claim'], [data-section='open-complaint'], [data-section='open-incident'])
   .action

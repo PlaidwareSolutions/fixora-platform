@@ -21,6 +21,7 @@ import { OperationsHome } from '../operations-home';
 import { QueuesOnly } from '../require-permission';
 import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile } from './queue-overview';
 import { QueueWaiting } from './waiting-in-queue';
+import { IncidentNotice } from './incident-notice';
 import { QueuePageBody, type TakeContext, takeContextFor } from './queue-page';
 
 /**
@@ -40,6 +41,8 @@ const queue = (key: string, open: number, mine: number, oldest: string | null): 
   open_case_count: open,
   oldest_opened_at: oldest,
   my_case_count: mine,
+  untaken_incident_count: 0,
+  newest_untaken_incident_opened_at: null,
 });
 const QUEUES: readonly OpsQueue[] = [
   queue('DISPATCH', 7, 2, '2026-11-28T12:00:00.000Z'),
@@ -147,9 +150,33 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     expect(loading).not.toContain('data-testid="review-count"');
   });
 
+  it('G-OPS-004-10: the notice names the incident cases nobody took, links to them, and is there only then', () => {
+    const waiting = QUEUES.map((q) =>
+      q.queue_key === 'SAFETY'
+        ? {
+            ...q,
+            untaken_incident_count: 2,
+            newest_untaken_incident_opened_at: '2026-12-01T11:00:00.000Z',
+          }
+        : q,
+    );
+    const markup = markupOf(<IncidentNotice queues={waiting} />);
+    expect(markup).toContain('Urgent: safety incident</h2>');
+    expect(markup).toContain('2 incident cases are open and nobody has taken them.');
+    expect(markup).toContain('1 Dec 2026, 11:00 UTC');
+    expect(markup).toContain(`href="/ops/queues/${QUEUES[1]?.id ?? 'x'}?assignee=unassigned"`);
+    for (const none of [QUEUES, undefined]) {
+      const quiet = markupOf(<IncidentNotice queues={none} />);
+      expect(quiet).not.toContain('Urgent');
+      // the line that speaks is on the page before there is anything to say
+      expect(quiet).toContain('role="alert"');
+    }
+  });
+
   it('the home reads the queues only for a holder of ops-queue.read', () => {
     const without = markupOf(<OperationsHome />, [CREDENTIAL_REVIEW_PERMISSION]);
     expect(without).not.toContain('Reading the queues');
+    expect(without).not.toContain('incident-spoken');
     const holder = markupOf(<OperationsHome />, [OPS_QUEUE_PERMISSION]);
     expect(holder).toContain('Reading the queues');
     expect(holder).not.toContain('AI review');

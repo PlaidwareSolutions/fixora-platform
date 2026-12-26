@@ -1,13 +1,24 @@
 'use client';
 
+import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
 import Link from 'next/link';
+import { useCallback } from 'react';
 
 import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
-import { type OpsQueue, useQueues, useReviewCount } from '../../lib/queues/use-queue-data';
+import { INCIDENT_QUEUE_KEY } from '../../lib/queues/urgent';
+import {
+  type OpsQueue,
+  useQueueDeps,
+  useQueues,
+  useReviewCount,
+} from '../../lib/queues/use-queue-data';
+import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import type { Loaded } from '../../lib/use-read';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
+import { LiveStatus } from '../live-status';
 import { OfflineNotice } from '../offline-notice';
+import { IncidentNotice } from './incident-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
@@ -134,7 +145,11 @@ export function ReviewTile({ state }: { readonly state: Loaded<number, QueueRefu
   );
 }
 
-/** The live sections: each read runs only for a holder of its key. */
+/**
+ * The live sections: each read runs only for a holder of its key. The stream of the queue incidents
+ * open in reads the counts again (G-OPS-004-10 D-7); it is said only when it is lost, because it
+ * covers that one queue and not the whole home.
+ */
 export function QueueOverview({
   queues: showQueues,
   reviews: showReviews,
@@ -144,6 +159,25 @@ export function QueueOverview({
 }) {
   const queues = useQueues(showQueues);
   const reviews = useReviewCount(showReviews);
+  const deps = useQueueDeps();
+  const listened =
+    queues.state.phase === 'ready'
+      ? queues.state.data.find((queue) => queue.queue_key === INCIDENT_QUEUE_KEY)?.id
+      : undefined;
+  const openStream = useCallback(
+    (api: StreamingApiClient, onEvent: (event: StatusStreamEvent) => void) =>
+      api.openStatusStream('streamOpsQueueEvents', {
+        params: { queueId: listened ?? '' },
+        onEvent,
+      }),
+    [listened],
+  );
+  const live = useLiveRefresh({
+    open: useStreamOpener(deps?.api, openStream, listened !== undefined),
+    refresh: queues.refresh,
+    busy: queues.busy,
+    route: '/ops',
+  });
   return (
     <>
       <div className="page-head">
@@ -157,7 +191,10 @@ export function QueueOverview({
             type="button"
             disabled={(showQueues && queues.busy) || (showReviews && reviews.busy)}
             onClick={() => {
-              if (showQueues) queues.refresh();
+              if (showQueues) {
+                queues.refresh();
+                live.reconnect();
+              }
               if (showReviews) reviews.refresh();
             }}
           >
@@ -165,6 +202,10 @@ export function QueueOverview({
           </button>
         ) : null}
       </div>
+      {live.state === 'lost' ? <LiveStatus state="lost" /> : null}
+      {showQueues ? (
+        <IncidentNotice queues={queues.state.phase === 'ready' ? queues.state.data : undefined} />
+      ) : null}
       {queues.offline ? (
         <OfflineNotice>The counts are read again when you are back online.</OfflineNotice>
       ) : null}

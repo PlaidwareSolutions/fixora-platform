@@ -40,6 +40,8 @@ export interface StubCase {
   assignee: string | null;
   opened_at: string;
   version: number;
+  /** G-OPS-004-10: what the case is about; a service request unless said. */
+  subject_type?: string;
 }
 
 export const stubCase = (
@@ -55,6 +57,10 @@ export const stubCase = (
   version: 1,
   ...overrides,
 });
+
+/** The server's rule: about an incident, neither resolved nor closed (G-OPS-004-10 D-1). */
+const openIncident = (c: StubCase): boolean =>
+  c.subject_type === 'INCIDENT' && c.state !== 'RESOLVED' && c.state !== 'CLOSED';
 
 const QUEUE_KEYS = ['DISPATCH', 'CREDENTIAL', 'SAFETY'];
 
@@ -134,7 +140,7 @@ export class QueueStub {
     return {
       id: c.id,
       case_kind: QUEUE_KEYS[c.queue] ?? 'DISPATCH',
-      subject_type: 'SERVICE_REQUEST',
+      subject_type: c.subject_type ?? 'SERVICE_REQUEST',
       subject_id: uuid(300 + Number(c.id.slice(5, 8))),
       ops_queue_id: queueId(c.queue),
       state: c.state,
@@ -156,12 +162,18 @@ export class QueueStub {
         queues: QUEUE_KEYS.map((key, index) => {
           const open = this.open().filter((c) => c.queue === index);
           const oldest = open.map((c) => c.opened_at).sort()[0] ?? null;
+          const untaken = open
+            .filter((c) => openIncident(c) && c.assignee === null)
+            .map((c) => c.opened_at)
+            .sort();
           return {
             id: queueId(index),
             queue_key: key,
             open_case_count: open.length,
             oldest_opened_at: oldest,
             my_case_count: open.filter((c) => c.assignee === AGENT_ID).length,
+            untaken_incident_count: untaken.length,
+            newest_untaken_incident_opened_at: untaken.at(-1) ?? null,
           };
         }),
       });
@@ -207,7 +219,9 @@ export class QueueStub {
       if (query.assignee === 'me') rows = rows.filter((c) => c.assignee === AGENT_ID);
       if (query.assignee === 'unassigned') rows = rows.filter((c) => c.assignee === null);
       rows.sort((a, b) => a.opened_at.localeCompare(b.opened_at));
+      const incidents = rows.filter(openIncident);
       if (query.order === 'newest') rows.reverse();
+      rows = [...incidents, ...rows.filter((c) => !openIncident(c))];
       const limit = Number(query.limit ?? '50');
       return ok({
         queue: { id: queueId(index), queue_key: QUEUE_KEYS[index] },
