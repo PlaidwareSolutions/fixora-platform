@@ -993,3 +993,10 @@ ul.plain.quoted {
 .job-links:empty {
   display: none;
 }
+.actions + textarea {
+  margin-top: 0.75rem;
+}
+#evidence-camera-help {
+  display: block;
+  margin: 0.25rem 0 0.5rem;
+}
