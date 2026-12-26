@@ -132,6 +132,8 @@ describe('payment refusals (D-8)', () => {
     ].map((v) => ['COMMERCE_APPROVED_PRICE_UNAVAILABLE', 'reason', v] as const),
     // `CheckCaptureAgain` names its one reason itself (G-COM-005-9)
     ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOTHING_TO_CHECK'] as const,
+    // `CheckPaymentDisputes` names its one reason itself (G-COM-005-5)
+    ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', 'NOT_DISPUTED'] as const,
     ['COMMERCE_REQUEST_INVALID', 'problem', 'REASON_LOOKS_LIKE_CARD_NUMBER'] as const,
   ])('%s with %s %s has its own text', (code, field, value) => {
     const plain = paymentRefusalOf(api(code));
@@ -188,6 +190,8 @@ describe('payment refusals (D-8)', () => {
     expect(paymentCopy(refusal.id).body).toMatch(
       /payout, charge the card again, or send the refund again/,
     );
+    expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
+    expect(paymentCopy(refusal.id).body).toContain('did none of these');
     expect(paymentCopy(refusal.id).body).toContain(
       'you confirmed that a stuck earlier try of this payout failed',
     );

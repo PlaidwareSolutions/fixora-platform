@@ -306,6 +306,7 @@ describe('FIX-COM-003: the rules with the repositories', () => {
           disputes: await payments.listDisputes(tx, payment.id),
           disputeReported: false,
           disputeReports: [],
+          disputeCheck: null,
         },
         workCompletion: { completedAt: at },
         customerSignoff: 'NOT_SIGNED_OFF',

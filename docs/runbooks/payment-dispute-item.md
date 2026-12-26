@@ -1,6 +1,6 @@
 # A dispute item on a payment
 
-**Owner:** commerce (FIX-COM-005, G-COM-005-2; OD-W6-07 option A, OD-W6-13). **Implementation record:** `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2. **State:** test money only; no deployable composes a live payment provider.
+**Owner:** commerce (FIX-COM-005, G-COM-005-2, G-COM-005-5, G-COM-005-8; OD-W6-07 option A, OD-W6-13). **Implementation record:** `docs/implementation/FIX-COM-005-plan.md`, section G-COM-005-2. **State:** test money only; no deployable composes a live payment provider.
 
 A homeowner's bank can take a charge back. The provider reports it, and Fixora opens an item on the payment for a staff member. Fixora never answers a dispute at the provider: a person does that there.
 
@@ -9,7 +9,7 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 | `DISPUTE_OPENED` | A dispute is open and recorded on the payment | You have handled it at the provider |
 | `DISPUTE_CLOSED` | The provider closed it; the outcome is on the payment | You have checked that the provider shows the same outcome. **If the homeowner lost, closing the last item can free the payout** (see below) |
 | `DISPUTE_NOT_RECORDED` | The provider reported a dispute, and **Fixora could not record it**. The payment looks normal, but the dispute may be real | **Only** when you have seen at the provider that no dispute of this charge is open |
-| `PROVIDER_FACT_REFUSED` | A report did not fit the payment, for example more money than was charged, a second dispute, or one that shows the dispute open after the homeowner lost | You have found out at the provider what it was, and no dispute of this charge is open |
+| `PROVIDER_FACT_REFUSED` | A report did not fit the payment, for example more money than was charged, another outcome for a closed dispute, or one that shows the dispute open after the homeowner lost | You have found out at the provider what it was, and no dispute of this charge is open |
 
 ## Before you close `DISPUTE_NOT_RECORDED`
 
@@ -28,9 +28,9 @@ If the charge is recorded within 30 days of the report, Fixora applies the dispu
 
 ## Two people
 
-Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
+Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. Whoever asked for a check of the disputes (below) is refused in the same way. If several people each did one of these, each of them is refused. **So let one person ask for the check and close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
-**If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it, and you cannot start it again: another person must (`StartPayoutAgain`). Let someone else close the item.
+**If you already released this payout, do not close a new dispute item on the payment, and do not ask for a check.** When the payout has not gone out yet, either one stops it, and you cannot send it any more. Another person can often start it again (`StartPayoutAgain`), but not always. If the provider was too busy or could not be reached, "send the same again" is then refused for everybody (`SECOND_PERSON_NEEDED`), and "start again" is refused while that request is unclear (`EARLIER_REQUEST_UNDECIDED`): tell the commerce lead (G-COM-005-23). Let someone else close the item or ask for the check.
 
 ## The payout after a recorded dispute has ended
 
@@ -43,13 +43,38 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | `WON`, and an item is still open | Refused until it is closed |
 | `LOST` | Refused. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | Refused. Ask the commerce lead |
-| A second dispute, a different outcome later, or a report Fixora could not record | Refused, **also after you close the item**. Ask the commerce lead (G-COM-005-5) |
+| Two or more disputes | Refused until every one of them ended `WON` and every item is closed |
+| A different outcome later, an update in the same second as the win or after it, or a report Fixora could not record | Refused, **also after you close the item**. Ask for a check (next section) |
 
 **The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again: on the payout's page, **Send the same (amount) again**. Whoever released it is refused, and the page says so beforehand. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
 
-**An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
+## When the reports disagree: check the disputes at the provider
 
-**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused. **Once the reason is settled, staff may start it again** (`StartPayoutAgain`, G-COM-005-9): somebody who closed no item about the dispute and no contradiction about the payout. That closes the payout's item; by hand it cannot be closed (`PAYOUT_STUCK`). If the answer is `EARLIER_REQUEST_UNDECIDED`, an earlier request is still unclear. One reason: the provider never answered an earlier request, even if it reported that payout as failed. Then no button moves the payout, and pressing again does not help (G-COM-005-26). Do not pay the contractor another way: tell the commerce lead.
+You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing the item alone does not change that.
+
+1. Ask for the check with a reason: `CheckPaymentDisputes`, `POST /api/v1/manage/payments/{paymentId}/disputes/check`. The payment must read `DISPUTED`. On the staff payment page it is the button "Check the disputes at the provider".
+2. Read the answer on the payment (`dispute_check`). It appears shortly after you ask.
+3. Do what the table says.
+
+| `dispute_check` | What it means | What to do |
+| --- | --- | --- |
+| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout |
+| `OPEN` | A dispute is still open | Handle it at the provider. Check again when it has ended |
+| `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
+| `OTHER` | One was closed without a winner | Ask the commerce lead |
+| `UNKNOWN_DISPUTE` | The provider shows a dispute that Fixora was never told about | Look at it at the provider. Wait for its report, then check again. If no report comes, tell the commerce lead |
+| `MISSING_DISPUTE` | A dispute Fixora knows is not on the provider's list | Check again later. If it stays, tell the commerce lead |
+| `NOT_READ` | The provider did not answer, or its list changed while it was read | Check again |
+
+**No answer appears?** The read was interrupted. Ask again. Use a new `Idempotency-Key` every time: a repeated key reads nothing.
+
+**The latest check decides.** If a later report takes the check away, `allows_payout` on `dispute_check` turns `false`, the payout is refused again and you get an item. Check again.
+
+**A dispute ended normally after a check that said `OPEN`?** Check once more: until then the old answer still refuses the payout.
+
+**The answer stays `OPEN` although the provider shows the dispute as over?** Do not wait. Tell the commerce lead: Fixora does not know that status.
+
+**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused. **Once the reason is settled, staff may start it again** (`StartPayoutAgain`, G-COM-005-9): somebody who closed no item about the dispute and no contradiction about the payout, and asked for no check of the disputes. That closes the payout's item; by hand it cannot be closed (`PAYOUT_STUCK`). If the answer is `EARLIER_REQUEST_UNDECIDED`, an earlier request is still unclear. One reason: the provider never answered an earlier request, even if it reported that payout as failed. Then no button moves the payout, and pressing again does not help (G-COM-005-26). Do not pay the contractor another way: tell the commerce lead.
 
 **A hold or charge that got an answer while its payment still did not move** keeps its last item the same way (`REQUEST_STUCK`):
 
