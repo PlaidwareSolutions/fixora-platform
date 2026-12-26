@@ -1,6 +1,6 @@
 # G-OPS-004-10: an open incident is the first thing staff see (plan and record)
 
-**Status:** in progress on `req/operations-incident-first` (server) and `req/operations-incident-first-screens` (screens); independent review at tier HIGH pending.
+**Status:** built on `req/operations-incident-first` (server) and `req/operations-incident-first-screens` (screens); independent review at tier HIGH pending.
 **Decided by:** a part-owner, 2026-12-26: an incident should alert staff right away and open an urgent case (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2).
 **Extends:** `docs/implementation/G-OPS-004-9-plan.md`, which opened the case but left it last in its queue.
 **Not covered:** email, text message and on-call. They stay open as G-OPS-004-10.
@@ -40,6 +40,6 @@ Each is the recommended option taken under the part-owner's standing instruction
 | Incidents first across a full page, for both orders and with filters; the oldest incident on top; a resolved one is back in its place | `case-commands.integration.test.ts` |
 | Taken, resolved and closed cases leave the count; the newest time is of an untaken case | `case-commands.integration.test.ts` |
 | Over HTTP: the order and the two facts; a person without the key is refused and learns nothing | `operations-routes.integration.test.ts` |
-| The mark is text; an ended incident case has none | `queues.test.tsx`, `cases.test.tsx` |
+| The mark is text; an ended incident case has none | `queues.test.tsx`, `cases.test.tsx`, `e2e/specs/cases.spec.ts` |
 | When it is spoken and when it is not | `urgent.test.ts` |
 | Live arrival, taken, no right, 320 px, dark, contrast | `e2e/specs/incident-notice.spec.ts` |

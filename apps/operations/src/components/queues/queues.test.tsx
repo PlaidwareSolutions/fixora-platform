@@ -40,6 +40,8 @@ const queue = (key: string, open: number, mine: number, oldest: string | null): 
   open_case_count: open,
   oldest_opened_at: oldest,
   my_case_count: mine,
+  untaken_incident_count: 0,
+  newest_untaken_incident_opened_at: null,
 });
 const QUEUES: readonly OpsQueue[] = [
   queue('DISPATCH', 7, 2, '2026-11-28T12:00:00.000Z'),

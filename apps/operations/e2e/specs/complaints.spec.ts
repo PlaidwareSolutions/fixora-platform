@@ -79,6 +79,8 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
               open_case_count: 2,
               oldest_opened_at: '2026-11-21T10:00:00.000Z',
               my_case_count: 0,
+              untaken_incident_count: 0,
+              newest_untaken_incident_opened_at: null,
             },
           ],
         },
