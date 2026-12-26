@@ -47,7 +47,7 @@
     --on-accent: #062c28;
     --surface: #10201e;
     --line: rgb(237 247 242 / 0.18);
-    --field-line: #8aa79e;
+    --field-line: #96b3aa;
     --card: linear-gradient(135deg, rgb(51 87 80 / 0.56), rgb(23 47 48 / 0.6));
     --card-line: rgb(215 255 245 / 0.22);
     --card-shadow: 0 6px 18px rgb(0 5 8 / 0.24);
@@ -274,10 +274,14 @@ input[type='checkbox'] {
   background: currentcolor;
   mask: var(--icon) center / contain no-repeat;
 }
-@media (max-width: 47.99rem) {
+/* below 18rem (a phone with text at 200%) five labels do not fit: the links stay in the header */
+@media (min-width: 18rem) and (max-width: 47.99rem) {
+  /* the page scrolls on html: a focused control is never left behind the bar */
+  html:has(.has-dock) {
+    scroll-padding-bottom: 7rem;
+  }
   .has-dock {
     --dock: min(22rem, 100vw - 1.5rem);
-    scroll-padding-bottom: 7rem;
   }
   .has-dock main,
   .has-dock:not(:has(.shell-footer)) main {
@@ -437,6 +441,13 @@ a.button {
 .card > :last-child {
   margin-bottom: 0;
 }
+/* the header is positioned, so the skip link must be painted above it when it has the focus */
+.skip:focus {
+  z-index: 20;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
 /* menus wrap instead of widening the page */
 header.shell {
   position: relative;
@@ -450,12 +461,34 @@ header.shell li > a,
 header.shell li > button {
   white-space: nowrap;
 }
-@media (max-width: 47.99rem) {
-  /* sign out sits at the top right, beside the logo */
+@media (min-width: 18rem) and (max-width: 47.99rem) {
+  /* sign out sits at the top right, beside the logo; the other links always start on the next row */
+  .has-dock header.shell nav {
+    flex-basis: 100%;
+  }
   .has-dock header.shell li:last-child > button {
     position: absolute;
     top: 0.75rem;
     right: 1rem;
+  }
+}
+@media (min-width: 18rem) and (max-width: 23rem) {
+  .has-dock .brand {
+    font-size: 1.1875rem;
+  }
+}
+/* high contrast: the bar and the icons keep a shape in the person's own colours */
+@media (forced-colors: active) {
+  .has-dock nav::before {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    mask: none;
+  }
+  .brand::before,
+  .dock > a::before,
+  .has-dock li.dock[data-slot='3'] > a::before {
+    background: LinkText;
+    forced-color-adjust: none;
   }
 }
 /* details: a small quiet label over a strong value */
