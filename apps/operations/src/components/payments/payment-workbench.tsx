@@ -29,6 +29,8 @@ import {
   paymentScope,
   recoverCustomerRecord,
 } from '../../lib/payments/payment-api';
+import { readOffer } from '../../lib/payments/read-offer';
+import { refundInWords, refundOffer } from '../../lib/payments/refund-offer';
 import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
@@ -46,6 +48,8 @@ import {
 import { LostRecord } from './lost-record';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
+import { ReadActions } from './read-actions';
+import { RefundActions } from './refund-actions';
 
 /**
  * One payment's workbench (FIX-OPSW-008 D-1): what Commerce recorded, what the provider answered, the
@@ -131,10 +135,7 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
             <ul>
               {payment.refunds.map((refund) => (
                 <li key={refund.id}>
-                  {amountText(refund.amount)}:{' '}
-                  {refund.completed_at === null
-                    ? 'asked for, not known to be refunded'
-                    : `refunded ${when(refund.completed_at)}`}
+                  {amountText(refund.amount)}: {refundInWords(refund, when)}
                 </li>
               ))}
             </ul>
@@ -221,26 +222,43 @@ export function PaymentBody({
   // a refund that may be unanswered comes first, whatever the state: no new one beside it (D-15)
   const held = userId === undefined ? undefined : keys.readRefund(userId, payment.id);
   const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
-  const notMade = chargeNotMade(payment);
+  // a charge that may have been made after all, or a hold of another amount than asked
+  const toRead = readOffer(payment);
+  // a read that shows the charge as made is confirmed first: the server charges no card beside it
+  const notMade = toRead?.confirm === undefined ? chargeNotMade(payment) : undefined;
   const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
   const calls = payment.intents.flatMap((intent) => {
     const action = callOffer(intent.resolution, intent.provider_answer);
     return action === undefined ? [] : [{ intent, action }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
+  const refunds = payment.refunds.flatMap((refund) => {
+    const offer = refundOffer(payment, refund);
+    if (offer.request === undefined) return [];
+    // no refund is sent beside one that may be unanswered (D-15)
+    return [{ refund, offer: held === undefined ? offer : { ...offer, again: false } }];
+  });
+  const count = (of: readonly boolean[]): number => of.filter(Boolean).length;
+  const refundSteps = count(refunds.flatMap(({ offer }) => [offer.again, offer.withdraw]));
+  const refundReads = count(
+    refunds.flatMap(({ offer }) => [offer.check, offer.confirm !== undefined]),
+  );
+  const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const offered =
-    (moneyAction === undefined ? 0 : 1) +
-    (notMade === undefined ? 0 : 1) +
-    (unsettled === null ? 0 : 1) +
+    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null]) +
     calls.length +
     lost.length +
-    items.length;
+    items.length +
+    refundSteps +
+    reads;
   const shown =
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
     (notMade !== undefined && holds('capture') ? 1 : 0) +
-    (unsettled !== null && holds('ask') ? 1 : 0) +
-    (holds('ask') ? calls.length + lost.length + items.length : 0);
+    (holds('ask')
+      ? calls.length + lost.length + items.length + reads + count([unsettled !== null])
+      : 0) +
+    (holds('refundAgain') ? refundSteps : 0);
   return (
     <>
       <Money payment={payment} />
@@ -272,6 +290,25 @@ export function PaymentBody({
               />
             ))
           : null}
+        {toRead !== undefined && holds('ask') ? (
+          <ReadActions
+            key={`read:${toRead.request.operation_id}:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            offer={toRead}
+          />
+        ) : null}
+        {refunds.map(({ refund, offer }) => (
+          <RefundActions
+            key={`${refund.id}:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+            refund={refund}
+            offer={offer}
+            mayRefund={holds('refundAgain')}
+            mayReconcile={holds('ask')}
+          />
+        ))}
         {unsettled !== null && holds('ask') ? (
           <CheckChargeForm
             key={`check-charge:${String(payment.version)}`}

@@ -1,0 +1,161 @@
+import type { StaffPaymentResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import { READ_ID, intent, payment, usd } from './fixtures';
+import type { PaymentIntent } from './offer';
+import { type ProviderRead, readInWords, readOffer } from './read-offer';
+
+/**
+ * Which charge or hold the page offers to read and confirm (FIX-OPSW-008), as a table held against the
+ * server's rule (`providerReadStanding` in Commerce). The server decides; these are its visible parts.
+ */
+const read = (found: ProviderRead['found']): ProviderRead => ({
+  id: READ_ID,
+  found,
+  read_at: '2026-12-21T09:30:00.000Z',
+});
+const answer = (
+  status: PaymentIntent['provider_answer']['status'],
+  cents: number | null = null,
+): PaymentIntent['provider_answer'] => ({
+  status,
+  amount: cents === null ? null : usd(cents),
+  needs_confirmation: false,
+});
+const closed = { resolution: 'RECONCILIATION' as const, resolved_at: '2026-12-20T11:05:00.000Z' };
+const at = (n: number): Partial<PaymentIntent> => ({
+  operation_id: `0c1d2e3f-4a5b-4c6d-8e7f-00000080031${String(n)}`,
+  asked_at: `2026-12-20T1${String(n)}:00:00.000Z`,
+});
+
+const charge = (...intents: Partial<PaymentIntent>[]): StaffPaymentResponse =>
+  payment({ state: 'CAPTURE_PENDING', intents: intents.map((i) => intent(i)) });
+const hold = (...intents: Partial<PaymentIntent>[]): StaffPaymentResponse =>
+  payment({
+    state: 'AUTHORIZATION_PENDING',
+    authorizations: [],
+    intents: intents.map((i) => intent({ command: 'AuthorizePayment', ...i })),
+  });
+const offered = (data: StaffPaymentResponse): string => {
+  const offer = readOffer(data);
+  if (offer === undefined) return 'nothing';
+  return [
+    offer.subject,
+    ...(offer.check ? ['check'] : []),
+    ...(offer.confirm ? ['confirm'] : []),
+  ].join(' ');
+};
+
+describe('a charge that may have been made after all (G-COM-005-12)', () => {
+  it.each([
+    ['declined', charge({ ...closed, provider_answer: answer('DECLINED') }), 'charge check'],
+    ['not taken', charge({ ...closed, provider_answer: answer('NOT_APPLIED') }), 'charge check'],
+    ['outcome unknown', charge({ ...closed, provider_answer: answer('UNKNOWN') }), 'charge check'],
+    ['never sent', charge({ ...closed, provider_answer: answer('NOT_ASKED') }), 'nothing'],
+    ['being asked now', charge({ ...closed, provider_answer: answer('IN_PROGRESS') }), 'nothing'],
+    [
+      'applied',
+      charge({ ...closed, resolution: 'APPLIED', provider_answer: answer('CONFIRMED', 30000) }),
+      'nothing',
+    ],
+    // an open request keeps its ordinary question
+    ['open, not read', charge({}), 'nothing'],
+    ['open, shown as charged', charge({ provider_read: read('SUCCEEDED') }), 'charge confirm'],
+    [
+      'open with an answer on record',
+      charge({ provider_answer: answer('CONFIRMED', 30000), provider_read: read('SUCCEEDED') }),
+      'nothing',
+    ],
+  ])('%s', (_name, data, expected) => {
+    expect(offered(data)).toBe(expected);
+  });
+
+  it.each([
+    ['SUCCEEDED', 'charge check confirm'],
+    ['DECLINED', 'charge check'],
+    ['NOTHING', 'charge check'],
+  ] as const)('a read that shows %s', (found, expected) => {
+    expect(
+      offered(
+        charge({ ...closed, provider_answer: answer('DECLINED'), provider_read: read(found) }),
+      ),
+    ).toBe(expected);
+  });
+
+  it('only the last request that was sent, and none while another is open', () => {
+    const first = { ...at(1), ...closed, provider_answer: answer('DECLINED') };
+    const second = { ...at(2), ...closed, provider_answer: answer('UNKNOWN') };
+    const unsent = { ...at(3), ...closed, provider_answer: answer('NOT_ASKED') };
+    for (const order of [
+      [first, second, unsent],
+      [unsent, second, first],
+    ]) {
+      expect(readOffer(charge(...order))?.request.operation_id).toBe(at(2).operation_id);
+    }
+    const open = { ...at(3), provider_answer: answer('NOT_ASKED') };
+    expect(offered(charge(first, second, open))).toBe('nothing');
+  });
+
+  it('nothing once the payment no longer waits for its charge', () => {
+    const request = {
+      ...closed,
+      provider_answer: answer('DECLINED'),
+      provider_read: read('SUCCEEDED'),
+    };
+    for (const state of ['AUTHORIZED', 'CAPTURED', 'REFUNDED', 'DISPUTED'] as const) {
+      expect(offered({ ...charge(request), state })).toBe('nothing');
+    }
+  });
+});
+
+describe('a hold of another amount than asked (G-COM-005-15)', () => {
+  it.each([
+    [
+      'another amount',
+      hold({ ...closed, provider_answer: answer('CONFIRMED', 28000) }),
+      'hold check',
+    ],
+    [
+      'the amount asked',
+      hold({ ...closed, provider_answer: answer('CONFIRMED', 30000) }),
+      'nothing',
+    ],
+    ['own answer lost', hold({ ...closed, provider_answer: answer('UNKNOWN') }), 'hold check'],
+    ['never sent', hold({ ...closed, provider_answer: answer('NOT_ASKED') }), 'nothing'],
+    ['open, not read', hold({}), 'nothing'],
+    ['open, shown as gone', hold({ provider_read: read('DECLINED') }), 'hold confirm'],
+  ])('%s', (_name, data, expected) => {
+    expect(offered(data)).toBe(expected);
+  });
+
+  it('only a read that shows it gone can be confirmed', () => {
+    const shown = (found: ProviderRead['found']) =>
+      offered(
+        hold({
+          ...closed,
+          provider_answer: answer('CONFIRMED', 28000),
+          provider_read: read(found),
+        }),
+      );
+    expect(shown('DECLINED')).toBe('hold check confirm');
+    expect(shown('SUCCEEDED')).toBe('hold check');
+    expect(shown('NOTHING')).toBe('hold check');
+  });
+
+  it('nothing once the payment has its hold or has ended', () => {
+    const data = hold({ ...closed, provider_answer: answer('CONFIRMED', 28000) });
+    for (const state of ['AUTHORIZED', 'AUTH_FAILED'] as const) {
+      expect(offered({ ...data, state })).toBe('nothing');
+    }
+  });
+});
+
+it('the same finding means the opposite for a charge and a hold, and a refund has its own words', () => {
+  const words = (command: PaymentIntent['command'], found: ProviderRead['found']) =>
+    readInWords(intent({ command, provider_read: read(found) }));
+  expect(words('CapturePayment', 'DECLINED')).toContain('the card was not charged');
+  expect(words('AuthorizePayment', 'DECLINED')).toContain('the hold is gone');
+  expect(words('CapturePayment', 'NOTHING')).toContain('no proof');
+  expect(words('RefundPayment', 'SUCCEEDED')).toBeUndefined();
+  expect(readInWords(intent())).toBeUndefined();
+});
