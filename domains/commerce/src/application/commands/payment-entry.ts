@@ -23,7 +23,7 @@ import {
 } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import { requireState } from '../../domain/state-machines/common.js';
-import { type HeldKind, heldItemOf, openHeldItem } from './held-asks.js';
+import { type HeldKind, conflictWasClosed, heldItemOf, openHeldItem } from './held-asks.js';
 import {
   type CommerceRuntime,
   type UserActor,
@@ -281,7 +281,12 @@ async function handToPerson(
     if (intent === undefined) throw new Error('PreparePaymentEntry: the ask is not recorded');
     // resolved meanwhile by another request: a retry reads how. Two different answers still reach a
     // person: the provider made two records (G-COM-002-9)
-    if (intent.resolution !== null && kind !== 'PROVIDER_ANSWER_CONFLICT') return unavailable();
+    if (
+      intent.resolution !== null &&
+      (kind !== 'PROVIDER_ANSWER_CONFLICT' || (await conflictWasClosed(runtime, tx, operationId)))
+    ) {
+      return unavailable();
+    }
     await openHeldItem(runtime, tx, intent, kind, 'PreparePaymentEntry');
     return held();
   });

@@ -6,7 +6,7 @@ import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/comm
 import { closeItem } from './advance.js';
 import {
   ReferenceAlreadyStored,
-  hasOpenConflict,
+  hasDifferentAnswers,
   replaceWithConflict,
   standingOf,
 } from './held-asks.js';
@@ -79,7 +79,7 @@ async function recordAsk(
     throw notParticipant();
   }
   requireExpectedVersion(item.version, input.expectedVersion);
-  await requireRecoverable(runtime, tx, itemId, intent);
+  await requireRecoverable(runtime, tx, itemId, intent, request);
   await requireAllowedNow(tx, request, intent.operationId);
   const write = (inner: Transaction, step: string, resolution: string | null, why?: string) =>
     auditOnboarding(runtime, inner, {
@@ -147,7 +147,7 @@ async function recordAsk(
       const now = await standing(inner, reference);
       // a stored account is never replaced nor stored twice. Or the request's own answer came after
       // the confirmation and named another account
-      if (now === 'TAKEN' || (await hasOpenConflict(runtime, inner, intent.operationId))) {
+      if (now === 'TAKEN' || (await hasDifferentAnswers(runtime, inner, intent.operationId))) {
         return conflict(inner);
       }
       if (current?.resolution === null) {
