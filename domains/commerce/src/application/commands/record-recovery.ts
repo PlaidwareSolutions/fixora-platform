@@ -101,16 +101,25 @@ export function readRecoveryRequest(input: RecoveryInput): RecoveryRequest {
   return Object.freeze({ action, seenAt, reason });
 }
 
-/** The item is still open for an unclear request, and that request still has no result. */
+/**
+ * The item is still open for an unclear request, and that request still has no result. A confirmation of
+ * a record that was seen also goes on when the request was answered and stored since: what the person
+ * saw may be a second record (G-COM-002-28). It then stores nothing and sends nothing.
+ */
 export async function requireRecoverable(
   runtime: CommerceRuntime,
   tx: Transaction,
   itemId: string,
   ask: { readonly resolution: string | null } | undefined,
+  request?: RecoveryRequest,
 ): Promise<void> {
   const item = await runtime.reconciliation.loadReconciliationItem(tx, itemId);
   if (ask === undefined) throw notApplicable('NOT_RECOVERABLE');
-  if (ask.resolution !== null || item?.status !== 'OPEN') throw notApplicable('RESOLVED');
+  const comparesOnly =
+    ask.resolution === 'RECORDED' && request?.action === 'CONFIRM' && request.seenAt !== null;
+  if ((ask.resolution !== null && !comparesOnly) || item?.status !== 'OPEN') {
+    throw notApplicable('RESOLVED');
+  }
   // an answer in conflict, or an id used for another request, is not settled by looking again
   if (item.kind !== 'PROVIDER_OUTCOME_UNKNOWN') throw notApplicable('NOT_RECOVERABLE');
 }
