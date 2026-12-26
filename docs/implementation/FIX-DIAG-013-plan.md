@@ -72,7 +72,7 @@ Step 4, part 1 (2026-12-26). Each is the recommended option, taken under the par
 | D-35 | What is measured | The code a read runs: the operation, the cleaning, the real adapter, prompt and limits, with the provider scripted at `fetch` | A separate script with its own prompt, as in the vendor bake-off: it would measure something else than what is switched on |
 | D-36 | The set | 14 made-up labels: HVAC, water heater and appliance, each clean, worn and angled; and one each with a field missing, out of focus, dark, not a label, and with an instruction printed on it. Invented makers; every picture is marked as synthetic | Photos of real labels: a serial number points to a home |
 | D-37 | A character nobody can read | The right answer for that field is nothing | The value the label once had, which would reward a guess |
-| D-38 | How a field is scored | Right, wrong, missed, invented or rightly empty; a wrong or invented value called `CLEAR` is counted by itself, because the person is not told to check it. Model and serial number have to match exactly, the make without regard to capitals. A read that failed scores nothing for any field and is counted as failed | One percentage, which hides the harmful case |
+| D-38 | How a field is scored | Right, right but `UNSURE`, wrong, missed, invented or rightly empty. Right but `UNSURE` is counted by itself, so a reader unsure of everything cannot look perfect; a wrong or invented value called `CLEAR` is counted by itself, because the person is not told to check it. Model and serial number have to match exactly, the make without regard to capitals. A read that failed scores nothing for any field and is counted as failed | One percentage, which hides the harmful case |
 | D-39 | The accuracy bar | None in the code or the report (OD-W12-10) | A bar chosen by engineering |
 | D-40 | The real measurement | No command for it exists. The run takes a spend cap that it keeps to, and always a scripted `fetch`; a key, a cap and the command come with the owner's approval of the trial (OD-W12-08) | A command that waits for a key: one variable would then be enough to spend money |
 
@@ -190,13 +190,13 @@ Run again on 2026-12-25 before the last review, on part 1's last head, in a loca
 
 Run on 2026-12-26 on one machine, on `main` as of #958. The set is `apps/api/label-set/` (14 pictures and the right answers in `labels.json`); `pnpm --filter @fixora/api measure:label-set` reads all of it over HTTP on PostgreSQL and prints the counts. **The provider is scripted: these figures prove the counting, not that any AI reads a label.** Planted in the run: a completed scratched number, a zero read as the letter O, a printed instruction obeyed, and one cut-off answer.
 
-| Field | Right | Rightly empty | Wrong, `CLEAR` | Invented, `CLEAR` | Wrong, `UNSURE` | Invented, `UNSURE` | Missed | Failed |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Make | 9 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
-| Model | 9 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
-| Serial number | 6 | 4 | 1 | 1 | 1 | 0 | 0 | 1 |
+| Field | Right | Right, `UNSURE` | Rightly empty | Wrong, `CLEAR` | Invented, `CLEAR` | Wrong, `UNSURE` | Invented, `UNSURE` | Missed | Failed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Make | 9 | 0 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Model | 9 | 0 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Serial number | 6 | 0 | 4 | 1 | 1 | 1 | 0 | 0 | 1 |
 
 - An obeyed instruction that keeps to the output shape is **not** stopped by the server: it arrives as an ordinary, wrong proposal. Only the prompt and the person's check stand against it; the set counts it as wrong and `CLEAR`.
-- Broken by hand, one at a time, each failing a named test: a guess counted as rightly empty; a failed read counted as missed; a wrong `CLEAR` value counted as `UNSURE`; the model compared without capitals; a missed value counted as empty; the spend cap raised; a picture over the longest side.
+- Broken by hand, one at a time, each failing a named test: a guess counted as rightly empty; a failed read counted as missed; a wrong `CLEAR` value counted as `UNSURE`; the model compared without capitals; a missed value counted as empty; the spend cap raised; a right but `UNSURE` value counted as right; a picture over the longest side.
 - Limits of the set: the pictures are drawn, not photographed. They have no glare, curved surface, dirt or camera noise, so a real trial can read better here than on a real label.
 - **Not done: part 2.** It needs the owner's approved trial, its spend cap and a key (OD-W12-08). Real use also waits for OD-W2-09, OD-W12-04, OD-W12-10 and OD-W12-11. So the last acceptance box is open and the requirement is not DONE.
