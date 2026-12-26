@@ -117,6 +117,18 @@ export type EventRedeliveryResponse = {
   readonly completed_at: string | null;
 };
 
+/** The parked event and the reason it is started again (G-PROD-006-2). The reason is kept in the audit row only. */
+export type RestartParkedEventRequest = {
+  readonly event_id: string;
+  readonly reason: string;
+};
+
+/** The event that was started again, and when (G-PROD-006-2). */
+export type ParkedEventRestartResponse = {
+  readonly event_id: string;
+  readonly restarted_at: string;
+};
+
 /** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
 export type JobFailureListResponse = {
   readonly job_failures: ReadonlyArray<{
@@ -5450,6 +5462,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: EventRedeliveryResponse;
+  };
+  readonly restartParkedEvent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RestartParkedEventRequest;
+    readonly data: ParkedEventRestartResponse;
   };
   readonly listFeatureFlags: {
     readonly params: undefined;
