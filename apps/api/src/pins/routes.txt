@@ -335,6 +335,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload
@@ -352,6 +353,7 @@ resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
 resolveUnmatchedReconciliationItem
+restartParkedEvent
 retirePolicyVersion
 retireSkill
 retireTrade
