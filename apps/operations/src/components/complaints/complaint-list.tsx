@@ -1,6 +1,5 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -16,15 +15,19 @@ import {
   openComplaint,
 } from '../../lib/complaints/complaint-api';
 import { useComplaintList } from '../../lib/complaints/use-complaint-data';
+import { readableCode } from '../../lib/words';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
-import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
+import { QueueWaiting, useWaitingQueue } from '../queues/waiting-in-queue';
+import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
 import { WorkOrderField, workOrderOf } from './work-order-field';
+import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * The complaints (FIX-OPSW-009 Part 2 D-13): the complaints of one work order, newest first, as
@@ -38,21 +41,27 @@ function OpenById() {
   const trimmed = value.trim().toLowerCase();
   return (
     <form
-      aria-label="Open a complaint by identifier"
+      className="card"
+      aria-label="Open a complaint by reference"
       onSubmit={(event) => {
         event.preventDefault();
       }}
     >
+      <h2>Open by reference</h2>
       <CheckedField
         id="open-complaint-id"
-        label="Complaint identifier"
+        label="Complaint reference"
         value={value}
         invalid={value !== '' && !isUuid(trimmed)}
         error={NOT_AN_IDENTIFIER}
         onChange={setValue}
       />
       {isUuid(trimmed) ? (
-        <Link href={`/ops/complaints/${trimmed}`} data-testid="open-by-id">
+        <Link
+          href={`/ops/complaints/${trimmed}`}
+          className="button secondary"
+          data-testid="open-by-id"
+        >
           Open complaint {shortRef(trimmed)}
         </Link>
       ) : null}
@@ -78,11 +87,15 @@ function OpenComplaintForm({
   const code = category.trim();
   if (deps === undefined) return null;
   return (
-    <section aria-labelledby="open-complaint-title" data-section="open-complaint">
+    <section
+      className="card single"
+      aria-labelledby="open-complaint-title"
+      data-section="open-complaint"
+    >
       <h2 id="open-complaint-title">Open a complaint</h2>
       {notice === undefined ? null : <ClaimNotice refusal={notice} />}
       {opened === undefined ? null : (
-        <p data-testid="opened-complaint">
+        <p className="way-on" data-testid="opened-complaint">
           <Link href={`/ops/complaints/${encodeURIComponent(opened)}`}>
             Open the new complaint {shortRef(opened)}
           </Link>
@@ -99,7 +112,7 @@ function OpenComplaintForm({
         id="complaint-open"
         reportAs="open_complaint"
         title="Open a complaint on a work order"
-        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; the server refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule)."
+        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; Fixora refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule)."
         valid={isUuid(wo) && kind !== undefined && CODE_PATTERN.test(code)}
         send={() =>
           kind === undefined
@@ -121,43 +134,47 @@ function OpenComplaintForm({
       >
         <CheckedField
           id="complaint-work-order"
-          label="Work order identifier"
+          label="Work order reference"
           value={workOrder}
           invalid={workOrder !== '' && !isUuid(wo)}
           error={NOT_AN_IDENTIFIER}
           onChange={setWorkOrder}
         />
-        <label htmlFor="complaint-subject">What it is about</label>
-        <select
-          id="complaint-subject"
-          value={subject}
-          onChange={(event) => {
-            setSubject(event.target.value);
-          }}
-        >
-          <option value="">Choose</option>
-          {SUBJECT_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {SUBJECT_KIND[k]}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="complaint-category">Category code (from the approved list)</label>
-        <input
-          id="complaint-category"
-          value={category}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={category !== '' && !CODE_PATTERN.test(code)}
-          aria-describedby="complaint-category-hint"
-          onChange={(event) => {
-            setCategory(event.target.value);
-          }}
-        />
-        <p id="complaint-category-hint" className="hint">
-          Upper-case letters, digits and underscores. This screen has no read of the approved list,
-          so none is shown.
-        </p>
+        <div className="field">
+          <label htmlFor="complaint-subject">What it is about</label>
+          <select
+            id="complaint-subject"
+            value={subject}
+            onChange={(event) => {
+              setSubject(event.target.value);
+            }}
+          >
+            <option value="">Choose</option>
+            {SUBJECT_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {SUBJECT_KIND[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="complaint-category">Category code (from the approved list)</label>
+          <input
+            id="complaint-category"
+            value={category}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={category !== '' && !CODE_PATTERN.test(code)}
+            aria-describedby="complaint-category-hint"
+            onChange={(event) => {
+              setCategory(event.target.value);
+            }}
+          />
+          <p id="complaint-category-hint" className="hint">
+            Capital letters, digits and underscores, as on the approved list. The list cannot be
+            shown here yet.
+          </p>
+        </div>
       </ClaimCommand>
     </section>
   );
@@ -175,6 +192,7 @@ export function ComplaintList() {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/complaints' });
   }, [reporter]);
 
+  const waiting = useWaitingQueue('/ops/complaints');
   const shown = workOrderId !== undefined;
   const listRefusal = !shown
     ? undefined
@@ -186,108 +204,110 @@ export function ComplaintList() {
   const secondFactor =
     blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={secondFactor.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
+    return <SecondFactorNeeded reference={secondFactor.reference} />;
   }
   return (
     <>
-      <h1>Complaints</h1>
-      <NotForRealData />
+      <PageHead title="Complaints" lead="What a customer said went wrong with a job.">
+        {shown || waiting.allowed ? (
+          <RefreshButton
+            busy={busy || waiting.busy}
+            onRefresh={() => {
+              if (shown) refresh();
+              if (waiting.allowed) waiting.refresh();
+            }}
+          />
+        ) : null}
+      </PageHead>
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Actions are switched off; the list is read again when you are back
-          online.
-        </p>
+        <OfflineNotice>
+          Actions are switched off; the list is read again when you are back online.
+        </OfflineNotice>
       ) : null}
-      <p>
-        Complaints are listed by work order: type a work order identifier to see its complaints.
+      {waiting.allowed ? (
+        <QueueWaiting
+          queueKey="COMPLAINT_CLAIM"
+          notCounted="A complaint can be open without a case, and is then not counted here."
+          state={waiting.state}
+        />
+      ) : null}
+      <p className="notice" data-testid="cannot-list">
+        This page cannot list every open complaint. Look them up by work order. Recording one here
+        does not alert anyone or open a case.
       </p>
       <WorkOrderField
         id="complaint-lookup"
-        label="Work order identifier"
+        label="Work order reference"
         value={lookup}
         onChange={setLookup}
       />
-      {shown ? (
-        <p>
-          <button type="button" onClick={refresh} disabled={busy}>
-            Refresh
-          </button>
-        </p>
-      ) : null}
-      {shown && state.phase === 'loading' ? <p role="status">Reading the complaints.</p> : null}
+      {shown ? null : (
+        <Empty icon="message">Paste a work order reference to see its complaints.</Empty>
+      )}
+      {shown && state.phase === 'loading' ? <Loading>Reading the complaints.</Loading> : null}
       {shown && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
       {shown && state.phase === 'ready' ? (
         <section aria-labelledby="complaint-list-title" data-section="complaint-list">
           {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
           <h2 id="complaint-list-title">Complaints of work order {shortRef(workOrderId)}</h2>
           {state.data.complaints.length === 0 ? (
-            <p data-testid="complaint-list-empty">No complaint is recorded on this work order.</p>
+            <Empty icon="message" testId="complaint-list-empty">
+              No complaint is recorded on this work order.
+            </Empty>
           ) : (
-            <table>
-              <caption>Newest opened first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Complaint</th>
-                  <th scope="col">About</th>
-                  <th scope="col">Category</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Opened</th>
-                  <th scope="col">Last changed</th>
+            <Records
+              label="Complaints of the work order"
+              caption="Newest opened first"
+              columns={['Complaint', 'About', 'Category', 'State', 'Opened', 'Last changed']}
+            >
+              {state.data.complaints.map((c) => (
+                <tr role="row" key={c.complaint_id}>
+                  <RowHead>
+                    <Link
+                      href={`/ops/complaints/${c.complaint_id}`}
+                      aria-label={`Open complaint ${shortRef(c.complaint_id)}`}
+                    >
+                      Complaint {shortRef(c.complaint_id)}
+                    </Link>
+                  </RowHead>
+                  <Cell label="About">{SUBJECT_KIND[c.subject_kind]}</Cell>
+                  <Cell label="Category">{readableCode(c.category_code)}</Cell>
+                  <Cell label="State">
+                    <span className="chip">{COMPLAINT_STATUS[c.status]}</span>
+                  </Cell>
+                  <Cell label="Opened">
+                    <When iso={c.opened_at} />
+                  </Cell>
+                  <Cell label="Last changed">
+                    <When iso={c.updated_at} />
+                  </Cell>
                 </tr>
-              </thead>
-              <tbody>
-                {state.data.complaints.map((c) => (
-                  <tr key={c.complaint_id}>
-                    <th scope="row">
-                      <Link
-                        href={`/ops/complaints/${c.complaint_id}`}
-                        aria-label={`Open complaint ${shortRef(c.complaint_id)}`}
-                      >
-                        {shortRef(c.complaint_id)}
-                      </Link>
-                    </th>
-                    <td>{SUBJECT_KIND[c.subject_kind]}</td>
-                    <td>
-                      <code>{c.category_code}</code>
-                    </td>
-                    <td>{COMPLAINT_STATUS[c.status]}</td>
-                    <td>{when(c.opened_at)}</td>
-                    <td>{when(c.updated_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </Records>
           )}
           {state.data.truncated ? (
-            <p data-testid="complaint-list-truncated">
+            <p className="help" data-testid="complaint-list-truncated">
               This work order has more complaints than the 50 shown; the newest are listed first.
             </p>
           ) : null}
         </section>
       ) : null}
-      <OpenById />
-      {holdsAny(shell.permissions ?? [], COMPLAINT_OPEN_PERMISSION) ? (
-        // opening does not depend on the list, so only a lost connection switches it off
-        <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
-          <OpenComplaintForm
-            onBlock={setBlocked}
-            onOpened={(opened) => {
-              // the list shows the work order of the new complaint, read again
-              if (opened === workOrderId) refresh();
-              else setLookup(opened);
-            }}
-          />
-        </ShellContext.Provider>
-      ) : null}
+      <div className="desk">
+        <OpenById />
+        {holdsAny(shell.permissions ?? [], COMPLAINT_OPEN_PERMISSION) ? (
+          // opening does not depend on the list, so only a lost connection switches it off
+          <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
+            <OpenComplaintForm
+              onBlock={setBlocked}
+              onOpened={(opened) => {
+                // the list shows the work order of the new complaint, read again
+                if (opened === workOrderId) refresh();
+                else setLookup(opened);
+              }}
+            />
+          </ShellContext.Provider>
+        ) : null}
+      </div>
     </>
   );
 }

@@ -757,17 +757,23 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 
 **(2) built 2026-12-24 for test money (on its branch; `docs/implementation/G-COM-002-9-plan.md`, section 5; ADR-0019, amendment 2026-12-24, part B):** `RecoverCustomerRecord` looks for the record, confirms it, or sends the same request again under the same id within 23 hours, so Stripe answers a repeat with the first result and makes no second record. **Still blocks live keys:** the rule is accepted for test money only, the sandbox list in ADR-0019 has not been run, and after 23 hours with nothing found the payer stays held.
 
-**Also still open: two different answers.** When Stripe answered with two different records and none is stored, the conflict item can be neither recovered nor closed (`NOT_RECOVERABLE`, `INTENT_OPEN`), and the payer stays held until an engineer acts. That is the safe side: nothing wrong is stored. It needs a staff command that says which record is right. **Not built; blocks live keys.** The different answer itself can also be lost: G-COM-002-28.
+**Also still open: two different answers.** When Stripe answered with two different records and none is stored, the conflict item can be neither recovered nor closed (`NOT_RECOVERABLE`, `INTENT_OPEN`), and the payer stays held until an engineer acts. That is the safe side: nothing wrong is stored. It needs a staff command that says which record is right. **Not built; blocks live keys.** The different answer itself could also be lost: G-COM-002-28. **Since that fix one more case ends here:** the first answer arrives while staff send the request again, and the repeat names another record. Before, the second record was stored and the first was forgotten. Now neither is stored, and the homeowner or the company stays held until an engineer acts.
 
 ### G-COM-002-28 A second, different customer record or company account can go unnoticed (lead item; reproduced in the review of #884 and #885). **Blocks live keys.**
 
 Not a founder decision. Example: Stripe's answer about Ana's customer record is lost. Staff look, find record A and confirm it. Then Stripe's late answer arrives after all and names record B.
 
 - **Normally** a person is told: a conflict item opens, and Fixora keeps A.
-- **The gap.** If the server stops in the moment between comparing the two answers and opening that item, nothing is left of B: no item, no saved answer. Nobody learns that Stripe made two records.
-- **Why.** Fixora saves such an answer only for calls that move money (G-COM-002-13). `platform/payments/src/calls.ts` keeps nothing for a customer record or a company's account.
+- **The gap (before the fix).** If the server stops in the moment between comparing the two answers and opening that item, nothing is left of B: no item, no saved answer. Nobody learns that Stripe made two records.
+- **Why.** Fixora saved such an answer only for calls that move money (G-COM-002-13), and nothing for a customer record or a company's account.
 - **Harm.** No money moves. The unused record or account stays at Stripe, unknown to Fixora.
-- **Likely remedy (owed before any live provider key is composed).** Keep the answer of these two calls too, and let the background job open the item, as G-COM-002-13 does for payments. **Not built.**
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-28-plan.md`).** A second, different record or account is kept in the moment Fixora sees it. The background job then opens the item, also after a restart, once. While a difference is kept, no confirmation or repeat by staff stores either record. A server that is just storing its own answer still does, and the person is told as well. Fixora chooses nothing, sends nothing and removes nothing at Stripe.
+- **Four more ways to the same loss were found and closed:** a record staff saw, when the request itself was answered with another before they confirmed (Fixora now reads Stripe's list again at the confirmation); the first answer arriving while the request is on its way again; staff confirming one record while Stripe answers with another; an answer that names a record another request holds. The one about a record staff saw needed no stop at all.
+- **What remains, and blocks live keys. Not built:**
+  - If the server stops after Stripe answered and before Fixora saved the answer, only Stripe knows the second record. Closing that needs a search at Stripe after each confirmation.
+  - Looking keeps nothing. If staff saw a record and the request was then answered with another, Fixora compares only when they confirm what they saw. If they look again instead and confirm the answer that is shown as arrived, or close the item by hand, nobody is told.
+  - If staff confirm what they saw and Stripe's list no longer shows it (removed there, or a late list), Fixora ends the item with its own record and nobody is told, although the time staff named shows they saw another one. Rare; found in the second review of #925.
+  - A first answer that arrives while the request is sent again is kept, but no page shows it. If the repeat is lost too and Stripe lists nothing, staff read "none found" although Fixora knows a record. Showing it needs a new answer of the staff command and a change of the page.
 
 ### OD-COM-002-03 May a member of the payee company capture or refund (owner; raised by the FIX-COM-002 review, MINOR-5; beside OD-W6-08's second-person question)
 

@@ -62,7 +62,7 @@ const QUEUE_COPY: Readonly<Record<QueueRefusalId, RefusalCopy>> = Object.freeze(
     body: 'Someone else changed it first. The queue was read again; check what you see before you act.',
   },
   write_rejected: {
-    title: 'The server did not accept what was sent',
+    title: 'Fixora did not accept what was sent',
     body: 'Nothing was changed. Read the queue again and retry, or ask your lead.',
   },
 });

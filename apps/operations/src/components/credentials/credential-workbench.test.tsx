@@ -268,7 +268,7 @@ describe('blocks and overrides (D-9)', () => {
 
 describe('fail closed (D-3, D-12, D-13)', () => {
   it.each([
-    ['the server cannot be reached', { degraded: true }],
+    ['Fixora cannot be reached', { degraded: true }],
     ['a re-read failed', { stale: true }],
     ['a read is in flight', { reading: true }],
   ])('every decision is switched off when %s', (_why, options) => {

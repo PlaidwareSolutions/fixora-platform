@@ -1,8 +1,6 @@
 'use client';
 
 import type { ClaimDetailResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -11,11 +9,13 @@ import { claimOffer, claimOfferFor, holdsPayout } from '../../lib/claims/offer';
 import type { ClaimRefusal } from '../../lib/claims/refusals';
 import { useClaim, useClaimDeps } from '../../lib/claims/use-claim-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
+import { shortRef } from '../review/labels';
 import { ClaimActionForm, type ClaimContext } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS, EVIDENCE_KIND } from './labels';
+import { Coded, Done, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * One claim's workbench (FIX-OPSW-009 D-3 to D-10): the Trust & Risk record, its evidence references
@@ -31,7 +31,7 @@ export function PayoutHold({
 }) {
   if (!holdsPayout(status)) {
     return (
-      <p data-testid="payout-hold" data-holds="false">
+      <p className="help" data-testid="payout-hold" data-holds="false">
         This claim is closed, so it no longer holds the payout of its work order. This screen shows
         no payout and moves no money.
       </p>
@@ -61,96 +61,111 @@ export function ClaimBody({
   const offers = claimOfferFor(claim.status, permissions);
   return (
     <>
-      <section aria-labelledby="claim-title" data-section="claim">
-        <h2 id="claim-title">The claim</h2>
-        <dl>
-          <dt>State</dt>
-          <dd data-testid="claim-status">{CLAIM_STATUS[claim.status]}</dd>
-          <dt>Opened</dt>
-          <dd>{when(claim.opened_at)}</dd>
-          <dt>Last changed</dt>
-          <dd>{when(claim.updated_at)}</dd>
-          <dt>Work order</dt>
-          <dd>
-            <code>{shortRef(claim.work_order_id)}</code>
-          </dd>
-          <dt>Service request</dt>
-          <dd>
-            <code>{shortRef(claim.service_request_id)}</code>
-          </dd>
-          <dt>Incident named</dt>
-          <dd>
-            {claim.incident_id === null ? 'None' : <code>{shortRef(claim.incident_id)}</code>}
-          </dd>
-          <dt>Outcome</dt>
-          <dd data-testid="claim-outcome">
-            {claim.outcome_code === null ? (
-              'Not decided'
+      <div className="bench">
+        <div className="bench-facts">
+          <section className="card" aria-labelledby="claim-title" data-section="claim">
+            <h2 id="claim-title">The claim</h2>
+            <dl className="facts">
+              <Fact label="State" testId="claim-status">
+                {CLAIM_STATUS[claim.status]}
+              </Fact>
+              <Fact label="Opened">
+                <When iso={claim.opened_at} />
+              </Fact>
+              <Fact label="Last changed">
+                <When iso={claim.updated_at} />
+              </Fact>
+              <Fact label="Work order">
+                <code>{shortRef(claim.work_order_id)}</code>
+              </Fact>
+              <Fact label="Service request">
+                <code>{shortRef(claim.service_request_id)}</code>
+              </Fact>
+              <Fact label="Incident named">
+                {claim.incident_id === null ? 'None' : <code>{shortRef(claim.incident_id)}</code>}
+              </Fact>
+              <Fact label="Outcome" testId="claim-outcome">
+                {claim.outcome_code === null ? (
+                  'Not decided'
+                ) : (
+                  <>
+                    <Coded code={claim.outcome_code} />
+                    {claim.outcome_policy_version === null
+                      ? ''
+                      : ` (outcome list ${claim.outcome_policy_version})`}
+                  </>
+                )}
+              </Fact>
+            </dl>
+          </section>
+        </div>
+        <div className="bench-main">
+          <PayoutHold status={claim.status} />
+          <section className="card" aria-labelledby="evidence-title" data-section="evidence">
+            <h2 id="evidence-title">Evidence references</h2>
+            {evidence.length === 0 ? (
+              <p className="nothing-yet" data-testid="evidence-none">
+                None recorded.
+              </p>
             ) : (
-              <>
-                <code>{claim.outcome_code}</code>
-                {claim.outcome_policy_version === null
-                  ? ''
-                  : ` (outcome list ${claim.outcome_policy_version})`}
-              </>
+              <ul className="plain-rows">
+                {evidence.map((e) => (
+                  <li key={e.evidence_id} data-evidence={e.evidence_id}>
+                    {EVIDENCE_KIND[e.kind]} <code>{shortRef(e.reference_id)}</code>, recorded{' '}
+                    <When iso={e.recorded_at} />
+                  </li>
+                ))}
+              </ul>
             )}
-          </dd>
-        </dl>
-        <PayoutHold status={claim.status} />
-      </section>
-      <section aria-labelledby="evidence-title" data-section="evidence">
-        <h2 id="evidence-title">Evidence references</h2>
-        {evidence.length === 0 ? (
-          <p data-testid="evidence-none">None recorded.</p>
-        ) : (
-          <ul>
-            {evidence.map((e) => (
-              <li key={e.evidence_id} data-evidence={e.evidence_id}>
-                {EVIDENCE_KIND[e.kind]} <code>{shortRef(e.reference_id)}</code>, recorded{' '}
-                {when(e.recorded_at)}
-              </li>
+            <p className="hint">References only; the records stay with their owners.</p>
+          </section>
+          <section className="card" aria-labelledby="steps-title" data-section="steps">
+            <h2 id="steps-title">Steps</h2>
+            {steps.length === 0 ? (
+              <p className="nothing-yet">No step after opening yet.</p>
+            ) : (
+              <ol className="timeline">
+                {steps.map((s) => (
+                  <li key={`${s.from}:${s.to}:${s.at}`}>
+                    <strong>
+                      {CLAIM_STATUS[s.from]} to {CLAIM_STATUS[s.to]}
+                    </strong>
+                    ,{' '}
+                    <span className="row-note">
+                      <When iso={s.at} />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+          <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
+            <h2 id="actions-title">Actions</h2>
+            {notice === undefined ? null : <ClaimNotice refusal={notice} />}
+            {allowed.length === 0 ? (
+              <p className="nothing-yet" data-testid="no-action">
+                No action is open for a closed claim.
+              </p>
+            ) : null}
+            {allowed.length > 0 && offers.length < allowed.length ? (
+              <p className="hint" data-testid="not-your-action">
+                {offers.length === 0
+                  ? 'Your account cannot act on a claim in this state.'
+                  : 'Some actions for this state are not shown: your account cannot use them.'}
+              </p>
+            ) : null}
+            {offers.map((action) => (
+              <ClaimActionForm
+                key={`${action}:${String(claim.version)}`}
+                context={context}
+                action={action}
+                claimId={claim.claim_id}
+                version={claim.version}
+              />
             ))}
-          </ul>
-        )}
-        <p className="hint">References only; the records stay with their owners.</p>
-      </section>
-      <section aria-labelledby="steps-title" data-section="steps">
-        <h2 id="steps-title">Steps</h2>
-        {steps.length === 0 ? (
-          <p>No step after opening yet.</p>
-        ) : (
-          <ol>
-            {steps.map((s) => (
-              <li key={`${s.from}:${s.to}:${s.at}`}>
-                {CLAIM_STATUS[s.from]} to {CLAIM_STATUS[s.to]}, {when(s.at)}
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-      <section aria-labelledby="actions-title" data-section="actions">
-        <h2 id="actions-title">Actions</h2>
-        {notice === undefined ? null : <ClaimNotice refusal={notice} />}
-        {allowed.length === 0 ? (
-          <p data-testid="no-action">No action is open for a closed claim.</p>
-        ) : null}
-        {allowed.length > 0 && offers.length < allowed.length ? (
-          <p className="hint" data-testid="not-your-action">
-            {offers.length === 0
-              ? 'Your account cannot act on a claim in this state.'
-              : 'Some actions for this state are not shown: your account cannot use them.'}
-          </p>
-        ) : null}
-        {offers.map((action) => (
-          <ClaimActionForm
-            key={`${action}:${String(claim.version)}`}
-            context={context}
-            action={action}
-            claimId={claim.claim_id}
-            version={claim.version}
-          />
-        ))}
-      </section>
+          </section>
+        </div>
+      </div>
     </>
   );
 }
@@ -174,16 +189,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
   const secondFactor =
     blocked ?? (readRefusal?.effect === 'second_factor' ? readRefusal : undefined);
   if (secondFactor !== undefined) {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={secondFactor.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
+    return <SecondFactorNeeded reference={secondFactor.reference} />;
   }
 
   const context: ClaimContext | undefined =
@@ -208,40 +214,33 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
 
   return (
     <>
-      <h1>Claim {shortRef(claimId)}</h1>
-      <NotForRealData />
-      <p>
-        <Link href="/ops/claims">Back to the claims</Link>
-      </p>
-      <p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
+      <PageHead
+        title={`Claim ${shortRef(claimId)}`}
+        lead="What the claim is about, its evidence and what was decided."
+        state={state.phase === 'ready' ? CLAIM_STATUS[state.data.claim.status] : undefined}
+        back={{ href: '/ops/claims', label: 'Back to the claims' }}
+      >
+        <RefreshButton
+          busy={busy}
+          onRefresh={() => {
             shell.retryAccess?.();
             refresh();
           }}
-        >
-          Refresh
-        </button>
-      </p>
+        />
+      </PageHead>
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Actions are switched off; the claim is read again when you are back
-          online. What you typed is kept.
-        </p>
+        <OfflineNotice>
+          Actions are switched off; the claim is read again when you are back online. What you typed
+          is kept.
+        </OfflineNotice>
       ) : null}
-      {done === undefined ? null : (
-        <p role="status" data-testid="done">
-          {done}
-        </p>
-      )}
+      {done === undefined ? null : <Done>{done}</Done>}
       {!valid ? (
-        <p role="status" data-testid="not-found">
-          That is not a claim identifier.
-        </p>
+        <Empty icon="search" testId="not-found" announced>
+          That is not a claim reference.
+        </Empty>
       ) : null}
-      {valid && state.phase === 'loading' ? <p role="status">Reading the claim.</p> : null}
+      {valid && state.phase === 'loading' ? <Loading>Reading the claim.</Loading> : null}
       {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <ClaimNotice refusal={state.stale} />

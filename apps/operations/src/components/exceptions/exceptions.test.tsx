@@ -87,7 +87,7 @@ describe('the tables (D-11)', () => {
     );
     expect(markup).toContain('The work order could not be created');
     expect(markup).toContain('SERVICE_OPEN_WORK_ORDER_EXISTS');
-    expect(markup).toContain('2026-12-01 10:00 UTC');
+    expect(markup).toContain('1 Dec 2026, 10:00 UTC');
     expect(markup).toContain('>None<');
   });
 

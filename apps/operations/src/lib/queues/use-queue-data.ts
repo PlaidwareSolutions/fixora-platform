@@ -4,7 +4,7 @@ import type { OpsQueueCasePageResponse, OpsQueueListResponse } from '@fixora/api
 import { useCallback } from 'react';
 
 import { useReviewDeps } from '../review/use-review-data';
-import { type ReadState, useRead } from '../use-read';
+import { type ReadReport, type ReadState, useRead } from '../use-read';
 import type { QueueFilters } from './filters';
 import { readQueue } from '../review/review-api';
 import { type QueueDeps, readQueueCases, readQueues } from './queues-api';
@@ -26,7 +26,10 @@ const HOME_REVIEWS_REPORT = Object.freeze({ name: 'review_count_load_failed', ro
 export const useQueueDeps = (): QueueDeps | undefined => useReviewDeps();
 
 /** Every queue, as the server listed it. `enabled` false sends nothing (the person lacks the key). */
-export function useQueues(enabled: boolean): QueueRead<readonly OpsQueue[]> {
+export function useQueues(
+  enabled: boolean,
+  report: ReadReport = HOME_QUEUES_REPORT,
+): QueueRead<readonly OpsQueue[]> {
   const deps = useQueueDeps();
   const read = useCallback(
     (d: QueueDeps) =>
@@ -35,7 +38,7 @@ export function useQueues(enabled: boolean): QueueRead<readonly OpsQueue[]> {
       ),
     [],
   );
-  return useRead(deps, enabled ? read : undefined, HOME_QUEUES_REPORT);
+  return useRead(deps, enabled ? read : undefined, report);
 }
 
 /** The count of open AI reviews the server returned (D-3), by the AI review screens' own read. */

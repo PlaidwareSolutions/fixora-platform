@@ -306,7 +306,16 @@ function createMintingProvider(): MintingProvider {
   let current: FakeAuthenticationProvider = createFakeAuthenticationProvider({ credentials: {} });
   let down = false;
   const rebuild = (): void => {
-    current = createFakeAuthenticationProvider({ credentials: Object.fromEntries(credentials) });
+    // FIX-VS-009: each token also in a session JWT's three-part shape (tests/e2e
+    // `harness/operations.ts`), which the staff apps' own server insists on
+    current = createFakeAuthenticationProvider({
+      credentials: Object.fromEntries(
+        [...credentials].flatMap(([token, record]) => [
+          [token, record],
+          [`e2e.${token}.session`, record],
+        ]),
+      ),
+    });
     if (down) current.setUnavailable(new Error('the E2E provider is switched off'));
   };
   return {

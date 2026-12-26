@@ -9,11 +9,13 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./theme.css": "./theme.css"
+    "./theme.css": "./theme.css",
+    "./workspace.css": "./workspace.css"
   },
   "files": [
     "dist",
     "theme.css",
+    "workspace.css",
     "fonts"
   ],
   "scripts": {

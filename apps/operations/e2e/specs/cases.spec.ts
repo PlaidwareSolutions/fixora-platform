@@ -319,7 +319,7 @@ test('the case shows the server’s measure of its age and reads it again with t
   await enter(page, cs);
   const age = page.locator('[data-section="case-age"]');
   await expect(age.getByTestId('case-age')).toHaveText('3 hours');
-  await expect(age.getByTestId('case-age-measured')).toHaveText('2026-12-01 12:30 UTC');
+  await expect(age.getByTestId('case-age-measured')).toHaveText('1 Dec 2026, 12:30 UTC');
   // age only: no control and no mark of lateness on the case or its age (OD-W8-05 B); the
   // escalation reasons are the only place the words may appear
   await expect(age.locator('button, a, form, input')).toHaveCount(0);
@@ -331,6 +331,6 @@ test('the case shows the server’s measure of its age and reads it again with t
   cs.measuredAt = '2026-12-04T09:00:00.000Z';
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(age.getByTestId('case-age')).toHaveText('3 days');
-  await expect(age.getByTestId('case-age-measured')).toHaveText('2026-12-04 09:00 UTC');
+  await expect(age.getByTestId('case-age-measured')).toHaveText('4 Dec 2026, 09:00 UTC');
   expect(cs.violations).toEqual([]);
 });
