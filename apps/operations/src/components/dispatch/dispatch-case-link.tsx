@@ -58,7 +58,7 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
           )}
           . Its notes, assignment and manual actions are in the case. A takeover of this request is
           proposed, authorized and carried out there, so that it is recorded on the case. Refresh
-          asks the server again.
+          asks Fixora again.
         </p>
       )}
       {link === undefined && !mayOpen ? (

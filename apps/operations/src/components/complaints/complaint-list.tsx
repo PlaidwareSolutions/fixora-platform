@@ -20,6 +20,7 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
+import { WaitingInQueue } from '../queues/waiting-in-queue';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
@@ -41,15 +42,15 @@ function OpenById() {
   return (
     <form
       className="card"
-      aria-label="Open a complaint by identifier"
+      aria-label="Open a complaint by reference"
       onSubmit={(event) => {
         event.preventDefault();
       }}
     >
-      <h2>Open by identifier</h2>
+      <h2>Open by reference</h2>
       <CheckedField
         id="open-complaint-id"
-        label="Complaint identifier"
+        label="Complaint reference"
         value={value}
         invalid={value !== '' && !isUuid(trimmed)}
         error={NOT_AN_IDENTIFIER}
@@ -111,7 +112,7 @@ function OpenComplaintForm({
         id="complaint-open"
         reportAs="open_complaint"
         title="Open a complaint on a work order"
-        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; the server refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule)."
+        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; Fixora refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule)."
         valid={isUuid(wo) && kind !== undefined && CODE_PATTERN.test(code)}
         send={() =>
           kind === undefined
@@ -133,7 +134,7 @@ function OpenComplaintForm({
       >
         <CheckedField
           id="complaint-work-order"
-          label="Work order identifier"
+          label="Work order reference"
           value={workOrder}
           invalid={workOrder !== '' && !isUuid(wo)}
           error={NOT_AN_IDENTIFIER}
@@ -170,8 +171,8 @@ function OpenComplaintForm({
             }}
           />
           <p id="complaint-category-hint" className="hint">
-            Upper-case letters, digits and underscores. This screen has no read of the approved
-            list, so none is shown.
+            Capital letters, digits and underscores, as on the approved list. The list cannot be
+            shown here yet.
           </p>
         </div>
       </ClaimCommand>
@@ -208,7 +209,7 @@ export function ComplaintList() {
     <>
       <PageHead
         title="Complaints"
-        lead="Complaints are listed by work order: type a work order identifier to see its complaints."
+        lead="What a customer said went wrong: see what is waiting, or look up one work order."
       >
         {shown ? <RefreshButton busy={busy} onRefresh={refresh} /> : null}
       </PageHead>
@@ -217,12 +218,16 @@ export function ComplaintList() {
           Actions are switched off; the list is read again when you are back online.
         </OfflineNotice>
       ) : null}
+      <WaitingInQueue queueKey="COMPLAINT_CLAIM" route="/ops/complaints" />
       <WorkOrderField
         id="complaint-lookup"
-        label="Work order identifier"
+        label="Work order reference"
         value={lookup}
         onChange={setLookup}
       />
+      {shown ? null : (
+        <Empty icon="message">Paste a work order reference to see its complaints.</Empty>
+      )}
       {shown && state.phase === 'loading' ? <Loading>Reading the complaints.</Loading> : null}
       {shown && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
       {shown && state.phase === 'ready' ? (

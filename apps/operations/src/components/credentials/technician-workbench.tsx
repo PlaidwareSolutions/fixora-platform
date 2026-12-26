@@ -73,7 +73,7 @@ export function WorkbenchBody({
           {eligibility.reason_codes.length === 0 ? null : (
             <ul
               className="plain-rows"
-              aria-label="Reasons the server named"
+              aria-label="Reasons Fixora named"
               data-testid="eligibility-reasons"
             >
               {eligibility.reason_codes.map((code) => (
@@ -83,7 +83,9 @@ export function WorkbenchBody({
               ))}
             </ul>
           )}
-          <p className="hint">The server’s answer, read with the record; it fails closed.</p>
+          <p className="hint">
+            Checked when the page was read. If the check cannot be made, the answer is not eligible.
+          </p>
         </section>
       </div>
       <div className="bench-main">

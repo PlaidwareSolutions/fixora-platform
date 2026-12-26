@@ -38,7 +38,7 @@ export function ReasonSelect({
       </select>
       <p id={`${id}-hint`} className="hint">
         The reason is recorded and audited with the action. The list is the one the owner approved;
-        the server refuses any other reason.
+        Fixora refuses any other reason.
       </p>
     </div>
   );

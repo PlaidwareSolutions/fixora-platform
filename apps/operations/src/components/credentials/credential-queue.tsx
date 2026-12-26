@@ -79,14 +79,14 @@ function OpenById() {
   const valid = UUID.test(trimmed);
   return (
     <form
-      aria-label="Open a technician by identifier"
+      aria-label="Open a technician by reference"
       onSubmit={(event) => {
         event.preventDefault();
       }}
     >
       <div className="field">
         <label htmlFor="open-technician">
-          Technician identifier (for a technician not in this queue, for example an active one)
+          Technician reference (for a technician not in this queue, for example an active one)
         </label>
         <input
           id="open-technician"
@@ -100,7 +100,7 @@ function OpenById() {
           }}
         />
         <p id="open-technician-hint" className="hint">
-          The full identifier, as the technician or company screen shows it.
+          The full reference, as the technician or company screen shows it.
         </p>
       </div>
       {valid ? (
@@ -152,7 +152,7 @@ export function CredentialQueue() {
     <>
       <PageHead
         title="Credential review"
-        lead="Technicians a staff step is open for, oldest record first."
+        lead="Technicians waiting for a check by staff, oldest first."
       >
         <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>

@@ -54,7 +54,7 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
       ) : null}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
-          That is not an incident identifier.
+          That is not an incident reference.
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the incident.</Loading> : null}

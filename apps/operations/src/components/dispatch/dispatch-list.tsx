@@ -55,14 +55,14 @@ function OpenById() {
   const valid = UUID.test(trimmed);
   return (
     <form
-      aria-label="Open a request by identifier"
+      aria-label="Open a request by reference"
       onSubmit={(event) => {
         event.preventDefault();
       }}
     >
       <div className="field">
         <label htmlFor="open-request">
-          Request identifier (for a request not in this list, for example one with an active
+          Request reference (for a request not in this list, for example one with an active
           technician)
         </label>
         <input
@@ -77,7 +77,7 @@ function OpenById() {
           }}
         />
         <p id="open-request-hint" className="hint">
-          The full identifier, not the short one the list shows.
+          The full reference, not the short one the list shows.
         </p>
       </div>
       {valid ? (
@@ -111,7 +111,7 @@ export function DispatchList() {
     <>
       <PageHead
         title="Dispatch exceptions"
-        lead="Requests automation could not place, oldest state change first. A person assigns a technician or takes the request over."
+        lead="Requests that need a person to assign a technician or take them over."
       >
         <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>
@@ -123,7 +123,7 @@ export function DispatchList() {
       {state.phase === 'ready' ? (
         <section aria-labelledby="dispatch-list-title" data-section="dispatch-list">
           {state.stale === undefined ? null : <DispatchNotice refusal={state.stale} />}
-          <h2 id="dispatch-list-title">Requests automation could not place</h2>
+          <h2 id="dispatch-list-title">Requests that need a person</h2>
           {state.data.length === 0 ? (
             <Empty icon="route" testId="dispatch-list-empty">
               No request is waiting for a person.
@@ -131,7 +131,7 @@ export function DispatchList() {
           ) : (
             <Records
               label="Requests a person must handle"
-              caption="Oldest state change first; the server lists at most 50"
+              caption="Longest in its state first, 50 at most"
               columns={[
                 'Request',
                 'State',

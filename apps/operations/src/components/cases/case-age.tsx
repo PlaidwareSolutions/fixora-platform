@@ -36,13 +36,13 @@ export function CaseAgeSection({ age }: { readonly age: CaseRead<CaseAge> }) {
             <Fact label="Opened">
               <When iso={state.data.opened_at} />
             </Fact>
-            <Fact label="Measured by the server" testId="case-age-measured">
+            <Fact label="Measured" testId="case-age-measured">
               <When iso={state.data.measured_at} />
             </Fact>
           </dl>
           <p className="hint">
-            Counted by the server from when the case was opened, whatever its state now. No goal for
-            this time has been set, so nothing is marked as late.
+            Counted from when the case was opened, whatever its state now. No goal for this time has
+            been set, so nothing is marked as late.
           </p>
         </>
       ) : null}

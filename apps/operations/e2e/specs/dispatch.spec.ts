@@ -352,12 +352,12 @@ test('assign refusals: yourself, and a technician the eligibility check refuses;
   const assign = panel(page, 'assign');
   await assign.getByLabel('Technician', { exact: true }).selectOption('other');
   await expect(assign.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
-  await assign.getByLabel('Technician identifier').fill(technicianId(3));
+  await assign.getByLabel('Technician reference').fill(technicianId(3));
   await confirm(page, 'assign');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
   await expect(refusal(page).getByTestId('refusal-reasons')).toContainText('FIXTURE_NOT_ELIGIBLE');
   expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
-  await assign.getByLabel('Technician identifier').fill(technicianId(4));
+  await assign.getByLabel('Technician reference').fill(technicianId(4));
   await confirm(page, 'assign');
   await decided(page, 'is assigned');
   expect(ds.requestsTo(/\/assign$/).map((r) => r.body)).toEqual([
@@ -484,7 +484,7 @@ test('the takeover a person decides on (AC-1): a request the list does not hold 
   ];
   await enter(page, ds, '/ops/dispatch');
   await expect(page.locator('[data-section="dispatch-list"] tbody tr')).toHaveCount(1);
-  const field = page.getByLabel(/^Request identifier/);
+  const field = page.getByLabel(/^Request reference/);
   await field.fill('not-an-id');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByTestId('open-by-id')).toHaveCount(0);

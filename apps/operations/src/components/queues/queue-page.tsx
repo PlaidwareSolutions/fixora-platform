@@ -201,11 +201,7 @@ export function QueueFilterBar({
   readonly base: string;
 }) {
   return (
-    <nav
-      className="filters"
-      aria-label="Filters (applied by the server)"
-      data-testid="queue-filters"
-    >
+    <nav className="filters" aria-label="Filters" data-testid="queue-filters">
       <ul>
         <FilterLinks
           name="state"
@@ -263,7 +259,6 @@ export function QueuePageBody({
       ) : (
         <Records
           label="Cases of the queue"
-          caption="As the server listed them"
           columns={['Case', 'About', 'State', 'Opened', 'Last change', 'Action']}
         >
           {page.cases.map((entry) => (

@@ -757,7 +757,7 @@ test('a company’s page: its technicians in every status, paged, its block, and
   ];
   cs.blocks = [staffBlock(1, { subject: { type: 'contractor', id: contractorId(1) } })];
   await enter(page, cs, QUEUE);
-  await page.getByLabel('Company identifier').fill(contractorId(1));
+  await page.getByLabel('Company reference').fill(contractorId(1));
   await page.getByTestId('open-company-by-id').click();
   const rows = page.locator('[data-section="company-technicians"] tbody tr');
   await expect(rows).toHaveCount(2);
@@ -768,7 +768,7 @@ test('a company’s page: its technicians in every status, paged, its block, and
   await page.goto(`/ops/credentials/companies/${contractorId(9)}`);
   await expect(page.locator('[data-refusal="contractor_not_found"]')).toBeVisible();
   await page.goto('/ops/credentials/companies/not-an-id');
-  await expect(page.getByTestId('not-found')).toHaveText('That is not a company identifier.');
+  await expect(page.getByTestId('not-found')).toHaveText('That is not a company reference.');
   expect(cs.requestsTo(/not-an-id/)).toHaveLength(0);
 });
 

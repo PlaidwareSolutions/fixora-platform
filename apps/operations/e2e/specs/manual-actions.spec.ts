@@ -160,10 +160,10 @@ test('a credential reject records the credential and its version, shown at every
   await form.getByLabel('Reason').selectOption('DOCUMENT_EXPIRED');
   await expect(review).toBeDisabled();
   // nothing typed is corrected: a malformed identifier or version is never sent
-  await form.getByLabel('Credential identifier').fill('not-an-id');
+  await form.getByLabel('Credential reference').fill('not-an-id');
   await form.getByLabel('Credential version').fill('3');
   await expect(review).toBeDisabled();
-  await form.getByLabel('Credential identifier').fill(CREDENTIAL);
+  await form.getByLabel('Credential reference').fill(CREDENTIAL);
   await form.getByLabel('Credential version').fill('0');
   await expect(review).toBeDisabled();
   await form.getByLabel('Credential version').fill('3');
@@ -231,28 +231,28 @@ test('an assign records the technician; a change of kind carries nothing typed t
   ]);
   await form.getByLabel('Reason').selectOption('TECHNICIAN_UNRESPONSIVE');
   await expect(review).toBeDisabled();
-  await form.getByLabel('Technician identifier').fill(TECHNICIAN.toUpperCase());
+  await form.getByLabel('Technician reference').fill(TECHNICIAN.toUpperCase());
   await expect(review).toBeDisabled();
-  await form.getByLabel('Technician identifier').fill(TECHNICIAN);
+  await form.getByLabel('Technician reference').fill(TECHNICIAN);
   // the takeover has no technician field, and comes back with its own reason
   await form.getByLabel('Kind').selectOption('DISPATCH_TAKEOVER');
-  await expect(form.getByLabel('Technician identifier')).toHaveCount(0);
+  await expect(form.getByLabel('Technician reference')).toHaveCount(0);
   await expect(form.getByLabel('Reason')).toHaveValue('CUSTOMER_REQUEST');
   await form.getByLabel('Kind').selectOption('DISPATCH_ASSIGN');
-  await expect(form.getByLabel('Technician identifier')).toHaveValue(TECHNICIAN);
+  await expect(form.getByLabel('Technician reference')).toHaveValue(TECHNICIAN);
   await review.click();
   await expect(page.getByTestId('propose-statement')).toContainText(
-    `Propose "Assign a technician" on SERVICE_REQUEST ${SUBJECT.slice(0, 8)}, the record this case is about, with the reason TECHNICIAN_UNRESPONSIVE. Recorded with it: Technician identifier: ${TECHNICIAN}.`,
+    `Propose "Assign a technician" on SERVICE_REQUEST ${SUBJECT.slice(0, 8)}, the record this case is about, with the reason TECHNICIAN_UNRESPONSIVE. Recorded with it: Technician reference: ${TECHNICIAN}.`,
   );
   await form.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
   await expect(page.getByTestId('action-input')).toHaveText(
-    `Recorded with the proposal: Technician identifier: ${TECHNICIAN}`,
+    `Recorded with the proposal: Technician reference: ${TECHNICIAN}`,
   );
   // while the assign is pending only the other kind is offered
   await expect(form.getByLabel('Kind').locator('option')).toHaveText(['Take over dispatch']);
   await actionPanel(page, 'authorize').getByRole('button', { name: 'Review and confirm' }).click();
   await expect(actionPanel(page, 'authorize')).toContainText(
-    `Recorded with the proposal: Technician identifier: ${TECHNICIAN}.`,
+    `Recorded with the proposal: Technician reference: ${TECHNICIAN}.`,
   );
 
   const [proposed] = posts(cs);

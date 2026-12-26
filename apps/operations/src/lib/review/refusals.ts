@@ -158,7 +158,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   forbidden: {
     title: 'You may not do this',
-    body: 'The server did not allow this action for your account.',
+    body: 'Fixora did not allow this action for your account.',
   },
   not_registered: {
     title: 'Your account is not set up for operations',
@@ -277,7 +277,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
     body: 'It was routed or changed. The list was read again.',
   },
   invalid: {
-    title: 'The server did not accept what was sent',
+    title: 'Fixora did not accept what was sent',
     body: 'Check the fields. What you typed is kept.',
   },
   refused: {

@@ -1,6 +1,6 @@
 /** What a field that holds a record's identifier says when the text is not one. */
 export const NOT_AN_IDENTIFIER =
-  'This is not a full identifier. Paste it exactly as a screen shows it.';
+  'This is not a full reference. Paste it exactly as a screen shows it.';
 
 /**
  * A labelled text field that says, in text and tied to the field, why what is typed cannot be used

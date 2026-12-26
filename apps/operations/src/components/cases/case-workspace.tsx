@@ -151,7 +151,7 @@ export function CaseHistory({ view, userId }: DetailsProps) {
         ) : (
           <Records
             label="Assignments of the case"
-            caption="Every assignment of the case, as the server listed them"
+            caption="Everyone the case was assigned to"
             columns={['Held by', 'Assigned by', 'From', 'Until']}
           >
             {view.assignments.map((a) => (

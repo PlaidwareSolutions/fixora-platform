@@ -125,8 +125,8 @@ export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?
       }}
     >
       <p>
-        The approved list is held by the server and cannot be read here: type the reference your
-        engineering lead gave you. A reference that is not approved is refused.
+        The approved list cannot be shown here: type the reference your engineering lead gave you. A
+        reference that is not approved is refused.
       </p>
       <CheckedField
         id="guidance-id"
@@ -190,12 +190,11 @@ export function ConcludeAction(props: ActionProps) {
     >
       <p data-testid="result-duty">
         A result must not tell the household to do the repair themselves, and it must carry no
-        price, range or estimate figure. There is no field for either; the server refuses both.
+        price, range or estimate figure. There is no field for either; Fixora refuses both.
       </p>
       <p>
-        Type the recommendation code your engineering lead gave you. The approved list is held by
-        the server and cannot be read here; a code that is not approved is refused for invited
-        users.
+        Type the recommendation code your engineering lead gave you. The approved list cannot be
+        shown here; a code that is not approved is refused for invited users.
       </p>
       <div className="field">
         <label htmlFor="rec-code">Recommendation code (capital letters, digits, underscore)</label>
@@ -252,7 +251,7 @@ export function SendBackAction(props: ActionProps) {
     <ActionPanel
       id="send-back"
       title="Send back for more evidence"
-      statement={`The case goes back to the household for more evidence, and the safety check runs again at the next submit. It has been sent back ${String(entry.evidence_returns_used)} time(s) already; the server refuses a return beyond its limit. This cannot be undone.`}
+      statement={`The case goes back to the household for more evidence, and the safety check runs again at the next submit. It has been sent back ${String(entry.evidence_returns_used)} time(s) already; Fixora refuses a return beyond its limit. This cannot be undone.`}
       valid={notes.length <= MAX_NOTE_LENGTH}
       action={action}
       onConfirm={() => {
@@ -275,8 +274,8 @@ export function SendBackAction(props: ActionProps) {
       }}
     >
       <p>
-        Sent back {entry.evidence_returns_used} time(s) already. The limit is the server&apos;s and
-        is not shown here.
+        Sent back {entry.evidence_returns_used} time(s) already. The limit is Fixora&apos;s and is
+        not shown here.
       </p>
       <div className="field wide">
         <label htmlFor="send-back-notes">

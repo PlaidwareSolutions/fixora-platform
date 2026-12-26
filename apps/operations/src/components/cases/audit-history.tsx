@@ -204,14 +204,14 @@ export function AuditTrail({
         <>
           {state.rows.length === 0 ? (
             <p className="help" role="status" data-testid="audit-empty">
-              No audit record is held under {label}&apos;s own type and identifier.
+              No audit record is held under {label}&apos;s own reference.
             </p>
           ) : (
             <>
               <AuditRows
                 rows={state.rows}
                 userId={userId}
-                caption={`The audit trail of ${label}, newest first, as the server holds it`}
+                caption={`The audit trail of ${label}, newest first`}
               />
               <p className="help" role="status" data-testid="audit-count">
                 {state.rows.length === 1

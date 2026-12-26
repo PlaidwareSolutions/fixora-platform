@@ -20,6 +20,7 @@ import type { Loaded } from '../../lib/use-read';
 import { OperationsHome } from '../operations-home';
 import { QueuesOnly } from '../require-permission';
 import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile } from './queue-overview';
+import { QueueWaiting } from './waiting-in-queue';
 import { QueuePageBody, type TakeContext, takeContextFor } from './queue-page';
 
 /**
@@ -59,13 +60,25 @@ const counts = (markup: string): string[] =>
   [...markup.matchAll(/data-testid="open-count">(\d+)</g)].map((m) => m[1] ?? '');
 
 describe('the home’s queue sections (D-2, D-3)', () => {
+  it('says what waits in one queue, exactly as answered, with the way there', () => {
+    const of = (key: string) => markupOf(<QueueWaiting queueKey={key} state={ready(QUEUES)} />);
+    expect(of('DISPATCH')).toContain('7 open cases in the Dispatch queue.');
+    expect(of('DISPATCH')).toContain('28 Nov 2026, 12:00 UTC');
+    expect(of('DISPATCH')).toContain(`href="/ops/queues/${QUEUES[0]?.id ?? 'x'}"`);
+    expect(of('SAFETY')).toContain('No case is open in the Safety queue.');
+    // a queue the server did not list is not invented
+    expect(of('COMPLAINT_CLAIM')).not.toContain('waiting');
+  });
+
   it('shows each queue’s open count, oldest time and age exactly as answered', () => {
     const markup = markupOf(<QueueSections state={ready(QUEUES)} now={NOW} />);
-    expect(counts(markup)).toEqual(['7', '0', '3']);
+    expect(counts(markup)).toEqual(['7', '3', '0']);
     expect(markup).toContain('28 Nov 2026, 12:00 UTC');
     expect(markup).toContain('3 days');
     expect(markup).toContain('3 hours');
-    expect(markup).toContain('Safety</a></th><td data-testid="open-count">0</td><td>None</td>');
+    expect(markup).toContain(
+      'Safety</a></th><td role="cell" data-label="Open cases"><span data-testid="open-count">0</span></td>',
+    );
   });
 
   it('a refetch replaces every count with the new answer; nothing is summed or kept', () => {
@@ -94,7 +107,7 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     expect(failed).not.toContain('data-testid="queue-table"');
     const stale = markupOf(<QueueSections state={ready(QUEUES, refusal)} now={NOW} />);
     expect(stale).toContain('data-refusal="unavailable"');
-    expect(counts(stale)).toEqual(['7', '0', '3']);
+    expect(counts(stale)).toEqual(['7', '3', '0']);
   });
 
   it('the AI review tile shows the server’s count, and says "or more" at the read’s bound', () => {
@@ -283,6 +296,9 @@ describe('no invented threshold (OD-W8-05 open)', () => {
           'secondary',
           'section-title',
           'table-wrap',
+          // what waits in one queue, and its button
+          'button secondary',
+          'card waiting',
         ]).toContain(name);
       }
       expect(code).not.toMatch(/\b(red|amber|green|yellow)\b/i);

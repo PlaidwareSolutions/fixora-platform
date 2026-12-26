@@ -216,7 +216,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
     <>
       <PageHead
         title={`Claim ${shortRef(claimId)}`}
-        lead="The Trust and Risk record of the claim, its evidence references and its steps."
+        lead="What the claim is about, its evidence and what was decided."
         state={state.phase === 'ready' ? CLAIM_STATUS[state.data.claim.status] : undefined}
         back={{ href: '/ops/claims', label: 'Back to the claims' }}
       >
@@ -237,7 +237,7 @@ export function ClaimWorkbench({ claimId }: { readonly claimId: string }) {
       {done === undefined ? null : <Done>{done}</Done>}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
-          That is not a claim identifier.
+          That is not a claim reference.
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the claim.</Loading> : null}

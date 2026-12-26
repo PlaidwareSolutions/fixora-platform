@@ -55,6 +55,49 @@ const noViolations = (cs: ComplaintStub): void => {
   expect(cs.violations, 'requests that broke the contract').toEqual([]);
 };
 
+test('what is waiting comes first: the complaints queue, for a holder of its key', async ({
+  page,
+}) => {
+  const cs = new ComplaintStub();
+  const queueReads: string[] = [];
+  const me = meWith(['risk.complaint.read', 'ops-queue.read']);
+  const stubs = await stub(page, me);
+  const queueId = '00000710-0000-4000-8000-000000000000';
+  stubs.handler = (request) => {
+    if (request.path !== '/api/v1/manage/ops/queues') return cs.handler(request);
+    queueReads.push(request.method);
+    return {
+      status: 200,
+      body: {
+        data: {
+          queues: [
+            {
+              id: queueId,
+              queue_key: 'COMPLAINT_CLAIM',
+              open_case_count: 2,
+              oldest_opened_at: '2026-11-21T10:00:00.000Z',
+              my_case_count: 0,
+            },
+          ],
+        },
+        meta: { request_id: queueId, correlation_id: queueId },
+      },
+    };
+  };
+  await page.goto('/ops/complaints');
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('waiting-count')).toHaveText(
+    '2 open cases in the Complaints and claims queue. The oldest was opened 21 Nov 2026, 10:00 UTC.',
+  );
+  await expect(page.getByRole('link', { name: 'Open the queue' })).toHaveAttribute(
+    'href',
+    `/ops/queues/${queueId}`,
+  );
+  expect(new Set(queueReads)).toEqual(new Set(['GET']));
+  await axe(page);
+  noViolations(cs);
+});
+
 test('the complaints of a work order: what the server listed, the entries and rule R-1', async ({
   page,
 }) => {
@@ -120,7 +163,7 @@ test('a complaint from open to closed through every step (AC-1): each request is
   const cs = new ComplaintStub();
   await enter(page, cs, '/ops/complaints');
   const open = panel(page, 'complaint-open');
-  await open.getByLabel('Work order identifier').fill(workOrderId(1));
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel('What it is about').selectOption('TECHNICIAN');
   await open.getByLabel(/Category code/).fill('FIXTURE_RUDE');
   await confirm(page, 'complaint-open');
@@ -168,7 +211,7 @@ test('no approved category list, then a code not on it: each refused with its ow
   cs.categories = null;
   await enter(page, cs, '/ops/complaints');
   const open = panel(page, 'complaint-open');
-  await open.getByLabel('Work order identifier').fill(workOrderId(1));
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel('What it is about').selectOption('WORK_ORDER');
   await open.getByLabel(/Category code/).fill('FIXTURE_OTHER');
   await confirm(page, 'complaint-open');
@@ -267,7 +310,7 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   await expect(rows.nth(0)).toContainText('Fixture water');
   await axe(page);
   const open = panel(page, 'incident-open');
-  await open.getByLabel('Work order identifier').fill(workOrderId(1));
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel(/Reason code/).fill('FIXTURE_INJURY');
   await open.getByLabel('When it occurred').fill('2026-11-30T08:15');
   await confirm(page, 'incident-open');
@@ -293,16 +336,16 @@ test('an incident refused for no reason list, an unknown work order and a future
   cs.reasons = null;
   await enter(page, cs, '/ops/incidents');
   const open = panel(page, 'incident-open');
-  await open.getByLabel('Work order identifier').fill(workOrderId(1));
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel(/Reason code/).fill('FIXTURE_WATER');
   await open.getByLabel('When it occurred').fill('2026-11-30T08:15');
   await confirm(page, 'incident-open');
   await expect(page.locator('[data-refusal="reasons_not_approved"]')).toBeVisible();
   cs.reasons = ['FIXTURE_WATER'];
-  await open.getByLabel('Work order identifier').fill(workOrderId(7));
+  await open.getByLabel('Work order reference').fill(workOrderId(7));
   await confirm(page, 'incident-open');
   await expect(page.locator('[data-refusal="work_order_unknown"]')).toBeVisible();
-  await open.getByLabel('Work order identifier').fill(workOrderId(1));
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel('When it occurred').fill('2099-01-01T08:15');
   await confirm(page, 'incident-open');
   await expect(page.locator('[data-refusal="occurred_at_invalid"]')).toBeVisible();

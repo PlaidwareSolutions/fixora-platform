@@ -191,7 +191,7 @@ export function CredentialEvidence({
       </button>
       {state.phase === 'idle' ? (
         <p className="hint">
-          Reading them is recorded by the server and issues short-lived links. Do not copy a link, a
+          Reading them is recorded by Fixora and issues short-lived links. Do not copy a link, a
           document or a number out of this application.
         </p>
       ) : null}

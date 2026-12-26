@@ -38,9 +38,9 @@ const WHY_READ_ONLY = {
 
 const WHY_RESULT_NOT_OFFERED = {
   upload_in_progress:
-    'A written result is not offered: an upload is still arriving. You may wait for it, or ask for more evidence (the server refuses that once its limit is reached).',
+    'A written result is not offered: an upload is still arriving. You may wait for it, or ask for more evidence (Fixora refuses that once its limit is reached).',
   no_usable_media:
-    'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (the server refuses it once its limit is reached) or close the case with safety guidance.',
+    'A written result is not offered: the case has no verified, processed upload to stand a result on. You may ask for more evidence (Fixora refuses it once its limit is reached) or close the case with safety guidance.',
 } as const;
 
 export function ReviewWorkbench({ reviewId }: { readonly reviewId: string }) {
@@ -200,7 +200,7 @@ export function WorkbenchBody({
             <summary>What is not shown yet</summary>
             <p>
               The model output and the property context are not available to a reviewer yet. The
-              statements on this page describe what the server does; the wording is not final.
+              statements on this page describe what Fixora does; the wording is not final.
             </p>
           </details>
         </section>

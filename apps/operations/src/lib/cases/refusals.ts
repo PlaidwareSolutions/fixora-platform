@@ -98,7 +98,7 @@ const CASE_COPY: Readonly<Record<CaseRefusalId, RefusalCopy>> = Object.freeze({
     body: 'Nothing was changed. Choose a reason from the list.',
   },
   write_rejected: {
-    title: 'The server did not accept what was sent',
+    title: 'Fixora did not accept what was sent',
     body: 'Nothing was changed and what you typed is kept. Read the case again and retry, or ask your lead.',
   },
   second_person: {
@@ -127,7 +127,7 @@ const CASE_COPY: Readonly<Record<CaseRefusalId, RefusalCopy>> = Object.freeze({
   },
   kind_unknown: {
     title: 'This kind of manual action is not available',
-    body: 'Nothing was proposed. The server does not offer this kind here.',
+    body: 'Nothing was proposed. Fixora does not offer this kind here.',
   },
   case_not_open: {
     title: 'The case is no longer open',
@@ -139,19 +139,19 @@ const CASE_COPY: Readonly<Record<CaseRefusalId, RefusalCopy>> = Object.freeze({
   },
   money_unnamed: {
     title: 'No money action can be authorized yet',
-    body: 'The amount above which a second person is needed is not named, so the server refuses every money action.',
+    body: 'The amount above which a second person is needed is not named, so Fixora refuses every money action.',
   },
   search_key_unsupported: {
     title: 'Search by this is not allowed',
-    body: 'Search takes a record identifier, or an exact email address if you hold the email search permission. Names, street addresses, phone numbers and parts of an identifier are refused. Nothing was searched.',
+    body: 'Search takes a record reference, or an exact email address if you hold the email search permission. Names, street addresses, phone numbers and parts of a reference are refused. Nothing was searched.',
   },
   search_email_not_permitted: {
     title: 'You cannot search by email address',
-    body: 'Searching by email needs the email search permission, which your role does not hold. Search by the record identifier instead. Nothing was searched.',
+    body: 'Searching by email needs the email search permission, which your role does not hold. Search by the record reference instead. Nothing was searched.',
   },
   search_invalid: {
     title: 'The search was not sent as expected',
-    body: 'Type an identifier or an email address of at most 254 characters and search again. Nothing was searched.',
+    body: 'Type a reference or an email address of at most 254 characters and search again. Nothing was searched.',
   },
 });
 

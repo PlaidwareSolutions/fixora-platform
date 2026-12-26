@@ -6,7 +6,7 @@ import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { type OpsQueue, useQueues, useReviewCount } from '../../lib/queues/use-queue-data';
 import type { Loaded } from '../../lib/use-read';
-import { Empty, Loading, When } from '../blocks';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { QueueNotice } from './queue-notice';
 
@@ -27,6 +27,12 @@ export const REVIEW_COUNT_BOUND = 100;
 export const queueHref = (id: string, mine = false): string =>
   `/ops/queues/${id}${mine ? '?assignee=me' : ''}`;
 
+/** The queues with an open case before the empty ones; otherwise the server's own order, not a rank. */
+export const waitingFirst = (queues: readonly OpsQueue[]): readonly OpsQueue[] => [
+  ...queues.filter((queue) => queue.open_case_count > 0),
+  ...queues.filter((queue) => queue.open_case_count === 0),
+];
+
 export function QueueTable({
   queues,
   now,
@@ -35,35 +41,29 @@ export function QueueTable({
   readonly now: Date;
 }) {
   return (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label="Queues">
-      <table data-testid="queue-table">
-        <caption>Cases that are not closed, per queue, as the server counted them</caption>
-        <thead>
-          <tr>
-            <th scope="col">Queue</th>
-            <th scope="col">Open cases</th>
-            <th scope="col">Oldest opened</th>
-            <th scope="col">Age of the oldest</th>
-          </tr>
-        </thead>
-        <tbody>
-          {queues.map((queue) => (
-            <tr key={queue.id} data-queue={queue.queue_key}>
-              <th scope="row">
-                <Link href={queueHref(queue.id)}>{queueLabel(queue.queue_key)}</Link>
-              </th>
-              <td data-testid="open-count">{queue.open_case_count}</td>
-              <td>
-                {queue.oldest_opened_at === null ? 'None' : <When iso={queue.oldest_opened_at} />}
-              </td>
-              <td>
-                {queue.oldest_opened_at === null ? 'None' : ageOf(queue.oldest_opened_at, now)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Records
+      label="Queues"
+      caption="Cases that are not closed, in each queue"
+      columns={['Queue', 'Open cases', 'Oldest opened', 'Age of the oldest']}
+      testId="queue-table"
+    >
+      {waitingFirst(queues).map((queue) => (
+        <tr role="row" key={queue.id} data-queue={queue.queue_key}>
+          <RowHead>
+            <Link href={queueHref(queue.id)}>{queueLabel(queue.queue_key)}</Link>
+          </RowHead>
+          <Cell label="Open cases">
+            <span data-testid="open-count">{queue.open_case_count}</span>
+          </Cell>
+          <Cell label="Oldest opened">
+            {queue.oldest_opened_at === null ? 'None' : <When iso={queue.oldest_opened_at} />}
+          </Cell>
+          <Cell label="Age of the oldest">
+            {queue.oldest_opened_at === null ? 'None' : ageOf(queue.oldest_opened_at, now)}
+          </Cell>
+        </tr>
+      ))}
+    </Records>
   );
 }
 
@@ -149,7 +149,7 @@ export function QueueOverview({
       <div className="page-head">
         <div>
           <h1>Operations</h1>
-          <p className="lead">What is waiting for a person, as the server counts it now.</p>
+          <p className="lead">What is waiting for a person now.</p>
         </div>
         {showQueues || showReviews ? (
           <button

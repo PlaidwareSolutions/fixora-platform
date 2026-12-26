@@ -752,7 +752,7 @@ test('M1: with nothing usable the safety close is offered beside the send-back, 
   await expect(panel(page, 'safety-close')).toBeVisible();
   await expect(panel(page, 'conclude')).toHaveCount(0);
   await expect(page.getByTestId('result-not-offered')).toContainText(
-    'the server refuses it once its limit is reached',
+    'Fixora refuses it once its limit is reached',
   );
   await axe(page);
   const form = panel(page, 'safety-close');

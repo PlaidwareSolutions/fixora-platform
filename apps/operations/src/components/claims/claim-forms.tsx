@@ -127,7 +127,7 @@ export const STEP_STATEMENT = {
   close:
     'This closes the decided claim. A closed claim no longer holds the payout of its work order; Commerce applies that, not this screen. It needs a sign-in from the last 15 minutes and cannot be undone.',
   withdraw:
-    'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production the server refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',
+    'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',
 } as const;
 
 const STEP_TITLE = {
@@ -197,7 +197,7 @@ function EvidenceForm({
       </div>
       <CheckedField
         id="claim-evidence-reference"
-        label="Its identifier"
+        label="Its reference"
         value={reference}
         invalid={reference !== '' && !isUuid(id)}
         error={NOT_AN_IDENTIFIER}
@@ -225,7 +225,7 @@ function DecideForm({
       id="claim-decide"
       reportAs="decide_claim"
       title="Decide the claim"
-      statement="This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; the server refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone."
+      statement="This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone."
       valid={OUTCOME_PATTERN.test(code)}
       send={() => decideClaim(deps, scope, claimId, version, code)}
       done={(data) => `The claim is decided (outcome ${data.outcome_code ?? 'none'}).`}
@@ -244,8 +244,8 @@ function DecideForm({
           }}
         />
         <p id="claim-outcome-hint" className="hint">
-          Upper-case letters, digits and underscores. This screen has no read of the approved list,
-          so none is shown.
+          Capital letters, digits and underscores, as on the approved list. The list cannot be shown
+          here yet.
         </p>
       </div>
     </ClaimCommand>

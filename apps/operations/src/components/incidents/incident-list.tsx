@@ -95,7 +95,7 @@ function OpenIncidentForm({
       >
         <CheckedField
           id="incident-work-order"
-          label="Work order identifier"
+          label="Work order reference"
           value={workOrder}
           invalid={workOrder !== '' && !isUuid(wo)}
           error={NOT_AN_IDENTIFIER}
@@ -115,8 +115,8 @@ function OpenIncidentForm({
             }}
           />
           <p id="incident-reason-hint" className="hint">
-            Upper-case letters, digits and underscores. This screen has no read of the approved
-            list, so none is shown.
+            Capital letters, digits and underscores, as on the approved list. The list cannot be
+            shown here yet.
           </p>
         </div>
         <CheckedField
@@ -162,7 +162,7 @@ export function IncidentList() {
     <>
       <PageHead
         title="Incidents"
-        lead="Incidents are listed by work order: type a work order identifier to see its incidents."
+        lead="Safety and loss events of a work order. An incident is a record: none is waiting for a step."
       >
         {shown ? <RefreshButton busy={busy} onRefresh={refresh} /> : null}
       </PageHead>
@@ -173,10 +173,13 @@ export function IncidentList() {
       ) : null}
       <WorkOrderField
         id="incident-lookup"
-        label="Work order identifier"
+        label="Work order reference"
         value={lookup}
         onChange={setLookup}
       />
+      {shown ? null : (
+        <Empty icon="siren">Paste a work order reference to see its incidents.</Empty>
+      )}
       {shown && state.phase === 'loading' ? <Loading>Reading the incidents.</Loading> : null}
       {shown && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
       {shown && state.phase === 'ready' ? (

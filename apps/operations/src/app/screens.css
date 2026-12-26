@@ -273,6 +273,32 @@ main dd > code,
   }
 }
 
+/* what waits in one queue, and the way there */
+.waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+.waiting > div {
+  flex: 1 1 18rem;
+}
+.waiting p,
+.workspace .waiting > a.button {
+  margin: 0;
+}
+/* the card's title already says what its one form does; the form keeps the longer name for a reader */
+:is([data-section='open-claim'], [data-section='open-complaint'], [data-section='open-incident'])
+  .action
+  > h3 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* lists of the exceptions page: a list with nothing in it is one quiet line */
 .check-list-head {
   display: flex;

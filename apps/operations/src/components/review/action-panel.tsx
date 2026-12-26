@@ -55,7 +55,7 @@ export function ActionPanel({
       {degraded !== undefined || staleLists === true ? (
         <p className="notice" role="status">
           {degraded !== undefined
-            ? 'The server cannot be reached, so this action is switched off.'
+            ? 'Fixora cannot be reached, so this action is switched off.'
             : 'The list could not be read again, so this action is switched off until it can.'}{' '}
           What you typed is kept.
         </p>

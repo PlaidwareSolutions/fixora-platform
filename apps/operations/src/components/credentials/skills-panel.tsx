@@ -62,7 +62,7 @@ function ReviseSkills({
       id="skills"
       reportAs="revise_skills"
       title="Change the technician’s skills"
-      statement={`This replaces the technician’s complete set of skills. ${plan.added.length === 0 ? '' : `Given: ${names(plan.added)}. `}${plan.removed.length === 0 ? '' : `Taken away: ${names(plan.removed)}. `}The technician then holds ${String(plan.next.length)}. The change is recorded with your account and the reason code. It needs a sign-in from the last 15 minutes, and the server refuses it if you belong to the company or are the technician.`}
+      statement={`This replaces the technician’s complete set of skills. ${plan.added.length === 0 ? '' : `Given: ${names(plan.added)}. `}${plan.removed.length === 0 ? '' : `Taken away: ${names(plan.removed)}. `}The technician then holds ${String(plan.next.length)}. The change is recorded with your account and the reason code. It needs a sign-in from the last 15 minutes, and Fixora refuses it if you belong to the company or are the technician.`}
       valid={changed && !tooMany && CODE_PATTERN.test(reason)}
       send={() => reviseSkills(deps, scope, technicianId, version, plan.next, reason)}
       done={() => {

@@ -262,8 +262,8 @@ function ProposeKind({
             />
           </div>
           <p className="hint" id="propose-target-hint">
-            The identifier as the credential workbench shows it, for a credential of {caseSubject}.
-            The server decides whether it may be changed.
+            The reference as the credential workbench shows it, for a credential of {caseSubject}.
+            Fixora decides whether it may be changed.
           </p>
         </>
       ) : (
@@ -313,7 +313,7 @@ function ActionSteps({
           reportAs="authorize"
           reports={STARTED_REPORTS}
           title={`Authorize "${label}" (${ref})`}
-          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, the server refuses the person who proposed it.`}
+          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, Fixora refuses the person who proposed it.`}
           send={() => authorizeAction(context.deps, context.caseId, action.id, action.version)}
           done={() => `"${label}" is authorized. It waits to be executed.`}
         />
@@ -325,7 +325,7 @@ function ActionSteps({
           reportAs="execute"
           reports={EXECUTION_REPORTS}
           title={`Execute "${label}" (${ref})`}
-          statement={`Execute "${label}" on ${targetText(action)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} The server calls the owning domain once; its answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
+          statement={`Execute "${label}" on ${targetText(action)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} It is done once; the result is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
           send={() => executeAction(context.deps, context.caseId, action.id, action.version)}
           done={() =>
             `"${label}" was sent to the owning domain. Its answer is shown below once it is known.`

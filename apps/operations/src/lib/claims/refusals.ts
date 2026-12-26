@@ -94,7 +94,7 @@ export function claimRefusalOf(failure: ApiFailure): ClaimRefusal {
 const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze({
   claim_not_found: {
     title: 'That claim was not found',
-    body: 'Check the identifier. The claim was read again.',
+    body: 'Check the reference. The claim was read again.',
   },
   claim_changed: {
     title: 'The claim is no longer in the step this action needs',
@@ -106,11 +106,11 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   evidence_reference_unknown: {
     title: 'That reference was not found',
-    body: 'The server found no record of that kind with that identifier. Check the kind and the identifier. What you typed is kept; nothing was recorded.',
+    body: 'Fixora found no record of that kind with that reference. Check the kind and the reference. What you typed is kept; nothing was recorded.',
   },
   incident_unknown: {
     title: 'That incident was not found',
-    body: 'Check the incident identifier. What you typed is kept; nothing was recorded.',
+    body: 'Check the incident reference. What you typed is kept; nothing was recorded.',
   },
   incident_mismatch: {
     title: 'That incident belongs to another work order',
@@ -118,7 +118,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   work_order_unknown: {
     title: 'That work order was not found',
-    body: 'Check the work order identifier. What you typed is kept; nothing was opened.',
+    body: 'Check the work order reference. What you typed is kept; nothing was opened.',
   },
   outcomes_not_approved: {
     title: 'No approved list of claim outcomes is in force',
@@ -126,22 +126,22 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   outcome_not_listed: {
     title: 'That outcome is not on the approved list',
-    body: 'The server refused the outcome code. Check it. What you typed is kept; nothing was changed.',
+    body: 'Fixora refused the outcome code. Check it. What you typed is kept; nothing was changed.',
   },
   decision_separation: {
     title: 'Someone other than the person who opened this claim must decide it',
-    body: 'You opened this claim, so the server refused your decision. Ask another staff member. Nothing was changed.',
+    body: 'You opened this claim, so Fixora refused your decision. Ask another staff member. Nothing was changed.',
   },
   withdrawal_separation: {
     title: 'Someone other than the person who opened this claim must withdraw it',
-    body: 'The server refused the withdrawal for the person who opened the claim. Ask another staff member. Nothing was changed.',
+    body: 'Fixora refused the withdrawal for the person who opened the claim. Ask another staff member. Nothing was changed.',
   },
   source_unavailable: {
     title: 'A record this needs could not be read',
-    body: 'The server could not reach the record it checks (for example the work order). Try again in a moment. Nothing was changed.',
+    body: 'Fixora could not reach the record it checks (for example the work order). Try again in a moment. Nothing was changed.',
   },
   write_rejected: {
-    title: 'The server did not accept what was sent',
+    title: 'Fixora did not accept what was sent',
     body: 'Check the fields. What you typed is kept. Nothing was changed.',
   },
   recent_sign_in: {
@@ -150,7 +150,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   complaint_not_found: {
     title: 'That complaint was not found',
-    body: 'Check the identifier. Nothing was changed.',
+    body: 'Check the reference. Nothing was changed.',
   },
   complaint_changed: {
     title: 'The complaint is no longer in the step this action needs',
@@ -162,11 +162,11 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   category_not_listed: {
     title: 'That category is not on the approved list',
-    body: 'The server refused the category code. Check it. What you typed is kept; nothing was opened.',
+    body: 'Fixora refused the category code. Check it. What you typed is kept; nothing was opened.',
   },
   incident_not_found: {
     title: 'That incident was not found',
-    body: 'Check the identifier. Nothing was changed.',
+    body: 'Check the reference. Nothing was changed.',
   },
   reasons_not_approved: {
     title: 'No approved list of incident reasons is in force',
@@ -174,7 +174,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   reason_not_listed: {
     title: 'That reason is not on the approved list',
-    body: 'The server refused the reason code. Check it. What you typed is kept; nothing was opened.',
+    body: 'Fixora refused the reason code. Check it. What you typed is kept; nothing was opened.',
   },
   occurred_at_invalid: {
     title: 'That time cannot be used',

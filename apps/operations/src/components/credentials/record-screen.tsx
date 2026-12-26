@@ -115,7 +115,7 @@ export function RecordScreen<T>({
       {done === undefined ? null : <Done>{done}</Done>}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
-          That is not a {noun} identifier.
+          That is not a {noun} reference.
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the {noun}.</Loading> : null}

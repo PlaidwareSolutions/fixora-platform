@@ -231,7 +231,7 @@ export function NeedsPersonTable({ data }: { readonly data: NeedsPersonRecordLis
   return (
     <Records
       label="List: Records a person must resolve"
-      caption="Oldest first, as the server listed them"
+      caption="Oldest first"
       columns={[
         'Record',
         'What happened',
@@ -317,7 +317,7 @@ export function EndedAssignmentTable({
     <>
       {data.reason_codes === null ? (
         <p className="notice" data-testid="close-reasons-none">
-          No close reason is composed, so the server closes none of these yet.
+          No close reason is set up, so none of these can be closed yet.
         </p>
       ) : (
         <p className="help">
@@ -326,7 +326,7 @@ export function EndedAssignmentTable({
             {data.reason_codes.map((code, index) => (
               <span key={code}>
                 {index === 0 ? null : ', '}
-                <code>{code}</code>
+                <Coded code={code} />
               </span>
             ))}
           </span>
@@ -387,7 +387,7 @@ export function JobFailureTable({
         'First failed',
         'Last failed',
         'Case',
-        'Withheld by the server',
+        'Held back',
       ]}
     >
       {data.job_failures.map((r) => (
@@ -418,7 +418,7 @@ export function JobFailureTable({
               <code>{shortRef(r.ops_case_id)}</code>
             )}
           </Cell>
-          <Cell label="Withheld by the server">
+          <Cell label="Held back">
             {r.withheld.length === 0 ? 'Nothing' : r.withheld.join(', ')}
           </Cell>
         </tr>
@@ -454,7 +454,7 @@ export function ExceptionLists() {
     <>
       <PageHead
         title="Service exceptions"
-        lead="Records the server says a person must look at. This page only reads."
+        lead="Records a person must look at. Nothing can be changed on this page."
       >
         <RefreshButton
           busy={anyBusy}

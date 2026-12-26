@@ -121,12 +121,12 @@ export function DispatchWorkbenchBody({
             <h2 id="candidates-title">Candidates</h2>
             {candidates.length === 0 ? (
               <p className="nothing-yet" data-testid="candidates-none">
-                No candidate has been admitted.
+                No technician has been found yet.
               </p>
             ) : (
               <Records
                 label="Candidates"
-                caption="As the server admitted them"
+                caption="In the order they would be offered the job"
                 columns={['Technician', 'Rank', 'Eligibility when admitted', 'Withdrawn']}
               >
                 {candidates.map((c) => (
@@ -225,7 +225,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
     <>
       <PageHead
         title={`Request ${shortRef(requestId)}`}
-        lead="The request as the server reads it now, who could take it, and what can be done."
+        lead="Where the request stands, who could take it, and what you can do."
         back={{ href: '/ops/dispatch', label: 'Back to the open exceptions' }}
         state={state.phase === 'ready' ? requestStateLabel(state.data.request.state) : undefined}
       >
@@ -248,7 +248,7 @@ export function DispatchWorkbench({ requestId }: { readonly requestId: string })
       {done === undefined ? null : <Done>{done}</Done>}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
-          That is not a request identifier.
+          That is not a request reference.
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the request.</Loading> : null}

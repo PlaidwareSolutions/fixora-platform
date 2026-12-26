@@ -143,23 +143,23 @@ export function credentialRefusalOf(failure: ApiFailure): CredentialRefusal {
 const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Object.freeze({
   self_approval: {
     title: 'Someone independent of this company must do this',
-    body: 'The server refused because you belong to the technician’s company or are the technician. Ask a staff member independent of the company. Nothing was changed.',
+    body: 'Fixora refused because you belong to the technician’s company or are the technician. Ask a staff member independent of the company. Nothing was changed.',
   },
   decider_unknown: {
     title: 'Your independence from this company could not be confirmed',
-    body: 'The server could not read your memberships, so it refused. Try again later or ask another staff member. Nothing was changed.',
+    body: 'Fixora could not read your memberships, so it refused. Try again later or ask another staff member. Nothing was changed.',
   },
   step_gate_not_met: {
     title: 'The requirements of this step are not met',
-    body: 'The server’s check of this step answered no. The reasons it named are listed below. Nothing was changed.',
+    body: 'Fixora’s check of this step answered no. The reasons it named are listed below. Nothing was changed.',
   },
   step_gate_undetermined: {
     title: 'This step could not be decided',
-    body: 'The server could not decide this step (for example no step policy is active), so it refused and routes it to a person. Nothing was changed.',
+    body: 'Fixora could not decide this step (for example no step policy is active), so it refused and routes it to a person. Nothing was changed.',
   },
   not_eligible: {
     title: 'The technician is not eligible',
-    body: 'The server’s eligibility check refused. The reasons it named are listed below. The record was read again.',
+    body: 'Fixora’s eligibility check refused. The reasons it named are listed below. The record was read again.',
   },
   profile_not_approved: {
     title: 'The service profile is not approved',
@@ -191,7 +191,7 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
   },
   technician_not_found: {
     title: 'That technician was not found',
-    body: 'Check the identifier. The record was read again.',
+    body: 'Check the reference. The record was read again.',
   },
   credential_not_found: {
     title: 'That credential was not found',
@@ -202,7 +202,7 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
     body: 'The record was read again.',
   },
   write_rejected: {
-    title: 'The server did not accept what was sent',
+    title: 'Fixora did not accept what was sent',
     body: 'Check the fields. What you typed is kept. Nothing was changed.',
   },
   block_not_found: {
@@ -215,15 +215,15 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
   },
   clear_reason_mismatch: {
     title: 'That clear reason does not fit this block',
-    body: 'The server refused the clear reason for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
+    body: 'Fixora refused the clear reason for this kind of block. Choose another. What you typed is kept. Nothing was changed.',
   },
   override_company_person: {
     title: 'Someone independent of this company must clear this block',
-    body: 'The server refused because you belong to the company concerned or are the technician. Ask a staff member independent of the company. Nothing was changed.',
+    body: 'Fixora refused because you belong to the company concerned or are the technician. Ask a staff member independent of the company. Nothing was changed.',
   },
   override_scope_unknown: {
     title: 'Your independence from this company could not be confirmed',
-    body: 'The server could not show that you are independent of the company, so it refused. Nothing was changed.',
+    body: 'Fixora could not show that you are independent of the company, so it refused. Nothing was changed.',
   },
   reason_required: {
     title: 'A reason is required',
@@ -238,11 +238,11 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
     body: 'Only one staff block can be active at a time, so none was added. The blocks were read again.',
   },
   block_subject_unknown: {
-    title: 'The server does not know who this block is for',
+    title: 'Fixora does not know who this block is for',
     body: 'No block was placed. The record was read again.',
   },
   risk_source_unavailable: {
-    title: 'The server could not check who this block is for',
+    title: 'Fixora could not check who this block is for',
     body: 'Confirm again: the same request is sent, so a block is placed once. What you typed is kept.',
   },
   skill_unknown: {
@@ -262,7 +262,7 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
     body: 'It was already accepted, cancelled or it expired. If someone you did not expect accepted it, tell your lead now.',
   },
   case_not_opened: {
-    title: 'The server did not open a case',
+    title: 'Fixora did not open a case',
     body: 'No case was opened and nothing changed on the record. Try once more; if it is refused again, give your lead the reference.',
   },
 });

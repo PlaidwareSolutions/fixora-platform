@@ -138,7 +138,7 @@ export function ReviewQueue() {
     <>
       <PageHead
         title="AI review"
-        lead="Cases the platform holds for a person to look at. The person who starts a review is the one who ends it."
+        lead="Cases held for a person to look at. The person who starts a review is the one who ends it."
       >
         <RefreshButton busy={busy} onRefresh={refresh} />
       </PageHead>

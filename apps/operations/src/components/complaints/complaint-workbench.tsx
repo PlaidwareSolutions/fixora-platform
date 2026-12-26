@@ -206,7 +206,7 @@ export function ComplaintWorkbench({ complaintId }: { readonly complaintId: stri
       {done === undefined ? null : <Done>{done}</Done>}
       {!valid ? (
         <Empty icon="search" testId="not-found" announced>
-          That is not a complaint identifier.
+          That is not a complaint reference.
         </Empty>
       ) : null}
       {valid && state.phase === 'loading' ? <Loading>Reading the complaint.</Loading> : null}

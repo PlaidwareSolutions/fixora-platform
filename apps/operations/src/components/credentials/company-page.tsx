@@ -91,7 +91,7 @@ export function CompanyBody({ data, context, userId, onBlock, notice }: RecordBo
             {company === 'not_permitted' ? (
               <p data-testid="company-not-permitted">
                 Your account may not see the company’s own record, so its name is not shown. The
-                sections below are about the identifier shown here. Check it before you act.
+                sections below are about the reference shown here. Check it before you act.
               </p>
             ) : null}
             <dl className="facts">

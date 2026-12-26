@@ -40,15 +40,15 @@ function OpenById() {
   return (
     <form
       className="card"
-      aria-label="Open a claim by identifier"
+      aria-label="Open a claim by reference"
       onSubmit={(event) => {
         event.preventDefault();
       }}
     >
-      <h2>Open by identifier</h2>
+      <h2>Open by reference</h2>
       <CheckedField
         id="open-claim-id"
-        label="Claim identifier"
+        label="Claim reference"
         value={value}
         invalid={value !== '' && !valid}
         error={NOT_AN_IDENTIFIER}
@@ -113,7 +113,7 @@ function OpenClaimForm({
       >
         <CheckedField
           id="claim-work-order"
-          label="Work order identifier"
+          label="Work order reference"
           value={workOrder}
           invalid={workOrder !== '' && !isUuid(wo)}
           error={NOT_AN_IDENTIFIER}
@@ -121,7 +121,7 @@ function OpenClaimForm({
         />
         <CheckedField
           id="claim-incident"
-          label="Incident identifier (optional, of that work order)"
+          label="Incident reference (optional, of that work order)"
           value={incident}
           invalid={inc !== '' && !isUuid(inc)}
           error={NOT_AN_IDENTIFIER}
@@ -230,8 +230,8 @@ export function ClaimList() {
         </section>
       ) : null}
       <p className="help">
-        The Operations queue of complaint and claim cases is where claims are worked from; each
-        claim case links to its claim.
+        Claims are worked from the Complaints and claims queue on the Operations home; each case
+        there links to its claim.
       </p>
       <div className="desk">
         <OpenById />

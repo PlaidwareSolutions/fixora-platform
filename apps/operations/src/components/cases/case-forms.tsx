@@ -200,8 +200,8 @@ export function AssignForm({
           ))}
         </select>
         <p id="assign-staff-hint" className="hint">
-          Active holders of the operations staff roles, as the server listed them (the first 50 of
-          each role). The person who holds the case now is not listed.
+          Active operations staff (the first 50 of each role). The person who holds the case now is
+          not listed.
         </p>
       </div>
     </Command>
