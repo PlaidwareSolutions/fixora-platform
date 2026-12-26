@@ -737,6 +737,16 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
 
+  // the dialog closed without an answer: the focus goes back to the button that opened it
+  const asking = detail.phase === 'ready' && detail.confirmingDecline;
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking) {
+      document.querySelector<HTMLElement>('[data-testid="decline"]')?.focus();
+    }
+    wasAsking.current = asking;
+  }, [asking]);
+
   const start = useCallback(
     (action: OfferAction) => {
       const offer = offerRef.current;

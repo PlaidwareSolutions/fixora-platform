@@ -1,10 +1,10 @@
-import type { ApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import type { AppointmentView } from './appointments';
 import { calendarFile } from './calendar-file';
 import type { JobView } from './jobs';
-import { bookedVisits, entryOf, joinVisits, loadVisits, stillBooked } from './visits';
+import { bookedVisits, entryOf, joinVisits, stillBooked, visitsOf } from './visits';
+import { UTC_ZONE } from './zoned-time';
 
 const appointment = (id: string, over: Partial<AppointmentView> = {}): AppointmentView => ({
   id,
@@ -32,18 +32,30 @@ const job = (appointmentId: string | null, over: Partial<JobView> = {}): JobView
 });
 
 describe('visits for the schedule and the calendar', () => {
-  it('a visit takes trade, ZIP and zone from the job that names it, and only from that one', () => {
+  it('a visit takes trade, ZIP and zone from the job of its request, and only from that one', () => {
     const [first, second] = joinVisits(
-      [appointment('a1'), appointment('a2')],
-      [job('a1'), job(null, { tradeCode: 'HVAC' })],
+      [appointment('a1'), appointment('a2', { requestId: 'other' })],
+      [job('a1'), job(null, { requestId: 'third', tradeCode: 'HVAC' })],
     );
     expect(first).toMatchObject({ tradeCode: 'WATER_HEATER', postalCode: '77406' });
     expect(first?.zone.id).toBe('America/Chicago');
     expect(second).toMatchObject({ tradeCode: null, postalCode: null });
     expect(second?.zone.id).toBe('UTC');
   });
+  it('a moved visit, a new appointment of the same request, keeps its zone and its calendar entry', () => {
+    const before = bookedVisits(joinVisits([appointment('a1')], [job('a1')]))[0];
+    const after = bookedVisits(joinVisits([appointment('a9', { version: 1 })], [job('a1')]))[0];
+    if (before === undefined || after === undefined) throw new Error('no visit');
+    expect(after.zone.id).toBe('America/Chicago');
+    const [old, next] = [entryOf(before, 1_000_000), entryOf(after, 1_060_000)];
+    expect(next.uid).toBe(old.uid);
+    expect(next.sequence).toBeGreaterThan(old.sequence);
+  });
   it('a visit is on the day of its own area: 02:00 UTC is the evening before in Texas', () => {
-    const joined = joinVisits([appointment('a1'), appointment('a2')], [job('a1')]);
+    const joined = joinVisits(
+      [appointment('a1'), appointment('a2', { requestId: 'other' })],
+      [job('a1')],
+    );
     expect(bookedVisits(joined).map((v) => [v.appointment.id, v.day])).toEqual([
       ['a1', '2030-01-05'],
       ['a2', '2030-01-06'],
@@ -69,12 +81,12 @@ describe('visits for the schedule and the calendar', () => {
       'late',
     ]);
   });
-  it('the calendar copy names the trade and the window, never an address, name, phone, ZIP or request', () => {
+  it('the calendar copy names the trade and the window, never an address, name, phone or ZIP', () => {
     const [visit] = bookedVisits(joinVisits([appointment('a1')], [job('a1')]));
     if (visit === undefined) throw new Error('no visit');
-    const file = calendarFile(entryOf(visit), 0) ?? '';
+    const file = calendarFile(entryOf(visit, 0), 0) ?? '';
     expect(file).toContain('SUMMARY:Fixora • Water heater');
-    expect(file).not.toMatch(/Elm|Pat|555|77406|REQUEST-ID|LOCATION|VALARM/);
+    expect(file).not.toMatch(/Elm|Pat|555|77406|LOCATION|VALARM/);
   });
   it('a copy is refused once the visit moved or is gone', () => {
     const [visit] = bookedVisits(joinVisits([appointment('a1')], []));
@@ -87,31 +99,14 @@ describe('visits for the schedule and the calendar', () => {
     expect(stillBooked(visit, [])).toBe(false);
   });
 
-  const failure = { kind: 'api', status: 503, code: 'DATABASE_UNAVAILABLE', correlationId: 'c' };
-  const api = (jobsOk: boolean, listOk = true): Pick<ApiClient, 'call'> =>
-    ({
-      call: (operation: string) =>
-        Promise.resolve(
-          operation === 'listMyAppointments'
-            ? listOk
-              ? { ok: true, status: 200, data: { appointments: [] }, correlationId: 'c' }
-              : { ok: false, failure }
-            : jobsOk
-              ? {
-                  ok: true,
-                  status: 200,
-                  data: { assignments: [], next_after: null },
-                  correlationId: 'c',
-                }
-              : { ok: false, failure },
-        ),
-    }) as unknown as Pick<ApiClient, 'call'>;
-  it('a failed job list still shows the visits and says so; a failed appointment list is a failure', async () => {
-    expect(await loadVisits(api(true), 'c')).toMatchObject({ ok: true, data: { jobsRead: true } });
-    expect(await loadVisits(api(false), 'c')).toMatchObject({
-      ok: true,
-      data: { kind: 'visits', jobsRead: false },
-    });
-    expect(await loadVisits(api(true, false), 'c')).toMatchObject({ ok: false });
+  it('the visits stand without the job list; a failed later read of it takes nothing away', () => {
+    const mine = [appointment('a1')];
+    expect(visitsOf(mine, undefined, 'waiting')).toMatchObject({ jobs: 'waiting' });
+    expect(visitsOf(mine, undefined, 'waiting').visits).toHaveLength(1);
+    expect(visitsOf(mine, undefined, 'failed')).toMatchObject({ jobs: 'failed', zone: UTC_ZONE });
+    const kept = visitsOf(mine, [job('a1')], 'failed');
+    expect(kept.jobs).toBe('read');
+    expect(kept.zone.id).toBe('America/Chicago');
+    expect(kept.visits[0]).toMatchObject({ tradeCode: 'WATER_HEATER', postalCode: '77406' });
   });
 });

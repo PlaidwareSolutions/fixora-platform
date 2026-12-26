@@ -79,7 +79,7 @@ export function WeekStrip({
           }}
         >
           {monthTitle(selected)}
-          <span className="hidden-words">, show the whole month</span>
+          <span className="hidden-words">, {whole ? 'show one week' : 'show the whole month'}</span>
         </button>
         <button
           type="button"
@@ -133,7 +133,7 @@ export function VisitCard({
   onCopy,
 }: {
   readonly visit: BookedVisit;
-  readonly onCopy: (visit: BookedVisit) => void;
+  readonly onCopy: (visit: BookedVisit, from: HTMLElement) => void;
 }) {
   const heading = `visit-${visit.appointment.id}`;
   const endsSameDay = localDateKey(Date.parse(visit.endsAt), visit.zone.id) === visit.day;
@@ -160,8 +160,8 @@ export function VisitCard({
           type="button"
           className="quiet"
           data-testid="copy-visit"
-          onClick={() => {
-            onCopy(visit);
+          onClick={(event) => {
+            onCopy(visit, event.currentTarget);
           }}
         >
           Add to phone calendar
@@ -217,8 +217,9 @@ function CopySheet({
           type="button"
           data-testid="save-copy"
           onClick={() => {
+            const now = Date.now();
             const file = stillBooked(visit, booked)
-              ? calendarFile(entryOf(visit), Date.now())
+              ? calendarFile(entryOf(visit, now), now)
               : undefined;
             if (file === undefined) {
               onDone('This visit changed. Check it here before you copy it.');
@@ -263,9 +264,9 @@ export function WeekCalendar({
   const next = nextDay(busy, selected);
   const visits = booked.filter((v) => v.day === selected);
 
-  const open = useCallback((visit: BookedVisit) => {
-    openedBy.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const open = useCallback((visit: BookedVisit, from: HTMLElement) => {
+    // the button itself: some browsers do not focus a button that is tapped
+    openedBy.current = from;
     setMessage('');
     setCopying(visit);
   }, []);
@@ -360,8 +361,8 @@ export function WeekCalendarScreen() {
   return (
     <>
       <VisitsFreshness read={read} />
-      <WeekCalendar answer={view.answer} nowMs={read.updatedAt} />
-      <VisitsNote jobsRead={view.answer.jobsRead} />
+      <WeekCalendar answer={view.answer} nowMs={Math.max(read.updatedAt, read.failedAt ?? 0)} />
+      <VisitsNote jobs={view.answer.jobs} />
     </>
   );
 }

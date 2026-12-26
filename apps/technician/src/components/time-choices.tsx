@@ -30,12 +30,12 @@ export function TimeChoices({
   const ofDay = days.get(day) ?? [];
   return (
     <div className="time-choices" data-testid="time-choices">
-      <ul className="plain chips" aria-label="Days you can choose">
+      <ul className="plain choices" aria-label="Days you can choose">
         {[...days.entries()].map(([key, list]) => (
           <li key={key}>
             <button
               type="button"
-              className="chip"
+              className="choice"
               aria-pressed={key === day}
               data-testid="day-choice"
               onClick={() => {
@@ -48,14 +48,14 @@ export function TimeChoices({
         ))}
       </ul>
       {ofDay.length === 0 ? null : (
-        <ul className="plain chips" aria-label="Start times you can choose">
+        <ul className="plain choices" aria-label="Start times you can choose">
           {ofDay.map((at) => {
             const iso = new Date(at).toISOString();
             return (
               <li key={iso}>
                 <button
                   type="button"
-                  className="chip"
+                  className="choice"
                   aria-pressed={iso === start}
                   data-testid="time-choice"
                   data-start={iso}
