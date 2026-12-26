@@ -474,3 +474,9 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 **Recorded by the FIX-OPSW-006 plan (`docs/implementation/FIX-OPSW-006-plan.md`, section 12) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no founder, legal or commercial value is set.**
 
 - **Section 8, Queries.** `GetDispatchRequest`: one service request in any state, for dispatch staff (`GET /api/v1/manage/service-requests/{requestId}`, permission `dispatch.exception.read`, two factors and the staff session age). It returns exactly the fields of an entry of `ListOpenDispatchExceptions`: the request id, state, state change time, trade, ZIP code, the recorded reason code and version. No address, name, contact, requester, property or case. It lets a person act on a request the exceptions do not list. Like the exceptions and the candidates, it writes nothing and records no audit row; every command on a request is audited.
+
+# Amendment 2026-12-26: G-TECH-020-3 (the time zone on the technician's appointment list)
+
+Recorded under the delegated authority of the engineering lead for spec amendments. The text above is unchanged and reads together with this note (`docs/implementation/G-TECH-020-3-plan.md`). No command, rule, state, event, table or permission changes.
+
+- **Section 8, Queries.** Every item of `ListMyAppointments` states `time_zone`, as the technician's own `GetAppointment` does: the zone of the market of that request's service region, through `RegionTimeZonePort`, one read per page after the read transaction closed. Two items may state two zones. It is null when the request has no region, the region is unknown or the source fails. This replaces, for the zone only, "Neither field appears on `ListMyAppointments` rows" of the amendment of 2026-11-24; the arrival length is still not on them.

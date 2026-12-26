@@ -179,8 +179,8 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
           'version',
           'window_ends_at',
           'window_starts_at',
-          // FIX-TECH-020: the single read alone states the zone; this harness composes no zone
-          // source, so it is null (the domain suite and the browser proof read real values)
+          // FIX-TECH-020: the zone; this request names no service region, so it is null (real values:
+          // technician-time-zone.integration.test.ts)
           'time_zone',
         ].sort(),
       );

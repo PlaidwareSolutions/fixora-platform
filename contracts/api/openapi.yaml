@@ -18337,7 +18337,7 @@ paths:
     get:
       operationId: getMyAvailability
       summary: 'Read my own availability (the technician)'
-      description: "GetAvailability for the technician themself (FIX-SUP-006, OD-W4-11 A): answered only when the technician record in the path is the caller's own; any other record (a colleague's, another company's, an unknown id) is refused AUTH_FORBIDDEN alike. Supply intent only. Permission technician.self.availability.read."
+      description: "GetAvailability for the technician themself (FIX-SUP-006, OD-W4-11 A): answered only when the technician record in the path is the caller's own; any other record (a colleague's, another company's, an unknown id) is refused AUTH_FORBIDDEN alike. Supply intent only. States the time zone of the technician's service area (G-TECH-020-3). Permission technician.self.availability.read."
       security:
         - bearerAuth: []
       parameters:
@@ -20749,7 +20749,7 @@ paths:
     get:
       operationId: listMyAppointments
       summary: 'My appointments'
-      description: "ListMyAppointments: the signed-in technician's own appointments of live assignments, soonest first, in the organizations the caller is authorised in (FIX-FUL-007 D-8), each with the server's cheap words (CANCEL and the progress marks; RESCHEDULE only on getTechnicianAppointment). Permission technician.appointment.read."
+      description: "ListMyAppointments: the signed-in technician's own appointments of live assignments, soonest first, in the organizations the caller is authorised in (FIX-FUL-007 D-8), each with the server's cheap words (CANCEL and the progress marks; RESCHEDULE only on getTechnicianAppointment) and the time zone of its own market (G-TECH-020-3). Permission technician.appointment.read."
       security:
         - bearerAuth: []
       responses:
@@ -40166,7 +40166,7 @@ components:
             type: string
             format: uuid
     TechnicianAvailabilityResponse:
-      description: The availability windows of a technician (supply intent only).
+      description: The availability windows of a technician (supply intent only). The two time zone fields are on getMyAvailability only.
       type: object
       required:
         - technician_id
@@ -40194,6 +40194,15 @@ components:
               ends_at:
                 type: string
                 format: date-time
+        time_zone:
+          description: "G-TECH-020-3, on getMyAvailability only, always sent there: the IANA time zone of the market the technician works in, when every place of their own and their company's service zones lies in one time zone (read from Home Intelligence). Null when they have no place, when the zone of a place is unknown, or when the places lie in more than one time zone: the client then names no zone of its own. For showing and entering times: every instant stays UTC on the wire."
+          type: [string, 'null']
+          maxLength: 64
+        service_area_time_zones:
+          description: 'G-TECH-020-3, on getMyAvailability only, always sent there: every known IANA time zone of those places, once each, sorted. Empty when none is known. With time_zone null, one entry means that the zone of another place is unknown, and two or more that the technician must say which zone a time is meant in. No place, region or ZIP code is named.'
+          type: array
+          uniqueItems: true
+          items: { type: string, maxLength: 64 }
     SupplyServiceZonesResponse:
       description: The service zones of a contractor or one technician; version is the contractor version.
       type: object
@@ -40688,7 +40697,7 @@ components:
         version: { type: integer }
         allowed_actions: { $ref: '#/components/schemas/TechnicianAppointmentActions' }
         time_zone:
-          description: "FIX-TECH-020, on getTechnicianAppointment only: the IANA time zone of the request's service region (its market's zone, read from Home Intelligence), for display only: every instant stays UTC on the wire and every rule compares instants. Null when unknown."
+          description: "FIX-TECH-020 on getTechnicianAppointment, G-TECH-020-3 on each item of listMyAppointments: the IANA time zone of the request's service region (its market's zone, read from Home Intelligence), for display only: every instant stays UTC on the wire and every rule compares instants. Null when unknown."
           type: [string, 'null']
           maxLength: 64
     TechnicianAppointmentActions:
@@ -40698,7 +40707,7 @@ components:
       uniqueItems: true
       items: { type: string, enum: [RESCHEDULE, CANCEL, MARK_EN_ROUTE, MARK_ARRIVED] }
     AppointmentListResponse:
-      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority."
+      description: "The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. Each item states time_zone, null when unknown; two items may state two zones."
       type: object
       required: [appointments]
       additionalProperties: false

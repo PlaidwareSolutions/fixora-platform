@@ -1293,6 +1293,7 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
       application: { commands: {}, queries: {} } as unknown as SupplyApplication,
       regionExists: () => Promise.resolve(true),
       listServiceRegions: () => Promise.resolve([]),
+      serviceAreaTimeZones: () => Promise.resolve({ timeZone: null, timeZones: [] }),
     });
     expect(emitted.map((route) => route.operationId).sort()).toEqual(
       rows.map((row) => row.operationId).sort(),

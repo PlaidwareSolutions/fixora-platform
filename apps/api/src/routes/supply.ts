@@ -22,6 +22,7 @@ import {
   SUPPLY_TRANSITION_ERRORS,
   type SupplyApplication,
   type SupplyPermission,
+  type TechnicianServiceArea,
   TECHNICIAN_ACTIVATE,
   TECHNICIAN_APPROVE,
   TECHNICIAN_AVAILABILITY_OVERRIDE,
@@ -85,6 +86,18 @@ export interface ServiceRegionOption {
   readonly postal_codes: readonly string[];
 }
 
+/** The time zones of the places a technician can be matched in (G-TECH-020-3). */
+export interface ServiceAreaTimeZones {
+  /** The one IANA zone every place lies in; `null` when there is none, one is unknown, or they differ. */
+  readonly timeZone: string | null;
+  /** Every known zone of those places, once each, sorted. */
+  readonly timeZones: readonly string[];
+}
+
+export type ServiceAreaTimeZoneReader = (
+  area: TechnicianServiceArea,
+) => Promise<ServiceAreaTimeZones>;
+
 export interface SupplyRoutesOptions {
   readonly application: SupplyApplication;
   /**
@@ -97,7 +110,15 @@ export interface SupplyRoutesOptions {
    * the bootstrap (FIX-CON-007; ADR-0011 S4): the data a contractor's service area is chosen from.
    */
   readonly listServiceRegions: () => Promise<readonly ServiceRegionOption[]>;
+  /**
+   * The time zones of the places a technician can be matched in, asked of Home Intelligence on the
+   * decision pool by the bootstrap (G-TECH-020-3; ADR-0011 R1). A rejection is "unknown": the
+   * availability is still answered, with no zone and never a default one.
+   */
+  readonly serviceAreaTimeZones: ServiceAreaTimeZoneReader;
 }
+
+const UNKNOWN_TIME_ZONES: ServiceAreaTimeZones = Object.freeze({ timeZone: null, timeZones: [] });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const byCode = new Map(
@@ -828,13 +849,18 @@ export function supplyRoutes(options: SupplyRoutesOptions): RouteDefinition[] {
       permission: TECHNICIAN_SELF_AVAILABILITY_READ,
       organization: ofOwnTechnician,
       errors: [REQUEST_INVALID, NOT_FOUND.technician],
-      handle: async (request) =>
-        ok(
-          await queries.getMyAvailability(
-            pathId(request, 'technicianId', 'technician_id'),
-            actingUser(request).userId,
-          ),
-        ),
+      handle: async (request) => {
+        const technicianId = pathId(request, 'technicianId', 'technician_id');
+        // the domain's own guard first: the places are read only for the caller's own record
+        const own = await queries.getMyAvailability(technicianId, actingUser(request).userId);
+        const area = await queries.serviceAreaOfTechnician(technicianId);
+        const zones = await options.serviceAreaTimeZones(area).catch(() => UNKNOWN_TIME_ZONES);
+        return ok({
+          ...own,
+          time_zone: zones.timeZone,
+          service_area_time_zones: zones.timeZones,
+        });
+      },
     }),
     route({
       // FIX-SUP-006 (OD-W4-11 A): the technician replaces their own availability (supply intent)

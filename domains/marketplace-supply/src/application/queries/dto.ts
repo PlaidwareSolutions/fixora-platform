@@ -109,6 +109,21 @@ export const toAvailabilityResponse = (aggregate: TechnicianAggregate): Availabi
     windows: Object.freeze(aggregate.availability.map(toWindow)),
   });
 
+/** The distinct service regions and ZIP codes of a technician's zones (server side; never a response). */
+export interface TechnicianServiceArea {
+  readonly serviceRegionIds: readonly string[];
+  readonly postalCodes: readonly string[];
+}
+
+const distinct = (values: readonly (string | null)[]): readonly string[] =>
+  Object.freeze([...new Set(values.filter((value) => value !== null))].sort());
+
+export const toTechnicianServiceArea = (zones: readonly ServiceZone[]): TechnicianServiceArea =>
+  Object.freeze({
+    serviceRegionIds: distinct(zones.map((zone) => zone.serviceRegionId)),
+    postalCodes: distinct(zones.map((zone) => zone.postalCode)),
+  });
+
 export interface ServiceZonesResponse {
   readonly contractor_id: string;
   readonly technician_id: string | null;

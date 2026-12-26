@@ -497,3 +497,11 @@ Owner decision 2026-12-25, statement 3 (`docs/01-business/founder-decisions/owne
 
 - **The staff reason.** `SetAvailability` (section 7) by staff needs a reason code from a fixed list, `TECHNICIAN_AVAILABILITY_REASONS`. The codes are an engineering proposal. The technician's own change asks for none and refuses one.
 - **Section 15, audit.** The audit row of `SetAvailability` holds the times before and after, at most 200 in each summary beside the true count, and the staff reason. This replaces "counts and versions only" of the FIX-SUP-006 build. The event still carries a count only. Who may read the row, and how long it is kept, are unchanged.
+
+# Amendment 2026-12-26: G-TECH-020-3 (the time zone beside the technician's own availability)
+
+Recorded under the delegated authority of the engineering lead for spec amendments. The text above is unchanged and reads together with this note (`docs/implementation/G-TECH-020-3-plan.md`). No command, rule, state, event, table or permission changes.
+
+- **Section 8, Queries.** The technician's own `GetAvailability` answer also states `time_zone` and `service_area_time_zones`. The zone belongs to Home Intelligence's market. Supply answers only the places the technician can be matched in (their own and their company's service zones, the lists its coverage rule reads); the API route joins the two answers (ADR-0011 R1), so Supply declares no port and reads no zone.
+- **Which market.** One zone is stated only when every place lies in it. With places in two zones, or a place whose zone is unknown, `time_zone` is null and the known zones are listed: the technician says which zone a time is meant in. With no place, or when Home Intelligence cannot be read, it is null and the list is empty; the availability is still answered.
+- **Not told.** The technician reads zone names only, never the company's regions or ZIP codes. The company administrator's and staff's reads of availability are unchanged. Windows stay instants in UTC, and no rule of this domain reads a zone.

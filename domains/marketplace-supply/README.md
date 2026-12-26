@@ -86,6 +86,10 @@ is closed to its technician's self routes (`SELF_AVAILABILITY_CLOSED`). The staf
 from `TECHNICIAN_AVAILABILITY_REASONS`; the audit row of either write keeps the times before and after
 (at most 200 in each summary; owner decision 2026-12-25, statement 3).
 
+G-TECH-020-3: `serviceAreaOfTechnician` answers the distinct regions and ZIP codes of the technician's
+own and their company's zones. The API route of `getMyAvailability` reads the time zones of these places
+from Home Intelligence and sends the zone names only; Supply holds and reads no time zone.
+
 FIX-TECH-014: `getMyCredentialStatus` (query `GetMyCredentialStatus`) answers the technician's own
 account status, technician-held credentials and the `GetTechnicianEligibility` answer (one shared
 function, `eligibilityOf`) in one READ COMMITTED transaction, for the caller's own record in any status; the resolver

@@ -87,6 +87,7 @@ export function stubSupplyRoutes(): ApiDomains['supply'] {
     }),
     regionExists: refuse('region'),
     listServiceRegions: refuse('service regions'),
+    serviceAreaTimeZones: refuse('time zones'),
   });
 }
 

@@ -143,6 +143,7 @@ import {
   createEligibilityBlockAdapter,
   createRequirementsAdapter,
   createServiceAreaAdapter,
+  createServiceAreaTimeZoneReader,
   createStepGateAdapter,
   interimAgreementVersion,
   supplyApplicationOptions,
@@ -1017,6 +1018,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             application: supplyApplication,
             regionExists: createServiceRegionCheck(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
+            serviceAreaTimeZones: createServiceAreaTimeZoneReader(homeOnDecisionPool.queries),
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
           engagement: { application: engagementApplication },
