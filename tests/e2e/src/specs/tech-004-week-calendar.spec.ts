@@ -89,6 +89,36 @@ test.describe('the week calendar', () => {
     });
   }
 
+  test('the bottom bar: the raised button shows its picture, the current tab is no filled block', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    await page.goto('/schedule');
+    await expect(page.getByTestId('open-appointment')).toBeVisible();
+    const menu = page.getByRole('navigation', { name: 'Main' });
+    const look = (name: string, part?: string) =>
+      menu.getByRole('link', { name, exact: true }).evaluate((link, pseudo) => {
+        const { backgroundColor, color, maskImage, width } = getComputedStyle(link, pseudo);
+        return { backgroundColor, color, maskImage, width: Number.parseFloat(width) };
+      }, part);
+    const raised = await look('Calendar', '::before');
+    expect(raised.maskImage).toContain('data:image/svg+xml');
+    expect(raised.width).toBeGreaterThan(20);
+    expect(raised.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    const current = await look('Schedule');
+    const other = await look('My jobs');
+    expect(current.backgroundColor).toBe(other.backgroundColor);
+    expect(current.color).not.toBe(other.color);
+    // the other sections are not in the header of a phone; the profile page leads to each
+    for (const name of ['Availability', 'Credentials', 'Earnings', 'Sync']) {
+      await expect(menu.getByRole('link', { name, exact: true })).toBeHidden();
+    }
+    await menu.getByRole('link', { name: 'My profile', exact: true }).click();
+    for (const name of ['Availability', 'Credentials', 'Earnings', 'Sync']) {
+      await expect(page.locator('main').getByRole('link', { name, exact: true })).toBeVisible();
+    }
+  });
+
   test('a schedule card names trade, ZIP and window, and a tap on it opens the appointment', async ({
     page,
   }) => {

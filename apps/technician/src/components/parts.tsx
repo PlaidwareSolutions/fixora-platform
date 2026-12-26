@@ -43,7 +43,7 @@ import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -486,7 +486,7 @@ function PartItem({
         </p>
       )}
       <p className="notice">
-        Recorded as installed <time dateTime={part.installedAt}>{whenUtc(part.installedAt)}</time>
+        Recorded as installed <time dateTime={part.installedAt}>{whenHere(part.installedAt)}</time>
       </p>
       {part.corrects === null ? null : (
         <p className="notice" data-testid="part-corrects">

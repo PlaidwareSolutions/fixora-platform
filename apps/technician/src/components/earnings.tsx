@@ -19,7 +19,7 @@ import {
   isEarningsRefusal,
 } from '../lib/earnings';
 import { ROUTES } from '../lib/routes';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -73,7 +73,7 @@ export function EarningsList({
             >
               <span className="icon-chip" data-icon="check" aria-hidden="true" />
               <div className="row-text">
-                <span className="row-title">Job completed {whenUtc(job.completedAt)}</span>
+                <span className="row-title">Job completed {whenHere(job.completedAt)}</span>
               </div>
               {job.payouts.length === 0 ? (
                 <p className="row-note" data-testid="payout-none">
@@ -98,7 +98,7 @@ export function EarningsList({
                             <code data-testid="payout-status-code">{payout.status}</code>
                           </>
                         )}{' '}
-                        <span className="row-note">(since {whenUtc(payout.statusChangedAt)})</span>
+                        <span className="row-note">(since {whenHere(payout.statusChangedAt)})</span>
                       </li>
                     );
                   })}
@@ -126,7 +126,7 @@ export function StaleNotice({
   return (
     <p className="notice" data-tone="blocked" data-testid="earnings-stale" data-reason={reason}>
       <strong>Not current.</strong> {STALE_WORDS[reason]} Fixora last answered at{' '}
-      {whenUtc(view.asOf)}.
+      {whenHere(view.asOf)}.
     </p>
   );
 }
@@ -164,7 +164,7 @@ export function EarningsBody({
         <StaleNotice view={display.view} reason={display.reason} />
       ) : (
         <p className="footnote" data-testid="earnings-current">
-          As Fixora answered at {whenUtc(display.view.asOf)}.
+          As Fixora answered at {whenHere(display.view.asOf)}.
         </p>
       )}
       <EarningsList view={display.view} headingId={headingId} />

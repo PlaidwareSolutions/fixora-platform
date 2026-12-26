@@ -16,7 +16,8 @@ import {
   reasonWords,
 } from '../lib/credentials';
 import { ROUTES } from '../lib/routes';
-import { whenUtc } from '../lib/time';
+import { dayOf } from '../lib/time';
+import { codeWords } from '../lib/words';
 import { useLoad } from '../lib/use-load';
 import { StateView } from './state-view';
 
@@ -43,8 +44,9 @@ function AlertText({ alert }: { readonly alert: CredentialAlert }) {
   }
   return (
     <>
-      Your {kindWord(alert.credential.kind).toLowerCase()} <code>{alert.credential.code}</code> has
-      expired. Ask your company to send Fixora the renewed one.
+      Your {kindWord(alert.credential.kind).toLowerCase()}{' '}
+      <strong>{codeWords(alert.credential.code)}</strong> has expired. Ask your company to send
+      Fixora the renewed one.
     </>
   );
 }
@@ -136,10 +138,10 @@ export function CredentialList({
                 <div className="row-text">
                   <span className="row-title">{kindWord(credential.kind)}</span>{' '}
                   <span className="row-note">
-                    <code>{credential.code}</code>
+                    {codeWords(credential.code)}
                     {credential.expiresAt === null ? null : (
                       <span data-testid="credential-expiry">
-                        , expiry date {whenUtc(credential.expiresAt)}
+                        , expiry date {dayOf(credential.expiresAt)}
                       </span>
                     )}
                   </span>

@@ -400,6 +400,7 @@ button.choice[aria-pressed='true'] {
   }
   .workspace header.shell li > a[aria-current] {
     background: var(--accent);
+    color: var(--on-accent);
   }
   .workspace header.shell li[data-icon] > a::before {
     display: none;
@@ -726,22 +727,6 @@ details.more > summary::after {
   content: none;
 }
 
-/* the bottom bar keeps its own look: the shared menu's colours are for the menu beside or above the page */
-@media (min-width: 18rem) and (max-width: 47.99rem) {
-  .workspace header.shell li.dock[data-slot='3'] > a::before {
-    width: 3rem;
-    height: 3rem;
-    background: #063f38;
-    mask: var(--icon) center / 1.625rem no-repeat;
-  }
-  .workspace header.shell li.dock > a[aria-current='page'] {
-    background: var(--bar);
-    color: #9cffe2;
-  }
-  .workspace header.shell li.dock[data-slot='3'] > a[aria-current='page'] {
-    background: none;
-  }
-}
 /* inside a card: the first heading starts at the top, and a list is not a second card */
 .workspace :is(.profile, .state) > :is(h2, h3):first-child {
   margin-top: 0;
@@ -802,4 +787,30 @@ details.more > summary::after {
   .workspace .split.facts-first {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
+}
+
+/* a quiet button on a white card keeps an outline */
+.workspace :is(.card, .profile, .state) :is(button.quiet, a.pill, p > a:only-child:not(.button)) {
+  border-color: var(--field-line);
+  text-align: center;
+}
+.workspace legend {
+  padding: 0;
+}
+.workspace label + p:is(.notice, .help) {
+  margin: 0.25rem 0 0.5rem;
+}
+.windows > li > .row-note {
+  grid-column: 1 / -1;
+}
+.workspace input[type='file']::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--field-line);
+  border-radius: 999px;
+  background: var(--quiet);
+  color: var(--quiet-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
 }

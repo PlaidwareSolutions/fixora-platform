@@ -20,6 +20,38 @@ export function whenUtc(iso: string): string {
   return Number.isNaN(at.getTime()) ? 'Time unavailable' : WHEN_UTC.format(at);
 }
 
+const WHEN_HERE = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+
+/**
+ * When something was recorded, on the reader's own clock and named with its zone ("Sat, Jan 5,
+ * 9:00 AM CST"). Never for a visit, an arrival window or a homeowner's window: those are in the zone
+ * the server states (`zoned-time.ts`).
+ */
+export function whenHere(iso: string): string {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? 'Time unavailable' : WHEN_HERE.format(at);
+}
+
+const DAY_UTC = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** A calendar day sent as midnight UTC (an expiry), read back in UTC so it never slips a day. */
+export function dayOf(iso: string): string {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? 'Date unavailable' : DAY_UTC.format(at);
+}
+
 const INPUT_SHAPE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
 /** A `datetime-local` value ("2030-01-05T15:00") read as UTC, as an ISO instant; undefined if it is not a real minute. */
