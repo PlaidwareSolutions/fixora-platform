@@ -326,9 +326,12 @@ main .service-rows {
 .to-account {
   display: none;
 }
-@media (max-width: 47.99rem) {
+@media (min-width: 18rem) and (max-width: 47.99rem) {
   .has-dock header.shell {
     flex-wrap: nowrap;
+  }
+  .has-dock header.shell nav {
+    flex-basis: auto;
   }
   .has-dock main h1 {
     margin-top: 0.25rem;

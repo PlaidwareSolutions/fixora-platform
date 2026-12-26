@@ -21,7 +21,7 @@ async function open(page: Page, origin: string, path: string, token: string): Pr
     [FIXTURE_SESSION_KEY, token] as const,
   );
   await page.goto(`${origin}${path}`);
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(page.locator('.has-dock main')).toBeVisible();
 }
 
 /** Every pair of header controls and the name of the app that lie over each other. */
@@ -53,6 +53,8 @@ test('the sign-out button covers no other link of the header, at any narrow widt
     [TECHNICIAN_WEB_ORIGIN, '/offers'],
   ] as const) {
     await open(page, origin, path, person.token);
+    // on a homeowner's phone it is on the Account page instead (`ui-account`)
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
       expect(await overlaps(page), `${path} at ${String(width)}`).toEqual([]);
