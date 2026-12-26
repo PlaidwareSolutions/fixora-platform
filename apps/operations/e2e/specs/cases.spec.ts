@@ -286,7 +286,6 @@ test('a case about a safety incident says so under its title until it is resolve
   await expectAccessible(page, 'a case about an incident');
   cs.state = 'RESOLVED';
   await page.reload();
-  await signInWithEmailCode(page);
   await expect(page.getByTestId('case-state')).toHaveText('Resolved');
   await expect(page.getByTestId('urgent-mark')).toHaveCount(0);
 });
