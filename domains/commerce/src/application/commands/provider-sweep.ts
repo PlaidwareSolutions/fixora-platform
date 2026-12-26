@@ -30,6 +30,7 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { openItemForRelease } from './payout-advance.js';
@@ -501,10 +502,10 @@ async function decide(
     return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
   }
   let settled: Settled;
-  if (intent.resolution === 'RECONCILIATION') {
-    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
-  } else if (intent.resolution === 'APPLIED') {
+  if (await isStepRecorded(runtime, tx, intent)) {
     settled = await onAppliedIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
+  } else if (intent.resolution === 'RECONCILIATION') {
+    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
   } else {
     settled = await onOpenIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
   }

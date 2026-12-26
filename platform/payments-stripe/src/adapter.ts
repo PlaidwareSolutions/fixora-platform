@@ -74,7 +74,8 @@ import {
  * (`paymentReference`, a `pi_` or `ch_` composite of the same account) or, for a release, the hold it
  * releases (a `pi_` composite of the same account). Each is optional in the
  * port, so the read is **refused before anything is sent** (`PROVIDER_REJECTED`) while the account,
- * or the claim time a list needs, is absent.
+ * or the claim time a list needs, is absent. A refund or a payout read by operation id reads every
+ * page of its list since the claim; past `RECORD_LIST_PAGES` it fails as unknown, never "not found".
  *
  * **Searches for a lost record** (SC-7, amendment 2026-12-24, part B): `findCustomerReferences` and
  * `findPayees` read every page of the time range and answer the objects that carry the operation id.
@@ -206,8 +207,8 @@ export const ADJUSTMENT_METADATA_KEY = 'fixora_adjustment_operation_id';
 const MAX_DISPUTE_PAGES = 10;
 
 /**
- * The most pages of 100 one search for a lost customer or account reads. An engineering bound; past it
- * the search is unclear and a person looks at the provider's own dashboard.
+ * The most pages of 100 one search by operation id reads. An engineering bound; past it the search is
+ * unclear, never "none", and a person looks at the provider's own dashboard.
  */
 export const RECORD_LIST_PAGES = 50;
 
@@ -822,7 +823,8 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return intentRead(subject, only, account);
       }
       if (subject === 'REFUND') {
-        const created = createdSince(input.notBefore, operation);
+        const { notBefore } = input;
+        if (notBefore === undefined) throw failure('PROVIDER_REJECTED', operation);
         const payment =
           input.paymentReference === undefined
             ? null
@@ -833,23 +835,15 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         if (payment !== null && payment.account !== account) {
           throw failure('PROVIDER_REJECTED', operation);
         }
-        const listed = await send(operation, context, () =>
-          stripe.refunds.list(
-            {
-              limit: 100,
-              created,
-              ...(payment === null
-                ? {}
-                : payment.kind === 'pi'
-                  ? { payment_intent: payment.objectId }
-                  : { charge: payment.objectId }),
-            },
-            { stripeAccount: account },
-          ),
+        const refunded =
+          payment === null
+            ? {}
+            : payment.kind === 'pi'
+              ? { payment_intent: payment.objectId }
+              : { charge: payment.objectId };
+        const matches = await everyRecord(operation, context, { operationId, notBefore }, (query) =>
+          stripe.refunds.list({ ...query, ...refunded }, { stripeAccount: account }),
         );
-        const data: unknown = listed.data;
-        if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
-        const matches = data.filter((item) => hasOperation(item, operationId));
         if (matches.length === 0) return Object.freeze({ found: false });
         const [only] = matches;
         if (matches.length > 1 || only === undefined) {
@@ -1194,15 +1188,13 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
         return payout.ok ? payoutRead(payout.value, ref.account) : payout.answer;
       }
       const account = input.accountReference;
-      if (!isAccountId(account)) throw failure('PROVIDER_REJECTED', operation);
-      const operationId = queriedOperation(input.operationId, operation);
-      const created = createdSince(input.notBefore, operation);
-      const listed = await send(operation, context, () =>
-        stripe.payouts.list({ limit: 100, created }, { stripeAccount: account }),
+      const { operationId, notBefore } = input;
+      if (!isAccountId(account) || notBefore === undefined) {
+        throw failure('PROVIDER_REJECTED', operation);
+      }
+      const matches = await everyRecord(operation, context, { operationId, notBefore }, (query) =>
+        stripe.payouts.list(query, { stripeAccount: account }),
       );
-      const data: unknown = listed.data;
-      if (!Array.isArray(data)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
-      const matches = data.filter((item) => hasOperation(item, operationId));
       if (matches.length === 0) return Object.freeze({ found: false });
       const [only] = matches;
       if (matches.length > 1 || only === undefined) {

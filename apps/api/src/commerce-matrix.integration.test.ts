@@ -701,6 +701,19 @@ describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor ki
       allow: { who: ['staff'], status: 409, code: 'COMMERCE_POLICY_NOT_CONFIGURED' },
     },
     {
+      // G-COM-005-13: a staff member withdraws a refund that was never sent
+      operationId: 'withdrawUnsentRefund',
+      permission: 'payment.refund',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'AUTHORIZED',
+      path: (s) => `/manage/payments/${s.paymentId}/refunds/${randomUUID()}/withdraw`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix refund withdraw' }),
+      // never a member of the payee company, as a confirmation: staffPayeeMember is denied
+      allow: { who: ['staff'], status: 404, code: 'COMMERCE_REFUND_NOT_FOUND' },
+    },
+    {
       operationId: 'reconcilePayment',
       permission: 'payment.reconcile',
       staff: true,
@@ -714,8 +727,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor ki
         action: 'READ',
         reason: 'the authorization answer was lost',
       }),
-      // a READ asks the provider's record after the commit; the payee check guards CONFIRM
-      allow: { who: STAFF_POWER, status: 202 },
+      // a READ asks the provider's record after the commit; as a confirmation, never by a member of
+      // the payee company (G-COM-005-13): staffPayeeMember is denied
+      allow: { who: ['staff'], status: 202 },
     },
     {
       operationId: 'checkPaymentDisputes',

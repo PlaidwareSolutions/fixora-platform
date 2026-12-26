@@ -5,6 +5,7 @@ import {
   requireAuthenticated,
 } from '@fixora/platform-auth';
 import {
+  type AuthProviderObservers,
   type StytchConfig,
   createStytchAuthenticationProvider,
 } from '@fixora/platform-auth-stytch';
@@ -35,15 +36,21 @@ export const UNSELECTED_PROVIDER: AuthenticationProvider = Object.freeze({
  * the `stytch` section from a closed set: `UNSELECTED_PROVIDER` itself while it is `unselected`, or
  * the Stytch adapter while it is `stytch`. The adapter refuses to be created when a Stytch key is
  * missing, so a misconfigured process fails at start-up rather than on the first credential.
- * `fetch` is for tests only.
+ * The logger and the telemetry are required, so no composition can leave a failing provider silent
+ * (G-PROD-006-4). `fetch` is for tests only.
  */
 export function selectAuthenticationProvider(
   config: StytchConfig,
-  options: { readonly fetch?: typeof fetch; readonly appEnv?: string } = {},
+  options: Required<AuthProviderObservers> & {
+    readonly fetch?: typeof fetch;
+    readonly appEnv?: string;
+  },
 ): AuthenticationProvider {
   if (config.AUTH_PROVIDER === 'unselected') return UNSELECTED_PROVIDER;
   return createStytchAuthenticationProvider({
     config,
+    logger: options.logger,
+    telemetry: options.telemetry,
     ...(options.appEnv === undefined ? {} : { appEnv: options.appEnv }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
   });

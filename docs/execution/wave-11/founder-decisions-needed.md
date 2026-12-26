@@ -311,6 +311,8 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) Each becomes a small engineering row before the pilot, after FIX-DEP-003 (1) and FIX-OBS-002/003 (3, 4). (B) Accept them for the pilot and handle the cases by reading logs.
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** The runbooks say the tool or signal is missing and route the case to the owner; nothing is repaired in Production by any other path.
+- **State on 2026-12-25.** (3) is built (G-ENG-005-3). (2) is half built: an event that one consumer failed is delivered to it again with `requestEventRedelivery`.
+- **G-PROD-006-2, open for the owner (access).** An event that could not be put on the queue at all is parked, and no command starts it again. **Who may do that?** `event.redeliver` (`platform_admin`) was given for one published event to one named consumer; a parked event would go to every consumer, so using that right would widen it. (A) The same people and the same right, with a recent sign-in, a reason and an audit record. (B) A right of its own. (C) No command; engineering repairs each case. **Engineering recommendation: A.** It is the same small group and the same kind of repair, and an event that was never published reached no consumer in the usual case. Any command must refuse a parked event older than the 30 days for which a repeated delivery is recognised, because a publish that timed out may still have arrived.
 
 ### G-DEP-003-1 The edge baseline does not cover Production (lead item; raised by the FIX-DEP-003 plan, D-7, hand-off H-2)
 

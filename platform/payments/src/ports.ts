@@ -242,7 +242,9 @@ export type PaymentStatusQuery = StatusQuery & {
 
 /**
  * A status read (ADR-0019 PC-5): the provider's own record of an operation or object. `found: false`
- * is not proof that nothing happened; the record stays unknown.
+ * is not proof that nothing happened; the record stays unknown. For a refund or a payout asked by
+ * operation id it means the provider's whole list since the claim was read; a read that could not
+ * reach its end is a provider failure instead.
  */
 export type StatusAnswer =
   | { readonly found: false }

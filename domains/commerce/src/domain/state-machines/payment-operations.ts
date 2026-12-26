@@ -720,6 +720,51 @@ export function retryDeclinedRefund(
   });
 }
 
+/** What Fixora knows about the request of a refund that a person withdraws. */
+export interface UnsentRefundStanding {
+  /** Its request is still open, so it may be sent at any moment. */
+  readonly requestOpen: boolean;
+  /** A call was made for it, whatever came of it. */
+  readonly sent: boolean;
+  /** Something said that it was paid, or may have been. */
+  readonly paidReported: boolean;
+}
+
+/**
+ * `WithdrawUnsentRefund` (G-COM-005-13, test money only): a person, never the payer and never a job,
+ * withdraws a refund that Fixora stopped before it was ever sent. It fails and stops counting, so that
+ * amount can be refunded again. Nothing about the provider is judged: it was never asked.
+ */
+export function withdrawUnsentRefund(
+  payment: Payment,
+  input: {
+    readonly actor: unknown;
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly standing: UnsentRefundStanding;
+    readonly withdrawnAt: Date;
+  },
+): PaymentResult & { readonly failure: RefundFailure } {
+  const operation = 'withdrawUnsentRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertInstant(input.withdrawnAt, operation, 'withdrawnAt');
+  const { standing } = input;
+  const refund = input.refunds.find((r) => r.id === input.refundId);
+  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+  if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
+  if (standing.sent) throw precondition('REFUND_SENT');
+  if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  if (standing.requestOpen) throw precondition('REFUND_REQUEST_OPEN');
+  return Object.freeze({
+    ...keep(payment),
+    failure: Object.freeze({ refundId: refund.id, failedAt: input.withdrawnAt }),
+  });
+}
+
 /**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
@@ -762,6 +807,15 @@ export function completeRefund(
     // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
     if (appliedAt.getTime() < refund.requestedAt.getTime()) {
       throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
+    }
+    // one refund at the provider is one refund here: another one of the payment already holds this one
+    if (
+      fact.providerReference !== null &&
+      input.refunds.some(
+        (r) => r.id !== refund.id && r.providerReference === fact.providerReference,
+      )
+    ) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
     }
     const completedAfter = add(
       refundTotal(

@@ -1144,6 +1144,135 @@ describe('status reads (SC-7; ADR-0019 PC-5)', () => {
       query: { limit: '100', 'created[gte]': String(Math.floor(claimed.getTime() / 1000) - 300) },
     });
   });
+
+  describe('a payout or a refund read by operation id reads every page (G-COM-005-9, way 2)', () => {
+    const CLAIMED = new Date('2026-12-01T12:00:00.000Z');
+    const MINE = { metadata: { fixora_operation_id: OP } };
+    const payout = (id: string, changes = {}) => object('payout_pending', { id, ...changes });
+    const page = (data: readonly unknown[], hasMore: unknown) =>
+      ok({ object: 'list', data, has_more: hasMore });
+    const ask = (p: ReturnType<typeof ports>) =>
+      p.payouts.getPayoutStatus(
+        { operationId: OP, accountReference: ACCOUNT, notBefore: CLAIMED },
+        CONTEXT,
+      );
+    const enabled = (...replies: Reply[]) => ports(replies, { payouts: 'enabled' });
+
+    test('one on the second page is found; the next page starts after the last one shown', async () => {
+      const p = enabled(
+        page([payout('po_Fx0000000001'), payout('po_Fx0000000002')], true),
+        page([payout('po_Fx0000000003', MINE)], false),
+      );
+      expect(await ask(p)).toMatchObject({
+        found: true,
+        providerReference: `${ACCOUNT}/po_Fx0000000003`,
+      });
+      const since = String(Math.floor(CLAIMED.getTime() / 1000) - 300);
+      expect(p.sent.map((one) => [one.path, one.account, one.query])).toEqual([
+        ['/v1/payouts', ACCOUNT, { limit: '100', 'created[gte]': since }],
+        [
+          '/v1/payouts',
+          ACCOUNT,
+          { limit: '100', 'created[gte]': since, starting_after: 'po_Fx0000000002' },
+        ],
+      ]);
+    });
+
+    test('"not found" only after the last page', async () => {
+      const p = enabled(page([payout('po_Fx0000000001')], true), page([], false));
+      expect(await ask(p)).toEqual({ found: false });
+      expect(p.sent).toHaveLength(2);
+    });
+
+    test('a list that does not end within the limit is unknown, never "not found", also when one was seen', async () => {
+      for (const seen of [{}, MINE]) {
+        const p = enabled(
+          ...Array.from({ length: RECORD_LIST_PAGES }, (_, at) =>
+            page([payout(`po_Fx${String(at).padStart(10, '0')}`, at === 0 ? seen : {})], true),
+          ),
+        );
+        expect(await failureCode(ask(p))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+        expect(p.sent).toHaveLength(RECORD_LIST_PAGES);
+      }
+    });
+
+    test('a later page that fails, or a page that does not say whether there is more, is a failure', async () => {
+      const first = page([payout('po_Fx0000000001')], true);
+      expect(await failureCode(ask(enabled(first, error('server_error'))))).toBe(
+        'PROVIDER_OUTCOME_UNKNOWN',
+      );
+      for (const bad of [
+        page([], undefined),
+        page([], true),
+        page([{ object: 'payout' }], false),
+        ok({ object: 'list', data: null, has_more: false }),
+      ]) {
+        expect(await failureCode(ask(enabled(first, bad)))).toBe('PROVIDER_INVALID_RESPONSE');
+      }
+    });
+
+    test('the same payout on two pages counts once; two different ones are a failure', async () => {
+      const twice = enabled(
+        page([payout('po_Fx0000000001', MINE)], true),
+        page([payout('po_Fx0000000001', MINE)], false),
+      );
+      expect(await ask(twice)).toMatchObject({ found: true });
+      const two = enabled(
+        page([payout('po_Fx0000000001', MINE)], true),
+        page([payout('po_Fx0000000002', MINE)], false),
+      );
+      expect(await failureCode(ask(two))).toBe('PROVIDER_INVALID_RESPONSE');
+    });
+
+    test('a refund is read the same way, each page on the refunded payment', async () => {
+      const refund = (id: string, changes = {}) => object('refund_succeeded', { id, ...changes });
+      const askRefund = (p: ReturnType<typeof ports>) =>
+        p.gateway.getPaymentStatus(
+          {
+            subject: 'REFUND',
+            operationId: OP,
+            accountReference: ACCOUNT,
+            notBefore: CLAIMED,
+            paymentReference: `${ACCOUNT}/pi_Fx0000000001`,
+          },
+          CONTEXT,
+        );
+      const second = ports([
+        page([refund('re_Fx0000000001')], true),
+        page([refund('re_Fx0000000002', MINE)], false),
+      ]);
+      expect(await askRefund(second)).toMatchObject({
+        found: true,
+        providerReference: `${ACCOUNT}/re_Fx0000000002`,
+      });
+      const first = {
+        limit: '100',
+        'created[gte]': String(Math.floor(CLAIMED.getTime() / 1000) - 300),
+        payment_intent: 'pi_Fx0000000001',
+      };
+      expect(second.sent.map((one) => [one.path, one.account, one.query])).toEqual([
+        ['/v1/refunds', ACCOUNT, first],
+        ['/v1/refunds', ACCOUNT, { ...first, starting_after: 're_Fx0000000001' }],
+      ]);
+
+      const none = ports([page([refund('re_Fx0000000001')], true), page([], false)]);
+      expect(await askRefund(none)).toEqual({ found: false });
+      expect(none.sent).toHaveLength(2);
+
+      for (const seen of [{}, MINE]) {
+        const endless = ports(
+          Array.from({ length: RECORD_LIST_PAGES }, (_, at) =>
+            page([refund(`re_Fx${String(at).padStart(10, '0')}`, at === 0 ? seen : {})], true),
+          ),
+        );
+        expect(await failureCode(askRefund(endless))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+        expect(endless.sent).toHaveLength(RECORD_LIST_PAGES);
+      }
+
+      const broken = ports([page([refund('re_Fx0000000001')], true), error('server_error')]);
+      expect(await failureCode(askRefund(broken))).toBe('PROVIDER_OUTCOME_UNKNOWN');
+    });
+  });
 });
 
 const ONBOARDING: StripePayeeOnboarding = {

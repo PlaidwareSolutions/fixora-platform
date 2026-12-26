@@ -647,6 +647,29 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // G-COM-005-13: a staff member withdraws a refund that was never sent; the provider is not asked
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/withdraw',
+      operationId: 'withdrawUnsentRefund',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.withdrawUnsentRefund(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
       method: 'POST',
       path: '/manage/payments/:paymentId/reconcile',
       operationId: 'reconcilePayment',
@@ -668,12 +691,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           'operation_id',
           'action',
           'reason',
+          'provider_read_id',
         ]);
         const result = await commands.reconcilePayment(transactionOf(request), {
           ...onPayment(request),
           operationId: body.operation_id,
           action: body.action,
           reason: body.reason,
+          ...(body.provider_read_id === undefined ? {} : { providerReadId: body.provider_read_id }),
         });
         afterCommit(request, result.followUp);
         return result.followUp === undefined ? ok(result.data) : accepted(result.data);
