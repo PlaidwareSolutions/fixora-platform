@@ -37,6 +37,7 @@ import { isExpiredAnswer } from '../lib/use-load';
 import { OfferCard, when } from './job-offers';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
+import { Sheet } from './sheet';
 import { StateView } from './state-view';
 
 /** The detail screen's whole state: a function of what the server said, plus what is in flight. */
@@ -90,19 +91,29 @@ const BACK = (
 
 function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
   return (
-    <section className="profile" aria-labelledby="assignment-heading" data-testid="assignment">
+    <section
+      className="profile job-card"
+      aria-labelledby="assignment-heading"
+      data-testid="assignment"
+    >
       <h3 id="assignment-heading">Your assignment</h3>
-      <dl>
-        <dt>Assigned at</dt>
-        <dd>
-          <time dateTime={assignment.assignedAt}>{when(assignment.assignedAt)}</time>
-        </dd>
-        <dt>Trade</dt>
-        <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
-        <dt>Area</dt>
-        <dd data-testid="assignment-area">{assignment.postalCode ?? 'Area not stated'}</dd>
+      <dl className="facts">
+        <div className="fact" data-icon="clock">
+          <dt>Assigned at</dt>
+          <dd>
+            <time dateTime={assignment.assignedAt}>{when(assignment.assignedAt)}</time>
+          </dd>
+        </div>
+        <div className="fact" data-icon="tools">
+          <dt>Trade</dt>
+          <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
+        </div>
+        <div className="fact" data-icon="pin">
+          <dt>Area</dt>
+          <dd data-testid="assignment-area">{assignment.postalCode ?? 'Area not stated'}</dd>
+        </div>
         {assignment.windows.length > 0 ? (
-          <>
+          <div className="fact" data-icon="calendar">
             <dt>Homeowner is available</dt>
             <dd>
               <ul className="plain">
@@ -113,7 +124,7 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
                 ))}
               </ul>
             </dd>
-          </>
+          </div>
         ) : null}
       </dl>
       <p className="notice" data-testid="assignment-note">
@@ -482,34 +493,43 @@ function DetailContent({
       ) : null}
       {detail.phase === 'ready' && open ? (
         detail.confirmingDecline ? (
-          <section
-            className="state"
-            data-state="confirm_decline"
-            role="group"
-            aria-labelledby="confirm-heading"
-            tabIndex={-1}
-            ref={focusRef}
+          <Sheet
+            state="confirm_decline"
+            titleId="confirm-heading"
+            title="Decline this offer?"
+            onDismiss={handlers.keepOffer}
+            focusRef={focusRef}
           >
-            <h2 id="confirm-heading">Decline this offer?</h2>
             <p>Declining is final for this offer. No reason is asked for.</p>
-            <p>
+            <p className="stacked">
               <button type="button" onClick={handlers.confirmDecline}>
                 Confirm decline
-              </button>{' '}
-              <button type="button" onClick={handlers.keepOffer}>
+              </button>
+              <button type="button" className="quiet" onClick={handlers.keepOffer}>
                 Keep the offer
               </button>
             </p>
-          </section>
+          </Sheet>
         ) : (
-          <p data-testid="offer-actions">
-            <button type="button" onClick={handlers.accept} data-testid="accept">
-              Accept this job
-            </button>{' '}
-            <button type="button" onClick={handlers.decline} data-testid="decline">
-              Decline
-            </button>
-          </p>
+          <>
+            <p className="footnote">
+              The job is yours once Fixora confirms your answer. You then set your arrival time from
+              My jobs, inside the homeowner's times.
+            </p>
+            <p className="stacked" data-testid="offer-actions">
+              <button type="button" onClick={handlers.accept} data-testid="accept">
+                Accept this job
+              </button>
+              <button
+                type="button"
+                className="quiet"
+                onClick={handlers.decline}
+                data-testid="decline"
+              >
+                Decline
+              </button>
+            </p>
+          </>
         )
       ) : null}
       {detail.phase === 'ready' && !open ? (
