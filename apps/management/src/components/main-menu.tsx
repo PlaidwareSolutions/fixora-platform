@@ -14,14 +14,16 @@ export function MainMenu({
   readonly path: string | null;
   readonly children: ReactNode;
 }) {
-  const [openOn, setOpenOn] = useState<string | null>();
-  const open = openOn !== undefined && openOn === path;
+  const [menu, setMenu] = useState({ path, open: false });
+  // another page: closed, and still closed when the person comes back to this one
+  if (menu.path !== path) setMenu({ path, open: false });
+  const open = menu.open && menu.path === path;
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      setOpenOn(undefined);
+      setMenu((now) => ({ ...now, open: false }));
       button.current?.focus();
     };
     document.addEventListener('keydown', close);
@@ -38,7 +40,7 @@ export function MainMenu({
         aria-expanded={open}
         aria-controls="main-menu"
         onClick={() => {
-          setOpenOn(open ? undefined : path);
+          setMenu({ path, open: !open });
         }}
       >
         Menu

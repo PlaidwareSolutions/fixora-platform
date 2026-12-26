@@ -1,0 +1,63 @@
+import { type Locator, expect } from '@playwright/test';
+
+import { STAFF_ME, axe, signInWithEmailCode, stub, test } from '../fixtures';
+
+/**
+ * The Main menu of the shared workspace layout (`main-menu.tsx`, `workspace.css`): the side menu of a
+ * wide window and the "Menu" button of a narrow one. Contractor, Operations and Management use the
+ * same menu; it is proved here once.
+ */
+
+const ring = (link: Locator) =>
+  link.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { ring: style.outlineColor, width: style.outlineWidth, fill: style.backgroundColor };
+  });
+
+test('narrow: the menu opens from its button, Escape gives the focus back, another page and Back leave it closed', async ({
+  page,
+}) => {
+  await stub(page, STAFF_ME);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/manage');
+  await signInWithEmailCode(page);
+  const button = page.getByRole('button', { name: 'Menu', exact: true });
+  const menu = page.getByRole('navigation', { name: 'Main' });
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeHidden();
+
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu).toBeVisible();
+  await axe(page);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+
+  await button.click();
+  await menu.getByRole('link').nth(1).click();
+  await expect(page).not.toHaveURL(/\/manage$/);
+  await expect(menu).toBeHidden();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/manage$/);
+  await expect(menu).toBeHidden();
+});
+
+test('wide: every entry shows without a button, and the ring on the current one differs from its fill', async ({
+  page,
+}) => {
+  await stub(page, STAFF_ME);
+  await page.goto('/manage');
+  await signInWithEmailCode(page);
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
+  const current = page.getByRole('navigation', { name: 'Main' }).getByRole('link', {
+    name: 'Management home',
+  });
+  await expect(current).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Tab');
+  await current.focus();
+  const seen = await ring(current);
+  expect(parseFloat(seen.width)).toBeGreaterThan(0);
+  expect(seen.ring).not.toBe(seen.fill);
+});
