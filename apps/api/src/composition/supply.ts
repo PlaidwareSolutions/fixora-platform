@@ -9,6 +9,7 @@ import {
   type StepGatePort,
   type SupplyApplication,
   type SupplyApplicationOptions,
+  type TechnicianServiceArea,
   createSupplyApplication,
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
@@ -24,6 +25,8 @@ import type { Logger, Telemetry } from '@fixora/platform-observability';
 import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 import { isRecord } from '@fixora/shared-types';
+
+import type { ServiceAreaTimeZoneReader } from '../routes/supply.js';
 
 /**
  * The Marketplace Supply composition of `fixora-api` (FIX-SUP-002 decisions D1, D2, D5, D7). The
@@ -159,6 +162,51 @@ export function createServiceAreaAdapter(
       return known ? ('COVERED' as const) : ('NOT_COVERED' as const);
     },
   });
+}
+
+/**
+ * Over Home Intelligence's own `ListMarkets` (each market's IANA `time_zone`, its regions and their ZIP
+ * codes), one read per call and none for a technician with no place. Composed for the route, so Supply
+ * declares no port and reads no other domain (ADR-0011 R1). A region has its market's zone; a ZIP code
+ * has the zone of the region that covers it. A region and a ZIP code of one zone row count separately,
+ * because Supply's coverage rule matches on either. A place Home Intelligence does not know leaves
+ * `timeZone` null: nothing is guessed from the others. A failed read rejects.
+ */
+export function createServiceAreaTimeZoneReader(home: {
+  readonly listMarkets: () => Promise<{
+    readonly markets: readonly {
+      readonly time_zone: string;
+      readonly service_regions: readonly {
+        readonly service_region_id: string;
+        readonly postal_codes: readonly string[];
+      }[];
+    }[];
+  }>;
+}): ServiceAreaTimeZoneReader {
+  return async (area) => {
+    if (area.serviceRegionIds.length === 0 && area.postalCodes.length === 0) {
+      return Object.freeze({ timeZone: null, timeZones: Object.freeze([]) });
+    }
+    const byRegion = new Map<string, string>();
+    const byPostalCode = new Map<string, string>();
+    for (const market of (await home.listMarkets()).markets) {
+      for (const region of market.service_regions) {
+        byRegion.set(region.service_region_id, market.time_zone);
+        for (const code of region.postal_codes) byPostalCode.set(code, market.time_zone);
+      }
+    }
+    const found = [
+      ...area.serviceRegionIds.map((id) => byRegion.get(id)),
+      ...area.postalCodes.map((code) => byPostalCode.get(code)),
+    ];
+    const timeZones = [...new Set(found.filter((zone) => zone !== undefined))].sort();
+    const [only] = timeZones;
+    const settled = timeZones.length === 1 && !found.includes(undefined);
+    return Object.freeze({
+      timeZone: settled && only !== undefined ? only : null,
+      timeZones: Object.freeze(timeZones),
+    });
+  };
 }
 
 export interface SupplyCompositionDependencies {

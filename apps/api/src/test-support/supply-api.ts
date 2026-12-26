@@ -40,6 +40,8 @@ export interface SupplyPortControl {
   /** Service regions `regionExists` knows. */
   regions: Set<string>;
   regionLookupFails: boolean;
+  /** G-TECH-020-3: the read of the markets' time zones fails. */
+  timeZonesFail: boolean;
   /** FIX-CON-007: the regions with their ZIP coverage that `listServiceRegions` answers. */
   regionOptions: ServiceRegionOption[];
   /** FIX-SUP-005: what the background-check provider fake answers, by `providerKey/providerReference`. */
@@ -72,6 +74,8 @@ export function supplyRoutesForTests(input: {
   readonly identity: Pick<CustomerIdentityFacade, 'getOrganizationMemberships'>;
   /** The process outbox the Supply commands append their events through (FIX-SUP-004 D-13). */
   readonly outbox: Outbox;
+  /** G-TECH-020-3: the production reader over the real Home Intelligence. */
+  readonly serviceAreaTimeZones: SupplyRoutesOptions['serviceAreaTimeZones'];
   /** FIX-PROD-004: another file store behind the same controls; the in-memory one when absent. */
   readonly files?: ObjectStore;
 }): SupplyRoutesOptions & {
@@ -88,6 +92,7 @@ export function supplyRoutesForTests(input: {
     regions: new Set(),
     regionOptions: [],
     regionLookupFails: false,
+    timeZonesFail: false,
     backgroundChecks: {},
     store: 'ok',
     agreement: null,
@@ -186,6 +191,10 @@ export function supplyRoutesForTests(input: {
         ? Promise.reject(new Error('geography unavailable'))
         : Promise.resolve(control.regionOptions);
     },
+    serviceAreaTimeZones: (area) =>
+      control.timeZonesFail
+        ? Promise.reject(new Error('geography unavailable'))
+        : input.serviceAreaTimeZones(area),
     regionExists(id) {
       control.calls.regions += 1;
       return control.regionLookupFails

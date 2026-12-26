@@ -100,6 +100,7 @@ import { composeOverrideScope } from '../composition/override-scope.js';
 import {
   createEligibilityBlockAdapter,
   createRequirementsAdapter,
+  createServiceAreaTimeZoneReader,
   createStepGateAdapter,
 } from '../composition/supply.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
@@ -1076,6 +1077,7 @@ export async function startIdentityApi(
     logger,
     telemetry: riskTelemetry,
     identity: identityFacade,
+    serviceAreaTimeZones: createServiceAreaTimeZoneReader(homeOnDecisionPool.queries),
     outbox,
   });
   // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap; a test

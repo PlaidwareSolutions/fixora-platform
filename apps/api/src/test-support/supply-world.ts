@@ -65,6 +65,7 @@ export class SupplyWorld {
     control.block = 'CLEAR';
     control.area = 'COVERED';
     control.regionLookupFails = false;
+    control.timeZonesFail = false;
     control.store = 'ok';
     control.agreement = null;
     for (const key of Object.keys(control.backgroundChecks)) {

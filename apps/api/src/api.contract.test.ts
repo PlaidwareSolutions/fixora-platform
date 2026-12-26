@@ -494,3 +494,26 @@ describe('the Diagnosis negative responses in the contract (FIX-DIAG-005)', () =
     expect(byId.get('declineAiRollout')?.errorCodes).not.toContain('AUTH_RECENT_SIGN_IN_REQUIRED');
   });
 });
+
+describe('the time zone on the technician reads (G-TECH-020-3)', () => {
+  const contract = loadApiContract({ repositoryRoot, baseline: false });
+
+  test('both schemas declare it additively: a nullable zone, a list of zones, neither required', () => {
+    const { schemas } = contract.document.components as unknown as {
+      schemas: Record<
+        string,
+        { required: string[]; properties: Record<string, Record<string, unknown>> }
+      >;
+    };
+    const zone = expect.objectContaining({ type: ['string', 'null'], maxLength: 64 }) as unknown;
+    const availability = schemas.TechnicianAvailabilityResponse;
+    expect(availability?.properties.time_zone).toEqual(zone);
+    expect(availability?.properties.service_area_time_zones).toEqual(
+      expect.objectContaining({ type: 'array', items: { type: 'string', maxLength: 64 } }),
+    );
+    expect(availability?.required).toEqual(['technician_id', 'version', 'windows']);
+    const appointment = schemas.TechnicianAppointmentResponse;
+    expect(appointment?.properties.time_zone).toEqual(zone);
+    expect(appointment?.required).not.toContain('time_zone');
+  });
+});

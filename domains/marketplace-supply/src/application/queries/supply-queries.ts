@@ -33,6 +33,7 @@ import {
   type MyCredentialStatusResponse,
   type ServiceZonesResponse,
   type SkillsResponse,
+  type TechnicianServiceArea,
   type TechniciansResponse,
   type TradesResponse,
   type TradesWithSkillsResponse,
@@ -46,6 +47,7 @@ import {
   toMyCredentialStatusResponse,
   toServiceZonesResponse,
   toSkillsResponse,
+  toTechnicianServiceArea,
   toTechnicianViewOf,
   toTechniciansResponse,
   toTradeView,
@@ -89,6 +91,13 @@ export interface SupplyQueries extends ReviewerReads {
    * domain's own guard behind that gate.
    */
   getMyAvailability(technicianId: string, userId: string): Promise<AvailabilityResponse>;
+  /**
+   * The places a technician can be matched in (G-TECH-020-3): the service regions and ZIP codes that
+   * their own and their company's zones name, for any trade, each once and sorted. The two zone lists
+   * are the ones Supply's coverage rule reads for matching (`technicianMatchingFacts`). For the server
+   * only: the API reads the time zones of these places and never sends the places to the technician.
+   */
+  serviceAreaOfTechnician(technicianId: string): Promise<TechnicianServiceArea>;
   getServiceZones(scope: {
     readonly contractorId?: string;
     readonly technicianId?: string;
@@ -259,6 +268,18 @@ export function createSupplyQueries(
           throw new AppError(SUPPLY_TECHNICIAN_NOT_FOUND);
         }
         return toAvailabilityResponse(aggregate);
+      }),
+
+    serviceAreaOfTechnician: (technicianId) =>
+      read(async (tx) => {
+        const { technician } = await technicianOrThrow(tx, technicianId);
+        const { contractorId } = technician;
+        const own = await runtime.zones.listZones(tx, {
+          contractorId,
+          technicianId: technician.id,
+        });
+        const company = await runtime.zones.listZones(tx, { contractorId, technicianId: null });
+        return toTechnicianServiceArea([...own, ...company]);
       }),
 
     getServiceZones: (scope) =>

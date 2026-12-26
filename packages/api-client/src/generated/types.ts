@@ -2413,7 +2413,7 @@ export type TechnicianSkillsResponse = {
   readonly skill_ids: readonly string[];
 };
 
-/** The availability windows of a technician (supply intent only). */
+/** The availability windows of a technician (supply intent only). The two time zone fields are on getMyAvailability only. */
 export type TechnicianAvailabilityResponse = {
   readonly technician_id: string;
   readonly version: number;
@@ -2421,6 +2421,8 @@ export type TechnicianAvailabilityResponse = {
     readonly starts_at: string;
     readonly ends_at: string;
   }>;
+  readonly time_zone?: string | null;
+  readonly service_area_time_zones?: readonly string[];
 };
 
 /** The service zones of a contractor or one technician; version is the contractor version. */
@@ -2680,7 +2682,7 @@ export type TechnicianAppointmentResponse = {
 /** The visit actions the server would accept from the caller now, each at most once and in this order (FIX-TECH-004 D3, FIX-TECH-005 D2). An absent word is an action that is not offered. */
 export type TechnicianAppointmentActions = ReadonlyArray<"RESCHEDULE" | "CANCEL" | "MARK_EN_ROUTE" | "MARK_ARRIVED">;
 
-/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. */
+/** The technician's own appointments of live assignments, soonest first, each with the server's cheap words (CANCEL, MARK_EN_ROUTE, MARK_ARRIVED). RESCHEDULE is never listed here: getTechnicianAppointment is its authority. Each item states time_zone, null when unknown; two items may state two zones. */
 export type AppointmentListResponse = {
   readonly appointments: readonly TechnicianAppointmentResponse[];
 };

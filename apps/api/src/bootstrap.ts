@@ -151,6 +151,7 @@ import {
   interimAgreementVersion,
   createRequirementsAdapter,
   createServiceAreaAdapter,
+  createServiceAreaTimeZoneReader,
   createStepGateAdapter,
 } from './composition/supply.js';
 import { createIncidentWorkOrderReader } from './composition/incident-work-order.js';
@@ -683,6 +684,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
             application: supply,
             regionExists: createServiceRegionCheck(homeGeography),
             listServiceRegions: () => homeGeography.listServiceRegions(),
+            serviceAreaTimeZones: createServiceAreaTimeZoneReader(homeOnDecisionPool.queries),
           },
           customerIdentity: customerIdentity.application,
           // FIX-ID-007 (ADR-0012 R9 amendment): the organization is confirmed through the Supply
