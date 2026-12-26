@@ -302,8 +302,11 @@ export function failAuthorization(
   });
 }
 
-/** Why no hold exists: the provider did not take the request, or the request was never sent. */
-export const UNTAKEN_BASES = Object.freeze(['NOT_TAKEN', 'NEVER_SENT'] as const);
+/**
+ * Why no hold exists: the provider did not take the request, the request was never sent, or the
+ * provider made a hold of another amount and Fixora read there that this hold is gone (G-COM-005-15).
+ */
+export const UNTAKEN_BASES = Object.freeze(['NOT_TAKEN', 'NEVER_SENT', 'WRONG_HOLD_GONE'] as const);
 export type UntakenBasis = (typeof UNTAKEN_BASES)[number];
 
 /**
@@ -313,6 +316,9 @@ export type UntakenBasis = (typeof UNTAKEN_BASES)[number];
  * reads under the intent's lock. An unclear answer is no basis. It is a step of its own, not
  * `failAuthorization`, because nobody declined the card: it announces no
  * `PAYMENT_AUTHORIZATION_FAILED`, which Trust & Risk counts against the homeowner.
+ *
+ * `WRONG_HOLD_GONE` (FIX-COM-005 box 4, 2026-12-25, test money only) needs a kept read of the provider's
+ * record and a named person who confirms it: `ReconcilePayment` checks both before it calls this.
  */
 export function endUntakenAuthorization(
   payment: Payment,
@@ -325,7 +331,7 @@ export function endUntakenAuthorization(
     (UNTAKEN_BASES as readonly unknown[]).includes(input.basis),
     operation,
     'input.basis',
-    'NOT_TAKEN or NEVER_SENT',
+    'NOT_TAKEN, NEVER_SENT or WRONG_HOLD_GONE',
   );
   assertMove(payment, operation);
   return move(payment, operation);

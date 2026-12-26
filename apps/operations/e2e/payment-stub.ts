@@ -210,6 +210,8 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
   resolve: ['expected_version', 'reason'],
   'resolve-loose': ['expected_version', 'reason'],
+  'refund-retry': ['expected_version', 'reason'],
+  'refund-withdraw': ['expected_version', 'reason'],
   evaluate: ['expected_version'],
   release: ['expected_version', 'reason'],
   'customer-record': ['action', 'expected_version', 'reason'],
@@ -231,6 +233,14 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
   ['capture-check', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/check-again$/],
   ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
+  [
+    'refund-retry',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/([0-9a-f-]{36})\/retry$/,
+  ],
+  [
+    'refund-withdraw',
+    /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/([0-9a-f-]{36})\/withdraw$/,
+  ],
   ['payment-reconcile', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconcile$/],
   [
     'resolve',
@@ -256,6 +266,16 @@ export class PaymentStub {
   recentSignIn = true;
   /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
   providerAnswers = false;
+  /** What the provider's own record shows about a refund whose request was closed. */
+  refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /** The same about a charge or a hold whose request was closed. */
+  requestRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
+  /** The tries to charge carried different fees: the server lets nobody record the charge. */
+  feesDiffer = false;
+  /** The hold of another amount was reported as charged. */
+  holdCharged = false;
+  /** Something reported the refund as paid: it is not sent again. */
+  refundReportedPaid = false;
   /** The server's safety reads give no answer, so a release stays pending and is not sent. */
   safetyReadsFail = false;
   ineligible: string[] = [];
@@ -273,6 +293,12 @@ export class PaymentStub {
   chargeShown: 'equal' | 'other' = 'other';
   /** The fee of the charge is recorded: its amounts agreed, whatever an item shows. */
   feeRecorded = false;
+  /**
+   * The server answers first and reads the provider later: the page's own re-read still shows the older
+   * read, the next one shows the new. With `readsWait` it takes until the test says so.
+   */
+  readsWait = false;
+  private readonly waitingReads: (() => void)[] = [];
   /** Every matching request gets this answer, before anything is done. */
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
   /** The answers to "Make a new setup address", in turn: an address, or the code of a refusal. */
@@ -379,7 +405,10 @@ export class PaymentStub {
     if (id === null) return undefined;
     if (id[1] === 'payments') {
       const found = this.payments.find((p) => p.id === id[2]);
-      return found === undefined ? err(404, 'COMMERCE_PAYMENT_NOT_FOUND') : ok(found);
+      if (found === undefined) return err(404, 'COMMERCE_PAYMENT_NOT_FOUND');
+      const answer = ok({ ...found });
+      if (!this.readsWait) this.finishReads();
+      return answer;
     }
     const found = this.payouts.find((p) => p.id === id[2]);
     return found === undefined ? err(404, 'COMMERCE_PAYOUT_NOT_FOUND') : ok(found);
@@ -409,7 +438,7 @@ export class PaymentStub {
       const allowed = FIELDS[name] ?? [];
       const sent = Object.keys(fields).sort();
       const extra = sent.filter((f) => !allowed.includes(f));
-      const confirmsRead = name === 'payout-reconcile' && fields.action === 'CONFIRM';
+      const confirmsRead = name.endsWith('-reconcile') && fields.action === 'CONFIRM';
       if (
         allowed.some((f) => !sent.includes(f)) ||
         extra.some((f) => !(confirmsRead && f === 'provider_read_id'))
@@ -680,19 +709,43 @@ export class PaymentStub {
       ];
       payment.intents = [
         ...payment.intents,
-        stubIntent(this.counter, { command: 'RefundPayment', amount }),
+        stubIntent(this.counter, {
+          command: 'RefundPayment',
+          amount,
+          refund_id: uuid(9810 + this.counter),
+        }),
       ];
       return this.waiting({ payment, refund_id: uuid(9810 + this.counter) });
     }
+    if (name === 'refund-retry' || name === 'refund-withdraw') {
+      return this.moveRefund(name, payment, inner);
+    }
     const intent = payment.intents.find((i) => i.operation_id === fields.operation_id);
     if (intent === undefined) return err(404, 'COMMERCE_INTENT_NOT_FOUND');
+    // neither step is for the payer: not the question, not the confirmation
+    if (payment.payer_user_id === ME_ID) return err(403, 'COMMERCE_ACTOR_NOT_PERMITTED');
     const refused = (reason: string) =>
       err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    const refund = payment.refunds.find((r) => r.id === intent.refund_id);
+    if (intent.resolution === 'RECONCILIATION' && refund?.status === 'REQUESTED') {
+      return this.reconcileClosedRefund(payment, refund, intent, fields);
+    }
+    const waits =
+      (intent.command === 'CapturePayment' && payment.state === 'CAPTURE_PENDING') ||
+      (intent.command === 'AuthorizePayment' && payment.state === 'AUTHORIZATION_PENDING');
+    if (waits && intent.resolution === 'RECONCILIATION') {
+      return this.reconcileClosedRequest(payment, intent, fields);
+    }
     if (intent.resolution !== null) return refused('RESOLVED');
     const replace = (change: Partial<StubIntent>): void => {
       payment.intents = payment.intents.map((i) => (i === intent ? { ...i, ...change } : i));
     };
     if (fields.action === 'READ') {
+      // the first question found nothing, so the hold itself is read
+      if (intent.provider_read !== null) {
+        this.readProvider(payment, intent.operation_id, this.requestRead);
+        return this.waiting({ payment });
+      }
       replace({
         provider_answer: { status: 'CONFIRMED', amount: intent.amount, needs_confirmation: true },
       });
@@ -758,6 +811,142 @@ export class PaymentStub {
         version,
       },
     });
+  }
+
+  /** A refund the provider declined is sent again, or one that was never sent is withdrawn. */
+  private moveRefund(name: string, payment: StubPayment, id: string): ApiAnswer {
+    const refund = payment.refunds.find((r) => r.id === id);
+    if (refund === undefined) return err(404, 'COMMERCE_REFUND_NOT_FOUND');
+    const refused = (precondition: string) =>
+      err(409, 'COMMERCE_PRECONDITION_NOT_MET', { precondition });
+    const request = payment.intents.find((i) => i.refund_id === id);
+    if (refund.status !== 'REQUESTED' || refund.failed_at !== undefined) {
+      return refused('REFUND_NOT_REQUESTED');
+    }
+    const sent = request?.provider_answer.status !== 'NOT_ASKED';
+    if (name === 'refund-withdraw' && sent) return refused('REFUND_SENT');
+    if (name === 'refund-retry' && this.refundReportedPaid) return refused('REFUND_REPORTED_PAID');
+    payment.version += 1;
+    payment.refunds = payment.refunds.map((r) => (r === refund ? { ...r, failed_at: AT } : r));
+    this.closeItems(payment, request?.reconciliation_item_id);
+    if (name === 'refund-withdraw') return ok({ payment, refund_id: id });
+    const next = uuid(9810 + this.counter);
+    payment.refunds = [
+      ...payment.refunds,
+      {
+        id: next,
+        payment_id: payment.id,
+        amount: refund.amount,
+        status: 'REQUESTED',
+        requested_at: AT,
+        completed_at: null,
+      },
+    ];
+    payment.intents = [
+      ...payment.intents,
+      stubIntent(this.counter, {
+        command: 'RefundPayment',
+        amount: refund.amount,
+        refund_id: next,
+      }),
+    ];
+    return this.waiting({ payment, refund_id: next });
+  }
+
+  /** Stored after the page read the payment once more (`readsWait`). */
+  private readProvider(
+    payment: StubPayment,
+    operation: string,
+    found: NonNullable<StubIntent['provider_read']>['found'],
+  ): void {
+    const provider_read = { id: uuid(9950 + this.counter), found, read_at: AT };
+    const store = (): void => {
+      payment.intents = payment.intents.map((i) =>
+        i.operation_id === operation ? { ...i, provider_read } : i,
+      );
+    };
+    this.waitingReads.push(store);
+  }
+
+  finishReads(): void {
+    for (const store of this.waitingReads.splice(0)) store();
+  }
+
+  /** A refund whose request was closed: asked about, then recorded as paid by naming the read. */
+  private reconcileClosedRefund(
+    payment: StubPayment,
+    refund: StubPayment['refunds'][number],
+    intent: StubIntent,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    if (fields.action === 'READ') {
+      this.readProvider(payment, intent.operation_id, this.refundRead);
+      return this.waiting({ payment });
+    }
+    if (fields.provider_read_id !== intent.provider_read?.id) {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'READ_REPLACED' });
+    }
+    payment.version += 1;
+    payment.state = 'PARTIALLY_REFUNDED';
+    payment.refunds = payment.refunds.map((r) =>
+      r === refund
+        ? {
+            // recorded as paid: it is no longer given up
+            id: r.id,
+            payment_id: r.payment_id,
+            amount: r.amount,
+            status: 'COMPLETED' as const,
+            requested_at: r.requested_at,
+            completed_at: AT,
+          }
+        : r,
+    );
+    this.closeItems(payment, intent.reconciliation_item_id);
+    return ok({ payment, result: 'APPLIED' });
+  }
+
+  /** A charge or a hold whose request was closed: asked about, then settled by naming the read. */
+  private reconcileClosedRequest(
+    payment: StubPayment,
+    intent: StubIntent,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    const refused = (reason: string) =>
+      err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason });
+    if (fields.action === 'READ') {
+      this.readProvider(payment, intent.operation_id, this.requestRead);
+      return this.waiting({ payment });
+    }
+    const read = intent.provider_read;
+    if (read === null) return refused('NOTHING_TO_CONFIRM');
+    if (fields.provider_read_id !== read.id) return refused('READ_REPLACED');
+    const charge = intent.command === 'CapturePayment';
+    if (read.found !== (charge ? 'SUCCEEDED' : 'DECLINED')) return refused('NOTHING_TO_CONFIRM');
+    const judged = payment.reconciliation_items.some(
+      (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolved_by_user_id === ME_ID,
+    );
+    if (!charge && this.holdCharged) return refused('CHARGE_REPORTED');
+    if (charge && this.feesDiffer) return refused('FEES_DIFFER');
+    if (judged) return refused('SECOND_PERSON_NEEDED');
+    payment.version += 1;
+    payment.state = charge ? 'CAPTURED' : 'AUTH_FAILED';
+    if (charge) payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
+    this.closeItems(payment, intent.reconciliation_item_id);
+    return ok({ payment, result: 'APPLIED' });
+  }
+
+  private closeItems(payment: StubPayment, id: string | null | undefined): void {
+    payment.reconciliation_items = payment.reconciliation_items.map((i) =>
+      i.id === id && i.status === 'OPEN'
+        ? {
+            ...i,
+            status: 'RESOLVED' as const,
+            resolved_by_user_id: ME_ID,
+            resolved_at: AT,
+            version: i.version + 1,
+          }
+        : i,
+    );
   }
 
   private resolve(payment: StubPayment, id: string, fields: Record<string, unknown>): ApiAnswer {
