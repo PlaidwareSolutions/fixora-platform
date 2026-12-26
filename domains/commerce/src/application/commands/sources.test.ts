@@ -32,7 +32,7 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
 // G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -49,6 +49,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   // G-COM-002-9, G-COM-002-11 (b): a staff member settles an unclear customer record or payee
   // account through one shared path; its calls move no money
   'commands/record-recovery.ts',
+  // G-COM-002-11 (a): a payee's status and another setup address; neither is a recorded call
+  'commands/payee-setup-address.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
