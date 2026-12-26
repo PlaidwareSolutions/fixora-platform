@@ -43,6 +43,10 @@
         "$TURBO_ROOT$/domains/diagnosis-ai/src/**"
       ]
     },
+    "@fixora/worker#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/deploy/railway/**"]
+    },
     "@fixora/domain-marketplace-supply#test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/implementation/FIX-SUP-*-plan.md"]
