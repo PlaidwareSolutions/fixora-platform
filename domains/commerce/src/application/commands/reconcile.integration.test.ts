@@ -180,7 +180,7 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     expect(now.intents.map((intent) => intent.resolution)).toEqual(['RECONCILIATION']);
     expect(now.state).toBe('AUTHORIZATION_PENDING');
     expect(fake.scripts.authorize.callCount).toBe(1);
-    // G-COM-005-27: no command moves this hold, so the alert that shows it cannot be closed
+    // G-COM-005-29: no command moves this hold, so the alert that shows it cannot be closed
     const item = now.reconciliation_items[0];
     const closing = await appRejection(
       inTx((tx) =>

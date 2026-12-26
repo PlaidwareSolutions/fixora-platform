@@ -651,7 +651,7 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       expect(await finish()).toBe('stopped');
       expect(await report(call, 'DECLINED', true)).toBe('RECONCILIATION');
       expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
-      // G-COM-005-27: the payment still waits for that hold, so its last alert stays in sight
+      // G-COM-005-29: the payment still waits for that hold, so its last alert stays in sight
       if (kind === 'authorize') {
         await expect(closeItems(call.paymentId)).rejects.toMatchObject({
           details: { reason: 'REQUEST_STUCK' },

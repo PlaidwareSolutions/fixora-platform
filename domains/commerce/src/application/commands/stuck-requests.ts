@@ -75,11 +75,11 @@ async function isLastSignOfReportedCharge(
  *
  * - a hold or a charge that the provider made for another amount than asked;
  * - a hold whose id already carried another request, or whose answer and report disagree: no command
- *   moves it (G-COM-005-27);
+ *   moves it (G-COM-005-29);
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
  * - a charge that was sent and of which nothing proves that it took nothing, as `tookNothing` reads it:
  *   sent more than once, only a status read or a report declined it (the hold is gone, G-COM-005-14),
- *   or its id carried another request (G-COM-005-27). No command tries it again;
+ *   or its id carried another request (G-COM-005-29). No command tries it again;
  * - a charge the provider rejected at its only send: `RetryDeclinedCapture` tries it again and closes
  *   the item. An item of another kind (an unclear answer, a conflict) is a doubt a person must settle
  *   and close before that retry is allowed, so it is not held back;

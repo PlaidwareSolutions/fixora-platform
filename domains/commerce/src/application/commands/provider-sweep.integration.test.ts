@@ -642,7 +642,7 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       [],
     );
     expect(sends()).toBe(sent);
-    // G-COM-005-27: no command moves this hold, so the alert that shows it cannot be closed
+    // G-COM-005-29: no command moves this hold, so the alert that shows it cannot be closed
     const item = (await app.queries.getPaymentAsStaff(paymentId)).reconciliation_items[0];
     const closing = await appRejection(
       inTx((tx) =>

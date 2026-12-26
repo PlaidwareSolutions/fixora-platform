@@ -1016,7 +1016,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     });
   });
 
-  describe('G-COM-005-27: the id of the charge already carries another request (a defect)', () => {
+  describe('G-COM-005-29: the id of the charge already carries another request (a defect)', () => {
     async function mismatched(otherAnswer: ReturnType<typeof answer> | null): Promise<Held> {
       const p = await held();
       const ask = await captureAsked(p);

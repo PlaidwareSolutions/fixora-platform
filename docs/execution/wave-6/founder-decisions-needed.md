@@ -1302,7 +1302,7 @@ Example: staff refund $50, and Stripe answers that it did not take the request. 
 
 **Today:** only a person's `READ` (`ReconcilePayment`) sends such a request again; the background job and a repeated key do not. The checks before a send (the job, reports, earlier requests, what may still be refunded) apply, but none looks at the time. The page tells staff to look at the provider first when the first try is older than 24 hours. A payout, a customer record and a company account have a limit: 23 hours from the first claim, checked in the claim by the database's clock. **Remedy, not built:** the same limit for these three requests, and a rule for what ends such a request after it. Owner: the lead.
 
-### G-COM-005-27 A hold whose answer and report disagree, or whose request id was already used, has no way out (lead item; reproduced in the completion evidence of FIX-COM-005, 2026-12-25). **Blocks live keys.**
+### G-COM-005-29 A hold whose answer and report disagree, or whose request id was already used, has no way out (lead item; reproduced in the completion evidence of FIX-COM-005, 2026-12-25). **Blocks live keys.**
 
 Example: Fixora asks for a hold of $300 on Ben's card. The provider reports that it holds the money, and its own answer says that the card was declined. Nobody can say which is true. The same happens when, through a defect, the request number already carried another request.
 
@@ -1310,20 +1310,20 @@ Example: Fixora asks for a hold of $300 on Ben's card. The provider reports that
 - **Found and corrected 2026-12-25:** the item could be closed by hand, and then no list showed the payment. The last one now stays (`REQUEST_STUCK`), also for a charge that nothing proves took no money.
 - **Remedy, not built:** as for a hold of another amount (G-COM-005-15): Fixora reads at the provider that no hold is left, a named person confirms that read, and the payment ends. **Deadline:** before live keys. Owner: the lead.
 
-### G-COM-005-28 A new card can be held although a dispute shows that the wrong hold was charged (lead item; found by the join of #826, reproduced on `main`, 2026-12-25). **Blocks live keys.**
+### G-COM-005-30 A new card can be held although a dispute shows that the wrong hold was charged (lead item; found by the join of #826, reproduced on `main`, 2026-12-25). **Blocks live keys.**
 
 Example: Fixora asks for $300, the provider holds $280, and that hold is charged. The homeowner disputes the $280, and only the dispute reaches Fixora. A read then shows the hold as cancelled, staff confirm it, and the payment ends. The homeowner enters a card again and $300 is held: two charges for one job are possible.
 
 - **Why:** a reported charge of the wrong hold stops both steps (G-COM-005-15). The question reads charge reports only, not disputes. It needs a provider that contradicts itself, as G-COM-005-24 does; here the dispute is on record **before** the new card.
-- **Smallest fix, not built:** the same question also answers yes when a kept dispute report names this hold as the disputed charge. No migration. It keeps box 2 of FIX-COM-005 open. Owner: the lead.
+- **Smallest fix, not built:** the same question also answers yes when a kept dispute report names this hold as the disputed charge. No migration. It keeps box 2 of FIX-COM-005 open. Owner: the lead. #826 registers the same gap as G-COM-005-27: the pull request that merges second keeps one entry.
 
-### G-COM-005-29 A payout is refused for good after a refund that took nothing (lead item; found by the join of #826, read in the code, 2026-12-25). **Blocks live keys.**
+### G-COM-005-31 A payout is refused for good after a refund that took nothing (lead item; found by the join of #826, read in the code, 2026-12-25). **Blocks live keys.**
 
 Example: staff refund $50 by mistake, Fixora never sends it, and staff withdraw it. No money went back. Still the contractor's payout can never be released (`REFUND_RECORDED`).
 
 - **Why:** the release rule counts every refund of the payment, whatever became of it. For a refund that was paid this is on purpose: what the contractor's share then is has no answer yet (OD-W6-06). One that was withdrawn, never sent or refused changes no share.
 - **It fails closed:** nothing is paid too much; the contractor waits.
-- **Smallest fix, not built:** the release rule leaves out the refunds that took nothing, by the list the refund rules use (G-COM-002-23), at every one of its checks. A later report that such a refund was paid refuses the payout again. A declined refund that nobody sends again also needs an end: the withdrawal accepts a proven decline. It keeps box 4 of FIX-COM-005 open. Owner: the lead.
+- **Smallest fix, not built:** the release rule leaves out the refunds that took nothing, by the list the refund rules use (G-COM-002-23), at every one of its checks. A later report that such a refund was paid refuses the payout again. A declined refund that nobody sends again also needs an end: the withdrawal accepts a proven decline. It keeps box 4 of FIX-COM-005 open. Owner: the lead. #826 registers the same gap as G-COM-005-28: the pull request that merges second keeps one entry.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
