@@ -194,7 +194,7 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
         kind={campaign === undefined ? undefined : 'Campaign'}
         title={campaign === undefined ? 'Campaign' : campaign.display_name}
         lead="Where it stands, its next step, its versions and its runs."
-        again={{ label: 'Read the campaign again', onClick: refresh, disabled: reading }}
+        again={{ what: 'the campaign', onClick: refresh, disabled: reading }}
       />
       <p className="notice" data-testid="marketing-off">
         {MARKETING_OFF_TEXT}
@@ -266,14 +266,14 @@ export function CampaignScreen({ campaignId }: { readonly campaignId: string }) 
             </dl>
             {campaign.state === 'VALIDATED' ? (
               <p className="notice" data-testid="no-way-back">
-                A validated campaign cannot return to draft from this screen: no such command
-                exists. It waits for a second administrator.
+                A validated campaign cannot return to draft: there is no way to do it. It waits for
+                a second administrator.
               </p>
             ) : null}
             {campaign.state === 'SCHEDULED' ? (
               <p className="notice" data-testid="no-cancel">
-                A scheduled campaign cannot be cancelled from this screen: no such command exists.
-                Nothing is sent until its run is started by hand.
+                A scheduled campaign cannot be cancelled: there is no way to do it. Nothing is sent
+                until its run is started by hand.
               </p>
             ) : null}
           </section>

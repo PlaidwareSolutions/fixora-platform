@@ -7,6 +7,7 @@ import { type ReactNode, useSyncExternalStore } from 'react';
 import { type KeptDenial, navigationFor } from '../lib/access';
 import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ShellContext, actionsAllowed } from '../lib/shell-context';
+import { NotForRealData } from './common/not-for-real-data';
 import { MainMenu } from './main-menu';
 import { SignOutButton } from '@fixora/staff-shell';
 
@@ -87,6 +88,7 @@ export function ShellView({
             </li>
           </ul>
         </MainMenu>
+        <NotForRealData place="menu" />
       </header>
       <main id="main">
         {offline ? (
@@ -123,6 +125,9 @@ export function ShellView({
           </ShellContext.Provider>
         </div>
       </main>
+      <footer className="test-foot">
+        <NotForRealData place="page" />
+      </footer>
     </div>
   );
 }

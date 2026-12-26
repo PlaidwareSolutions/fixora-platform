@@ -22,7 +22,7 @@ import { useShell } from '../../lib/shell-context';
 import { whenText } from '../../lib/when';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
-import { Changes, Empty, Reading, ScreenHead } from '../common/screen';
+import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import {
   ChangeForm,
   DecisionForm,
@@ -68,7 +68,6 @@ function Flag({
       <div className="record-head">
         <div>
           <h2 id={`flag-${key}`}>{plainName(key)}</h2>
-          <code className="raw">{key}</code>
         </div>
         {rollout === undefined ? null : <span className="chip">Proposal waiting</span>}
       </div>
@@ -82,13 +81,14 @@ function Flag({
           <dt>Version</dt>
           <dd data-testid={`${key}-version`}>
             {flag.version === 0
-              ? 'none yet: no state, so it is off everywhere'
+              ? 'none yet: it is off everywhere'
               : `${String(flag.version)}, since ${at(flag.updated_at)}`}
           </dd>
         </div>
       </dl>
       <h3>Rules in force</h3>
       <RuleList rules={flag.rules} testId={`${key}-rules`} />
+      <Codes title="Its name in the code" items={[{ name: plainName(key), code: key }]} />
       {rollout === undefined ? null : (
         <section
           className="part"
@@ -236,18 +236,18 @@ export function FlagsScreen() {
       <ScreenHead
         title="Feature flags"
         lead="Which of two versions of the code a request gets while a change is rolled out."
-        again={{ label: 'Read the flags again', onClick: refresh, disabled: reading }}
+        guard="A flag never grants a permission, records consent or replaces a safety or business rule: those stay on the server whatever a flag says."
+        again={{ what: 'the flags', onClick: refresh, disabled: reading }}
         aboutTitle="What a flag can and cannot do"
         about={
           <>
             <p data-testid="release-control-only">
               A feature flag selects between two versions of the code while a change is rolled out.
-              It never grants a permission, records consent or replaces a safety or business rule:
-              those stay on the server whatever a flag says. Only flags declared in code are listed;
-              a new flag is added in code, not here.
+              Only flags the engineers have built into the service are listed; a new one is added by
+              them, not here.
             </p>
             <p data-testid="no-exposure">
-              How many requests each flag turned on is not shown yet: no read of it exists.
+              How many requests each flag turned on is not shown yet: the service does not offer it.
             </p>
           </>
         }
@@ -274,7 +274,9 @@ export function FlagsScreen() {
       {state.phase === 'ready' ? (
         state.data.feature_flags.length === 0 ? (
           <div data-testid="no-flags">
-            <Empty icon="flag" title="No flag is declared in code yet." />
+            <Empty icon="flag" title="No feature flag yet.">
+              A flag appears here once the engineers have built it into the service.
+            </Empty>
           </div>
         ) : (
           state.data.feature_flags.map((flag) => (

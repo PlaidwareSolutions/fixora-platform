@@ -71,6 +71,29 @@ test('email, code, the two admission reads, then the shell with the bearer only'
   await axe(page);
 });
 
+test('rule R-1 is said once on every screen: at the end of the side menu, or of the page on a phone', async ({
+  page,
+}) => {
+  await stub(page, STAFF_ME);
+  await page.goto('/manage');
+  await signInWithEmailCode(page);
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  const said = page.getByTestId('r1-notice').filter({ visible: true });
+  const inMenu = page.getByRole('banner').getByTestId('r1-notice');
+  const atEnd = page.getByRole('contentinfo').getByTestId('r1-notice');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(said).toHaveCount(1);
+  await expect(inMenu).toBeVisible();
+  await inMenu.getByText('Test version: not for real data').click();
+  await expect(inMenu).toContainText('do not use this with real data');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(said).toHaveCount(1);
+  await expect(atEnd).toBeVisible();
+  await atEnd.getByText('Test version: not for real data').click();
+  await expect(atEnd).toContainText('do not use this with real data');
+  await axe(page);
+});
+
 test('a deep link is kept through sign-in: the address never changes', async ({ page }) => {
   expectConsoleErrors(/Failed to load resource: .* 404/);
   await stub(page, STAFF_ME);

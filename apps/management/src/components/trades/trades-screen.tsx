@@ -13,7 +13,7 @@ import { dayText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import { OutcomeNotice } from '../common/outcome';
 import { RefusalNotice } from '../common/refusal-notice';
-import { Changes, Empty, Reading, ScreenHead } from '../common/screen';
+import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import {
   CreateSkillForm,
   CreateTradeForm,
@@ -69,7 +69,6 @@ function SkillRow({
     <li data-skill={skill.skill_code}>
       <div className="row-text">
         <span className="row-title">{plainName(skill.skill_code)}</span>
-        <code className="raw">{skill.skill_code}</code>
       </div>
       <State retiredAt={skill.retired_at} withTrade={tradeRetired} />
       {/* a retired trade's skills are retired with it, so they offer no control */}
@@ -99,7 +98,6 @@ function TradeView({
       <div className="record-head">
         <div>
           <h2 id={`trade-${trade.id}`}>{plainName(trade.trade_code)}</h2>
-          <code className="raw">{trade.trade_code}</code>
         </div>
         <State retiredAt={trade.retired_at} />
       </div>
@@ -112,6 +110,15 @@ function TradeView({
           ))}
         </ul>
       )}
+      <Codes
+        items={[
+          { name: plainName(trade.trade_code), code: trade.trade_code },
+          ...trade.skills.map((skill) => ({
+            name: plainName(skill.skill_code),
+            code: skill.skill_code,
+          })),
+        ]}
+      />
       {context === undefined || !active ? null : (
         <Changes label={`Change ${plainName(trade.trade_code)}`}>
           <CreateSkillForm key={`s${trade.id}`} context={context} trade={trade} />
@@ -175,12 +182,13 @@ export function TradesScreen() {
       <ScreenHead
         title="Trades and skills"
         lead="The kinds of work the service knows, and the skills under each."
-        again={{ label: 'Read the trades again', onClick: refresh, disabled: reading }}
+        guard="A trade or skill is a code. Once created it can only be retired, never renamed or deleted."
+        again={{ what: 'the trades', onClick: refresh, disabled: reading }}
         aboutTitle="How codes work"
         about={
           <p data-testid="codes-only">
-            Trades and skills are codes. No list is decided yet, so none is offered here: a code is
-            typed exactly, and once created it can only be retired, never renamed or deleted.
+            No list of trades and skills is decided yet, so none is offered here: a code is typed
+            exactly.
           </p>
         }
       />

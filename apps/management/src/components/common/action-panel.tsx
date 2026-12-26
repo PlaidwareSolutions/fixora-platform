@@ -9,7 +9,7 @@ import { useShell } from '../../lib/shell-context';
 
 /** The sign-in rule of a power action, said once for every screen (FIX-MGMT-014 D-1). */
 export const POWER_TEXT =
-  'This is a power action: the server asks for a sign-in from the last 15 minutes, and if yours is older you are asked to sign in again first; what you typed is kept.';
+  'This change needs a sign-in from the last 15 minutes: if yours is older, you are asked to sign in again first. What you typed is kept.';
 
 /**
  * What every confirmation says under its statement (FIX-MGMT-014 D-1, D-4; specification section
@@ -30,7 +30,7 @@ export function ConfirmationFacts({
     <div className="facts" data-testid={`${id}-facts`}>
       {reason === null ? (
         <p data-fact="no-reason">
-          This command records no reason: it takes none. The audit history records it as a new
+          No reason is recorded: this change takes none. The audit history records it as a new
           entry, with your name, the time and what it changed; no earlier entry is edited.
         </p>
       ) : (

@@ -261,7 +261,7 @@ export function GrantEntitlementForm({
         <option value="">Choose one</option>
         {open.map((k) => (
           <option key={k} value={k}>
-            {k}
+            {plainName(k)}
           </option>
         ))}
       </select>
@@ -317,7 +317,7 @@ export function RevokeEntitlementForm({
     >
       <ReasonField
         id={`${id}-input`}
-        label={`Reason code for revoking ${entitlement.entitlement_key}`}
+        label={`Reason code for revoking ${plainName(entitlement.entitlement_key)}`}
         value={reason}
         onChange={setReason}
       />
@@ -351,7 +351,7 @@ export function CreateIntegrationForm({
       statement={
         <>
           <p>
-            This creates a DRAFT integration of {partnerName} with the adapter label{' '}
+            This creates a draft integration of {partnerName} with the label{' '}
             <code data-testid={`${id}-key`}>{key}</code>. Nothing is sent to the partner until it is
             configured, tested and activated.
           </p>
@@ -369,7 +369,7 @@ export function CreateIntegrationForm({
     >
       <Field
         id={`${id}-input`}
-        label={`Adapter label for ${partnerName}`}
+        label={`Integration label for ${partnerName}`}
         hint="Lower-case letters, digits and hyphens; at most 64 characters."
         value={key}
         problem={labelProblem(key)}
@@ -402,8 +402,9 @@ export function ConfigureForm({
       statement={
         <>
           <p>
-            This moves {integration.adapter_key} from {integration.state} to CONFIGURED. It needs at
-            least one credential reference; it sends nothing to the partner. A test comes next.
+            This moves {plainName(integration.adapter_key)} from {plainName(integration.state)} to
+            Configured. It needs at least one credential reference; it sends nothing to the partner.
+            A test comes next.
           </p>
         </>
       }
@@ -438,16 +439,16 @@ export function TestForm({
       statement={
         <>
           <p>
-            This asks the partner for a connection test. A pass leaves {integration.adapter_key} in
-            TESTING, ready to activate; a refusal or an unclear answer moves it to FAILED. An
-            unclear answer is never a pass.
+            This asks the partner for a connection test. A pass leaves{' '}
+            {plainName(integration.adapter_key)} in Testing, ready to activate; a refusal or an
+            unclear answer moves it to Failed. An unclear answer is never a pass.
           </p>
         </>
       }
       valid
       send={() => testIntegration(context.deps, integration)}
       done={(data, replayed) => ({
-        title: `The test answered ${data.outcome}`,
+        title: `The test answered: ${plainName(data.outcome).toLowerCase()}`,
         detail: `${after(data.integration)}${applied(replayed)}`,
       })}
     />
@@ -475,9 +476,9 @@ export function ActivateForm({
       statement={
         <>
           <p>
-            This moves {integration.adapter_key} from TESTING to ACTIVE. Deliveries the partner is
-            entitled to start going to its endpoints. The server allows it only on the pass of the
-            last test.
+            This moves {plainName(integration.adapter_key)} from Testing to Active. Deliveries the
+            partner is entitled to start going to its endpoints. The server allows it only on the
+            pass of the last test.
           </p>
         </>
       }
@@ -544,8 +545,9 @@ export function ReasonedMoveForm({
       statement={
         <>
           <p>
-            This moves {integration.adapter_key} from {integration.state} to {text.to} with the
-            reason <code data-testid={`${id}-reason`}>{reason}</code>. {text.effect}
+            This moves {plainName(integration.adapter_key)} from {plainName(integration.state)} to{' '}
+            {plainName(text.to)} with the reason <code data-testid={`${id}-reason`}>{reason}</code>.{' '}
+            {text.effect}
           </p>
         </>
       }
@@ -561,7 +563,7 @@ export function ReasonedMoveForm({
     >
       <ReasonField
         id={`${id}-input`}
-        label={`Reason code to ${move} ${integration.adapter_key}`}
+        label={`Reason code to ${move} ${plainName(integration.adapter_key)}`}
         value={reason}
         onChange={setReason}
       />
@@ -592,8 +594,8 @@ export function RegisterEndpointForm({
         <>
           <p>
             This registers <code data-testid={`${id}-url`}>{url}</code> as a webhook endpoint of{' '}
-            {integration.adapter_key}. The server checks the destination first and refuses an
-            address it does not allow. Afterwards only the scheme and host are shown.
+            {plainName(integration.adapter_key)}. The server checks the destination first and
+            refuses an address it does not allow. Afterwards only the scheme and host are shown.
           </p>
         </>
       }
@@ -609,7 +611,7 @@ export function RegisterEndpointForm({
     >
       <Field
         id={`${id}-input`}
-        label={`Endpoint address for ${integration.adapter_key}`}
+        label={`Endpoint address for ${plainName(integration.adapter_key)}`}
         hint="An https address with no user name, password, query or fragment."
         value={url}
         problem={addressProblem(url)}
@@ -642,8 +644,9 @@ export function RetireEndpointForm({
       statement={
         <>
           <p>
-            This retires the endpoint {endpointName(endpoint)} of {integration.adapter_key}: nothing
-            more is delivered to it. The server refuses while a signing reference still names it.
+            This retires the endpoint {endpointName(endpoint)} of{' '}
+            {plainName(integration.adapter_key)}: nothing more is delivered to it. The server
+            refuses while a signing reference still names it.
           </p>
         </>
       }
@@ -684,7 +687,7 @@ export function SendTestDeliveryForm({
       statement={
         <>
           <p>
-            This queues one signed test delivery (WEBHOOK_TEST) of {integration.adapter_key} to the
+            This queues one signed test delivery of {plainName(integration.adapter_key)} to the
             endpoint {endpointName(endpoint)}. It is sent like any other delivery, so it may take a
             moment, and it is retried if the partner does not answer. Nothing else changes.
           </p>
@@ -694,7 +697,7 @@ export function SendTestDeliveryForm({
       send={() => sendTestDelivery(context.deps, integration.id, endpoint.id)}
       done={(data, replayed) => ({
         title: 'The test delivery was queued',
-        detail: `Its state is ${data.state}.${applied(replayed)}`,
+        detail: `It is now ${plainName(data.state).toLowerCase()}.${applied(replayed)}`,
       })}
     />
   );
@@ -744,7 +747,8 @@ export function RotateCredentialForm({
         <>
           {adding ? (
             <p>
-              This adds a {chosenPurpose} reference
+              This adds a reference for{' '}
+              {chosenPurpose === undefined ? '' : plainName(chosenPurpose).toLowerCase()}
               {chosenPurpose === 'OUTBOUND_SIGNING' && endpoint !== undefined
                 ? ` for ${endpointName(endpoint)}`
                 : ''}{' '}
@@ -799,7 +803,7 @@ export function RotateCredentialForm({
         <option value="">None: only retire one</option>
         {PURPOSES.map((p) => (
           <option key={p} value={p}>
-            {p}
+            {plainName(p)}
           </option>
         ))}
       </select>
@@ -824,7 +828,7 @@ export function RotateCredentialForm({
       ) : null}
       <Field
         id={`${id}-variable-input`}
-        label={`Railway variable name for ${integration.adapter_key}`}
+        label={`Railway variable name for ${plainName(integration.adapter_key)}`}
         hint="The name of the variable that holds the secret, never the secret: INTEGRATION_SECRET_ then capital words joined by underscores."
         value={variable}
         problem={variableProblem(variable)}
@@ -887,13 +891,13 @@ export function ResolveItemForm({
         resetCode();
         return {
           title: 'The item was resolved',
-          detail: `${data.kind}: ${String(data.resolution_code)}.${applied(replayed)}`,
+          detail: `${plainName(data.kind)}: ${String(data.resolution_code)}.${applied(replayed)}`,
         };
       }}
     >
       <ReasonField
         id={`${id}-input`}
-        label={`Resolution code for this ${kind} item`}
+        label={`Resolution code for this ${plainName(kind)} item`}
         value={code}
         onChange={setCode}
       />

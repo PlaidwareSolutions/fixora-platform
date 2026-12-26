@@ -36,22 +36,60 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+/* a warning that protects someone: open, under what the screen is */
+.guard {
+  max-width: 44rem;
+  margin: 0.5rem 0 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--accent);
+}
+/* the codes behind the plain names: a small list in a closed line */
+.workspace main .codes {
+  margin: 0.25rem 0 0;
+}
+.codes > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.rows .codes {
+  position: relative;
+}
+/* the test version, said once: at the end of the side menu, or of the page where that is a button */
+.workspace .test-version {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.workspace .test-version > summary {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.workspace header.shell > .test-version {
+  display: none;
+}
+.test-foot {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1rem 1rem;
+}
+@media (min-width: 64rem) {
+  .workspace header.shell > .test-version {
+    display: block;
+    padding: 0 0.875rem;
+  }
+  .workspace > .test-foot {
+    display: none;
+  }
+}
 .page-head .raw {
   display: block;
   margin-top: 0.25rem;
 }
-.head-notes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.5rem;
+.workspace main details.about {
   margin: -0.75rem 0 1rem;
-}
-.head-notes > details.more {
-  margin: 0;
-}
-/* an opened note takes the whole line, under both summaries */
-.head-notes > details.more[open] {
-  flex-basis: 100%;
 }
 .workspace main details.more > :not(summary) {
   max-width: 44rem;

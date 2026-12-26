@@ -37,8 +37,8 @@ import {
 const REFUSED_STATUS = /Failed to load resource/;
 const BASE = '/api/v1/manage/analytics';
 const HOME = '/manage/analytics';
-const READ_ALL = 'Read the analytics again';
-const READ_ONE = 'Read the metric again';
+const READ_ALL = 'Refresh the analytics';
+const READ_ONE = 'Refresh the metric';
 /** Every count the stub stores: none may reach the page while it is withheld. */
 const STORED = ['4711', '812', '137', '9043', '5120'];
 
@@ -116,14 +116,14 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
       'Every count, rate and density is withheld while the server gives no',
     );
     await expect(page.getByTestId('counts-state')).toHaveText('Up to date');
-    const rows = page.getByTestId('metrics').locator('tbody tr');
+    const rows = page.getByTestId('metrics').locator('li');
     await expect(rows).toHaveCount(5);
     await expect(page.locator('[data-metric][data-recorded="yes"]')).toHaveCount(2);
     await expect(page.locator('[data-metric="MANUAL_DISPATCHES"]')).toContainText(
-      'Not recorded: it has no figures yet',
+      'Not in use yet, so it has no figures',
     );
     await expect(page.locator('[data-metric="HUMAN_REVIEW_RATE"]')).toContainText(
-      'fixora.diagnosis_ai.human_review_requested over fixora.diagnosis_ai.ai_analysis_completed',
+      'Compares: human review requested, with: AI analysis completed.',
     );
     const shown = await figures(page, 'newest-figures');
     expect(shown).toHaveLength(5);
@@ -233,12 +233,12 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     ).toEqual(['define-metric-reason']);
     await expect(trigger(page, 'define-metric')).toBeDisabled();
     const statement = await review(page, 'define-metric', 'On the reviewed list');
-    await expect(statement).toContainText('This records version 1 of');
+    await expect(statement).toContainText('This puts into use version 1 of');
     await expect(statement).toContainText(
       'fixora.marketplace_fulfillment.manual_dispatch_required',
     );
-    await expect(statement).toContainText('A recorded version is never edited or removed');
-    await confirm(page, 'define-metric', 'The version was recorded');
+    await expect(statement).toContainText('A version in use is never edited or removed');
+    await confirm(page, 'define-metric', 'The version is in use');
     await expect(page.getByTestId('figures-none')).toBeVisible();
     await expect(page.getByTestId('metric-not-recorded')).toHaveCount(0);
     await expect(panel(page, 'define-metric')).toHaveCount(0);
@@ -256,7 +256,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     const second = await review(page, 'define-metric', 'Meaning changed in review');
     await expect(second).toContainText('This records version 2 of');
     await expect(second).toContainText('The figures of version 1 are kept');
-    await confirm(page, 'define-metric', 'Version 2 of Manual dispatches is recorded');
+    await confirm(page, 'define-metric', 'Version 2 of Manual dispatches is in use');
     expect(analytics.commands()[1]?.body).toEqual({
       expected_version: 1,
       reason: 'Meaning changed in review',
@@ -319,7 +319,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
         : answer(request);
     await page.getByRole('button', { name: READ_ALL }).click();
     await expect(page.getByText('The analytics could not be read again')).toBeVisible();
-    await expect(page.getByTestId('metrics').locator('tbody tr')).toHaveCount(5);
+    await expect(page.getByTestId('metrics').locator('li')).toHaveCount(5);
     await expect(trigger(page, 'rebuild-projection')).toBeDisabled();
     await axe(page);
     stubs.handler = answer;

@@ -128,7 +128,7 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
         title={entry === undefined ? 'Metric' : metricWords(entry.metric_key)}
         code={entry?.metric_key}
         lead="What it counts, its figures by period and by service region."
-        again={{ label: 'Read the metric again', onClick: refresh, disabled: reading }}
+        again={{ what: 'the metric', onClick: refresh, disabled: reading }}
         aboutTitle="When a figure is shown"
         about={
           entry === undefined ? undefined : (
@@ -164,8 +164,8 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
           <section aria-labelledby="metric-versions">
             <h2 id="metric-versions">Versions</h2>
             <p className="help">
-              Named in: {sourceWords(entry.source)}. A changed meaning is a new version; a recorded
-              one is never edited.
+              Named in: {sourceWords(entry.source)}. A changed meaning is a new version; one in use
+              is never edited.
             </p>
             <TableWrap stack label="Versions on the reviewed list">
               <table data-testid="versions">
@@ -175,7 +175,7 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
                     <th scope="col">Version</th>
                     <th scope="col">Kind</th>
                     <th scope="col">Events counted</th>
-                    <th scope="col">Recorded</th>
+                    <th scope="col">In use since</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -191,8 +191,8 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
                       <td data-label="Events counted">
                         <Events version={version} />
                       </td>
-                      <td data-label="Recorded">
-                        {version.defined_at === null ? 'Not recorded' : at(version.defined_at)}
+                      <td data-label="In use since">
+                        {version.defined_at === null ? 'Not in use' : at(version.defined_at)}
                       </td>
                     </tr>
                   ))}
@@ -200,14 +200,14 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
               </table>
             </TableWrap>
             {context === undefined || !canDefine || next === undefined ? null : (
-              <Changes label="Record a version">
+              <Changes label="Start using a version">
                 <DefineForm context={context} metric={entry} next={next} />
               </Changes>
             )}
           </section>
           {metric === undefined || density === undefined ? (
             <p className="notice" data-testid="metric-not-recorded">
-              No version of this metric is recorded, so it has no figures and none was asked for.
+              No version of this metric is in use yet, so it has no figures and none was asked for.
             </p>
           ) : (
             <>

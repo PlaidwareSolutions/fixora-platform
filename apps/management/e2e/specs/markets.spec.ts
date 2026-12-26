@@ -302,7 +302,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await context.setOffline(false);
     const first = page.getByRole('button', { name: 'Review and confirm' }).first();
     await expect(first).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Read the markets again' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Refresh the markets' })).toBeDisabled();
     await expect(panel(page, `region-state-${REGION_ID}`).getByRole('button')).toBeDisabled();
     await expect(panel(page, `region-state-${REGION_ID}`).getByRole('button')).toBeEnabled({
       timeout: 10_000,

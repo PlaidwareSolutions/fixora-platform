@@ -69,7 +69,12 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await enter(page, ts);
     await ready(page);
     await expect(trade(page, 'PLUMBING').getByTestId('state').first()).toHaveText('Active');
-    await expect(trade(page, 'PLUMBING').locator('[data-skill="LEAK_REPAIR"] code')).toBeVisible();
+    await expect(trade(page, 'PLUMBING').locator('[data-skill="LEAK_REPAIR"]')).toBeVisible();
+    // the codes themselves are one line lower, for who needs them
+    await expect(trade(page, 'PLUMBING').locator('[data-codes] code')).toContainText([
+      'PLUMBING',
+      'LEAK_REPAIR',
+    ]);
     await expect(trade(page, 'OLD_TRADE').getByTestId('state').first()).toHaveText(
       'Retired on 20 Nov 2026',
     );
@@ -97,7 +102,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await page.getByLabel('New trade code').fill('HVAC');
     const statement = await review(page, 'create-trade');
     await expect(statement.getByTestId('create-trade-code')).toHaveText('HVAC');
-    await expect(statement).toContainText('power action');
+    await expect(statement).toContainText('sign-in from the last 15 minutes');
     expect(posts(ts)).toEqual([]);
     await confirm(page, 'create-trade');
     await expect(page.getByTestId('outcome')).toContainText('The trade was created');
@@ -105,11 +110,15 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await expect(page.getByLabel('New trade code')).toHaveValue('');
 
     const id = `create-skill-${TRADE_ID}`;
-    await page.getByLabel('New skill code for PLUMBING').fill('PIPE_FITTING');
+    await page.getByLabel('New skill code for Plumbing').fill('PIPE_FITTING');
     await expect((await review(page, id)).getByTestId(`${id}-code`)).toHaveText('PIPE_FITTING');
     await confirm(page, id);
     await expect(page.getByTestId('outcome')).toContainText('PIPE_FITTING under PLUMBING');
-    await expect(trade(page, 'PLUMBING').locator('[data-skill="PIPE_FITTING"] code')).toBeVisible();
+    await expect(trade(page, 'PLUMBING').locator('[data-skill="PIPE_FITTING"]')).toBeVisible();
+    await openAll(page);
+    await expect(
+      trade(page, 'PLUMBING').locator('[data-codes]').getByText('PIPE_FITTING', { exact: true }),
+    ).toBeVisible();
 
     expect(posts(ts).map((r) => [r.path, r.body])).toEqual([
       ['/api/v1/manage/trades', { trade_code: 'HVAC' }],
@@ -187,7 +196,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await ready(page);
 
     const skillPanel = `retire-skill-${SKILL_ID}`;
-    await page.getByLabel('Reason code for retiring LEAK_REPAIR of PLUMBING').fill('MISTYPED');
+    await page.getByLabel('Reason code for retiring Leak repair of Plumbing').fill('MISTYPED');
     await expect((await review(page, skillPanel)).getByTestId(`${skillPanel}-reason`)).toHaveText(
       'MISTYPED',
     );
@@ -199,7 +208,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await expect(panel(page, skillPanel)).toHaveCount(0);
 
     const tradePanel = `retire-trade-${TRADE_ID}`;
-    await page.getByLabel('Reason code for retiring PLUMBING').fill('NO_LONGER_OFFERED');
+    await page.getByLabel('Reason code for retiring Plumbing').fill('NO_LONGER_OFFERED');
     const statement = await review(page, tradePanel);
     await expect(statement).toContainText('It has no active skill.');
     await confirm(page, tradePanel);
@@ -223,7 +232,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await enter(page, ts);
     await ready(page);
     const tradePanel = `retire-trade-${TRADE_ID}`;
-    await page.getByLabel('Reason code for retiring PLUMBING').fill('NO_LONGER_OFFERED');
+    await page.getByLabel('Reason code for retiring Plumbing').fill('NO_LONGER_OFFERED');
     await expect(await review(page, tradePanel)).toContainText(
       'Its active skill is retired with it: no technician can be given it afterwards.',
     );

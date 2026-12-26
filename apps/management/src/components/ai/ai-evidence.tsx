@@ -110,10 +110,9 @@ export function CostView({ evidence }: { readonly evidence: Evidence<AiCostRespo
           )}
         </>
       )}
-      <details className="more">
-        <summary>What this cost is and is not</summary>
-        <p data-testid="cost-standing">{COST_STANDING_TEXT}</p>
-      </details>
+      <p className="help" data-testid="cost-standing">
+        {COST_STANDING_TEXT}
+      </p>
     </section>
   );
 }

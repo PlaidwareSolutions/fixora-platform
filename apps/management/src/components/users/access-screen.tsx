@@ -120,11 +120,6 @@ export function UserRows({
                     .join(', ')}
               . Created {dayText(user.created_at)}.
             </span>
-            {user.role_assignments.length === 0 ? null : (
-              <code className="raw">
-                {user.role_assignments.map((assignment) => assignment.role_key).join(', ')}
-              </code>
-            )}
           </div>
           <span className="chip" data-tone={STATUS_TONE[user.status]}>
             {STATUS_TEXT[user.status]}
@@ -331,7 +326,6 @@ function Proposals({
               <h3>
                 {request.kind === 'assign' ? 'Give' : 'Take away'} {plainName(request.role_key)}
               </h3>
-              <code className="raw">{request.role_key}</code>
               <p className="help">
                 For{' '}
                 <Link href={`/manage/access/${request.user_id}`} title={request.user_id}>
@@ -363,7 +357,7 @@ function Proposals({
         })
       )}
       <details className="more">
-        <summary>Why two people are needed</summary>
+        <summary>How a staff role change is approved</summary>
         <p>
           A staff role is given or taken only when one administrator proposes it and another
           approves it. The proposer may not approve; the person who would receive a role may not
@@ -429,9 +423,10 @@ export function AccessScreen() {
       <ScreenHead
         title="Accounts and access"
         lead="Who has an account, which roles it holds, and the role changes waiting for approval."
+        guard="Every lookup by email and every reveal of contact addresses is recorded."
         again={
           canReadRoles
-            ? { label: 'Read the role changes again', onClick: refresh, disabled: reading }
+            ? { what: 'the role changes', onClick: refresh, disabled: reading }
             : undefined
         }
         aboutTitle="What is shown of a person"

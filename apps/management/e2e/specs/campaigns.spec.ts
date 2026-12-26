@@ -41,8 +41,8 @@ const REFUSED_STATUS = /Failed to load resource/;
 const BASE = '/api/v1/manage/growth';
 const LIST = '/manage/campaigns';
 const DETAIL = `${LIST}/${SEEDED_CAMPAIGN}`;
-const READ_LIST = 'Read the campaigns again';
-const READ_ONE = 'Read the campaign again';
+const READ_LIST = 'Refresh the campaigns';
+const READ_ONE = 'Refresh the campaign';
 
 async function enter(
   page: Page,
@@ -298,7 +298,9 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await page.locator(`#${create}-name`).fill('Spring roof check');
     const made = await review(page, create, 'The spring reminder');
     await expect(made).toContainText('A draft sends nothing and reaches nobody');
-    await expect(page.getByTestId(`${create}-facts`)).not.toContainText('power action');
+    await expect(page.getByTestId(`${create}-facts`)).not.toContainText(
+      'sign-in from the last 15 minutes',
+    );
     await axe(page);
     await confirm(page, create, 'The campaign was created');
     expect(campaigns.commands()[2]?.body).toEqual({
@@ -379,7 +381,9 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
       `This approves version 1 of Spring roof check, with you as the second person, and schedules its run for ${FUTURE_TEXT}.`,
     );
     await expect(approve).toContainText('A scheduled campaign cannot be cancelled here');
-    await expect(page.getByTestId('approve-facts')).toContainText('power action');
+    await expect(page.getByTestId('approve-facts')).toContainText(
+      'sign-in from the last 15 minutes',
+    );
     await axe(page);
     await confirm(page, 'approve', 'The campaign was approved and scheduled');
     expect(campaigns.commands()[5]?.path).toBe(`${BASE}/campaigns/${id}/schedule`);
@@ -403,7 +407,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await expect(start).toContainText(
       `the approver scheduled it for ${FUTURE_TEXT}, and the server does not hold a run until then`,
     );
-    await expect(page.getByTestId('start-facts')).toContainText('power action');
+    await expect(page.getByTestId('start-facts')).toContainText('sign-in from the last 15 minutes');
     await confirm(page, 'start', 'The run was started');
     expect(campaigns.commands()[6]?.path).toBe(`${BASE}/campaigns/${id}/run`);
     expect(campaigns.commands()[6]?.body).toEqual({
@@ -424,7 +428,9 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
 
     const pause = await review(page, 'pause', 'Wrong season wording');
     await expect(pause).toContainText('A paused campaign cannot be resumed here');
-    await expect(page.getByTestId('pause-facts')).not.toContainText('power action');
+    await expect(page.getByTestId('pause-facts')).not.toContainText(
+      'sign-in from the last 15 minutes',
+    );
     await confirm(page, 'pause', 'The campaign was paused');
     expect(campaigns.commands()[7]?.path).toBe(`${BASE}/campaigns/${id}/pause`);
     await oneReady(page, 'Spring roof check', 'PAUSED');

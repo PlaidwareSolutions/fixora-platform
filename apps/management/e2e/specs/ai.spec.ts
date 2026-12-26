@@ -122,8 +122,8 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     await expect(page.getByTestId('active-set')).toContainText(R1);
     await expect(page.getByTestId('active-since')).toContainText('Evidence reference: EVAL-1.');
     await expect(page.getByText('the others are not visible from here')).toBeVisible();
-    await expect(page.getByTestId('governed')).toContainText(
-      'a person still reviews the result where review is required and the deterministic safety rules still apply',
+    await expect(page.getByTestId('guard')).toContainText(
+      'a person still reviews the result where review is required and the fixed safety rules still apply',
     );
     await expect(page.getByTestId('not-here')).toContainText('the server refuses a model switch');
     await expect(page.getByTestId('evidence-note')).toContainText(
@@ -203,7 +203,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     await expect(page.getByTestId(`${id}-evidence-stated`)).toContainText(
       'EVAL-42. It is recorded as typed; nothing checks',
     );
-    await expect(page.getByTestId(`${id}-facts`)).toContainText('power action');
+    await expect(page.getByTestId(`${id}-facts`)).toContainText('sign-in from the last 15 minutes');
     await axe(page);
     await confirm(page, id, 'The change was proposed');
     const [proposed] = ai.commands();
@@ -308,7 +308,9 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     await switchPerson(page, ai, stubs, ME_ID);
     const withdraw = await review(page, `decline-${rolloutId}`, 'Wrong version picked');
     await expect(withdraw).toContainText('This withdraws the change. Nothing changes');
-    await expect(page.getByTestId(`decline-${rolloutId}-facts`)).not.toContainText('power action');
+    await expect(page.getByTestId(`decline-${rolloutId}-facts`)).not.toContainText(
+      'sign-in from the last 15 minutes',
+    );
     await confirm(page, `decline-${rolloutId}`, 'The proposal was withdrawn');
     expect(ai.rollouts.at(-1)?.status).toBe('DECLINED');
     await expect(panel(page, 'propose-rollout')).toBeVisible();
@@ -424,7 +426,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     await expect(page.getByTestId(`${id}-statement`)).toContainText(
       'Registering changes nothing that runs',
     );
-    await expect(page.getByTestId(`${id}-facts`)).toContainText('power action');
+    await expect(page.getByTestId(`${id}-facts`)).toContainText('sign-in from the last 15 minutes');
     await confirm(page, id, 'The version was registered');
     expect(ai.commands()[0]?.path).toBe(`${VERSIONS}/prompts`);
     expect(ai.commands()[0]?.body).toEqual({
@@ -595,7 +597,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
       agreed: 36,
       technician: 9,
     });
-    await page.getByRole('button', { name: 'Read the versions again' }).click();
+    await page.getByRole('button', { name: 'Refresh the versions' }).click();
     await expect(page.getByTestId('active-agreement').locator('tbody td')).toHaveText([
       '41',
       'Withheld: too few to show',
@@ -719,7 +721,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
 
     // over the ceiling, with answers that had no price
     ai.cost = { ...ai.cost, calls: 900, unpriced_calls: 2, cost_micro_usd: 50_000_001 };
-    await page.getByRole('button', { name: 'Read the versions again' }).click();
+    await page.getByRole('button', { name: 'Refresh the versions' }).click();
     await expect(cost.locator('[data-figure="cost"] td')).toHaveText('At least $50.000001');
     await expect(page.getByTestId('cost-reached')).toHaveText(
       'The recorded cost has reached the monthly ceiling.',

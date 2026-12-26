@@ -174,13 +174,10 @@ function Audiences({
     <section aria-labelledby="audiences-list">
       <h2 id="audiences-list">Audiences</h2>
       <p className="help">A set of criteria, all of which a person must meet. It names nobody.</p>
-      <details className="more">
-        <summary>When people are checked</summary>
-        <p>
-          People are checked against an audience, and against their consent, only when a campaign
-          run starts.
-        </p>
-      </details>
+      <p className="help">
+        People are checked against an audience, and against their consent, only when a campaign run
+        starts.
+      </p>
       {audiences.length === 0 ? (
         <div data-testid="no-audiences">
           <Empty icon="team" title="No audience exists yet." />
@@ -289,7 +286,7 @@ export function CampaignsScreen() {
       <ScreenHead
         title="Campaigns"
         lead="Reminders of the seasonal maintenance of a home: information only, with no offer and no discount."
-        again={{ label: 'Read the campaigns again', onClick: refresh, disabled: reading }}
+        again={{ what: 'the campaigns', onClick: refresh, disabled: reading }}
         aboutTitle="How a campaign is approved"
         about={
           <p data-testid="governed">

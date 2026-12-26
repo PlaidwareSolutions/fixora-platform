@@ -28,10 +28,10 @@ import { DecisionLookup } from './decision-lookup';
 
 export const policyHref = (name: string): string => `/manage/policies/${encodeURIComponent(name)}`;
 
-const AUTHORING_TEXT = Object.freeze({
-  not_declared: 'Not declared by the service: history only',
-  unknown_kind: 'Uses a parameter kind this screen cannot author: history only',
-  authorable: 'Can be authored',
+/** Said only of a policy that takes no new version here. */
+const HISTORY_ONLY = Object.freeze({
+  not_declared: 'Not known to the service: history only.',
+  unknown_kind: 'It holds a kind of setting this screen cannot fill in: history only.',
 });
 
 /** The policies under the first part of their name, in the order the server sent them. */
@@ -45,15 +45,16 @@ function byArea(policies: readonly PolicySummary[]): readonly [string, readonly 
 }
 
 function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
+  const closed = notAuthorableReason(policy);
   return (
     <li data-policy={policy.name}>
       <div className="row-text">
         <Link className="row-title" href={policyHref(policy.name)}>
-          {plainParts(policy.name).name} <code className="raw">{policy.name}</code>
+          {plainParts(policy.name).name}
         </Link>
         <span className="row-note">
-          Owned by {plainName(policy.owner)}.{' '}
-          {AUTHORING_TEXT[notAuthorableReason(policy) ?? 'authorable']}.
+          Owned by {plainName(policy.owner)}.
+          {closed === undefined ? null : ` ${HISTORY_ONLY[closed]}`}
         </span>
       </div>
       {policy.active_versions.length === 0 ? (
@@ -87,7 +88,7 @@ export function PoliciesScreen() {
       <ScreenHead
         title="Policies"
         lead="The rules the service follows, and the version of each that is in force."
-        again={{ label: 'Read the policies again', onClick: refresh, disabled: reading }}
+        again={{ what: 'the policies', onClick: refresh, disabled: reading }}
         aboutTitle="How a policy changes"
         about={
           <p data-testid="policy-not-config">
@@ -118,7 +119,7 @@ export function PoliciesScreen() {
       ) : null}
       {state.phase === 'ready' && state.data.policies.length === 0 ? (
         <Empty icon="rules" title="No policies.">
-          The service declares its policies in code; each appears here once it does.
+          Each policy appears here once the engineers have built it into the service.
         </Empty>
       ) : null}
       {state.phase === 'ready'

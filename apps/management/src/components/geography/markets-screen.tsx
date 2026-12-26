@@ -91,9 +91,9 @@ function Region({
         </ul>
       )}
       <details className="more">
-        <summary>Record versions</summary>
+        <summary>Version numbers</summary>
         <p>
-          Coverage version {String(region.coverage_version)}, record version{' '}
+          ZIP coverage: version {String(region.coverage_version)}. Name and state: version{' '}
           {String(region.version)}.
         </p>
       </details>
@@ -150,7 +150,7 @@ function MarketView({
           <dd>{market.time_zone}</dd>
         </div>
         <div>
-          <dt>Record version</dt>
+          <dt>Version of these details</dt>
           <dd>{String(market.version)}</dd>
         </div>
       </dl>
@@ -232,13 +232,13 @@ export function MarketsScreen() {
       <ScreenHead
         title="Markets"
         lead="Where the service runs: each market, its service regions and the ZIP codes they cover."
-        again={{ label: 'Read the markets again', onClick: refresh, disabled: reading }}
+        again={{ what: 'the markets', onClick: refresh, disabled: reading }}
         aboutTitle="What is not here"
         about={
           <>
             <p data-testid="no-create">
-              Markets and regions cannot be created or activated here: no such command exists yet,
-              and which markets open is the founder&apos;s decision (OD-W8-09).
+              Markets and regions cannot be created or activated here: that is not built yet, and
+              which markets open is the founder&apos;s decision (OD-W8-09).
             </p>
             {WAITLIST_DEMAND.available ? null : (
               <p data-testid="no-demand">

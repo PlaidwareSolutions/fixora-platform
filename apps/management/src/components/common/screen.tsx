@@ -4,19 +4,19 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { useOpen } from '../../lib/use-open';
-import { NotForRealData } from './not-for-real-data';
 
 /** The parts every Management screen is composed of. Presentation only. */
 
 /**
- * The top of a screen: the way back, its name, one sentence about it, the quiet "read again", and
- * two closed disclosures: that this is a test version, and what else there is to know.
+ * The top of a screen: the way back, its name, one sentence about it, the quiet "Refresh", and what
+ * else there is to know, closed. That this is a test version is said once, by the shell.
  */
 export function ScreenHead({
   title,
   kind,
   code,
   lead,
+  guard,
   back,
   again,
   about,
@@ -28,11 +28,12 @@ export function ScreenHead({
   /** The record's own name in the system, small under the plain one. */
   readonly code?: string | undefined;
   readonly lead: ReactNode;
+  /** A warning that protects someone: always open, never in the disclosure. */
+  readonly guard?: ReactNode;
   readonly back?: { readonly href: string; readonly label: string } | undefined;
-  /** Reads the screen again. */
+  /** Reads the screen again: "Refresh", named for who only hears it ("Refresh the policies"). */
   readonly again?:
-    | { readonly label: string; readonly onClick: () => void; readonly disabled: boolean }
-    | undefined;
+    { readonly what: string; readonly onClick: () => void; readonly disabled: boolean } | undefined;
   /** The explanations not everybody needs. */
   readonly about?: ReactNode;
   readonly aboutTitle?: string;
@@ -50,6 +51,11 @@ export function ScreenHead({
           <h1>{title}</h1>
           {code === undefined ? null : <code className="raw">{code}</code>}
           <p className="lead">{lead}</p>
+          {guard === undefined ? null : (
+            <p className="guard" data-testid="guard">
+              {guard}
+            </p>
+          )}
         </div>
         {again === undefined ? null : (
           <div className="actions">
@@ -58,21 +64,19 @@ export function ScreenHead({
               className="secondary again"
               onClick={again.onClick}
               disabled={again.disabled}
+              aria-label={`Refresh ${again.what}`}
             >
-              {again.label}
+              Refresh
             </button>
           </div>
         )}
       </div>
-      <div className="head-notes">
-        <NotForRealData />
-        {about === undefined ? null : (
-          <details className="more" data-about>
-            <summary>{aboutTitle}</summary>
-            {about}
-          </details>
-        )}
-      </div>
+      {about === undefined ? null : (
+        <details className="more about" data-about>
+          <summary>{aboutTitle}</summary>
+          {about}
+        </details>
+      )}
     </>
   );
 }
@@ -130,6 +134,31 @@ export function TableWrap({
     >
       {children}
     </div>
+  );
+}
+
+/** The system's own codes behind the plain names of one record, for who needs them: closed. */
+export function Codes({
+  title = 'Codes',
+  items,
+}: {
+  readonly title?: string;
+  readonly items: readonly { readonly name: string; readonly code: string }[];
+}) {
+  const once = items.filter(
+    (item, index) => items.findIndex((other) => other.code === item.code) === index,
+  );
+  return (
+    <details className="more codes" data-codes>
+      <summary>{title}</summary>
+      <ul>
+        {once.map(({ name, code }) => (
+          <li key={code}>
+            {name}: <code>{code}</code>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

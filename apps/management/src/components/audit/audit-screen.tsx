@@ -34,7 +34,7 @@ import { useShell } from '../../lib/shell-context';
 import { MAX_REASON_LENGTH, reasonProblem } from '../../lib/users/rules';
 import { Command, type FormContext, type Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
-import { Empty, Reading, ScreenHead } from '../common/screen';
+import { Codes, Empty, Reading, ScreenHead } from '../common/screen';
 
 /**
  * `/manage/audit` (FIX-MGMT-013 D-1 to D-6): the history of administrative changes from the audit
@@ -226,7 +226,6 @@ function Entry({
         <h4 className="row-title">
           {event.action === null ? 'An action not shown' : plainAction(event.action)}
         </h4>
-        {event.action === null ? null : <code className="raw">{event.action}</code>}
         <p className="row-note">
           By{' '}
           {actor === undefined || event.actor_id === null ? (
@@ -256,6 +255,12 @@ function Entry({
             Not shown, because the stored value is not in a form that can be shown:{' '}
             {event.withheld.join(', ')}.
           </p>
+        )}
+        {event.action === null ? null : (
+          <Codes
+            title="Code of this action"
+            items={[{ name: plainAction(event.action), code: event.action }]}
+          />
         )}
         {context === undefined || !canReveal || parts.length === 0 ? null : (
           <RevealForm event={event} context={context} />
@@ -534,12 +539,13 @@ export function AuditScreen() {
       <ScreenHead
         title="Audit history"
         lead="Administrative changes as the server recorded them, newest first."
+        guard="Reading this history is recorded, and so is every reveal."
         aboutTitle="What an entry shows"
         about={
           <p data-testid="audit-rules">
             Each entry shows who acted, on which record and when, and whether a reason and before
             and after summaries were recorded. Their text is shown only when you reveal one entry,
-            with a reason; the reveal is recorded. Reading this history is recorded too.
+            with a reason.
           </p>
         }
       />

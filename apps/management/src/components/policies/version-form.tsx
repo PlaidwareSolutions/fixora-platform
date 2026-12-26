@@ -249,10 +249,7 @@ function ParameterField({
   return (
     <fieldset className="parameter" data-parameter={name}>
       <legend>
-        {plainName(name)}{' '}
-        <code className="raw">
-          {name}, {KIND_TEXT[kind]}
-        </code>
+        {plainName(name)} <span className="raw">{KIND_TEXT[kind]}</span>
       </legend>
       <div className="choices">
         <input
@@ -465,7 +462,7 @@ export function VersionForm({
       <>
         {source === undefined ? null : (
           <p data-testid={`${id}-from-source`}>
-            It is authored from <strong>{source.version}</strong>, which is not changed.
+            It starts from <strong>{source.version}</strong>, which is not changed.
           </p>
         )}
         <p>
@@ -481,9 +478,7 @@ export function VersionForm({
           </div>
           {names.map((name) => (
             <div key={name}>
-              <dt>
-                {plainName(name)} <code className="raw">{name}</code>
-              </dt>
+              <dt>{plainName(name)}</dt>
               <dd data-testid={`${id}-value-text-${name}`}>{valueText(values[name])}</dd>
             </div>
           ))}
@@ -638,7 +633,7 @@ export function VersionForm({
       </fieldset>
       <fieldset>
         <legend>Values</legend>
-        {names.length === 0 ? <p>This policy has no parameters.</p> : null}
+        {names.length === 0 ? <p>This policy has no settings.</p> : null}
         {marked('values') ? (
           <ServerMark id={`${id}-values-server`} text="The server did not accept the values." />
         ) : null}

@@ -292,15 +292,15 @@ export function AiScreen() {
       <ScreenHead
         title="AI versions"
         lead="The model, the prompt and the rules the diagnosis analysis runs as, and every change of them."
-        again={{ label: 'Read the versions again', onClick: refresh, disabled: reading }}
+        guard="Whatever versions run, a person still reviews the result where review is required and the fixed safety rules still apply."
+        again={{ what: 'the versions', onClick: refresh, disabled: reading }}
         aboutTitle="How a version changes, and what is not here"
         about={
           <>
             <p data-testid="governed">
               The diagnosis analysis runs as one set of versions per environment: a model, a prompt
               and the safety and decision rules. A change is proposed by one administrator and
-              applied only when another approves it. Whatever versions run, a person still reviews
-              the result where review is required and the deterministic safety rules still apply.
+              applied only when another approves it.
             </p>
             <p data-testid="not-here">
               Three things are not changed here. The AI provider: that is a founder decision with

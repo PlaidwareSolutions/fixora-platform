@@ -127,7 +127,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await page.getByLabel('Status').selectOption('');
     await page.getByLabel('Holding the role').selectOption('ops_agent');
     await expect(list.locator('[data-user]')).toHaveCount(1);
-    await expect(list.locator(`[data-user="${AGENT}"]`)).toContainText('ops_agent');
+    await expect(list.locator(`[data-user="${AGENT}"]`)).toContainText('Ops agent');
 
     await page.getByLabel('Email address').fill(PERSON_EMAIL);
     await page.getByRole('button', { name: 'Find', exact: true }).click();
@@ -153,7 +153,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     const revokeId = `revoke-${homeowner?.id ?? ''}`;
     const taken = await review(page, revokeId, 'Asked by the person');
     await expect(taken).toContainText('takes homeowner');
-    await expect(taken).toContainText('power action');
+    await expect(taken).toContainText('sign-in from the last 15 minutes');
     await confirm(page, revokeId);
     await expect(page.getByTestId('outcome')).toContainText('The role was taken away');
     // the screen is read again: homeowner can be given back now
@@ -179,7 +179,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
         { role_key: 'homeowner', scope: { type: 'platform' }, reason: 'Restored after review' },
       ],
     ]);
-    await expect(page.getByTestId('history')).toContainText('homeowner');
+    await expect(page.getByTestId('history')).toContainText('Homeowner');
     expect(as.violations).toEqual([]);
   });
 

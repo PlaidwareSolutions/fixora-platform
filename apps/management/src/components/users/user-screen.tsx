@@ -33,7 +33,7 @@ import { dayText, whenText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
-import { Changes, Empty, Reading, ScreenHead, TableWrap } from '../common/screen';
+import { Changes, Codes, Empty, Reading, ScreenHead, TableWrap } from '../common/screen';
 import { STATUS_TONE } from './access-screen';
 import {
   AccountStepForm,
@@ -190,6 +190,13 @@ export function UserScreen({ userId }: { readonly userId: string }) {
       ? []
       : offerableRoles(data.roles.roles, user, permissions, markets !== undefined);
 
+  /** Every role this page names, held now, waiting or ended. */
+  const roleKeys = [
+    ...(user?.role_assignments ?? []),
+    ...(data?.proposals ?? []),
+    ...(data?.history?.role_assignments ?? []),
+  ].map((named) => named.role_key);
+
   return (
     <>
       <ScreenHead
@@ -198,7 +205,7 @@ export function UserScreen({ userId }: { readonly userId: string }) {
         title={`Account ${shortId(userId)}`}
         code={userId}
         lead="Its state, the roles it holds, and what can be changed on it."
-        again={{ label: 'Read the account again', onClick: refresh, disabled: reading }}
+        again={{ what: 'the account', onClick: refresh, disabled: reading }}
       />
       {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
       {state.phase === 'loading' ? <Reading>Reading the account.</Reading> : null}
@@ -263,7 +270,6 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                   <span className="icon-chip" data-icon="key" aria-hidden="true" />
                   <div className="row-text">
                     <span className="row-title">{plainName(assignment.role_key)}</span>
-                    <code className="raw">{assignment.role_key}</code>
                     <span className="row-note">
                       For {assignmentScopeText(assignment.scope, names)}, since{' '}
                       {dayText(assignment.assigned_at)}.
@@ -276,6 +282,12 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                 </li>
               ))}
             </ul>
+          )}
+          {roleKeys.length === 0 ? null : (
+            <Codes
+              title="Role codes"
+              items={roleKeys.map((key) => ({ name: plainName(key), code: key }))}
+            />
           )}
 
           {data?.proposals === undefined || data.proposals.length === 0 ? null : (
@@ -292,7 +304,6 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                         {request.kind === 'assign' ? 'Give' : 'Take away'}{' '}
                         {plainName(request.role_key)}
                       </span>
-                      <code className="raw">{request.role_key}</code>
                       <span className="row-note">Proposed {dayText(request.proposed_at)}.</span>
                     </div>
                     <span className="chip" data-tone="wait">
@@ -400,10 +411,7 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                   <tbody>
                     {data.history.role_assignments.map((assignment) => (
                       <tr key={assignment.role_assignment_id}>
-                        <th scope="row">
-                          {plainName(assignment.role_key)}{' '}
-                          <code className="raw">{assignment.role_key}</code>
-                        </th>
+                        <th scope="row">{plainName(assignment.role_key)}</th>
                         <td data-label="Scope">{assignmentScopeText(assignment.scope, names)}</td>
                         <td data-label="From">{dayText(assignment.assigned_at)}</td>
                         <td data-label="To">

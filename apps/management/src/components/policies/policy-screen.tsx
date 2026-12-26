@@ -390,7 +390,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
         code={policyName}
         lead="Its versions, what each one says, and where and when it applies."
         again={{
-          label: 'Read the versions again',
+          what: 'the versions',
           onClick: () => {
             if (options.markets_state === 'failed') setMarketsAttempt((n) => n + 1);
             refresh();
@@ -427,7 +427,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
               </dd>
             </div>
             <div>
-              <dt>Declared by the service</dt>
+              <dt>Known to the service</dt>
               <dd data-testid="declared">{state.data.policy?.declared === true ? 'Yes' : 'No'}</dd>
             </div>
           </dl>
@@ -467,8 +467,8 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
             <p className="notice" data-testid="not-authorable">
               {state.data.policy !== undefined &&
               notAuthorableReason(state.data.policy) === 'unknown_kind'
-                ? 'No new version can be created here: the policy uses a parameter kind this screen cannot author.'
-                : 'No new version can be created here: the service does not declare this policy.'}
+                ? 'No new version can be created here: the policy holds a kind of setting this screen cannot fill in.'
+                : 'No new version can be created here: the service does not know this policy.'}
             </p>
           ) : null}
           {context !== undefined && (creates || previews) ? (

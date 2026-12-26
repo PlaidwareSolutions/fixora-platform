@@ -67,6 +67,19 @@ export function AnalyticsOutcomeView({ outcome }: { readonly outcome: Outcome<An
   return <OutcomeNotice outcome={outcome} copyOf={(refusal) => analyticsCopy(refusal.id)} />;
 }
 
+/** What a version counts, in one sentence made of the events' own words. */
+export function countsText(version: AnalyticsCatalogVersion): string {
+  const list = (events: readonly string[]): string =>
+    events
+      // inside a sentence: small first letter, but "AI" stays "AI"
+      .map((event) => plainEvent(event).replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase()))
+      .join(', ');
+  const over = version.denominator_events;
+  return over === null
+    ? `Counts: ${list(version.numerator_events)}.`
+    : `Compares: ${list(version.numerator_events)}, with: ${list(over)}.`;
+}
+
 /** The events a version counts: read plainly, and as the registry names them. */
 export function Events({ version }: { readonly version: AnalyticsCatalogVersion }) {
   const both = (nameOf: (event: string) => string): string => {
@@ -292,17 +305,17 @@ export function DefineForm({
       scope={`${metric.metric_key}:${String(next.definition_version)}`}
       reportAs="define_analytics_metric"
       operation="defineAnalyticsMetric"
-      title={`Record version ${String(next.definition_version)}`}
-      reasonLabel="Reason to record this version"
+      title={`Start using version ${String(next.definition_version)}`}
+      reasonLabel="Reason to start using this version"
       statement={
         <>
           <p data-testid="define-stated">
-            This records version {String(next.definition_version)} of{' '}
+            This puts into use version {String(next.definition_version)} of{' '}
             <q>{metricWords(metric.metric_key)}</q> from the reviewed list:{' '}
             {kindWords(next.value_kind).toLowerCase()}, <Events version={next} />.
           </p>
           <p>
-            A recorded version is never edited or removed. The scheduled calculation works out its
+            A version in use is never edited or removed. The scheduled calculation works out its
             figures, only while the counts are up to date, for each closed day the platform still
             holds events for
             {recorded === undefined
@@ -313,8 +326,8 @@ export function DefineForm({
       }
       send={(reason) => defineMetric(context.deps, metric.metric_key, recorded, reason)}
       done={(data) => ({
-        title: 'The version was recorded',
-        detail: `Version ${String(data.metric_definition.definition_version)} of ${metricWords(data.metric_definition.metric_key)} is recorded. Its figures are worked out by the scheduled calculation while the counts are up to date.`,
+        title: 'The version is in use',
+        detail: `Version ${String(data.metric_definition.definition_version)} of ${metricWords(data.metric_definition.metric_key)} is in use. Its figures are worked out by the scheduled calculation while the counts are up to date.`,
       })}
     />
   );

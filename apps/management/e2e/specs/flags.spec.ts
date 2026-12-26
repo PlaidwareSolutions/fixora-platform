@@ -89,12 +89,12 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     const fs = new FlagsStub();
     await enter(page, fs);
     await ready(page);
-    await expect(page.getByTestId('release-control-only')).toContainText(
+    await expect(page.getByTestId('guard')).toContainText(
       'never grants a permission, records consent or replaces a safety',
     );
     await expect(page.getByTestId(`${NEW_FLOW}-rules`)).toHaveText('On for environment staging');
     await expect(page.getByTestId(`${NEW_FLOW}-version`)).toContainText('1, since');
-    await expect(page.getByTestId(`${FRESH}-version`)).toContainText('no state');
+    await expect(page.getByTestId(`${FRESH}-version`)).toContainText('off everywhere');
     await expect(page.getByTestId(`${FRESH}-rules`)).toHaveText(
       'No rule: the flag is off everywhere.',
     );
@@ -151,7 +151,7 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
       'Turns on for 25% of market austin.',
     );
     await expect(page.getByTestId(`${id}-facts`)).toContainText('Start the Austin rollout');
-    await expect(page.getByTestId(`${id}-facts`)).toContainText('power action');
+    await expect(page.getByTestId(`${id}-facts`)).toContainText('sign-in from the last 15 minutes');
     await axe(page);
     await confirm(page, id, 'The change was proposed');
     const [proposed] = fs.commands();
@@ -301,7 +301,9 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     await expect(page.getByTestId(`decline-${rolloutId}-statement`)).toContainText(
       'This withdraws the change of EXAMPLE_NEW_FLOW. Nothing changes',
     );
-    await expect(page.getByTestId(`decline-${rolloutId}-facts`)).not.toContainText('power action');
+    await expect(page.getByTestId(`decline-${rolloutId}-facts`)).not.toContainText(
+      'sign-in from the last 15 minutes',
+    );
     // the proposer was never offered an approval
     await expect(panel(page, `approve-${rolloutId}`)).toHaveCount(0);
     await confirm(page, `decline-${rolloutId}`, 'The proposal was withdrawn');

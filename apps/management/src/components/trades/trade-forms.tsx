@@ -153,7 +153,7 @@ export function CreateSkillForm({
     >
       <CodeField
         id={`${id}-input`}
-        label={`New skill code for ${trade.trade_code}`}
+        label={`New skill code for ${plainName(trade.trade_code)}`}
         value={code}
         onChange={setCode}
       />
@@ -225,7 +225,7 @@ export function RetireTradeForm({
     >
       <ReasonField
         id={`${id}-input`}
-        subject={trade.trade_code}
+        subject={plainName(trade.trade_code)}
         value={reason}
         onChange={setReason}
       />
@@ -274,7 +274,7 @@ export function RetireSkillForm({
     >
       <ReasonField
         id={`${id}-input`}
-        subject={`${skill.skill_code} of ${trade.trade_code}`}
+        subject={`${plainName(skill.skill_code)} of ${plainName(trade.trade_code)}`}
         value={reason}
         onChange={setReason}
       />

@@ -111,7 +111,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
 
     // an endpoint, then an outbound signing reference for it, by variable name only
     await page
-      .getByLabel('Endpoint address for scripted-webhook')
+      .getByLabel('Endpoint address for Scripted webhook')
       .fill('https://hooks.example/in/abc');
     await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
     await expect(page.locator('[data-endpoint]').first()).toContainText('https://hooks.example');
@@ -119,7 +119,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
     await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
-      .getByLabel('Railway variable name for scripted-webhook')
+      .getByLabel('Railway variable name for Scripted webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT');
     await expect((await review(page, rotate)).getByTestId(`${rotate}-variable`)).toHaveText(
       'INTEGRATION_SECRET_SCRIPTED_OUT',
@@ -134,17 +134,17 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
 
     await run(page, `configure-${INTEGRATION_ID}`, 'The integration was configured');
     await expect(state(page)).toHaveText('Configured');
-    await run(page, `test-${INTEGRATION_ID}`, 'The test answered PASSED');
+    await run(page, `test-${INTEGRATION_ID}`, 'The test answered: passed');
     await expect(state(page)).toHaveText('Testing');
     await run(page, `activate-${INTEGRATION_ID}`, 'The integration was activated');
     await expect(state(page)).toHaveText('Active');
 
     await openPanel(page, `degrade-${INTEGRATION_ID}`);
-    await page.getByLabel('Reason code to degrade scripted-webhook').fill('SLOW_ANSWERS');
+    await page.getByLabel('Reason code to degrade Scripted webhook').fill('SLOW_ANSWERS');
     await run(page, `degrade-${INTEGRATION_ID}`, 'Degrade: done');
     await expect(state(page)).toHaveText('Degraded');
     await openPanel(page, `recover-${INTEGRATION_ID}`);
-    await page.getByLabel('Reason code to recover scripted-webhook').fill('ANSWERS_NORMAL');
+    await page.getByLabel('Reason code to recover Scripted webhook').fill('ANSWERS_NORMAL');
     await run(page, `recover-${INTEGRATION_ID}`, 'Recover: done');
     await expect(state(page)).toHaveText('Active');
 
@@ -153,13 +153,13 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
     await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
-      .getByLabel('Railway variable name for scripted-webhook')
+      .getByLabel('Railway variable name for Scripted webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT_V2');
     await page.getByLabel('Reference to retire').selectOption(old);
     await run(page, rotate, 'credential references were changed');
 
     await openPanel(page, `disable-${INTEGRATION_ID}`);
-    await page.getByLabel('Reason code to disable scripted-webhook').fill('TEST_FINISHED');
+    await page.getByLabel('Reason code to disable Scripted webhook').fill('TEST_FINISHED');
     const disable = await review(page, `disable-${INTEGRATION_ID}`);
     await expect(disable).toContainText('core journeys');
     await panel(page, `disable-${INTEGRATION_ID}`)
@@ -173,14 +173,14 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
       .selectOption('INTEGRATION_DISABLED');
     await page.getByLabel('Reason code for the grant to Scripted partner').fill('HEALTH_EVENTS');
     await run(page, `grant-${PARTNER_ID}`, 'The entitlement was granted');
-    await page.getByLabel('Reason code for revoking INTEGRATION_ACTIVATED').fill('NOT_NEEDED');
+    await page.getByLabel('Reason code for revoking Integration activated').fill('NOT_NEEDED');
     await run(page, `revoke-${ENTITLEMENT_ID}`, 'The entitlement was revoked');
     await page
-      .getByLabel('Resolution code for this DELIVERY_FAILED_FINAL item')
+      .getByLabel('Resolution code for this Delivery failed final item')
       .fill('PARTNER_TOLD');
     await run(page, `resolve-${ITEM_ID}`, 'The item was resolved');
     await expect(page.getByTestId('attention')).toContainText('No open item.');
-    await page.getByLabel('Adapter label for Scripted partner').fill('scripted-poll');
+    await page.getByLabel('Integration label for Scripted partner').fill('scripted-poll');
     await run(page, `create-integration-${PARTNER_ID}`, 'The integration was created');
     await expect(
       page.getByRole('heading', { level: 4, name: 'Scripted poll', exact: true }),
@@ -228,7 +228,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     const logged = await enter(page, es);
     await ready(page);
     await page
-      .getByLabel('Endpoint address for scripted-webhook')
+      .getByLabel('Endpoint address for Scripted webhook')
       .fill('https://hooks.example/in/abc');
     await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
     await expect(page.locator('body')).not.toContainText(CANARY);
@@ -244,7 +244,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
     await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
-      .getByLabel('Railway variable name for scripted-webhook')
+      .getByLabel('Railway variable name for Scripted webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT');
     await run(page, `rotate-${INTEGRATION_ID}`, 'credential references were changed');
     const kept = await page.evaluate(() =>
@@ -270,7 +270,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     const es = new EcosystemStub();
     await enter(page, es);
     await ready(page);
-    const address = page.getByLabel('Endpoint address for scripted-webhook');
+    const address = page.getByLabel('Endpoint address for Scripted webhook');
     await address.fill('https://hooks.example/in/old');
     await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
     await expect(page.locator('[data-endpoint]')).toHaveCount(1);
@@ -321,7 +321,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await run(page, `grant-${PARTNER_ID}`, 'The entitlement was granted');
     // the statement names the endpoint and the test event; the send queues one delivery
     const statement = await review(page, send);
-    await expect(statement).toContainText('WEBHOOK_TEST');
+    await expect(statement).toContainText('signed test delivery of Scripted webhook');
     await expect(statement).toContainText('https://hooks.example (registered 30 Nov 2026');
     await panel(page, send)
       .getByRole('button', { name: /^Confirm: / })
@@ -385,7 +385,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     es.recentSignIn = false;
     await enter(page, es);
     await ready(page);
-    await page.getByLabel('Reason code to disable scripted-webhook').fill('TEST_FINISHED');
+    await page.getByLabel('Reason code to disable Scripted webhook').fill('TEST_FINISHED');
     await review(page, `disable-${INTEGRATION_ID}`);
     await panel(page, `disable-${INTEGRATION_ID}`)
       .getByRole('button', { name: /^Confirm: / })
@@ -395,7 +395,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     es.recentSignIn = true;
     await signInWithEmailCode(page);
     await ready(page);
-    await expect(page.getByLabel('Reason code to disable scripted-webhook')).toHaveValue(
+    await expect(page.getByLabel('Reason code to disable Scripted webhook')).toHaveValue(
       'TEST_FINISHED',
     );
     await run(page, `disable-${INTEGRATION_ID}`, 'Disable: done');
@@ -413,7 +413,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     const es = new EcosystemStub();
     await enter(page, es);
     await ready(page);
-    const field = page.getByLabel('Endpoint address for scripted-webhook');
+    const field = page.getByLabel('Endpoint address for Scripted webhook');
     await field.fill('https://internal.example/hook');
     await review(page, `register-endpoint-${INTEGRATION_ID}`);
     await panel(page, `register-endpoint-${INTEGRATION_ID}`)

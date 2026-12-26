@@ -66,11 +66,11 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Policies' })).toBeVisible();
     const veto = page.locator(`[data-policy="${VETO}"]`);
     await expect(veto).toContainText('v1');
-    await expect(veto).toContainText('Can be authored');
+    await expect(veto).not.toContainText('history only');
     await expect(page.locator(`[data-policy="${LEGACY}"]`)).toContainText('history only');
     await expect(page.getByRole('link', { name: 'Policies' })).toBeVisible();
     await axe(page);
-    await veto.getByRole('link', { name: VETO }).click();
+    await veto.getByRole('link', { name: 'Deletion veto window', exact: true }).click();
     await ready(page, VETO);
     await expect(
       page.getByRole('heading', { level: 1, name: 'Deletion veto window' }),
@@ -170,7 +170,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await expect(page.getByLabel('Where this version applies')).toHaveValue('global');
     const statement = await review(page);
     await expect(statement.getByTestId(`${ID}-from-source`)).toContainText(
-      'authored from v1, which is not changed',
+      'starts from v1, which is not changed',
     );
     await expect(statement.getByTestId(`${ID}-value-text-vetoWindowHours`)).toHaveText('24');
     await expect(statement.getByTestId(`${ID}-scope-text`)).toHaveText('Global (everywhere)');

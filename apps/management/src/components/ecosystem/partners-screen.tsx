@@ -30,7 +30,7 @@ import { dayText, whenText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import { OutcomeNotice } from '../common/outcome';
 import { RefusalNotice } from '../common/refusal-notice';
-import { Changes, Empty, Reading, ScreenHead } from '../common/screen';
+import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import {
   ActivateForm,
   ConfigureForm,
@@ -118,15 +118,11 @@ function Entitlements({
             <li key={e.id} data-entitlement={e.entitlement_key}>
               <div className="row-text">
                 <span className="row-title">{plainName(e.entitlement_key)}</span>
-                <code className="raw">{e.entitlement_key}</code>
                 <span className="row-note">
-                  Granted {dayText(e.granted_at)} (<code>{e.grant_reason_code}</code>)
-                  {e.revoked_at === null ? null : (
-                    <>
-                      , revoked {dayText(e.revoked_at)} (<code>{e.revoke_reason_code}</code>)
-                    </>
-                  )}
-                  .
+                  Granted {dayText(e.granted_at)}, reason: {plainName(e.grant_reason_code)}.
+                  {e.revoked_at === null
+                    ? null
+                    : ` Revoked ${dayText(e.revoked_at)}, reason: ${plainName(e.revoke_reason_code ?? 'none')}.`}
                 </span>
               </div>
               <span className="chip" data-testid="entitlement-state">
@@ -145,6 +141,15 @@ function Entitlements({
           ))}
         </ul>
       )}
+      <Codes
+        items={[
+          { name: partner.display_name, code: partner.partner_key },
+          ...entitlements
+            .flatMap((e) => [e.entitlement_key, e.grant_reason_code, e.revoke_reason_code])
+            .filter((code) => code !== null)
+            .map((code) => ({ name: plainName(code), code })),
+        ]}
+      />
       {context === undefined || !keys.entitlements ? null : (
         <Changes label={`Entitlements of ${partner.display_name}`}>
           <GrantEntitlementForm
@@ -191,7 +196,6 @@ function IntegrationView({
         <div>
           <p className="kind">Integration</p>
           <h4 id={`integration-${integration.id}`}>{plainName(integration.adapter_key)}</h4>
-          <code className="raw">{integration.adapter_key}</code>
         </div>
         <span className="chip" data-testid="integration-state">
           {plainName(state)}
@@ -218,6 +222,9 @@ function IntegrationView({
           changes this integration&apos;s state by itself. Degrade and recover are staff actions.
         </p>
       </details>
+      <Codes
+        items={[{ name: plainName(integration.adapter_key), code: integration.adapter_key }]}
+      />
       <h5>Webhook endpoints</h5>
       <p className="help">Scheme and host only.</p>
       {integration.endpoints.length === 0 ? (
@@ -357,7 +364,6 @@ function PartnerView({
     <section aria-labelledby={`partner-${partner.id}`} data-partner={partner.partner_key}>
       <div className="section-title">
         <h2 id={`partner-${partner.id}`}>{partner.display_name}</h2>
-        <code className="raw">{partner.partner_key}</code>
       </div>
       {stale === undefined ? null : <ReadNotice refusal={stale} what="This partner" />}
       {state.phase === 'loading' ? <Reading>Reading the partner.</Reading> : null}
@@ -435,11 +441,16 @@ function AttentionItems({
               <span className="icon-chip" data-icon="alert" aria-hidden="true" />
               <div className="row-text">
                 <span className="row-title">{plainName(item.kind)}</span>
-                <code className="raw">{item.kind}</code>
                 <span className="row-note">
                   {nameOf(item.partner_id)}, raised {whenText(item.raised_at)}. Reason:{' '}
-                  <code>{item.reason_code}</code>
+                  {plainName(item.reason_code)}.
                 </span>
+                <Codes
+                  items={[item.kind, item.reason_code].map((code) => ({
+                    name: plainName(code),
+                    code,
+                  }))}
+                />
               </div>
               {context === undefined ? null : (
                 <div className="row-more">
@@ -543,13 +554,13 @@ export function PartnersScreen() {
       <ScreenHead
         title="Partners and integrations"
         lead="The companies connected to Fixora, what each is told, and how it is connected."
-        again={{ label: 'Read the partners again', onClick: refreshAll, disabled: reading }}
+        guard="No secret is entered or shown here. Only the scripted test partner exists: create no real partner."
+        again={{ what: 'the partners', onClick: refreshAll, disabled: reading }}
         aboutTitle="About secrets"
         about={
           <p data-testid="no-secrets">
-            No secret is entered or shown here. A credential is the name of a Railway variable that
-            an engineer sets; the screen sends only that name. Only the scripted test partner
-            exists.
+            A credential is the name of a Railway variable that an engineer sets; the screen sends
+            only that name.
           </p>
         }
       />
