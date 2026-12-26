@@ -14,9 +14,11 @@ Staff record a complaint or an incident. Each writes its event through the outbo
 | --- | --- | --- |
 | Was the case left out on purpose? | No decision found. FIX-OPS-004 lists the events it consumes and does not name `COMPLAINT_OPENED`; its plan does not discuss it. FIX-RISK-008 D-9 built no consumer in its own row | FIX-RISK-007 D-6 built no consumer, citing OD-W5-14 |
 | Queue | `COMPLAINT_CLAIM`. OD-W8-15 A (adopted by the lead, reported in founder round 23) names a complaint/claim queue; the case catalogue names `COMPLAINT_OPENED` for it and allows the subject `COMPLAINT` | None. No approved queue list names incidents, and no case kind allows one as its subject |
-| Who decides what follows | OD-W6-15 is open. Its placeholder: "no consequence, eligibility effect or notification" | The founder. OD-W5-14, decided in round 17: "no consequence, eligibility effect or notification follows". OD-RISK-007-02, open, "What follows an open incident", **blocks** "an incident queue or workbench (Wave 8)". Its recommendation is that incidents stay records and "claims and complaints carry the follow-up" |
-| Other documents | G-OPSW-009-3 already says that staff find a complaint "through its Operations case". Day-4 section 66 draws a case after "Complaint Opened" | The owner decision of 2026-12-02 (working risk lists) repeats that no consequence or notification is decided. Who owns an incident is FD-15, open (OD-W8-05) |
+| Who decides what follows | OD-W6-15 is open. Its placeholder: "no consequence, eligibility effect or notification" | The founder. OD-RISK-007-02, open, "What follows an open incident", **blocks** "an incident queue or workbench (Wave 8)". Its recommendation is that incidents stay records and "claims and complaints carry the follow-up" |
+| Other documents | G-OPSW-009-3 already says that staff find a complaint "through its Operations case" | The owner decision of 2026-12-02 (working risk lists) repeats that no consequence or notification is decided. Who owns an incident is FD-15, open (OD-W8-05) |
 | Result | Built | **Not built** |
+
+**Why incidents are left out.** OD-RISK-007-02 blocks an incident queue, and no approved queue or case kind takes an incident. The words "no consequence, eligibility effect or notification" do not decide it: OD-W5-14 (incidents) and OD-W6-15 (complaints) both use them.
 
 **How the complaint placeholder is read.** A case is staff's own work item. It changes nothing for the complaint, the technician, the contractor or a payout, and it sends no message. The in-app queue is the only staff signal, which OD-W8-25 A allows. This reading is the recommended option taken under the part-owner's standing instruction; the owner may reopen it.
 
@@ -35,8 +37,10 @@ Each is the recommended option taken under the part-owner's standing instruction
 
 They get no case by themselves. The redispatch sweep looks again only at an event it has not yet settled. An older complaint's event was settled within about a minute, once the timeline had read it. The claim consumer had no catch-up either.
 
-- **Up to 30 days old:** staff who hold `event.redeliver` ask for the event to be delivered to `operations.complaint-opened` (`docs/runbooks/event-redelivery.md`). It opens one case, however often it is asked.
-- **Older:** staff open the case by hand (`createOpsCase`).
+- **The way to catch up, at any age:** staff open the case by hand (`createOpsCase`), and only for a complaint that is not closed.
+- **Redelivery is for whoever already has the event id** (`docs/runbooks/event-redelivery.md`, up to 30 days, to `operations.complaint-opened`). No failure record names the event here. The only staff read that shows its id is the timeline of a case about the complaint or its job.
+- **Check the complaint's state before a redelivery.** The event always says `OPEN`, and the intake reads no other schema. So a redelivery also opens a case for a complaint that is already resolved or closed. If staff opened a case by hand and finished it, a second case opens.
+- **During the rollout,** old and new workers run side by side. If the old worker settles a complaint's event, the new one never gets it. After the rollout, check the complaints recorded during it.
 
 The repository records no active category list in any environment, and without one the server refuses every complaint. The environments themselves were not checked.
 
@@ -49,7 +53,7 @@ Response times, severities, alerts by email or SMS, customer wording, who owns a
 `apps/operations/src` is being redesigned in #952 to #955. After this change merges:
 
 - **`complaint-list.tsx` must change:** "Recording one here does not alert anyone or open a case." Recording a complaint now opens a case in the Complaints and claims queue. It still sends no message.
-- **`waiting-in-queue.tsx` on the Complaints page:** "A record with no case is not counted." stays true only for complaints recorded before this change.
+- **`waiting-in-queue.tsx` on the Complaints page:** "A record with no case is not counted." stays true only for complaints recorded before this change or during its rollout (section 4).
 - **`incident-list.tsx` must stay as it is.** The same sentence there is still true.
 - `e2e/specs/complaints.spec.ts` checks the first two sentences.
 

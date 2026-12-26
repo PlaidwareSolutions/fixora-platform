@@ -605,4 +605,4 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 # Amendment 2026-12-26: who reads the complaint and incident events (G-OPS-004-8; section 9)
 
-- **Section 9, Published events.** The amendments of 2026-11-27 say that no consumer exists. Since then the Operations case timeline reads `INCIDENT_OPENED`, `COMPLAINT_OPENED` and `COMPLAINT_RESOLVED` (identifiers only). `COMPLAINT_OPENED` also opens an Operations case for staff. Nothing follows for the technician, the contractor or a payout (OD-W6-15 placeholder). `INCIDENT_OPENED` opens no case (OD-W5-14, OD-RISK-007-02).
+- **Section 9, Published events.** The amendments of 2026-11-27 say that no consumer exists. Since then the Operations case timeline reads INCIDENT_OPENED, COMPLAINT_OPENED and COMPLAINT_RESOLVED (identifiers only). COMPLAINT_OPENED also opens an Operations case for staff. Nothing follows for the technician, the contractor or a payout (OD-W6-15 placeholder). INCIDENT_OPENED opens no case: OD-RISK-007-02 is open and blocks an incident queue.

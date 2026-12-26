@@ -1076,7 +1076,8 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 ### G-OPS-004-9 A recorded incident reaches no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
 
 - **Gap.** Staff record an incident, for example an injury during a job. Nobody is told and no queue shows it. It is found only by its work order or its own id.
-- **Why it is not built.** OD-W5-14 (founder, round 17): "no consequence, eligibility effect or notification follows". OD-RISK-007-02 ("What follows an open incident") is open and blocks "an incident queue". No approved document names a queue for incidents.
+- **Why it is not built.** OD-RISK-007-02 ("What follows an open incident", founder) is open and blocks "an incident queue". No approved queue or case kind takes an incident.
+- **What does not decide it.** OD-W5-14 (founder, round 17) says "no consequence, eligibility effect or notification follows". The complaint placeholder OD-W6-15 uses the same words, and there a staff case is read as none of the three (G-OPS-004-8).
 - **Question.** Should recording an incident open a case for staff?
 - **Options.** (A) Yes, in the existing `SAFETY` queue. (B) Yes, in a queue of its own. (C) No: an incident stays a record, and a claim or a complaint carries the follow-up (today's rule, and the recommendation of OD-RISK-007-02 for the alpha).
 - **Engineering recommendation.** A, before real customers. It changes the earlier recommendation, so it is not taken without the founder. A case would still set no severity, no response time and no consequence. A needs no migration; B needs one for its queue.
