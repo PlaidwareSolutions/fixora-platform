@@ -825,7 +825,7 @@ export interface SweepFact {
   readonly swept: boolean;
 }
 
-/** One report about a refund or a charge, as `listRequestReports` answers it. */
+/** One report about a refund, a charge or a hold, as `listRequestReports` answers it. */
 export interface RequestReport {
   readonly outcome: ProviderEventFact['outcome'];
   readonly providerReference: string | null;
@@ -914,9 +914,10 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly subject: 'REFUND' | 'CAPTURE';
+      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION';
       readonly operationIds: readonly string[];
-      readonly providerReference: string;
+      /** `null`: only the reports that joined one of these requests. */
+      readonly providerReference: string | null;
     },
   ): Promise<readonly RequestReport[]>;
   /**
@@ -942,6 +943,11 @@ export interface ProviderEventRepository {
     payoutId: string,
     named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */
+  findHoldRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
   /** G-COM-002-20: the payout request whose own report names this provider payout, the earliest. */
   findPayoutRequestOfReference(
     tx: Transaction,
