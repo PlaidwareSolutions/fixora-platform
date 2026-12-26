@@ -117,6 +117,18 @@ export type EventRedeliveryResponse = {
   readonly completed_at: string | null;
 };
 
+/** The parked event and the reason it is started again (G-PROD-006-2). The reason is kept in the audit row only. */
+export type RestartParkedEventRequest = {
+  readonly event_id: string;
+  readonly reason: string;
+};
+
+/** The event that was started again, and when (G-PROD-006-2). */
+export type ParkedEventRestartResponse = {
+  readonly event_id: string;
+  readonly restarted_at: string;
+};
+
 /** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
 export type JobFailureListResponse = {
   readonly job_failures: ReadonlyArray<{
@@ -2169,6 +2181,16 @@ export type SetAvailabilityRequest = {
     readonly starts_at: string;
     readonly ends_at: string;
   }>;
+};
+
+/** SetAvailabilityRequest from staff, with a reason code. The server refuses a request without one, or with one outside its fixed list (400 SUPPLY_REQUEST_INVALID, field reason_code); it is optional in this schema only so that the change stays compatible for clients generated before it. */
+export type OverrideAvailabilityRequest = {
+  readonly expected_version: number;
+  readonly windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+  readonly reason_code?: string;
 };
 
 /** The complete zone set of a contractor or one technician, at the contractor version the caller read. Each zone names a service region, a postal code, or both, and optionally a trade. */
@@ -5465,6 +5487,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: EventRedeliveryResponse;
   };
+  readonly restartParkedEvent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RestartParkedEventRequest;
+    readonly data: ParkedEventRestartResponse;
+  };
   readonly listFeatureFlags: {
     readonly params: undefined;
     readonly query: undefined;
@@ -6332,7 +6360,7 @@ export interface OperationTypes {
   readonly overrideTechnicianAvailability: {
     readonly params: { readonly technicianId: string; };
     readonly query: undefined;
-    readonly body: SetAvailabilityRequest;
+    readonly body: OverrideAvailabilityRequest;
     readonly data: TechnicianResponse;
   };
   readonly recordBackgroundCheck: {

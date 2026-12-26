@@ -53,6 +53,7 @@ requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem
 resolveUnmatchedReconciliationItem
+restartParkedEvent
 retirePolicyVersion
 retireSkill
 retireTrade

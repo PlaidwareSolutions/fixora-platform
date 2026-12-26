@@ -353,6 +353,7 @@ resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
 resolveUnmatchedReconciliationItem
+restartParkedEvent
 retirePolicyVersion
 retireSkill
 retireTrade

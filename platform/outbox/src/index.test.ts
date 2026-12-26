@@ -19,6 +19,12 @@ describe('the entry points', () => {
       'EVENT_REDELIVERY_REQUEST_INVALID',
       'EVENT_REDELIVERY_STATUSES',
       'EVENT_REDELIVERY_UNREADABLE',
+      // G-PROD-006-2: the restart of a parked event
+      'EVENT_RESTART_ERRORS',
+      'EVENT_RESTART_EVENT_NOT_FOUND',
+      'EVENT_RESTART_EXPIRED',
+      'EVENT_RESTART_NOT_PARKED',
+      'EVENT_RESTART_REQUEST_INVALID',
       'JOB_FAILURE_PAGE_LIMIT', // FIX-PLAT-009
       'OUTBOX_DISPATCH_JOB_TYPE',
       'OUTBOX_PUBLISH_TIMEOUT',
@@ -41,6 +47,7 @@ describe('the entry points', () => {
       'parkEvent',
       'readDispatchFailures',
       'readEventRedelivery',
+      'readEverParked', // G-PROD-006-2
       'readNewestRecordedEventOfTypes', // FIX-INT-004 D-6: the replay read
       'readOpenJobFailureKeys',
       'readOpenJobFailures',
@@ -56,6 +63,7 @@ describe('the entry points', () => {
       'redeliveryDeadline',
       'requestEventRedelivery',
       'resolveJobFailure',
+      'restartParkedEvent', // G-PROD-006-2
       'retryParked',
       'settleRedispatch',
       'withPublishTimeout',
