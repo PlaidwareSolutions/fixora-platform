@@ -282,10 +282,14 @@ a.button.secondary {
 
 /* a mark a rule keeps on the page */
 .test-mark > details.more {
-  margin: 0 0 0.75rem;
+  margin: 0.75rem 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
 }
-.test-mark .chip {
-  font-size: 0.75rem;
+.test-mark summary {
+  width: fit-content;
+  color: var(--muted);
+  font-weight: 500;
 }
 
 /* forms and choices */

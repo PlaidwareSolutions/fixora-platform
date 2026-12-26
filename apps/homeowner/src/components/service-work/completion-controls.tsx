@@ -13,6 +13,7 @@ import {
   statementLength,
 } from '../../lib/service-work/completion-actions';
 import { ROUTES } from '../../lib/routes';
+import { TestMark } from '../test-mark';
 
 /**
  * The completion page's two controls (FIX-HO-014 H-6, H-8). Each is offered only when the server's
@@ -268,9 +269,7 @@ export function ProblemSection(props: ProblemSectionProps) {
       ) : (
         <h2 id="completion-problem-heading">{PROBLEM_WORDS.heading}</h2>
       )}
-      <p data-testid="completion-problem-placeholder" role="note">
-        {PROBLEM_WORDS.notForRelease}
-      </p>
+      <TestMark testId="completion-problem-placeholder">{PROBLEM_WORDS.notForRelease}</TestMark>
       {stage === 'closed' ? (
         <>
           <p>{PROBLEM_WORDS.explain}</p>

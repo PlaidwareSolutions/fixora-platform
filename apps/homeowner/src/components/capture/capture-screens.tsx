@@ -56,6 +56,7 @@ import {
   WordingMarker,
   refusalText,
 } from './capture-views';
+import { CaseState } from '../diagnose/case-state';
 
 /** The capture and upload screen (FIX-HO-005 D3 to D9): thin glue over the flow and the views. */
 
@@ -276,7 +277,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   for (const part of [loadedCase, loadedRequirements, loadedQuestions, loadedConsents]) {
     if (part.result.phase === 'error') {
       return (
-        <StateView
+        <CaseState
           state={part.result.state}
           reference={part.result.failure.correlationId}
           onRetry={() => {
@@ -312,7 +313,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   if (current.status !== 'DRAFT') return <SentView statusLabel={caseStatusLabel(current.status)} />;
   if (problem !== undefined) {
     return (
-      <StateView
+      <CaseState
         state={problem.state}
         {...(problem.failure === undefined ? {} : { reference: problem.failure.correlationId })}
         {...(problem.retry === undefined ? {} : { onRetry: problem.retry })}
@@ -784,7 +785,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 function CaptureEntry() {
   const caseId = useSearchParams().get('case');
   if (caseId === null || !isUuid(caseId))
-    return <StateView state="not_found" pageHeading="Add photos or video" />;
+    return <CaseState state="not_found" pageHeading="Add photos or video" />;
   return <CaptureScreen caseId={caseId} />;
 }
 
