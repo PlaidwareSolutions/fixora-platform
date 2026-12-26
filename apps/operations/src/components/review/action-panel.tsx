@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { ActionRefusal, ActionState } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
 import { useConfirmFocus } from '../../lib/use-confirm-focus';
+import { Loading } from '../blocks';
 
 /**
  * One reviewer action (FIX-OPSW-005 D5): the fields, a button that moves to a confirmation step which
@@ -48,7 +49,9 @@ export function ActionPanel({
   return (
     <section className="action" aria-labelledby={`${id}-title`} data-action={id}>
       <h3 id={`${id}-title`}>{title}</h3>
-      <fieldset disabled={action.confirming || action.busy}>{children}</fieldset>
+      <fieldset className="fields" disabled={action.confirming || action.busy}>
+        {children}
+      </fieldset>
       {degraded !== undefined || staleLists === true ? (
         <p className="notice" role="status">
           {degraded !== undefined
@@ -60,6 +63,7 @@ export function ActionPanel({
       {action.confirming ? (
         <div
           ref={step}
+          className="confirm-step"
           tabIndex={-1}
           role="group"
           aria-label={`Confirm: ${title}`}
@@ -68,19 +72,21 @@ export function ActionPanel({
           <p id={`${id}-statement`} data-testid={`${id}-statement`}>
             {statement}
           </p>
-          <button type="button" disabled={disabled || !valid} onClick={onConfirm}>
-            Confirm: {title}
-          </button>{' '}
-          <button
-            type="button"
-            className="secondary"
-            disabled={action.busy}
-            onClick={() => {
-              action.setConfirming(false);
-            }}
-          >
-            Go back
-          </button>
+          <div className="actions">
+            <button type="button" disabled={disabled || !valid} onClick={onConfirm}>
+              Confirm: {title}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={action.busy}
+              onClick={() => {
+                action.setConfirming(false);
+              }}
+            >
+              Go back
+            </button>
+          </div>
         </div>
       ) : (
         <button
@@ -96,7 +102,7 @@ export function ActionPanel({
           Review and confirm
         </button>
       )}
-      {action.busy ? <p role="status">Sending.</p> : null}
+      {action.busy ? <Loading>Sending.</Loading> : null}
     </section>
   );
 }

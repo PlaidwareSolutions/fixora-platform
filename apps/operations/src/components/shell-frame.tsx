@@ -59,7 +59,7 @@ export function ShellFrame({
             but actions are switched off until it answers. Come back to this tab or go online to try
             again.{' '}
             {onRetry === undefined ? null : (
-              <button type="button" onClick={onRetry}>
+              <button type="button" className="secondary" onClick={onRetry}>
                 Try again
               </button>
             )}

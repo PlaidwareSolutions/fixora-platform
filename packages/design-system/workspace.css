@@ -661,6 +661,78 @@ details.more[open] > summary::after {
     padding-top: 0;
   }
 }
+
+/* a state of the whole screen: its picture, what it is, and the way on */
+.state > .icon-chip {
+  margin-bottom: 0.75rem;
+}
+.state > h1 {
+  margin: 0 0 0.375rem;
+  font-size: 1.5rem;
+}
+.state > p {
+  margin: 0 0 0.75rem;
+}
+.state > :last-child {
+  margin-bottom: 0;
+}
+/* the way in (sign-in, second factor, refusal): one narrow card in the middle of the window */
+.entry {
+  max-width: 28rem;
+  margin: clamp(1rem, 8vh, 5rem) auto 2rem;
+  padding: 1.75rem 1.5rem;
+  border: 1px solid var(--card-line);
+  border-radius: 28px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.entry > .state {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.entry form {
+  margin: 1.25rem 0 0;
+}
+.entry form button,
+.entry > button {
+  width: 100%;
+  margin-top: 1rem;
+}
+.entry form p {
+  margin: 0;
+}
+.entry .second-factor {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.entry .second-factor h2 {
+  margin-top: 0;
+}
+.entry .second-factor .secondary {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+.entry .qr {
+  display: block;
+  padding: 0.75rem;
+  border-radius: 16px;
+  background: #ffffff;
+}
+.entry .recovery ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.375rem 1rem;
+  padding: 0;
+  list-style: none;
+}
+.entry .error {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #b3402c;
+}
 /* on paper: the page itself, without the menu, washes and shadows */
 @media print {
   .workspace {

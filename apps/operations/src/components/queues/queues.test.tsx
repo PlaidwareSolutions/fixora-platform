@@ -10,6 +10,7 @@ import {
   OPS_CASE_ASSIGN_PERMISSION,
   OPS_QUEUE_PERMISSION,
 } from '../../lib/access';
+import { caseStateLabel } from '../../lib/queues/filters';
 import type { QueueDeps } from '../../lib/queues/queues-api';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import type { OpsQueue } from '../../lib/queues/use-queue-data';
@@ -61,7 +62,7 @@ describe('the home’s queue sections (D-2, D-3)', () => {
   it('shows each queue’s open count, oldest time and age exactly as answered', () => {
     const markup = markupOf(<QueueSections state={ready(QUEUES)} now={NOW} />);
     expect(counts(markup)).toEqual(['7', '0', '3']);
-    expect(markup).toContain('2026-11-28 12:00 UTC');
+    expect(markup).toContain('28 Nov 2026, 12:00 UTC');
     expect(markup).toContain('3 days');
     expect(markup).toContain('3 hours');
     expect(markup).toContain('Safety</a></th><td data-testid="open-count">0</td><td>None</td>');
@@ -192,14 +193,14 @@ describe('the queue page (D-4 to D-7)', () => {
         <QueuePageBody page={PAGE} now={NOW} take={take} />
       </ShellContext.Provider>,
     );
-    expect(markup.match(/<button type="button" disabled="">Take<\/button>/g)).toHaveLength(3);
+    expect(
+      markup.match(/<button type="button" class="secondary" disabled="">Take<\/button>/g),
+    ).toHaveLength(3);
   });
 
   it('shows the short references, each linking to its case workspace (D-7; FIX-OPSW-010 D-6)', () => {
     const markup = markupOf(<QueuePageBody page={PAGE} now={NOW} take={take} />);
-    expect(markup).toContain(
-      `<a href="/ops/cases/${CASES[0]?.id ?? 'x'}"><code>00000800</code></a>`,
-    );
+    expect(markup).toContain(`<a href="/ops/cases/${CASES[0]?.id ?? 'x'}">00000800</a>`);
     expect(markup).not.toContain(CASES[0]?.subject_id ?? 'x');
     expect(markup.match(/href="\/ops\/cases\//g)).toHaveLength(CASES.length);
   });
@@ -234,6 +235,21 @@ describe('the queue page (D-4 to D-7)', () => {
 });
 
 describe('no invented threshold (OD-W8-05 open)', () => {
+  it('gives a case the same state chip whatever its age or the number of cases', () => {
+    const chips = (now: Date, cases: typeof PAGE.cases) =>
+      [
+        ...markupOf(
+          <QueuePageBody page={{ ...PAGE, cases }} now={now} take={undefined} />,
+        ).matchAll(/<span class="chip"[^>]*>[^<]*<\/span>/g),
+      ].map(([chip]) => chip);
+    const states = PAGE.cases.map(
+      ({ state }) => `<span class="chip">${caseStateLabel(state)}</span>`,
+    );
+    expect(chips(NOW, PAGE.cases)).toEqual(states);
+    expect(chips(new Date(NOW.getTime() + 900 * 86_400_000), PAGE.cases)).toEqual(states);
+    expect(chips(NOW, PAGE.cases.slice(0, 1))).toEqual(states.slice(0, 1));
+  });
+
   const dir = join(import.meta.dirname);
   const sources = readdirSync(dir)
     .filter((name) => name.endsWith('.tsx') && !name.endsWith('.test.tsx'))
@@ -244,14 +260,18 @@ describe('no invented threshold (OD-W8-05 open)', () => {
     for (const text of sources) {
       const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       expect(code).not.toMatch(/overdue|at risk|\bSLA\b|target/i);
-      // only the named layout classes; a chip only for the count the server returned, never for a case
+      // only the named layout classes; a chip only for the count the server returned and a case's own state
       expect(code).not.toMatch(/className=\{|style=|data-tone/);
       const classes = code
         .replace(/className="chip" data-testid="review-count"/g, '')
+        // the case's own state word: `caseStateLabel` is given the state and nothing else
+        .replace('<span className="chip">{caseStateLabel(entry.state)}</span>', '')
         .matchAll(/className="([^"]*)"/g);
       for (const [, name] of classes) {
         expect([
           'actions',
+          'filter-name',
+          'filters',
           'icon-chip',
           'lead',
           'notice',
@@ -259,7 +279,9 @@ describe('no invented threshold (OD-W8-05 open)', () => {
           'notice-title',
           'page-head',
           'review-tile',
+          'row-note',
           'secondary',
+          'section-title',
           'table-wrap',
         ]).toContain(name);
       }

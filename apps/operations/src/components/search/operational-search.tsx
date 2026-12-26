@@ -7,8 +7,11 @@ import { useServices } from '../../lib/app-context';
 import type { CaseRefusal } from '../../lib/cases/refusals';
 import { useReviewDeps } from '../../lib/review/use-review-data';
 import { KIND_LABEL, type SearchResult, resultLink, runSearch } from '../../lib/search/search-api';
+import { readableStatus } from '../../lib/words';
 import { CaseNotice } from '../cases/case-notice';
-import { NotForRealData } from '../review/not-for-real-data';
+import { Cell, Empty, Records, RowHead } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead } from '../page-head';
 
 /**
  * `/ops/search` (FIX-OPSW-003 D-7, D-8): one input, one search. The text lives in this component's
@@ -86,9 +89,12 @@ export function OperationalSearch() {
 
   return (
     <>
-      <h1>Search</h1>
-      <NotForRealData />
+      <PageHead
+        title="Search"
+        lead="Find one record by its identifier, or a customer by an exact email address."
+      />
       <form
+        className="card search-card"
         role="search"
         aria-label="Operational search"
         autoComplete="off"
@@ -98,37 +104,37 @@ export function OperationalSearch() {
         }}
       >
         <label htmlFor="ops-search-text">Record identifier or exact email address</label>
-        <p id="ops-search-hint">
+        <div className="search-line">
+          <input
+            id="ops-search-text"
+            name="ops-search-text"
+            type="search"
+            aria-describedby="ops-search-hint"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={254}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              // review N-3: an answer describes the text that was sent, not a new one
+              setAnswer(undefined);
+            }}
+          />
+          <button
+            type="submit"
+            disabled={busy || offline || deps === undefined || text.trim().length === 0}
+          >
+            {busy ? 'Searching' : 'Search'}
+          </button>
+        </div>
+        <p id="ops-search-hint" className="help">
           Paste a case, customer, work order or payment identifier. Searching by email needs the
           email search permission and matches the address exactly as stored. Names, street addresses
           and phone numbers are not searched.
         </p>
-        <input
-          id="ops-search-text"
-          name="ops-search-text"
-          type="search"
-          aria-describedby="ops-search-hint"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={254}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            // review N-3: an answer describes the text that was sent, not a new one
-            setAnswer(undefined);
-          }}
-        />
-        <button
-          type="submit"
-          disabled={busy || offline || deps === undefined || text.trim().length === 0}
-        >
-          {busy ? 'Searching' : 'Search'}
-        </button>
       </form>
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Search is switched off until you are back online.
-        </p>
+        <OfflineNotice>Search is switched off until you are back online.</OfflineNotice>
       ) : null}
       {refusal === undefined ? null : <CaseNotice refusal={refusal} />}
       {answer === undefined ? null : <SearchResults answer={answer} />}
@@ -139,53 +145,45 @@ export function OperationalSearch() {
 export function SearchResults({ answer }: { readonly answer: Answer }) {
   if (answer.results.length === 0) {
     return (
-      <p role="status" data-testid="no-results">
+      <Empty icon="search" testId="no-results" announced>
         Nothing you may open matches this {answer.key === 'email' ? 'email address' : 'identifier'}.
         Search is not a complete record: a record you cannot read, or one written moments ago, is
         not listed.
-      </p>
+      </Empty>
     );
   }
   return (
     <section aria-label="Search results">
-      <p role="status" data-testid="result-count">
+      <p className="help" role="status" data-testid="result-count">
         {answer.results.length === 1
           ? '1 record found.'
           : `${String(answer.results.length)} records found.`}
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Kind</th>
-            <th scope="col">Identifier</th>
-            <th scope="col">Status</th>
-            <th scope="col">Open</th>
-          </tr>
-        </thead>
-        <tbody>
-          {answer.results.map((result) => {
-            const link = resultLink(result);
-            return (
-              <tr key={`${result.kind}:${result.id}`} data-kind={result.kind}>
-                <td>{label(result.kind)}</td>
-                <td>
-                  <code>{result.id}</code>
-                </td>
-                <td>{result.status}</td>
-                <td>
-                  {link === null ? (
-                    'No Operations screen'
-                  ) : (
-                    <Link href={link}>
-                      {result.kind === 'OPS_CASE' ? 'Open the case' : 'Open the dispatch workbench'}
-                    </Link>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <Records label="Records found" columns={['Record', 'Identifier', 'Status', 'Open']}>
+        {answer.results.map((result) => {
+          const link = resultLink(result);
+          return (
+            <tr role="row" key={`${result.kind}:${result.id}`} data-kind={result.kind}>
+              <RowHead>{label(result.kind)}</RowHead>
+              <Cell label="Identifier">
+                <code>{result.id}</code>
+              </Cell>
+              <Cell label="Status">
+                <span className="chip">{readableStatus(result.status)}</span>
+              </Cell>
+              <Cell label="Open">
+                {link === null ? (
+                  'No Operations screen'
+                ) : (
+                  <Link href={link}>
+                    {result.kind === 'OPS_CASE' ? 'Open the case' : 'Open the dispatch workbench'}
+                  </Link>
+                )}
+              </Cell>
+            </tr>
+          );
+        })}
+      </Records>
     </section>
   );
 }

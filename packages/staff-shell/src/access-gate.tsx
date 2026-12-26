@@ -70,23 +70,25 @@ export function GateView({
         <span className="brand">{profile.brand}</span>
       </header>
       <main id="main">
-        <StateView
-          state={outcome.state}
-          reference={outcome.reference}
-          onRetry={outcome.retry === undefined ? undefined : onRetry}
-          override={profile.copy?.[outcome.state]}
-        />
-        {outcome.state === 'second_factor_required' ? (
-          // FIX-SEC-004 Part 3: enrol or enter the code; then the server is asked again
-          <SecondFactor onVerified={onRetry} />
-        ) : null}
-        {outcome.signIn ? (
-          <>
-            <SessionNotice />
-            <SignInForm />
-          </>
-        ) : null}
-        {outcome.signOut === true ? <SignOutButton /> : null}
+        <div className="entry">
+          <StateView
+            state={outcome.state}
+            reference={outcome.reference}
+            onRetry={outcome.retry === undefined ? undefined : onRetry}
+            override={profile.copy?.[outcome.state]}
+          />
+          {outcome.state === 'second_factor_required' ? (
+            // FIX-SEC-004 Part 3: enrol or enter the code; then the server is asked again
+            <SecondFactor onVerified={onRetry} />
+          ) : null}
+          {outcome.signIn ? (
+            <>
+              <SessionNotice />
+              <SignInForm />
+            </>
+          ) : null}
+          {outcome.signOut === true ? <SignOutButton className="secondary" /> : null}
+        </div>
       </main>
     </>
   );

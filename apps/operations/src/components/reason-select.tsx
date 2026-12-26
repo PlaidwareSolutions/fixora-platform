@@ -19,7 +19,7 @@ export function ReasonSelect({
   readonly onChange: (value: string) => void;
 }) {
   return (
-    <>
+    <div className="field">
       <label htmlFor={id}>Reason</label>
       <select
         id={id}
@@ -40,6 +40,6 @@ export function ReasonSelect({
         The reason is recorded and audited with the action. The list is the one the owner approved;
         the server refuses any other reason.
       </p>
-    </>
+    </div>
   );
 }

@@ -93,13 +93,17 @@ export interface ScreenRow {
   readonly noAction?: string;
   /**
    * Text of the record drawn on the ready screen, which must not travel anywhere else (D-7); never
-   * empty. Each value is written the same in the server's answer and on the screen, and is none the
-   * addresses carry (the page's own identifier), so a record logged or sent as it came is found too.
+   * empty. A value written the same in the server's answer and on the screen is one text; one the
+   * screen writes for a person (a date, a code) is both, so a record logged or sent as it came is
+   * found too. None is a value the addresses carry (the page's own identifier).
    */
-  readonly recordText: readonly string[];
+  readonly recordText: readonly RecordText[];
   /** The one address that may carry one of these texts: the link to that record, and only its path. */
   readonly recordLink?: { readonly text: string; readonly path: string };
 }
+
+/** `sent` as the server wrote it, `shown` as the screen writes it: neither may travel. */
+export type RecordText = string | { readonly sent: string; readonly shown: string };
 
 /** A field and what to type in it, or to choose when it is a list. */
 export interface Typed {
@@ -240,20 +244,20 @@ export const SCREENS: readonly ScreenRow[] = [
     read: { match: /^\/api\/v1\/manage\/ops\/queues$/, report: 'queue_list_load_failed' },
     empty: { handler: queues([]), marker: '[data-testid="my-cases-empty"]' },
     noAction: 'it shows counts and links',
-    recordText: ['2026-11-11'],
+    recordText: [{ sent: '2026-11-11', shown: '11 Nov 2026' }],
   },
   {
     page: '/ops/queues/[queueId]',
     opened: 'queue_opened',
     path: `/ops/queues/${queueId(0)}`,
-    heading: 'Queue',
+    heading: /^(Dispatch queue|Queue)$/,
     me: QUEUE_AGENT_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: queues(QUEUE_CASES),
     ready: '[data-case]',
     read: { match: /\/ops\/queues\/[^/]+\/cases$/, report: 'queue_load_failed' },
     empty: { handler: queues([]), marker: '[data-testid="queue-empty"]' },
-    recordText: ['00001101', '2026-11-11'],
+    recordText: ['00001101', { sent: '2026-11-11', shown: '11 Nov 2026' }],
   },
   {
     page: '/ops/cases/[caseId]',
@@ -282,7 +286,7 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: () => new SearchStub().handler,
     type: { field: '#ops-search-text', text: WO_ID, press: 'Search' },
     ready: '[data-kind="WORK_ORDER"]',
-    recordText: [WO_ID, 'AUTHORIZED'],
+    recordText: [WO_ID, { sent: 'AUTHORIZED', shown: 'Authorized' }],
     // the found payment's own link, which the browser fetches ahead
     recordLink: { text: WO_ID, path: `/ops/payments/${WO_ID}` },
   },

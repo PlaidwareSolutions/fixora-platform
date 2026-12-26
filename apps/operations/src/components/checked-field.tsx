@@ -36,7 +36,7 @@ export function CheckedField({
     ...(invalid ? [`${id}-error`] : []),
   ];
   return (
-    <>
+    <div className="field">
       <label htmlFor={id}>{label}</label>
       <input
         id={id}
@@ -61,6 +61,6 @@ export function CheckedField({
           {error}
         </p>
       ) : null}
-    </>
+    </div>
   );
 }

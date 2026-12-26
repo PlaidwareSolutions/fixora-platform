@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { StateView } from '@fixora/staff-shell';
@@ -41,7 +42,14 @@ export function RequirePermission({
 }) {
   const { permissions } = useShell();
   if (!holdsAny(permissions ?? [], permission)) {
-    return <StateView state="forbidden" override={PAGE_REFUSED} />;
+    return (
+      <>
+        <StateView state="forbidden" override={PAGE_REFUSED} />
+        <p className="way-on">
+          <Link href="/ops">Back to the Operations home</Link>
+        </p>
+      </>
+    );
   }
   return <>{children}</>;
 }

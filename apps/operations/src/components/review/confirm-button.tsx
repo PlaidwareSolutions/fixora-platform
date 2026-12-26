@@ -27,6 +27,7 @@ export function ConfirmButton({
       <button
         ref={trigger}
         type="button"
+        className="secondary"
         disabled={disabled}
         onClick={() => {
           setAsking(true);
@@ -39,6 +40,7 @@ export function ConfirmButton({
   return (
     <span
       ref={step}
+      className="confirm-step"
       tabIndex={-1}
       role="group"
       aria-label={`Confirm: ${label}`}

@@ -6,7 +6,7 @@ import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { type OpsQueue, useQueues, useReviewCount } from '../../lib/queues/use-queue-data';
 import type { Loaded } from '../../lib/use-read';
-import { when } from '../review/labels';
+import { Empty, Loading, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { QueueNotice } from './queue-notice';
 
@@ -53,7 +53,9 @@ export function QueueTable({
                 <Link href={queueHref(queue.id)}>{queueLabel(queue.queue_key)}</Link>
               </th>
               <td data-testid="open-count">{queue.open_case_count}</td>
-              <td>{queue.oldest_opened_at === null ? 'None' : when(queue.oldest_opened_at)}</td>
+              <td>
+                {queue.oldest_opened_at === null ? 'None' : <When iso={queue.oldest_opened_at} />}
+              </td>
               <td>
                 {queue.oldest_opened_at === null ? 'None' : ageOf(queue.oldest_opened_at, now)}
               </td>
@@ -68,7 +70,11 @@ export function QueueTable({
 export function MyCases({ queues }: { readonly queues: readonly OpsQueue[] }) {
   const mine = queues.filter((queue) => queue.my_case_count > 0);
   if (mine.length === 0) {
-    return <p data-testid="my-cases-empty">No open case is assigned to you.</p>;
+    return (
+      <Empty icon="inbox" testId="my-cases-empty">
+        No open case is assigned to you.
+      </Empty>
+    );
   }
   return (
     <ul data-testid="my-cases">
@@ -90,7 +96,7 @@ export function QueueSections({
   readonly state: Loaded<readonly OpsQueue[], QueueRefusal>;
   readonly now: Date;
 }) {
-  if (state.phase === 'loading') return <p role="status">Reading the queues.</p>;
+  if (state.phase === 'loading') return <Loading>Reading the queues.</Loading>;
   if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} />;
   return (
     <>
