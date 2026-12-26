@@ -555,6 +555,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-call-read-attempt',
         // G-COM-005-2 (migration 0149)
         'commerce-provider-event-fact-sweep-failure',
+        // G-COM-005-5: the staff checks of a payment's disputes
+        'commerce-dispute-check',
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',

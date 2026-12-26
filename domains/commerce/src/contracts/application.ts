@@ -98,6 +98,14 @@ import {
 } from '../application/commands/capture-check.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
+import type { DisputeCheckFinding } from '../domain/value-objects/vocabulary.js';
+import {
+  type CheckPaymentDisputesInput,
+  type CheckPaymentDisputesResult,
+  type DisputeCheckFollowUp,
+  checkPaymentDisputesCommand,
+  runDisputeCheck,
+} from '../application/commands/dispute-check.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -505,6 +513,14 @@ export interface CommerceApplication {
       tx: Transaction,
       input: CheckCaptureAgainInput,
     ) => Promise<CheckCaptureAgainResult>;
+    /**
+     * G-COM-005-5, G-COM-005-8: a staff member asks what the provider shows now for every dispute of
+     * a disputed payment. Its read is `disputeChecks.run`, after the commit.
+     */
+    readonly checkPaymentDisputes: (
+      tx: Transaction,
+      input: CheckPaymentDisputesInput,
+    ) => Promise<CheckPaymentDisputesResult>;
     /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
     readonly resolveUnmatchedReconciliationItem: (
       tx: Transaction,
@@ -596,6 +612,13 @@ export interface CommerceApplication {
       followUp: PayoutFollowUp,
       options?: { readonly noResend?: boolean; readonly resolverUserId?: string },
     ) => Promise<AdvanceOutcome>;
+  };
+  /**
+   * G-COM-005-5: reads the provider's list of a payment's disputes and keeps what it found. Run it once
+   * the command's transaction committed, outside any transaction. It sends nothing about a dispute.
+   */
+  readonly disputeChecks: {
+    readonly run: (followUp: DisputeCheckFollowUp) => Promise<DisputeCheckFinding | undefined>;
   };
   /**
    * The follow-up of a command that asked the provider (plan D-2, D-4): run it once the command's
@@ -802,6 +825,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
       checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
+      checkPaymentDisputes: (tx, input) => checkPaymentDisputesCommand(runtime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(onboardingRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
@@ -812,6 +836,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       startPayoutAgain: (tx, input) => startPayoutAgainCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
+    disputeChecks: Object.freeze({
+      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(runtime, followUp),
+    }),
     payoutCalls: Object.freeze({
       advance: (
         followUp: PayoutFollowUp,

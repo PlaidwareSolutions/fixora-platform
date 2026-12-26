@@ -132,7 +132,7 @@ function releaseWords(kind: ReleaseKind, shown: string, company: string): Releas
     return {
       title: `Start a new payout request of ${shown}`,
       statement: `This makes a NEW request to send ${shown} to company ${company}. The provider does not recognise it as a repeat of the earlier one, so the server refuses it while an earlier request may have moved money. It also closes the open item of the earlier request under your name. ${checks}`,
-      hint: 'Do this only when the cause is fixed. Write in the reason what was fixed. The server refuses it from whoever closed an item about a dispute of this payment or about two answers that disagree, or confirmed that a stuck earlier try of this payout failed.',
+      hint: 'Do this only when the cause is fixed. Write in the reason what was fixed. The server refuses it from whoever asked for a check of this payment’s disputes, closed an item about a dispute of this payment or about two answers that disagree, or confirmed that a stuck earlier try of this payout failed.',
     };
   }
   return {
@@ -211,9 +211,9 @@ function SendSameForm({
     >
       <p>
         It needs a second person: the server refuses it from whoever asked for this payout first,
-        closed an item about its dispute or about two answers that disagree, or confirmed that a
-        stuck earlier try of this payout failed. It is possible within 23 hours of the first
-        request.
+        asked for a check of its disputes, closed an item about its dispute or about two answers
+        that disagree, or confirmed that a stuck earlier try of this payout failed. It is possible
+        within 23 hours of the first request.
       </p>
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>

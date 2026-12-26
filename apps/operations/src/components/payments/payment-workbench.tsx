@@ -46,6 +46,7 @@ import {
   RefundAgainForm,
   RefundForm,
 } from './payment-actions';
+import { CheckDisputesForm, DisputeCheckResult } from './dispute-check';
 import { LostRecord } from './lost-record';
 import type { PaymentContext } from './payment-forms';
 import { RecordPage } from './payment-frame';
@@ -155,6 +156,9 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
               ))}
             </ul>
           )}
+          {payment.dispute_check === null ? null : (
+            <DisputeCheckResult check={payment.dispute_check} />
+          )}
         </dd>
       </dl>
     </section>
@@ -233,6 +237,7 @@ export function PaymentBody({
     return action === undefined ? [] : [{ intent, action }];
   });
   const items = payment.reconciliation_items.filter((item) => canClose(payment, item));
+  const disputed = payment.state === 'DISPUTED';
   const refunds = payment.refunds.flatMap((refund) => {
     const offer = refundOffer(payment, refund);
     if (offer.request === undefined) return [];
@@ -247,7 +252,7 @@ export function PaymentBody({
   const reads = refundReads + count([toRead?.check === true, toRead?.confirm !== undefined]);
   const lost = items.filter(isLostCustomerRecord);
   const offered =
-    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null]) +
+    count([moneyAction !== undefined, notMade !== undefined, unsettled !== null, disputed]) +
     calls.length +
     lost.length +
     items.length +
@@ -257,7 +262,7 @@ export function PaymentBody({
     (moneyAction !== undefined && holds(moneyAction) ? 1 : 0) +
     (notMade !== undefined && holds('capture') ? 1 : 0) +
     (holds('ask')
-      ? calls.length + lost.length + items.length + reads + count([unsettled !== null])
+      ? calls.length + lost.length + items.length + reads + count([unsettled !== null, disputed])
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
   return (
@@ -290,6 +295,13 @@ export function PaymentBody({
               />
             ))
           : null}
+        {disputed && holds('ask') ? (
+          <CheckDisputesForm
+            key={`check-disputes:${String(payment.version)}`}
+            context={context}
+            payment={payment}
+          />
+        ) : null}
         {toRead !== undefined && holds('ask') ? (
           <ReadActions
             key={`read:${toRead.request.operation_id}:${String(payment.version)}`}

@@ -5,13 +5,17 @@ import { isRecord } from '@fixora/shared-types';
 
 import {
   type CustomerReferenceAnswer,
+  type DisputeListAnswer,
+  type DisputeListItem,
   type MoneyCallAnswer,
   type MoneyCallStatus,
   PAYEE_STATUSES,
+  PAYMENT_DISPUTE_STANDINGS,
   PAYMENT_FACT_SUBJECTS,
   type OnboardingAddress,
   type PayeeOnboardingAnswer,
   type PayeeStatusAnswer,
+  type PaymentDisputeStanding,
   type PaymentEntry,
   type PaymentFactSubject,
   type ReleaseAuthorizationAnswer,
@@ -243,6 +247,28 @@ export function readStatusAnswer(
     processingFee,
     ...(ended === null ? {} : { holdAlreadyEnded: ended }),
   });
+}
+
+/** A dispute list; one that names a dispute twice is unusable. */
+export function readDisputeListAnswer(value: unknown): DisputeListAnswer {
+  const answer = record(value);
+  if (answer.complete === false) return Object.freeze({ complete: false });
+  if (answer.complete !== true || !Array.isArray(answer.disputes)) return invalid();
+  const disputes = answer.disputes.map((item: unknown): DisputeListItem => {
+    const { providerReference, standing } = record(item);
+    if (
+      typeof standing !== 'string' ||
+      !(PAYMENT_DISPUTE_STANDINGS as readonly string[]).includes(standing)
+    ) {
+      return invalid();
+    }
+    return Object.freeze({
+      providerReference: reference(providerReference),
+      standing: standing as PaymentDisputeStanding,
+    });
+  });
+  if (new Set(disputes.map((d) => d.providerReference)).size !== disputes.length) return invalid();
+  return Object.freeze({ complete: true, disputes: Object.freeze(disputes) });
 }
 
 /** The `PROVIDER_INVALID_RESPONSE` failure for an unusable answer, with static labels only. */

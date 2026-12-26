@@ -145,10 +145,19 @@ function stringOf(value: unknown): string | null {
 
 const DISPUTE_STAGE_OF_TYPE: Readonly<Record<string, PaymentDisputeStage>> = Object.freeze({
   'charge.dispute.created': 'OPENED',
-  'charge.dispute.updated': 'UPDATED',
   'charge.dispute.funds_withdrawn': 'FUNDS_WITHDRAWN',
   'charge.dispute.funds_reinstated': 'FUNDS_REINSTATED',
 });
+
+/**
+ * SC-6, note of 2026-12-24 (G-COM-005-8): an update that itself says the dispute ended is that
+ * closing. Every other status, also one this version does not know, is still an update.
+ */
+function updatedStage(status: unknown): PaymentDisputeStage {
+  return status === 'won' || status === 'lost' || status === 'warning_closed'
+    ? closedStage(status)
+    : 'UPDATED';
+}
 
 /**
  * The cancellation reasons that mean the hold lapsed, so not a person's act on the dashboard. Stripe
@@ -320,7 +329,9 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
       if (charge === null) throw invalid();
       return {
         ...fact('DISPUTE', 'CONFIRMED', reference(['dp', 'du']), amountOf('amount'), null),
-        dispute_stage: DISPUTE_STAGE_OF_TYPE[type] ?? closedStage(object.status),
+        dispute_stage:
+          DISPUTE_STAGE_OF_TYPE[type] ??
+          (type === 'charge.dispute.updated' ? updatedStage : closedStage)(object.status),
         disputed_reference: composite(account, charge),
       };
     }
