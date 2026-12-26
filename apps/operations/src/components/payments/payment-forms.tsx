@@ -41,6 +41,9 @@ export interface PaymentContext {
 
 export const NEEDS_SIGN_IN = 'It needs a sign-in from the last 15 minutes. Test money only.';
 export const MOVES_NO_MONEY = 'This moves no money.';
+/** Of a question to the provider and of its confirmation: the server refuses them both to these people. */
+export const NOT_FOR_PARTIES =
+  'The person who pays and people of the company being paid cannot do this.';
 
 /** The words of an answer to a command that asked the provider for something (202): never a success. */
 export const ASKED =

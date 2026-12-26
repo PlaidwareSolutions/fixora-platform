@@ -1,9 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
-import {
-  listOwnAnswers,
-  readPaymentCall,
-  readPaymentCallStanding,
-} from '@fixora/platform-payments';
+import { listOwnAnswers, readPaymentCall } from '@fixora/platform-payments';
 
 import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
@@ -11,7 +7,9 @@ import {
   refundsExceedCapture,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
+import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
+import { isShownDoneOnly } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -32,18 +30,6 @@ export async function intentOfRefund(
   const intent = intents.find((i) => i.refundId === refundId);
   if (intent === undefined) throw new Error('a refund without its request');
   return intent;
-}
-
-/**
- * The provider spoke about this very request, and it was sent once. After an attempt that failed as
- * unavailable, the answer to the next one says nothing about the first (the lesson of the release
- * retry, ADR-0019), so a second attempt is never proof. Neither is a report or a status read.
- */
-async function isProvenDecline(tx: Transaction, intent: ProviderCallIntent): Promise<boolean> {
-  const call = await readPaymentCallStanding(tx, intent.operationId);
-  return (
-    intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED' && call.attempts === 1
-  );
 }
 
 /** Every provider object a call named: in each of its own answers, and in its record. */
@@ -110,17 +96,28 @@ export async function readRefundStanding(
     intents.push(await intentOfRefund(runtime, tx, paymentId, id));
   }
   let declineProven = true;
+  /** The items that only say what is proven: the refund paid nothing. */
+  const settled = new Set<string | null>();
   // a replaced refund that is not failed any more was reopened because something said it was paid
   let paidReported = replaced.some((r) => r.status !== 'FAILED');
   for (const intent of intents) {
-    if (!(await isProvenDecline(tx, intent))) declineProven = false;
+    const proven = await tookNothing(tx, intent);
+    if (proven === null) declineProven = false;
+    if (proven === 'REJECTED') settled.add(intent.reconciliationItemId);
     if (await wasRefundReported(runtime, tx, intent.operationId)) paidReported = true;
+    // G-COM-005-13: the provider's own record shows it paid, and nobody recorded that yet
+    if (await isShownDoneOnly(runtime, tx, intent)) paidReported = true;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   return Object.freeze({
     declineProven,
     paidReported,
-    otherItemOpen: items.some((i) => i.status === 'OPEN' && i.kind !== 'PROVIDER_DECLINED'),
+    otherItemOpen: items.some(
+      (i) =>
+        i.status === 'OPEN' &&
+        i.kind !== 'PROVIDER_DECLINED' &&
+        !(i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id)),
+    ),
     conflictClosedByActor:
       userId !== undefined && (await closedConflictAbout(runtime, tx, paymentId, intents, userId)),
   });
