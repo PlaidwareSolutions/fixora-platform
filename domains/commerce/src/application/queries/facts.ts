@@ -1,4 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
+import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
 
 import type { PayoutRepository } from '../../domain/aggregates/model.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
@@ -47,7 +48,12 @@ export async function readStaffPaymentFacts(
     PAYMENT_PAYOUT_LIMIT + 1,
   );
   const answers = new Map<string, ProviderAnswerDto>();
+  const reads = new Map<string, ClosedCallRead>();
   for (const intent of facts.intents) {
+    if (intent.providerOperation === 'refund') {
+      const read = await latestClosedCallRead(tx, intent.operationId);
+      if (read !== undefined) reads.set(intent.operationId, read);
+    }
     answers.set(
       intent.operationId,
       await providerAnswerOf(tx, {
@@ -67,5 +73,6 @@ export async function readStaffPaymentFacts(
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
     answers,
+    reads,
   });
 }
