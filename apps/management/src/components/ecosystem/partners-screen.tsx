@@ -25,9 +25,12 @@ import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { endpointName, endpointOrigin, shortTag } from '../../lib/ecosystem/codes';
 import { type EcosystemRefusal, ecosystemCopy } from '../../lib/ecosystem/refusals';
 import { useOverview, usePartnerDetail } from '../../lib/ecosystem/use-partners';
+import { plainName } from '../../lib/plain';
+import { dayText, whenText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
-import { NotForRealData } from '../common/not-for-real-data';
+import { OutcomeNotice } from '../common/outcome';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import {
   ActivateForm,
   ConfigureForm,
@@ -56,9 +59,6 @@ import {
  * and nothing is coloured as healthy or not (D-9).
  */
 
-const day = (at: string | null): string => (at === null ? '' : at.slice(0, 10));
-const instant = (at: string): string => `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
-
 interface Keys {
   readonly create: boolean;
   readonly entitlements: boolean;
@@ -70,21 +70,7 @@ interface Keys {
 }
 
 function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={ecosystemCopy(outcome.refusal.id)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => ecosystemCopy(refusal.id)} />;
 }
 
 function ReadNotice({
@@ -120,61 +106,59 @@ function Entitlements({
   const current = entitlements.filter((e) => e.current);
   return (
     <section aria-labelledby={`entitlements-${partner.id}`}>
-      <h3 id={`entitlements-${partner.id}`}>Entitlements of {partner.display_name}</h3>
+      <h3 id={`entitlements-${partner.id}`}>What it is told</h3>
       {entitlements.length === 0 ? (
-        <p>No entitlement: nothing is delivered to this partner.</p>
+        <Empty icon="inbox" title="No entitlement: nothing is delivered to this partner." />
       ) : (
-        <table>
-          <caption>Entitlements of {partner.display_name}, current and revoked</caption>
-          <thead>
-            <tr>
-              <th scope="col">Key</th>
-              <th scope="col">State</th>
-              <th scope="col">Granted</th>
-              <th scope="col">Revoked</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entitlements.map((e) => (
-              <tr key={e.id} data-entitlement={e.entitlement_key}>
-                <td>
-                  <code>{e.entitlement_key}</code>
-                </td>
-                <td data-testid="entitlement-state">{e.current ? 'Current' : 'Revoked'}</td>
-                <td>
-                  {day(e.granted_at)} (<code>{e.grant_reason_code}</code>)
-                </td>
-                <td>
-                  {e.revoked_at === null ? (
-                    '-'
-                  ) : (
-                    <>
-                      {day(e.revoked_at)} (<code>{e.revoke_reason_code}</code>)
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul
+          className="rows"
+          aria-label={`Entitlements of ${partner.display_name}, current and revoked`}
+        >
+          {entitlements.map((e) => (
+            <li key={e.id} data-entitlement={e.entitlement_key}>
+              <div className="row-text">
+                <span className="row-title">{plainName(e.entitlement_key)}</span>
+                <span className="row-note">
+                  Granted {dayText(e.granted_at)}, reason: {plainName(e.grant_reason_code)}.
+                  {e.revoked_at === null
+                    ? null
+                    : ` Revoked ${dayText(e.revoked_at)}, reason: ${plainName(e.revoke_reason_code ?? 'none')}.`}
+                </span>
+              </div>
+              <span className="chip" data-testid="entitlement-state">
+                {e.current ? 'Current' : 'Revoked'}
+              </span>
+              {context === undefined || !keys.entitlements || !e.current ? null : (
+                <div className="row-more">
+                  <RevokeEntitlementForm
+                    context={context}
+                    entitlement={e}
+                    partnerName={partner.display_name}
+                  />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
+      <Codes
+        items={[
+          { name: partner.display_name, code: partner.partner_key },
+          ...entitlements
+            .flatMap((e) => [e.entitlement_key, e.grant_reason_code, e.revoke_reason_code])
+            .filter((code) => code !== null)
+            .map((code) => ({ name: plainName(code), code })),
+        ]}
+      />
       {context === undefined || !keys.entitlements ? null : (
-        <>
+        <Changes label={`Entitlements of ${partner.display_name}`}>
           <GrantEntitlementForm
             context={context}
             partnerId={partner.id}
             partnerName={partner.display_name}
             held={current.map((e) => e.entitlement_key)}
           />
-          {current.map((e) => (
-            <RevokeEntitlementForm
-              key={e.id}
-              context={context}
-              entitlement={e}
-              partnerName={partner.display_name}
-            />
-          ))}
-        </>
+        </Changes>
       )}
     </section>
   );
@@ -204,132 +188,143 @@ function IntegrationView({
   const move = context !== undefined && keys.state;
   return (
     <section
-      className="market"
+      className="card record"
       aria-labelledby={`integration-${integration.id}`}
       data-integration={integration.adapter_key}
     >
-      <h4 id={`integration-${integration.id}`}>
-        Integration: <code>{integration.adapter_key}</code>
-      </h4>
-      <dl>
-        <dt>State</dt>
-        <dd data-testid="integration-state">{state}</dd>
-        <dt>Since</dt>
-        <dd>{instant(integration.state_changed_at)}</dd>
-        <dt>Last connection test</dt>
-        <dd data-testid="last-test">
-          {integration.last_test === null
-            ? 'Not tested yet'
-            : `${integration.last_test.outcome}, ${instant(integration.last_test.tested_at)}`}
-        </dd>
+      <div className="record-head">
+        <div>
+          <p className="kind">Integration</p>
+          <h4 id={`integration-${integration.id}`}>{plainName(integration.adapter_key)}</h4>
+        </div>
+        <span className="chip" data-testid="integration-state">
+          {plainName(state)}
+        </span>
+      </div>
+      <dl className="pairs">
+        <div>
+          <dt>In this state since</dt>
+          <dd>{whenText(integration.state_changed_at)}</dd>
+        </div>
+        <div>
+          <dt>Last connection test</dt>
+          <dd data-testid="last-test">
+            {integration.last_test === null
+              ? 'Not tested yet'
+              : `${plainName(integration.last_test.outcome)}, ${whenText(integration.last_test.tested_at)}`}
+          </dd>
+        </div>
       </dl>
-      <p className="notice">
-        The recorded test result is all that is shown: no health threshold is decided, so nothing
-        changes this integration&apos;s state by itself. Degrade and recover are staff actions.
-      </p>
-      <table>
-        <caption>Webhook endpoints of {integration.adapter_key} (scheme and host only)</caption>
-        <thead>
-          <tr>
-            <th scope="col">Address</th>
-            <th scope="col">Tag</th>
-            <th scope="col">Registered</th>
-            <th scope="col">Retired</th>
-          </tr>
-        </thead>
-        <tbody>
-          {integration.endpoints.length === 0 ? (
-            <tr>
-              <td colSpan={4}>No endpoint.</td>
-            </tr>
-          ) : (
-            integration.endpoints.map((e) => (
-              <tr key={e.id} data-endpoint={e.id}>
-                <td>{endpointOrigin(e.url)}</td>
-                <td>{shortTag(e.id)}</td>
-                <td>{day(e.created_at)}</td>
-                <td>{e.retired_at === null ? '-' : day(e.retired_at)}</td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-      <table>
-        <caption>
-          Credential references of {integration.adapter_key} (by purpose; never a secret)
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Purpose</th>
-            <th scope="col">Tag</th>
-            <th scope="col">Endpoint</th>
-            <th scope="col">Registered</th>
-            <th scope="col">Retired</th>
-          </tr>
-        </thead>
-        <tbody>
-          {integration.references.length === 0 ? (
-            <tr>
-              <td colSpan={5}>No credential reference.</td>
-            </tr>
-          ) : (
-            integration.references.map((r) => (
-              <tr key={r.id} data-reference={r.purpose}>
-                <td>{r.purpose}</td>
-                <td>{shortTag(r.id)}</td>
-                <td>{signedFor(integration, r.webhook_endpoint_id)}</td>
-                <td>{day(r.registered_at)}</td>
-                <td>{r.retired_at === null ? '-' : day(r.retired_at)}</td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-      {configure ? (
-        <>
-          <RegisterEndpointForm context={context} integration={integration} />
-          {live.map((e) => (
-            <RetireEndpointForm
-              key={e.id}
-              context={context}
-              integration={integration}
-              endpoint={e}
-            />
+      <details className="more">
+        <summary>What the test result means</summary>
+        <p>
+          The recorded test result is all that is shown: no health threshold is decided, so nothing
+          changes this integration&apos;s state by itself. Degrade and recover are staff actions.
+        </p>
+      </details>
+      <Codes
+        items={[{ name: plainName(integration.adapter_key), code: integration.adapter_key }]}
+      />
+      <h5>Webhook endpoints</h5>
+      <p className="help">Scheme and host only.</p>
+      {integration.endpoints.length === 0 ? (
+        <p className="help">No endpoint.</p>
+      ) : (
+        <ul
+          className="rows"
+          aria-label={`Webhook endpoints of ${plainName(integration.adapter_key)}`}
+        >
+          {integration.endpoints.map((e) => (
+            <li key={e.id} data-endpoint={e.id}>
+              <div className="row-text">
+                <span className="row-title">{endpointOrigin(e.url)}</span>
+                <span className="row-note">
+                  Registered {dayText(e.created_at)}, tag <code>{shortTag(e.id)}</code>.
+                </span>
+              </div>
+              <span className="chip">
+                {e.retired_at === null ? 'In use' : `Retired ${dayText(e.retired_at)}`}
+              </span>
+            </li>
           ))}
-          <RotateCredentialForm context={context} integration={integration} />
-          {testEntitled && (state === 'ACTIVE' || state === 'DEGRADED')
-            ? live.map((e) => (
-                <SendTestDeliveryForm
+        </ul>
+      )}
+      <h5>Credential references</h5>
+      <p className="help">By purpose; never a secret.</p>
+      {integration.references.length === 0 ? (
+        <p className="help">No credential reference.</p>
+      ) : (
+        <ul
+          className="rows"
+          aria-label={`Credential references of ${plainName(integration.adapter_key)}`}
+        >
+          {integration.references.map((r) => (
+            <li key={r.id} data-reference={r.purpose}>
+              <div className="row-text">
+                <span className="row-title">{plainName(r.purpose)}</span>
+                <span className="row-note">
+                  {r.webhook_endpoint_id === null
+                    ? ''
+                    : `For ${signedFor(integration, r.webhook_endpoint_id)}. `}
+                  Registered {dayText(r.registered_at)}, tag <code>{shortTag(r.id)}</code>.
+                </span>
+              </div>
+              <span className="chip">
+                {r.retired_at === null ? 'In use' : `Retired ${dayText(r.retired_at)}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {configure || move ? (
+        <Changes label={`Change ${plainName(integration.adapter_key)}`}>
+          {configure ? (
+            <>
+              <RegisterEndpointForm context={context} integration={integration} />
+              {live.map((e) => (
+                <RetireEndpointForm
                   key={e.id}
                   context={context}
                   integration={integration}
                   endpoint={e}
                 />
-              ))
-            : null}
-          {state === 'DRAFT' || state === 'FAILED' || state === 'DISABLED' ? (
-            <ConfigureForm context={context} integration={integration} />
+              ))}
+              <RotateCredentialForm context={context} integration={integration} />
+              {testEntitled && (state === 'ACTIVE' || state === 'DEGRADED')
+                ? live.map((e) => (
+                    <SendTestDeliveryForm
+                      key={e.id}
+                      context={context}
+                      integration={integration}
+                      endpoint={e}
+                    />
+                  ))
+                : null}
+              {state === 'DRAFT' || state === 'FAILED' || state === 'DISABLED' ? (
+                <ConfigureForm context={context} integration={integration} />
+              ) : null}
+              {state === 'CONFIGURED' || state === 'FAILED' ? (
+                <TestForm context={context} integration={integration} />
+              ) : null}
+            </>
           ) : null}
-          {state === 'CONFIGURED' || state === 'FAILED' ? (
-            <TestForm context={context} integration={integration} />
+          {move ? (
+            <>
+              {state === 'TESTING' ? (
+                <ActivateForm context={context} integration={integration} />
+              ) : null}
+              {state === 'ACTIVE' ? (
+                <ReasonedMoveForm context={context} integration={integration} move="degrade" />
+              ) : null}
+              {state === 'DEGRADED' ? (
+                <ReasonedMoveForm context={context} integration={integration} move="recover" />
+              ) : null}
+              {state === 'ACTIVE' || state === 'DEGRADED' ? (
+                <ReasonedMoveForm context={context} integration={integration} move="disable" />
+              ) : null}
+            </>
           ) : null}
-        </>
-      ) : null}
-      {move ? (
-        <>
-          {state === 'TESTING' ? (
-            <ActivateForm context={context} integration={integration} />
-          ) : null}
-          {state === 'ACTIVE' ? (
-            <ReasonedMoveForm context={context} integration={integration} move="degrade" />
-          ) : null}
-          {state === 'DEGRADED' ? (
-            <ReasonedMoveForm context={context} integration={integration} move="recover" />
-          ) : null}
-          {state === 'ACTIVE' || state === 'DEGRADED' ? (
-            <ReasonedMoveForm context={context} integration={integration} move="disable" />
-          ) : null}
-        </>
+        </Changes>
       ) : null}
     </section>
   );
@@ -366,16 +361,12 @@ function PartnerView({
   }, [refused, onSecondFactor]);
   const context = makeContext(stale !== undefined ? 'stale' : reading ? 'reading' : undefined);
   return (
-    <section
-      className="market"
-      aria-labelledby={`partner-${partner.id}`}
-      data-partner={partner.partner_key}
-    >
-      <h2 id={`partner-${partner.id}`}>
-        Partner: {partner.display_name} (<code>{partner.partner_key}</code>)
-      </h2>
+    <section aria-labelledby={`partner-${partner.id}`} data-partner={partner.partner_key}>
+      <div className="section-title">
+        <h2 id={`partner-${partner.id}`}>{partner.display_name}</h2>
+      </div>
       {stale === undefined ? null : <ReadNotice refusal={stale} what="This partner" />}
-      {state.phase === 'loading' ? <p role="status">Reading the partner.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the partner.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -393,8 +384,10 @@ function PartnerView({
           />
           {keys.integrations ? (
             <section aria-labelledby={`integrations-${partner.id}`}>
-              <h3 id={`integrations-${partner.id}`}>Integrations of {partner.display_name}</h3>
-              {state.data.statuses.length === 0 ? <p>No integration.</p> : null}
+              <h3 id={`integrations-${partner.id}`}>Integrations</h3>
+              {state.data.statuses.length === 0 ? (
+                <Empty icon="link" title="No integration." />
+              ) : null}
               {state.data.statuses.map((integration) => (
                 <IntegrationView
                   key={integration.id}
@@ -407,11 +400,13 @@ function PartnerView({
                 />
               ))}
               {context === undefined || !keys.configure ? null : (
-                <CreateIntegrationForm
-                  context={context}
-                  partnerId={partner.id}
-                  partnerName={partner.display_name}
-                />
+                <Changes label={`Integrations of ${partner.display_name}`}>
+                  <CreateIntegrationForm
+                    context={context}
+                    partnerId={partner.id}
+                    partnerName={partner.display_name}
+                  />
+                </Changes>
               )}
             </section>
           ) : null}
@@ -434,47 +429,37 @@ function AttentionItems({
     partners.find((p) => p.id === id)?.display_name ?? 'a partner';
   return (
     <section aria-labelledby="attention-title" data-testid="attention">
-      <h2 id="attention-title">Items needing a person</h2>
+      <div className="section-title">
+        <h2 id="attention-title">Items needing a person</h2>
+      </div>
       {items.length === 0 ? (
-        <p>No open item.</p>
+        <Empty icon="check" title="No open item." />
       ) : (
-        <>
-          <table>
-            <caption>Open items needing a person</caption>
-            <thead>
-              <tr>
-                <th scope="col">Kind</th>
-                <th scope="col">Partner</th>
-                <th scope="col">Reason</th>
-                <th scope="col">Raised</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id} data-item={item.id}>
-                  <td>
-                    <code>{item.kind}</code>
-                  </td>
-                  <td>{nameOf(item.partner_id)}</td>
-                  <td>
-                    <code>{item.reason_code}</code>
-                  </td>
-                  <td>{instant(item.raised_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {context === undefined
-            ? null
-            : items.map((item) => (
-                <ResolveItemForm
-                  key={item.id}
-                  context={context}
-                  itemId={item.id}
-                  kind={item.kind}
+        <ul className="rows" aria-label="Open items needing a person">
+          {items.map((item) => (
+            <li key={item.id} data-item={item.id}>
+              <span className="icon-chip" data-icon="alert" aria-hidden="true" />
+              <div className="row-text">
+                <span className="row-title">{plainName(item.kind)}</span>
+                <span className="row-note">
+                  {nameOf(item.partner_id)}, raised {whenText(item.raised_at)}. Reason:{' '}
+                  {plainName(item.reason_code)}.
+                </span>
+                <Codes
+                  items={[item.kind, item.reason_code].map((code) => ({
+                    name: plainName(code),
+                    code,
+                  }))}
                 />
-              ))}
-        </>
+              </div>
+              {context === undefined ? null : (
+                <div className="row-more">
+                  <ResolveItemForm context={context} itemId={item.id} kind={item.kind} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
@@ -566,22 +551,24 @@ export function PartnersScreen() {
 
   return (
     <>
-      <h1>Partners and integrations</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="no-secrets">
-        No secret is entered or shown here. A credential is the name of a Railway variable that an
-        engineer sets; the screen sends only that name. Only the scripted test partner exists.
-      </p>
-      <p>
-        <button type="button" onClick={refreshAll} disabled={reading}>
-          Read the partners again
-        </button>
-      </p>
+      <ScreenHead
+        title="Partners and integrations"
+        lead="The companies connected to Fixora, what each is told, and how it is connected."
+        guard="No secret is entered or shown here. Only the scripted test partner exists: create no real partner."
+        again={{ what: 'the partners', onClick: refreshAll, disabled: reading }}
+        aboutTitle="About secrets"
+        about={
+          <p data-testid="no-secrets">
+            A credential is the name of a Railway variable that an engineer sets; the screen sends
+            only that name.
+          </p>
+        }
+      />
       {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <ReadNotice refusal={state.stale} what="The partners" />
       ) : null}
-      {state.phase === 'loading' ? <p role="status">Reading the partners.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the partners.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -596,10 +583,9 @@ export function PartnersScreen() {
           context={keys.resolve ? context : undefined}
         />
       ) : null}
-      {context === undefined || state.phase !== 'ready' || !keys.create ? null : (
-        <CreatePartnerForm context={context} />
-      )}
-      {state.phase === 'ready' && state.data.partners.length === 0 ? <p>No partner yet.</p> : null}
+      {state.phase === 'ready' && state.data.partners.length === 0 ? (
+        <Empty icon="link" title="No partner yet." />
+      ) : null}
       {state.phase === 'ready'
         ? state.data.partners.map((partner) => {
             const ids = integrationsOf(partner.id);
@@ -616,6 +602,16 @@ export function PartnersScreen() {
             );
           })
         : null}
+      {context === undefined || state.phase !== 'ready' || !keys.create ? null : (
+        <>
+          <div className="section-title">
+            <h2>Another partner</h2>
+          </div>
+          <Changes label="Another partner">
+            <CreatePartnerForm context={context} />
+          </Changes>
+        </>
+      )}
     </>
   );
 }

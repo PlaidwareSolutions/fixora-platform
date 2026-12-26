@@ -28,7 +28,6 @@ describe('the policies page (FIX-MGMT-004)', () => {
   it('with policy-version.read mounts the screen; the decision lookup only with policy-decision.read', () => {
     const html = page(['policy-version.read']);
     expect(html).toContain('<h1>Policies</h1>');
-    expect(html).toContain('data-testid="r1-notice"');
     expect(html).not.toContain('data-testid="decision-lookup"');
     expect(page(['policy-version.read', 'policy-decision.read'])).toContain(
       'data-testid="decision-lookup"',

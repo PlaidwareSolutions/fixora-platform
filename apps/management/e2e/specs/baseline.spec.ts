@@ -8,6 +8,7 @@ import {
   type MeAnswer,
   axe,
   expectConsoleErrors,
+  openAll,
   signInWithEmailCode,
   stub,
   test,
@@ -42,6 +43,8 @@ interface Screen {
   readonly name: string;
   readonly path: string;
   readonly heading: string | RegExp;
+  /** A warning that protects someone: seen with nothing opened. */
+  readonly guard?: string;
   readonly me: MeAnswer;
   /** An account admitted to the shell without this screen's key; none when the entry key opens it. */
   readonly refusedMe: MeAnswer | undefined;
@@ -66,6 +69,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'trades',
     path: '/manage/trades',
+    guard: 'can only be retired, never renamed or deleted',
     heading: 'Trades and skills',
     me: TRADES_ME,
     refusedMe: NO_TRADES_ME,
@@ -76,7 +80,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'policy',
     path: `/manage/policies/${encodeURIComponent(VETO)}`,
-    heading: `Policy ${VETO}`,
+    heading: 'Deletion veto window',
     me: POLICY_ADMIN_ME,
     // the policy pages need only the entry key: an account in the shell can always read them
     refusedMe: undefined,
@@ -87,6 +91,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'partners',
     path: '/manage/partners',
+    guard: 'No secret is entered or shown here',
     heading: 'Partners and integrations',
     me: PARTNERS_ME,
     refusedMe: NO_PARTNERS_ME,
@@ -97,6 +102,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'flags',
     path: '/manage/flags',
+    guard: 'never grants a permission, records consent or replaces a safety',
     heading: 'Feature flags',
     me: FLAGS_ME,
     refusedMe: NO_FLAGS_ME,
@@ -107,6 +113,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'ai',
     path: '/manage/ai',
+    guard: 'a person still reviews the result where review is required',
     heading: 'AI versions',
     me: AI_ME,
     refusedMe: NO_AI_ME,
@@ -117,6 +124,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'campaigns',
     path: '/manage/campaigns',
+    guard: 'against their consent, only when a campaign run starts',
     heading: 'Campaigns',
     me: CAMPAIGNS_ME,
     refusedMe: NO_CAMPAIGNS_ME,
@@ -157,6 +165,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'access',
     path: '/manage/access',
+    guard: 'every reveal of contact addresses is recorded',
     heading: 'Accounts and access',
     me: ACCESS_ME,
     refusedMe: NO_ACCESS_ME,
@@ -177,6 +186,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'audit',
     path: '/manage/audit',
+    guard: 'Reading this history is recorded',
     heading: 'Audit history',
     me: AUDIT_ME,
     refusedMe: NO_AUDIT_ME,
@@ -237,6 +247,7 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
     await enter(page, '/manage', ADMIN_ME, new GeographyStub().handler);
     await expect(h1(page, 'Management')).toBeVisible();
+    await openAll(page);
     await axe(page);
     await context.setOffline(true);
     await offline(page);
@@ -252,6 +263,7 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     await enter(page, '/manage/policies', POLICY_ADMIN_ME, new PoliciesStub().handler);
     await expect(h1(page, 'Policies')).toBeVisible();
     await expect(page.locator(`[data-policy="${VETO}"]`)).toBeVisible();
+    await openAll(page);
     await axe(page);
     await context.setOffline(true);
     await offline(page);
@@ -290,6 +302,10 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       await enter(page, screen.path, screen.me, screen.handler());
       await expect(h1(page, screen.heading)).toBeVisible();
       await expect(reading(page)).toHaveCount(0);
+      if (screen.guard !== undefined)
+        await expect(page.getByText(screen.guard).first()).toBeVisible();
+      // axe skips what is closed: the forms and the notes are scanned open
+      await openAll(page);
       await axe(page);
 
       // offline: actions off, a notice
@@ -299,6 +315,8 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       await context.setOffline(false);
 
       // its own read failing: an alert with the support reference (the correlation id)
+      // back online the page reads again: leave it first, so that no read of it meets the next stub
+      await page.goto('about:blank');
       const ready = screen.handler();
       const reports = recordReports(page);
       await enter(page, screen.path, screen.me, (request) =>

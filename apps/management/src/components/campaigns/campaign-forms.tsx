@@ -43,13 +43,14 @@ import {
 import type { ManagementOperation } from '../../lib/commands/power-actions';
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import { useDraft } from '../../lib/commands/use-draft';
+import { whenText } from '../../lib/when';
 import {
   Command,
   type FormContext as CommonFormContext,
   type Outcome,
   applied,
 } from '../common/command';
-import { RefusalNotice } from '../common/refusal-notice';
+import { OutcomeNotice } from '../common/outcome';
 
 /**
  * The confirmed commands of the campaign screens (FIX-MGMT-010 D-4 to D-9): create a draft, add a
@@ -74,25 +75,10 @@ export const SECOND_PERSON_TEXT =
   'A second administrator, who wrote no part of it, must approve it before anything is scheduled.';
 
 /** A time as the server sent it, in UTC. */
-export const at = (value: string | null): string =>
-  value === null ? 'not yet' : `${value.slice(0, 10)} ${value.slice(11, 16)} UTC`;
+export const at = (value: string | null): string => whenText(value, 'not yet');
 
 export function CampaignOutcomeView({ outcome }: { readonly outcome: Outcome<CampaignRefusal> }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={campaignCopy(outcome.refusal.id)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => campaignCopy(refusal.id)} />;
 }
 
 function TextField({
@@ -137,7 +123,7 @@ function TextField({
         }}
       />
       {hint === undefined ? null : (
-        <p className="hint" id={`${id}-hint`}>
+        <p className="help" id={`${id}-hint`}>
           {hint}
         </p>
       )}
@@ -264,7 +250,7 @@ export function CreateCampaignForm({ context }: { readonly context: CampaignForm
         reset: resetName,
       })}
     >
-      <p data-testid={`${id}-type`}>
+      <p className="help" data-testid={`${id}-type`}>
         Kind: {typeWords(CAMPAIGN_TYPE)}. It is the only kind the founder has decided, so it is not
         chosen here. A campaign gives information only: it carries no offer and no discount.
       </p>
@@ -386,7 +372,7 @@ export function CriterionForm({
           </option>
         ))}
       </select>
-      <p className="hint" id={`${id}-target-hint`}>
+      <p className="help" id={`${id}-target-hint`}>
         An audience that a campaign version already names takes no more criteria, so it is not
         offered here.
       </p>
@@ -415,7 +401,7 @@ export function CriterionForm({
           </option>
         ))}
       </select>
-      <p className="hint" id={`${id}-gated`} data-testid={`${id}-gated`}>
+      <p className="help" id={`${id}-gated`} data-testid={`${id}-gated`}>
         {GATED_ATTRIBUTES.map(attributeWords).join(' and ')} are on the founder&rsquo;s list but
         wait for legal advice, so they are not offered.
       </p>
@@ -430,7 +416,7 @@ export function CriterionForm({
           hint={VALUE_HINT[attribute]}
         />
       ) : (
-        <p className="hint" data-testid={`${id}-no-value`}>
+        <p className="help" data-testid={`${id}-no-value`}>
           {VALUE_HINT[attribute]}
         </p>
       )}
@@ -460,7 +446,7 @@ export function VersionForm({
   const audience = usable.find((candidate) => candidate.id === draftAudience) ?? first;
   if (audience === undefined) {
     return (
-      <p className="notice" data-testid="no-usable-audience">
+      <p className="help" data-testid="no-usable-audience">
         A version names an audience with at least one criterion, and none is listed. Add one on the{' '}
         <Link href="/manage/campaigns">campaigns page</Link> first.
       </p>

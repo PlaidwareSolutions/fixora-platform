@@ -161,19 +161,27 @@ function specFor(step: LifecycleStep, props: StepProps): StepSpec {
               This puts <strong>{label}</strong> in force, with the reason{' '}
               <q data-testid={`activate-${id}-reason`}>{reason}</q>.
             </p>
-            <dl>
-              <dt>Scope</dt>
-              <dd data-testid={`activate-${id}-scope`}>{scope}</dd>
-              <dt>In force from</dt>
-              <dd data-testid={`activate-${id}-from`}>{from}</dd>
-              <dt>Until</dt>
-              <dd>{instantText(version.effective_to, 'no end')}</dd>
-              <dt>Replaces</dt>
-              <dd data-testid={`activate-${id}-replaces`}>
-                {replaced.length === 0
-                  ? 'No open-ended active version at this scope: nothing is replaced.'
-                  : `${labels(replaced)}, active at the same scope, stops applying from ${from}: its end is set to that moment.`}
-              </dd>
+            <dl className="pairs">
+              <div>
+                <dt>Scope</dt>
+                <dd data-testid={`activate-${id}-scope`}>{scope}</dd>
+              </div>
+              <div>
+                <dt>In force from</dt>
+                <dd data-testid={`activate-${id}-from`}>{from}</dd>
+              </div>
+              <div>
+                <dt>Until</dt>
+                <dd>{instantText(version.effective_to, 'no end')}</dd>
+              </div>
+              <div>
+                <dt>Replaces</dt>
+                <dd data-testid={`activate-${id}-replaces`}>
+                  {replaced.length === 0
+                    ? 'No open-ended active version at this scope: nothing is replaced.'
+                    : `${labels(replaced)}, active at the same scope, stops applying from ${from}: its end is set to that moment.`}
+                </dd>
+              </div>
             </dl>
             {conflicts.length === 0 ? null : (
               <p className="notice" data-testid={`activate-${id}-conflicts`}>

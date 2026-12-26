@@ -23,6 +23,8 @@ import {
   signInWithEmailCode,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 
 /**
@@ -52,6 +54,7 @@ const lists = (as: AuditStub) => as.requestsTo(/^GET \/api\/v1\/manage\/audit$/)
 const reveals = (as: AuditStub) => as.requestsTo(/^POST \/api\/v1\/manage\/audit\/.+\/reveal$/);
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
@@ -92,6 +95,7 @@ test.describe('the audit history (FIX-MGMT-013)', () => {
     as.pageSize = 4;
     await enter(page, as);
     await expect(page.getByRole('heading', { level: 1, name: 'Audit history' })).toBeVisible();
+    await openAll(page);
     await expect(page.getByTestId('audit-rules')).toBeVisible();
     await expect(entries(page)).toHaveCount(4);
     expect(

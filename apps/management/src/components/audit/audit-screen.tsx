@@ -28,11 +28,13 @@ import {
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useDraft } from '../../lib/commands/use-draft';
+import { plainAction, plainName } from '../../lib/plain';
+import { dayText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import { MAX_REASON_LENGTH, reasonProblem } from '../../lib/users/rules';
 import { Command, type FormContext, type Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Codes, Empty, Reading, ScreenHead } from '../common/screen';
 
 /**
  * `/manage/audit` (FIX-MGMT-013 D-1 to D-6): the history of administrative changes from the audit
@@ -61,11 +63,12 @@ const EMPTY_DRAFT: AuditFilterDraft = Object.freeze({
   beforeLocal: '',
 });
 
-const when = (instant: string): string => `${instant.slice(0, 10)} ${instant.slice(11, 19)} UTC`;
+/** The time of day of an entry, to the second, in UTC; its day is the heading over it. */
+const timeOf = (instant: string): string => `${instant.slice(11, 19)} UTC`;
 
 function Summary({ label, value }: { readonly label: string; readonly value: unknown }) {
   return (
-    <>
+    <div className="wide">
       <dt>{label}</dt>
       <dd>
         {value === null ? (
@@ -74,7 +77,7 @@ function Summary({ label, value }: { readonly label: string; readonly value: unk
           <pre className="summary">{JSON.stringify(value, null, 2)}</pre>
         )}
       </dd>
-    </>
+    </div>
   );
 }
 
@@ -94,18 +97,22 @@ function Revealed({
   const headingId = `revealed-${data.audit_id}`;
   return (
     <section className="notice-box" aria-labelledby={headingId} data-testid="revealed">
-      <h4 id={headingId} ref={heading} tabIndex={-1}>
+      <h5 id={headingId} ref={heading} tabIndex={-1}>
         What this entry recorded
-      </h4>
-      <dl>
-        <dt>Reason</dt>
-        <dd>{data.reason ?? 'none recorded'}</dd>
+      </h5>
+      <dl className="pairs">
+        <div className="wide">
+          <dt>Reason</dt>
+          <dd>{data.reason ?? 'none recorded'}</dd>
+        </div>
         <Summary label="State before" value={data.before_summary} />
         <Summary label="State after" value={data.after_summary} />
       </dl>
-      <button type="button" onClick={onHide}>
-        Hide what was revealed
-      </button>
+      <div className="actions">
+        <button type="button" className="secondary" onClick={onHide}>
+          Hide what was revealed
+        </button>
+      </div>
     </section>
   );
 }
@@ -154,7 +161,7 @@ function RevealForm({
         operation="revealAuditEvent"
         reason={reason}
         title="Reveal what this entry recorded"
-        level={4}
+        level={5}
         statement={
           <p>
             This shows the reason and the before and after summaries recorded with this entry, which
@@ -211,28 +218,24 @@ function Entry({
   const area =
     event.resource_type === null
       ? 'no record'
-      : (AREA_LABEL[event.resource_type] ?? event.resource_type);
+      : (AREA_LABEL[event.resource_type] ?? plainName(event.resource_type));
   return (
     <li data-audit={event.audit_id}>
-      <h3>{event.action ?? 'an action not shown'}</h3>
-      <dl>
-        <dt>When</dt>
-        <dd>
-          <time dateTime={event.occurred_at}>{when(event.occurred_at)}</time>
-        </dd>
-        <dt>Who</dt>
-        <dd>
+      <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
+      <div className="row-text">
+        <h4 className="row-title">
+          {event.action === null ? 'An action not shown' : plainAction(event.action)}
+        </h4>
+        <p className="row-note">
+          By{' '}
           {actor === undefined || event.actor_id === null ? (
-            (event.actor_type ?? 'not shown')
+            (event.actor_type ?? 'someone not shown')
           ) : (
             <Link href={actor} title={event.actor_id}>
               Account {shortId(event.actor_id)}
             </Link>
           )}
-        </dd>
-        <dt>Record</dt>
-        <dd>
-          {area}
+          , on {area}
           {event.resource_id === null ? null : (
             <>
               {' '}
@@ -245,21 +248,38 @@ function Entry({
               (<Link href={record}>open where it is managed</Link>)
             </>
           )}
-        </dd>
-        <dt>Recorded with it</dt>
-        <dd>{parts.length === 0 ? 'no reason and no summary' : parts.join(', ')}</dd>
-      </dl>
-      {event.withheld.length === 0 ? null : (
-        <p className="notice" data-testid={`withheld-${event.audit_id}`}>
-          Not shown, because the stored value is not in a form that can be shown:{' '}
-          {event.withheld.join(', ')}.
+          . Recorded with it: {parts.length === 0 ? 'no reason and no summary' : parts.join(', ')}.
         </p>
-      )}
-      {context === undefined || !canReveal || parts.length === 0 ? null : (
-        <RevealForm event={event} context={context} />
-      )}
+        {event.withheld.length === 0 ? null : (
+          <p className="help" data-testid={`withheld-${event.audit_id}`}>
+            Not shown, because the stored value is not in a form that can be shown:{' '}
+            {event.withheld.join(', ')}.
+          </p>
+        )}
+        {event.action === null ? null : (
+          <Codes
+            title="Code of this action"
+            items={[{ name: plainAction(event.action), code: event.action }]}
+          />
+        )}
+        {context === undefined || !canReveal || parts.length === 0 ? null : (
+          <RevealForm event={event} context={context} />
+        )}
+      </div>
     </li>
   );
+}
+
+/** The entries under the day they were recorded on, in the server's order. */
+function byDay(events: readonly AuditEvent[]): readonly [string, readonly AuditEvent[]][] {
+  const days: [string, AuditEvent[]][] = [];
+  for (const event of events) {
+    const day = dayText(event.occurred_at);
+    const last = days.at(-1);
+    if (last?.[0] === day) last[1].push(event);
+    else days.push([day, [event]]);
+  }
+  return days;
 }
 
 /** One filtered history, read page by page; a new filter is a new list (keyed by it). */
@@ -330,28 +350,43 @@ function AuditList({
       {refusal === undefined ? null : (
         <RefusalNotice id={refusal.id} copy={auditCopy(refusal.id)} reference={refusal.reference} />
       )}
-      {next === undefined && refusal === undefined ? (
-        <p role="status">Reading the history.</p>
-      ) : null}
+      {next === undefined && refusal === undefined ? <Reading>Reading the history.</Reading> : null}
       {next === undefined ? null : events.length === 0 ? (
-        <p data-testid="no-entries">No entry matches.</p>
+        <div data-testid="no-entries">
+          <Empty icon="history" title="No entry matches." />
+        </div>
       ) : (
-        <ol className="audit-entries" aria-label="Audit entries, newest first">
-          {events.map((event) => (
-            <Entry key={event.audit_id} event={event} context={context} canReveal={canReveal} />
+        <div role="group" aria-label="Audit entries, newest first">
+          {byDay(events).map(([day, entries]) => (
+            <section key={entries[0]?.audit_id ?? day} aria-label={day}>
+              <h3 className="day">{day}</h3>
+              <ol className="rows timeline">
+                {entries.map((event) => (
+                  <Entry
+                    key={event.audit_id}
+                    event={event}
+                    context={context}
+                    canReveal={canReveal}
+                  />
+                ))}
+              </ol>
+            </section>
           ))}
-        </ol>
+        </div>
       )}
       {typeof next === 'string' ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            more(next);
-          }}
-        >
-          Show older entries
-        </button>
+        <div className="actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              more(next);
+            }}
+          >
+            Show older entries
+          </button>
+        </div>
       ) : null}
     </div>
   );
@@ -384,69 +419,82 @@ function FilterForm({ onApply }: { readonly onApply: (filter: AuditFilter) => vo
     );
   };
   return (
-    <form onSubmit={onSubmit} aria-labelledby="filter-heading">
+    <form className="card" onSubmit={onSubmit} aria-labelledby="filter-heading">
       <h2 id="filter-heading">Filter</h2>
-      <label htmlFor="filter-area">Area</label>
-      <select
-        id="filter-area"
-        value={draft.area}
-        onChange={(change) => {
-          set({ area: change.target.value as AuditArea });
-        }}
-      >
-        {AUDIT_AREAS.map((area) => (
-          <option key={area.code} value={area.code}>
-            {area.label}
-          </option>
-        ))}
-      </select>
-      <label htmlFor="filter-actor">Changed by (account identifier)</label>
-      <input
-        id="filter-actor"
-        value={draft.actorId}
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={36}
-        {...field('actorId')}
-        onChange={(change) => {
-          set({ actorId: change.target.value });
-        }}
-      />
-      {problemOf('actorId')}
-      <label htmlFor="filter-from">From (your local time)</label>
-      <input
-        id="filter-from"
-        type="datetime-local"
-        value={draft.fromLocal}
-        {...field('fromLocal')}
-        onChange={(change) => {
-          set({ fromLocal: change.target.value });
-        }}
-      />
-      {problemOf('fromLocal')}
-      <label htmlFor="filter-before">Before (your local time)</label>
-      <input
-        id="filter-before"
-        type="datetime-local"
-        value={draft.beforeLocal}
-        {...field('beforeLocal')}
-        onChange={(change) => {
-          set({ beforeLocal: change.target.value });
-        }}
-      />
-      {problemOf('beforeLocal')}
-      <button type="submit" disabled={Object.keys(problems).length > 0}>
-        Show the history
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setDraft(EMPTY_DRAFT);
-          onApply(NO_FILTER);
-        }}
-      >
-        Clear the filter
-      </button>
+      <div className="fields four">
+        <div>
+          <label htmlFor="filter-area">Area</label>
+          <select
+            id="filter-area"
+            value={draft.area}
+            onChange={(change) => {
+              set({ area: change.target.value as AuditArea });
+            }}
+          >
+            {AUDIT_AREAS.map((area) => (
+              <option key={area.code} value={area.code}>
+                {area.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="filter-actor">Changed by (account identifier)</label>
+          <input
+            id="filter-actor"
+            value={draft.actorId}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={36}
+            {...field('actorId')}
+            onChange={(change) => {
+              set({ actorId: change.target.value });
+            }}
+          />
+          {problemOf('actorId')}
+        </div>
+        <div>
+          <label htmlFor="filter-from">From (your local time)</label>
+          <input
+            id="filter-from"
+            type="datetime-local"
+            value={draft.fromLocal}
+            {...field('fromLocal')}
+            onChange={(change) => {
+              set({ fromLocal: change.target.value });
+            }}
+          />
+          {problemOf('fromLocal')}
+        </div>
+        <div>
+          <label htmlFor="filter-before">Before (your local time)</label>
+          <input
+            id="filter-before"
+            type="datetime-local"
+            value={draft.beforeLocal}
+            {...field('beforeLocal')}
+            onChange={(change) => {
+              set({ beforeLocal: change.target.value });
+            }}
+          />
+          {problemOf('beforeLocal')}
+        </div>
+      </div>
+      <div className="actions">
+        <button type="submit" disabled={Object.keys(problems).length > 0}>
+          Show the history
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            setDraft(EMPTY_DRAFT);
+            onApply(NO_FILTER);
+          }}
+        >
+          Clear the filter
+        </button>
+      </div>
     </form>
   );
 }
@@ -488,14 +536,19 @@ export function AuditScreen() {
 
   return (
     <>
-      <h1>Audit history</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="audit-rules">
-        Administrative changes as the server recorded them, newest first. Each entry shows who
-        acted, on which record and when, and whether a reason and before and after summaries were
-        recorded. Their text is shown only when you reveal one entry, with a reason; the reveal is
-        recorded. Reading this history is recorded too.
-      </p>
+      <ScreenHead
+        title="Audit history"
+        lead="Administrative changes as the server recorded them, newest first."
+        guard="Reading this history is recorded, and so is every reveal."
+        aboutTitle="What an entry shows"
+        about={
+          <p data-testid="audit-rules">
+            Each entry shows who acted, on which record and when, and whether a reason and before
+            and after summaries were recorded. Their text is shown only when you reveal one entry,
+            with a reason.
+          </p>
+        }
+      />
       <FilterForm onApply={setFilter} />
       <section aria-labelledby="entries-heading">
         <h2 id="entries-heading">Entries</h2>

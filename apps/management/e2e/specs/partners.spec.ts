@@ -11,7 +11,15 @@ import {
   PARTNER_ID,
   PARTNER_READER_ME,
 } from '../ecosystem-stub';
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  axe,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+  openAll,
+  openPanel,
+} from '../fixtures';
 
 /**
  * The partners screen in a real browser (FIX-MGMT-009 D-14): sign in, the partner with its
@@ -41,6 +49,7 @@ const posts = (es: EcosystemStub) => es.requests.filter((r) => r.method === 'POS
 const I = `/api/v1/manage/integrations/${INTEGRATION_ID}`;
 
 async function review(page: Page, id: string): Promise<Locator> {
+  await openPanel(page, id);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
   await expect(statement).toBeVisible();
@@ -60,8 +69,9 @@ const ready = async (page: Page): Promise<void> => {
     page.getByRole('heading', { level: 1, name: 'Partners and integrations' }),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { level: 4, name: 'Integration: scripted-webhook' }),
+    page.getByRole('heading', { level: 4, name: 'Scripted webhook', exact: true }),
   ).toBeVisible();
+  await openAll(page);
 };
 
 const state = (page: Page): Locator =>
@@ -74,10 +84,8 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     const es = new EcosystemStub();
     await enter(page, es);
     await ready(page);
-    await expect(
-      page.getByRole('heading', { level: 2, name: 'Partner: Scripted partner (scripted)' }),
-    ).toBeVisible();
-    await expect(state(page)).toHaveText('DRAFT');
+    await expect(page.getByRole('heading', { level: 2, name: 'Scripted partner' })).toBeVisible();
+    await expect(state(page)).toHaveText('Draft');
     await expect(page.getByTestId('last-test')).toHaveText('Not tested yet');
     await expect(
       page.locator('[data-entitlement="INTEGRATION_ACTIVATED"]').getByTestId('entitlement-state'),
@@ -103,7 +111,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
 
     // an endpoint, then an outbound signing reference for it, by variable name only
     await page
-      .getByLabel('Endpoint address for scripted-webhook')
+      .getByLabel('Endpoint address for Scripted webhook')
       .fill('https://hooks.example/in/abc');
     await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
     await expect(page.locator('[data-endpoint]').first()).toContainText('https://hooks.example');
@@ -111,7 +119,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
     await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
-      .getByLabel('Railway variable name for scripted-webhook')
+      .getByLabel('Railway variable name for Scripted webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT');
     await expect((await review(page, rotate)).getByTestId(`${rotate}-variable`)).toHaveText(
       'INTEGRATION_SECRET_SCRIPTED_OUT',
@@ -125,36 +133,40 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await expect(page.getByText('INTEGRATION_SECRET_SCRIPTED_OUT')).toHaveCount(0);
 
     await run(page, `configure-${INTEGRATION_ID}`, 'The integration was configured');
-    await expect(state(page)).toHaveText('CONFIGURED');
-    await run(page, `test-${INTEGRATION_ID}`, 'The test answered PASSED');
-    await expect(state(page)).toHaveText('TESTING');
+    await expect(state(page)).toHaveText('Configured');
+    await run(page, `test-${INTEGRATION_ID}`, 'The test answered: passed');
+    await expect(state(page)).toHaveText('Testing');
     await run(page, `activate-${INTEGRATION_ID}`, 'The integration was activated');
-    await expect(state(page)).toHaveText('ACTIVE');
+    await expect(state(page)).toHaveText('Active');
 
-    await page.getByLabel('Reason code to degrade scripted-webhook').fill('SLOW_ANSWERS');
+    await openPanel(page, `degrade-${INTEGRATION_ID}`);
+    await page.getByLabel('Reason code to degrade Scripted webhook').fill('SLOW_ANSWERS');
     await run(page, `degrade-${INTEGRATION_ID}`, 'Degrade: done');
-    await expect(state(page)).toHaveText('DEGRADED');
-    await page.getByLabel('Reason code to recover scripted-webhook').fill('ANSWERS_NORMAL');
+    await expect(state(page)).toHaveText('Degraded');
+    await openPanel(page, `recover-${INTEGRATION_ID}`);
+    await page.getByLabel('Reason code to recover Scripted webhook').fill('ANSWERS_NORMAL');
     await run(page, `recover-${INTEGRATION_ID}`, 'Recover: done');
-    await expect(state(page)).toHaveText('ACTIVE');
+    await expect(state(page)).toHaveText('Active');
 
     // rotation: a new reference and the old one retired in one command
     const old = es.integration().references[0]?.id ?? '';
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
     await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
-      .getByLabel('Railway variable name for scripted-webhook')
+      .getByLabel('Railway variable name for Scripted webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT_V2');
     await page.getByLabel('Reference to retire').selectOption(old);
     await run(page, rotate, 'credential references were changed');
 
-    await page.getByLabel('Reason code to disable scripted-webhook').fill('TEST_FINISHED');
+    await openPanel(page, `disable-${INTEGRATION_ID}`);
+    await page.getByLabel('Reason code to disable Scripted webhook').fill('TEST_FINISHED');
     const disable = await review(page, `disable-${INTEGRATION_ID}`);
     await expect(disable).toContainText('core journeys');
+    await expect(disable).toContainText('Scripted webhook (scripted-webhook)');
     await panel(page, `disable-${INTEGRATION_ID}`)
       .getByRole('button', { name: /^Confirm: / })
       .click();
-    await expect(state(page)).toHaveText('DISABLED');
+    await expect(state(page)).toHaveText('Disabled');
 
     // entitlements, a new partner and integration, and an item needing a person
     await page
@@ -162,23 +174,23 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
       .selectOption('INTEGRATION_DISABLED');
     await page.getByLabel('Reason code for the grant to Scripted partner').fill('HEALTH_EVENTS');
     await run(page, `grant-${PARTNER_ID}`, 'The entitlement was granted');
-    await page.getByLabel('Reason code for revoking INTEGRATION_ACTIVATED').fill('NOT_NEEDED');
+    await page.getByLabel('Reason code for revoking Integration activated').fill('NOT_NEEDED');
     await run(page, `revoke-${ENTITLEMENT_ID}`, 'The entitlement was revoked');
     await page
-      .getByLabel('Resolution code for this DELIVERY_FAILED_FINAL item')
+      .getByLabel('Resolution code for this Delivery failed final item')
       .fill('PARTNER_TOLD');
     await run(page, `resolve-${ITEM_ID}`, 'The item was resolved');
     await expect(page.getByTestId('attention')).toContainText('No open item.');
-    await page.getByLabel('Adapter label for Scripted partner').fill('scripted-poll');
+    await page.getByLabel('Integration label for Scripted partner').fill('scripted-poll');
     await run(page, `create-integration-${PARTNER_ID}`, 'The integration was created');
     await expect(
-      page.getByRole('heading', { level: 4, name: 'Integration: scripted-poll' }),
+      page.getByRole('heading', { level: 4, name: 'Scripted poll', exact: true }),
     ).toBeVisible();
     await page.getByLabel('Partner label').fill('second-test');
     await page.getByLabel('Partner display name').fill('Second test partner');
     await run(page, 'create-partner', 'The partner was created');
     await expect(
-      page.getByRole('heading', { level: 2, name: 'Partner: Second test partner (second-test)' }),
+      page.getByRole('heading', { level: 2, name: 'Second test partner' }),
     ).toBeVisible();
 
     expect(posts(es).map((r) => r.path.replace(INTEGRATION_ID, 'I'))).toEqual([
@@ -217,7 +229,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     const logged = await enter(page, es);
     await ready(page);
     await page
-      .getByLabel('Endpoint address for scripted-webhook')
+      .getByLabel('Endpoint address for Scripted webhook')
       .fill('https://hooks.example/in/abc');
     await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
     await expect(page.locator('body')).not.toContainText(CANARY);
@@ -233,7 +245,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await page.getByLabel('Purpose of the new reference').selectOption('OUTBOUND_SIGNING');
     await page.getByLabel('Endpoint it signs for').selectOption({ index: 1 });
     await page
-      .getByLabel('Railway variable name for scripted-webhook')
+      .getByLabel('Railway variable name for Scripted webhook')
       .fill('INTEGRATION_SECRET_SCRIPTED_OUT');
     await run(page, `rotate-${INTEGRATION_ID}`, 'credential references were changed');
     const kept = await page.evaluate(() =>
@@ -259,7 +271,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     const es = new EcosystemStub();
     await enter(page, es);
     await ready(page);
-    const address = page.getByLabel('Endpoint address for scripted-webhook');
+    const address = page.getByLabel('Endpoint address for Scripted webhook');
     await address.fill('https://hooks.example/in/old');
     await run(page, `register-endpoint-${INTEGRATION_ID}`, 'The endpoint was registered');
     await expect(page.locator('[data-endpoint]')).toHaveCount(1);
@@ -310,8 +322,10 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await run(page, `grant-${PARTNER_ID}`, 'The entitlement was granted');
     // the statement names the endpoint and the test event; the send queues one delivery
     const statement = await review(page, send);
-    await expect(statement).toContainText('WEBHOOK_TEST');
-    await expect(statement).toContainText('https://hooks.example (registered 2026-11-30');
+    await expect(statement).toContainText(
+      'signed test delivery of Scripted webhook (scripted-webhook)',
+    );
+    await expect(statement).toContainText('https://hooks.example (registered 30 Nov 2026');
     await panel(page, send)
       .getByRole('button', { name: /^Confirm: / })
       .click();
@@ -374,7 +388,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     es.recentSignIn = false;
     await enter(page, es);
     await ready(page);
-    await page.getByLabel('Reason code to disable scripted-webhook').fill('TEST_FINISHED');
+    await page.getByLabel('Reason code to disable Scripted webhook').fill('TEST_FINISHED');
     await review(page, `disable-${INTEGRATION_ID}`);
     await panel(page, `disable-${INTEGRATION_ID}`)
       .getByRole('button', { name: /^Confirm: / })
@@ -384,7 +398,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     es.recentSignIn = true;
     await signInWithEmailCode(page);
     await ready(page);
-    await expect(page.getByLabel('Reason code to disable scripted-webhook')).toHaveValue(
+    await expect(page.getByLabel('Reason code to disable Scripted webhook')).toHaveValue(
       'TEST_FINISHED',
     );
     await run(page, `disable-${INTEGRATION_ID}`, 'Disable: done');
@@ -402,7 +416,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     const es = new EcosystemStub();
     await enter(page, es);
     await ready(page);
-    const field = page.getByLabel('Endpoint address for scripted-webhook');
+    const field = page.getByLabel('Endpoint address for Scripted webhook');
     await field.fill('https://internal.example/hook');
     await review(page, `register-endpoint-${INTEGRATION_ID}`);
     await panel(page, `register-endpoint-${INTEGRATION_ID}`)
@@ -471,9 +485,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
   }) => {
     const es = new EcosystemStub();
     await enter(page, es, PARTNER_READER_ME);
-    await expect(
-      page.getByRole('heading', { level: 2, name: 'Partner: Scripted partner (scripted)' }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Scripted partner' })).toBeVisible();
     await expect(page.locator('[data-action]')).toHaveCount(0);
     await expect(page.getByTestId('attention')).toHaveCount(0);
     expect(es.requestsTo(/integrations/)).toEqual([]);

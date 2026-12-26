@@ -1,7 +1,7 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
 import { MARKET_ID } from '../geography-stub';
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { axe, expectConsoleErrors, signInWithEmailCode, stub, test, openAll } from '../fixtures';
 import {
   DECISION_ID,
   FLAGS,
@@ -36,6 +36,7 @@ const panel = (page: Page): Locator => page.locator(`[data-action="${ID}"]`);
 const posts = (ps: PoliciesStub) => ps.requests.filter((r) => r.method === 'POST');
 
 async function review(page: Page): Promise<Locator> {
+  await openAll(page);
   await panel(page).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${ID}-statement`);
   await expect(statement).toBeVisible();
@@ -49,8 +50,11 @@ async function confirm(page: Page): Promise<void> {
 }
 
 async function ready(page: Page, name: string): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1, name: `Policy ${name}` })).toBeVisible();
+  // the plain name is the heading; the policy's own name is under it, in full
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('.page-head code')).toHaveText(name);
   await expect(page.getByRole('heading', { level: 2, name: 'Versions' })).toBeVisible();
+  await openAll(page);
 }
 
 test.describe('the policy screens (FIX-MGMT-004)', () => {
@@ -62,12 +66,15 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Policies' })).toBeVisible();
     const veto = page.locator(`[data-policy="${VETO}"]`);
     await expect(veto).toContainText('v1');
-    await expect(veto).toContainText('Can be authored');
+    await expect(veto).not.toContainText('history only');
     await expect(page.locator(`[data-policy="${LEGACY}"]`)).toContainText('history only');
     await expect(page.getByRole('link', { name: 'Policies' })).toBeVisible();
     await axe(page);
-    await veto.getByRole('link', { name: VETO }).click();
+    await veto.getByRole('link', { name: 'Deletion veto window', exact: true }).click();
     await ready(page, VETO);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Deletion veto window' }),
+    ).toBeVisible();
     expect(ps.violations).toEqual([]);
   });
 
@@ -80,9 +87,10 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const row = page.locator('[data-version="v1"]');
     await expect(row.getByTestId('version-state')).toHaveText('Active');
     await expect(row).toContainText('Global (everywhere)');
-    await expect(row).toContainText('2026-11-20 10:00 UTC to no end');
+    await expect(row).toContainText('20 Nov 2026, 10:00 UTC to no end');
     await row.getByRole('button', { name: 'Show the values of v1' }).click();
-    await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('vetoWindowHours');
+    await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('Veto window, in hours');
+    await expect(row.locator('[data-codes]')).toContainText('vetoWindowHours');
     await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('24');
     // no control edits a version: the only inputs belong to the new-draft form
     await expect(page.locator('[data-version] input, [data-version] textarea')).toHaveCount(0);
@@ -97,13 +105,14 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const ps = new PoliciesStub();
     await enter(page, ps, at(VETO));
     await ready(page, VETO);
-    await page.getByLabel('Value of vetoWindowHours').fill('2.5');
+    await page.getByLabel('Value of veto window, in hours').fill('2.5');
     await expect(page.getByText('Enter a whole number.')).toBeVisible();
     await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
-    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    await page.getByLabel('Value of veto window, in hours').fill('48');
     await page.getByLabel('Where this version applies').selectOption('market');
     await page.getByLabel('Market', { exact: true }).selectOption(MARKET_ID);
     const statement = await review(page);
+    await expect(statement).toContainText('Veto window, in hours (vetoWindowHours)');
     await expect(statement.getByTestId(`${ID}-value-text-vetoWindowHours`)).toHaveText('48');
     await expect(statement.getByTestId(`${ID}-scope-text`)).toHaveText('market Fixture market');
     await expect(statement).toContainText('draft');
@@ -113,7 +122,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await expect(page.locator('[data-version="v2"]').getByTestId('version-state')).toHaveText(
       'Draft',
     );
-    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('');
+    await expect(page.getByLabel('Value of veto window, in hours')).toHaveValue('');
     expect(posts(ps).map((r) => [r.path, r.body])).toEqual([
       [
         `/api/v1/manage/policies/${VETO}/versions`,
@@ -130,7 +139,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await enter(page, ps, at(VETO));
     await ready(page, VETO);
     // v2: a market draft of 48 hours
-    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    await page.getByLabel('Value of veto window, in hours').fill('48');
     await page.getByLabel('Where this version applies').selectOption('market');
     await page.getByLabel('Market', { exact: true }).selectOption(MARKET_ID);
     await review(page);
@@ -144,14 +153,14 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const source = page.getByTestId(`${ID}-source`);
     await expect(source).toBeFocused();
     await expect(source).toContainText('Started from v2');
-    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('48');
+    await expect(page.getByLabel('Value of veto window, in hours')).toHaveValue('48');
     await expect(page.getByLabel('Where this version applies')).toHaveValue('market');
     await expect(page.getByLabel('Market', { exact: true })).toHaveValue(MARKET_ID);
     await axe(page);
     // "start from empty" clears it all
     await source.getByRole('button', { name: 'Start from empty instead' }).click();
     await expect(source).toHaveCount(0);
-    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('');
+    await expect(page.getByLabel('Value of veto window, in hours')).toHaveValue('');
     await expect(page.getByLabel('Where this version applies')).toHaveValue('global');
 
     // start from v1, the version in force: global, 24 hours
@@ -159,11 +168,11 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await v1.getByRole('button', { name: 'Show the values of v1' }).click();
     await v1.getByRole('button', { name: 'Start a new draft from v1' }).click();
     await expect(page.getByTestId(`${ID}-source`)).toContainText('Started from v1');
-    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('24');
+    await expect(page.getByLabel('Value of veto window, in hours')).toHaveValue('24');
     await expect(page.getByLabel('Where this version applies')).toHaveValue('global');
     const statement = await review(page);
     await expect(statement.getByTestId(`${ID}-from-source`)).toContainText(
-      'authored from v1, which is not changed',
+      'starts from v1, which is not changed',
     );
     await expect(statement.getByTestId(`${ID}-value-text-vetoWindowHours`)).toHaveText('24');
     await expect(statement.getByTestId(`${ID}-scope-text`)).toHaveText('Global (everywhere)');
@@ -196,7 +205,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await page.getByRole('radiogroup', { name: 'Value of enabled' }).getByLabel('Yes').check();
     await page.getByLabel('Value of label').fill('Fixture label');
     await page.locator('[data-parameter="ratio"]').getByLabel('Not decided yet').check();
-    await page.getByLabel('Decision that ratio waits for').fill('OD-W8-99');
+    await page.getByLabel('Decision that waits: ratio').fill('OD-W8-99');
     await page.getByLabel('Where this version applies').selectOption('state');
     await page.getByLabel('Country code').fill('US');
     await page.getByLabel('State code (ISO 3166-2)').fill('US-TX');
@@ -231,7 +240,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const ps = new PoliciesStub();
     await enter(page, ps, at(VETO));
     await ready(page, VETO);
-    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    await page.getByLabel('Value of veto window, in hours').fill('48');
     await page.getByLabel('From').fill('2027-01-01T09:00');
     ps.failNext = {
       status: 400,
@@ -249,7 +258,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await expect(page.locator('[data-refusal="request_invalid"]')).toBeVisible();
     await expect(page.getByText('The server did not accept this start.')).toBeVisible();
     await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
-    await expect(page.getByLabel('Value of vetoWindowHours')).toHaveValue('48');
+    await expect(page.getByLabel('Value of veto window, in hours')).toHaveValue('48');
 
     // a scope node that does not exist: the reason is shown at the scope
     await page.getByLabel('From').fill('');
@@ -278,7 +287,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const ps = new PoliciesStub();
     await enter(page, ps, at(VETO));
     await ready(page, VETO);
-    await page.getByLabel('Value of vetoWindowHours').fill('48');
+    await page.getByLabel('Value of veto window, in hours').fill('48');
     const from = page.getByLabel('From');
     await from.fill('2020-01-01T09:00');
     await expect(
@@ -296,6 +305,28 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     );
     await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
     expect(posts(ps)).toEqual([]);
+  });
+
+  test('a form opened on one policy is closed on the next, and still open on the first', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    const form = panel(page).locator(':scope > details');
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText('Deletion veto window');
+    await form.locator(':scope > summary').click();
+    await expect(form).toHaveAttribute('open');
+    // moving inside the application keeps what is open and what was typed in memory
+    await page.getByRole('link', { name: 'All policies' }).click();
+    await page.locator(`[data-policy="${FLAGS}"]`).getByRole('link').click();
+    await expect(heading).toHaveText('Every kind');
+    await expect(form).toHaveCount(1);
+    await expect(form).not.toHaveAttribute('open');
+    await page.getByRole('link', { name: 'All policies' }).click();
+    await page.locator(`[data-policy="${VETO}"]`).getByRole('link').click();
+    await expect(heading).toHaveText('Deletion veto window');
+    await expect(form).toHaveAttribute('open');
   });
 
   test('a policy the service does not declare offers no form', async ({ page }) => {

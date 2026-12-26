@@ -25,10 +25,9 @@ describe('the trades page (FIX-MGMT-003)', () => {
     }
   });
 
-  it('with trade.manage mounts the screen with the codes-only and R-1 notices (the controls themselves: browser)', () => {
+  it('with trade.manage mounts the screen with the codes-only notice (the controls themselves: browser)', () => {
     const html = page(['policy-version.read', 'trade.manage']);
     expect(html).toContain('<h1>Trades and skills</h1>');
     expect(html).toContain('data-testid="codes-only"');
-    expect(html).toContain('data-testid="r1-notice"');
   });
 });
