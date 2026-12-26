@@ -72,6 +72,8 @@ const POWER_ACTIONS = [
   'capturePaymentV2',
   // G-COM-005-9: as reconcilePayment
   'checkCaptureAgain',
+  // G-COM-005-5: what it finds can let a payout go (as reconcilePayment)
+  'checkPaymentDisputes',
   // FIX-RISK-009 review MINOR-6, decided by the owner in founder round 25 (2026-11-28,
   // OD-RISK-009-03 (3)): deciding and closing a claim (closing releases its payout hold, FIX-COM-004)
   // need a sign-in within 15 minutes in every environment
@@ -153,6 +155,8 @@ const POWER_ACTIONS = [
   // FIX-COM-002 Part 3 (P3-D10, as evaluatePayoutEligibility)
   'releasePayout',
   'releaseRetentionHold',
+  // G-COM-002-11 (a) (as startPayeeOnboarding)
+  'renewPayeeOnboardingAddress',
   // G-COM-005-9 (owner decision 2026-12-24; as releasePayout)
   'repeatPayoutRelease',
   // G-PLAT-EVT-REDELIVER-1 D-1 (OD-W8-24 A, lead-adopted): asking the worker to re-deliver an event
@@ -164,6 +168,8 @@ const POWER_ACTIONS = [
   'resolveReconciliationItem',
   // G-COM-004-9 (plan D-8): as resolveReconciliationItem, for a report that matches no payment
   'resolveUnmatchedReconciliationItem',
+  // G-PROD-006-2 (owner decision 2026-12-25, statement 2; as requestEventRedelivery)
+  'restartParkedEvent',
   'retirePolicyVersion',
   // FIX-SUP-007 (OD-W8-24 A, adopted and reported in founder round 23): retiring a trade or a skill
   // changes a governed value (what can be chosen), so it is a power action; the founder is told
@@ -215,6 +221,8 @@ const POWER_ACTIONS = [
   'testIntegration',
   // FIX-RISK-009 withdrawal Part B (lead ruling OQ-WD-2): withdrawing closes the claim
   'withdrawClaim',
+  // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
+  'withdrawUnsentRefund',
 ];
 
 /**

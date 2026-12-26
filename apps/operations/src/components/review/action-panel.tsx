@@ -19,6 +19,7 @@ export function ActionPanel({
   statement,
   valid,
   action,
+  onReview,
   onConfirm,
   children,
 }: {
@@ -32,6 +33,8 @@ export function ActionPanel({
     ActionState<ActionRefusal>,
     'confirming' | 'busy' | 'refusal' | 'setConfirming' | 'clearRefusal'
   >;
+  /** The statement is about to be shown: the moment to bring what it says up to date. */
+  readonly onReview?: () => void;
   readonly onConfirm: () => void;
   readonly children?: ReactNode;
 }) {
@@ -85,6 +88,7 @@ export function ActionPanel({
           type="button"
           disabled={disabled || !valid}
           onClick={() => {
+            onReview?.();
             action.clearRefusal();
             action.setConfirming(true);
           }}

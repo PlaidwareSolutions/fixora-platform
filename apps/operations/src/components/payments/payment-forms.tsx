@@ -41,6 +41,9 @@ export interface PaymentContext {
 
 export const NEEDS_SIGN_IN = 'It needs a sign-in from the last 15 minutes. Test money only.';
 export const MOVES_NO_MONEY = 'This moves no money.';
+/** Of a question to the provider and of its confirmation: the server refuses them both to these people. */
+export const NOT_FOR_PARTIES =
+  'The person who pays and people of the company being paid cannot do this.';
 
 /** The words of an answer to a command that asked the provider for something (202): never a success. */
 export const ASKED =
@@ -91,6 +94,7 @@ export function PaymentCommand<T>({
   send,
   onOk,
   onRefused,
+  reports = PAYMENT_REPORTS,
   children,
 }: {
   readonly context: PaymentContext;
@@ -105,9 +109,11 @@ export function PaymentCommand<T>({
   readonly onOk: (data: T) => string;
   /** Told of a refusal before the page acts on it. */
   readonly onRefused?: (refusal: PaymentRefusal) => void;
+  /** Another page's route in the reports. */
+  readonly reports?: ActionReportNames;
   readonly children?: ReactNode;
 }) {
-  const action = useAction<PaymentRefusal>(PAYMENT_REPORTS);
+  const action = useAction<PaymentRefusal>(reports);
   const { session, notices } = useServices();
   return (
     <ActionPanel

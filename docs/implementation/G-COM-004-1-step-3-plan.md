@@ -35,7 +35,9 @@ And the card must be free of a charge: no charge was asked for, or each one took
 | Gave no clear answer | Never sent again. A person reads the hold and confirms |
 | Was not reached | A person has it sent again, under the same operation |
 | Refused, or says the hold was charged | A person decides. The item cannot be closed while the payment waits |
-| Refused, and later reports that this hold is gone | `VOIDED`. The item can then be closed |
+| Refused or was not reached, and later reports that this hold is gone | `VOIDED`, also when the request is still open. The item can then be closed. Never when a charge is not ruled out |
+
+**A person's `READ` of the charge can say more than its answer did** (G-COM-005-12). When the provider's own record shows the hold as charged, the charge is not ruled out: no release is asked for, and one that is asked is not sent and is taken back, so staff can record the charge. When the read comes back while a release is under way, a person gets an item in any case. While a release is asked, no new read of the charge can be started.
 
 ## 4. What the API says
 
@@ -44,11 +46,11 @@ And the card must be free of a charge: no charge was asked for, or each one took
 ## 5. Limits
 
 - **A few milliseconds.** Work completed between the last question and the call is not seen. The hold is then freed although the work is done. Asking in the same transaction is not possible across domains.
-- **A refused release waits for the provider.** The payment stays `VOID_PENDING` and its item stays open until the provider reports that the hold is gone. If no such report comes, or the provider says that the hold was charged, Fixora has no command to settle it. Registered as blocking live keys.
+- **A refused release waits for the provider.** The payment stays `VOID_PENDING` and its item stays open until the provider reports that the hold is gone. That report must carry the release's own key: a hold that lapses at Stripe is only acknowledged, and one cancelled on Stripe's own page comes without the key and the amount. If no such report comes, or the provider says that the hold was charged, Fixora has no command to settle it. Registered as blocking live keys.
 - **An attempt that did not reach the provider, and then the work is completed:** the ask is not taken back, because an attempt was made. The hold can no longer be charged in Fixora. Registered with it.
 - **A charge that was held back before it was sent** cannot be asked again once the ask is taken back. That is so without a release too.
 - **To check in the sandbox:** whether Stripe sends `refund.*` events with the release's key when a hold is cancelled. The verifier refuses them today, so Stripe would keep sending them.
 
 ## 6. Before it is live
 
-Test money only. In each environment: the database change 0159, then `fixora-api` and `fixora-worker` of part 3a, both everywhere, then part 3b.
+Test money only. In each environment: the database change 0163, then `fixora-api` and `fixora-worker` of part 3a, both everywhere, then part 3b.

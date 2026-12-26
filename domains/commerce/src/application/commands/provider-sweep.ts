@@ -30,6 +30,7 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { openItemForRelease } from './payout-advance.js';
@@ -40,6 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
+  tellOfChargedHold,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 import { tellPersonOfUnmatched } from './unmatched-items.js';
@@ -337,6 +339,7 @@ function restoreKept(tx: Transaction, kept: SweepFact): Promise<PaymentProviderF
     amount: kept.fact.amount,
     occurredAt: kept.event.occurredAt,
     echoedOperationId: echoedOperationIdOf(kept),
+    namedRequest: kept.fact.namedRequest,
     dispute: kept.fact.dispute,
   });
 }
@@ -466,6 +469,7 @@ async function decide(
     const joined = await applyDisputeFact(runtime, tx, paymentId, fact, {
       source,
       providerEventId: kept.event.id,
+      receivedAt: kept.event.createdAt,
       actor: RUN.actor,
     });
     // a report that closes nothing about a dispute already recorded: the payment shows it, no item
@@ -477,7 +481,11 @@ async function decide(
     if (kept.fact.recordedAt.getTime() >= decision.now.getTime() - decision.margin) {
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
-    const itemId = await itemOfKnownPayout(runtime, payouts, tx, kept, fact);
+    const itemId =
+      (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
+      // told when it was received, or now that the hold is known
+      kept.fact.reconciliationItemId ??
+      (await tellOfChargedHold(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     return awaiting('STILL_HELD');
   }
@@ -500,10 +508,10 @@ async function decide(
     return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
   }
   let settled: Settled;
-  if (intent.resolution === 'RECONCILIATION') {
-    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
-  } else if (intent.resolution === 'APPLIED') {
+  if (await isStepRecorded(runtime, tx, intent)) {
     settled = await onAppliedIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
+  } else if (intent.resolution === 'RECONCILIATION') {
+    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
   } else {
     settled = await onOpenIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
   }
@@ -512,7 +520,7 @@ async function decide(
 
 /**
  * G-COM-002-20: a payout report that names no request, about a provider payout that a request's own
- * answer or another report named. It moves nothing (PC-7); a person gets one conflict item that names
+ * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets one conflict item that names
  * the payout, instead of one that names nothing. `undefined`: no request is known for it.
  */
 async function itemOfKnownPayout(
@@ -617,11 +625,6 @@ async function itemOfDispute(
   const paymentId = await runtime.payments.lockPaymentOfCapture(tx, kept.event.provider, disputed);
   if (paymentId === undefined) return null;
   return handDisputeToPerson(runtime, tx, paymentId, {
-    source: {
-      kind: 'PROVIDER_EVENT',
-      providerEventId: kept.event.id,
-      eventId: kept.event.providerEventId,
-    },
     providerEventId: kept.event.id,
     actor: RUN.actor,
   });

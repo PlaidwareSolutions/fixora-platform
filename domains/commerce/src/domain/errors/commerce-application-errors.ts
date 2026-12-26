@@ -109,7 +109,7 @@ export const COMMERCE_RECONCILIATION_NOT_APPLICABLE = defineError({
   message: 'The provider call is not in a state this reconciliation action applies to.',
   owner: OWNER,
   description:
-    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear), INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment), NOT_RECOVERABLE (an item RecoverCustomerRecord or RecoverPayeeAccount does not settle), PAYOUT_STUCK (an item about the last release of a payout still RELEASE_PENDING), AMOUNT_DIFFERS (an item that shows another captured amount than Fixora recorded, while no payout is set up), NOTHING_TO_CHECK (no such difference is left to check again) or NOT_UNMATCHED (an item of a payment, or of another kind, closed through its own command).',
+    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear), INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment), NOT_RECOVERABLE (an item RecoverCustomerRecord or RecoverPayeeAccount does not settle), PAYOUT_STUCK (an item about the last release of a payout still RELEASE_PENDING), AMOUNT_DIFFERS (an item that shows another captured amount than Fixora recorded, while no payout is set up), NOTHING_TO_CHECK (no such difference is left to check again) CONFIRMATION_WAITING (the last item that tells of a refund the provider shows as paid, until it is confirmed), READ_REPLACED, REPORT_DISAGREES, CHARGE_REPORTED (the hold said to be gone was reported as charged), FEES_DIFFER (a charge that was sent more than once with different platform fees), SECOND_PERSON_NEEDED (a confirmation of what the provider was seen to show) or NOT_UNMATCHED (an item of a payment, or of another kind, closed through its own command).',
 });
 
 /**
@@ -185,6 +185,52 @@ export const COMMERCE_PAYEE_ONBOARDING_HELD = defineError({
   owner: OWNER,
 });
 
+/** G-COM-002-11 (a): a new setup address needs an account that Fixora has recorded. */
+export const COMMERCE_PAYEE_NOT_ONBOARDED = defineError({
+  code: 'COMMERCE_PAYEE_NOT_ONBOARDED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The contractor company has no account at the payment provider yet.',
+  owner: OWNER,
+});
+
+/** G-COM-002-11 (a): the provider needs nothing more from the company, so no address is given out. */
+export const COMMERCE_PAYEE_SETUP_FINISHED = defineError({
+  code: 'COMMERCE_PAYEE_SETUP_FINISHED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The contractor company has finished its setup at the payment provider.',
+  owner: OWNER,
+});
+
+/**
+ * G-COM-002-11 (a): the provider did not answer the company's status or a new address. Nothing lasting
+ * was made; ask again.
+ */
+export const COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE = defineError({
+  code: 'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: true,
+  message: 'No setup address was received from the payment provider; try again.',
+  owner: OWNER,
+});
+
+/**
+ * G-COM-002-11 (a): the provider refused the request for good, or setup is withheld in this environment.
+ * Asking again does not help while nothing else has changed: the account at the provider, or the setting.
+ */
+export const COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED = defineError({
+  code: 'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
+  category: 'PROVIDER',
+  status: 503,
+  retryable: false,
+  message: 'No setup address can be given out for this company now; asking again will not help.',
+  owner: OWNER,
+});
+
 export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_REQUEST_INVALID,
   COMMERCE_IDEMPOTENCY_MISMATCH,
@@ -202,4 +248,8 @@ export const COMMERCE_APPLICATION_ERRORS = Object.freeze([
   COMMERCE_PAYEE_ALREADY_ONBOARDED,
   COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE,
   COMMERCE_PAYEE_ONBOARDING_HELD,
+  COMMERCE_PAYEE_NOT_ONBOARDED,
+  COMMERCE_PAYEE_SETUP_FINISHED,
+  COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED,
+  COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE,
 ]);

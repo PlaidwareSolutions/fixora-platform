@@ -13,7 +13,7 @@ import {
 } from './commerce.test-support.js';
 import { paymentRepository } from './payment-repository.js';
 
-/** G-COM-004-1 step 3: what the database itself holds about the release of a hold (migration 0159). */
+/** G-COM-004-1 step 3: what the database itself holds about the release of a hold (migration 0163). */
 describe('the release of a hold in the database (ADR-0023)', () => {
   const { inTx } = useTestDatabase(testing, { beforeAll, afterAll });
 

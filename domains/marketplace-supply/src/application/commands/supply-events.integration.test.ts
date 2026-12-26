@@ -130,7 +130,11 @@ describe('FIX-SUP-004: Marketplace Supply events through the outbox', () => {
         actor: user(admin),
         operationId: newOperation(),
         technicianId: technician.id,
-        body: { expected_version: claimed.data.version, windows },
+        body: {
+          expected_version: claimed.data.version,
+          windows,
+          reason_code: 'TECHNICIAN_REQUEST',
+        },
       }),
     );
     const availability = (await readOutboxEvents(db(), { aggregateId: technician.id })).find(

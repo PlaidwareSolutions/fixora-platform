@@ -1,6 +1,7 @@
 import * as testing from '@fixora/platform-database/testing';
 import type { Database } from '@fixora/platform-database';
 import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
+import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import type { TechnicianView } from '../../contracts/application.js';
@@ -499,6 +500,171 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
     });
   });
 
+  /**
+   * Owner decision 2026-12-25, statement 3: the record of a change of the available times keeps the
+   * times before and after, and a reason picked from a fixed list.
+   */
+  describe('the audit record of a change of the available times', () => {
+    const morning = { starts_at: '2026-12-01T09:00:00Z', ends_at: '2026-12-01T12:00:00Z' };
+    const evening = { starts_at: '2026-12-01T18:00:00+01:00', ends_at: '2026-12-01T20:00:00Z' };
+    const MORNING = '2026-12-01T09:00:00.000Z/2026-12-01T12:00:00.000Z';
+    const EVENING = '2026-12-01T17:00:00.000Z/2026-12-01T20:00:00.000Z';
+    const override = (technicianId: string, body: unknown, operationId = newOperation()) =>
+      r().run((tx) =>
+        r().app.commands.setTechnicianAvailability(tx, {
+          actor: user(staff),
+          operationId,
+          technicianId,
+          body,
+        }),
+      );
+    const own = (technicianId: string, userId: string, body: unknown) =>
+      r().run((tx) =>
+        r().app.commands.setMyAvailability(tx, {
+          actor: user(userId),
+          operationId: newOperation(),
+          technicianId,
+          body,
+        }),
+      );
+    /** The stored rows of this action on one technician, by the person who acted. */
+    const stored = async (actorId: string, technicianId: string) =>
+      (await readAuditEvents(db(), { actorId })).filter(
+        (row) => row.resource_id === technicianId && row.action === 'technician.availability-set',
+      );
+    /** Everything a refused change could have written. */
+    const state = async (technicianId: string) =>
+      db().transaction(async (tx) => {
+        const row = await tx.query('SELECT version FROM supply.technicians WHERE id = $1', [
+          technicianId,
+        ]);
+        const windows = await tx.query(
+          'SELECT starts_at, ends_at FROM supply.availability WHERE technician_id = $1 ORDER BY starts_at, ends_at',
+          [technicianId],
+        );
+        const ops = await tx.query(
+          'SELECT count(*) AS n FROM supply.aggregate_operations WHERE aggregate_id = $1',
+          [technicianId],
+        );
+        return JSON.stringify([row.rows, windows.rows, ops.rows]);
+      });
+
+    test('a staff change keeps the times before and after, in time order, and the reason; a replay adds no row', async () => {
+      const { technician } = await technicianAt('APPROVED');
+      const first = await override(technician.id, {
+        expected_version: technician.version,
+        windows: [evening, morning],
+        reason_code: 'TECHNICIAN_REQUEST',
+      });
+      const second = {
+        expected_version: first.data.version,
+        windows: [evening],
+        reason_code: 'TIMES_ENTERED_IN_ERROR',
+      };
+      const operationId = newOperation();
+      const done = await override(technician.id, second, operationId);
+      expect((await override(technician.id, second, operationId)).outcome).toBe('unchanged');
+      const rows = await stored(staff, technician.id);
+      expect(rows.map((row) => [row.reason, row.before_summary, row.after_summary])).toEqual([
+        [
+          'TECHNICIAN_REQUEST',
+          { window_count: 0, version: technician.version, windows: [] },
+          { window_count: 2, version: first.data.version, windows: [MORNING, EVENING] },
+        ],
+        [
+          'TIMES_ENTERED_IN_ERROR',
+          { window_count: 2, version: first.data.version, windows: [MORNING, EVENING] },
+          { window_count: 1, version: done.data.version, windows: [EVENING] },
+        ],
+      ]);
+    });
+
+    test('a staff change without a reason, or with one outside the list, is refused and nothing is written', async () => {
+      const { technician } = await technicianAt('APPROVED');
+      const before = await state(technician.id);
+      const body = { expected_version: technician.version, windows: [morning] };
+      for (const refusedBody of [
+        body,
+        { ...body, reason_code: null },
+        { ...body, reason_code: '' },
+        { ...body, reason_code: 'technician asked on the phone' },
+        { ...body, reason_code: 'OTHER' },
+        { ...body, reason_code: 'SAFETY_INCIDENT_UNDER_REVIEW' },
+      ]) {
+        const refused = await appRejection(override(technician.id, refusedBody));
+        expect([refusedBody, refused.code, refused.details]).toEqual([
+          refusedBody,
+          'SUPPLY_REQUEST_INVALID',
+          { fields: ['reason_code'] },
+        ]);
+      }
+      expect(await state(technician.id)).toBe(before);
+      expect(await stored(staff, technician.id)).toEqual([]);
+    });
+
+    test('the technician gives no reason for their own times, and may not send one; the times are kept all the same', async () => {
+      const { technician, userId } = await technicianAt('PROFILE_STARTED');
+      const before = await state(technician.id);
+      const body = { expected_version: technician.version, windows: [morning] };
+      const refused = await appRejection(
+        own(technician.id, userId, { ...body, reason_code: 'TECHNICIAN_REQUEST' }),
+      );
+      expect(refused.code).toBe('SUPPLY_REQUEST_INVALID');
+      expect(await state(technician.id)).toBe(before);
+      const saved = await own(technician.id, userId, body);
+      const rows = await stored(userId, technician.id);
+      expect(rows.map((row) => [row.reason, row.before_summary, row.after_summary])).toEqual([
+        [
+          null,
+          { window_count: 0, version: technician.version, windows: [] },
+          { window_count: 1, version: saved.data.version, windows: [MORNING] },
+        ],
+      ]);
+    });
+
+    test('the longest list a request can hold is kept whole; a longer one in the store is cut, counted in full, and never stops the change', async () => {
+      const { technician } = await technicianAt('APPROVED');
+      const at = (n: number): string => new Date(Date.UTC(2027, 0, 1, n)).toISOString();
+      const windows = Array.from({ length: 200 }, (_, n) => ({
+        starts_at: at(2 * n),
+        ends_at: at(2 * n + 1),
+      }));
+      const full = await override(technician.id, {
+        expected_version: technician.version,
+        windows,
+        reason_code: 'TECHNICIAN_REQUEST',
+      });
+      // more rows than any request can write: only a repair in the store could leave them
+      await db().transaction((tx) =>
+        tx.query(
+          `INSERT INTO supply.availability (technician_id, starts_at, ends_at)
+           SELECT $1, timestamptz '2028-01-01Z' + n * interval '2 hours',
+                  timestamptz '2028-01-01Z' + n * interval '2 hours' + interval '1 hour'
+             FROM generate_series(1, 300) AS n`,
+          [technician.id],
+        ),
+      );
+      await override(technician.id, {
+        expected_version: full.data.version,
+        windows: [],
+        reason_code: 'TIMES_ENTERED_IN_ERROR',
+      });
+      const kept = windows.map((window) => `${window.starts_at}/${window.ends_at}`);
+      const [first, second] = await stored(staff, technician.id);
+      expect(first?.after_summary).toEqual({
+        window_count: 200,
+        version: full.data.version,
+        windows: kept,
+      });
+      expect(second?.before_summary).toEqual({
+        window_count: 500,
+        version: full.data.version,
+        windows: kept,
+      });
+      expect(second?.after_summary).toMatchObject({ window_count: 0, windows: [] });
+    });
+  });
+
   describe("the technician's own availability", () => {
     const window = { starts_at: '2026-12-01T14:00:00Z', ends_at: '2026-12-01T18:00:00Z' };
 
@@ -526,7 +692,14 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
         (row) => row.resourceId === technician.id && row.action === 'technician.availability-set',
       );
       expect(audit.map((row) => [row.actorId, row.after])).toEqual([
-        [userId, { window_count: 1, version: technician.version + 1 }],
+        [
+          userId,
+          {
+            window_count: 1,
+            version: technician.version + 1,
+            windows: ['2026-12-01T14:00:00.000Z/2026-12-01T18:00:00.000Z'],
+          },
+        ],
       ]);
 
       const someoneElse = newId();

@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 
-import { createEngagementWorkflowHealthSampler } from '@fixora/domain-engagement/application';
+import {
+  EXPORT_SECTION_DOMAINS,
+  createCustomerIdentityWorker,
+} from '@fixora/domain-customer-identity/application';
+import {
+  NOTICE_CONSUMERS,
+  NOTIFICATION_CATALOGUE,
+  createEngagementWorkflowHealthSampler,
+} from '@fixora/domain-engagement/application';
 import {
   createDeclaredPolicies,
   technicianComplianceContextSchema,
@@ -11,6 +19,7 @@ import { SecretValue } from '@fixora/platform-config';
 import type { Transaction } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts, systemActorId } from '@fixora/platform-events';
 import {
+  NOOP_TELEMETRY,
   createLogger,
   createMemorySink,
   createTelemetry,
@@ -19,7 +28,11 @@ import {
 import { createMemoryExporter } from '@fixora/platform-observability/testing';
 import { createOutbox } from '@fixora/platform-outbox';
 import { createQueueConnection } from '@fixora/platform-queues';
-import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
+import { createPrivacyExportStorage } from '@fixora/platform-storage';
+import {
+  createMemoryObjectBytesStore,
+  createMemoryObjectStore,
+} from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
@@ -46,9 +59,10 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  * business event reaches the right person as a consent-checked notification through Engagement,
  * once, and that a delivery failure never undoes the business fact and reaches a person.
  *
- * Each catalogue notice of OD-W7-18 option A comes from its producer's own command on its own route,
- * by its own actor (Diagnosis, Fulfillment, Service Execution; `PRIVACY_EXPORT_READY` from a producer
- * stand-in, plan D-2), over the real HTTP pipeline, the real Customer & Identity `Authorizer`, the real
+ * The notices are Engagement's own catalogue (`NOTIFICATION_CATALOGUE`), never a copy of it: test 0
+ * fails when an entry has no proof here, and tests 1 to 4 each run EVERY entry. Each notice comes from
+ * its producer's own command, by its own actor (Diagnosis, Fulfillment, Service Execution, and
+ * Customer & Identity's own export assembly over a memory store, plan section 11), over the real HTTP pipeline, the real Customer & Identity `Authorizer`, the real
  * Fulfillment, Service Execution and Operations compositions, the real outbox, and a REAL
  * `fixora-worker` process (its built entry point) over a real PostgreSQL and Redis: its dispatcher,
  * BullMQ, consumer runner, the Engagement consumers, `SendNotification` and `RetryDelivery` on its
@@ -69,23 +83,59 @@ const ZIP_COVERED = ADDRESS.postal_code; // a fixture ZIP, not a pilot ZIP
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const WORDING = 'VS010 fixture wording: you have an update in Fixora.';
-const CATALOGUE = [
-  'DIAGNOSTIC_RESULT_READY',
-  'TECHNICIAN_ASSIGNED',
-  'APPOINTMENT_SCHEDULED',
-  'SCOPE_CHANGE_REQUESTED',
-  'WORK_COMPLETED',
-  'PRIVACY_EXPORT_READY',
-] as const;
-type NoticeType = (typeof CATALOGUE)[number];
-const SOURCE_EVENT: Record<NoticeType, string> = {
-  DIAGNOSTIC_RESULT_READY: 'fixora.diagnosis_ai.diagnostic_result_ready',
-  TECHNICIAN_ASSIGNED: 'fixora.marketplace_fulfillment.technician_assigned',
-  APPOINTMENT_SCHEDULED: 'fixora.marketplace_fulfillment.appointment_scheduled',
-  SCOPE_CHANGE_REQUESTED: 'fixora.service_execution.scope_change_requested',
-  WORK_COMPLETED: 'fixora.service_execution.work_completed',
-  PRIVACY_EXPORT_READY: 'fixora.customer_identity.privacy_export_ready',
-};
+/**
+ * The proof of each catalogue notice: the event that causes it, the record it is about and the
+ * channels it is proved on. The LIST is Engagement's catalogue; test 0 holds this table to it, so a
+ * new notice, a new channel or another record type fails there until it is proved.
+ */
+const PROOFS = {
+  DIAGNOSTIC_RESULT_READY: {
+    event: 'fixora.diagnosis_ai.diagnostic_result_ready',
+    related: 'DIAGNOSTIC_CASE',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
+  TECHNICIAN_ASSIGNED: {
+    event: 'fixora.marketplace_fulfillment.technician_assigned',
+    related: 'SERVICE_REQUEST',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
+  APPOINTMENT_SCHEDULED: {
+    event: 'fixora.marketplace_fulfillment.appointment_scheduled',
+    related: 'APPOINTMENT',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
+  SCOPE_CHANGE_REQUESTED: {
+    event: 'fixora.service_execution.scope_change_requested',
+    related: 'WORK_ORDER',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
+  WORK_COMPLETED: {
+    event: 'fixora.service_execution.work_completed',
+    related: 'WORK_ORDER',
+    topic: 'service_updates',
+    channels: ['IN_APP'],
+  },
+  PRIVACY_EXPORT_READY: {
+    event: 'fixora.customer_identity.privacy_export_ready',
+    related: 'PRIVACY_EXPORT',
+    topic: 'account_notices',
+    channels: ['IN_APP'],
+  },
+} as const;
+type NoticeType = keyof typeof PROOFS;
+/** Every notice Engagement sends about a person's own service or account, from the catalogue itself. */
+const CATALOGUE = NOTIFICATION_CATALOGUE.map((e) => e.notificationType) as readonly NoticeType[];
+
+/** What one journey produced for a notice: the producer's event and the record it is about. */
+interface Produced {
+  readonly eventId: string;
+  readonly recordId: string;
+}
+type Journey = ReadonlyMap<NoticeType, Produced>;
 const WORKER_IDENTITY = {
   service_name: 'fixora-worker',
   service_version: 'test',
@@ -424,7 +474,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     const rows = await sql<{ id: string; actor_type: string; actor_id: string }>(
       `SELECT id, actor_type, actor_id FROM platform.outbox_events
         WHERE event_type = $1 AND payload_json->>$2 = $3 ORDER BY recorded_at, id`,
-      [SOURCE_EVENT[type], field, id],
+      [PROOFS[type].event, field, id],
     );
     expect(rows, `${type} events naming ${field}`).toHaveLength(1);
     const [row] = rows;
@@ -528,12 +578,14 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   }
 
   // ---- the journey's records ------------------------------------------------------------------
-  let caseId = '';
-  let requestId = '';
-  let appointmentId = '';
-  let workOrderId = '';
-  let exportId = '';
-  const sources = new Map<NoticeType, string>();
+  /** What test 1's journey produced: test 2 delivers the same events again. */
+  let first: Journey = new Map();
+  let journeys = 0;
+  const produced = (journey: Journey, type: NoticeType): Produced => {
+    const found = journey.get(type);
+    if (found === undefined) throw new Error(`the journey produces no ${type}: prove it here`);
+    return found;
+  };
 
   async function assignRole(userId: string, roleKey: string): Promise<void> {
     await sql(
@@ -542,37 +594,79 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     );
   }
 
-  /** The stand-in of plan D-2: Customer & Identity's registered event, as its assembly actor. */
-  async function exportReady(userId: string): Promise<{ exportId: string; eventId: string }> {
-    const id = randomUUID();
-    // the export as the assembly leaves it when it announces it: READY with its bundle
-    await sql(
-      "INSERT INTO identity.export_requests (id, user_id, state, requested_at, ready_at, bundle_bytes) VALUES ($1, $2, 'READY', now(), now(), 1)",
-      [id, userId],
+  /** Customer & Identity's own export assembly, over the suite's memory store (plan section 11). */
+  const exportStorage = createPrivacyExportStorage(createMemoryObjectBytesStore());
+  const privacyExport = {
+    storage: exportStorage,
+    storageTimeoutMs: 5_000,
+    downloadLinkSeconds: 300,
+    failAfterMs: DAY,
+    readyWindowMs: 7 * DAY,
+  };
+  /** The person asks for their data copy on the real route. */
+  async function askForCopy(who: Actor): Promise<string> {
+    const asked = await step(
+      `${who.name} asks for their data copy`,
+      who,
+      'requestDataExport',
+      'POST',
+      '/me/data-export',
     );
-    await inTx((tx) =>
-      outbox.append(tx, {
-        event_type: SOURCE_EVENT.PRIVACY_EXPORT_READY,
-        event_version: 1,
-        producer: 'customer-identity',
-        aggregate_type: 'ExportRequest',
-        aggregate_id: id,
-        occurred_at: new Date(),
-        actor_type: 'system',
-        actor_id: systemActorId('customer-identity.privacy-export-assembly'),
-        market_id: null,
-        causation_id: null,
-        payload: { export_id: id, user_id: userId, ready_at: new Date().toISOString() },
+    ok(asked, 201);
+    return String(asked.data.export_id);
+  }
+  /**
+   * The other domains' section files are fixtures (their writers are FIX-ID-006 Part C's proof); the
+   * real assembly job builds the bundle, marks the request READY and publishes
+   * `PRIVACY_EXPORT_READY` as its own registered actor. Answers the event.
+   */
+  async function assembleCopy(id: string): Promise<string> {
+    const context = { correlationId: randomUUID(), cancellation: AbortSignal.timeout(5_000) };
+    for (const domain of EXPORT_SECTION_DOMAINS) {
+      await exportStorage.write(
+        id,
+        `${domain}.json`,
+        { bytes: new TextEncoder().encode('{}'), contentType: 'application/json' },
+        context,
+      );
+    }
+    const job = createCustomerIdentityWorker({
+      database: a().database,
+      logger: createLogger({ identity: WORKER_IDENTITY, sink: createMemorySink() }),
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      accountDeletion: { intervalMs: HOUR, runBoundMs: 60_000 },
+      privacyExport,
+      privacyExportJob: { intervalMs: HOUR, runBoundMs: 60_000 },
+    }).privacyExportPreparationJob;
+    if (job === undefined) throw new Error('no export assembly job');
+    const correlationId = randomUUID();
+    await runWithContext({ correlation_id: correlationId }, () =>
+      job.run({
+        signal: new AbortController().signal,
+        correlationId,
+        runBoundMs: 60_000,
+        boundReached: () => false,
       }),
     );
     note(
-      'producer stand-in: PRIVACY_EXPORT_READY appended as the assembly actor',
+      'the export assembly builds the copy and announces it',
       'customer-identity.privacy-export-assembly',
-      'outbox.append',
-      'recorded',
+      'PrivacyExportPreparation',
+      'READY',
+      null,
+      correlationId,
     );
     const event = await sourceEvent('PRIVACY_EXPORT_READY', 'export_id', id);
-    return { exportId: id, eventId: event.id };
+    expect([event.actor_type, event.actor_id]).toEqual([
+      'system',
+      systemActorId('customer-identity.privacy-export-assembly'),
+    ]);
+    return event.id;
+  }
+  async function exportReady(who: Actor): Promise<{ exportId: string; eventId: string }> {
+    const exportId = await askForCopy(who);
+    return { exportId, eventId: await assembleCopy(exportId) };
   }
 
   /** A further result the reviewer concludes on the homeowner's property: a new DIAGNOSTIC_RESULT_READY. */
@@ -593,6 +687,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     api = await startIdentityApi({
       organizationInvitationLifetimeMs: 3_600_000,
       fulfillmentReal: {},
+      privacyExport,
       declared: createDeclaredPolicies([
         {
           definition: technicianCompliancePolicy,
@@ -702,21 +797,26 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   });
 
   // =================================================================================================
-  test('1. every catalogue notice: from its producer command to the right homeowner, once, consent-checked, delivered in-app', async () => {
-    scenario = '1 journey';
+  /**
+   * One whole job of the homeowner, from the result to the completed work and the data copy: every
+   * catalogue notice's event, from its producer's own command. With `unsent`, every notice it returns
+   * is still unsent (a further result stands for the first), so a test can act before the next send.
+   */
+  async function journey({ unsent }: { readonly unsent: boolean }): Promise<Journey> {
+    const made = new Map<NoticeType, Produced>();
+    const record = async (type: NoticeType, field: string, recordId: string): Promise<void> => {
+      made.set(type, { eventId: (await sourceEvent(type, field, recordId)).id, recordId });
+    };
     // --- Diagnosis: the reviewer concludes the held case with a result
     const published = await publishedCase(a(), diagnosis, undefined, 'PLUMBING');
-    caseId = published.caseId;
+    const caseId = published.caseId;
     note(
       'reviewer concludes the case with a result',
       'diagnostic reviewer',
       'concludeHeldCaseWithResult',
       'published',
     );
-    sources.set(
-      'DIAGNOSTIC_RESULT_READY',
-      (await sourceEvent('DIAGNOSTIC_RESULT_READY', 'diagnostic_case_id', caseId)).id,
-    );
+    await record('DIAGNOSTIC_RESULT_READY', 'diagnostic_case_id', caseId);
 
     // --- Fulfillment: the homeowner books, the worker matches and offers, the technician accepts
     const offer = await step(
@@ -733,8 +833,9 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
           allowed_windows: { starts_at: string; ends_at: string }[];
         } | null
       )?.allowed_windows ?? [];
-    const window =
-      blocks.find((b) => Date.parse(b.starts_at) >= Date.now() + 2 * DAY) ?? blocks.at(-1);
+    const window = blocks.filter((b) => Date.parse(b.starts_at) >= Date.now() + 2 * DAY)[
+      journeys++
+    ];
     if (window === undefined) throw new Error('no offered block');
     const booked = await step(
       'homeowner books from the result',
@@ -751,8 +852,13 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       },
     );
     ok(booked, 201);
-    requestId = (booked.data.request as { id: string }).id;
+    const requestId = (booked.data.request as { id: string }).id;
     await kick([SEND_JOB, RETRY_JOB, 'fulfillment-match-service-request']);
+    // that run may have sent the first result's notice: a further result stands for its type
+    if (unsent) {
+      const later = await anotherResult('reviewer concludes a further case');
+      made.set('DIAGNOSTIC_RESULT_READY', { eventId: later.eventId, recordId: later.caseId });
+    }
     await until(
       'the worker to offer the job',
       async () =>
@@ -775,10 +881,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
         `/technician/job-offers/${jobOffer?.id ?? ''}/accept`,
       ),
     );
-    sources.set(
-      'TECHNICIAN_ASSIGNED',
-      (await sourceEvent('TECHNICIAN_ASSIGNED', 'service_request_id', requestId)).id,
-    );
+    await record('TECHNICIAN_ASSIGNED', 'service_request_id', requestId);
     const scheduled = await step(
       'technician schedules the visit',
       technician,
@@ -791,11 +894,8 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       },
     );
     ok(scheduled, 201);
-    appointmentId = (scheduled.data.appointment as { id: string }).id;
-    sources.set(
-      'APPOINTMENT_SCHEDULED',
-      (await sourceEvent('APPOINTMENT_SCHEDULED', 'appointment_id', appointmentId)).id,
-    );
+    const appointmentId = (scheduled.data.appointment as { id: string }).id;
+    await record('APPOINTMENT_SCHEDULED', 'appointment_id', appointmentId);
     ok(
       await step(
         'technician marks en route',
@@ -822,12 +922,12 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
         (await sql('SELECT 1 FROM service.work_orders WHERE service_request_id = $1', [requestId]))
           .length > 0,
     );
-    const [made] = await sql<{ id: string; version: number }>(
+    const [order] = await sql<{ id: string; version: number }>(
       'SELECT id, version FROM service.work_orders WHERE service_request_id = $1',
       [requestId],
     );
-    workOrderId = made?.id ?? '';
-    let version = made?.version ?? 0;
+    const workOrderId = order?.id ?? '';
+    let version = order?.version ?? 0;
     const base = `/technician/work-orders/${workOrderId}`;
     const work = async (
       stepName: string,
@@ -860,10 +960,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       },
       201,
     );
-    sources.set(
-      'SCOPE_CHANGE_REQUESTED',
-      (await sourceEvent('SCOPE_CHANGE_REQUESTED', 'work_order_id', workOrderId)).id,
-    );
+    await record('SCOPE_CHANGE_REQUESTED', 'work_order_id', workOrderId);
     const status = await step(
       'homeowner reads the change awaiting them',
       owner,
@@ -919,23 +1016,79 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     );
     const completed = await work('technician completes the work', 'completeWork', '/complete');
     expect((completed.data.work_order as { state: string }).state).toBe('COMPLETED');
-    sources.set(
-      'WORK_COMPLETED',
-      (await sourceEvent('WORK_COMPLETED', 'work_order_id', workOrderId)).id,
-    );
+    await record('WORK_COMPLETED', 'work_order_id', workOrderId);
 
-    // --- Customer & Identity (producer stand-in, plan D-2)
-    const ready = await exportReady(owner.userId);
-    exportId = ready.exportId;
-    sources.set('PRIVACY_EXPORT_READY', ready.eventId);
+    // --- Customer & Identity: the homeowner's data copy, by the real assembly
+    const ready = await exportReady(owner);
+    made.set('PRIVACY_EXPORT_READY', { eventId: ready.eventId, recordId: ready.exportId });
 
-    // --- the worker's consumers made one notice per event; the next send run delivers them
+    // --- the worker's consumers make one notice per event
     await until('a notice for every catalogue event', async () => {
       for (const type of CATALOGUE) {
-        if ((await noticeFor(sources.get(type) ?? '')) === undefined) return false;
+        if ((await noticeFor(produced(made, type).eventId)) === undefined) return false;
       }
       return true;
     });
+    return made;
+  }
+  /** The notice each catalogue event of a journey made. */
+  async function noticesFrom(made: Journey): Promise<Map<NoticeType, string>> {
+    const ids = new Map<NoticeType, string>();
+    for (const type of CATALOGUE) {
+      const notice = await noticeFor(produced(made, type).eventId);
+      if (notice === undefined) throw new Error(`no ${type} notice`);
+      ids.set(type, notice.id);
+    }
+    return ids;
+  }
+  /** Each notice was refused at the send: still queued, one mark with the reason, nothing handed on. */
+  async function expectWithheld(ids: ReadonlyMap<NoticeType, string>, reason: string) {
+    const listed = (await inbox(owner)).map((n) => n.id);
+    for (const [type, id] of ids) {
+      expect(await stateOf(id), type).toBe('QUEUED');
+      const marks = await auditOf('engagement.notification.withheld', id);
+      expect(marks, type).toHaveLength(1);
+      expect(JSON.stringify(marks), type).toContain(reason);
+      expect(await eventsAbout('fixora.engagement.notification_sent', id), type).toEqual([]);
+      expect(
+        await sql('SELECT 1 FROM engagement.delivery_attempts WHERE notification_id = $1', [id]),
+        type,
+      ).toEqual([]);
+      expect(listed, type).not.toContain(id);
+    }
+  }
+
+  // =================================================================================================
+  test('0. the proof covers the notice catalogue itself: every entry, its event, record, topic and channels, and nothing else', () => {
+    expect(
+      Object.fromEntries(
+        NOTIFICATION_CATALOGUE.map((e) => [
+          e.notificationType,
+          {
+            class: e.messageClass,
+            related: e.relatedRecordType,
+            topic: e.topic,
+            channels: e.channels,
+          },
+        ]),
+      ),
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(PROOFS).map(([type, { related, topic, channels }]) => [
+          type,
+          { class: 'TRANSACTIONAL', related, topic, channels },
+        ]),
+      ),
+    );
+    // every entry has its consumer in the worker, and no consumer makes a notice outside the catalogue
+    expect(Object.keys(NOTICE_CONSUMERS).sort()).toEqual([...CATALOGUE].sort());
+  });
+
+  test('1. every catalogue notice: from its producer command to the right homeowner, once, consent-checked, delivered in-app', async () => {
+    scenario = '1 journey';
+    const made = await journey({ unsent: false });
+    first = made;
+    // the next send run delivers them
     await kick();
     await until('every notice delivered', async () =>
       (await noticesOf(owner.userId)).every((n) => n.state === 'DELIVERED'),
@@ -945,22 +1098,14 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     // exactly one notice per catalogue event, about the producer's record, to the homeowner, in-app
     const mine = await noticesOf(owner.userId);
     expect(mine.map((n) => n.notification_type).sort()).toEqual([...CATALOGUE].sort());
-    const related: Record<NoticeType, [string, string]> = {
-      DIAGNOSTIC_RESULT_READY: ['DIAGNOSTIC_CASE', caseId],
-      TECHNICIAN_ASSIGNED: ['SERVICE_REQUEST', requestId],
-      APPOINTMENT_SCHEDULED: ['APPOINTMENT', appointmentId],
-      SCOPE_CHANGE_REQUESTED: ['WORK_ORDER', workOrderId],
-      WORK_COMPLETED: ['WORK_ORDER', workOrderId],
-      PRIVACY_EXPORT_READY: ['PRIVACY_EXPORT', exportId],
-    };
     for (const type of CATALOGUE) {
       const notice = mine.find((n) => n.notification_type === type);
       expect(notice, type).toMatchObject({
         channel: 'IN_APP',
         state: 'DELIVERED',
-        source_event_id: sources.get(type),
-        related_record_type: related[type][0],
-        related_record_id: related[type][1],
+        source_event_id: produced(made, type).eventId,
+        related_record_type: PROOFS[type].related,
+        related_record_id: produced(made, type).recordId,
       });
       const id = notice?.id ?? '';
       // the notice was made in the consumer's own transaction, caused by the producer's event
@@ -968,7 +1113,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       expect(
         created.map((e) => e.causation_id),
         type,
-      ).toEqual([sources.get(type)]);
+      ).toEqual([produced(made, type).eventId]);
       // consent-checked at delivery: in-app, basis NOT_REQUIRED (OD-ENG-002-01), never a claimed consent
       const sent = await eventsAbout('fixora.engagement.notification_sent', id);
       expect(
@@ -986,7 +1131,7 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     ] as const) {
       const [row] = await sql<{ actor_type: string; actor_id: string }>(
         'SELECT actor_type, actor_id::text FROM platform.outbox_events WHERE id = $1',
-        [sources.get(type) ?? ''],
+        [produced(made, type).eventId],
       );
       expect([type, row?.actor_type, row?.actor_id]).toEqual([type, 'user', technician.userId]);
     }
@@ -1070,220 +1215,232 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
   }, 300_000);
 
   // =================================================================================================
-  test('2. duplicate delivery: a redelivery through the real dispatcher and BullMQ, and one with the processed marker lost, tell the homeowner once', async () => {
+  test('2. duplicate delivery of every catalogue notice: a redelivery through the real dispatcher and BullMQ, and one with the processed marker lost, tell the homeowner once', async () => {
     scenario = '2 duplicate delivery';
-    const eventId = sources.get('WORK_COMPLETED') ?? '';
-    const notice = await noticeFor(eventId);
-    if (notice === undefined) throw new Error('test 1 made no WORK_COMPLETED notice');
-    const consumer = 'engagement.work-completed';
-    const engagementOf = async () =>
-      JSON.stringify({
-        notices: await sql(
+    const events = CATALOGUE.map((type) => ({
+      type,
+      consumer: NOTICE_CONSUMERS[type],
+      eventId: produced(first, type).eventId,
+    }));
+    /** Per notice: its row, its events and its attempts. */
+    const engagementOf = async () => {
+      const state: Record<string, unknown> = {};
+      for (const { type, eventId } of events) {
+        const notices = await sql<{ id: string }>(
           'SELECT id, state, version FROM engagement.notifications WHERE source_event_id = $1',
           [eventId],
-        ),
-        created: (await eventsAbout('fixora.engagement.notification_created', notice.id)).length,
-        sent: (await eventsAbout('fixora.engagement.notification_sent', notice.id)).length,
-        attempts: await sql(
-          'SELECT count(*)::int AS n FROM engagement.delivery_attempts WHERE notification_id = $1',
-          [notice.id],
-        ),
-      });
+        );
+        expect(notices, type).toHaveLength(1);
+        const id = notices[0]?.id ?? '';
+        state[type] = {
+          notices,
+          created: (await eventsAbout('fixora.engagement.notification_created', id)).length,
+          sent: (await eventsAbout('fixora.engagement.notification_sent', id)).length,
+          attempts: await sql(
+            'SELECT count(*)::int AS n FROM engagement.delivery_attempts WHERE notification_id = $1',
+            [id],
+          ),
+        };
+      }
+      return state;
+    };
     const before = await engagementOf();
-    /** The worker down, the queue forgotten, the outbox row due again; then the worker up. */
+    const all = async () => (await noticesOf(owner.userId)).length;
+    const total = await all();
+    /** The worker down, the queue forgotten, every outbox row due again; then the worker up. */
     async function redeliver(markerLost: boolean): Promise<void> {
       await w().stop();
       await queueKeys();
-      if (markerLost) {
-        const removed = await sql(
-          'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 RETURNING 1',
-          [`event-consumer:${consumer}`, eventId],
+      for (const { type, consumer, eventId } of events) {
+        if (markerLost) {
+          const removed = await sql(
+            'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 RETURNING 1',
+            [`event-consumer:${consumer}`, eventId],
+          );
+          expect(removed, type).toHaveLength(1);
+        }
+        await sql(
+          'UPDATE platform.outbox_events SET published_at = NULL, next_attempt_at = NULL WHERE id = $1',
+          [eventId],
         );
-        expect(removed).toHaveLength(1);
       }
-      await sql(
-        'UPDATE platform.outbox_events SET published_at = NULL, next_attempt_at = NULL WHERE id = $1',
-        [eventId],
-      );
       const from = w().lines.length;
       await w().start();
-      const line = await w().waitFor(
-        (l) =>
-          w().lines.indexOf(l) >= from &&
-          l.message === 'event consumer' &&
-          l.consumer === consumer &&
-          l.event_id === eventId,
-        `the ${consumer} consumer to see the redelivery`,
-        30_000,
-      );
-      note(
-        markerLost ? 'redelivery with the processed marker lost' : 'redelivery as a new job',
-        'fixora-worker',
-        consumer,
-        String(line.outcome),
-      );
-      if (!markerLost) expect(line.outcome).toBe('duplicate');
-      // the handler ran again and found the notice the event already made (the source-event key)
-      else expect(line.outcome).toBe('skipped');
-      await w().waitFor(
-        (l) =>
-          w().lines.indexOf(l) >= from &&
-          l.message === 'scheduled job finished' &&
-          l.job === SEND_JOB,
-        'a send run',
-        30_000,
-      );
+      for (const { type, consumer, eventId } of events) {
+        const line = await w().waitFor(
+          (l) =>
+            w().lines.indexOf(l) >= from &&
+            l.message === 'event consumer' &&
+            l.consumer === consumer &&
+            l.event_id === eventId,
+          `the ${consumer} consumer to see the redelivery`,
+          30_000,
+        );
+        note(
+          `${type}: ${markerLost ? 'redelivery with the processed marker lost' : 'redelivery as a new job'}`,
+          'fixora-worker',
+          consumer,
+          String(line.outcome),
+        );
+        // marker lost: the handler ran again and found the notice the event already made
+        expect([type, line.outcome]).toEqual([type, markerLost ? 'skipped' : 'duplicate']);
+      }
+      // a send run after the last redelivery would hand on anything it had queued
+      await kick();
     }
     await redeliver(false);
-    expect(await engagementOf()).toBe(before);
+    expect(await engagementOf()).toEqual(before);
     await redeliver(true);
-    // the consumer ran again and the source-event key held: one notice, one creation, one send
-    expect(await engagementOf()).toBe(before);
-    const listed = await inbox(owner);
-    expect(listed.filter((n) => n.id === notice.id)).toHaveLength(1);
-    expect(listed).toHaveLength(CATALOGUE.length);
+    // every consumer ran again and the source-event key held: one notice, one creation, one send
+    expect(await engagementOf()).toEqual(before);
+    expect(await all()).toBe(total);
+    expect(await inbox(owner)).toHaveLength(CATALOGUE.length);
   }, 180_000);
 
   // =================================================================================================
-  test("3a. preference refusal: switched off after the producer's commit, the notice is withheld at delivery, never sent, never resent; the next one arrives", async () => {
+  test("3a. preference withdrawn, every catalogue notice: switched off after the producers' commits, each is withheld at delivery, never sent, never resent; the next ones arrive", async () => {
     scenario = '3a preference recheck';
-    await kick(); // a send just ran: none runs for about a minute
-    await preference(owner, 'service_updates', false);
-    const refused = await anotherResult('reviewer concludes a further case (topic off)');
-    await until(
-      'the notice to be created',
-      async () => (await noticeFor(refused.eventId)) !== undefined,
-    );
-    const notice = await noticeFor(refused.eventId);
-    expect(notice?.state).toBe('QUEUED');
-    const id = notice?.id ?? '';
-    stillInWindow('3a: the notice was created and refused before any send run');
+    const ids = await noticesFrom(await journey({ unsent: true }));
+    for (const [type, id] of ids) expect(await stateOf(id), type).toBe('QUEUED');
+    const topics = [...new Set(NOTIFICATION_CATALOGUE.map((e) => e.topic))];
+    for (const topic of topics) await preference(owner, topic, false);
+    stillInWindow('3a: every notice was created and refused before any send run');
     await kick();
-    expect(await stateOf(id)).toBe('QUEUED');
-    expect(JSON.stringify(await auditOf('engagement.notification.withheld', id))).toContain(
-      'PREFERENCE_NOT_ENABLED',
-    );
-    expect(await auditOf('engagement.notification.withheld', id)).toHaveLength(1);
-    expect(await eventsAbout('fixora.engagement.notification_sent', id)).toEqual([]);
-    expect(
-      await sql('SELECT 1 FROM engagement.delivery_attempts WHERE notification_id = $1', [id]),
-    ).toEqual([]);
-    expect((await inbox(owner)).map((n) => n.id)).not.toContain(id);
+    await expectWithheld(ids, 'PREFERENCE_NOT_ENABLED');
     note(
-      'the send withheld the notice (preference off)',
+      'the send withheld every notice (preference off)',
       'fixora-worker',
       'SendNotification',
       'withheld',
     );
-    // switched on again: the withheld notice is not resent (OD-ENG-003-01 placeholder C) ...
-    await preference(owner, 'service_updates', true);
+    // switched on again: a withheld notice is not resent (OD-ENG-003-01 placeholder C) ...
+    for (const topic of topics) await preference(owner, topic, true);
     await kick();
-    expect(await stateOf(id)).toBe('QUEUED');
-    expect(JSON.stringify(await auditOf('engagement.notification.withheld', id))).toContain(
-      'PREFERENCE_NOT_ENABLED',
-    );
-    expect(await auditOf('engagement.notification.withheld', id)).toHaveLength(1);
-    // ... and the next notice arrives
-    const next = await anotherResult('reviewer concludes a further case (topic on)');
-    await until(
-      'the next notice to be created',
-      async () => (await noticeFor(next.eventId)) !== undefined,
-    );
+    await expectWithheld(ids, 'PREFERENCE_NOT_ENABLED');
+    // ... and the next notice of each topic arrives
+    const next = [
+      (await anotherResult('reviewer concludes a further case (topics on)')).eventId,
+      (await exportReady(owner)).eventId,
+    ];
+    await until('the next notices to be created', async () => {
+      for (const id of next) if ((await noticeFor(id)) === undefined) return false;
+      return true;
+    });
     await kick();
-    const delivered = await noticeFor(next.eventId);
-    expect(delivered?.state).toBe('DELIVERED');
-    expect((await inbox(owner)).map((n) => n.id)).toContain(delivered?.id);
-  }, 180_000);
+    const listed = (await inbox(owner)).map((n) => n.id);
+    for (const id of next) {
+      const delivered = await noticeFor(id);
+      expect(delivered?.state).toBe('DELIVERED');
+      expect(listed).toContain(delivered?.id);
+    }
+  }, 240_000);
 
-  test('3b. consent basis: a person who can no longer read notices is not told; created before, the notice is withheld at delivery; after, none is created', async () => {
+  test('3b. consent basis lost, every catalogue notice: created before, each is withheld at delivery and never resent; after, none is created', async () => {
     scenario = '3b consent recheck';
-    await kick();
-    const first = await exportReady(other.userId);
-    await until(
-      'the notice to be created',
-      async () => (await noticeFor(first.eventId)) !== undefined,
-    );
-    const id = (await noticeFor(first.eventId))?.id ?? '';
-    expect(await stateOf(id)).toBe('QUEUED');
+    const ids = await noticesFrom(await journey({ unsent: true }));
+    for (const [type, id] of ids) expect(await stateOf(id), type).toBe('QUEUED');
+    const asked = await askForCopy(owner);
     // the person loses the homeowner role (and with it notification.read): GetContactFacts answers
     // UNDECIDED, never NOT_REQUIRED (OD-ENG-002-01)
-    await sql(
-      "UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND role_id = (SELECT id FROM identity.roles WHERE key = 'homeowner') AND revoked_at IS NULL",
-      [other.userId],
+    const lost = await sql(
+      "UPDATE identity.role_assignments SET revoked_at = now() WHERE user_id = $1 AND role_id = (SELECT id FROM identity.roles WHERE key = 'homeowner') AND revoked_at IS NULL RETURNING 1",
+      [owner.userId],
     );
-    note(
-      'the other homeowner loses the homeowner role (fixture)',
-      'test fixture',
-      'role revoked',
-      'revoked',
-    );
+    expect(lost).toHaveLength(1);
+    note('the homeowner loses the homeowner role (fixture)', 'test fixture', 'role revoked', 'ok');
     stillInWindow('3b: the role was revoked before any send run');
     await kick();
-    expect(await stateOf(id)).toBe('QUEUED');
-    expect(JSON.stringify(await auditOf('engagement.notification.withheld', id))).toContain(
-      'CONSENT_NOT_GRANTED',
-    );
-    expect(await auditOf('engagement.notification.withheld', id)).toHaveLength(1);
-    expect(await eventsAbout('fixora.engagement.notification_sent', id)).toEqual([]);
-    note(
-      'the send withheld the notice (no consent basis)',
-      'fixora-worker',
-      'SendNotification',
-      'withheld',
-    );
     // a later event: the consumer creates nothing for a person who cannot read notices
     const from = w().lines.length;
-    const second = await exportReady(other.userId);
+    const later = await assembleCopy(asked);
     await w().waitFor(
       (l) =>
         w().lines.indexOf(l) >= from &&
         l.message === 'event consumer' &&
-        l.consumer === 'engagement.privacy-export-ready' &&
-        l.event_id === second.eventId,
+        l.consumer === NOTICE_CONSUMERS.PRIVACY_EXPORT_READY &&
+        l.event_id === later,
       'the consumer to handle the event',
       30_000,
     );
-    expect(await noticeFor(second.eventId)).toBeUndefined();
+    expect(await noticeFor(later)).toBeUndefined();
     note(
       'no notice created (recipient cannot read)',
       'fixora-worker',
-      'engagement.privacy-export-ready',
+      NOTICE_CONSUMERS.PRIVACY_EXPORT_READY,
       'skipped',
     );
-  }, 180_000);
+    // the role given back: the inbox can be read again, and nothing withheld is resent
+    await assignRole(owner.userId, 'homeowner');
+    await expectWithheld(ids, 'CONSENT_NOT_GRANTED');
+    await kick();
+    await expectWithheld(ids, 'CONSENT_NOT_GRANTED');
+    expect(await noticeFor(later)).toBeUndefined();
+    note(
+      'the send withheld every notice (no consent basis)',
+      'fixora-worker',
+      'SendNotification',
+      'withheld',
+    );
+  }, 240_000);
 
   // =================================================================================================
-  test('4. forced delivery failure: the business fact stands, the notice never reaches the inbox, the gauges rise and a person resolves the Operations case', async () => {
+  test('4. forced delivery failure of every catalogue notice: the business record stands, the notice never reaches the inbox, the gauges rise and a person resolves the Operations case', async () => {
     scenario = '4 forced failure';
-    await kick();
-    const failing = await anotherResult('reviewer concludes a further case (its notice will fail)');
+    const made = await journey({ unsent: true });
     const unsure = await anotherResult(
       'reviewer concludes a further case (its answer will be unknown)',
     );
     await until(
-      'both notices to be created',
-      async () =>
-        (await noticeFor(failing.eventId)) !== undefined &&
-        (await noticeFor(unsure.eventId)) !== undefined,
+      'the last notice to be created',
+      async () => (await noticeFor(unsure.eventId)) !== undefined,
     );
-    const failedId = (await noticeFor(failing.eventId))?.id ?? '';
+    const failed = await noticesFrom(made);
     const unsureId = (await noticeFor(unsure.eventId))?.id ?? '';
-    /** The business fact: the case row and every event about it. */
-    const business = async (id: string) =>
-      JSON.stringify({
-        cases: await sql(
-          'SELECT status, version, updated_at::text AS updated FROM diagnosis.diagnostic_cases WHERE id = $1',
-          [id],
-        ),
-        events: await sql(
-          'SELECT id FROM platform.outbox_events WHERE aggregate_id = $1 ORDER BY id',
-          [id],
-        ),
-      });
-    const facts = {
-      failing: await business(failing.caseId),
-      unsure: await business(unsure.caseId),
+    /** The business record a notice is about, whole, and every event about it. */
+    const BUSINESS: Record<NoticeType, readonly string[]> = {
+      DIAGNOSTIC_RESULT_READY: [
+        'SELECT to_jsonb(t) FROM diagnosis.diagnostic_cases t WHERE id = $1',
+      ],
+      TECHNICIAN_ASSIGNED: [
+        'SELECT to_jsonb(t) FROM fulfillment.service_requests t WHERE id = $1',
+        'SELECT to_jsonb(t) FROM fulfillment.assignments t WHERE service_request_id = $1 ORDER BY id',
+      ],
+      APPOINTMENT_SCHEDULED: ['SELECT to_jsonb(t) FROM fulfillment.appointments t WHERE id = $1'],
+      SCOPE_CHANGE_REQUESTED: [
+        'SELECT to_jsonb(t) FROM service.scope_changes t WHERE work_order_id = $1 ORDER BY id',
+        'SELECT to_jsonb(t) FROM service.scope_versions t WHERE work_order_id = $1 ORDER BY id',
+      ],
+      WORK_COMPLETED: ['SELECT to_jsonb(t) FROM service.work_orders t WHERE id = $1'],
+      PRIVACY_EXPORT_READY: ['SELECT to_jsonb(t) FROM identity.export_requests t WHERE id = $1'],
     };
+    const business = async (type: NoticeType, id: string): Promise<string> => {
+      const records: unknown[] = [];
+      for (const query of BUSINESS[type]) {
+        const rows = await sql(query, [id]);
+        expect(rows.length, `${type}: ${query}`).toBeGreaterThan(0);
+        records.push(rows);
+      }
+      const events = await sql(
+        'SELECT id FROM platform.outbox_events WHERE aggregate_id = $1 ORDER BY id',
+        [id],
+      );
+      return JSON.stringify({ records, events });
+    };
+    const businessNow = async (): Promise<Record<string, string>> => {
+      const now: Record<string, string> = {
+        unsure: await business('DIAGNOSTIC_RESULT_READY', unsure.caseId),
+      };
+      for (const type of CATALOGUE) now[type] = await business(type, produced(made, type).recordId);
+      return now;
+    };
+    // the other domains' consumers of the same events finish first: the records at rest
+    let facts = await businessNow();
+    await until('the business records to be at rest', async () => {
+      const earlier = JSON.stringify(facts);
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      facts = await businessNow();
+      return JSON.stringify(facts) === earlier;
+    });
     const gaugesBefore = await gauges();
 
     // the channel stand-in (plan D-7): the send through Engagement's own command, then a failing answer
@@ -1311,46 +1468,57 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
         outcome,
       );
     };
-    await answerWith(failedId, 'FAILED_PERMANENT');
+    for (const id of failed.values()) await answerWith(id, 'FAILED_PERMANENT');
     await answerWith(unsureId, 'UNKNOWN');
     stillInWindow('4: the stand-in answered before any send run');
-    // the real worker's RetryDelivery decides the failed one
+    // the real worker's RetryDelivery decides the failed ones
     await kick();
-    await until(
-      'the notice to fail finally',
-      async () => (await stateOf(failedId)) === 'FAILED_FINAL',
-    );
+    await until('every notice to fail finally', async () => {
+      for (const id of failed.values()) if ((await stateOf(id)) !== 'FAILED_FINAL') return false;
+      return true;
+    });
     note(
-      'RetryDelivery ends the notice FAILED_FINAL',
+      'RetryDelivery ends every notice FAILED_FINAL',
       'fixora-worker',
       'RetryDelivery',
       'FAILED_FINAL',
     );
-    const failedEvents = await eventsAbout('fixora.engagement.notification_failed', failedId);
-    expect(failedEvents.map((e) => e.payload_json)).toEqual([
-      expect.objectContaining({ final: false, outcome_code: 'FAILED_PERMANENT', escalate: false }),
-      expect.objectContaining({ final: true, final_reason: 'FAILURE_PERMANENT', escalate: true }),
-    ]);
-    expect(
-      (await auditOf('engagement.notification.failed-final', failedId)).map((r) => r.after_summary),
-    ).toEqual([
-      expect.objectContaining({
-        state: 'FAILED_FINAL',
-        reason: 'FAILURE_PERMANENT',
-        escalate: true,
-      }),
-    ]);
+    for (const [type, failedId] of failed) {
+      const failedEvents = await eventsAbout('fixora.engagement.notification_failed', failedId);
+      expect(
+        failedEvents.map((e) => e.payload_json),
+        type,
+      ).toEqual([
+        expect.objectContaining({
+          final: false,
+          outcome_code: 'FAILED_PERMANENT',
+          escalate: false,
+        }),
+        expect.objectContaining({ final: true, final_reason: 'FAILURE_PERMANENT', escalate: true }),
+      ]);
+      expect(
+        (await auditOf('engagement.notification.failed-final', failedId)).map(
+          (r) => r.after_summary,
+        ),
+        type,
+      ).toEqual([
+        expect.objectContaining({
+          state: 'FAILED_FINAL',
+          reason: 'FAILURE_PERMANENT',
+          escalate: true,
+        }),
+      ]);
+    }
     // provider ambiguity never becomes success: SENT, flagged once for a person, never delivered
     expect(await stateOf(unsureId)).toBe('SENT');
     expect(await auditOf('engagement.notification.needs-person', unsureId)).toHaveLength(1);
     expect(await eventsAbout('fixora.engagement.notification_delivered', unsureId)).toEqual([]);
-    // neither reaches the inbox; the business facts are exactly as they were (invariant 3)
+    // none reaches the inbox; the business records are exactly as they were (invariant 3)
     const listed = (await inbox(owner)).map((n) => n.id);
-    expect(listed).not.toContain(failedId);
+    for (const [type, id] of failed) expect(listed, type).not.toContain(id);
     expect(listed).not.toContain(unsureId);
-    expect(await business(failing.caseId)).toBe(facts.failing);
-    expect(await business(unsure.caseId)).toBe(facts.unsure);
-    // G-ENG-005-3: each count rose by one on IN_APP, none on EMAIL (cumulative: the rise, not the level)
+    expect(await businessNow()).toEqual(facts);
+    // G-ENG-005-3: the counts rose by one per notice on IN_APP, none on EMAIL (cumulative: the rise, not the level)
     const gaugesAfter = await gauges();
     const rise = (name: string) => (gaugesAfter[name] ?? NaN) - (gaugesBefore[name] ?? NaN);
     expect({
@@ -1358,25 +1526,32 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       failedEmail: rise('engagement.notification.failed_final{EMAIL}'),
       needsPersonInApp: rise('engagement.notification.needs_person{IN_APP}'),
       needsPersonEmail: rise('engagement.notification.needs_person{EMAIL}'),
-    }).toEqual({ failedInApp: 1, failedEmail: 0, needsPersonInApp: 1, needsPersonEmail: 0 });
+    }).toEqual({
+      failedInApp: CATALOGUE.length,
+      failedEmail: 0,
+      needsPersonInApp: 1,
+      needsPersonEmail: 0,
+    });
     note(
-      'failed_final and needs_person gauges rose by one (IN_APP)',
+      'failed_final and needs_person gauges rose by one per notice (IN_APP)',
       'G-ENG-005-3 sampler',
       'sample',
       'rose',
     );
 
-    // the final failure reached a person: the real worker's Operations intake opened a case
-    await until(
-      'the Operations case',
-      async () =>
-        (
-          await sql(
-            "SELECT 1 FROM operations.ops_cases WHERE subject_type = 'NOTIFICATION' AND subject_id = $1",
-            [failedId],
-          )
-        ).length === 1,
-    );
+    // every final failure reached a person: the real worker's Operations intake opened a case
+    for (const [type, id] of failed) {
+      await until(
+        `the Operations case of ${type}`,
+        async () =>
+          (
+            await sql(
+              "SELECT 1 FROM operations.ops_cases WHERE subject_type = 'NOTIFICATION' AND subject_id = $1",
+              [id],
+            )
+          ).length === 1,
+      );
+    }
     expect(
       await sql(
         "SELECT 1 FROM operations.ops_cases WHERE subject_type = 'NOTIFICATION' AND subject_id = $1",
@@ -1404,112 +1579,117 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
       `${M}/queues/${queue.id}/cases?limit=100`,
     );
     ok(page);
-    const opsCase = (
-      page.data.cases as {
-        id: string;
-        case_kind: string;
-        subject_type: string;
-        subject_id: string;
-        state: string;
-        version: number;
-      }[]
-    ).find((c) => c.subject_id === failedId);
-    expect(opsCase).toMatchObject({
-      case_kind: 'NOTIFICATION_FAILURE',
-      subject_type: 'NOTIFICATION',
-      state: 'OPEN',
-    });
-    const caseRef = opsCase?.id ?? '';
-    // the homeowner and the technician never reach the case
-    for (const who of [owner, technician]) {
-      const refused = await step(
-        `${who.name} reads the case`,
-        who,
-        'getOpsCase',
-        'GET',
-        `${M}/cases/${caseRef}`,
+    const cases = page.data.cases as {
+      id: string;
+      case_kind: string;
+      subject_type: string;
+      subject_id: string;
+      state: string;
+      version: number;
+    }[];
+    for (const [type, failedId] of failed) {
+      const opsCase = cases.find((c) => c.subject_id === failedId);
+      expect(opsCase, type).toMatchObject({
+        case_kind: 'NOTIFICATION_FAILURE',
+        subject_type: 'NOTIFICATION',
+        state: 'OPEN',
+      });
+      const caseRef = opsCase?.id ?? '';
+      // the homeowner and the technician never reach the case
+      for (const who of [owner, technician]) {
+        const refused = await step(
+          `${who.name} reads the case`,
+          who,
+          'getOpsCase',
+          'GET',
+          `${M}/cases/${caseRef}`,
+        );
+        expect(answer(refused)).toMatchObject({ status: 403, error: { code: 'AUTH_FORBIDDEN' } });
+      }
+      ok(
+        await step(
+          'ops agent reads the case',
+          opsAgent,
+          'getOpsCase',
+          'GET',
+          `${M}/cases/${caseRef}`,
+        ),
       );
-      expect(answer(refused)).toMatchObject({ status: 403, error: { code: 'AUTH_FORBIDDEN' } });
+      let caseVersion = opsCase?.version ?? 0;
+      const caseStep = async (
+        stepName: string,
+        operationId: string,
+        suffix: string,
+        body: Record<string, unknown> = {},
+      ) => {
+        const r = await step(
+          stepName,
+          opsAgent,
+          operationId,
+          'POST',
+          `${M}/cases/${caseRef}${suffix}`,
+          { expected_version: caseVersion, ...body },
+        );
+        ok(r);
+        caseVersion = (r.data.case as { version: number }).version;
+        return (r.data.case as { state: string }).state;
+      };
+      expect(
+        await caseStep('ops agent takes the case', 'assignOpsCase', '/assignment', {
+          assignee_user_id: opsAgent.userId,
+        }),
+      ).toBe('ASSIGNED');
+      await caseStep('ops agent records what was done', 'addOpsCaseNote', '/notes', {
+        body_text:
+          'Checked: the homeowner reads the record on its own screen; no resend (OD-W7-19).',
+      });
+      expect(await caseStep('ops agent resolves the case', 'resolveOpsCase', '/resolution')).toBe(
+        'RESOLVED',
+      );
+      expect(await caseStep('ops agent closes the case', 'closeOpsCase', '/closure')).toBe(
+        'CLOSED',
+      );
+      const trail = await sql<{ action: string; actor_id: string }>(
+        "SELECT action, actor_id::text FROM platform.audit_events WHERE resource_type = 'ops_case' AND resource_id = $1 ORDER BY occurred_at, audit_id",
+        [caseRef],
+      );
+      // the intake's two rows share one transaction and one instant, so their order is not asserted
+      expect(
+        trail
+          .slice(0, 2)
+          .map((r) => r.action)
+          .sort(),
+      ).toEqual(['operations.case.created', 'operations.case.signal-recorded']);
+      expect(trail.slice(2).map((r) => r.action)).toEqual([
+        'operations.case.viewed',
+        'operations.case.assigned',
+        'operations.case.note-added',
+        'operations.case.resolved',
+        'operations.case.closed',
+      ]);
+      // the case was opened by the Operations intake consumer (FIX-OPS-004 D-10), worked by the person
+      expect(new Set(trail.slice(0, 2).map((r) => r.actor_id))).toEqual(
+        new Set([systemActorId('operations.notification-failed')]),
+      );
+      expect(new Set(trail.slice(2).map((r) => r.actor_id))).toEqual(new Set([opsAgent.userId]));
+      // the resolution touched nothing else: the notice stays FAILED_FINAL, nothing resent
+      expect(await stateOf(failedId), type).toBe('FAILED_FINAL');
+      expect(
+        await sql(
+          'SELECT count(*)::int AS n FROM engagement.delivery_attempts WHERE notification_id = $1',
+          [failedId],
+        ),
+        type,
+      ).toEqual([{ n: 1 }]);
     }
-    ok(
-      await step(
-        'ops agent reads the case',
-        opsAgent,
-        'getOpsCase',
-        'GET',
-        `${M}/cases/${caseRef}`,
-      ),
-    );
-    let caseVersion = opsCase?.version ?? 0;
-    const caseStep = async (
-      stepName: string,
-      operationId: string,
-      suffix: string,
-      body: Record<string, unknown> = {},
-    ) => {
-      const r = await step(
-        stepName,
-        opsAgent,
-        operationId,
-        'POST',
-        `${M}/cases/${caseRef}${suffix}`,
-        { expected_version: caseVersion, ...body },
-      );
-      ok(r);
-      caseVersion = (r.data.case as { version: number }).version;
-      return (r.data.case as { state: string }).state;
-    };
-    expect(
-      await caseStep('ops agent takes the case', 'assignOpsCase', '/assignment', {
-        assignee_user_id: opsAgent.userId,
-      }),
-    ).toBe('ASSIGNED');
-    await caseStep('ops agent records what was done', 'addOpsCaseNote', '/notes', {
-      body_text:
-        'Checked: the homeowner reads the result on the result screen; no resend (OD-W7-19).',
-    });
-    expect(await caseStep('ops agent resolves the case', 'resolveOpsCase', '/resolution')).toBe(
-      'RESOLVED',
-    );
-    expect(await caseStep('ops agent closes the case', 'closeOpsCase', '/closure')).toBe('CLOSED');
-    const trail = await sql<{ action: string; actor_id: string }>(
-      "SELECT action, actor_id::text FROM platform.audit_events WHERE resource_type = 'ops_case' AND resource_id = $1 ORDER BY occurred_at, audit_id",
-      [caseRef],
-    );
-    // the intake's two rows share one transaction and one instant, so their order is not asserted
-    expect(
-      trail
-        .slice(0, 2)
-        .map((r) => r.action)
-        .sort(),
-    ).toEqual(['operations.case.created', 'operations.case.signal-recorded']);
-    expect(trail.slice(2).map((r) => r.action)).toEqual([
-      'operations.case.viewed',
-      'operations.case.assigned',
-      'operations.case.note-added',
-      'operations.case.resolved',
-      'operations.case.closed',
-    ]);
-    // the case was opened by the Operations intake consumer (FIX-OPS-004 D-10), worked by the person
-    expect(new Set(trail.slice(0, 2).map((r) => r.actor_id))).toEqual(
-      new Set([systemActorId('operations.notification-failed')]),
-    );
-    expect(new Set(trail.slice(2).map((r) => r.actor_id))).toEqual(new Set([opsAgent.userId]));
-    // the resolution touched nothing else: the notice stays FAILED_FINAL, nothing resent, the case stands
-    expect(await stateOf(failedId)).toBe('FAILED_FINAL');
-    expect(
-      await sql(
-        'SELECT count(*)::int AS n FROM engagement.delivery_attempts WHERE notification_id = $1',
-        [failedId],
-      ),
-    ).toEqual([{ n: 1 }]);
-    expect(await business(failing.caseId)).toBe(facts.failing);
+    // every case worked by a person, every business record exactly as it was
+    expect(await businessNow()).toEqual(facts);
     // detector control: the fingerprint tells a changed case apart (a read-only probe cannot show it)
     await sql(
       'UPDATE diagnosis.diagnostic_cases SET version = version + 1, updated_at = now() WHERE id = $1',
       [unsure.caseId],
     );
-    expect(await business(unsure.caseId)).not.toBe(facts.unsure);
+    expect((await businessNow()).unsure).not.toBe(facts.unsure);
   }, 240_000);
 
   // =================================================================================================

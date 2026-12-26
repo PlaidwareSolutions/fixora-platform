@@ -50,6 +50,7 @@ import {
   retryDeclinedCapture,
   resolveDispute,
   retryDeclinedRefund,
+  withdrawUnsentRefund,
 } from './payment-operations.js';
 import {
   confirmPayoutPaid,
@@ -394,21 +395,22 @@ const ALREADY_APPLIED_PAIRS = new Set([
 ]);
 
 describe('every (state, operation) pair through the real operation (AC-1)', () => {
-  test.each(PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const)))(
-    'Payment %s x %s',
-    (state: PaymentState, operation: PaymentOperation) => {
-      const to = targetOf(PAYMENT_MACHINE, state, operation);
-      const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
-      if (ALREADY_APPLIED_PAIRS.has(`${state}|${operation}`)) {
-        expect(result).toEqual({ value: { outcome: 'ALREADY_APPLIED' } });
-      } else if (to === undefined) {
-        expect(result).toEqual({ code: 'COMMERCE_INVALID_STATE_TRANSITION' });
-      } else {
-        expect('value' in result, JSON.stringify(result)).toBe(true);
-        if ('value' in result) expectMove(result.value, PAYMENT_MACHINE, state, operation, to);
-      }
-    },
-  );
+  test.each(
+    PAYMENT_STATES.flatMap((s) => PAYMENT_OPERATIONS.map((o) => [s, o] as const))
+      // G-COM-005-5: a further dispute, which moves no state (`openFurtherDispute` below)
+      .filter(([s, o]) => !(s === 'DISPUTED' && o === 'openDispute')),
+  )('Payment %s x %s', (state: PaymentState, operation: PaymentOperation) => {
+    const to = targetOf(PAYMENT_MACHINE, state, operation);
+    const result = outcome(() => PAYMENT_RUNS[operation](payment(state)));
+    if (ALREADY_APPLIED_PAIRS.has(`${state}|${operation}`)) {
+      expect(result).toEqual({ value: { outcome: 'ALREADY_APPLIED' } });
+    } else if (to === undefined) {
+      expect(result).toEqual({ code: 'COMMERCE_INVALID_STATE_TRANSITION' });
+    } else {
+      expect('value' in result, JSON.stringify(result)).toBe(true);
+      if ('value' in result) expectMove(result.value, PAYMENT_MACHINE, state, operation, to);
+    }
+  });
 
   test.each(PAYOUT_STATES.flatMap((s) => PAYOUT_OPERATIONS.map((o) => [s, o] as const)))(
     'Payout %s x %s',
@@ -449,9 +451,12 @@ const PLANNED_CHILD_STATES = {
   prepareAuthorizationAdjustment: ['AUTHORIZED'],
   confirmAuthorizationAdjustment: ['AUTHORIZED'],
   prepareRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
+  // G-COM-005-5: one more dispute of a payment already disputed
+  openFurtherDispute: ['DISPUTED'],
   resolveDispute: ['DISPUTED'],
   retryDeclinedCapture: ['CAPTURE_PENDING'],
   retryDeclinedRefund: ['CAPTURED', 'PARTIALLY_REFUNDED'],
+  withdrawUnsentRefund: ['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED'],
 } as const satisfies Record<keyof typeof PAYMENT_CHILD_OPERATION_STATES, readonly PaymentState[]>;
 
 describe('operations that move no state run only in their states', () => {
@@ -477,6 +482,16 @@ describe('operations that move no state run only in their states', () => {
         refunds: [],
         amount: usd(1_000n),
         requestedAt: NOW,
+      }),
+    // `CAPTURED` has the arrow of the first dispute, so this one names it for the other states only
+    openFurtherDispute: (p) =>
+      openDispute(p, {
+        appliedAt: APPLIED_AT,
+        captures: [capture()],
+        disputes: [dispute()],
+        amount: usd(1_000n),
+        providerReference: 'dp_TEST_2',
+        fact: confirmed({ subject: 'DISPUTE', amount: usd(1_000n) }),
       }),
     resolveDispute: (p) =>
       resolveDispute(p, {
@@ -513,28 +528,43 @@ describe('operations that move no state run only in their states', () => {
         },
         requestedAt: NOW,
       }),
+    withdrawUnsentRefund: (p) =>
+      withdrawUnsentRefund(p, {
+        actor: STAFF,
+        refunds: [refund(usd(1_000n))],
+        refundId: refund(usd(1_000n)).id,
+        standing: { requestOpen: false, sent: false, paidReported: false },
+        withdrawnAt: NOW,
+      }),
   };
 
-  test.each(Object.keys(RUNS).flatMap((o) => PAYMENT_STATES.map((s) => [o, s] as const)))(
-    '%s in %s',
-    (operation, state) => {
-      const allowed: readonly string[] = PLANNED_CHILD_STATES[operation as keyof typeof RUNS];
-      const result = outcome(() => RUNS[operation as keyof typeof RUNS](payment(state)));
-      if (allowed.includes(state)) {
-        expect('value' in result, JSON.stringify(result)).toBe(true);
-        if ('value' in result) {
-          const value = result.value as {
-            readonly change?: unknown;
-            readonly transitions?: unknown;
-          };
-          expect(value.change).toMatchObject({ from: state, state });
-          expect(value.transitions).toEqual([]);
-        }
-      } else {
-        expect(result).toEqual({ code: 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE' });
+  const CASES = Object.keys(RUNS)
+    .flatMap((o) => PAYMENT_STATES.map((s) => [o, s] as const))
+    // a captured payment has the first dispute's own arrow
+    .filter(([o, s]) => !(o === 'openFurtherDispute' && s === 'CAPTURED'));
+
+  test.each(CASES)('%s in %s', (operation, state) => {
+    const allowed: readonly string[] = PLANNED_CHILD_STATES[operation as keyof typeof RUNS];
+    const result = outcome(() => RUNS[operation as keyof typeof RUNS](payment(state)));
+    if (allowed.includes(state)) {
+      expect('value' in result, JSON.stringify(result)).toBe(true);
+      if ('value' in result) {
+        const value = result.value as {
+          readonly change?: unknown;
+          readonly transitions?: unknown;
+        };
+        expect(value.change).toMatchObject({ from: state, state });
+        expect(value.transitions).toEqual([]);
       }
-    },
-  );
+    } else {
+      expect(result).toEqual({
+        code:
+          operation === 'openFurtherDispute'
+            ? 'COMMERCE_INVALID_STATE_TRANSITION'
+            : 'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
+      });
+    }
+  });
 
   test('a refund completion that does not finish the refunds moves nothing from PARTIALLY_REFUNDED', () => {
     const result = applied(
