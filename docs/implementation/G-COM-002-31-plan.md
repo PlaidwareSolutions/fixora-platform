@@ -24,24 +24,28 @@ G-COM-002-20 part 3 is another matter: a report that names no request at all.
 
   | Job type staff see | It means |
   | --- | --- |
-  | `commerce-check-payment-requests` | The check of open requests, saved answers and payouts broke, or found something it could neither do nor hand to a person |
+  | `commerce-check-payment-requests` | The check of open requests, saved answers and payouts broke, ran out of time, or found something it could neither do nor hand to a person |
   | `commerce-check-provider-reports` | The same for the provider's reports and the payouts to set up, or the queue did not take the job |
-  | `commerce-check-provider-answers` | The provider answered no question at all |
+  | `commerce-check-provider-answers` | The provider answered no question at all (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`): a wrong key, or one payment it refuses |
 
 - **C-2. Five counted failures in a row, 30 minutes apart, so two hours at the earliest.** These are `disputeAttempts` and `disputeAttemptSpacingMs`, which already decide it for one dispute and one payout. No new number. Recommended option, taken under the part-owner's standing instruction. It is not one of the alert limits OD-W11-22 leaves open, and it sends no message to anybody.
 - **C-3. The count is in the database** (`commerce.check_failures`, migration `0162`, provisional number). A restart loses nothing and replicas share it. The count of one payout's check moves there too.
-- **C-4. A fault a person already has does not count.** One request or report with its item is not a broken check.
-- **C-5. The first run that works closes the record.** A run that was stopped halfway, or had nothing to ask the provider, counts neither way. The queue taking the job again does not close it: the check has to run.
-- **C-6. It counts and tells, nothing else.** It sends nothing, asks the provider nothing and changes no payment, payout or request. A count that cannot be written never fails the run it is about.
+- **C-4. A fault a person already has does not count.** One request or report with its item is not a broken check. A card charge the provider refuses to show counts until it has its own item, after a day; from then on its refusal says nothing. Silence of the provider counts always: it is not about that charge.
+- **C-5. The first run that works closes the record.** A run that the worker's stop cut short, or that had nothing to ask the provider, counts neither way. A run ended by its own time bound counts as a failure (`CHECK_OUT_OF_TIME`): when that happens every time, the rest of its work is never reached. The payout half looks at 100 payouts per run, so it counts as working only at the end of a walk over all of them in which every failure reached a person. The queue taking the job again does not close it: the check has to run.
+- **C-6. It counts and tells, nothing else.** It sends nothing, asks the provider nothing and changes no payment, payout or request. A count that cannot be written never fails the run it is about, and never stops the evaluation of a payout: the evaluation is committed first, the count is set back after it, on its own.
 
 ## 4. What stays open
 
 - **A worker that does not run at all tells nobody.** Nothing is left to count. The age of the last success is measured; its limit is not set (OD-DATA-007-01). The same holds when the database is away: then nothing can be written.
+- **A payment check that hangs tells nobody.** The scheduler gives a job no timeout, so a run that waits for ever on the database never ends and is never counted. It stands beside line Z-54 of the readiness checklist. The provider job is covered: its queue ends it after 3 minutes, and that counts.
+- **A count that could not be set back** stays until the next good look, so a person may hear of that payout too early. A log line and the count `evaluation_count_not_cleared` say so.
+- **A fault of Fixora's own while it reads one unknown call or sets up one payout** (`read_failed`, `failed`) counts for no check. The charge without a payout reaches a person after a day.
+- **A large backlog closes a record later:** with more than 100 waiting payouts it closes when all of them were looked at, not at the first good run.
 - **A check that works now and then** (one run in six) starts the count again each time.
-- **The provider's silence is seen only when a check asks it something.** A failed card, charge or `READ` is not counted. When nothing is left to ask, an open record stays until the next answer.
-- **The record shows as "first failed" the moment staff were told,** not the first failure two hours earlier.
+- **The provider's silence is seen only when a check asks it something.** A failed card, charge or `READ` is not counted. When nothing is left to ask, or only a refused charge that a person has, an open record stays until the next answer.
+- **The record shows as "First failed" the moment staff were told,** not the first failure at least two hours earlier. The runbook says so to staff; the page does not.
 - **The list is read by staff; no e-mail or call goes out** (OD-W11-22).
 
 ## 5. Tests
 
-`check-alerts.test.ts` (what counts), `commerce-worker.integration.test.ts` "G-COM-002-31" (a restart before every run, one record, closing, spacing, the queue, the provider), `payouts.integration.test.ts` "the count survives a restart", `records-repository.integration.test.ts` and `dispute-facts.integration.test.ts`. The rules broken by hand are listed in the pull request.
+`check-alerts.test.ts` (what counts), `commerce-worker.integration.test.ts` "G-COM-002-31" (a restart before every run, one record, closing, spacing, the queue, the provider), `payouts.integration.test.ts` (the count survives a restart; a count that cannot be written stops no payout; a whole walk), `records-repository.integration.test.ts` (two replicas, a clock that ran ahead), `payout-creation.integration.test.ts` and `provider-sweep.integration.test.ts` (a refusal is not silence), and `dispute-facts.integration.test.ts`. The rules broken by hand are listed in the pull request.

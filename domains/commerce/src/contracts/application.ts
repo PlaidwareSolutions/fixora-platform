@@ -97,6 +97,7 @@ import {
   type CheckAlertPort,
   type CheckAlertRuntime,
   type CheckRun,
+  type CheckRunEnd,
   type NotedCheck,
   noteCheck,
 } from '../application/commands/check-alerts.js';
@@ -318,7 +319,7 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-31: a scheduled check that keeps failing
-export type { AlertedCheck, CheckAlertPort, CheckRun, NotedCheck };
+export type { AlertedCheck, CheckAlertPort, CheckRun, CheckRunEnd, NotedCheck };
 // G-COM-002-1: the payer's card entry
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };

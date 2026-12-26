@@ -86,21 +86,26 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 
 The worker looks after unfinished payments and payouts every 5 minutes. When a check fails five counted
 times in a row, at least 30 minutes apart, one record appears under **Job failures** in the Operations app.
-"Attempts" is that count. The record closes by itself as soon as the check works. **It says nothing about
-one payment, and no money moved because of it.**
+"Attempts" is that count. **"First failed" is when the record opened; the check began failing at least two
+hours earlier.** The record closes by itself as soon as the check works. **It is about
+the check, not about one payment (only `PROVIDER_REFUSED` can come from one), and no money moved because of it.**
 
 | Job type | What it means | What to do |
 | --- | --- | --- |
-| `commerce-check-provider-answers` | the provider answered no question | Provider down, or a wrong or withdrawn key: steps 1 and 2 above |
+| `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, steps 1 and 2 above. Refused: a wrong or withdrawn key, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question |
 | `commerce-check-provider-reports` | the provider's reports are not worked through, or the queue does not take the job | Check Redis (`redis-unavailable.md`) and the worker, then tell the engineering lead |
 | `commerce-check-payment-requests` | unfinished requests, or payouts that wait for their check, are not worked through | Check the database (`postgresql-unavailable.md`), then tell the engineering lead |
 
-Until it closes, **pay nobody outside Fixora and send nothing again:** the check may still find that the
-money has moved. The fault is in Fixora or at the provider, not in one payment. No record appears when the
-worker is stopped or the database is away, so also check that `fixora-worker` runs.
+The code `CHECK_OUT_OF_TIME` means that the check ran, but its time was over before it was done, every time.
 
-**Example.** Ali waits for $87 and the payment check has failed since 9:00. At about 11:00 the record appears.
-The lead mends the fault at 12:00, the record closes within 5 minutes, and Ali's payout is checked again.
+Until it closes, **pay nobody outside Fixora and send nothing again:** the check may still find that the
+money has moved. The fault is in Fixora or at the provider. No record appears when the
+worker is stopped, the database is away or the payment check hangs, so also check that `fixora-worker` runs
+and that its log still shows new runs.
+
+**Example.** Ali waits for $87 and the payment check has failed since 9:00. At about 11:00 the record appears,
+and shows 11:00 as "First failed". The lead mends the fault at 12:00, the record closes at the next good run
+(about 5 minutes; longer when more than 100 payouts wait), and Ali's payout is checked again.
 
 ## Verification
 

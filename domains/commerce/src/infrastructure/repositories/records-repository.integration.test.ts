@@ -1,6 +1,6 @@
 import { basisPoints } from '@fixora/money';
 import * as testing from '@fixora/platform-database/testing';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import {
   PROVIDER,
@@ -423,6 +423,43 @@ describe('FIX-COM-001: the record repositories', () => {
         expect(await clear()).toBe(2);
         expect(await clear()).toBe(0);
         expect(await fail(13)).toEqual({ failures: 1, counted: true });
+        // a clock that ran ahead does not stop the count until the others catch up
+        expect(await fail(600)).toEqual({ failures: 2, counted: true });
+        expect(await fail(20)).toEqual({ failures: 3, counted: true });
+        // the row exists: a second replica waits for the first one and sees what it counted
+        let commit: () => void = () => undefined;
+        const mayCommit = new Promise<void>((resolve) => {
+          commit = resolve;
+        });
+        let counted: () => void = () => undefined;
+        const isCounted = new Promise<void>((resolve) => {
+          counted = resolve;
+        });
+        const failure = { errorCode: 'INTERNAL', failedAt: later(40), spacingMs: 10 * 60_000 };
+        const one = inTx(async (tx) => {
+          const result = await checkFailureRepository.countFailure(tx, subject, failure);
+          counted();
+          await mayCommit;
+          return result;
+        });
+        await isCounted;
+        const two = fail(41);
+        try {
+          await vi.waitFor(
+            async () => {
+              const waits = await raw(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND $1",
+                [true],
+              );
+              expect(waits.rows).toHaveLength(1);
+            },
+            { timeout: 10_000 },
+          );
+        } finally {
+          commit();
+        }
+        expect(await one).toEqual({ failures: 4, counted: true });
+        expect(await two).toEqual({ failures: 4, counted: false });
         // a payout names the payout's check only, and no row is deleted
         const insert = (check: string, payoutId: string | null) =>
           rejection(

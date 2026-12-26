@@ -486,7 +486,7 @@ Not a founder decision. Example: the check that looks at Ali's $87 payout breaks
 - **Built (its own pull request; `docs/implementation/G-COM-002-31-plan.md`):** after five counted failures in a row, at least 30 minutes apart, one record appears under Job failures in the Operations app. The first run that works closes it. The count survives a restart of the worker, now also for the check of one payout.
 - **The number** is the one the provider check already uses for one dispute: the recommended option, taken under the part-owner's standing instruction. It sends no message to anybody (OD-W11-22 stays open).
 - **It moves no money,** sends nothing again and changes no payout.
-- **What stays open:** a worker that does not run at all, or a database that is away, tells nobody. That needs a limit on the age of the last success (OD-DATA-007-01), and stays with Z-54 of the readiness checklist.
+- **What stays open:** a worker that does not run at all, a payment check that hangs, or a database that is away, tells nobody. That needs a limit on the age of the last success (OD-DATA-007-01), and stays with Z-54 of the readiness checklist.
 
 ### G-COM-002-6 No payout is created (lead item, with OD-W6-17 and OD-W6-05; raised by the FIX-COM-002 Part 3 plan, P3-1, P3-D1)
 

@@ -7906,6 +7906,36 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await intents(s.payout.id)).toEqual([]);
       });
 
+      /** A database on which every statement that names `broken` fails. */
+      const failingOn = (broken: string): Database =>
+        Object.freeze({
+          ...db(),
+          transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+            db().transaction((tx) =>
+              work({
+                ...tx,
+                query: (sql: string, params?: readonly unknown[]) =>
+                  sql.includes(broken)
+                    ? Promise.reject(new Error('the database failed'))
+                    : tx.query(sql, params as never),
+              } as Transaction),
+            ),
+        });
+
+      test('G-COM-002-31: a count that cannot be written never stops the evaluation of a payout', async () => {
+        const s = await favourable();
+        const noCount = composeFor(failingOn('commerce.check_failures'), world, fake.providers);
+        const { outcomes } = await lookAt(0, noCount);
+        expect(outcomes.evaluation_failed).toBeUndefined();
+        expect(outcomes.evaluation_held).toBe(1);
+        expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'HOLD', version: 3 });
+        expect(movesOf(s.payout.id).map((move) => move[1])).toEqual(['ELIGIBLE', 'HOLD']);
+        // held for a person as always: nothing is sent
+        expect(await intents(s.payout.id)).toEqual([]);
+        // and it is said, for this payout and for every other one that got its answer
+        expect(outcomes.evaluation_count_not_cleared).toBeGreaterThan(0);
+      });
+
       test('two replicas share the count, and at the limit open one item', async () => {
         const s = await favourable();
         const replica = composeFor(db(), world, fake.providers);
@@ -8015,7 +8045,49 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         });
         expect(await alertsOf(s.payout.id)).toEqual([]);
         world.recorded.push = push;
+        // the count was committed on its own: the lost item did not take it along
+        expect(
+          await rows('SELECT failures FROM commerce.check_failures WHERE payout_id = $1', [
+            s.payout.id,
+          ]),
+        ).toEqual([{ failures: 5 }]);
         await lookAt(125);
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+      });
+
+      test('G-COM-002-31: a page without a fault says nothing of the others: only a whole walk in which each failure reached a person is clean', async () => {
+        await favourable();
+        const s = await favourable();
+        breakRule();
+        await looks(4);
+        // one payout to a page, the last page empty
+        const pages = (await waiting()) + 1;
+        const walk = async (application: CommerceApplication) => {
+          const runs = [];
+          for (let i = 0; i < pages; i += 1) {
+            runs.push(await application.jobs.evaluatePayouts({ batch: 1 }));
+          }
+          return runs;
+        };
+        const worker = composeFor(db(), world, fake.providers);
+        world.now = new Date(start + 120 * 60_000);
+        const push = world.recorded.push.bind(world.recorded);
+        world.recorded.push = () => {
+          throw new Error('the outbox is down');
+        };
+        const broken = await walk(worker);
+        world.recorded.push = push;
+        const lost = broken.map((run) => run.outcomes.evaluation_handoff_failed ?? 0);
+        expect(lost).toContain(1);
+        expect(lost).toContain(0);
+        expect(broken.at(-1)).toMatchObject({ examined: 0, outcomes: {} });
+        expect(broken.map((run) => run.walkedClean)).not.toContain(true);
+        // the next walk can write every item: clean, and said at its end only
+        const mended = await walk(worker);
+        expect(mended.map((run) => run.walkedClean)).toEqual([
+          ...Array.from({ length: pages - 1 }, () => false),
+          true,
+        ]);
         expect(await alertsOf(s.payout.id)).toHaveLength(1);
       });
     });

@@ -64,6 +64,11 @@ export interface PayoutEvaluationSummary {
   /** Counts by outcome and by reason; never an id. */
   readonly outcomes: Readonly<Record<string, number>>;
   readonly interrupted: boolean;
+  /**
+   * This run ended a walk over all waiting payouts in which every failure that had to reach a person
+   * did. A run looks at one page, so a good page alone does not show that the check works.
+   */
+  readonly walkedClean: boolean;
 }
 
 const OPERATION = 'EvaluatePayoutEligibility';
@@ -179,6 +184,8 @@ export function createEvaluatePayoutsSweep(
   runtime: PayoutRuntime & { readonly checkFailures: CheckFailureRepository },
 ): (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary> {
   let afterId: string | undefined;
+  /** A payout of this walk could not be handed to a person. */
+  let untoldInWalk = false;
   const subject = (payoutId: string) => ({ check: 'PAYOUT_ELIGIBILITY', payoutId }) as const;
 
   async function sweep(run: PayoutEvaluationRun): Promise<PayoutEvaluationSummary> {
@@ -186,8 +193,12 @@ export function createEvaluatePayoutsSweep(
     const count = (key: string): void => {
       outcomes[key] = (outcomes[key] ?? 0) + 1;
     };
-    const summary = (examined: number, interrupted: boolean): PayoutEvaluationSummary =>
-      Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted });
+    const summary = (
+      examined: number,
+      interrupted: boolean,
+      walkedClean = false,
+    ): PayoutEvaluationSummary =>
+      Object.freeze({ examined, outcomes: Object.freeze(outcomes), interrupted, walkedClean });
     if (run.shouldStop?.() === true) return summary(0, true);
     const database = requireDatabase(runtime);
     const now = run.now ?? runtime.clock();
@@ -217,6 +228,22 @@ export function createEvaluatePayoutsSweep(
         // as a failed run of the check itself (`noteCheck`)
         codes.add(isAppError(error) ? error.code : 'INTERNAL');
         count('evaluation_handoff_failed');
+        untoldInWalk = true;
+      }
+    };
+    /**
+     * A look that got its answer sets the failures in a row back to none, after the evaluation is
+     * committed and on its own: a count that cannot be written never holds a payout back.
+     */
+    const answeredLook = async (payoutId: string): Promise<void> => {
+      try {
+        await database.transaction((tx) =>
+          runtime.checkFailures.clearFailures(tx, subject(payoutId)),
+        );
+      } catch (error) {
+        // the old count stays until the next good look, so at worst a person hears too early
+        codes.add(isAppError(error) ? error.code : 'INTERNAL');
+        count('evaluation_count_not_cleared');
       }
     };
     let examined = 0;
@@ -229,13 +256,10 @@ export function createEvaluatePayoutsSweep(
       examined += 1;
       afterId = candidate.id;
       try {
-        const evaluated = await database.transaction(async (tx) => {
-          const result = await evaluateOne(runtime, tx, candidate.id, now);
-          // a look that got its answer sets the failures in a row back to none
-          if (!isUnanswered(result))
-            await runtime.checkFailures.clearFailures(tx, subject(candidate.id));
-          return result;
-        });
+        const evaluated = await database.transaction((tx) =>
+          evaluateOne(runtime, tx, candidate.id, now),
+        );
+        if (!isUnanswered(evaluated)) await answeredLook(candidate.id);
         if (evaluated.kind === 'HELD') count('evaluation_held');
         else if (evaluated.kind === 'GONE') count('evaluation_already_evaluated');
         else {
@@ -260,19 +284,25 @@ export function createEvaluatePayoutsSweep(
       }
     }
     // the end was reached: the next run starts from the first payout again
-    if (!interrupted && candidates.length < limit) afterId = undefined;
+    let walkedClean = false;
+    if (!interrupted && candidates.length < limit) {
+      walkedClean = !untoldInWalk;
+      afterId = undefined;
+      untoldInWalk = false;
+    }
     if (codes.size > 0) {
       try {
-        runtime.logger.warn('commerce evaluate-payouts: payouts were not evaluated', {
+        runtime.logger.warn('commerce evaluate-payouts: payouts or their counts were not written', {
           operation: 'EvaluatePayouts',
           failed: outcomes.evaluation_failed ?? 0,
+          counts_not_cleared: outcomes.evaluation_count_not_cleared ?? 0,
           error_codes: [...codes].sort().join(','),
         });
       } catch {
         // telemetry never fails the work it observes
       }
     }
-    return summary(examined, interrupted);
+    return summary(examined, interrupted, walkedClean);
   }
 
   return (run: PayoutEvaluationRun = {}) =>

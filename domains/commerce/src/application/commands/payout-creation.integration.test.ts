@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { basisPoints } from '@fixora/money';
-import { PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
+import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
@@ -426,6 +426,29 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
       });
       expect(await fullItemsOf(seeded)).toMatchObject([{ status: 'OPEN' }]);
       expect(await payoutsOf(seeded)).toEqual([]);
+    });
+
+    test('G-COM-002-31: a capture the provider refuses is told apart from its silence, and apart again once a person has it', async () => {
+      const seeded = await seedCapture(10_000n);
+      const refuse = () =>
+        fake.scripts.getPaymentStatus.script(
+          scriptedFailure(PROVIDER_REJECTED, 'getPaymentStatus'),
+        );
+      refuse();
+      expect((await run(SOON)).outcomes).toEqual({ failed: 1, fee_read_refused: 1 });
+      refuse();
+      expect((await run(NEXT_DAY)).outcomes).toEqual({
+        failed: 1,
+        fee_read_refused: 1,
+        handed_unreadable: 1,
+      });
+      refuse();
+      expect((await run(LATER)).outcomes).toEqual({
+        failed: 1,
+        fee_read_refused_with_person: 1,
+        already_with_person: 1,
+      });
+      expect(await fullItemsOf(seeded)).toMatchObject([{ status: 'OPEN' }]);
     });
 
     test('an item closed too early opens again when the next read fails; a read that succeeds sets the payout up', async () => {

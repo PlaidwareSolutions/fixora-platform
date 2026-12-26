@@ -513,19 +513,20 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
           ),
       });
     /** A worker as a restart leaves it: composed anew, `minutes` after the start. */
-    const at = (minutes: number, database: Database = db()) =>
+    const at = (minutes: number, database: Database = db(), signal?: AbortSignal) =>
       createCommerceWorker({
+        ...(signal === undefined ? {} : { signal }),
         database,
         logger,
         telemetry: NOOP_TELEMETRY,
         outbox,
         clock: () => new Date(START + minutes * 60_000),
       });
-    const context = () => ({
-      signal: new AbortController().signal,
+    const context = (signal = new AbortController().signal, boundReached = false) => ({
+      signal,
       correlationId: randomUUID(),
       runBoundMs: 1_000,
-      boundReached: () => false,
+      boundReached: () => boundReached,
     });
     const providerJob: EventJob = {
       id: 'x',
@@ -535,12 +536,18 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
       final: true,
     };
     /** One run of the provider job whose sweep answers these counts. */
-    const providerRun = async (minutes: number, facts: Counts, captures: Counts = {}) => {
+    const providerRun = async (
+      minutes: number,
+      facts: Counts,
+      captures: Counts = {},
+      /** The run was cut short: by its time bound, or by the worker's stop once this has aborted. */
+      cut?: AbortSignal,
+    ) => {
       const composed = { facts: 0, intents: 0, captures: 0, providerComposed: true };
       composedWith.reported = { ...composed, outcomes: facts, interrupted: false };
-      composedWith.created = { ...composed, outcomes: captures, interrupted: false };
+      composedWith.created = { ...composed, outcomes: captures, interrupted: cut !== undefined };
       try {
-        await at(minutes).paymentsRunner.process(providerJob);
+        await at(minutes, db(), cut).paymentsRunner.process(providerJob);
       } finally {
         composedWith.reported = undefined;
         composedWith.created = undefined;
@@ -641,6 +648,57 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
         await providerRun(minutes, { fact_failed: 1, fact_handoff_failed: 1 });
       }
       expect(await told()).toEqual([[REPORTS, 'open', 5, 'CHECK_STEP_FAILED', []]]);
+    });
+
+    /** One run of the payment check whose payout half answers this. */
+    const payoutRun = async (minutes: number, outcomes: Counts, walkedClean: boolean) => {
+      composedWith.evaluated = { examined: 1, outcomes, interrupted: false, walkedClean };
+      try {
+        return await at(minutes).reconcilePaymentsJob.run(context());
+      } finally {
+        composedWith.evaluated = undefined;
+      }
+    };
+
+    test('a payout nobody could be told of counts, and a good page of other payouts neither ends the count nor closes the record', async () => {
+      const lost: Counts = { evaluation_failed: 1, evaluation_handoff_failed: 1 };
+      for (const minutes of [0, 30, 60, 90]) {
+        await payoutRun(minutes, lost, false);
+        await payoutRun(minutes + 5, {}, false);
+      }
+      expect(await told()).toEqual([]);
+      await payoutRun(120, lost, false);
+      const open = [[PAYMENTS, 'open', 5, 'CHECK_STEP_FAILED', []]];
+      expect(await told()).toEqual(open);
+      await payoutRun(125, {}, false);
+      expect(await told()).toEqual(open);
+      await payoutRun(130, {}, true);
+      expect(await told()).toEqual([[PAYMENTS, 'resolved', 5, 'CHECK_STEP_FAILED', []]]);
+    });
+
+    test('a check that its time bound ends every time is told of; one the worker stops is not', async () => {
+      const stopped = AbortSignal.abort();
+      const running = new AbortController().signal;
+      for (const minutes of [0, 30, 60, 90, 120, 150]) {
+        const run = await at(minutes).reconcilePaymentsJob.run(context(stopped, true));
+        expect(run.outcome).toBe('interrupted');
+        await providerRun(minutes, {}, {}, stopped);
+      }
+      expect(await told()).toEqual([]);
+      for (const minutes of [180, 210, 240, 270, 300]) {
+        expect(await told()).toEqual([]);
+        const run = await at(minutes).reconcilePaymentsJob.run(context(running, true));
+        expect(run.outcome).toBe('interrupted');
+        await providerRun(minutes, {}, {}, running);
+      }
+      const all = await told();
+      expect(all).toHaveLength(2);
+      expect(all).toEqual(
+        expect.arrayContaining([
+          [PAYMENTS, 'open', 5, 'CHECK_OUT_OF_TIME', []],
+          [REPORTS, 'open', 5, 'CHECK_OUT_OF_TIME', []],
+        ]),
+      );
     });
 
     test('a record that cannot be written changes nothing about the run, and the next one writes it', async () => {

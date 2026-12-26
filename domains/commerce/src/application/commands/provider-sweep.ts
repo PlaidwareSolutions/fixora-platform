@@ -1,4 +1,4 @@
-import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, PROVIDER_REJECTED, isProviderFailure } from '@fixora/platform-adapters';
 import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
@@ -711,7 +711,7 @@ async function readUnknownCall(
   providers: RegisteredPaymentProviders,
   operationId: string,
   now: Date,
-): Promise<ReadAttemptOutcome | 'IN_LEASE' | 'NOT_DUE' | 'GONE'> {
+): Promise<ReadAttemptOutcome | 'READ_REFUSED' | 'IN_LEASE' | 'NOT_DUE' | 'GONE'> {
   const database = requireDatabase(runtime);
   const claimed = await database.transaction(async (tx) => {
     const intent = await runtime.intents.lockIntent(tx, operationId);
@@ -742,6 +742,7 @@ async function readUnknownCall(
     return claimed.kind;
   }
   let outcome: ReadAttemptOutcome;
+  let refused = false;
   if (claimed.kind === 'CONCLUDED') {
     outcome = claimed.outcome;
   } else {
@@ -773,6 +774,8 @@ async function readUnknownCall(
       // its claim still counts toward the limit
       if (!isProviderFailure(error)) throw error;
       outcome = 'READ_FAILED';
+      // G-COM-002-31: recorded as a failed read all the same; the run counts it apart from silence
+      refused = error.code === PROVIDER_REJECTED.code;
     }
     const attempt = claimed.attempt;
     const found = outcome;
@@ -788,5 +791,5 @@ async function readUnknownCall(
   if (outcome === 'RESOLVED' || outcome === 'NOT_OPEN') {
     await advancePaymentIntent(runtime, operationId, { recordOnly: true, actor: RUN.actor });
   }
-  return outcome;
+  return refused ? 'READ_REFUSED' : outcome;
 }

@@ -1,5 +1,5 @@
 import { type Money, compare, equals, isZero, money, subtract } from '@fixora/money';
-import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, PROVIDER_REJECTED, isProviderFailure } from '@fixora/platform-adapters';
 import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
@@ -152,11 +152,15 @@ async function sweep(
   }));
   const codes = new Set<string>();
   let captures = 0;
-  /** Reads each capture; `givesUp`: an unreadable fee reaches a person. False when it was stopped. */
+  /**
+   * Reads each capture; `givesUp`: an unreadable fee reaches a person; `withPerson`: a person already
+   * has these. False when it was stopped.
+   */
   const read = async (
     list: readonly PaymentCapture[],
     givesUp: (capture: PaymentCapture) => boolean,
     examined: (capture: PaymentCapture) => void = () => undefined,
+    withPerson = false,
   ): Promise<boolean> => {
     for (const capture of list) {
       if (run.shouldStop?.() === true) return false;
@@ -168,8 +172,17 @@ async function sweep(
       } catch (error) {
         codes.add(isAppError(error) ? error.code : 'INTERNAL');
         count('failed');
-        // G-COM-002-31: the provider gave no answer, told apart from a fault of Fixora's own
-        if (isProviderFailure(error)) count('fee_read_failed');
+        // G-COM-002-31: the provider gave no answer, told apart from a fault of Fixora's own, and a
+        // refusal (perhaps of this one capture) told apart from silence
+        if (isProviderFailure(error)) {
+          count(
+            error.code !== PROVIDER_REJECTED.code
+              ? 'fee_read_failed'
+              : withPerson
+                ? 'fee_read_refused_with_person'
+                : 'fee_read_refused',
+          );
+        }
         if (!overdue) continue;
         // past the margin a capture that still fails goes to a person, so it cannot head every batch
         try {
@@ -196,6 +209,7 @@ async function sweep(
       (capture) => {
         walk.afterId = capture.id;
       },
+      true,
     ));
   // the end was reached: the next run starts from the first of them again
   if (finished && unreadable.length < limit) walk.afterId = undefined;

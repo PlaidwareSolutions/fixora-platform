@@ -5,6 +5,7 @@ import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   type CheckAlertPort,
   type CheckRun,
+  type CheckRunEnd,
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
   composeCommerceApplication,
@@ -303,6 +304,9 @@ export function createCommerceWorker(deps: {
       });
     }
   };
+  /** A run cut short by its own time bound counts as a failure; one cut short by a stop does not. */
+  const endOf = (interrupted: boolean, stopped: boolean): CheckRunEnd =>
+    !interrupted ? 'COMPLETE' : stopped ? 'INCONCLUSIVE' : 'OUT_OF_TIME';
   const reconcilePaymentsJob: ScheduledJob = Object.freeze({
     name: RECONCILE_PAYMENTS_JOB_NAME,
     intervalMs: RECONCILE_PAYMENTS_SETTINGS.intervalMs,
@@ -329,7 +333,11 @@ export function createCommerceWorker(deps: {
         const interrupted = summary.interrupted || evaluated.interrupted;
         await note('PAYMENT_REQUESTS', {
           outcomes: { ...summary.outcomes, ...evaluated.outcomes },
-          interrupted,
+          // one page of payouts without a fault does not show that the others can be told of
+          ended:
+            interrupted || evaluated.walkedClean
+              ? endOf(interrupted, context.signal.aborted)
+              : 'INCONCLUSIVE',
         });
         return Object.freeze({
           outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',
@@ -403,7 +411,7 @@ export function createCommerceWorker(deps: {
       });
       const run = {
         outcomes: { ...summary.outcomes, ...payouts.outcomes },
-        interrupted: summary.interrupted || payouts.interrupted,
+        ended: endOf(summary.interrupted || payouts.interrupted, deps.signal?.aborted === true),
       };
       await note('PROVIDER_REPORTS', run);
       await note('PROVIDER_ANSWERS', run);

@@ -47,11 +47,21 @@ export interface CheckAlertRuntime extends CommerceRuntime {
   readonly checkAlerts: CheckAlertPort | undefined;
 }
 
+/**
+ * How far a run came.
+ *
+ * - `COMPLETE`: it did all there was to do.
+ * - `OUT_OF_TIME`: its own time bound ended it. Once says little; every time means that the rest of
+ *   its work is never reached.
+ * - `INCONCLUSIVE`: the worker was stopped, or the run looked at a part only.
+ */
+export type CheckRunEnd = 'COMPLETE' | 'OUT_OF_TIME' | 'INCONCLUSIVE';
+
 /** How a run ended: its counts, or what it threw. */
 export type CheckRun =
   | {
       readonly outcomes: Readonly<Record<string, number>>;
-      readonly interrupted: boolean;
+      readonly ended: CheckRunEnd;
     }
   | { readonly error: unknown };
 
@@ -62,8 +72,12 @@ type Verdict =
 
 /** Something could not be done and nobody was told. */
 const STEP_FAILED = 'CHECK_STEP_FAILED';
+/** The run was ended by its own time bound. */
+const OUT_OF_TIME = 'CHECK_OUT_OF_TIME';
 /** The provider answered none of the questions of the run. */
 const NOT_ANSWERING = 'PROVIDER_NOT_ANSWERING';
+/** The provider refused every question of the run: a wrong key, or one payment it refuses. */
+const REFUSED = 'PROVIDER_REFUSED';
 
 /** Failures of a run that gave nobody an item, by the count keys of the sweeps. */
 function untold(check: AlertedCheck, of: (key: string) => number): number {
@@ -96,13 +110,20 @@ export function verdictOf(check: AlertedCheck, run: CheckRun): Verdict {
       'handed_share_not_above_fee',
     ].reduce((sum, key) => sum + of(key), 0);
     if (answered > 0) return { kind: 'WORKED' };
-    const failed = of('read_read_failed') + of('fee_read_failed');
-    // a run that had nothing to ask says nothing
-    return failed > 0 ? { kind: 'FAILED', code: NOT_ANSWERING } : { kind: 'UNDECIDED' };
+    if (of('read_read_failed') + of('fee_read_failed') > 0) {
+      return { kind: 'FAILED', code: NOT_ANSWERING };
+    }
+    if (of('read_read_refused') + of('fee_read_refused') > 0) {
+      return { kind: 'FAILED', code: REFUSED };
+    }
+    // nothing was asked, or only a capture was refused that a person already has
+    // (`fee_read_refused_with_person`): that says nothing
+    return { kind: 'UNDECIDED' };
   }
   if (untold(check, of) > 0) return { kind: 'FAILED', code: STEP_FAILED };
-  // a run that was stopped halfway did not show that everything works
-  return { kind: run.interrupted ? 'UNDECIDED' : 'WORKED' };
+  if (run.ended === 'OUT_OF_TIME') return { kind: 'FAILED', code: OUT_OF_TIME };
+  // a run that was stopped, or saw a part only, did not show that everything works
+  return { kind: run.ended === 'COMPLETE' ? 'WORKED' : 'UNDECIDED' };
 }
 
 export type NotedCheck = 'WORKED' | 'UNDECIDED' | 'COUNTED' | 'TOO_SOON' | 'TOLD' | 'CLOSED';
