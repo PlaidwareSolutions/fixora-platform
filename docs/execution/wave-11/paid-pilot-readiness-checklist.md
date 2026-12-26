@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 300 lines below, **26 are met, 258 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 301 lines below, **26 are met, 259 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -350,7 +350,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-6 met, 80 blocking, 6 not checked.
+6 met, 81 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -446,6 +446,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
 | Z-92 | G-COM-005-29: a hold whose answer and report disagree, or whose request number was already used, has no way out | Engineering | blocking | "Blocks live keys". Reproduced. No money moves; the homeowner cannot enter another card, and the alert stays open. Not built |
 | Z-95 | G-COM-005-32: a payout that failed cannot be paid again when Stripe's report beat its answer to the repeat | Engineering | blocking | "Blocks live keys". Retry refuses for good although every attempt answered. No money moves twice; the contractor waits |
+| Z-96 | G-OPS-004-9: a recorded incident, such as an injury, reaches no person | Owner | blocking | Recording one tells nobody and opens no case. What follows an incident is the founder's to decide (OD-RISK-007-02). Not built |
 
 ## 14. Refusals that stay
 
