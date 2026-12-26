@@ -3,16 +3,20 @@ import Link from 'next/link';
 import type { EquipmentResponse, PropertyResponse } from '@fixora/api-client';
 
 import { addressLine, geographyRows, type PickerItem } from '../../lib/property-dashboard/views';
-import { attributeLabel } from '../../lib/property-dashboard/fact-detail';
+import { categoryLabel } from '../../lib/property-dashboard/fact-detail';
+
+import { Tile } from '../tile';
 
 /** Presentational pieces of the property screens (FIX-HO-003 D2, D7, D10, D12): props in, markup out. */
 
 export function PropertySummary({ property }: { readonly property: PropertyResponse }) {
   const rows = geographyRows(property.geography);
   return (
-    <dl aria-label="Your home" className="summary">
-      <dt>Address</dt>
-      <dd>{addressLine(property.address)}</dd>
+    <dl aria-label="Your home" className="card facts-line">
+      <div className="wide">
+        <dt>Address</dt>
+        <dd>{addressLine(property.address)}</dd>
+      </div>
       {rows.map((row) => (
         <div key={row.term}>
           <dt>{row.term}</dt>
@@ -31,17 +35,23 @@ export function PropertyPicker({
   readonly hrefFor: (propertyId: string) => string;
 }) {
   return (
-    <ul aria-label="Your homes">
+    <ul aria-label="Your homes" className="grid homes">
       {items.map((item) => (
         <li key={item.propertyId}>
-          <Link href={hrefFor(item.propertyId)}>{item.address}</Link> ({item.status})
+          <Tile
+            href={hrefFor(item.propertyId)}
+            icon="property"
+            title={item.address}
+            note={item.status}
+          />
         </li>
       ))}
     </ul>
   );
 }
 
-export function EquipmentTable({
+/** Every item with its model and serial number: a card each, so a phone shows all of it. */
+export function EquipmentList({
   equipment,
   hrefFor,
 }: {
@@ -49,38 +59,52 @@ export function EquipmentTable({
   readonly hrefFor: (equipmentId: string) => string;
 }) {
   return (
-    <table>
-      <caption>Equipment</caption>
-      <thead>
-        <tr>
-          <th scope="col">Item</th>
-          <th scope="col">Model</th>
-          <th scope="col">Serial number</th>
-        </tr>
-      </thead>
-      <tbody>
-        {equipment.map((item) => (
-          <tr key={item.equipment_id}>
-            <th scope="row">
-              <Link href={hrefFor(item.equipment_id)}>{attributeLabel(item.category_key)}</Link>
-            </th>
-            <td>{item.identifiers.model ?? 'Not stated'}</td>
-            <td>{item.identifiers.serial ?? 'Not stated'}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <ul aria-label="Equipment" className="grid">
+      {equipment.map((item) => (
+        <li key={item.equipment_id}>
+          <Tile
+            href={hrefFor(item.equipment_id)}
+            icon="tools"
+            title={categoryLabel(item.category_key)}
+            note={`Model: ${item.identifiers.model ?? 'Not stated'}. Serial number: ${item.identifiers.serial ?? 'Not stated'}.`}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What one item is, above its facts. */
+export function EquipmentSummary({ equipment }: { readonly equipment: EquipmentResponse }) {
+  return (
+    <dl aria-label="Equipment" className="card facts-line">
+      <div>
+        <dt>Item</dt>
+        <dd>{categoryLabel(equipment.category_key)}</dd>
+      </div>
+      <div>
+        <dt>Model</dt>
+        <dd>{equipment.identifiers.model ?? 'Not stated'}</dd>
+      </div>
+      <div>
+        <dt>Serial number</dt>
+        <dd>{equipment.identifiers.serial ?? 'Not stated'}</dd>
+      </div>
+    </dl>
   );
 }
 
 /** "Nothing is recorded yet", with the link to the equipment step (FIX-HO-002's page). */
 export function EmptyTwin({ addHref }: { readonly addHref: string }) {
   return (
-    <section className="state" data-state="empty" role="status" aria-live="polite">
+    <section className="empty" data-state="empty" role="status" aria-live="polite">
+      <span aria-hidden="true" className="icon-chip" data-icon="tools" />
       <h2>Nothing is recorded yet</h2>
       <p>No systems or equipment are recorded for this home.</p>
       <p>
-        <Link href={addHref}>Add equipment</Link>
+        <Link href={addHref} className="button">
+          Add equipment
+        </Link>
       </p>
     </section>
   );
@@ -111,7 +135,7 @@ export function PendingAccess({
           <h2>Your home is saved</h2>
           <p>We are still finishing setting up access.</p>
           {onRecheck === undefined ? null : (
-            <button type="button" onClick={onRecheck}>
+            <button className="secondary" type="button" onClick={onRecheck}>
               Check again
             </button>
           )}
@@ -124,10 +148,10 @@ export function PendingAccess({
 /** Kept data through a retryable failure, never presented as current. */
 export function StaleNotice({ onRetry }: { readonly onRetry?: () => void }) {
   return (
-    <p role="status" aria-live="polite" data-testid="stale-notice">
+    <p className="notice stale" role="status" aria-live="polite" data-testid="stale-notice">
       This may be out of date.{' '}
       {onRetry === undefined ? null : (
-        <button type="button" onClick={onRetry}>
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>
       )}

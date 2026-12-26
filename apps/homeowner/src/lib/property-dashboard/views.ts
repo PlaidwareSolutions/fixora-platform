@@ -1,6 +1,6 @@
 import type { FactResponse, PropertyResponse } from '@fixora/api-client';
 
-import { attributeLabel } from './fact-detail';
+import { categoryLabel } from './fact-detail';
 import { presentFact } from './provenance';
 
 /** View models of the picker, the dashboard summary and the failure reports (FIX-HO-003 D2, D9). */
@@ -124,12 +124,12 @@ export function groupFacts(twin: {
       (fact) => fact.subject.system_id === system.system_id && fact.subject.type === 'system',
     );
     if (facts.length > 0)
-      groups.push({ heading: `System: ${attributeLabel(system.category_key)}`, facts });
+      groups.push({ heading: `System: ${categoryLabel(system.category_key)}`, facts });
   }
   for (const item of twin.equipment) {
     const facts = twin.facts.filter((fact) => fact.subject.equipment_id === item.equipment_id);
     if (facts.length > 0)
-      groups.push({ heading: `Equipment: ${attributeLabel(item.category_key)}`, facts });
+      groups.push({ heading: `Equipment: ${categoryLabel(item.category_key)}`, facts });
   }
   return groups;
 }

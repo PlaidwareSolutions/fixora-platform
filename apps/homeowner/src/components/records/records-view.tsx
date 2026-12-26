@@ -21,6 +21,7 @@ import {
 } from '../../lib/records/read';
 import { INTERIM_LABEL, RECORD_WORDS } from '../../lib/records/words';
 import { StateView } from '../state-view';
+import { TestMark } from '../test-mark';
 
 /**
  * The presentational pieces of the record screens (FIX-HO-016 plan D-4 to D-10, D-14): props in,
@@ -45,18 +46,21 @@ export function subjectName(subject: SubjectChoice, options: readonly SubjectOpt
 /** The interim label every record screen carries (D-2). */
 export function InterimMarker() {
   return (
-    <p className="notice" data-testid="records-interim">
+    <TestMark testId="records-interim">
       <strong>{INTERIM_LABEL}</strong> {RECORD_WORDS.interimNote}
-    </p>
+    </TestMark>
   );
 }
 
 /** What a production build shows instead of the records (D-2). */
 export function RecordsNotAvailable() {
   return (
-    <p data-testid="records-not-available" role="status">
-      {RECORD_WORDS.notAvailable}
-    </p>
+    <section className="empty">
+      <span aria-hidden="true" className="icon-chip" data-icon="calendar" />
+      <p data-testid="records-not-available" role="status">
+        {RECORD_WORDS.notAvailable}
+      </p>
+    </section>
   );
 }
 
@@ -80,7 +84,7 @@ export function EntryView({
   readonly zone: string | null;
 }) {
   return (
-    <dl className="summary" data-testid="record-values">
+    <dl className="values" data-testid="record-values">
       <dt>{RECORD_WORDS.subjectLabel}</dt>
       <dd data-testid="record-subject">{subjectName(entry.subject, options)}</dd>
       {isWarranty(entry) ? (
@@ -142,6 +146,7 @@ export function ChainView({
       {earlier.length === 0 ? null : (
         <div>
           <button
+            className="secondary"
             type="button"
             data-testid="record-earlier-toggle"
             aria-expanded={expanded}
@@ -151,7 +156,7 @@ export function ChainView({
           </button>
           {expanded ? (
             <section aria-label={RECORD_WORDS.earlierHeading}>
-              <ul data-testid="record-earlier">
+              <ul data-testid="record-earlier" className="entries">
                 {earlier.map((entry) => (
                   <li key={entry.id} data-testid="record-earlier-entry" data-id={entry.id}>
                     <EntryView entry={entry} options={options} zone={zone} />
@@ -211,6 +216,7 @@ export function OpenFormButton({
   return (
     <p>
       <button
+        className="secondary"
         type="button"
         id={openerId(form)}
         data-testid="record-open-form"
@@ -250,7 +256,11 @@ function Field({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      {hint === undefined ? null : <p id={hintId}>{hint}</p>}
+      {hint === undefined ? null : (
+        <p id={hintId} className="help">
+          {hint}
+        </p>
+      )}
       {children({ id, describedBy, invalid: error !== undefined })}
       {error === undefined ? null : (
         <p id={errorId} className="field-error" data-testid="record-field-error" data-field={name}>
@@ -285,6 +295,7 @@ export function RecordForm({
   return (
     <form
       data-testid="record-form"
+      className="inner-form"
       data-form={form}
       noValidate
       onSubmit={(event) => {
@@ -418,11 +429,11 @@ export function RecordForm({
           </Field>
         </>
       )}
-      <p>
+      <p className="actions">
         <button type="submit" id={reviewId(form)} data-testid="record-review">
           {RECORD_WORDS.review}
         </button>{' '}
-        <button type="button" data-testid="record-cancel" onClick={onCancel}>
+        <button className="secondary" type="button" data-testid="record-cancel" onClick={onCancel}>
           {RECORD_WORDS.cancel}
         </button>
       </p>
@@ -454,7 +465,7 @@ export function ConfirmView({
       <h3 id={id} tabIndex={-1}>
         {correction ? RECORD_WORDS.confirmCorrectHeading : RECORD_WORDS.confirmAddHeading}
       </h3>
-      <dl className="summary">
+      <dl className="values">
         <dt>{RECORD_WORDS.subjectLabel}</dt>
         <dd>{subjectName(draft.subject, options)}</dd>
         {isWarranty(draft) ? (
@@ -478,7 +489,7 @@ export function ConfirmView({
         )}
       </dl>
       {correction ? <p>{RECORD_WORDS.confirmCorrectNote}</p> : null}
-      <p>
+      <p className="actions">
         <button
           type="button"
           data-testid="record-confirm-send"
@@ -487,7 +498,13 @@ export function ConfirmView({
         >
           {sending ? RECORD_WORDS.sending : RECORD_WORDS.confirm}
         </button>{' '}
-        <button type="button" data-testid="record-confirm-back" disabled={sending} onClick={onBack}>
+        <button
+          className="secondary"
+          type="button"
+          data-testid="record-confirm-back"
+          disabled={sending}
+          onClick={onBack}
+        >
           {RECORD_WORDS.back}
         </button>
       </p>
@@ -499,7 +516,7 @@ export function RecordsUnreadable({ onRetry }: { readonly onRetry: () => void })
   return (
     <section data-testid="records-unreadable">
       <p>{RECORD_WORDS.unreadable}</p>
-      <button type="button" onClick={onRetry}>
+      <button className="secondary" type="button" onClick={onRetry}>
         {RECORD_WORDS.tryAgain}
       </button>
     </section>
@@ -508,9 +525,9 @@ export function RecordsUnreadable({ onRetry }: { readonly onRetry: () => void })
 
 export function RecordsStale({ onRetry }: { readonly onRetry: () => void }) {
   return (
-    <p className="notice" data-testid="records-stale" role="status">
+    <p className="notice stale" data-testid="records-stale" role="status">
       {RECORD_WORDS.stale}{' '}
-      <button type="button" onClick={onRetry}>
+      <button className="secondary" type="button" onClick={onRetry}>
         {RECORD_WORDS.tryAgain}
       </button>
     </p>

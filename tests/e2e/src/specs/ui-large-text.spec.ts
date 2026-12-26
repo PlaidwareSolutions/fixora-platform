@@ -72,6 +72,7 @@ test('text at 200%: the pages before signing in', async ({ page }) => {
 // the page's own text doubled, and the browser's text setting doubled (then a phone is narrower in `rem`)
 for (const how of ['page', 'browser'] as const) {
   test(`text at 200% by the ${how}: the signed-in pages`, async ({ page: usual, baseURL }) => {
+    test.setTimeout(120_000);
     const large =
       how === 'page'
         ? undefined
@@ -110,6 +111,18 @@ for (const how of ['page', 'browser'] as const) {
       `/diagnose/status?case=${draft}`,
       `/diagnose/result?case=${draft}`,
       `/diagnose/book?case=${draft}`,
+      `/property?property=${propertyId}`,
+      `/property/equipment?property=${propertyId}`,
+      `/property/onboard`,
+      `/property/onboard/equipment?property=${propertyId}`,
+      `/property/onboard/done?property=${propertyId}`,
+      `/maintenance?property=${propertyId}`,
+      `/history?property=${propertyId}`,
+      '/waitlist',
+      '/notifications',
+      '/account/privacy',
+      '/account/preferences',
+      '/account/passkeys',
     ]) {
       await page.goto(path);
       await expect(page.locator('main h1').first(), path).toBeAttached();

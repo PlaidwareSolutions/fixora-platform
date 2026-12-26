@@ -800,6 +800,37 @@ main:has(.form-page) .test-mark {
 .workspace .split > * {
   min-width: 0;
 }
+/* a card with a name only: the name is tall enough to tap at (the whole card is the link's own area) */
+.workspace .tile-text > a:only-child {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.workspace main :is(button, a.button) {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+/* a notification choice is one row: its name and state, and the switch at the end */
+[data-testid='preference-choice'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  gap: 0.25rem 1rem;
+  align-items: center;
+}
+[data-testid='preference-choice'] > * {
+  grid-column: 1 / -1;
+}
+[data-testid='preference-choice']:has(> .choice-switch) > .notice-head {
+  grid-column: 1;
+}
+[data-testid='preference-choice'] > .notice-head {
+  justify-content: flex-start;
+}
+.workspace main [data-testid='preference-choice'] > .choice-switch {
+  grid-area: 1 / 2;
+  margin: 0;
+}
 /* a phone whose own text setting is very large: the header's links stand under each other and may wrap */
 @media (max-width: 17.99rem) {
   .has-dock header.shell :is(nav, ul, li) {
@@ -811,4 +842,7 @@ main:has(.form-page) .test-mark {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+[data-testid='consents'] .notice-head {
+  justify-content: flex-start;
 }
