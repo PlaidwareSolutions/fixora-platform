@@ -12,6 +12,14 @@ import {
 } from '../../lib/privacy/copy';
 import { ROUTES } from '../../lib/routes';
 
+/** The day a choice was recorded, as the server's clock (UTC) has it. */
+const day = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
+
 /**
  * The Account / Privacy screen as a pure view (FIX-ID-006 Part A; Homeowner App Specification
  * sections 4, 10 and 17). Everything it shows comes from the server through its props (client state
@@ -70,7 +78,7 @@ function ExportSection(props: PrivacyViewProps) {
     <section aria-labelledby="export-heading" data-testid="export">
       <h2 id="export-heading">{EXPORT_COPY.heading}</h2>
       <p>{EXPORT_COPY.body}</p>
-      <p>{NOT_FOR_RELEASE}</p>
+      <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
       {open ? <p data-testid="export-state">{EXPORT_COPY.preparing}</p> : null}
       {state === 'READY' ? (
         <>
@@ -103,22 +111,33 @@ function ConsentSection(props: PrivacyViewProps) {
   return (
     <section aria-labelledby="consents-heading" data-testid="consents">
       <h2 id="consents-heading">Your consents</h2>
-      <p data-testid="not-for-release">{NOT_FOR_RELEASE}</p>
-      <ul>
+      <p className="quiet-mark" data-testid="not-for-release">
+        {NOT_FOR_RELEASE}
+      </p>
+      <ul className="entries">
         {CONSENT_TYPES.map((type) => {
           const status = statusOf(props.consents, type);
           const records = props.history.filter((record) => record.consent_type === type);
           const copy = CONSENT_COPY[type];
           return (
             <li key={type} data-consent={type}>
-              <h3>{copy.name}</h3>
-              <p>{copy.purpose}</p>
-              <p>
-                Current state:{' '}
-                <strong data-testid={`consent-state-${type}`}>{STATUS_TEXT[status]}</strong>
-              </p>
+              <div className="notice-head">
+                <h3>{copy.name}</h3>
+                <p>
+                  <span className="muted">Current state:</span>{' '}
+                  <strong
+                    className="chip"
+                    data-tone={status === 'GRANTED' ? 'good' : undefined}
+                    data-testid={`consent-state-${type}`}
+                  >
+                    {STATUS_TEXT[status]}
+                  </strong>
+                </p>
+              </div>
+              <p className="help">{copy.purpose}</p>
               {status === 'GRANTED' ? (
                 <button
+                  className="secondary"
                   type="button"
                   disabled={props.pending !== undefined}
                   onClick={() => {
@@ -129,6 +148,7 @@ function ConsentSection(props: PrivacyViewProps) {
                 </button>
               ) : (
                 <button
+                  className="secondary"
                   type="button"
                   disabled={props.pending !== undefined}
                   onClick={() => {
@@ -138,16 +158,18 @@ function ConsentSection(props: PrivacyViewProps) {
                   Give {copy.name}
                 </button>
               )}
-              <details>
+              <details className="more">
                 <summary>History of {copy.name}</summary>
                 {records.length === 0 ? (
                   <p>Nothing recorded yet.</p>
                 ) : (
-                  <ol aria-label={`History of ${copy.name}`}>
+                  <ol aria-label={`History of ${copy.name}`} className="entries">
                     {records.map((record) => (
                       <li key={`${record.recorded_at}-${record.status}`}>
                         {record.status === 'GRANTED' ? 'Given' : 'Withdrawn'} on{' '}
-                        <time dateTime={record.recorded_at}>{record.recorded_at.slice(0, 10)}</time>
+                        <time dateTime={record.recorded_at}>
+                          {day.format(new Date(record.recorded_at))}
+                        </time>
                       </li>
                     ))}
                   </ol>
@@ -173,6 +195,7 @@ export function PrivacyView(props: PrivacyViewProps) {
   return (
     <>
       <h1>Privacy</h1>
+      <p className="lead">What you agreed to, a copy of your data, and closing your account.</p>
       {props.stepUp ? (
         <section data-state="step_up" role="alert" aria-labelledby="step-up-heading">
           <h2 id="step-up-heading">{STEP_UP_COPY.heading}</h2>
@@ -186,11 +209,12 @@ export function PrivacyView(props: PrivacyViewProps) {
       {closed ? (
         <section aria-labelledby="closed-heading" data-state="closed">
           <h2 id="closed-heading">Your account is closed</h2>
-          <p>{NOT_FOR_RELEASE}</p>
+          <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
           {props.deletion?.state === 'REQUESTED' ? (
             <>
               <p data-testid="deletion-state">{DELETION_COPY.closedPending}</p>
               <button
+                className="secondary"
                 type="button"
                 disabled={props.pending !== undefined}
                 onClick={props.onCancelDeletion}
@@ -209,6 +233,7 @@ export function PrivacyView(props: PrivacyViewProps) {
               )}
               <p>{DELETION_COPY.closedAskAgain}</p>
               <button
+                className="secondary"
                 type="button"
                 disabled={props.pending !== undefined}
                 onClick={props.onRequestDeletion}
@@ -223,9 +248,10 @@ export function PrivacyView(props: PrivacyViewProps) {
           <section aria-labelledby="deletion-heading" data-testid="deletion">
             <h2 id="deletion-heading">{DELETION_COPY.heading}</h2>
             <p>{DELETION_COPY.body}</p>
-            <p>{NOT_FOR_RELEASE}</p>
+            <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
             {props.deletion === null || props.deletion.state === 'CANCELLED' ? (
               <button
+                className="secondary"
                 type="button"
                 disabled={props.pending !== undefined}
                 onClick={props.onRequestDeletion}
@@ -238,6 +264,7 @@ export function PrivacyView(props: PrivacyViewProps) {
                 <p data-testid="deletion-state">{DELETION_COPY.requested}</p>
                 <p>{DELETION_COPY.needsClosure}</p>
                 <button
+                  className="secondary"
                   type="button"
                   disabled={props.pending !== undefined}
                   onClick={props.onCancelDeletion}
@@ -256,8 +283,13 @@ export function PrivacyView(props: PrivacyViewProps) {
           <section aria-labelledby="close-heading" data-testid="close">
             <h2 id="close-heading">{CLOSE_COPY.heading}</h2>
             <p>{CLOSE_COPY.body}</p>
-            <p>{NOT_FOR_RELEASE}</p>
-            <button type="button" disabled={props.pending !== undefined} onClick={props.onClose}>
+            <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
+            <button
+              className="secondary"
+              type="button"
+              disabled={props.pending !== undefined}
+              onClick={props.onClose}
+            >
               {CLOSE_COPY.confirm}
             </button>
           </section>

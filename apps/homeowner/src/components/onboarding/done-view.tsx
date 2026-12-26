@@ -11,7 +11,8 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
   const { property } = twin;
   const address = property.address;
   return (
-    <section aria-labelledby="done-heading" data-testid="done">
+    <section aria-labelledby="done-heading" data-testid="done" className="card form-page">
+      <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h1 id="done-heading" tabIndex={-1}>
         Your home is added
       </h1>
@@ -40,7 +41,7 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
       ) : (
         <>
           <h2>What you added</h2>
-          <ul>
+          <ul className="plain-rows">
             {twin.systems.map((system) => (
               <li key={system.system_id}>{systemLabel(system.category_key)}</li>
             ))}
@@ -50,11 +51,13 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
           </ul>
         </>
       )}
-      <p>
-        <Link href={ROUTES.propertyFor(property.property_id)}>See your home</Link>
-      </p>
-      <p>
-        <Link href={ROUTES.home}>Back to home</Link>
+      <p className="actions">
+        <Link href={ROUTES.propertyFor(property.property_id)} className="button">
+          See your home
+        </Link>
+        <Link href={ROUTES.home} className="button secondary">
+          Back to home
+        </Link>
       </p>
     </section>
   );

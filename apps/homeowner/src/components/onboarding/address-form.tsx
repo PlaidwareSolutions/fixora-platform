@@ -42,6 +42,7 @@ export function AddressFormView({
 }) {
   return (
     <form
+      className="card form-page"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -49,7 +50,9 @@ export function AddressFormView({
       }}
     >
       <h1 tabIndex={-1}>Add your home</h1>
-      <p>Tell us where your home is. We use the address to find out whether Fixora serves it.</p>
+      <p className="lead">
+        Tell us where your home is. We use the address to find out whether Fixora serves it.
+      </p>
       {households.length > 1 ? (
         <p>
           <label htmlFor="household">Household</label>
@@ -68,31 +71,33 @@ export function AddressFormView({
           </select>
         </p>
       ) : null}
-      {FIELDS.map((field) => {
-        const error = errors[field.name];
-        return (
-          <p key={field.name}>
-            <label htmlFor={`addr-${field.name}`}>{field.label}</label>
-            <input
-              id={`addr-${field.name}`}
-              name={field.name}
-              type="text"
-              autoComplete={field.autoComplete}
-              value={fields[field.name]}
-              aria-invalid={error === undefined ? undefined : true}
-              aria-describedby={error === undefined ? undefined : `addr-${field.name}-error`}
-              onChange={(event) => {
-                onChange(field.name, event.target.value);
-              }}
-            />
-            {error === undefined ? null : (
-              <span id={`addr-${field.name}-error`} role="alert">
-                {error}
-              </span>
-            )}
-          </p>
-        );
-      })}
+      <div className="fields">
+        {FIELDS.map((field) => {
+          const error = errors[field.name];
+          return (
+            <p key={field.name} className={field.name === 'line1' ? 'wide' : undefined}>
+              <label htmlFor={`addr-${field.name}`}>{field.label}</label>
+              <input
+                id={`addr-${field.name}`}
+                name={field.name}
+                type="text"
+                autoComplete={field.autoComplete}
+                value={fields[field.name]}
+                aria-invalid={error === undefined ? undefined : true}
+                aria-describedby={error === undefined ? undefined : `addr-${field.name}-error`}
+                onChange={(event) => {
+                  onChange(field.name, event.target.value);
+                }}
+              />
+              {error === undefined ? null : (
+                <span id={`addr-${field.name}-error`} role="alert" className="field-error">
+                  {error}
+                </span>
+              )}
+            </p>
+          );
+        })}
+      </div>
       {children}
       <button type="submit" disabled={busy}>
         {busy ? 'Checking' : 'Continue'}

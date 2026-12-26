@@ -1,5 +1,6 @@
 import type { EquipmentResponse, FactResponse } from '@fixora/api-client';
 
+import { EQUIPMENT_LABELS, SYSTEM_LABELS } from '../onboarding-property/equipment';
 import { type FactPresentation, presentFact, sourceTypeText } from './provenance';
 import { formatInstant } from './time';
 
@@ -20,6 +21,14 @@ export function attributeLabel(attribute: string): string {
   return words.length === 0 ? 'Detail' : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The name of a kind of system or equipment; a kind this app has no name for is shown in plain words. */
+export function categoryLabel(key: string): string {
+  const known: Readonly<Record<string, string>> = { ...SYSTEM_LABELS, ...EQUIPMENT_LABELS };
+  return Object.prototype.hasOwnProperty.call(known, key)
+    ? (known[key] ?? attributeLabel(key))
+    : attributeLabel(key);
+}
+
 export function confidenceText(confidence: number | null): string {
   if (confidence === null || !Number.isFinite(confidence)) return 'Not stated';
   return `${String(Math.round(confidence * 100))} %`;
@@ -29,7 +38,9 @@ export function factValueText(
   fact: Pick<FactResponse, 'attribute' | 'value' | 'subject' | 'status'>,
   equipment: readonly EquipmentResponse[],
 ): string {
-  if (fact.value !== null) return String(fact.value);
+  if (fact.value !== null) {
+    return fact.attribute === 'category' ? categoryLabel(String(fact.value)) : String(fact.value);
+  }
   // FIX-VS-008: the item carries only its current identifier. A replaced fact's own number is not in
   // the answer, and showing the current one would put it beside the source that never stated it
   if (fact.status === 'SUPERSEDED') return 'Not stated';

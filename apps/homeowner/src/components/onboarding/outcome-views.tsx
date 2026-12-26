@@ -30,7 +30,12 @@ export function OutOfAreaView({
 }) {
   if (joined) {
     return (
-      <section aria-labelledby="joined-heading" data-testid="waitlist-joined">
+      <section
+        aria-labelledby="joined-heading"
+        data-testid="waitlist-joined"
+        className="card form-page"
+      >
+        <span aria-hidden="true" className="icon-chip" data-icon="check" />
         <h1 id="joined-heading" tabIndex={-1}>
           You are on the waitlist
         </h1>
@@ -40,7 +45,7 @@ export function OutOfAreaView({
           <Link href={ROUTES.waitlist}>See or change your waitlist entries</Link>
         </p>
         <p>
-          <button type="button" disabled={busy} onClick={onSaveAnyway}>
+          <button className="secondary" type="button" disabled={busy} onClick={onSaveAnyway}>
             Save this address as my home anyway
           </button>
         </p>
@@ -49,7 +54,8 @@ export function OutOfAreaView({
     );
   }
   return (
-    <section aria-labelledby="out-heading" data-testid="out-of-area">
+    <section aria-labelledby="out-heading" data-testid="out-of-area" className="card form-page">
+      <span aria-hidden="true" className="icon-chip" data-icon="pin" />
       <h1 id="out-heading" tabIndex={-1}>
         Fixora does not serve your area yet
       </h1>
@@ -86,7 +92,7 @@ export function OutOfAreaView({
       </fieldset>
       {children}
       <p>
-        <button type="button" disabled={busy} onClick={onSaveAnyway}>
+        <button className="secondary" type="button" disabled={busy} onClick={onSaveAnyway}>
           Save this address as my home
         </button>
       </p>
@@ -115,7 +121,8 @@ export function CreatedView({
   const geography = property.geography;
   const served = geography.market_name !== null;
   return (
-    <section aria-labelledby="created-heading" data-testid="created">
+    <section aria-labelledby="created-heading" data-testid="created" className="card form-page">
+      <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h1 id="created-heading" tabIndex={-1}>
         Your home is saved
       </h1>
@@ -152,16 +159,20 @@ export function CreatedView({
       {access === 'pending' ? (
         <section role="status" data-testid="access-pending">
           <p>Your home is saved. We are still finishing setting up access.</p>
-          <button type="button" onClick={onRecheck}>
+          <button className="secondary" type="button" onClick={onRecheck}>
             Check again
           </button>
         </section>
       ) : null}
       {children}
       {access === 'ready' ? (
-        <p>
-          <Link href={equipmentHref}>Add equipment details</Link> or{' '}
-          <Link href={doneHref}>finish for now</Link>.
+        <p className="actions">
+          <Link href={equipmentHref} className="button">
+            Add equipment details
+          </Link>
+          <Link href={doneHref} className="button secondary">
+            Finish for now
+          </Link>
         </p>
       ) : (
         <p>

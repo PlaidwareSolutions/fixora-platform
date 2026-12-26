@@ -85,7 +85,9 @@ function PasskeysManager() {
   return (
     <>
       <h1>Your passkeys</h1>
-      <p>A passkey lets you sign in with your device instead of a password or a code.</p>
+      <p className="lead">
+        A passkey lets you sign in with your device instead of a password or a code.
+      </p>
       {showStepUp ? (
         <section data-state="step_up" role="alert" aria-labelledby="step-up-heading">
           <h2 id="step-up-heading">Sign in again to continue</h2>
@@ -108,15 +110,21 @@ function PasskeysManager() {
       ) : null}
       {listing.phase === 'listed' ? (
         listing.passkeys.length === 0 ? (
-          <p data-testid="no-passkeys">You have no passkeys yet.</p>
+          <section className="empty">
+            <span aria-hidden="true" className="icon-chip" data-icon="key" />
+            <p data-testid="no-passkeys">You have no passkeys yet.</p>
+          </section>
         ) : (
-          <ul aria-label="Your passkeys">
+          <ul aria-label="Your passkeys" className="rows">
             {listing.passkeys.map((entry) => (
               <li key={entry.id}>
-                {entry.label}{' '}
+                <span className="row-text">
+                  <span className="row-title">{entry.label}</span>
+                </span>
                 {confirming === entry.id ? (
                   <>
                     <button
+                      className="secondary"
                       type="button"
                       disabled={busy}
                       onClick={() => {
@@ -131,6 +139,7 @@ function PasskeysManager() {
                       Confirm remove {entry.label}
                     </button>{' '}
                     <button
+                      className="secondary"
                       type="button"
                       onClick={() => {
                         setConfirming(undefined);
@@ -141,6 +150,7 @@ function PasskeysManager() {
                   </>
                 ) : (
                   <button
+                    className="secondary"
                     type="button"
                     disabled={busy}
                     onClick={() => {
@@ -200,11 +210,18 @@ export function PasskeysFlow() {
   }
   if (!result.data.registered || result.data.account_status !== 'ACTIVE') {
     return (
-      <section data-state="passkeys_need_active_account" aria-labelledby="passkeys-gate-heading">
+      <section
+        className="card narrow"
+        data-state="passkeys_need_active_account"
+        aria-labelledby="passkeys-gate-heading"
+      >
+        <span aria-hidden="true" className="icon-chip" data-icon="key" />
         <h1 id="passkeys-gate-heading">Passkeys come after your email is confirmed</h1>
         <p>Confirm your email address first, then you can add a passkey.</p>
         <p>
-          <Link href={ROUTES.accountPending}>Confirm your email</Link>
+          <Link href={ROUTES.accountPending} className="button">
+            Confirm your email
+          </Link>
         </p>
       </section>
     );

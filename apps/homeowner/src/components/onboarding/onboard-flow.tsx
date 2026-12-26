@@ -317,6 +317,7 @@ export function OnboardFlow() {
         )}
         <p>
           <button
+            className="secondary"
             type="button"
             disabled={busy}
             onClick={() => {

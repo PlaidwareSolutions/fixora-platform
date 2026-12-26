@@ -18,6 +18,7 @@ import { PropertyPicker } from '../property/property-views';
 import { KeptReadPanel } from '../offline/kept-read-view';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
+import { Tile } from '../tile';
 import { HistoryList, HistoryStale, HistoryUnreadable } from './history-view';
 
 /**
@@ -61,7 +62,7 @@ function HistoryScreen({ propertyId }: { readonly propertyId: string }) {
     view.kind === 'list' ? keptServiceHistory(propertyId, view, at) : undefined,
   );
   const back = (
-    <p>
+    <p className="foot-links">
       <Link href={ROUTES.propertyFor(propertyId)}>{HISTORY_WORDS.backToHome}</Link>
     </p>
   );
@@ -86,7 +87,7 @@ function HistoryScreen({ propertyId }: { readonly propertyId: string }) {
   const view = state.data;
   return (
     <>
-      <p>{HISTORY_WORDS.pageIntro}</p>
+      <p className="lead">{HISTORY_WORDS.pageIntro}</p>
       {state.stale ? <HistoryStale onRetry={retry} /> : null}
       {view.kind === 'unreadable' ? (
         <HistoryUnreadable onRetry={retry} />
@@ -122,15 +123,20 @@ function ChooseHome() {
   if (choice.kind === 'twin') return <HistoryScreen propertyId={choice.propertyId} />;
   if (choice.kind === 'empty') {
     return (
-      <p>
-        {HISTORY_WORDS.noHomes}{' '}
-        <Link href={ROUTES.propertyOnboarding}>{HISTORY_WORDS.addHome}</Link>
-      </p>
+      <section className="empty">
+        <span aria-hidden="true" className="icon-chip" data-icon="property" />
+        <p>{HISTORY_WORDS.noHomes}</p>
+        <p>
+          <Link href={ROUTES.propertyOnboarding} className="button">
+            {HISTORY_WORDS.addHome}
+          </Link>
+        </p>
+      </section>
     );
   }
   return (
     <>
-      <p>{HISTORY_WORDS.chooseHome}</p>
+      <p className="lead">{HISTORY_WORDS.chooseHome}</p>
       <PropertyPicker items={pickerItems(state.data.properties)} hrefFor={ROUTES.historyFor} />
     </>
   );
@@ -166,10 +172,11 @@ export function ServiceHistoryPage() {
 /** The property dashboard's link to the history of the home (D-10). */
 export function HistoryLink({ propertyId }: { readonly propertyId: string }) {
   return (
-    <p>
-      <Link href={ROUTES.historyFor(propertyId)} data-testid="history-link">
-        {HISTORY_WORDS.linkFromDashboard}
-      </Link>
-    </p>
+    <Tile
+      href={ROUTES.historyFor(propertyId)}
+      icon="history"
+      title={HISTORY_WORDS.linkFromDashboard}
+      testId="history-link"
+    />
   );
 }

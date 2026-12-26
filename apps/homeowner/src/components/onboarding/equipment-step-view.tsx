@@ -49,11 +49,11 @@ export function EquipmentStepView({
   return (
     <>
       <h1>Tell us about your equipment</h1>
-      <p>This step is optional. You can skip it and add equipment later.</p>
+      <p className="lead">This step is optional. You can skip it and add equipment later.</p>
       {added ? (
         <section aria-labelledby="added-heading">
           <h2 id="added-heading">Added so far</h2>
-          <ul data-testid="added-list">
+          <ul data-testid="added-list" className="plain-rows">
             {twin.systems.map((system) => (
               <li key={system.system_id}>System: {systemLabel(system.category_key)}</li>
             ))}
@@ -64,6 +64,7 @@ export function EquipmentStepView({
         </section>
       ) : null}
       <form
+        className="card"
         aria-labelledby="system-heading"
         onSubmit={(event) => {
           event.preventDefault();
@@ -88,12 +89,13 @@ export function EquipmentStepView({
           </select>
         </p>
         {systemNotice}
-        <button type="submit" disabled={busy}>
+        <button className={added ? 'secondary' : undefined} type="submit" disabled={busy}>
           Add system
         </button>
       </form>
       {twin.systems.length === 0 ? null : (
         <form
+          className="card"
           aria-labelledby="equipment-heading"
           onSubmit={(event) => {
             event.preventDefault();
@@ -101,74 +103,89 @@ export function EquipmentStepView({
           }}
         >
           <h2 id="equipment-heading">Add equipment</h2>
-          <p>
-            <label htmlFor="equipment-system">System</label>
-            <select
-              id="equipment-system"
-              value={values.systemId}
-              onChange={(event) => {
-                onChange('systemId', event.target.value);
-              }}
-            >
-              {twin.systems.map((system) => (
-                <option key={system.system_id} value={system.system_id}>
-                  {systemLabel(system.category_key)}
-                </option>
-              ))}
-            </select>
-          </p>
-          <p>
-            <label htmlFor="equipment-category">Type of equipment</label>
-            <select
-              id="equipment-category"
-              value={values.equipmentCategory}
-              onChange={(event) => {
-                onChange('equipmentCategory', event.target.value as EquipmentCategory);
-              }}
-            >
-              {EQUIPMENT_CATEGORIES.map((key) => (
-                <option key={key} value={key}>
-                  {EQUIPMENT_LABELS[key]}
-                </option>
-              ))}
-            </select>
-          </p>
-          <p>
-            <label htmlFor="equipment-model">Model number (optional)</label>
-            <input
-              id="equipment-model"
-              type="text"
-              autoComplete="off"
-              value={values.model}
-              aria-invalid={errors.model === undefined ? undefined : true}
-              onChange={(event) => {
-                onChange('model', event.target.value);
-              }}
-            />
-            {errors.model === undefined ? null : <span role="alert">{errors.model}</span>}
-          </p>
-          <p>
-            <label htmlFor="equipment-serial">Serial number (optional)</label>
-            <input
-              id="equipment-serial"
-              type="text"
-              autoComplete="off"
-              value={values.serial}
-              aria-invalid={errors.serial === undefined ? undefined : true}
-              onChange={(event) => {
-                onChange('serial', event.target.value);
-              }}
-            />
-            {errors.serial === undefined ? null : <span role="alert">{errors.serial}</span>}
-          </p>
+          <div className="fields pairs">
+            <p>
+              <label htmlFor="equipment-system">System</label>
+              <select
+                id="equipment-system"
+                value={values.systemId}
+                onChange={(event) => {
+                  onChange('systemId', event.target.value);
+                }}
+              >
+                {twin.systems.map((system) => (
+                  <option key={system.system_id} value={system.system_id}>
+                    {systemLabel(system.category_key)}
+                  </option>
+                ))}
+              </select>
+            </p>
+            <p>
+              <label htmlFor="equipment-category">Type of equipment</label>
+              <select
+                id="equipment-category"
+                value={values.equipmentCategory}
+                onChange={(event) => {
+                  onChange('equipmentCategory', event.target.value as EquipmentCategory);
+                }}
+              >
+                {EQUIPMENT_CATEGORIES.map((key) => (
+                  <option key={key} value={key}>
+                    {EQUIPMENT_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+            </p>
+            <p>
+              <label htmlFor="equipment-model">Model number (optional)</label>
+              <input
+                id="equipment-model"
+                type="text"
+                autoComplete="off"
+                value={values.model}
+                aria-invalid={errors.model === undefined ? undefined : true}
+                onChange={(event) => {
+                  onChange('model', event.target.value);
+                }}
+              />
+              {errors.model === undefined ? null : (
+                <span role="alert" className="field-error">
+                  {errors.model}
+                </span>
+              )}
+            </p>
+            <p>
+              <label htmlFor="equipment-serial">Serial number (optional)</label>
+              <input
+                id="equipment-serial"
+                type="text"
+                autoComplete="off"
+                value={values.serial}
+                aria-invalid={errors.serial === undefined ? undefined : true}
+                onChange={(event) => {
+                  onChange('serial', event.target.value);
+                }}
+              />
+              {errors.serial === undefined ? null : (
+                <span role="alert" className="field-error">
+                  {errors.serial}
+                </span>
+              )}
+            </p>
+          </div>
           {equipmentNotice}
-          <button type="submit" disabled={busy}>
+          <button className="secondary" type="submit" disabled={busy}>
             Add equipment
           </button>
         </form>
       )}
       <p>
-        <button type="button" disabled={busy} onClick={onFinish}>
+        <button
+          className={added ? undefined : 'secondary'}
+          type="button"
+          disabled={busy}
+          onClick={onFinish}
+        >
           {added ? 'Finish' : 'Skip for now'}
         </button>
       </p>

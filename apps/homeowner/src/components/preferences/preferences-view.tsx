@@ -65,7 +65,7 @@ export function PreferencesUnreadable({ onRetry }: { readonly onRetry: () => voi
   return (
     <section data-testid="preferences-unreadable">
       <p>{PREFERENCE_WORDS.unreadable}</p>
-      <button type="button" onClick={onRetry}>
+      <button className="secondary" type="button" onClick={onRetry}>
         {PREFERENCE_WORDS.tryAgain}
       </button>
     </section>
@@ -107,7 +107,7 @@ function ConfirmState({
         {words.heading}
       </h4>
       <p>{words.body}</p>
-      <p>
+      <p className="actions">
         <button
           type="button"
           data-testid="preference-confirm-send"
@@ -117,6 +117,7 @@ function ConfirmState({
           {PREFERENCE_WORDS.confirm}
         </button>{' '}
         <button
+          className="secondary"
           type="button"
           data-testid="preference-confirm-back"
           disabled={sending}
@@ -163,18 +164,27 @@ export function ChoiceView({
       data-enabled={choice.enabled ? 'true' : 'false'}
       data-can-enable={choice.canEnable ? 'true' : 'false'}
     >
-      <h3 id={choiceHeadingId(key)} tabIndex={-1}>
-        {name}
-      </h3>
-      {note === undefined ? null : <p>{note}</p>}
-      <p data-testid="preference-state">
-        {choice.enabled ? PREFERENCE_WORDS.on : PREFERENCE_WORDS.off}
-      </p>
+      <div className="notice-head">
+        <h3 id={choiceHeadingId(key)} tabIndex={-1}>
+          {name}
+        </h3>
+        <p
+          className="chip"
+          data-tone={choice.enabled ? 'good' : undefined}
+          data-testid="preference-state"
+        >
+          {choice.enabled ? PREFERENCE_WORDS.on : PREFERENCE_WORDS.off}
+        </p>
+      </div>
+      {note === undefined ? null : <p className="help">{note}</p>}
       {offered === undefined ? (
-        <p data-testid="preference-not-now">{PREFERENCE_WORDS.notNow}</p>
+        <p className="help" data-testid="preference-not-now">
+          {PREFERENCE_WORDS.notNow}
+        </p>
       ) : (
         <p>
           <button
+            className="secondary"
             type="button"
             id={choiceControlId(key)}
             data-testid="preference-toggle"
@@ -203,13 +213,18 @@ export function ChoiceView({
 
 export function PreferenceList(props: PreferenceListProps) {
   const stale = props.stale ? (
-    <p data-testid="preferences-stale">{PREFERENCE_WORDS.stale}</p>
+    <p className="notice" data-testid="preferences-stale">
+      {PREFERENCE_WORDS.stale}
+    </p>
   ) : null;
   if (props.choices.length === 0) {
     return (
       <>
         {stale}
-        <p data-testid="preferences-none">{PREFERENCE_WORDS.none}</p>
+        <section className="empty">
+          <span aria-hidden="true" className="icon-chip" data-icon="bell" />
+          <p data-testid="preferences-none">{PREFERENCE_WORDS.none}</p>
+        </section>
       </>
     );
   }
@@ -217,7 +232,7 @@ export function PreferenceList(props: PreferenceListProps) {
   return (
     <>
       {stale}
-      <div data-testid="preference-list">
+      <div data-testid="preference-list" className="grid wide-cards">
         {byChannel(props.choices).map((group) => (
           <section
             key={group.channel}
@@ -255,7 +270,7 @@ export function PreferenceList(props: PreferenceListProps) {
 
 export function PreferenceLinks() {
   return (
-    <p>
+    <p className="foot-links">
       <Link href={ROUTES.notifications}>{PREFERENCE_WORDS.inbox}</Link> ·{' '}
       <Link href={ROUTES.accountPrivacy}>{PREFERENCE_WORDS.privacy}</Link>
     </p>

@@ -13,7 +13,8 @@ import { FactHistory, FactList } from './fact-list';
 import { ProvenanceBadge } from './provenance-badge';
 import {
   EmptyTwin,
-  EquipmentTable,
+  EquipmentList,
+  EquipmentSummary,
   PendingAccess,
   PropertyPicker,
   PropertySummary,
@@ -120,11 +121,16 @@ describe('property views (AC-01, AC-06, AC-09, AC-12)', () => {
     expect(markup).toContain(`?property=${property.property_id}`);
   });
 
-  it('renders the equipment table with headers', () => {
-    const markup = html(<EquipmentTable equipment={[equipment]} hrefFor={(id) => `/e/${id}`} />);
-    expect(markup).toContain('scope="col"');
-    expect(markup).toContain('M-100');
-    expect(markup).toContain('Not stated');
+  it('names the model and the serial number of every item', () => {
+    const markup = html(<EquipmentList equipment={[equipment]} hrefFor={(id) => `/e/${id}`} />);
+    expect(markup).toContain('aria-label="Equipment"');
+    expect(markup).toContain('Model: M-100. Serial number: Not stated.');
+  });
+
+  it('names one item above its facts, with what is not stated', () => {
+    const markup = html(<EquipmentSummary equipment={equipment} />);
+    expect(markup).toContain('<dt>Model</dt><dd>M-100</dd>');
+    expect(markup).toContain('<dt>Serial number</dt><dd>Not stated</dd>');
   });
 
   it('shows the empty state with the equipment-step link', () => {
