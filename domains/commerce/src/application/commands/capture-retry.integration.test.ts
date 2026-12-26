@@ -481,9 +481,10 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         expect(await kindsOf(p.paymentId)).toEqual(
           [`${item}:OPEN`, 'PROVIDER_DECLINED:RESOLVED'].sort(),
         );
-        // staff are told why no try is possible, and can close the item
+        // staff are told why no try is possible, and can close the item only when nothing was sent
         expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
-        await closeItems(p.paymentId);
+        if (start === neverSent) await closeItems(p.paymentId);
+        else expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
         expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
         expect(await capturesOf(p.paymentId)).toBe('0');
         world.now = new Date(madeAt);
@@ -547,8 +548,8 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         status: 'DECLINED',
       });
       expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-      await closeItems(p.paymentId);
-      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      // G-COM-005-14: nothing moves it, so its last alert stays in sight
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
     });
 
     test('when the job was cancelled or closed, or its approved price changed', async () => {
@@ -1030,7 +1031,6 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
           input: {
             operationId: ask.operationId,
             authorizationReference: p.hold,
-            payeeReference: 'acct_other',
             amount: usd(1n),
             platformFee: usd(0n),
           },
@@ -1143,13 +1143,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         const { p, first, answers } = await declinedAhead(settled, LATE[late]);
         expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_DECLINED:OPEN']);
         expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-        await closeItems(p.paymentId);
-        expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+        expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
         await answers();
         expect(fake.scripts.capture.callCount).toBe(1);
-        // an answer that it charged, or that names another charge, keeps the last alert in sight
-        const inSight = late.startsWith('charged') || late === 'pending, under another reference';
-        await (inSight ? closeAllButLast : closeItems)(p.paymentId);
+        // nothing proves that it took nothing, so the last alert stays in sight
+        await closeAllButLast(p.paymentId);
         expect(await refused(p.paymentId)).toMatchObject({
           code: 'COMMERCE_PRECONDITION_NOT_MET',
         });
@@ -1198,7 +1196,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       });
       expect(await settleCallFromWebhook(db(), late.delivery)).toBe('SETTLED');
       await reconcile(p.paymentId, first.operationId, 'CONFIRM');
-      await closeItems(p.paymentId);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
       expect(await inTx((tx) => readPaymentCall(tx, first.operationId))).toMatchObject({
         status: 'DECLINED',
       });
