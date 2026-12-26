@@ -101,6 +101,11 @@ async function onClock(page: Page, qs: QueueStub): Promise<void> {
   await enter(page, qs);
   await expect(page.getByTestId('last-read')).toBeVisible();
 }
+/** Moves the clock and gives a read it may have started the time to arrive, so "none" means none. */
+async function pass(page: Page, ms: number): Promise<void> {
+  await page.clock.runFor(ms);
+  await page.waitForTimeout(400);
+}
 /** The tab goes out of view or comes back. */
 async function setHidden(page: Page, hidden: boolean): Promise<void> {
   await page.evaluate(
@@ -126,7 +131,7 @@ test('without a stream the open home finds a new incident by itself within about
   await focus.focus();
   const before = queueReads(qs);
   qs.cases.push(incident(2));
-  await page.clock.runFor(MINUTE - 5_000);
+  await pass(page, MINUTE - 5_000);
   expect(queueReads(qs)).toBe(before);
   await expect(notice(page)).toHaveCount(0);
   await page.clock.runFor(5_000);
@@ -149,7 +154,7 @@ test('a hidden tab reads nothing; coming back reads at once; signing out ends it
   await onClock(page, qs);
   const before = queueReads(qs);
   await setHidden(page, true);
-  await page.clock.runFor(5 * MINUTE);
+  await pass(page, 5 * MINUTE);
   expect(queueReads(qs)).toBe(before);
   qs.cases.push(incident(2));
   await setHidden(page, false);
@@ -157,7 +162,7 @@ test('a hidden tab reads nothing; coming back reads at once; signing out ends it
   expect(queueReads(qs)).toBe(before + 1);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Work email')).toBeVisible();
-  await page.clock.runFor(10 * MINUTE);
+  await pass(page, 10 * MINUTE);
   expect(queueReads(qs)).toBe(before + 1);
 });
 
@@ -179,7 +184,7 @@ test('one read at a time: while an answer is owed neither the clock nor coming b
   await expect.poll(() => asked).toBe(1);
   await setHidden(page, true);
   await setHidden(page, false);
-  await page.clock.runFor(2_000);
+  await pass(page, 2_000);
   expect(asked).toBe(1);
   answer();
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
@@ -216,7 +221,7 @@ test('after failed reads the notice stays and says how old it is; the next tries
   await expect(page.getByTestId('last-read')).not.toContainText('minute');
   const failedOnce = tries;
   // the wait has doubled
-  await page.clock.runFor(MINUTE);
+  await pass(page, MINUTE);
   expect(tries).toBe(failedOnce);
   failing = false;
   await page.clock.runFor(MINUTE);
