@@ -50,6 +50,7 @@ import {
 import { LEAKING_VALUES, keptKeyShapes } from './test-support/kept-secrets.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
 
 /**
  * FIX-VS-007 Part 1 (plan `docs/implementation/FIX-VS-007-plan.md`): the server-side proof of the
@@ -1114,6 +1115,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     await activatePolicy('fulfillment.eligibility-freshness', {
       eligibilityFindingMaxAgeSeconds: 300,
     });
+    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder; without it no price is accepted
+    await activatePolicy('service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicy('service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,

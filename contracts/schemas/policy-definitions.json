@@ -318,6 +318,27 @@
         "outcomeCodes": "string-list"
       },
       "reasons": ["OUTCOME_LIST_PUBLISHED", "OUTCOME_LIST_EMPTY", "OUTCOME_LIST_INVALID"]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/service-execution/src/policies/minimum-job-price.ts",
+          "sha256": "89b18fc6794a0be70bd6d2afc6edbb30b955bccb3f9ec4395926c02b57cad063"
+        }
+      ],
+      "name": "service.minimum-job-price",
+      "owner": "service-execution",
+      "parameters": {
+        "currency": "string",
+        "minimumAmountMinor": "integer",
+        "placeholder": "boolean"
+      },
+      "reasons": [
+        "MINIMUM_SET",
+        "PLACEHOLDER_MINIMUM_SET",
+        "PLACEHOLDER_NOT_FOR_RELEASE",
+        "VALUES_INVALID"
+      ]
     }
   ]
 }

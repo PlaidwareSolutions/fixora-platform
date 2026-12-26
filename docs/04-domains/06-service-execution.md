@@ -588,3 +588,11 @@ Recorded under the owner's decision of 2026-12-24, item 3 (`docs/01-business/fou
 # Amendment 2026-12-25: `GetApprovedScopeVersion` answers the assignment (section 8; G-COM-002-21)
 
 The facade read also answers `assignmentId`, the assignment the work order was made for. It is fixed at creation. Commerce reads the payee from it. It reaches no client.
+
+# Amendment 2026-12-26: G-SVC-006-1 (a price below the minimum job price is refused)
+
+Recorded under the owner decision of 2026-12-24, item 2 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`; OD-W6-05). The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission (`docs/implementation/G-SVC-006-1-plan.md`).
+
+- **`ConfirmScope`, `RequestScopeChange` (section 7).** The total of the technician's price must be at least the minimum job price in force, compared in whole minor units of one currency. Below it the command is refused with the minimum, so the technician sees why. Exactly the minimum is accepted. A refusal writes nothing. This supersedes, for these two commands, the statements that no minimum exists here.
+- **Policy integration (section 14).** The minimum is the active version of the declared policy `service.minimum-job-price`, evaluated through Trust & Risk. With no active version, an invalid one or another currency, every price is refused. A version marked as a placeholder acts outside Production only. The decision holds the work order id and no price. No amount is decided and none is written in code.
+- **What is not judged again.** A repeat of an accepted request, a price already recorded, and the homeowner's approval of a change that is already waiting.

@@ -3,6 +3,7 @@ import type { CustomerIdentityFacade } from '@fixora/domain-customer-identity';
 import type { MarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   COMPLETION_EVIDENCE_POLICY_NAME,
+  MINIMUM_JOB_PRICE_POLICY_NAME,
   PROVISIONAL_CLOSE_REASONS,
   type FulfillmentContextLookups,
   type ServicePolicyPort,
@@ -97,6 +98,12 @@ export function interimSignoffStatementVersion(appEnv: AppEnvironment): string |
 }
 
 /**
+ * G-SVC-006-1 (OD-W6-05; the interim-wording precedent above): a policy version marked as a
+ * placeholder, such as a sample minimum job price, may act everywhere except in production.
+ */
+export const acceptPlaceholderValues = (appEnv: AppEnvironment): boolean => appEnv !== 'production';
+
+/**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the
  * one synchronous command, `previewPolicy` the unrecorded evaluation of a read (FIX-TECH-012 D-3),
  * `readDecidedPolicyValues` reads the values of the version a decision
@@ -136,4 +143,5 @@ export function createServicePolicyAdapter(
 /** The policies whose decided values Service Execution may read through Trust & Risk. */
 export const SERVICE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze([
   COMPLETION_EVIDENCE_POLICY_NAME,
+  MINIMUM_JOB_PRICE_POLICY_NAME,
 ]);

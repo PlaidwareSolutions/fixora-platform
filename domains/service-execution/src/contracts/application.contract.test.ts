@@ -105,7 +105,8 @@ describe('FIX-SVC-002 application entry', () => {
     ]);
     // OD-SVC-003-02: + SERVICE_CLOSE_REASONS_UNCONFIGURED (12 -> 13)
     // FIX-HO-014 Part 2: + SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED (13 -> 14)
-    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(14);
+    // G-SVC-006-1: + SERVICE_MINIMUM_PRICE_NOT_SET, SERVICE_PRICE_BELOW_MINIMUM (14 -> 16)
+    expect(application.SERVICE_APPLICATION_ERRORS).toHaveLength(16);
   });
 
   test('the thirteen permission keys, their resource types and their owner', () => {

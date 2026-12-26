@@ -57,6 +57,12 @@ writes one audit row `account-erasure.held` per intent and generation listing ev
 retention registry this package owns, held under its class (`erasure-held-report.ts`). It erases nothing
 and reads and writes no `service` row; the erasure half stays open.
 
+**G-SVC-006-1: the minimum job price** (plan `docs/implementation/G-SVC-006-1-plan.md`). Both scope
+commands refuse a total below the active version of `service.minimum-job-price`
+(`minimum-price.ts`). With no active version every price is refused; a version marked `placeholder`
+acts only where the composition passes `acceptPlaceholderValues`, which `fixora-api` does everywhere
+except Production.
+
 **FIX-SVC-006: the price on the technician-confirmed scope version** (implementation record
 `docs/implementation/FIX-SVC-006-plan.md`; founder round 18, OD-W6-04 option A; ADR-0018).
 `ConfirmScope` and `RequestScopeChange` accept an optional price (`LABOR` and `MATERIALS` lines,

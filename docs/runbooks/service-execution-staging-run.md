@@ -29,6 +29,7 @@ No session, code, secret or one-time link goes into chat, a ticket or the run re
 | P6 | **No** version of `service.completion-evidence` is ACTIVE | Staff A: `listPolicies` |
 | P7 | Gap G-VS-005-2b-1 (below) is answered | answered 2026-12-24: option A |
 | P8 | The local rehearsal passed on the commit Staging runs | the CI run of that commit |
+| P9 | A version of `service.minimum-job-price` is ACTIVE; without one Fixora takes no price (G-SVC-006-1) | Staff A: `listPolicies`. If none: Staff A creates and validates it with body `{"scope": {}, "values": {"minimumAmountMinor": 5000, "currency": "USD", "placeholder": true}}`, Staff B approves and activates it with the reason "Placeholder: a sample minimum, not an approved amount (OD-W6-05)" |
 
 ### Two steps no screen offers
 
@@ -131,7 +132,7 @@ If the screen withdraws the confirmation at row 9 by itself, record that, and tr
 
 ### 7. Closing
 
-1. Staff B retires the `service.completion-evidence` version and the dispatch run's fixture versions (its phase 12).
+1. Staff B retires the `service.completion-evidence` version, the `service.minimum-job-price` version if this run made it, and the dispatch run's fixture versions (its phase 12).
 2. The lead restores every Staging variable the dispatch run changed (its phase 12).
 3. Everyone signs out; `exit` each staff shell, which ends its session.
 4. The synthetic records stay. List them in the run record.

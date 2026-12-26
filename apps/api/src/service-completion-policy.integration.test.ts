@@ -14,6 +14,7 @@ import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 import { type Person, SupplyWorld } from './test-support/supply-world.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
 
 /**
  * FIX-SVC-002 review M4 (ADR-0010 PE-22; OD-W5-08): `CompleteWork` evaluates the declared policy
@@ -45,11 +46,14 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       a().database.transaction(work),
     );
 
-  async function activate(values: Record<string, number>): Promise<void> {
+  async function activate(
+    values: Record<string, unknown>,
+    policyName = 'service.completion-evidence',
+  ): Promise<void> {
     const risk = a().risk.commands;
     const created = await inTx((tx) =>
       risk.createPolicyVersion(tx, {
-        policyName: 'service.completion-evidence',
+        policyName,
         scope: {},
         values,
         effectiveFrom: null,
@@ -178,13 +182,55 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       return response;
     };
     await step('acceptWorkOrder', '/accept');
-    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
-    await step('confirmScopeV2', '/scope/confirm/v2', {
+    // G-SVC-006-1 (OD-W6-05) through the real Trust & Risk: with no minimum in force no price is
+    // accepted; one cent below a sample minimum is refused with the reason; nothing was written
+    const price = (minor: number) => ({
       work_description: 'Clear the line.',
       price: {
-        lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
-        total: { amount_minor: 12550, currency: 'USD' },
+        lines: [{ kind: 'LABOR', amount: { amount_minor: minor, currency: 'USD' } }],
+        total: { amount_minor: minor, currency: 'USD' },
       },
+    });
+    const confirmAt = (minor: number) =>
+      call(
+        'confirmScopeV2',
+        `/technician/work-orders/${id}/scope/confirm/v2`,
+        technician.principal,
+        {
+          expected_version: version,
+          ...price(minor),
+        },
+      );
+    const unset = await confirmAt(12_550);
+    expect([unset.status, unset.body]).toMatchObject([
+      422,
+      { error: { code: 'SERVICE_MINIMUM_PRICE_NOT_SET', details: { ops_review: true } } },
+    ]);
+    await activate({ ...SAMPLE_MINIMUM_PRICE }, 'service.minimum-job-price');
+    const below = await confirmAt(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1);
+    expect([below.status, below.body]).toMatchObject([
+      422,
+      {
+        error: {
+          code: 'SERVICE_PRICE_BELOW_MINIMUM',
+          details: {
+            minimum: { amount_minor: SAMPLE_MINIMUM_PRICE.minimumAmountMinor, currency: 'USD' },
+            placeholder: true,
+          },
+        },
+      },
+    ]);
+    // the recorded decision holds no amount: staff may read decisions, never a price
+    const decided = await world.sql(
+      'SELECT d.* FROM risk.policy_decisions d WHERE d.subject_id = $1',
+      [id],
+    );
+    expect(JSON.stringify(decided)).not.toContain(
+      String(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1),
+    );
+    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA); exactly the minimum is accepted
+    await step('confirmScopeV2', '/scope/confirm/v2', {
+      ...price(SAMPLE_MINIMUM_PRICE.minimumAmountMinor),
     });
     await step('startWork', '/start');
     // FIX-HO-014 D-2: a finding and a part, read by the creator once the work is completed

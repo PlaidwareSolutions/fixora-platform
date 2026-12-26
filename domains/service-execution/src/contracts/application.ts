@@ -210,6 +210,11 @@ export {
   completionEvidencePolicy,
   contextSchema as completionEvidenceContextSchema,
 } from '../policies/completion-evidence.js';
+export {
+  MINIMUM_JOB_PRICE_POLICY_NAME,
+  minimumJobPricePolicy,
+  contextSchema as minimumJobPriceContextSchema,
+} from '../policies/minimum-job-price.js';
 export type {
   ServicePolicyDecision,
   ServicePolicyRequest,
@@ -285,6 +290,12 @@ export interface ServiceApplicationDeps {
    * The `fixora-api` composition passes the interim label everywhere except production.
    */
   readonly signoffStatementVersion?: string | null;
+  /**
+   * G-SVC-006-1 (OD-W6-05): whether a policy version marked `placeholder` may act (the minimum job
+   * price). Absent or false: it is refused. The `fixora-api` composition passes true everywhere
+   * except production.
+   */
+  readonly acceptPlaceholderValues?: boolean;
   /**
    * Absent: no stranded work order is closed (OD-SVC-003-02 D-4). The production composition passes
    * `PROVISIONAL_CLOSE_REASONS` (OD-SVC-003-03 option D, founder round 25).
@@ -446,6 +457,7 @@ function createRuntime(deps: ServiceApplicationDeps, sink: TransitionSink): Serv
     policy: deps.policy,
     outcomeCodes: deps.outcomeCodes ?? UNCONFIGURED,
     signoffStatementVersion: deps.signoffStatementVersion ?? null,
+    acceptPlaceholderValues: deps.acceptPlaceholderValues === true,
     closeReasons: deps.closeReasons ?? UNCONFIGURED_CLOSE_REASONS,
     propertyAccess: deps.propertyAccess,
     store: deps.objectStore,

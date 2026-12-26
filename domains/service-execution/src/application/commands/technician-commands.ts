@@ -69,6 +69,7 @@ import {
   scopeHistoryOf,
   text,
 } from './context.js';
+import { type MinimumPriceApplied, requireMinimumPrice } from './minimum-price.js';
 import {
   type CommandResult,
   type ServiceRuntime,
@@ -117,6 +118,24 @@ const priceAudit = (
   priced: price !== null,
   price_currency: price?.total.currency ?? null,
 });
+
+/**
+ * G-SVC-006-1: the price is judged against the minimum job price after every rule of the scope
+ * version and before its first write. The scope rule has already refused a missing price
+ * (`PRICE_REQUIRED`), so `null` cannot arrive here; it is refused again rather than let through.
+ */
+function minimumPriceOf(
+  runtime: ServiceRuntime,
+  c: { readonly workOrder: WorkOrder; readonly actor: { readonly userId: string } },
+  price: ScopePrice | null,
+): Promise<MinimumPriceApplied> {
+  if (price === null) return Promise.reject(requestInvalid(['price']));
+  return requireMinimumPrice(
+    runtime,
+    { workOrderId: c.workOrder.id, actorUserId: c.actor.userId },
+    price.total,
+  );
+}
 
 // AcceptWorkOrder ----------------------------------------------------------------------------------
 
@@ -240,6 +259,7 @@ export const confirmScopeCommand = (
       price,
       scope: before,
     });
+    const minimum = await minimumPriceOf(runtime, c, price);
     const { scopeVersion } = await runtime.workOrders.appendScopeVersion(
       tx,
       c.workOrder.id,
@@ -284,7 +304,7 @@ export const confirmScopeCommand = (
       action: 'work-order.scope.confirm',
       before: c.workOrder,
       after: current,
-      extra: { scope_version_id: scopeVersion.id, ...priceAudit(scopeVersion.price) },
+      extra: { scope_version_id: scopeVersion.id, ...priceAudit(scopeVersion.price), ...minimum },
     });
     return result('changed', current, { scope_version: toScopeVersionDto(scopeVersion) });
   });
@@ -316,6 +336,7 @@ export const requestScopeChangeCommand = (
       price,
       scope: before,
     });
+    const minimum = await minimumPriceOf(runtime, c, price);
     const { scopeVersion } = await runtime.workOrders.appendScopeVersion(
       tx,
       c.workOrder.id,
@@ -360,6 +381,7 @@ export const requestScopeChangeCommand = (
         scope_change_id: change.id,
         proposed_scope_version_id: scopeVersion.id,
         ...priceAudit(scopeVersion.price),
+        ...minimum,
       },
     });
     return result('created', current, {

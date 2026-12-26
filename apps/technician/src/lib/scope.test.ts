@@ -404,6 +404,27 @@ describe('the confirm settle table (plan section 3)', () => {
     ).toEqual({ kind: 'confirm_invalid', fields: [] });
   });
 
+  it('G-SVC-006-1: a price below the minimum carries the server amount; no minimum in force is its own answer; both keep the words', () => {
+    const minimum = { amount_minor: 5000, currency: 'USD' };
+    const below = settleConfirm(
+      answerOf('validation', 'SERVICE_PRICE_BELOW_MINIMUM', { minimum, placeholder: true }),
+    );
+    expect(below).toEqual({
+      kind: 'confirm_below_minimum',
+      minimum: { amountMinor: 5000n, currency: 'USD' },
+      placeholder: true,
+    });
+    // an amount this app cannot read is not shown, and never turns the refusal into anything else
+    expect(
+      settleConfirm(answerOf('validation', 'SERVICE_PRICE_BELOW_MINIMUM', { minimum: '50.00' })),
+    ).toEqual({ kind: 'confirm_below_minimum', minimum: null, placeholder: false });
+    const none = settleConfirm(
+      answerOf('validation', 'SERVICE_MINIMUM_PRICE_NOT_SET', { ops_review: true }),
+    );
+    expect(none).toEqual({ kind: 'confirm_no_minimum' });
+    expect([isConfirmRefusal(below), isConfirmRefusal(none)]).toEqual([true, true]);
+  });
+
   it('only a definitive answer resolves the key; every refusal keeps the words', () => {
     for (const kind of ['confirm_unconfirmed', 'confirm_not_delivered'] as const) {
       expect(resolvesScope({ kind }), kind).toBe(false);

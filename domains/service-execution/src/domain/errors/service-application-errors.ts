@@ -149,6 +149,33 @@ export const SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED = defineError({
     "OD-W7-13: the homeowner's sign-off statement is interim wording pending counsel review; a composition that serves no statement version refuses every homeowner sign-off. The person path of OD-W5-09 is unchanged.",
 });
 
+/**
+ * G-SVC-006-1 (OD-W6-05): no usable minimum job price is in force, so no price can be judged. A
+ * missing minimum refuses; it never lets a price through. Nothing is written.
+ */
+export const SERVICE_MINIMUM_PRICE_NOT_SET = defineError({
+  code: 'SERVICE_MINIMUM_PRICE_NOT_SET',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The minimum job price is not set; no price is accepted.',
+  owner: OWNER,
+  description:
+    'details.ops_review is true: a person activates a version of service.minimum-job-price. A placeholder version answers the same code in Production.',
+});
+
+/** G-SVC-006-1 (owner decision of 2026-12-24): the price is below the minimum. Nothing is written. */
+export const SERVICE_PRICE_BELOW_MINIMUM = defineError({
+  code: 'SERVICE_PRICE_BELOW_MINIMUM',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The total price is below the minimum job price.',
+  owner: OWNER,
+  description:
+    'details.minimum is the lowest accepted total (a money object) and details.placeholder says whether that amount is only a sample. Exactly the minimum is accepted.',
+});
+
 export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_REQUEST_INVALID,
   SERVICE_IDEMPOTENCY_MISMATCH,
@@ -164,4 +191,6 @@ export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_OUTCOME_CODES_UNCONFIGURED,
   SERVICE_CLOSE_REASONS_UNCONFIGURED,
   SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED,
+  SERVICE_MINIMUM_PRICE_NOT_SET,
+  SERVICE_PRICE_BELOW_MINIMUM,
 ]);

@@ -191,6 +191,7 @@ import {
   createTechnicianWorkAdapter,
   createWorkOrderClaimsAdapter,
 } from '../composition/commerce.js';
+import { sampleMinimumPricePolicy } from './minimum-price.js';
 import { supplyRoutesForTests } from './supply-api.js';
 import { createLocalStatusNotifier } from '@fixora/platform-realtime';
 import type { ObjectStore } from '@fixora/platform-storage';
@@ -631,12 +632,18 @@ export interface StartIdentityApiOptions {
    * FIX-SVC-002: what a Service Execution suite injects into the real application (the object
    * store, the evidence limits, the policy port, the outcome codes); absent, each fails closed as
    * in production with nothing configured. `policy: 'real'` composes the production adapter over a
-   * Trust & Risk facade with the suite's `declared` policies.
+   * Trust & Risk facade with the suite's `declared` policies; absent, only a sample minimum job price
+   * is in force (G-SVC-006-1) and every other policy has no active version.
    */
   readonly serviceExecution?: Partial<
     Pick<
       ServiceApplicationDeps,
-      'objectStore' | 'evidenceLimits' | 'outcomeCodes' | 'closeReasons' | 'signoffStatementVersion'
+      | 'objectStore'
+      | 'evidenceLimits'
+      | 'outcomeCodes'
+      | 'closeReasons'
+      | 'signoffStatementVersion'
+      | 'acceptPlaceholderValues'
     >
   > & {
     readonly policy?: 'real';
@@ -1208,7 +1215,9 @@ export async function startIdentityApi(
               }),
             ),
           }
-        : {}),
+        : { policy: sampleMinimumPricePolicy() }),
+      // G-SVC-006-1: as the bootstrap outside production
+      acceptPlaceholderValues: options.serviceExecution?.acceptPlaceholderValues ?? true,
     }),
     requestProperty: async (serviceRequestId: string) =>
       (await serviceFulfillment.lookups.requestFacts(serviceRequestId))?.propertyId,

@@ -95,6 +95,11 @@ export interface ServiceRuntime {
    * refuses the homeowner's own sign-off and states `can_sign_off` false.
    */
   readonly signoffStatementVersion: string | null;
+  /**
+   * G-SVC-006-1: whether a policy version marked as a placeholder may act. `false` in Production and
+   * whenever the composition does not say.
+   */
+  readonly acceptPlaceholderValues: boolean;
   /** OD-SVC-003-04 option D: Customer & Identity's property access; absent, the staff close refuses. */
   readonly propertyAccess: ServicePropertyAccessPort | undefined;
   readonly store: EvidenceStore | undefined;
