@@ -79,9 +79,11 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             }}
             required
           />
-          <button type="submit" disabled={busy}>
-            Sign in
-          </button>
+          <p className="actions">
+            <button type="submit" disabled={busy}>
+              Sign in
+            </button>
+          </p>
         </form>
       ) : null}
       {offers.has('email_code') ? (
@@ -99,15 +101,17 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
               }}
               required
             />
-            <button type="submit" disabled={busy}>
-              Continue
-            </button>
+            <p className="actions">
+              <button type="submit" disabled={busy}>
+                Continue
+              </button>
+            </p>
             {resent ? <p role="status">We sent a new code to {email}.</p> : null}
-            <p>
-              <button type="button" disabled={busy} onClick={resend}>
+            <p className="actions">
+              <button type="button" className="secondary" disabled={busy} onClick={resend}>
                 Send a new code
               </button>{' '}
-              <button type="button" disabled={busy} onClick={changeEmail}>
+              <button type="button" className="secondary" disabled={busy} onClick={changeEmail}>
                 Use a different email
               </button>
             </p>
@@ -126,9 +130,11 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
               }}
               required
             />
-            <button type="submit" disabled={busy}>
-              Email me a code
-            </button>
+            <p className="actions">
+              <button type="submit" disabled={busy}>
+                Email me a code
+              </button>
+            </p>
           </form>
         )
       ) : null}

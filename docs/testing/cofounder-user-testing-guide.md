@@ -251,7 +251,7 @@ The administrator gets a one-time invitation link from staff. **Never paste the 
 | C-26 | Last administrator rule | Remove Administrator from the only administrator. | "A company must always have at least one administrator. Make someone else an administrator first." | |
 | C-27 | Company members | `/technicians/members`, Remove, "Yes, remove". | Row disappears. Removed person loses access on next request. | |
 | C-28 | Cannot remove last admin | Remove the only administrator. | "The last administrator cannot be removed. Add another administrator first." | |
-| C-29 | Jobs counts | `/jobs`. | Tables "Assignments" and "Work orders by state" with counts (zeros when none). "Count again" refreshes. Counts only, no list of jobs. | |
+| C-29 | Jobs counts | `/jobs`. | Tables "Assignments" and "Work orders by state" with counts; "Show all states" opens the rows at zero. "Refresh" reads again. Counts only, no list of jobs. | |
 | C-30 | Technician-role person | Sign in as a member who is a technician only. | Only Dashboard in menu, message that technician work is in the technician app. Admin URLs say "You do not have access". | |
 | C-31 | Two companies | A person who administers two companies. | "We could not choose your organization" (switching not built). | |
 | C-32 | Sign-out and redirect | Sign out, open `/team`. | Redirects to sign-in. | |

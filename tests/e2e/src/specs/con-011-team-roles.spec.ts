@@ -210,6 +210,11 @@ test('AC: promoting a technician reviews the change, sends the whole role set on
   await openTeam(page);
   const row = rowOf(page, 'abcdef01');
   await row.getByRole('button', { name: 'Change roles of member abcdef01' }).click();
+  // the editor takes the focus from the button it replaces, and gives it back on Cancel
+  await expect(row.getByLabel('Administrator')).toBeFocused();
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await expect(row.getByRole('button', { name: 'Change roles of member abcdef01' })).toBeFocused();
+  await row.getByRole('button', { name: 'Change roles of member abcdef01' }).click();
   // nothing can be reviewed until the selection is a real change
   await expect(row.getByRole('button', { name: 'Review change' })).toBeDisabled();
   await row.getByLabel('Administrator').check();
@@ -223,6 +228,7 @@ test('AC: promoting a technician reviews the change, sends the whole role set on
   await expect(row.getByTestId('change-consequences')).toContainText(
     'applies on their next request',
   );
+  await expect(row.getByRole('group', { name: /^Confirm the roles of member/ })).toBeFocused();
   // going back sends nothing
   await row.getByRole('button', { name: 'Back' }).click();
   expect(world.changes).toHaveLength(0);
