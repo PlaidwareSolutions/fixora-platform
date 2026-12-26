@@ -37,7 +37,7 @@ export function CaseLinkSection({
   const onRefusal = useRefusalHandler(context);
   const about = subject === 'TECHNICIAN' ? 'technician' : 'company';
   return (
-    <section aria-labelledby="case-title" data-section="case-link">
+    <section className="card" aria-labelledby="case-title" data-section="case-link">
       <h2 id="case-title">Operations case</h2>
       {link === undefined ? null : (
         <p role="status" data-testid="case-linked" data-how={link.how}>

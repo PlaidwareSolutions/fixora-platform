@@ -35,7 +35,11 @@ export function NewSetupAddress({ companyId }: { readonly companyId: string }) {
   const { take, panels } = useSetupAddresses();
   if (deps === undefined || !permissions.includes(ACTION_KEY.onboard)) return null;
   return (
-    <section aria-labelledby="setup-address-title" data-section="setup-address">
+    <section
+      className="card single"
+      aria-labelledby="setup-address-title"
+      data-section="setup-address"
+    >
       <h2 id="setup-address-title">Payment setup at the provider</h2>
       {blocked === undefined ? (
         <>

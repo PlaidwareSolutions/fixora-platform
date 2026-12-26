@@ -87,7 +87,8 @@ describe('the record and the no-consequence statements (OD-W6-15 placeholder)', 
   it('shows the subject kind, the category code and its list version; no text field', () => {
     const markup = body(complaint({ subject_kind: 'CONTRACTOR', category_code: 'FIXTURE_CODE' }));
     expect(markup).toContain('The contractor on it');
-    expect(markup).toContain('<code>FIXTURE_CODE</code> (category list v1)');
+    expect(markup).toContain('<code>FIXTURE_CODE</code>');
+    expect(markup).toContain('category list v1');
     expect(markup).not.toContain('<textarea');
   });
 

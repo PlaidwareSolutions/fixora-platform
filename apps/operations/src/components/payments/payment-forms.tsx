@@ -168,7 +168,7 @@ export function ReasonField({
   const field = `${id}-reason`;
   const blank = reason.typed !== '' && !reason.valid;
   return (
-    <>
+    <div className="field wide">
       <label htmlFor={field}>Reason (required)</label>
       <textarea
         id={field}
@@ -190,6 +190,6 @@ export function ReasonField({
           The reason cannot be empty.
         </p>
       ) : null}
-    </>
+    </div>
   );
 }

@@ -8,7 +8,6 @@ import type {
   UnconfirmedRejectionPathListResponse,
 } from '@fixora/api-client';
 import Link from 'next/link';
-import { StateView } from '@fixora/staff-shell';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import {
@@ -35,8 +34,10 @@ import { useShell } from '../../lib/shell-context';
 import { useRefreshTriggers } from '../../lib/use-read';
 import { CaseNotice } from '../cases/case-notice';
 import { OfflineNotice } from '../offline-notice';
-import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
+import { readableCode } from '../../lib/words';
+import { Cell, Coded, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { PageHead, RefreshButton } from '../page-head';
+import { shortRef } from '../review/labels';
 
 /**
  * The service-exception lists (FIX-OPSW-011 Part 2, D-9 to D-12; OD-W5-02 option B): the records the
@@ -80,7 +81,9 @@ export const CLOSE_STATUS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const orNone = (value: string | null, none = 'None'): ReactNode =>
-  value === null ? none : <code>{value}</code>;
+  value === null ? none : <Coded code={value} />;
+const stateOf = (state: string | null): ReactNode =>
+  state === null ? 'None' : <span className="chip">{readableCode(state)}</span>;
 const ref = (id: string | null): ReactNode => (id === null ? 'None' : <code>{shortRef(id)}</code>);
 
 /** What a list tells the page: a read in flight, and a refusal that needs the second factor. */
@@ -142,7 +145,7 @@ function ListPage<T extends { readonly next_after: string | null }>({
   // the second factor is asked once, by the page (review L-2)
   const notice =
     refusal === undefined || secondFactor !== undefined ? null : <CaseNotice refusal={refusal} />;
-  if (state.phase === 'loading') return <p role="status">Reading the list.</p>;
+  if (state.phase === 'loading') return <Loading>Reading the list.</Loading>;
   if (state.phase === 'failed') {
     return (
       <>
@@ -162,30 +165,33 @@ function ListPage<T extends { readonly next_after: string | null }>({
     <>
       {notice}
       {count(state.data) === 0 ? (
-        <p data-testid={`${id}-empty`}>
+        <p className="nothing" data-testid={`${id}-empty`}>
           {first ? 'Nothing is waiting on this list.' : 'This page is empty.'}
         </p>
       ) : (
         children(state.data)
       )}
-      <p>
-        {first ? null : (
-          <button type="button" className="secondary" disabled={busy} onClick={onFirst}>
-            First page
-          </button>
-        )}{' '}
-        {next === null ? null : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              onNext(next);
-            }}
-          >
-            Next page
-          </button>
-        )}
-      </p>
+      {first && next === null ? null : (
+        <div className="actions">
+          {first ? null : (
+            <button type="button" className="secondary" disabled={busy} onClick={onFirst}>
+              First page
+            </button>
+          )}
+          {next === null ? null : (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                onNext(next);
+              }}
+            >
+              Next page
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -200,9 +206,11 @@ function ListSection<T extends { readonly next_after: string | null }>({
   const after = cursors.at(-1);
   const { id } = props;
   return (
-    <section aria-labelledby={`${id}-title`} data-list={id}>
-      <h2 id={`${id}-title`}>{title}</h2>
-      <p>{about}</p>
+    <section className="card check-list" aria-labelledby={`${id}-title`} data-list={id}>
+      <div className="check-list-head">
+        <h2 id={`${id}-title`}>{title}</h2>
+        <p className="help">{about}</p>
+      </div>
       <ListPage
         key={after ?? 'first'}
         {...props}
@@ -221,63 +229,56 @@ function ListSection<T extends { readonly next_after: string | null }>({
 
 export function NeedsPersonTable({ data }: { readonly data: NeedsPersonRecordListResponse }) {
   return (
-    <table>
-      <caption>Oldest first, as the server listed them</caption>
-      <thead>
-        <tr>
-          <th scope="col">Record</th>
-          <th scope="col">What happened</th>
-          <th scope="col">Code</th>
-          <th scope="col">Request</th>
-          <th scope="col">Work order</th>
-          <th scope="col">Work order state</th>
-          <th scope="col">Recorded</th>
+    <Records
+      label="List: Records a person must resolve"
+      caption="Oldest first"
+      columns={[
+        'Record',
+        'What happened',
+        'Code',
+        'Request',
+        'Work order',
+        'Work order state',
+        'Recorded',
+      ]}
+    >
+      {data.records.map((r) => (
+        <tr role="row" key={r.record_id} data-record={r.record_id}>
+          <RowHead>{ref(r.record_id)}</RowHead>
+          <Cell label="What happened">{label(NEEDS_PERSON_KIND, r.kind)}</Cell>
+          <Cell label="Code">{orNone(r.error_code)}</Cell>
+          <Cell label="Request">{ref(r.service_request_id)}</Cell>
+          <Cell label="Work order">{ref(r.work_order_id)}</Cell>
+          <Cell label="Work order state">{stateOf(r.work_order_state)}</Cell>
+          <Cell label="Recorded">
+            <When iso={r.recorded_at} />
+          </Cell>
         </tr>
-      </thead>
-      <tbody>
-        {data.records.map((r) => (
-          <tr key={r.record_id} data-record={r.record_id}>
-            <th scope="row">{ref(r.record_id)}</th>
-            <td>{label(NEEDS_PERSON_KIND, r.kind)}</td>
-            <td>{orNone(r.error_code)}</td>
-            <td>{ref(r.service_request_id)}</td>
-            <td>{ref(r.work_order_id)}</td>
-            <td>{r.work_order_state ?? 'None'}</td>
-            <td>{when(r.recorded_at)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      ))}
+    </Records>
   );
 }
 
 export function RefusedCompletionTable({ data }: { readonly data: RefusedCompletionListResponse }) {
   return (
-    <table>
-      <caption>Oldest first; each row is one refused attempt and the refusal still stands</caption>
-      <thead>
-        <tr>
-          <th scope="col">Work order</th>
-          <th scope="col">Why</th>
-          <th scope="col">Code</th>
-          <th scope="col">Version read</th>
-          <th scope="col">State now</th>
-          <th scope="col">Attempted</th>
+    <Records
+      label="List: Refused completions"
+      caption="Oldest first; each row is one refused attempt and the refusal still stands"
+      columns={['Work order', 'Why', 'Code', 'Version read', 'State now', 'Attempted']}
+    >
+      {data.refused_completions.map((r) => (
+        <tr role="row" key={r.record_id} data-record={r.record_id}>
+          <RowHead>{ref(r.work_order_id)}</RowHead>
+          <Cell label="Why">{label(COMPLETION_BASIS, r.basis)}</Cell>
+          <Cell label="Code">{orNone(r.refusal_code)}</Cell>
+          <Cell label="Version read">{r.work_order_version}</Cell>
+          <Cell label="State now">{stateOf(r.work_order_state)}</Cell>
+          <Cell label="Attempted">
+            <When iso={r.attempted_at} />
+          </Cell>
         </tr>
-      </thead>
-      <tbody>
-        {data.refused_completions.map((r) => (
-          <tr key={r.record_id} data-record={r.record_id}>
-            <th scope="row">{ref(r.work_order_id)}</th>
-            <td>{label(COMPLETION_BASIS, r.basis)}</td>
-            <td>{orNone(r.refusal_code)}</td>
-            <td>{r.work_order_version}</td>
-            <td>{r.work_order_state ?? 'None'}</td>
-            <td>{when(r.attempted_at)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      ))}
+    </Records>
   );
 }
 
@@ -287,29 +288,23 @@ export function RejectionPathTable({
   readonly data: UnconfirmedRejectionPathListResponse;
 }) {
   return (
-    <table>
-      <caption>Oldest choice first</caption>
-      <thead>
-        <tr>
-          <th scope="col">Work order</th>
-          <th scope="col">Technician’s choice</th>
-          <th scope="col">Chosen</th>
-          <th scope="col">Version</th>
-          <th scope="col">Can it be confirmed</th>
+    <Records
+      label="List: Rejection paths"
+      caption="Oldest choice first"
+      columns={['Work order', 'Technician’s choice', 'Chosen', 'Version', 'Can it be confirmed']}
+    >
+      {data.rejection_paths.map((r) => (
+        <tr role="row" key={r.work_order_id} data-record={r.work_order_id}>
+          <RowHead>{ref(r.work_order_id)}</RowHead>
+          <Cell label="Technician’s choice">{label(PATH_CHOICE, r.choice)}</Cell>
+          <Cell label="Chosen">
+            <When iso={r.chosen_at} />
+          </Cell>
+          <Cell label="Version">{r.work_order_version}</Cell>
+          <Cell label="Can it be confirmed">{label(PATH_LIVENESS, r.liveness)}</Cell>
         </tr>
-      </thead>
-      <tbody>
-        {data.rejection_paths.map((r) => (
-          <tr key={r.work_order_id} data-record={r.work_order_id}>
-            <th scope="row">{ref(r.work_order_id)}</th>
-            <td>{label(PATH_CHOICE, r.choice)}</td>
-            <td>{when(r.chosen_at)}</td>
-            <td>{r.work_order_version}</td>
-            <td>{label(PATH_LIVENESS, r.liveness)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      ))}
+    </Records>
   );
 }
 
@@ -322,49 +317,53 @@ export function EndedAssignmentTable({
     <>
       {data.reason_codes === null ? (
         <p className="notice" data-testid="close-reasons-none">
-          No close reason is composed, so the server closes none of these yet.
+          No close reason is set up, so none of these can be closed yet.
         </p>
       ) : (
-        <p>
+        <p className="help">
           The close accepts these reasons now:{' '}
           <span data-testid="close-reasons">
             {data.reason_codes.map((code, index) => (
               <span key={code}>
                 {index === 0 ? null : ', '}
-                <code>{code}</code>
+                <Coded code={code} />
               </span>
             ))}
           </span>
           .
         </p>
       )}
-      <table>
-        <caption>Oldest entry into its current state first</caption>
-        <thead>
-          <tr>
-            <th scope="col">Work order</th>
-            <th scope="col">State</th>
-            <th scope="col">In this state since</th>
-            <th scope="col">Assignment ended</th>
-            <th scope="col">End reason</th>
-            <th scope="col">Recorded path</th>
-            <th scope="col">Can it be closed</th>
+      <Records
+        label="List: Work orders whose assignment ended"
+        caption="Oldest entry into its current state first"
+        columns={[
+          'Work order',
+          'State',
+          'In this state since',
+          'Assignment ended',
+          'End reason',
+          'Recorded path',
+          'Can it be closed',
+        ]}
+      >
+        {data.work_orders.map((r) => (
+          <tr role="row" key={r.work_order_id} data-record={r.work_order_id}>
+            <RowHead>{ref(r.work_order_id)}</RowHead>
+            <Cell label="State">{stateOf(r.state)}</Cell>
+            <Cell label="In this state since">
+              <When iso={r.state_changed_at} />
+            </Cell>
+            <Cell label="Assignment ended">
+              {r.assignment_ended_at === null ? 'Not known' : <When iso={r.assignment_ended_at} />}
+            </Cell>
+            <Cell label="End reason">{orNone(r.assignment_end_reason, 'Not recorded')}</Cell>
+            <Cell label="Recorded path">
+              {r.recorded_path === null ? 'None' : label(PATH_CHOICE, r.recorded_path)}
+            </Cell>
+            <Cell label="Can it be closed">{label(CLOSE_STATUS, r.status)}</Cell>
           </tr>
-        </thead>
-        <tbody>
-          {data.work_orders.map((r) => (
-            <tr key={r.work_order_id} data-record={r.work_order_id}>
-              <th scope="row">{ref(r.work_order_id)}</th>
-              <td>{r.state}</td>
-              <td>{when(r.state_changed_at)}</td>
-              <td>{r.assignment_ended_at === null ? 'Not known' : when(r.assignment_ended_at)}</td>
-              <td>{orNone(r.assignment_end_reason, 'Not recorded')}</td>
-              <td>{r.recorded_path === null ? 'None' : label(PATH_CHOICE, r.recorded_path)}</td>
-              <td>{label(CLOSE_STATUS, r.status)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+        ))}
+      </Records>
     </>
   );
 }
@@ -377,50 +376,54 @@ export function JobFailureTable({
   readonly casesLinked: boolean;
 }) {
   return (
-    <table>
-      <caption>Open failures, newest last failure first</caption>
-      <thead>
-        <tr>
-          <th scope="col">Job type</th>
-          <th scope="col">Record</th>
-          <th scope="col">Last error code</th>
-          <th scope="col">Attempts</th>
-          <th scope="col">First failed</th>
-          <th scope="col">Last failed</th>
-          <th scope="col">Case</th>
-          <th scope="col">Withheld by the server</th>
+    <Records
+      label="List: Job failures"
+      caption="Open failures, newest last failure first"
+      columns={[
+        'Job type',
+        'Record',
+        'Last error code',
+        'Attempts',
+        'First failed',
+        'Last failed',
+        'Case',
+        'Held back',
+      ]}
+    >
+      {data.job_failures.map((r) => (
+        <tr role="row" key={r.job_failure_id} data-record={r.job_failure_id}>
+          <RowHead>{orNone(r.job_type, 'Withheld')}</RowHead>
+          <Cell label="Record">
+            {r.entity_type === null ? 'None' : <code>{r.entity_type}</code>} {ref(r.entity_id)}
+          </Cell>
+          <Cell label="Last error code">{orNone(r.last_error_code, 'Withheld')}</Cell>
+          <Cell label="Attempts">{r.attempt_count}</Cell>
+          <Cell label="First failed">
+            <When iso={r.first_failed_at} />
+          </Cell>
+          <Cell label="Last failed">
+            <When iso={r.last_failed_at} />
+          </Cell>
+          <Cell label="Case">
+            {r.ops_case_id === null ? (
+              'None'
+            ) : casesLinked ? (
+              <Link
+                href={`/ops/cases/${r.ops_case_id}`}
+                aria-label={`Open case ${shortRef(r.ops_case_id)}`}
+              >
+                {shortRef(r.ops_case_id)}
+              </Link>
+            ) : (
+              <code>{shortRef(r.ops_case_id)}</code>
+            )}
+          </Cell>
+          <Cell label="Held back">
+            {r.withheld.length === 0 ? 'Nothing' : r.withheld.join(', ')}
+          </Cell>
         </tr>
-      </thead>
-      <tbody>
-        {data.job_failures.map((r) => (
-          <tr key={r.job_failure_id} data-record={r.job_failure_id}>
-            <th scope="row">{orNone(r.job_type, 'Withheld')}</th>
-            <td>
-              {r.entity_type === null ? 'None' : <code>{r.entity_type}</code>} {ref(r.entity_id)}
-            </td>
-            <td>{orNone(r.last_error_code, 'Withheld')}</td>
-            <td>{r.attempt_count}</td>
-            <td>{when(r.first_failed_at)}</td>
-            <td>{when(r.last_failed_at)}</td>
-            <td>
-              {r.ops_case_id === null ? (
-                'None'
-              ) : casesLinked ? (
-                <Link
-                  href={`/ops/cases/${r.ops_case_id}`}
-                  aria-label={`Open case ${shortRef(r.ops_case_id)}`}
-                >
-                  {shortRef(r.ops_case_id)}
-                </Link>
-              ) : (
-                <code>{shortRef(r.ops_case_id)}</code>
-              )}
-            </td>
-            <td>{r.withheld.length === 0 ? 'Nothing' : r.withheld.join(', ')}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      ))}
+    </Records>
   );
 }
 
@@ -428,8 +431,7 @@ export function JobFailureTable({
 const noRead = (): void => undefined;
 
 export function ExceptionLists() {
-  const shell = useShell();
-  const { permissions = [] } = shell;
+  const { permissions = [] } = useShell();
   const { reporter } = useServices();
   const offline = useRefreshTriggers(noRead);
   const [tick, setTick] = useState(0);
@@ -450,34 +452,27 @@ export function ExceptionLists() {
 
   return (
     <>
-      <h1>Service exceptions</h1>
-      <NotForRealData />
-      <p>
-        Records the server says a person must look at. This page only reads: each record is resolved
-        through its owning command, from its case where a manual action exists, or through the staff
-        script.
-      </p>
-      {secondFactor === undefined ? null : (
-        <>
-          <StateView state="second_factor_required" reference={secondFactor.reference} />
-          {shell.retryAccess === undefined ? null : (
-            <button type="button" onClick={shell.retryAccess}>
-              Enter the code
-            </button>
-          )}
-        </>
-      )}
-      <p>
-        <button
-          type="button"
-          disabled={anyBusy}
-          onClick={() => {
+      <PageHead
+        title="Service exceptions"
+        lead="Records a person must look at. Nothing can be changed on this page."
+      >
+        <RefreshButton
+          busy={anyBusy}
+          onRefresh={() => {
             setTick((value) => value + 1);
           }}
-        >
-          Refresh
-        </button>
-      </p>
+        />
+      </PageHead>
+      <details className="more">
+        <summary>How a record is resolved</summary>
+        <p>
+          Each record is resolved through its owning command, from its case where a manual action
+          exists, or through the staff script.
+        </p>
+      </details>
+      {secondFactor === undefined ? null : (
+        <SecondFactorNeeded reference={secondFactor.reference} />
+      )}
       {offline ? (
         <OfflineNotice>The lists are read again when you are back online.</OfflineNotice>
       ) : null}

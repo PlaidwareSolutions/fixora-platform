@@ -7,7 +7,7 @@ import type { LiveState } from '../lib/use-live-refresh';
 export function LiveStatus({ state }: { readonly state: LiveState }) {
   if (state === 'off') return null;
   return (
-    <p role="status" data-testid="live-status" data-live={state}>
+    <p role="status" className="live" data-testid="live-status" data-live={state}>
       {state === 'on'
         ? 'Live: this screen is read again when something changes.'
         : 'Live refresh is not connected. Use Refresh to read again.'}

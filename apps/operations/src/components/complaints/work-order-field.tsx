@@ -22,6 +22,7 @@ export function WorkOrderField({
   const trimmed = value.trim().toLowerCase();
   return (
     <form
+      className="card search-card"
       aria-label={label}
       onSubmit={(event) => {
         event.preventDefault();

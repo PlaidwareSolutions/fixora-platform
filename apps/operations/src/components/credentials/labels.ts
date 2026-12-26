@@ -35,6 +35,15 @@ export const CREDENTIAL_STATUS: Readonly<Record<SupplyCredentialResponse['status
   EXPIRED: 'Expired',
 };
 
+/** Only a final answer has a tint; a credential still under way has none. */
+export const CREDENTIAL_TONE: Readonly<
+  Partial<Record<SupplyCredentialResponse['status'], 'good' | 'stop'>>
+> = {
+  VERIFIED: 'good',
+  REJECTED: 'stop',
+  EXPIRED: 'stop',
+};
+
 export const CREDENTIAL_KIND: Readonly<Record<SupplyCredentialResponse['kind'], string>> = {
   LICENSE: 'Licence',
   INSURANCE: 'Insurance',
