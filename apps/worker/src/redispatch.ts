@@ -14,10 +14,10 @@ import {
 import {
   type WatchedEvent,
   type WatchedEventsPosition,
+  readEverParked,
   readOpenJobFailureKeys,
   readWatchedEvents,
   recordJobFailure,
-  redeliveryAnchor,
   settleRedispatch,
 } from '@fixora/platform-outbox';
 import {
@@ -148,13 +148,6 @@ export function isKeptOut(
   );
 }
 
-/**
- * The earliest an event can have been applied: a parked event that an operator restarted is published
- * long after it was recorded, but a publish that timed out may have arrived before (G-PROD-006-2).
- */
-const anchorOf = (event: WatchedEvent): number =>
-  redeliveryAnchor(new Date(event.envelope.recorded_at), event.publishedAt).getTime();
-
 const pair = (consumer: string, eventId: string): string => `${consumer}|${eventId}`;
 
 export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob {
@@ -233,13 +226,24 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
         const ids = page.map((e) => e.envelope.event_id);
         const reading = page.flatMap((e) => readers(e));
         const names = [...new Set(reading.map((c) => c.name))];
-        const [processed, owned] = await database.transaction(async (tx) => [
+        const recordedLongAgo = (event: WatchedEvent): boolean =>
+          Date.parse(event.envelope.recorded_at) < expiryBefore;
+        const [processed, owned, parkedBefore] = await database.transaction(async (tx) => [
           await readProcessedEvents(tx, { consumers: names, eventIds: ids }),
           await readOpenJobFailureKeys(tx, {
             jobTypes: [...new Set(reading.flatMap((c) => c.failureJobTypes))],
             jobIds: ids,
           }),
+          await readEverParked(
+            tx,
+            page.filter(recordedLongAgo).map((e) => e.envelope.event_id),
+          ),
         ]);
+        // An event counts from its publication. One that was parked and restarted counts from when it
+        // was recorded: a publish that timed out may have arrived long before this one (G-PROD-006-2)
+        const isPastCutoff = (event: WatchedEvent): boolean =>
+          event.publishedAt.getTime() < expiryBefore ||
+          (recordedLongAgo(event) && parkedBefore.has(event.envelope.event_id));
         // who is still owed each event: reads the version, no marker, no open record
         const owedBy = (event: WatchedEvent): Reader[] =>
           readers(event).filter(
@@ -253,7 +257,7 @@ export function createRedispatchJob(options: RedispatchJobOptions): ScheduledJob
         for (const event of page) {
           const owed = owedBy(event);
           if (owed.length === 0) settle.push(event.envelope.event_id);
-          else if (anchorOf(event) < expiryBefore) toRecord.push({ event, owed });
+          else if (isPastCutoff(event)) toRecord.push({ event, owed });
           else candidates.push({ event, owed });
         }
         // PostgreSQL decisions first, in one transaction: settle the finished rows and record the

@@ -102,7 +102,7 @@ export type {
   PublishedEvent,
 } from './redelivery.js';
 // G-PROD-006-2: the operator's restart of one parked event
-export { restartParkedEvent } from './restart.js';
+export { readEverParked, restartParkedEvent } from './restart.js';
 export type { ParkedEventRestartInput, ParkedEventRestartResult } from './restart.js';
 // FIX-INT-004 D-6: the replay read of recorded events (reference, type, instant and market only)
 export {

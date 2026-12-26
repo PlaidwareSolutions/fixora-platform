@@ -71,6 +71,20 @@ export async function restartParkedEvent(
   });
 }
 
+/** The events among these that the dispatcher parked at some time, whether or not restarted since. */
+export async function readEverParked(
+  tx: Transaction,
+  eventIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  assertTransaction(tx, 'readEverParked');
+  if (eventIds.length === 0) return new Set();
+  const found = await tx.query<{ job_id: string } & QueryRow>(WAS_EVER_PARKED_SQL, [
+    OUTBOX_DISPATCH_JOB_TYPE,
+    eventIds,
+  ]);
+  return new Set(found.rows.map((row) => row.job_id));
+}
+
 /**
  * Whether a due event must not be published any more: it was parked before (its failure record, open
  * or resolved, is the trace) and is past the restart deadline, for instance because the worker was
@@ -82,6 +96,5 @@ export async function isPastRestart(
   markerWindow: MarkerWindow | null,
 ): Promise<boolean> {
   if (!isPastRedeliveryDeadline(event.recordedAt, event.now, markerWindow)) return false;
-  const found = await tx.query(WAS_EVER_PARKED_SQL, [OUTBOX_DISPATCH_JOB_TYPE, event.eventId]);
-  return found.rows.length > 0;
+  return (await readEverParked(tx, [event.eventId])).has(event.eventId);
 }

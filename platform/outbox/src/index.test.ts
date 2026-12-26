@@ -47,6 +47,7 @@ describe('the entry points', () => {
       'parkEvent',
       'readDispatchFailures',
       'readEventRedelivery',
+      'readEverParked', // G-PROD-006-2
       'readNewestRecordedEventOfTypes', // FIX-INT-004 D-6: the replay read
       'readOpenJobFailureKeys',
       'readOpenJobFailures',
