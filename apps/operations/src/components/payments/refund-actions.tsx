@@ -1,0 +1,182 @@
+'use client';
+
+import type { StaffPaymentResponse } from '@fixora/api-client';
+
+import { amountText, readAmount } from '../../lib/payments/money';
+import type { PaymentIntent } from '../../lib/payments/offer';
+import { paymentScope, sendRefundAgain, withdrawRefund } from '../../lib/payments/payment-api';
+import type { ProviderRead } from '../../lib/payments/read-offer';
+import { type Refund, type RefundOffer, alreadyListed } from '../../lib/payments/refund-offer';
+import { when } from '../review/labels';
+import {
+  ASKED,
+  MOVES_NO_MONEY,
+  NEEDS_SIGN_IN,
+  PaymentCommand,
+  type PaymentContext,
+  ReasonField,
+  useExceptionReport,
+  useReason,
+} from './payment-forms';
+import { CheckAtProviderForm, ConfirmReadForm } from './provider-read-forms';
+
+/**
+ * The commands of a refund that did not go through (FIX-OPSW-008, the refund buttons): send it again,
+ * withdraw it, check it with the provider, and record that it was paid. Each says which refund it is
+ * about, its amount and its effect before it is confirmed.
+ */
+
+interface RefundProps {
+  readonly context: PaymentContext;
+  readonly payment: StaffPaymentResponse;
+  readonly refund: Refund;
+}
+
+const nameOf = (refund: Refund): string =>
+  `${amountText(refund.amount)}, asked for ${when(refund.requested_at)}`;
+
+/** A press is never kept over a reload: the first one ends this refund, so a second is refused. */
+function SendAgainForm({
+  context,
+  payment,
+  refund,
+  request,
+}: RefundProps & { readonly request: PaymentIntent }) {
+  const id = `refund-send-again-${refund.id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  const shown = amountText(refund.amount);
+  const declined = request.provider_answer.status === 'DECLINED';
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="send_refund_again"
+      title={
+        declined
+          ? `Send the declined refund again: ${shown}`
+          : `Send the refund that the provider did not take again: ${shown}`
+      }
+      statement={`The provider ${declined ? 'declined' : 'did not take'} the refund of ${nameOf(refund)}. This makes a new refund of exactly ${shown} to the customer’s card, and the first one no longer counts. A refund cannot be taken back. The server refuses it if anything says that the first one was paid.${alreadyListed(payment, refund)} ${NEEDS_SIGN_IN}`}
+      valid={reason.valid && readAmount(refund.amount) !== undefined}
+      send={() =>
+        sendRefundAgain(context.deps, payment.id, refund.id, payment.version, reason.toSend)
+      }
+      onOk={() => {
+        reason.set('');
+        return ASKED;
+      }}
+    >
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+function WithdrawForm({ context, payment, refund }: RefundProps) {
+  const id = `refund-withdraw-${refund.id}`;
+  const reason = useReason(`${paymentScope(payment.id)}:${id}`);
+  const settled = useExceptionReport();
+  const shown = amountText(refund.amount);
+  return (
+    <PaymentCommand
+      context={context}
+      id={id}
+      reportAs="withdraw_refund"
+      title={`Withdraw the refund that was never sent: ${shown}`}
+      statement={`Fixora never sent the refund of ${nameOf(refund)}. This withdraws it: the customer does not get this ${shown}, it no longer counts, and its open item is closed. The provider is not asked. It cannot be undone, but a new refund can be made. ${MOVES_NO_MONEY} ${NEEDS_SIGN_IN}`}
+      valid={reason.valid}
+      send={() =>
+        withdrawRefund(context.deps, payment.id, refund.id, payment.version, reason.toSend)
+      }
+      onOk={() => {
+        reason.set('');
+        settled();
+        return 'The refund is withdrawn. Nothing was sent to the provider.';
+      }}
+    >
+      <ReasonField id={id} reason={reason} />
+    </PaymentCommand>
+  );
+}
+
+const FOUND: Readonly<Record<ProviderRead['found'], string>> = Object.freeze({
+  SUCCEEDED: 'The provider showed it as paid',
+  DECLINED: 'The provider showed it as declined',
+  NOTHING: 'The provider gave no clear answer about it',
+});
+
+function CheckForm({
+  context,
+  payment,
+  refund,
+  request,
+}: RefundProps & { readonly request: PaymentIntent }) {
+  const read = request.provider_read;
+  return (
+    <CheckAtProviderForm
+      context={context}
+      payment={payment}
+      request={request}
+      id={`refund-check-${refund.id}`}
+      testId={`refund-read-${refund.id}`}
+      reportAs="check_refund"
+      title={`Check with the provider: refund of ${amountText(refund.amount)}`}
+      about={`what became of the refund of ${nameOf(refund)}`}
+      next="If the provider shows it as paid, a person confirms that next."
+      found={read === null ? undefined : FOUND[read.found]}
+    />
+  );
+}
+
+/**
+ * The amount is the request's own: the server records a read as paid only when the provider shows
+ * exactly that amount, so nothing here was typed for this step.
+ */
+function ConfirmPaidForm({
+  context,
+  payment,
+  refund,
+  request,
+  read,
+}: RefundProps & { readonly request: PaymentIntent; readonly read: ProviderRead }) {
+  const shown = amountText(request.amount);
+  return (
+    <ConfirmReadForm
+      context={context}
+      payment={payment}
+      request={request}
+      read={read}
+      id={`refund-confirm-${refund.id}`}
+      testId={`refund-found-${refund.id}`}
+      reportAs="confirm_refund_paid"
+      title={`Confirm that the refund was paid: ${shown}`}
+      found={`Asked ${when(read.read_at)}, the provider showed this refund as paid, with exactly ${shown}.`}
+      effect={`Confirming records the refund of ${nameOf(refund)} as paid under your name, and closes the open items about it.`}
+      valid={readAmount(request.amount) !== undefined}
+    />
+  );
+}
+
+/** What one refund offers to this person; a permission that is missing takes its buttons away. */
+export function RefundActions({
+  offer,
+  mayRefund,
+  mayReconcile,
+  ...props
+}: RefundProps & {
+  readonly offer: RefundOffer;
+  readonly mayRefund: boolean;
+  readonly mayReconcile: boolean;
+}) {
+  if (offer.request === undefined) return null;
+  const { request, again, withdraw, check, confirm } = offer;
+  return (
+    <>
+      {mayReconcile && confirm !== undefined ? (
+        <ConfirmPaidForm key={confirm.id} {...props} request={request} read={confirm} />
+      ) : null}
+      {mayReconcile && check ? <CheckForm {...props} request={request} /> : null}
+      {mayRefund && again ? <SendAgainForm {...props} request={request} /> : null}
+      {mayRefund && withdraw ? <WithdrawForm {...props} /> : null}
+    </>
+  );
+}

@@ -90,7 +90,7 @@ If the worker stopped between the delivery and writing the outcome, the next run
 
 (G-PROD-006-2; owner decision of 2026-12-25.) An event the dispatcher could not put on its queue after every attempt is **parked**: `outbox.backlog.parked` counts it, and nothing starts it by itself. `restartParkedEvent` makes it due again. It then goes to **every** consumer, not one; each applies it at most once, also when an attempt that timed out had arrived after all. The event itself is never changed.
 
-**It arrives late, and behind newer events.** When several parked events belong to one record (`entity_type`, `entity_id`), start the oldest first (by `first_failed_at`) and check that it is not parked again before the next. A homeowner may get an in-app notice about something up to 30 days old: consider that before you start it, and say in the reason why it is still wanted.
+**It arrives late, and behind newer events.** When several parked events belong to one record (`entity_type`, `entity_id`), start the oldest first (`first_failed_at` is when it was parked, so this is usually, not always, the oldest event) and check that it is not parked again before the next. A homeowner may get an in-app notice about something up to 30 days old: consider that before you start it, and say in the reason why it is still wanted.
 
 **Who:** the same administrators as above: `event.redeliver` (`platform_admin` only), two factor kinds, a sign-in within the last 15 minutes. Each restart writes an audit row `event.parked.restart` with the operator, the event, how it had failed and the reason.
 

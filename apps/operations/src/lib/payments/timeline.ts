@@ -59,6 +59,13 @@ export function paymentTimeline(payment: StaffPaymentResponse): readonly Timelin
         text: `${amountText(refund.amount)} was refunded.`,
       });
     }
+    if (refund.failed_at !== undefined) {
+      entries.push({
+        id: `refund-ended-${refund.id}`,
+        at: refund.failed_at,
+        text: `The refund of ${amountText(refund.amount)} was given up: it was sent again or withdrawn.`,
+      });
+    }
   }
   for (const dispute of payment.disputes) {
     entries.push({

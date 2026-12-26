@@ -92,9 +92,12 @@ export interface IntentDto {
   readonly resolution: string | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  /** The refund this request is for; `null` for every other request. */
+  readonly refund_id: string | null;
   /**
-   * G-COM-005-13: what the provider showed when a person last asked about this refund after its
-   * request was closed, for a person to confirm; `null` when nobody asked.
+   * G-COM-005-12, G-COM-005-13: what the provider's own record showed when a person last asked about
+   * this charge or refund, whose request ended without a result, for a person to confirm; `null` when
+   * nobody asked. For a hold of another amount than asked (G-COM-005-15) `DECLINED` says that it is gone.
    */
   readonly provider_read: {
     readonly id: string;
@@ -180,7 +183,7 @@ export interface StaffPaymentFacts extends PaymentFacts {
   readonly payoutsTruncated: boolean;
   /** What the provider answered to each intent, by its operation id. */
   readonly answers: ReadonlyMap<string, ProviderAnswerDto>;
-  /** The latest read a person asked for, by operation id; a refund's only. */
+  /** The latest read a person asked for, by operation id. */
   readonly reads: ReadonlyMap<string, ClosedCallRead>;
 }
 
@@ -297,6 +300,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           resolution: i.resolution,
           resolved_at: isoOrNull(i.resolvedAt),
           reconciliation_item_id: i.reconciliationItemId,
+          refund_id: i.refundId,
           provider_read: toProviderRead(facts.reads.get(i.operationId)),
           provider_answer: answerTo(facts, i.operationId),
         }),
