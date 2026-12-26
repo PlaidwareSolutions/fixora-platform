@@ -269,6 +269,8 @@ main .service-rows {
   padding: 0.875rem 1rem 0.75rem;
 }
 .appearance-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 1rem;
