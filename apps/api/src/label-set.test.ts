@@ -40,7 +40,7 @@ describe('the synthetic label set', () => {
 describe('how one field is counted', () => {
   test.each([
     ['the printed value', 'model', 'AB-1', clear('AB-1'), 'RIGHT'],
-    ['the printed value, unsure', 'model', 'AB-1', unsure('AB-1'), 'RIGHT'],
+    ['the printed value, unsure', 'model', 'AB-1', unsure('AB-1'), 'RIGHT_UNSURE'],
     ['the make in other capitals', 'make', 'Quillon', clear('QUILLON'), 'RIGHT'],
     ['the model in other capitals', 'model', 'OP-T199i', clear('OP-T199I'), 'WRONG_CLEAR'],
     ['an O for a zero', 'serialNumber', 'SYN0', clear('SYNO'), 'WRONG_CLEAR'],
@@ -74,14 +74,24 @@ describe('the report', () => {
     expect(scoresOf(answers)).toEqual({
       make: { RIGHT: 2, FAILED: 1 },
       model: { WRONG_CLEAR: 1, RIGHTLY_EMPTY: 1, FAILED: 1 },
-      serialNumber: { RIGHT: 1, MISSED: 1, FAILED: 1 },
+      serialNumber: { RIGHT_UNSURE: 1, MISSED: 1, FAILED: 1 },
     });
+  });
+
+  test('a reader that is right but unsure of everything does not look like a perfect one', () => {
+    const all = (say: typeof clear | typeof unsure): [LabelTruth, LabelAnswer][] => [
+      [truth('a', 'M-1'), { make: say('Northvale'), model: say('M-1'), serialNumber: say('SYN1') }],
+    ];
+    expect(scoresOf(all(clear)).model).toEqual({ RIGHT: 1 });
+    expect(scoresOf(all(unsure)).model).toEqual({ RIGHT_UNSURE: 1 });
+    expect(reportOf('x', all(clear))).not.toContain('- a (');
+    expect(reportOf('x', all(unsure))).toContain('- a (HVAC, clean): make RIGHT_UNSURE');
   });
 
   test('names the labels that were not read right, says who answered, and gives no verdict', () => {
     const report = reportOf('a scripted provider', answers);
     expect(report).toContain('Answered by a scripted provider. 3 labels.');
-    expect(report).toContain('| model | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |');
+    expect(report).toContain('| model | 0 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |');
     expect(report).toContain('a (HVAC, clean): model WRONG_CLEAR');
     expect(report).toContain('c (HVAC, clean): FAILED');
     expect(report).not.toMatch(/%|pass|good enough/i);

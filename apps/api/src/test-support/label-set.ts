@@ -32,6 +32,8 @@ export const labelPhoto = (id: string): Buffer => readFileSync(join(FOLDER, `${i
 
 const SCORES = [
   'RIGHT',
+  /** Right, but the person is told to check it: a reader unsure of everything must not look perfect. */
+  'RIGHT_UNSURE',
   'RIGHTLY_EMPTY',
   /** The harmful ones: the person is not told to check the value. */
   'WRONG_CLEAR',
@@ -55,7 +57,8 @@ export function scoreField(
     field === 'make'
       ? answered.value.toLowerCase() === expected.toLowerCase()
       : answered.value === expected;
-  return same ? 'RIGHT' : `WRONG_${answered.confidence}`;
+  if (!same) return `WRONG_${answered.confidence}`;
+  return answered.confidence === 'CLEAR' ? 'RIGHT' : 'RIGHT_UNSURE';
 }
 
 type Answered = readonly (readonly [LabelTruth, LabelAnswer])[];
