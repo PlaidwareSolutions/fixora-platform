@@ -2,9 +2,13 @@ import type { Transaction } from '@fixora/platform-database';
 import { money } from '@fixora/money';
 import type { PaymentDisputeStage, PaymentProviderFact } from '@fixora/platform-payments';
 
-import type { Payment } from '../../domain/aggregates/model.js';
+import type { DisputeReport, Payment } from '../../domain/aggregates/model.js';
 import type { FactSource } from '../../domain/state-machines/common.js';
-import { shownOpenAfterWin } from '../../domain/state-machines/dispute-result.js';
+import {
+  agreesWithWin,
+  checkStands,
+  shownOpenAfterWin,
+} from '../../domain/state-machines/dispute-result.js';
 import { openDispute, resolveDispute } from '../../domain/state-machines/payment-operations.js';
 import type { DisputeOutcome } from '../../domain/value-objects/vocabulary.js';
 import type { CommerceEventActor } from '../ports/ports.js';
@@ -28,9 +32,12 @@ import { type CommerceRuntime, handOver } from './runtime.js';
  * - any other report about a recorded dispute is kept with the payment and changes nothing. When it
  *   shows the dispute open at or after the time the homeowner lost, the payout stays refused for good
  *   (amendment of 2026-12-24, statement 2c), so one `PROVIDER_FACT_REFUSED` item tells a person. The
- *   same item is opened with the closing when such a report came first;
- * - what the rules refuse (the payment is not `CAPTURED`, the amount exceeds the capture, a second
- *   dispute, a fact that needs a person) opens one `PROVIDER_FACT_REFUSED` item, and nothing moves.
+ *   same item is opened with the closing when such a report came first, and by the report that ends
+ *   what a staff check allowed (G-COM-005-5);
+ * - one more dispute of a payment already `DISPUTED` is recorded beside the first (G-COM-005-5): the
+ *   payment keeps its state, and the new dispute has its own events and items;
+ * - what the rules refuse (the payment is neither `CAPTURED` nor `DISPUTED`, the amount exceeds the
+ *   capture, another outcome for a resolved dispute, a fact that needs a person) opens one `PROVIDER_FACT_REFUSED` item, and nothing moves.
  *
  * A staff member handles each case at the provider and closes its item with
  * `ResolveReconciliationItem` and a reason. A write conflict or a defect throws, so the receipt rolls
@@ -40,6 +47,8 @@ export interface DisputeFactContext {
   readonly source: FactSource;
   /** Commerce's id of the recorded provider event. */
   readonly providerEventId: string;
+  /** Fixora's time (database clock) when the report was received. */
+  readonly receivedAt: Date;
   readonly actor: CommerceEventActor;
 }
 
@@ -57,7 +66,8 @@ const settled = (
 ): DisputeFactSettled => Object.freeze({ disposition, itemId });
 
 /**
- * The payment a dispute fact is about: the one whose capture is the disputed charge. Its row is
+ * The payment a dispute fact is about: the one whose capture is the disputed charge, else the one the
+ * named dispute is recorded for. Its row is
  * locked `FOR UPDATE` here, before the provider event is inserted (G-COM-005-3): that insert takes a
  * shared lock on the payment through its foreign key, and the save needs the stronger one, so two
  * reports at once would each wait for the other. The order is the one every path keeps (a call's
@@ -69,9 +79,16 @@ export async function lockDisputedPayment(
   provider: string,
   fact: PaymentProviderFact,
 ): Promise<string | undefined> {
+  if (fact.subject !== 'DISPUTE') return undefined;
   const disputed = fact.dispute?.disputedReference ?? null;
-  if (fact.subject !== 'DISPUTE' || disputed === null) return undefined;
-  return runtime.payments.lockPaymentOfCapture(tx, provider, disputed);
+  const byCharge =
+    disputed === null
+      ? undefined
+      : await runtime.payments.lockPaymentOfCapture(tx, provider, disputed);
+  // G-COM-005-8: a report that names no charge, or one no capture holds, is still about the payment
+  // when it names a dispute recorded for it
+  if (byCharge !== undefined || fact.providerReference === null) return byCharge;
+  return runtime.payments.lockPaymentOfDispute(tx, provider, fact.providerReference);
 }
 
 async function openItem(
@@ -79,7 +96,7 @@ async function openItem(
   tx: Transaction,
   payment: Payment,
   kind: ReconciliationKind,
-  context: DisputeFactContext,
+  context: Pick<DisputeFactContext, 'providerEventId'>,
 ): Promise<string> {
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
@@ -103,7 +120,7 @@ export async function handDisputeToPerson(
   runtime: CommerceRuntime,
   tx: Transaction,
   paymentId: string,
-  context: DisputeFactContext,
+  context: Pick<DisputeFactContext, 'providerEventId' | 'actor'>,
 ): Promise<string> {
   const payment = await runtime.payments.loadPayment(tx, paymentId);
   if (payment === undefined) throw new Error('handDisputeToPerson: the capture names no payment');
@@ -147,9 +164,11 @@ export async function applyDisputeFact(
   const tellPerson = async () =>
     handedOver(await openItem(runtime, tx, payment, 'PROVIDER_FACT_REFUSED', context));
   const refused = async () => settled('RECONCILIATION', await tellPerson());
-  // only reports already dealt with: of two that contradict, the second one tells a person, once
-  const knownReports = async () =>
-    (await runtime.providerEvents.listDisputeReports(tx, payment.id)).filter((r) => r.recorded);
+  // the sweep's list holds the report being judged, the receipt's does not yet
+  const otherReports = async () =>
+    (await runtime.providerEvents.listDisputeReports(tx, payment.id)).filter(
+      (r) => r.id !== context.providerEventId,
+    );
   const handedOver = async (itemId: string) => {
     await handOver(runtime, tx, 'OpenDispute', [], context.actor, [
       { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: itemId },
@@ -163,6 +182,35 @@ export async function applyDisputeFact(
   const evidence = { evidence: fact, source: context.source };
   const outcome = OUTCOME_OF_STAGE[stage];
   const thisReport = { stage, occurredAt: fact.occurredAt ?? runtime.clock() };
+
+  /**
+   * Whether this report refuses a payout that could go. After a staff check, only what the check allowed
+   * can be taken away, so it is whether the check stood without this report and does not with it.
+   * Without one, whether the report contradicts the win, or its own closing makes an earlier report
+   * contradict it.
+   */
+  const refusesPayout = async (): Promise<boolean> => {
+    const others = await otherReports();
+    const check = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
+    if (check !== null) {
+      const judged: DisputeReport = {
+        ...thisReport,
+        id: context.providerEventId,
+        providerReference: reference,
+        recorded: true,
+        itemOpen: false,
+        receivedAt: context.receivedAt,
+      };
+      return checkStands(check, others) && !checkStands(check, [...others, judged]);
+    }
+    // of this dispute only: another dispute's win says nothing about it. Only reports already dealt
+    // with: of two that contradict, the second one tells a person, once
+    const known = others.filter((r) => r.recorded && r.providerReference === reference);
+    if (agreesWithWin(stage)) {
+      return shownOpenAfterWin(known, [...known, thisReport]) && !shownOpenAfterWin(known, known);
+    }
+    return shownOpenAfterWin([thisReport], known);
+  };
 
   let disputes = await runtime.payments.listDisputes(tx, payment.id);
   let dispute = disputes.find((d) => d.providerReference === reference);
@@ -212,8 +260,7 @@ export async function applyDisputeFact(
   // a report that closes nothing: the dispute it opened, or kept with the recorded one
   if (outcome === undefined) {
     if (openedItemId !== null) return settled('APPLIED', openedItemId);
-    const known = await knownReports();
-    return settled('KEPT', shownOpenAfterWin([thisReport], known) ? await tellPerson() : null);
+    return settled('KEPT', (await refusesPayout()) ? await tellPerson() : null);
   }
 
   let resolved;
@@ -231,7 +278,8 @@ export async function applyDisputeFact(
   }
   if (resolved.outcome === 'ALREADY_APPLIED') {
     // the same closing again changes nothing; another outcome for a resolved dispute is a person's
-    return dispute.outcome === outcome ? settled('ALREADY_APPLIED') : refused();
+    if (dispute.outcome !== outcome) return refused();
+    return settled('ALREADY_APPLIED', (await refusesPayout()) ? await tellPerson() : null);
   }
   const saved = await runtime.payments.savePayment(tx, resolved.change);
   const closed = await runtime.payments.resolveDispute(tx, payment.id, saved.version, {
@@ -243,8 +291,8 @@ export async function applyDisputeFact(
     { kind: 'DISPUTE_RESOLVED', paymentId: payment.id, disputeId: closed.dispute.id },
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: itemId },
   ]);
-  // such a report came first: the closing's own item does not say that the payout stays refused
-  if (shownOpenAfterWin(await knownReports(), [thisReport])) await tellPerson();
+  // the item of a win does not say that the payout stays refused
+  if (outcome === 'WON' && (await refusesPayout())) await tellPerson();
   const after = await runtime.payments.loadPayment(tx, payment.id);
   if (after === undefined) throw new Error('applyDisputeFact: the payment vanished');
   await audit(
