@@ -274,6 +274,9 @@ function AttemptPanel({
               Support reference: <code data-testid="support-reference">{failed.reference}</code>
             </p>
           )}
+          <p className="notice">
+            Removing it here deletes nothing at Fixora. A photo Fixora attached stays attached.
+          </p>
           <div className="actions">
             {canRetry ? (
               <>
@@ -291,9 +294,6 @@ function AttemptPanel({
               Remove this photo from this page
             </button>
           </div>
-          <p className="notice">
-            Removing it here deletes nothing at Fixora. A photo Fixora attached stays attached.
-          </p>
         </>
       )}
     </section>
@@ -325,15 +325,17 @@ function ItemView({
         <p data-testid="evidence-item-not-attached">Not attached.</p>
       )}
       {checkable ? (
-        <div className="actions">
-          <button type="button" className="quiet" onClick={onCheck} data-testid="evidence-check">
-            Check with Fixora
-          </button>
-          <span className="notice">
+        <>
+          <p className="notice">
             If this photo already reached storage, Fixora attaches it now; it cannot be attached
             twice.
-          </span>
-        </div>
+          </p>
+          <div className="actions">
+            <button type="button" className="quiet" onClick={onCheck} data-testid="evidence-check">
+              Check with Fixora
+            </button>
+          </div>
+        </>
       ) : null}
     </li>
   );

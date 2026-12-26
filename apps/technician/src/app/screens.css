@@ -885,6 +885,8 @@ details.more > summary::after {
   border: 0;
   background: none;
 }
+.workspace p.notice[data-testid$='-confirm-closed'],
+.workspace p.notice[data-testid$='-gone'],
 .workspace p.notice[id$='-problem'],
 .workspace p.notice[data-testid$='-price-empty'],
 .workspace p.notice[data-testid$='-total-problem'] {
@@ -999,6 +1001,8 @@ ul.plain.quoted {
 #evidence-camera-help {
   display: block;
   margin: 0.25rem 0 0.5rem;
+}
+
 /* enlarged text on a narrow phone: a long name or code breaks instead of widening the page */
 main :is(.fact, .job, .offer, .card, code) {
   min-width: 0;

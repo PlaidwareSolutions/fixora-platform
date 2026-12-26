@@ -331,6 +331,9 @@ function OutcomeView({
             </blockquote>
           </>
         )}
+        <p className="notice">
+          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
+        </p>
         <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="change-check">
             {outcome.notTaken === true ? 'Try again' : 'Check with Fixora'}
@@ -349,9 +352,6 @@ function OutcomeView({
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
           </p>
         )}
-        <p className="notice">
-          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
-        </p>
       </Result>
     );
   }
@@ -505,18 +505,13 @@ function RequestForm({
       <h3 id="change-form-heading">Request a change to the scope</h3>
       <label htmlFor="change-input">The scope of work after the change</label>
       <p id="change-input-help" className="notice">
-        Write the whole scope as it should be after the change, not only what is added.
+        Write the whole scope as it should be after the change, not only what is added. Fixora
+        records it as a new version based on the current scope
+        {base === null ? '' : ` (version ${String(base.number)})`}, and the homeowner approves or
+        rejects it. Work on the change may not start until the homeowner approves it. A change is
+        requested only while Fixora can check it: it is never kept to send later. Up to{' '}
+        {String(MAX_WORK_DESCRIPTION)} characters.
       </p>
-      <details className="more">
-        <summary>What requesting a change means</summary>
-        <p>
-          Fixora records it as a new version based on the current scope
-          {base === null ? '' : ` (version ${String(base.number)})`}, and the homeowner approves or
-          rejects it. Work on the change may not start until the homeowner approves it. A change is
-          requested only while Fixora can check it: it is never kept to send later. Up to{' '}
-          {String(MAX_WORK_DESCRIPTION)} characters.
-        </p>
-      </details>
       {/* review m3: offered only while the form is empty, so it never replaces typed words */}
       {base === null || draft.text.trim() !== '' ? null : (
         <div className="actions">
@@ -851,6 +846,22 @@ function ClosedRequest({
   );
 }
 
+/** The way back to the scope, also when the changes could not be read. */
+function JobLinks({ requestId }: { readonly requestId: string }) {
+  const scope = scopePath(requestId);
+  return (
+    <nav aria-label="This job" className="job-links">
+      {scope === undefined ? null : (
+        <p>
+          <Link href={scope} data-testid="change-back-to-scope">
+            The scope of this job
+          </Link>
+        </p>
+      )}
+    </nav>
+  );
+}
+
 /** The changes, the request form and the path form, from the server's read. */
 export function ChangeRegion({
   view,
@@ -939,7 +950,6 @@ export function ChangeRegion({
         firstRef={choiceRef ?? null}
       />
     ) : null;
-  const scope = scopePath(requestId);
   return (
     <>
       {conflict ? <ConflictView view={view} draft={draft} reference={outcome.reference} /> : null}
@@ -959,15 +969,7 @@ export function ChangeRegion({
           <UnsavedText draft={draft} />
         ) : null}
       </section>
-      <nav aria-label="This job" className="job-links">
-        {scope === undefined ? null : (
-          <p>
-            <Link href={scope} data-testid="change-back-to-scope">
-              The scope of this job
-            </Link>
-          </p>
-        )}
-      </nav>
+      <JobLinks requestId={requestId} />
     </>
   );
 }
@@ -1047,6 +1049,7 @@ export function ChangeBody({
             alwaysRetry
           />
           <UnsavedText draft={draft} />
+          <JobLinks requestId={requestId} />
         </>
       );
       break;

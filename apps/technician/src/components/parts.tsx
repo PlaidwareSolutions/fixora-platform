@@ -411,6 +411,10 @@ function OutcomeView({
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
           </p>
         )}
+        <p className="notice">
+          Forgetting it removes it from this device only. If Fixora already took it, it stays
+          recorded.
+        </p>
         <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="part-check">
             {notTaken ? 'Try again' : 'Check with Fixora'}
@@ -424,10 +428,6 @@ function OutcomeView({
             Forget it on this device
           </button>
         </div>
-        <p className="notice">
-          Forgetting it removes it from this device only. If Fixora already took it, it stays
-          recorded.
-        </p>
       </Result>
     );
   }

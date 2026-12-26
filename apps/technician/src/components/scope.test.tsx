@@ -103,6 +103,32 @@ const intent = (action: 'confirm' | 'start'): ScopeIntent => ({
   createdAt: 0,
 });
 
+describe('what a person needs is there and in view', () => {
+  it('a scope that could not be read still leads to the job’s other screens, never while sending', () => {
+    const failed: Screen = { phase: 'error', state: 'unavailable', reference: 'r' };
+    const html = render(failed);
+    for (const id of ['change', 'parts', 'tasks', 'evidence', 'complete', 'findings']) {
+      expect(html).toContain(`data-testid="scope-${id}-link"`);
+    }
+    expect(render(failed, EMPTY, undefined, undefined, true)).not.toContain('scope-parts-link');
+  });
+  it('what confirming cannot undo is said before the button and never behind a closed panel', () => {
+    const html = render(ready());
+    expect(html).not.toContain('<details');
+    expect(html.indexOf('cannot be edited afterwards')).toBeGreaterThan(-1);
+    expect(html.indexOf('cannot be edited afterwards')).toBeLessThan(
+      html.indexOf('data-testid="confirm-scope"'),
+    );
+  });
+  it('what "Forget it" does is said before its button', () => {
+    const html = render(ready(), EMPTY, { kind: 'pending', intent: intent('confirm') });
+    expect(html.indexOf('Forgetting it removes it')).toBeGreaterThan(-1);
+    expect(html.indexOf('Forgetting it removes it')).toBeLessThan(
+      html.indexOf('data-testid="scope-forget"'),
+    );
+  });
+});
+
 describe('the scope screen offers exactly what the server says (D-3)', () => {
   it('no scope yet, confirmation allowed: the form, no start of work, and why work cannot start', () => {
     const html = render(ready());

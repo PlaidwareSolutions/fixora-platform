@@ -304,6 +304,9 @@ function OutcomeView({
             </blockquote>
           </>
         )}
+        <p className="notice">
+          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
+        </p>
         <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="finding-check">
             {notTaken ? 'Try again' : 'Check with Fixora'}
@@ -317,9 +320,6 @@ function OutcomeView({
             Forget it on this device
           </button>
         </div>
-        <p className="notice">
-          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
-        </p>
       </Result>
     );
   }
@@ -1334,7 +1334,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         refreshing={refreshing}
       />
       <div className="job-side">
-        {screen.phase === 'ready' && scopeHref !== undefined ? (
+        {(screen.phase === 'ready' || screen.phase === 'error') && scopeHref !== undefined ? (
           <nav aria-label="This job" className="job-links">
             <p>
               {/* FIX-TECH-008 D-1: from the findings to the job's scope */}
