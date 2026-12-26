@@ -118,24 +118,50 @@ function recordPosts(page: Page): Seen[] {
 /** The evidence table of the journey (stdout at the end): one row per hop. */
 const evidence: string[] = [];
 
-/** The outbox events and audit actions one correlation id left; recorded as one hop. */
-async function hop(
-  name: string,
-  actor: string,
-  correlation: string | undefined,
-): Promise<{ events: string[]; audit: string[] }> {
+/** What one correlation id left: the events the request itself wrote, those a consumer wrote
+ * because of them (they carry the event that caused them), and the audit actions. */
+interface Trace {
+  readonly own: string[];
+  readonly followed: string[];
+  readonly audit: string[];
+}
+async function trace(name: string, correlation: string | undefined): Promise<Trace> {
   expect(correlation, `${name}: a correlation id was answered`).toMatch(/^[0-9a-f-]{36}$/);
   const rows = await rowsByCorrelation(correlation ?? '');
-  const events = rows.outbox.map((r) => r.event_type.split('.').at(-1) ?? '').sort();
-  const audit = rows.audit.map((r) => r.action);
-  evidence.push(`${name} | ${actor} | ${correlation ?? ''} | ${events.join(',') || '(none)'}`);
-  return { events, audit };
+  const names = (caused: boolean) =>
+    rows.outbox
+      .filter((r) => (r.causation_id !== null) === caused)
+      .map((r) => r.event_type.split('.').at(-1) ?? '')
+      .sort();
+  return { own: names(false), followed: names(true), audit: rows.audit.map((r) => r.action) };
 }
-async function posted(posts: readonly Seen[], end: string, name: string, actor: string) {
+/** The trace of one correlation id, recorded as one hop of the evidence. */
+async function hop(name: string, actor: string, correlation: string | undefined): Promise<Trace> {
+  const left = await trace(name, correlation);
+  const shown = [...left.own, ...left.followed.map((e) => `then ${e}`)].join(',');
+  evidence.push(`${name} | ${actor} | ${correlation ?? ''} | ${shown || '(none)'}`);
+  return left;
+}
+/**
+ * The page's last POST to `end`: exactly the events it wrote itself, and exactly those that
+ * followed. The dispatcher runs on its own clock, so the consumers may or may not have run when the
+ * page shows the answer: the first read asserts only what does not depend on that, and what
+ * followed is asserted once the outbox is drained.
+ */
+async function posted(
+  posts: readonly Seen[],
+  end: string,
+  name: string,
+  actor: string,
+  expected: { readonly own: readonly string[]; readonly followed: readonly string[] },
+): Promise<void> {
   const hit = posts.findLast((p) => p.path.endsWith(end));
   if (hit === undefined) throw new Error(`no POST ...${end} was sent`);
   expect([200, 201], `POST ${hit.path}`).toContain(hit.status);
-  return hop(name, actor, hit.correlation);
+  expect((await trace(name, hit.correlation)).own, `${name}: its own events`).toEqual(expected.own);
+  await drainOutbox();
+  const { own, followed } = await hop(name, actor, hit.correlation);
+  expect({ own, followed }, `${name}: once every consumer has run`).toEqual(expected);
 }
 const correlationOf = (answer: { body: unknown }): string | undefined =>
   (answer.body as { meta?: { correlation_id?: string } }).meta?.correlation_id;
@@ -214,8 +240,10 @@ test.describe
     await page.getByTestId('booking-send').click();
     await expect(page).toHaveURL(/\/diagnose\/request\?request=[0-9a-f-]{36}$/, SLOW);
     const requestId = new URL(page.url()).searchParams.get('request') ?? '';
-    const booked = await posted(homePosts, '/service-requests', `${name}: book`, 'Homeowner');
-    expect(booked.events).toEqual(['service_requested']);
+    await posted(homePosts, '/service-requests', `${name}: book`, 'Homeowner', {
+      own: ['service_requested'],
+      followed: [],
+    });
 
     const seeded = (await seedOffers(1)).offers[0]; // S2
     if (seeded === undefined) throw new Error('no technician was seeded');
@@ -273,9 +301,10 @@ test.describe
     await page.getByTestId('finding-input').fill(words);
     await page.getByTestId('save-finding').click();
     await expect(page.getByTestId('finding-result')).toContainText('Finding saved.', SLOW);
-    expect((await posted(job.posts, '/findings', `${name}: finding`, 'Technician')).events).toEqual(
-      ['technician_finding_recorded'],
-    );
+    await posted(job.posts, '/findings', `${name}: finding`, 'Technician', {
+      own: ['technician_finding_recorded'],
+      followed: [],
+    });
     await page.goto(url('scope'));
     await page.getByTestId('scope-input').fill(`Replace the inducer motor ${stamp}`);
     await page.getByTestId('scope-labor').fill('125.50');
@@ -292,6 +321,7 @@ test.describe
     words: string,
     plate: { readonly model?: string; readonly serial: string },
     name: string,
+    learned: readonly string[],
   ) => {
     const { page } = job.tab;
     await page.goto(`${TECHNICIAN_WEB_ORIGIN}/jobs/${job.requestId}/parts`);
@@ -304,9 +334,10 @@ test.describe
     await expect(page.getByTestId('part-equipment-1')).toBeChecked();
     await page.getByTestId('record-part').click();
     await expect(page.getByTestId('part-result')).toContainText('Part recorded.', SLOW);
-    expect((await posted(job.posts, '/parts', `${name}: part`, 'Technician')).events).toEqual([
-      'part_installed',
-    ]);
+    await posted(job.posts, '/parts', `${name}: part`, 'Technician', {
+      own: ['part_installed'],
+      followed: learned,
+    });
   };
 
   /**
@@ -363,8 +394,10 @@ test.describe
     await page.getByTestId('completion-open').click(SLOW);
     await page.getByTestId('completion-confirm-yes').click();
     await expect(page.getByTestId('completion-result')).toContainText('Work completed.', SLOW);
-    const done = await posted(job.posts, '/complete', `${name}: complete`, 'Technician');
-    expect(done.events).toContain('work_completed');
+    await posted(job.posts, '/complete', `${name}: complete`, 'Technician', {
+      own: ['work_completed'],
+      followed: [],
+    });
   };
 
   const workState = async (job: Job): Promise<string | undefined> =>
@@ -456,7 +489,11 @@ test.describe
 
     jobA = await book(browser, 0, 'job A');
     await begin(jobA, finding, 'job A');
-    await fitPart(jobA, part, { model: MODEL, serial: SERIAL }, 'job A');
+    // the home learns two facts from it: the model and the serial number
+    await fitPart(jobA, part, { model: MODEL, serial: SERIAL }, 'job A', [
+      'property_fact_confirmed',
+      'property_fact_confirmed',
+    ]);
 
     // the work is not completed yet, so the history still shows nothing
     await drainOutbox();
@@ -473,7 +510,10 @@ test.describe
       'Fixora recorded your sign-off.',
       SLOW,
     );
-    await posted(homePosts, '/signoff', 'job A: sign off', 'Homeowner');
+    await posted(homePosts, '/signoff', 'job A: sign off', 'Homeowner', {
+      own: ['customer_signed_off'],
+      followed: [],
+    });
     expect(await workState(jobA)).toBe('CUSTOMER_REVIEW');
     await drainOutbox();
   });
@@ -536,7 +576,7 @@ test.describe
     jobB = await book(browser, 1, 'job B');
     expect(jobB.technician.token).not.toBe(jobA.technician.token);
     await begin(jobB, findingB, 'job B');
-    await fitPart(jobB, `Igniter ${stamp}`, { serial: OTHER_SERIAL }, 'job B');
+    await fitPart(jobB, `Igniter ${stamp}`, { serial: OTHER_SERIAL }, 'job B', []);
     await drainOutbox();
     // the learning did run and refused: without this, "unchanged" below could mean "not yet read"
     const stated = jobB.posts.findLast((p) => p.path.endsWith('/parts'));
