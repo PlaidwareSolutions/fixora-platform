@@ -178,6 +178,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem

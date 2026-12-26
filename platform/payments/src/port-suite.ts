@@ -14,6 +14,7 @@ import {
   readCustomerReferenceAnswer,
   readDisputeListAnswer,
   readMoneyCallAnswer,
+  readOnboardingAddress,
   readPayeeOnboardingAnswer,
   readPayeeStatusAnswer,
   readPaymentEntry,
@@ -347,6 +348,11 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
   onboardPayee: {
     call: ({ payouts }) => payouts.onboardPayee({ ...id, payeeOrganizationId: PERSON }, CONTEXT),
     answers: { ANSWERED: (answer) => void readPayeeOnboardingAnswer(answer) },
+  },
+  createOnboardingAddress: {
+    call: ({ payouts }, { payee }) =>
+      payouts.createOnboardingAddress({ payeeReference: payee }, CONTEXT),
+    answers: { ANSWERED: (answer) => void readOnboardingAddress(answer) },
   },
   getPayeeStatus: {
     call: ({ payouts }, { payee }) => payouts.getPayeeStatus({ payeeReference: payee }, CONTEXT),

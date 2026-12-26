@@ -878,6 +878,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (32 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYEE_NOT_FOUND' },
     },
     {
+      // G-COM-002-11 (a): another setup address for a company that has its account
+      operationId: 'renewPayeeOnboardingAddress',
+      permission: 'payee.onboard',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payees/${randomUUID()}/onboarding-address`,
+      body: () => ({ reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYEE_NOT_FOUND' },
+    },
+    {
       // FIX-COM-002 Part 8 (G-COM-002-8): the payout half of the reconciliation
       operationId: 'reconcilePayout',
       permission: 'payment.reconcile',

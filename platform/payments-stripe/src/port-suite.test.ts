@@ -142,6 +142,10 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     ANSWERED: ok(object('account')),
     PROVIDER_INVALID_RESPONSE: ok(object('account', { id: 'cus_Fx0000000001' })),
   },
+  createOnboardingAddress: {
+    ANSWERED: ok(object('account_link')),
+    PROVIDER_INVALID_RESPONSE: ok(object('account_link', { url: null })),
+  },
   getPayeeStatus: {
     ACTIVE: ok(object('account')),
     PENDING: ok(object('account', { charges_enabled: false })),

@@ -137,10 +137,11 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'repeatPayoutRelease',
   'startPayoutAgain',
   'reconcilePayout',
-  // the lost customer record and the lost company account; the second answer carries a one-time
-  // address and is never cached or logged
+  // the lost customer record and the lost company account, and a new setup address for a company; the last two
+  // answers carry a one-time address and are never cached or logged
   'recoverCustomerRecord',
   'recoverPayeeAccount',
+  'renewPayeeOnboardingAddress',
 ] as const satisfies readonly OperationId[]);
 
 /** Method and contract path of each forwarded operation, from the generated operation table. */

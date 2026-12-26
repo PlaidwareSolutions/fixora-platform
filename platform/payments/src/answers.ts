@@ -12,6 +12,7 @@ import {
   PAYEE_STATUSES,
   PAYMENT_DISPUTE_STANDINGS,
   PAYMENT_FACT_SUBJECTS,
+  type OnboardingAddress,
   type PayeeOnboardingAnswer,
   type PayeeStatusAnswer,
   type PaymentDisputeStanding,
@@ -181,14 +182,16 @@ export function readPaymentEntry(value: unknown): PaymentEntry {
   return invalid();
 }
 
+export function readOnboardingAddress(value: unknown): OnboardingAddress {
+  const answer = record(value);
+  return Object.freeze({ url: httpsUrl(answer.url), expiresAt: instant(answer.expiresAt) });
+}
+
 export function readPayeeOnboardingAnswer(value: unknown): PayeeOnboardingAnswer {
   const answer = record(value);
   const onboarding = answer.onboarding;
-  let page: PayeeOnboardingAnswer['onboarding'] = null;
-  if (onboarding !== null && onboarding !== undefined) {
-    const o = record(onboarding);
-    page = Object.freeze({ url: httpsUrl(o.url), expiresAt: instant(o.expiresAt) });
-  }
+  const page =
+    onboarding === null || onboarding === undefined ? null : readOnboardingAddress(onboarding);
   return Object.freeze({
     payeeReference: reference(answer.payeeReference),
     onboarding: page,
