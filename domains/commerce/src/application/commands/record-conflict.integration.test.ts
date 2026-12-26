@@ -44,10 +44,13 @@ const MADE_AT = new Date('2026-12-24T09:59:58.000Z');
 
 type Recovery = 'LOOK' | 'CONFIRM' | 'REPEAT';
 /** One request for a record, as each command sees it. */
+/** A confirmation by a person who names no time: they saw no record. */
+type Untimed = 'CONFIRM, NO TIME';
+
 interface Party {
   /** The ordinary request that creates the record; it always ends in a refusal or a later step. */
   readonly ask: (app: CommerceApplication) => Promise<unknown>;
-  readonly recover: (app: CommerceApplication, action: Recovery) => Promise<string>;
+  readonly recover: (app: CommerceApplication, action: Recovery | Untimed) => Promise<string>;
   readonly close: (itemId: string, version: number) => Promise<unknown>;
   readonly operationId: () => Promise<string>;
   readonly stored: () => Promise<readonly string[]>;
@@ -178,10 +181,10 @@ describe.each([
   };
 
   async function party(): Promise<Party> {
-    const recovery = (action: Recovery, reconciliationItemId: string) => ({
+    const recovery = (action: Recovery | Untimed, reconciliationItemId: string) => ({
       actor: person(STAFF),
       reconciliationItemId,
-      action,
+      action: action === 'CONFIRM, NO TIME' ? ('CONFIRM' as const) : action,
       reason: 'they called',
       expectedVersion: 1,
       ...(action === 'CONFIRM' ? { providerCreatedAt: MADE_AT.toISOString() } : {}),
@@ -591,7 +594,7 @@ describe.each([
       });
       if (!saved) {
         // the request has ended: only what the person saw is still compared
-        for (const action of ['LOOK', 'REPEAT'] as const) {
+        for (const action of ['LOOK', 'REPEAT', 'CONFIRM, NO TIME'] as const) {
           await expect(one.recover(other, action)).rejects.toMatchObject({
             details: { reason: 'RESOLVED' },
           });
