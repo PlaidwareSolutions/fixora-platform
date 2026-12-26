@@ -35,6 +35,7 @@ import { releaseKeys } from '../../lib/payments/release-keys';
 import { paymentTimeline } from '../../lib/payments/timeline';
 import { usePayment } from '../../lib/payments/use-payment-data';
 import { useShell } from '../../lib/shell-context';
+import { Bench } from '../blocks';
 import { shortRef, when } from '../review/labels';
 import { ChargeAgainForm } from './charge-again';
 import { CheckChargeForm } from './charge-check';
@@ -65,7 +66,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
   const { userId } = useShell();
   if (payment.reconciliation_items.length === 0) return <p data-testid="items-none">None.</p>;
   return (
-    <ul>
+    <ul className="plain-rows">
       {payment.reconciliation_items.map((item) => (
         <li key={item.id} data-item={item.id} data-status={item.status}>
           {isLostCustomerRecord(item)
@@ -92,7 +93,7 @@ export function ItemList({ payment }: { readonly payment: StaffPaymentResponse }
 
 function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
   return (
-    <section aria-labelledby="payment-title" data-section="payment">
+    <section className="card" aria-labelledby="payment-title" data-section="payment">
       <h2 id="payment-title">The payment</h2>
       <dl>
         <dt>State</dt>
@@ -162,12 +163,12 @@ function Money({ payment }: { readonly payment: StaffPaymentResponse }) {
 
 function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
   return (
-    <section aria-labelledby="requests-title" data-section="requests">
+    <section className="card" aria-labelledby="requests-title" data-section="requests">
       <h2 id="requests-title">What the provider was asked</h2>
       {payment.intents.length === 0 ? (
         <p>Nothing.</p>
       ) : (
-        <ul>
+        <ul className="plain-rows">
           {payment.intents.map((intent) => (
             <li key={intent.operation_id} data-request={intent.operation_id}>
               To {COMMAND_LABEL[intent.command]} {amountText(intent.amount)},{' '}
@@ -182,12 +183,12 @@ function Requests({ payment }: { readonly payment: StaffPaymentResponse }) {
 
 function Payouts({ payment }: { readonly payment: StaffPaymentResponse }) {
   return (
-    <section aria-labelledby="payouts-title" data-section="payouts">
+    <section className="card" aria-labelledby="payouts-title" data-section="payouts">
       <h2 id="payouts-title">Payouts to the company</h2>
       {payment.payouts.length === 0 ? (
         <p data-testid="payouts-none">None yet.</p>
       ) : (
-        <ul>
+        <ul className="plain-rows">
           {payment.payouts.map((payout) => (
             <li key={payout.id}>
               <Link href={`/ops/payments/payouts/${encodeURIComponent(payout.id)}`}>
@@ -260,15 +261,20 @@ export function PaymentBody({
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
   return (
-    <>
-      <Money payment={payment} />
-      <Requests payment={payment} />
-      <section aria-labelledby="items-title" data-section="items">
+    <Bench
+      facts={<Money payment={payment} />}
+      more={
+        <>
+          <Requests payment={payment} />
+          <Payouts payment={payment} />
+        </>
+      }
+    >
+      <section className="card" aria-labelledby="items-title" data-section="items">
         <h2 id="items-title">Items for a person</h2>
         <ItemList payment={payment} />
       </section>
-      <Payouts payment={payment} />
-      <section aria-labelledby="actions-title" data-section="actions">
+      <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice}
         {offered === 0 ? (
@@ -376,9 +382,9 @@ export function PaymentBody({
           <RefundForm key={payment.version} context={context} payment={payment} asker={asker} />
         ) : null}
       </section>
-      <section aria-labelledby="timeline-title" data-section="timeline">
+      <section className="card" aria-labelledby="timeline-title" data-section="timeline">
         <h2 id="timeline-title">What happened</h2>
-        <ol>
+        <ol className="timeline">
           {paymentTimeline(payment).map((entry) => (
             <li key={entry.id}>
               {when(entry.at)}: {entry.text}
@@ -386,7 +392,7 @@ export function PaymentBody({
           ))}
         </ol>
       </section>
-    </>
+    </Bench>
   );
 }
 
@@ -395,6 +401,7 @@ export function PaymentWorkbench({ paymentId }: { readonly paymentId: string }) 
   return (
     <RecordPage
       heading={`Payment ${shortRef(paymentId)}`}
+      chip={(payment) => PAYMENT_STATE[payment.state]}
       recordId={paymentId}
       noun="payment"
       read={read}

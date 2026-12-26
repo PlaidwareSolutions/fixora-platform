@@ -56,6 +56,7 @@ import {
 import { RecordPage } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
 import { ItemList } from './payment-workbench';
+import { Bench, Loading } from '../blocks';
 
 /**
  * One payout's workbench (FIX-OPSW-008 D-1, D-4 to D-6, D-9, D-15): its amounts, its requests to the
@@ -383,7 +384,7 @@ const READ_FOUND = {
 function Record({ payout }: { readonly payout: StaffPayoutResponse }) {
   return (
     <>
-      <section aria-labelledby="payout-title" data-section="payout">
+      <section className="card" aria-labelledby="payout-title" data-section="payout">
         <h2 id="payout-title">The payout</h2>
         <dl>
           <dt>State</dt>
@@ -408,12 +409,12 @@ function Record({ payout }: { readonly payout: StaffPayoutResponse }) {
           </dd>
         </dl>
       </section>
-      <section aria-labelledby="releases-title" data-section="releases">
+      <section className="card" aria-labelledby="releases-title" data-section="releases">
         <h2 id="releases-title">Requests to send it</h2>
         {payout.release_requests.length === 0 ? (
           <p>None.</p>
         ) : (
-          <ol>
+          <ol className="plain-rows">
             {payout.release_requests.map((request) => (
               <li key={request.operation_id} data-request={request.operation_id}>
                 {when(request.asked_at)}.{' '}
@@ -440,9 +441,9 @@ function PaymentPart({
 }) {
   const { state } = read;
   return (
-    <section aria-labelledby="its-payment-title" data-section="its-payment">
+    <section className="card" aria-labelledby="its-payment-title" data-section="its-payment">
       <h2 id="its-payment-title">Its payment</h2>
-      {state.phase === 'loading' ? <p role="status">Reading the payment.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the payment.</Loading> : null}
       {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' ? (
         <>
@@ -501,10 +502,8 @@ export function PayoutBody({
   ];
   const versioned = String(payout.version);
   return (
-    <>
-      <Record payout={payout} />
-      <PaymentPart read={payment} />
-      <section aria-labelledby="actions-title" data-section="actions">
+    <Bench facts={<Record payout={payout} />} more={<PaymentPart read={payment} />}>
+      <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {payout.unmatched_dispute_open &&
         (action !== undefined || again || sameAgain || startNew) ? (
@@ -609,7 +608,7 @@ export function PayoutBody({
           />
         ) : null}
       </section>
-    </>
+    </Bench>
   );
 }
 
@@ -626,6 +625,7 @@ export function PayoutWorkbench({ payoutId }: { readonly payoutId: string }) {
   return (
     <RecordPage
       heading={`Payout ${shortRef(payoutId)}`}
+      chip={(payout) => PAYOUT_STATE[payout.state]}
       recordId={payoutId}
       noun="payout"
       read={{
