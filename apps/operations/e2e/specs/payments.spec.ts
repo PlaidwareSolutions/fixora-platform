@@ -439,6 +439,7 @@ test('an unknown outcome: ask the provider, see its answer, and only then confir
   await enter(page, ps, paymentPath(1));
   const ask = `ask-${operationId(1)}`;
   const settle = `confirm-${operationId(1)}`;
+  await expect(panel(page, ask)).toBeVisible();
   await expect(panel(page, settle)).toHaveCount(0);
   await giveReason(page, ask);
   await review(page, ask).click();

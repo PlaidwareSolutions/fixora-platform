@@ -2,6 +2,7 @@
 
 import type { CaseTimeline } from '../../lib/cases/use-case-data';
 import { eventLabel, producerLabel } from '../../lib/cases/timeline';
+import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { CaseNotice } from './case-notice';
 import { Loading, When } from '../blocks';
@@ -50,7 +51,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
                   <p className="hint fine">
                     <code>{e.event_type}</code> version {e.event_version}; event{' '}
                     <code title={e.event_id}>{shortRef(e.event_id)}</code>; about{' '}
-                    <code>{e.subject_type}</code>{' '}
+                    {readableCode(e.subject_type)}{' '}
                     <code title={e.subject_id}>{shortRef(e.subject_id)}</code>
                   </p>
                 </li>

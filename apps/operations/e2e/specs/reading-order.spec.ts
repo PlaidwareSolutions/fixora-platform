@@ -99,3 +99,23 @@ test('a payment: its items, provider requests and payouts before the money actio
   await open(page, '/ops/payments/[paymentId]');
   await expectBefore(page, ['items', 'requests', 'payouts'], 'actions');
 });
+
+test('on a phone an action with nothing to fill in keeps 1rem between its name and its button', async ({
+  page,
+}) => {
+  await open(page, '/ops/cases/[caseId]');
+  await page.setViewportSize({ width: 390, height: 900 });
+  const take = page.locator('[data-action="take"]');
+  const name = await take.getByRole('heading').boundingBox();
+  const button = await take.getByRole('button').boundingBox();
+  expect((button?.y ?? 0) - ((name?.y ?? 0) + (name?.height ?? 0))).toBeGreaterThanOrEqual(16);
+});
+
+test('a case names its subject in words, in its manual actions and its timeline', async ({
+  page,
+}) => {
+  await open(page, '/ops/cases/[caseId]');
+  await expect(page.getByTestId('timeline')).toContainText('about Service request');
+  await expect(page.locator('[data-section="manual-actions"]')).toContainText('On Service request');
+  await expect(page.locator('main')).not.toContainText('SERVICE_REQUEST');
+});

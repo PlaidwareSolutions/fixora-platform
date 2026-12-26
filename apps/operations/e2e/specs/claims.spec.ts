@@ -376,6 +376,8 @@ test('a reader alone is not offered the open form or any claim action', async ({
   const cs = new ClaimStub();
   cs.claims = [stubClaim(1, { status: 'REVIEW', version: 3 })];
   await enter(page, cs, '/ops/claims', meWith(['risk.claim.read']));
+  // the page is there before anything is said to be absent, and before leaving it
+  await expect(page.getByRole('heading', { level: 1, name: 'Claims' })).toBeVisible();
   await expect(page.locator('[data-section="claim-list"] tbody tr')).toHaveCount(0);
   await expect(panel(page, 'claim-open')).toHaveCount(0);
   await page.goto(workbench(1));

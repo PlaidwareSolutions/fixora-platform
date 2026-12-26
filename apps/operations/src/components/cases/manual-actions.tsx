@@ -27,6 +27,7 @@ import {
 import type { CaseRead } from '../../lib/cases/use-case-data';
 import { caseCopy } from '../../lib/cases/refusals';
 import { isListed } from '../../lib/reason-codes';
+import { readableCode } from '../../lib/words';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
@@ -84,7 +85,7 @@ function typedFields(draft: string): Readonly<Record<string, string>> {
  * able to check it against the credential workbench.
  */
 const targetText = (action: OpsManualActionView): string =>
-  `${action.target_type} ${
+  `${readableCode(action.target_type)} ${
     kindEntry(action.action_kind)?.targetLabel === undefined
       ? shortRef(action.target_id)
       : action.target_id
@@ -206,10 +207,10 @@ function ProposeKind({
   const targetId = named ? (typed.target ?? '') : view.case.subject_id;
   const targetValid = !named || isRecordId(targetId);
   const input = recordedInputOf(entry, typed);
-  const caseSubject = `${view.case.subject_type} ${shortRef(view.case.subject_id)}`;
+  const caseSubject = `${readableCode(view.case.subject_type)} ${shortRef(view.case.subject_id)}`;
   const subject = named
     ? // a typed target is shown whole: it is the only place the person can check what they typed
-      `${entry.targetType} ${targetValid ? targetId : ''}`
+      `${readableCode(entry.targetType)} ${targetValid ? targetId : ''}`
     : `${caseSubject}, the record this case is about`;
   const recorded =
     input === undefined || entry.input.length === 0
@@ -382,7 +383,7 @@ export function ManualActionsSection({
                 <li key={a.id} data-manual-action={a.id} data-state={a.state}>
                   <p>
                     <strong>{kindLabel(a.action_kind)}</strong> ({shortRef(a.id)}) on{' '}
-                    <code>{targetText(a)}</code>, reason <Coded code={a.reason_code} />
+                    {targetText(a)}, reason <Coded code={a.reason_code} />
                   </p>
                   {recordedInputText(a).length === 0 ? null : (
                     <p data-testid="action-input">
