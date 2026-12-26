@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
 import {
+  NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
@@ -12,6 +13,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type RegisteredPaymentProviders,
+  callPaymentProvider,
   readPaymentCall,
   readPaymentWebhook,
   registerPaymentProviders,
@@ -479,9 +481,10 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         expect(await kindsOf(p.paymentId)).toEqual(
           [`${item}:OPEN`, 'PROVIDER_DECLINED:RESOLVED'].sort(),
         );
-        // staff are told why no try is possible, and can close the item
+        // staff are told why no try is possible, and can close the item only when nothing was sent
         expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
-        await closeItems(p.paymentId);
+        if (start === neverSent) await closeItems(p.paymentId);
+        else expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
         expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
         expect(await capturesOf(p.paymentId)).toBe('0');
         world.now = new Date(madeAt);
@@ -545,8 +548,8 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         status: 'DECLINED',
       });
       expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-      await closeItems(p.paymentId);
-      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      // G-COM-005-14: nothing moves it, so its last alert stays in sight
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
     });
 
     test('when the job was cancelled or closed, or its approved price changed', async () => {
@@ -1013,6 +1016,48 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     });
   });
 
+  describe('G-COM-005-29: the id of the charge already carries another request (a defect)', () => {
+    async function mismatched(otherAnswer: ReturnType<typeof answer> | null): Promise<Held> {
+      const p = await held();
+      const ask = await captureAsked(p);
+      fake.scripts.capture.script(
+        otherAnswer ?? scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'),
+      );
+      await callPaymentProvider(
+        db(),
+        fake.providers,
+        {
+          operation: 'capture',
+          input: {
+            operationId: ask.operationId,
+            authorizationReference: p.hold,
+            amount: usd(1n),
+            platformFee: usd(0n),
+          },
+        },
+        { correlationId: 'defect', cancellation: NEVER_CANCELLED },
+      );
+      expect(await app.providerCalls.advance(ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_MISMATCH',
+        resolved: true,
+      });
+      return p;
+    }
+
+    test('nothing proves what it did: no second try, and its last alert cannot be closed', async () => {
+      const p = await mismatched(null);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_CALL_MISMATCH:OPEN']);
+    });
+
+    test('the only send was declined: its alert can be closed, as the retry asks for', async () => {
+      const p = await mismatched(answer('DECLINED', null, null));
+      await closeItems(p.paymentId);
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_CALL_MISMATCH:RESOLVED']);
+    });
+  });
+
   describe('a charge that was sent more than once and then declined (ruling of 2026-12-24)', () => {
     /** The provider did not take the first send; a staff READ sends it again, and it is declined. */
     async function sentTwice(payment: Held, ask: FollowUp): Promise<void> {
@@ -1098,13 +1143,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         const { p, first, answers } = await declinedAhead(settled, LATE[late]);
         expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_DECLINED:OPEN']);
         expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
-        await closeItems(p.paymentId);
-        expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+        expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
         await answers();
         expect(fake.scripts.capture.callCount).toBe(1);
-        // an answer that it charged, or that names another charge, keeps the last alert in sight
-        const inSight = late.startsWith('charged') || late === 'pending, under another reference';
-        await (inSight ? closeAllButLast : closeItems)(p.paymentId);
+        // nothing proves that it took nothing, so the last alert stays in sight
+        await closeAllButLast(p.paymentId);
         expect(await refused(p.paymentId)).toMatchObject({
           code: 'COMMERCE_PRECONDITION_NOT_MET',
         });
@@ -1153,7 +1196,7 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       });
       expect(await settleCallFromWebhook(db(), late.delivery)).toBe('SETTLED');
       await reconcile(p.paymentId, first.operationId, 'CONFIRM');
-      await closeItems(p.paymentId);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
       expect(await inTx((tx) => readPaymentCall(tx, first.operationId))).toMatchObject({
         status: 'DECLINED',
       });

@@ -1008,6 +1008,24 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(told.map((item) => item.status)).toEqual(['OPEN']);
     });
 
+    test('the second one withdrawn, or being withdrawn: the first, reported as paid, is not sent again either', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const { first, second } = await stopped();
+        const calls = fake.scripts.refund.callCount;
+        const { version } = await paymentOf(first.paymentId);
+        const [withdrawn, again] = await Promise.allSettled([
+          withdraw(second, { version }),
+          retry(first, { version }),
+        ]);
+        expect([withdrawn.status, again.status]).toEqual(['fulfilled', 'rejected']);
+        expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+        // nor after a person closed what is still open about it
+        await closeItems(first.paymentId, OTHER_STAFF);
+        expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+        expect(fake.scripts.refund.callCount).toBe(calls);
+      }
+    });
+
     test('never by the payer or a member of the company, never without a reason or on an old version', async () => {
       const { second } = await stopped();
       const member = randomUUID();
