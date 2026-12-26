@@ -160,7 +160,7 @@ Read again against the code on `main`: what the acceptance criteria still lacked
 
 ### 7.3 Broken by hand
 
-The new checks were run on the unchanged screens first and failed on each fault of 7.2 (`A4 h1 count 0` on the pages above at both widths; `A3 target a[Try again] 66x18`), and T-TS-7 and the `diagnostic_started` test failed before the ids were added. By hand: with `booking_request_sent` given the command's idempotency key instead of its correlation id, the live spec's booking test went red; restored, the four tests pass.
+The new checks were run on the unchanged screens first and failed on each fault of 7.2 (`A4 h1 count 0` on the pages above at both widths; `A3 target a[Try again] 66x18`), and T-TS-7 and the `diagnostic_started` test failed before the ids were added. No browser check reaches seven of the headings (the review of 2026-12-25 took them out and nothing failed). They have checks of their own since: `protected.test.tsx` for "sign-in unavailable", and `state-view.test.tsx`, which counts the named states in the source of the other five files. By hand: with `booking_request_sent` given the command's idempotency key instead of its correlation id, the live spec's booking test went red; restored, the four tests pass.
 
 ### 7.4 Left
 
