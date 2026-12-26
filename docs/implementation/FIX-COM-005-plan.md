@@ -290,85 +290,131 @@ That request is answered 503 and its receipt rolls back whole. Nothing is applie
 
 # Completion evidence (2026-12-25)
 
-**FIX-COM-005 is not DONE.** This part lists the proof of each of the 7 acceptance boxes, read test by test at `main` `dcf42524a`, and again for what changed up to `bdb0326b4` (2026-12-25); box 2 also for #803, on `main` at `c9eb16aa9`, and what each open box waits for. **6 are ticked, 1 stays open** (4). Read again at `main` `ddcb79c20` for #768, #814, #815, #830 and #837, and at `a747f500f` for #860 and #782 (FIX-COM-004 is DONE). No box is ticked on a change that is not on `main`. File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integration`, **RR** `report-races.integration`, **CR** `capture-retry.integration`, **UH** `untaken-hold.integration`, **UI** `unmatched-items.integration` and **WE** `apps/worker/src/commerce-events.integration`.
+**FIX-COM-005 is not DONE.** This part lists the proof of each of the 7 acceptance boxes. **5 are ticked, 2 stay open** (2 and 4). Boxes 2 and 4 were read again from the code on 2026-12-25, at `main` `ca8906cba` (#858 and #863 included); the others were read at `dcf42524a` and for each change since. An earlier version said that 6 were ticked while the requirement's file had 4: box 7 was proven and not ticked there, and box 2 is open for the reason below.
+
+File keys are those of sections 4 and P2-2, plus **D** `dispute-facts.integration`, **RR** `report-races.integration`, **CR** `capture-retry.integration`, **UH** `untaken-hold.integration`, **UI** `unmatched-items.integration`, **WE** `apps/worker/src/commerce-events.integration`, **CL** `closed-charge.integration`, **CF** `closed-refund.integration`, **RF** `refund-retry.integration`, **WH** `wrong-hold.integration`, **SR** `second-request.integration`, **CU** `customer-record.integration` and **PA** `payee-account.integration`.
+
+@@RUN@@
 
 **Run at `bdb0326b4`:** the Commerce database suite (728), the API access matrix, Commerce routes and payout reads (42), the worker's Commerce events and jobs (32) and the Commerce unit tests (728). All passed. At `dcf42524a`, 10 rules were broken by hand once more, for the boxes and routes that are new since the last read: the permission of the two newest routes, a decline that is not proven, the close of a stuck payout's alert, two audited reasons, who may confirm on payments and payouts, and the confirmer in the audit row on both ways to confirm a payout. Every one was caught, and each was restored. Two more, for a charge whose answer is unknown: when the first answer is treated as "still waiting", PF "D-8 capture x UNKNOWN" fails. When a later look at the same unclear charge is, nothing failed at first; the same test now checks that the second look still says "unknown" and names the open alert, for every kind of call.
 
 | # | Box | State | Proof, and what is missing |
 | --- | --- | --- | --- |
 | 1 | The matrix passes for every route | **Ticked** | M: "the inventory" holds the rows equal to the 26 routes, with permission, method and sign-in rule. One test per route runs all 16 kinds of caller: each refusal has its expected status and code, every 403 is the same byte for byte as a stranger's answer about an unknown payment, and nothing is written. A pull request that adds a route must add its row, or the inventory fails. The payout rows use a real payout, so allowed staff get a real answer, and a member of the paid company is refused on it. The same refusal is proven at the command (P "a member of the payee company cannot release its own payout"; P "Part 10", "refusals") |
-| 2 | No second authorization, capture, refund or payout | **Ticked** | A second payout by a retry pressed before the first call has answered (G-COM-002-19, #837): P "a failure is reported while the call has not answered ...: no second payout is asked for or sent", and P "a lost call that was sent twice stays undecided". A second payout after an answer that contradicts a report was lost in a stop (G-COM-002-13 b, #815): P "a failure is reported while the repeat is out, and its answer "it was made" is saved but nobody is told: no retry, then one item from the sweep". A second hold, raise or refund while the first may still succeed is refused, at the request and again before the send (#803): `second-request.integration`, for each of the three. A charge: CR "at most one successful capture, in every order", with two staff at once and the send that races a report. Races: CC (two creations, two authorizations, two advances); PF "D-9" (two raises, two captures, two refunds, two releases); PCR "two replicas reading one capture at once"; P "two staff retrying at once"; RR for reports. Replays: AR "authorizePayment ... once per key" and "review round 2, D"; C and P "FIX-COM-004 Part 4" (a refund and a release replayed after their key was deleted); PF "D-8" (the replay path calls nothing). Over HTTP, a repeat with the same key answers the same and calls the provider once: AR "authorizePayment ... once per key" and AR "capture, refund, release and retry" |
+| 2 | No second authorization, capture, refund or payout | **Open** | One way is left: G-COM-005-25, see "Box 2: rules that can meet" below. Everything else is proven. A second payout by a retry pressed before the first call has answered (G-COM-002-19, #837): P "a failure is reported while the call has not answered ...: no second payout is asked for or sent", and P "a lost call that was sent twice stays undecided". A second payout after an answer that contradicts a report was lost in a stop (G-COM-002-13 b, #815): P "a failure is reported while the repeat is out, and its answer "it was made" is saved but nobody is told: no retry, then one item from the sweep". A second hold, raise or refund while the first may still succeed is refused, at the request and again before the send (#803): `second-request.integration`, for each of the three. A charge: CR "at most one successful capture, in every order", with two staff at once and the send that races a report. Races: CC (two creations, two authorizations, two advances); PF "D-9" (two raises, two captures, two refunds, two releases); PCR "two replicas reading one capture at once"; P "two staff retrying at once"; RR for reports. Replays: AR "authorizePayment ... once per key" and "review round 2, D"; C and P "FIX-COM-004 Part 4" (a refund and a release replayed after their key was deleted); PF "D-8" (the replay path calls nothing). Over HTTP, a repeat with the same key answers the same and calls the provider once: AR "authorizePayment ... once per key" and AR "capture, refund, release and retry" |
 | 3 | An unknown outcome is never success | **Ticked** | API: M "D-11 over HTTP" (the payer and staff read `AUTHORIZATION_PENDING` until a person confirms). Events and audit: PF "D-8", the unknown and invalid cells of raise, capture and refund, and the invalid cells of authorize and release: no success state, fact or audit row. The unknown answer of authorize: C "leaves the payment pending with one reconciliation item" and E "an unclear outcome". Of release: P "an unknown outcome opens one item". Of a second try of a charge: CR "an unknown second answer stops any third try". Disputes: D "a report the provider does not confirm opens and closes nothing" |
 | 4 | Each exception kind is resolved through commands only | **Open** | See the next table |
 | 5 | No card number, credential or provider secret in a log, event or audit row (a scan test) | **Ticked** | M "D-12" scans the audit rows and events of payments, and the API's log lines, for the test payment method, customer, payment and dispute references, for any run of 13 to 19 digits and for the shapes of a provider key and client secret. WE "FIX-COM-005 D-12: no audit row, event or worker log line of a payment or a payout holds a card number, a key or a provider reference" scans every audit row and event in its database, payouts and the item of an unmatched refund included, and every worker log line, after a provider error that carries such values. Also proven: `reason-text.test` (a reason with a card number is refused); `payment-entry.integration` and `payee-onboarding.integration` (no reference in their audit rows); UI "lists the item with neither a payment nor a payout" (nor in the row of its close); WE (every published event is valid against its closed schema). The payment jobs in WE run with the scripted provider: a hold read after a lost answer, a payout created and evaluated |
 | 6 | Staff with the money sign-in capture, refund and release (hand-off FIX-COM-003) | **Ticked** | M, rows `capturePaymentV2`, `retryDeclinedCapture`, `refundPayment`, `releasePayout` and `retryFailedPayout`: one factor, a session that is too old and a sign-in of 20 minutes ago are each refused, and so are the payer, the company's administrator and `ops_agent`; nothing is written. **The second person:** for a disputed payout, D "G-COM-005-4: two people"; for a charge after a doubt, CR "OD-COM-002-05" |
-| 7 | Who may confirm (hand-off FIX-COM-006) | **Ticked** | Refusals: M "D-11 over HTTP" and the rows `reconcilePayment` and `reconcilePayout`; R and PW (the payer and a member of the payee company may not confirm); P "who may ask, and when" and P "Part 8" (the same for payouts). The payment's audit row holds `confirmed_by_user_id` (M, R, PF, PW), and so does a payout's, on both ways to confirm (P). The box also names a transition record: `confirmedByUserId` lives there in memory only. The lead ruled on 2026-12-24 that the audit row is the durable record of who confirmed; the ruling is on `main` with #768, `docs/implementation/FIX-COM-002-plan.md`, row 24 of its evidence table. Nothing has to be built. #821, #823 and #826 add confirmations or checks of their own: each brings its own refusals |
+| 7 | Who may confirm (hand-off FIX-COM-006) | **Ticked** | Refusals: M "D-11 over HTTP" and the rows `reconcilePayment` and `reconcilePayout`; R and PW (the payer and a member of the payee company may not confirm); P "who may ask, and when" and P "Part 8" (the same for payouts). The payment's audit row holds `confirmed_by_user_id` (M, R, PF, PW), and so does a payout's, on both ways to confirm (P). The box also names a transition record: `confirmedByUserId` lives there in memory only. The lead ruled on 2026-12-24 that the audit row is the durable record of who confirmed; the ruling is on `main` with #768, `docs/implementation/FIX-COM-002-plan.md`, row 24 of its evidence table. Nothing has to be built. The later confirmations bring their own refusals: CF "never the payer and never a member of the company being paid", CL the same, WH "never the payer, never a member of the company: neither may ask or confirm", P "never the payer or the payee company, only the read the person saw, only the version they saw". #826 brings its own |
+
+## Box 2: rules that can meet
+
+Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #877 and #888 each added a way to send money, or to let more money go out. This is every pair that can meet, with one test each. The three marked **new** were missing and are added here; each was seen to fail with its rule taken out.
+
+| Two rules that meet | Test |
+| --- | --- |
+| A second try of a charge, and a charge that was made after all | CL "a second try pressed while the provider was being asked: the send is stopped"; CL "once the record showed the charge, no second try is asked or sent, whatever a later read says" |
+| Recording that charge, and a report of it | CL "a confirmation and a report of the same charge: recorded once, in either order" |
+| A second try of a refund, and a new refund | RF "a new refund for the freed amount and the retry never take more than was charged" |
+| A second try of a refund, and the first one paid after all | RF "a report that it was paid, committed after the retry was asked: the new refund is not sent"; CF "sent again already: the read of the first one stops the second before the send, and the first is recorded" |
+| A refund asked anew (G-COM-002-23), and the first one paid after all | CF "one of 100.00 that staff asked for before is not sent once the first is recorded" |
+| Recording a refund that was paid after all, and a new refund | **new:** CF "a confirmation and a new refund of everything that was free before: never more than was charged" |
+| Withdrawing a refund, and its send | RF "a withdraw racing the send that Fixora stops: either order ends with nothing sent and nothing counted twice"; RF "the send holds the request first: the withdraw waits and is refused, the refund is sent once" |
+| Withdrawing the second refund, and sending the first one again | **new:** RF "the second one withdrawn, or being withdrawn: the first, reported as paid, is not sent again either" |
+| Ending a wrong hold, and a new card | **new:** WH "a confirmation and a new card at once: a new hold is asked for only once the wrong one ended" |
+| A payout sent again under its own id, and one started again | P "started again, then the provider is too busy: the new request may only be sent again under its own id, and one payout goes out"; P "too busy, sent again under the same id, then refused: the first send may have arrived, so it is not started again" |
+| A payout started again, and the old send | P "the old request is just being claimed when Fixora withholds it and staff start again: the old send is stopped, one payout goes out" |
+| A payout read as failed, and then retried or started again | P "confirmed failed, then the retry is refused: another person may start it again, until a report says it was paid"; P "confirmed failed, then a report says it was paid: a person is told and nothing is sent again" |
+| Two people checking a charge whose amount differs, which sets up the payout | PCR "two people at once: one fee and one payout, whichever read decides first" |
+
+**Why the box stays open.** A raise, a charge or a refund that the provider said it did not take can be sent again by a staff `READ` without a time limit (**G-COM-005-25**, reproduced in the review of #863). It goes out under the same id, but the provider treats an id as the same request for 24 hours only. If the first one did arrive, a second refund can be paid. A payout, a customer record and an account already have a limit of 23 hours for this very reason. **Missing:** the same limit for these three requests, with its tests. Nobody builds it yet.
+
+**Known, and not this box.** The second payment comes from somebody else than Fixora's retry: G-COM-002-26 (the bank gives the money back too; #900), G-COM-005-24 (a provider that contradicts itself about a hold) and point 5 of G-COM-005-13 (a report without any usable name; the sandbox run). All three block live keys.
 
 ## Box 4: the endings of each kind of exception
 
-**What the box says.** Primary Flow step 3 names five exceptions: "unknown payment, reconciliation mismatch, failed payout, dispute, refund request". Each is "resolved through Commerce commands by the named person, audited, with staff two factors and a sign-in within 15 minutes". The lead ruled on 2026-12-24 that "each exception kind" covers every kind in this table, and that the way out is built, not narrowed.
+**What the box says.** Primary Flow step 3 names five exceptions: "unknown payment, reconciliation mismatch, failed payout, dispute, refund request". Each is "resolved through Commerce commands by the named person, audited, with staff two factors and a sign-in within 15 minutes". The lead ruled on 2026-12-24 that "each exception kind" covers every kind, and that the way out is built, not narrowed.
 
 **The line of this box.** This is the engineering lead's reading of the acceptance box (2026-12-25): a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; the part-owner may overrule it.
 
 - A command is needed wherever the record, Fixora's or the provider's own, says clearly what happened.
-- Where nobody can know, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
-- The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. They stay owed before live keys.
+- Where nobody can know, or a person must first agree a rule, three things must hold: the money stays blocked; the alert stays in sight and cannot be closed while nothing moves the payment; and the way out is owed before live keys.
+- The lost customer record and the lost contractor account are not named by the requirement and are not money, so the box does not need them. Their commands exist all the same.
 
-"Closed" means that a person can close the alert. "Resolved" means that the payment or payout can go on or has ended.
+**Every kind that exists** (`RECONCILIATION_KINDS`, 20), read from the code. "Close" is `ResolveReconciliationItem`.
 
-**Resolved on `main`**
-
-| Exception | Proof |
-| --- | --- |
-| Unknown payment: the provider's record shows what happened | PF "D-11 ... an unknown payment"; M, the same over HTTP |
-| Unknown payout, or one never reported on | P "Part 8" and P "G-COM-002-10" |
-| Dispute: one, with one ending. The bank decides, staff close the alert | D "only the command of a person outside the job closes a dispute item, once"; M "Part 2b over HTTP" |
-| Refund request | PF "D-11 ... a refund request" (asked by a person, audited); completed in C and RR |
-| A payout that failed (`FAILED`) | P "Part 10: the retry asks again under a new operation id" |
-| A hold that was not taken, or never sent | UH "the homeowner enters a card again right away" and "a request that was never sent". The payment ends |
-| A declined charge | CR "asks for the same charge on the same hold under a new operation id" |
-| A call that was not taken because the provider was unavailable: raise, charge, refund | A staff `READ` sends it again: R and CR "sent again only by a staff READ" |
-| A payout never set up because the card fee could not be read | PCR "rule E": Fixora reads again, staff close the alert |
-| A captured amount that differs from the provider's record (row 4 of the first count) | #830: PCR "G-COM-005-9: a staff member asks to read a capture again whose amount differs". Fixora reads again; equal amounts create the payout |
-| A payout the provider was too busy to take (row 8 of the first count) | #814: P "G-COM-005-9 (owner decision 2026-12-24, question A): a second person sends a release again" |
-| A report that matches no payment | UI "the staff close" |
-
-**Not resolved on `main`: a clear record, and no command**
-
-| # | Exception | Today | Way out |
+| Kind | What happened | The command that ends it | Proof |
 | --- | --- | --- | --- |
-| 1 | **A hold of another amount than asked.** This is the requirement's own "reconciliation mismatch" | PF "D-11 ... another amount than asked": the alert closes, the payment stays `AUTHORIZATION_PENDING`, and a new payment is refused (`COMMERCE_LIVE_PAYMENT_EXISTS`). After the close no list shows it | Adopted for test money, to be built (rule A below); G-COM-005-15 |
-| 2 | **A charge the provider rejected for another reason than the card** (G-COM-005-12 c) | The alert closes, the payment stays `CAPTURE_PENDING`, a second try is refused (`DECLINE_NOT_PROVEN`; CR "after a rejection for another reason"). After the close no list shows it | Adopted for test money, to be built (rule B below) |
-| 3 | A charge that was made although its attempt reads declined or unknown (G-COM-005-12 a, b) | The attempt is closed or unknown for good: the Stripe adapter never finds a charge by its operation id | Being built, no pull request yet |
-| 5 | A declined refund | It stays `REQUESTED` and counts (OD-COM-003-03) | #795; and #836 for a second try that was never sent |
-| 6 | A declined refund that the provider shows as paid (G-COM-005-13) | Nothing records it | #821 |
-| 7 | A payout that was refused or withheld | It stays `RELEASE_PENDING`; the alert cannot be closed (PF "D-11 ... a failed payout release", P "G-COM-005-9") | #811 |
-| 9 | A payout whose reports disagree, while the provider shows one clear result | The same | #823 |
-| 10 | A second dispute, or a changed outcome (G-COM-005-5, G-COM-005-8) | The report is refused, and the payout with it, for good | #826 |
+| `PROVIDER_OUTCOME_UNKNOWN` | The answer was lost | `ReconcilePayment` or `ReconcilePayout`: `READ`, then `CONFIRM` | PF "an unknown payment"; R "a timeout, a bound read, then a staff confirmation: AUTHORIZED, the item resolved by that person"; CL "an attempt whose answer was lost: its open request is applied, and CONFIRM must name the read"; CF "a refund whose answer was lost keeps the ordinary way: its request is open, and its CONFIRM names no read"; P "READ then CONFIRM: the provider shows the payout, a person confirms it, RELEASED under that person; nothing is sent again" |
+| | A payout the provider took and never reported on | The same `READ` and `CONFIRM` | P "(b) released and never reported again: a read of %s, confirmed, moves it to %s" |
+| | A raise or refund whose second attempt was declined | A person looks and closes; then a new one may be asked | SR "no answer ever comes: the sweep tells a person once, and closing the item lets the next one through" |
+| `PROVIDER_NOT_APPLIED` | The provider did not take a hold | None needed: the payment ends, and a card is entered again. Staff close the alert | UH "the homeowner enters a card again right away; a late report of the first hold gives a person one item, and only the second hold is charged" |
+| | It was too busy for a raise, charge or refund | A staff `READ` sends the same request again | CR "a retry the provider did not take is sent again only by a staff READ, after the same check" |
+| | It was too busy for a payout | `RepeatPayoutRelease`, a second person | P "the same request goes out under the same id; the payout is released and its item closed by the person who repeated" |
+| | It rejected a charge at its only send | `RetryDeclinedCapture` | CR "may be tried again: one new request, the person closes the alert, and the charge works once" |
+| | It rejected a refund at its only send | `RetryDeclinedRefund` | RF "sent once, it may be sent again: its item is closed, the new one is sent and paid" |
+| | It rejected a payout at its only send | `StartPayoutAgain` | P "%s: a new request, the old item closed, everything audited, and nothing sent before the commit" |
+| `PROVIDER_DECLINED` | The card was declined at the charge | `RetryDeclinedCapture` | CR "asks for the same charge on the same hold under a new operation id, after the commit, and the charge works" |
+| | The refund was declined | `RetryDeclinedRefund` | RF "replaces the declined one for the same amount under a new operation id, is sent after the commit, and works" |
+| `PROVIDER_CALL_NOT_SENT` | A hold was never sent | None needed: the payment ends | UH "a request that was never sent: the sweep ends the payment, and the first attempt can no longer send it" |
+| | A second charge or refund was stopped because the first was reported as made | The first is recorded (below); the second refund is taken back with `WithdrawUnsentRefund` | RF "it stops counting, its item is closed, nobody is asked, and it is audited"; CL "a second try that Fixora stopped before the send: the request that was sent is the one to ask about" |
+| | A payout was withheld at the last check | `StartPayoutAgain` | D "G-COM-005-9 (D): a payout withheld for a dispute starts again once the contractor won, by another person than the one who closed the alerts" |
+| `PROVIDER_ANSWER_CONFLICT` | A charge or refund that ended unpaid was made after all | `READ` of the hold or the refund, then `CONFIRM` | CL "a closed attempt (%s): READ moves nothing; CONFIRM records the charge once"; CF "READ moves nothing; CONFIRM records it once, closes its item and publishes it" |
+| | The reports about a payout disagree, and the provider shows one clear result | `READ` of every payout named, then `CONFIRM` | P "paid at the provider: a person confirms it, RELEASED then PAID, the item closed, later reports agree"; P "failed at the provider: FAILED once confirmed; only another person may send it again, under a new id" |
+| `PROVIDER_FACT_REFUSED` | The provider holds another amount than asked | Staff cancel the hold at the provider; `READ`, then `CONFIRM` ends the payment (#858) | WH "a confirmation and a new card at once: a new hold is asked for only once the wrong one ended"; WH "two people confirm at once: the payment ends once" |
+| `CONFIRMATION_REQUIRED` | A report or a read settled a lost answer | `CONFIRM` | R and P, the tests of the first row; two at once: P "FIX-COM-005 Part 2: two staff confirming one read-settled release at once apply it once" |
+| `APPLY_CONFLICT` | The payment changed under the answer twice | None needed: the kept answer is applied by the next run | P "the payout changes under the answer twice: one item, the request open, the answer kept and applied later" |
+| `SWEEP_ADVANCE_FAILED` | The background job failed on it | It goes on when the cause is gone; staff close the alert | S "review MAJOR-2: an intent the sweep cannot advance is handed to a person and never starves the batch"; P "a good evaluation later holds the payout and leaves the item open for a person" |
+| `PAYOUT_NOT_CREATED` | The card fee could not be read | None needed: Fixora reads again | PCR "after a person got the item, the fee is read again and the payout is set up once; staff close the item" |
+| | The charge shows another amount | `CheckCaptureAgain` | PCR "the amounts are equal now: the fee and the payout are recorded once, the items closed under that person, nothing sent" |
+| | The card fee is as large as the contractor's share | Close: nothing is left to pay out (owner, 2026-12-02) | PCR "a later fee as large as the share is recorded, opens an item and sets no payout up" |
+| `DISPUTE_OPENED`, `DISPUTE_CLOSED`, `DISPUTE_NOT_RECORDED` | One dispute with one ending. The bank decides | Close, then another person releases the payout | D "FIX-COM-005 Part 2b: only the command of a person outside the job closes a dispute item, once; the dispute and the provider are untouched"; D "the homeowner lost and every item is closed: a person releases it; the payment stays DISPUTED and no refund becomes possible" |
+| `UNMATCHED_AUTHORIZATION`, `_CAPTURE`, `_REFUND`, `_DISPUTE`, `_PAYOUT` | A report that matches no payment | `ResolveUnmatchedReconciliationItem` | UI "lists the item with neither a payment nor a payout, closes it once with an audit row, and moves nothing else" |
+| `WORK_ORDER_NOT_CHARGEABLE` | The job ended before the hold was sent | Close: nothing was held | `commands.integration` "FIX-COM-004 review MAJOR-1: a cancelled work order is never charged (G-COM-004-1 a)" |
+
+A refund request is no alert: a person asks for it, and it is audited (PF "a refund request").
+
+**A clear record and no command on `main`: these hold the box open**
+
+| # | Exception | Kind | Brought by |
+| --- | --- | --- | --- |
+| 1 | A second dispute, or a changed outcome (G-COM-005-5, G-COM-005-8): the report is refused, and the payout with it | `PROVIDER_FACT_REFUSED`, `DISPUTE_NOT_RECORDED` | #826 (its page: #850) |
+| 2 | A payout reported failed after a refused repeat (G-COM-005-19) | `PROVIDER_NOT_APPLIED` | #869 |
+| 3 | A refused refund that is later also reported as declined (G-COM-002-25): no money moved, and it can never be asked for again | `PROVIDER_NOT_APPLIED` | #905, on #900 |
+| 4 | A charge Fixora withheld because the job was taken back or cancelled: nothing was sent, the card is still held, and the payment waits for good. Its alert can be closed | `WORK_ORDER_NOT_CHARGEABLE` | #910 and #912 (the hold is given back) |
+| 5 | A charge that was declined once, or never sent, whose hold is more than 7 days old (G-COM-005-14): nobody can try again (`HOLD_LAPSED`), and its alert can be closed | `PROVIDER_DECLINED`, `PROVIDER_CALL_NOT_SENT` | **Nobody yet.** Recommended: the payment ends as after a wrong hold, and the homeowner enters a card again |
 
 **Nobody can know, or a person must first agree a rule.** Under the line above the way out is owed before live keys, not for this box. The money is blocked in every row.
 
-| Exception | Register | Stays in sight? | Way out |
-| --- | --- | --- | --- |
-| A lost answer, and the provider shows nothing: hold, raise, charge, refund | G-COM-002-16 | Yes: the alert cannot be closed (`INTENT_OPEN`) | Nobody yet: a command that ends the request once the provider confirms in writing |
-| The same for a payout, after 24 hours | G-COM-005-9 | Yes (`INTENT_OPEN` or `PAYOUT_STUCK`) | Planned with #823, not built |
-| A charge that was sent more than once and then declined | G-COM-005-12 d | **No: the alert can be closed.** The box needs this repaired, with rules A and B | The staff read of the hold settles it only when the hold shows the charge |
-| A charge or refund of another amount than asked | G-COM-005-16 | **No: the alert can be closed.** The box needs this repaired, with rules A and B | Nobody yet |
-| A refund rejected for another reason than a decline | G-COM-005-17 | **No: the alert can be closed.** A new refund can still be asked, up to what is left; the old one keeps counting | Nobody yet: #795 takes a proven decline only |
-| A payout of another amount than asked, two paid payouts of one request, or a reported payout that cannot be found | G-COM-005-9 | Yes | Nobody yet |
-| A withheld payout that waits for Trust & Risk's answer, when the request key is lost | G-COM-005-9, case 3 | Yes (`INTENT_OPEN`) | Nobody yet; with the key, the person who released repeats it |
-| A card fee that is never readable | G-COM-005-9, case 2 (rule E) | Yes: the alert opens again | Nobody yet |
-| A homeowner's customer record or a contractor's account whose answer was lost | G-COM-002-9, G-COM-002-11 | Yes (`INTENT_OPEN`) | #827 (part 1); the two staff commands follow it |
+| Exception | Register | Stays in sight? |
+| --- | --- | --- |
+| A lost answer, and the provider shows nothing: hold, raise, charge, refund | G-COM-002-16 | Yes (`INTENT_OPEN`): SR "no command clears it" |
+| A charge whose hold the provider shows as cancelled | G-COM-005-14 | Yes, **since this pull request**: CR "after a decline that only a status read showed: the hold was cancelled" |
+| A hold whose answer and report disagree, or whose id already carried another request | G-COM-005-27, new | Yes, **since this pull request**: PS "review B-1: a held fact contradicting the call answer Commerce never applied is a conflict; nothing moves (PC-9)"; R "Part 15: the id was claimed with another request (MISMATCH): one item, the request closed, nothing sent under it" |
+| A charge whose id already carried another request | G-COM-005-27 | Yes, **since this pull request**: CR "nothing proves what it did: no second try, and its last alert cannot be closed" |
+| A charge that was sent more than once and then declined | G-COM-005-12 d | Yes: CR "is not proven declined: no second try, and its last alert cannot be closed" |
+| A charge of another amount than asked | G-COM-005-16 | Yes: CR "a charge: its last alert stays open, by the answer and by a report" |
+| A charge tried twice with different fees, and made after all | G-COM-005-21 | Yes: CL "nobody can record it: the split would be a guess, and the alert stays open" |
+| A charge or refund whose own answer and the provider's record name different amounts | G-COM-005-20 | Yes (`CONFIRMATION_WAITING`): CL "the item that says the hold was charged cannot be closed instead of confirmed" |
+| A wrong hold that was reported as charged | G-COM-005-15, G-COM-005-24 | Yes, also after the payment ended |
+| A refund of another amount, or sent more than once and then refused | G-COM-005-17 | **Closable on purpose:** an open alert stops every further refund of the payment (G-COM-002-14). The refund keeps counting, so never too much goes back |
+| A refund shown as paid under a reference that another refund holds | G-COM-005-13, point 6 | Yes (`CONFIRMATION_WAITING`): CF "one refund at the provider is recorded for one refund here only" |
+| A refund that was paid while the bank's dispute was being reported (#900 stops the send only when the report comes first) | G-COM-002-26 | **Closable on purpose,** as every refund's alert. No refund can be recorded on a disputed payment, so it stays `REQUESTED`. The payment itself reads `DISPUTED` |
+| Finished work that was closed as taken back at the same moment | G-COM-002-27, the opposite order | **No:** the alert can be closed. A way to charge that work is owed; row 4 above must not give this hold back unseen |
+| A payout of another amount, two paid payouts of one request, a payout nobody can find, or a request key that is lost | G-COM-005-9 | Yes (`INTENT_OPEN` or `PAYOUT_STUCK`): P "G-COM-005-9: a stuck payout never disappears" |
 
-A card fee as large as the contractor's share needs no way out here: the owner decided "case by case" on 2026-12-02, a person closes the alert, and nothing is left to pay out.
+**Found by this reading, and repaired here.** The code let staff close the last alert of a hold whose answer and report disagree, of a hold or charge whose id was already used, and of a charge that only a report or a status read called declined. The payment then waited for good, a new card was refused, and no list showed it. `isLastSignOfStuckRequest` now holds these alerts back (`REQUEST_STUCK`). No state, event, permission or migration changes, and nothing new is sent. Recommended option taken under the part-owner's standing instruction.
 
-**How these were checked.** At `dcf42524a` (no Commerce rule or command changed since) each of hold, raise, charge and refund was ended five ways with the scripted provider: unavailable, rejected, declined, another amount, and unknown with nothing found. After each, a staff `READ`, the close and a new request were tried. The tables hold the result. The payout and dispute lines were read in the code, the tests and the register.
-
-**Rules A and B, adopted by the engineering lead on 2026-12-25 for test money only** (a recommended option taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; the part-owner may overrule). Not built yet.
-
-- **A, a hold of another amount than asked (row 1).** The payment ends, and the homeowner can enter a card again, only after two things: Fixora itself has read at the provider that the wrong hold is gone, and a named staff member confirms it with a reason. A staff member's word alone is not enough.
-- **B, a charge rejected for another reason than the card (row 2).** `RetryDeclinedCapture` also accepts the provider's own rejection of a request that was sent exactly once.
-- **The alert.** The same change stops an alert from being closed while nothing moves the payment: in rows 1 and 2, for a charge sent more than once and then declined, and for a charge or refund of another amount.
+| Rule, broken by hand once | Test that failed |
+| --- | --- |
+| A hold with a conflict is not held back | PS "review B-1", the first of the two |
+| A charge that nothing proves free is not held back | CR, 17 tests, among them "after a decline that only a status read showed: the hold was cancelled" |
+| A charge that was never sent is held back as well | CR "the call was never sent, and the request is replayed later" |
+| A mismatch is held back although the only send was declined | CR "the only send was declined: its alert can be closed, as the retry asks for" |
+| Box 2: a reported refund may be sent again | RF "the second one withdrawn, or being withdrawn" |
+| Box 2: a refund shown as paid is not in the way of a new one | CF "a confirmation and a new refund of everything that was free before" |
+| Box 2: a second payment for a job with a live one is allowed | WH "a confirmation and a new card at once" |
 
 ## Primary flow and other lines
 
@@ -396,17 +442,19 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 | A company blocked by Trust & Risk | P | RT "a real Trust & Risk block on the company stops its payout, at the evaluation and at the release" |
 | An open claim | P | `apps/worker/src/commerce-worker.integration.test.ts`: the real read, open and none |
 | The scheduled evaluation of payouts | P, S | WE "G-COM-004-11: the worker's payout job asks the REAL Trust & Risk for the release rule: none, a rule that says no, a rule that says yes" (#860). The real job was refused until then |
-| That a payment may be created after the work is completed (OD-COM-004-01) | C | **Open: refused with the real Fulfillment, because the completion ends the assignment.** Being repaired, starting with a test that shows it |
+| That a payment may be created after the work is completed (OD-COM-004-01) | C | `apps/api/src/payment-after-completion.integration.test.ts` "the work is completed first: the payment is then created, held and charged, for the company that did the work", with the real Fulfillment (#864). It was refused until then |
+| Whose job it is, just before a hold and a charge (G-COM-002-22) | C | The same file: "both pressed at once, again and again: a charge is sent once or not at all, and whoever pressed is told which" (#883) |
 
 ## What blocks what
 
 **Blocks DONE**
 
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
-2. Box 2 is ticked. #814 is on `main` and was read for it: a repeat needs a second person, the same request key and less than 23 hours since the first send, so the provider answers it once. #795 and #811 each add a new way to send money, so this box is read again after each of them merges. #853 (approved, not on `main` when this was read) only refuses more retries.
-3. Box 4: the eight rows left. Six are built or being built; rows 1 and 2 are rules A and B, adopted and not built yet. The alerts that can still be closed are repaired with them.
+2. **Box 2:** the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund. Not built. #826, #869, #905 and #912 each add a way to send or free money, so the table of pairs gets a row for each when it merges.
+3. **Box 4:** rows 1 to 4 merge (#826; #869; #900 and #905; #910 and #912), and row 5 is built.
+4. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
 
-**Blocks live keys, not DONE:** G-COM-005-6, -7 (#824), -9, -10, -11, -12 and -14 to -18; G-COM-002-12, -16, -17 and -20; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
+**Blocks live keys, not DONE:** G-COM-005-6, -7 (#824), -9, -10, -11, -12 and -13 to -17, -20, -21, -24, -25 and -27; G-COM-002-12, -16, -20, -27 and -28; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
 
 **Not needed for this requirement:** the payment screen and its buttons (FIX-OPSW-008), Staging, a Stripe account.
 
@@ -820,6 +868,8 @@ Tier HIGH. Test money only. No migration, state, event or permission. Rule: `doc
 The first breaking found two gaps (the answer's amount under an older alert, the payment's state); "also under an older alert ..." and "once the payment has moved on ..." were added for them.
 
 **Part 1 of 2.** A hold of another amount is only kept in sight by this change, not solved: box 4 stays open. This is register entry G-COM-005-15, which comes with the completion evidence (#781), like -16 and -17. Part 2 is the section after this one.
+
+**Changed 2026-12-25.** S-5 now also holds the alert of every charge that was sent and that nothing proves took no money, and of a hold in conflict: "Found by this reading", part "Completion evidence".
 
 **Limits.** A rejected charge can no longer be tried once its hold is 7 days old; its item then stays open (G-COM-005-14 covers a hold that is gone). Items closed before this change are not opened again. A raise of another amount is not covered. No command ends a charge or refund of another amount (G-COM-005-16). The staff list shows the 50 oldest open items, so items that cannot be closed may push newer ones out of sight; to settle with G-COM-005-16, before live keys. Also for G-COM-005-16: staff may close the alert of a charge declined once; when a report that it was charged arrives later and matches no attempt, the payment has no alert of its own, although every further try is refused. The report reaches a person in the list of unmatched reports, which does not name the payment (found by the review of part 1). The button for `retryDeclinedCapture` on the Operations page is a pull request of its own (FIX-OPSW-008).
 

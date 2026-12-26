@@ -77,7 +77,7 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 - [ ] Each exception kind is resolved by the fallback through commands only.
 - [x] No log line, event or audit row contains a card number, payment credential or provider secret (a scan test).
 
-Evidence, box by box, 2026-12-25: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`). An open box there names what is missing.
+Evidence, box by box, 2026-12-25: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`). An open box there names what is missing: box 2 a time limit (G-COM-005-25), box 4 the rows 1 to 5 of its open table.
 
 ## Hand-off from FIX-COM-003 (2026-11-25)
 
@@ -106,7 +106,7 @@ As the Wave 3 to Wave 5 domain requirement files: plan approved, independent rev
 
 ## Hand-off from FIX-COM-006 (2026-11-25, third review)
 
-- [ ] **Who may confirm (ADR-0019 PC-5a option B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are FIX-COM-002's to call and this requirement's to prove in its authorization matrix and audit tests. The persisted audit row and transition record store `confirmedByUserId`.
+- [x] **Who may confirm (ADR-0019 PC-5a option B; FIX-COM-006 third review Maj4).** The `confirmer` of a fact that settles a lost answer, on payments and payouts alike, is Fixora staff with a recent step-up sign-in (ADR-0014: two factors within 15 minutes), never the payer and never a member of the payee organization (the contractor company being paid). The domain rules already refuse a job and the payer; the staff, step-up and payee-membership checks need the Customer & Identity and Supply reads that only the application layer makes, so they are FIX-COM-002's to call and this requirement's to prove in its authorization matrix and audit tests. The persisted audit row and transition record store `confirmedByUserId`.
 
 ## Part 1 and Part 2 (lead scope decision, 2026-12-01)
 
