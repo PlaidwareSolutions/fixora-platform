@@ -8,6 +8,7 @@ import {
   type Outcome as CommonOutcome,
   applied,
 } from '../common/command';
+import { plainName } from '../../lib/plain';
 import { useDraft } from '../../lib/commands/use-draft';
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import type { ManagementOperation } from '../../lib/commands/power-actions';
@@ -71,7 +72,7 @@ function Command<T>(
 }
 
 const after = (status: Pick<IntegrationStatusResponse, 'state' | 'version'>): string =>
-  `It is now ${status.state} (version ${String(status.version)}).`;
+  `It is now ${plainName(status.state).toLowerCase()} (version ${String(status.version)}).`;
 
 function Field({
   id,
@@ -102,7 +103,7 @@ function Field({
           onChange(event.target.value);
         }}
       />
-      <p className="notice" id={`${id}-hint`}>
+      <p className="help" id={`${id}-hint`}>
         {hint}
       </p>
       {problem === undefined ? null : (
@@ -213,7 +214,7 @@ export function GrantEntitlementForm({
   const [key, setKey, resetKey] = useDraft(`${PARTNERS_SCOPE}:grant-key:${partnerId}`);
   const [reason, setReason, resetReason] = useDraft(`${PARTNERS_SCOPE}:grant-reason:${partnerId}`);
   const chosen = open.find((k) => k === key);
-  if (open.length === 0) return <p>Every entitlement on the list is held.</p>;
+  if (open.length === 0) return <p className="help">Every entitlement on the list is held.</p>;
   return (
     <Command
       context={context}
@@ -293,7 +294,7 @@ export function RevokeEntitlementForm({
       reportAs="revoke_entitlement"
       operation={'revokePartnerEntitlementV2'}
       reason={reason}
-      title={`Revoke ${entitlement.entitlement_key} from ${partnerName}`}
+      title={`Revoke ${plainName(entitlement.entitlement_key)} from ${partnerName}`}
       level={4}
       statement={
         <>
@@ -396,7 +397,7 @@ export function ConfigureForm({
       reportAs="configure_integration"
       operation={'configureIntegration'}
       reason={null}
-      title={`Configure ${integration.adapter_key}`}
+      title={`Configure ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
@@ -432,7 +433,7 @@ export function TestForm({
       reportAs="test_integration"
       operation={'testIntegration'}
       reason={null}
-      title={`Test the connection of ${integration.adapter_key}`}
+      title={`Test the connection of ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
@@ -469,7 +470,7 @@ export function ActivateForm({
       reportAs="activate_integration"
       operation={'activateIntegration'}
       reason={null}
-      title={`Activate ${integration.adapter_key}`}
+      title={`Activate ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
@@ -538,7 +539,7 @@ export function ReasonedMoveForm({
       reportAs={`${move}_integration`}
       operation={MOVE_OPERATION[move]}
       reason={reason}
-      title={`${text.verb} ${integration.adapter_key}`}
+      title={`${text.verb} ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
@@ -585,7 +586,7 @@ export function RegisterEndpointForm({
       reportAs="register_endpoint"
       operation={'registerWebhookEndpoint'}
       reason={null}
-      title={`Register a webhook endpoint for ${integration.adapter_key}`}
+      title={`Register a webhook endpoint for ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
@@ -737,7 +738,7 @@ export function RotateCredentialForm({
       reportAs="rotate_credential"
       operation={'rotateIntegrationCredential'}
       reason={null}
-      title={`Add or retire a credential reference of ${integration.adapter_key}`}
+      title={`Add or retire a credential reference of ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
@@ -869,7 +870,7 @@ export function ResolveItemForm({
       reportAs="resolve_item"
       operation={'resolveAttentionItem'}
       reason={code}
-      title={`Resolve this ${kind} item`}
+      title={`Resolve this ${plainName(kind)} item`}
       level={4}
       statement={
         <>

@@ -6,6 +6,7 @@ import {
   type Outcome as CommonOutcome,
   applied,
 } from '../common/command';
+import { plainName } from '../../lib/plain';
 import { useDraft } from '../../lib/commands/use-draft';
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import { codeProblem, isCode } from '../../lib/trades/codes';
@@ -68,7 +69,7 @@ function CodeField({
           onChange(event.target.value);
         }}
       />
-      <p className="notice" id={`${id}-hint`}>
+      <p className="help" id={`${id}-hint`}>
         Capital letters, digits and underscores, starting with a letter; at most 64 characters.
       </p>
       {problem === undefined ? null : (
@@ -131,7 +132,7 @@ export function CreateSkillForm({
       reportAs="create_skill"
       operation="createSkill"
       reason={null}
-      title={`Add a skill to ${trade.trade_code}`}
+      title={`Add a skill to ${plainName(trade.trade_code)}`}
       level={3}
       statement={
         <p>
@@ -199,7 +200,7 @@ export function RetireTradeForm({
       reportAs="retire_trade"
       operation="retireTrade"
       reason={reason}
-      title={`Retire the trade ${trade.trade_code}`}
+      title={`Retire the trade ${plainName(trade.trade_code)}`}
       level={3}
       statement={
         <p>
@@ -251,7 +252,7 @@ export function RetireSkillForm({
       reportAs="retire_skill"
       operation="retireSkill"
       reason={reason}
-      title={`Retire the skill ${skill.skill_code} of ${trade.trade_code}`}
+      title={`Retire the skill ${plainName(skill.skill_code)}`}
       level={3}
       statement={
         <p>

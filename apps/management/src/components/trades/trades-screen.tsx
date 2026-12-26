@@ -8,9 +8,12 @@ import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { type TradeRefusal, tradeCopy } from '../../lib/trades/refusals';
 import { type Skill, type Trade, useTrades } from '../../lib/trades/use-trades';
+import { plainName } from '../../lib/plain';
+import { dayText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
-import { NotForRealData } from '../common/not-for-real-data';
+import { OutcomeNotice } from '../common/outcome';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Empty, Reading, ScreenHead } from '../common/screen';
 import {
   CreateSkillForm,
   CreateTradeForm,
@@ -27,24 +30,8 @@ import {
  * whole permission check on the client; the server decides each command.
  */
 
-const retiredOn = (at: string): string => at.slice(0, 10);
-
 function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={tradeCopy(outcome.refusal.id)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => tradeCopy(refusal.id)} />;
 }
 
 function State({
@@ -55,27 +42,43 @@ function State({
   /** A skill of a retired trade is retired by derivation (contract `retireTrade`; FIX-SUP-007). */
   readonly withTrade?: boolean;
 }) {
-  if (retiredAt !== null) return <span data-testid="state">Retired on {retiredOn(retiredAt)}</span>;
-  if (withTrade) return <span data-testid="state">Retired with its trade</span>;
-  return <span data-testid="state">Active</span>;
+  const words =
+    retiredAt !== null
+      ? `Retired on ${dayText(retiredAt)}`
+      : withTrade
+        ? 'Retired with its trade'
+        : undefined;
+  return (
+    <span className="chip" data-tone={words === undefined ? 'good' : undefined} data-testid="state">
+      {words ?? 'Active'}
+    </span>
+  );
 }
 
 function SkillRow({
+  context,
+  trade,
   skill,
-  tradeRetired,
 }: {
+  readonly context: FormContext | undefined;
+  readonly trade: Trade;
   readonly skill: Skill;
-  readonly tradeRetired: boolean;
 }) {
+  const tradeRetired = trade.retired_at !== null;
   return (
-    <tr data-skill={skill.skill_code}>
-      <td>
-        <code>{skill.skill_code}</code>
-      </td>
-      <td>
-        <State retiredAt={skill.retired_at} withTrade={tradeRetired} />
-      </td>
-    </tr>
+    <li data-skill={skill.skill_code}>
+      <div className="row-text">
+        <span className="row-title">{plainName(skill.skill_code)}</span>
+        <code className="raw">{skill.skill_code}</code>
+      </div>
+      <State retiredAt={skill.retired_at} withTrade={tradeRetired} />
+      {/* a retired trade's skills are retired with it, so they offer no control */}
+      {context === undefined || tradeRetired || skill.retired_at !== null ? null : (
+        <div className="row-more">
+          <RetireSkillForm context={context} trade={trade} skill={skill} />
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -88,42 +91,32 @@ function TradeView({
 }) {
   const active = trade.retired_at === null;
   return (
-    <section className="market" aria-labelledby={`trade-${trade.id}`} data-trade={trade.trade_code}>
-      <h2 id={`trade-${trade.id}`}>
-        Trade: <code>{trade.trade_code}</code>
-      </h2>
-      <p>
-        State: <State retiredAt={trade.retired_at} />
-      </p>
+    <section
+      className="card record"
+      aria-labelledby={`trade-${trade.id}`}
+      data-trade={trade.trade_code}
+    >
+      <div className="record-head">
+        <div>
+          <h2 id={`trade-${trade.id}`}>{plainName(trade.trade_code)}</h2>
+          <code className="raw">{trade.trade_code}</code>
+        </div>
+        <State retiredAt={trade.retired_at} />
+      </div>
       {trade.skills.length === 0 ? (
-        <p>No skills.</p>
+        <p className="help">No skills.</p>
       ) : (
-        <table>
-          <caption>Skills of {trade.trade_code}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Skill code</th>
-              <th scope="col">State</th>
-            </tr>
-          </thead>
-          <tbody>
-            {trade.skills.map((skill) => (
-              <SkillRow key={skill.id} skill={skill} tradeRetired={!active} />
-            ))}
-          </tbody>
-        </table>
+        <ul className="rows" aria-label={`Skills of ${plainName(trade.trade_code)}`}>
+          {trade.skills.map((skill) => (
+            <SkillRow key={skill.id} context={context} trade={trade} skill={skill} />
+          ))}
+        </ul>
       )}
-      {/* a retired trade's skills are retired with it, so it offers no control */}
       {context === undefined || !active ? null : (
-        <>
+        <Changes label={`Change ${plainName(trade.trade_code)}`}>
           <CreateSkillForm key={`s${trade.id}`} context={context} trade={trade} />
           <RetireTradeForm key={`r${trade.id}`} context={context} trade={trade} />
-          {trade.skills
-            .filter((skill) => skill.retired_at === null)
-            .map((skill) => (
-              <RetireSkillForm key={skill.id} context={context} trade={trade} skill={skill} />
-            ))}
-        </>
+        </Changes>
       )}
     </section>
   );
@@ -179,17 +172,18 @@ export function TradesScreen() {
 
   return (
     <>
-      <h1>Trades and skills</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="codes-only">
-        Trades and skills are codes. No list is decided yet, so none is offered here: a code is
-        typed exactly, and once created it can only be retired, never renamed or deleted.
-      </p>
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the trades again
-        </button>
-      </p>
+      <ScreenHead
+        title="Trades and skills"
+        lead="The kinds of work the service knows, and the skills under each."
+        again={{ label: 'Read the trades again', onClick: refresh, disabled: reading }}
+        aboutTitle="How codes work"
+        about={
+          <p data-testid="codes-only">
+            Trades and skills are codes. No list is decided yet, so none is offered here: a code is
+            typed exactly, and once created it can only be retired, never renamed or deleted.
+          </p>
+        }
+      />
       {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
@@ -201,7 +195,7 @@ export function TradesScreen() {
           reference={state.stale.reference}
         />
       ) : null}
-      {state.phase === 'loading' ? <p role="status">Reading the trades.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the trades.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -209,15 +203,19 @@ export function TradesScreen() {
           reference={state.refusal.reference}
         />
       ) : null}
-      {context === undefined || state.phase !== 'ready' ? null : (
-        <CreateTradeForm context={context} />
-      )}
-      {state.phase === 'ready' && state.data.trades.length === 0 ? <p>No trades yet.</p> : null}
+      {state.phase === 'ready' && state.data.trades.length === 0 ? (
+        <Empty icon="tools" title="No trades yet." />
+      ) : null}
       {state.phase === 'ready'
         ? state.data.trades.map((trade) => (
             <TradeView key={trade.id} context={context} trade={trade} />
           ))
         : null}
+      {context === undefined || state.phase !== 'ready' ? null : (
+        <Changes label="Add a trade">
+          <CreateTradeForm context={context} />
+        </Changes>
+      )}
     </>
   );
 }

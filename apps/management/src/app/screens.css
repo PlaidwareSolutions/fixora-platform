@@ -438,3 +438,56 @@ dl.pairs > .wide {
   margin: 0 0 0.75rem;
   font-size: 1rem;
 }
+/* one record: its name, its state in one word, what it holds, and what can be changed on it */
+.record {
+  margin-top: 1.25rem;
+}
+.record-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.record-head > div {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.workspace .record-head :is(h2, h3, h4) {
+  margin: 0;
+  font-size: 1.1875rem;
+  overflow-wrap: anywhere;
+}
+.workspace main .record-head .kind {
+  margin: 0;
+}
+.workspace main .record :is(h4, h5):not(.record-head *, .action *, summary *) {
+  margin: 1.25rem 0 0;
+  font-size: 1rem;
+}
+.workspace main .card .rows {
+  margin: 0.5rem 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+/* the changes of a record are the last part of its card */
+.workspace .card > .changes {
+  margin: 0.5rem 0 -0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace .card > .rows + .changes {
+  margin-top: 0;
+}
+.put-back > button {
+  margin: 0.5rem 0.5rem 0.25rem 0;
+}
+.workspace .section-title > code.raw {
+  margin-right: auto;
+}
+.record .pairs {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}

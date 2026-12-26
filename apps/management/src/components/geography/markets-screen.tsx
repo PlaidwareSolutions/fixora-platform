@@ -11,8 +11,9 @@ import { WAITLIST_DEMAND } from '../../lib/geography/demand';
 import { type GeographyRefusal, geographyCopy } from '../../lib/geography/refusals';
 import { type Market, type ServiceRegion, useMarkets } from '../../lib/geography/use-markets';
 import { useShell } from '../../lib/shell-context';
-import { NotForRealData } from '../common/not-for-real-data';
+import { OutcomeNotice } from '../common/outcome';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Empty, Reading, ScreenHead } from '../common/screen';
 import {
   CommunityForm,
   CoverageForm,
@@ -39,21 +40,7 @@ const STATUS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={geographyCopy(outcome.refusal.id)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => geographyCopy(refusal.id)} />;
 }
 
 function Region({
@@ -67,45 +54,51 @@ function Region({
 }) {
   return (
     <section
-      className="region"
+      className="card record"
       aria-labelledby={`region-${region.service_region_id}`}
       data-region={region.service_region_id}
     >
-      <h3 id={`region-${region.service_region_id}`}>Region: {region.display_name}</h3>
-      <dl>
-        <dt>State</dt>
-        <dd data-testid="region-status">{STATUS[region.status] ?? region.status}</dd>
-        <dt>Coverage version</dt>
-        <dd>{String(region.coverage_version)}</dd>
-        <dt>Record version</dt>
-        <dd>{String(region.version)}</dd>
-      </dl>
+      <div className="record-head">
+        <div>
+          <p className="kind">Service region</p>
+          <h3 id={`region-${region.service_region_id}`}>{region.display_name}</h3>
+        </div>
+        <span
+          className="chip"
+          data-tone={region.status === 'OPEN' ? 'good' : undefined}
+          data-testid="region-status"
+        >
+          {STATUS[region.status] ?? region.status}
+        </span>
+      </div>
       <ZipList label="ZIP codes covered" codes={region.postal_codes} />
+      <h4>Communities</h4>
       {region.communities.length === 0 ? (
-        <p>No communities.</p>
+        <p className="help">No communities.</p>
       ) : (
-        <table>
-          <caption>Communities of {region.display_name}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">ZIP codes attributed</th>
-            </tr>
-          </thead>
-          <tbody>
-            {region.communities.map((community) => (
-              <tr key={community.community_id}>
-                <td>{community.display_name}</td>
-                <td>
+        <ul className="rows" aria-label={`Communities of ${region.display_name}`}>
+          {region.communities.map((community) => (
+            <li key={community.community_id}>
+              <div className="row-text">
+                <span className="row-title">{community.display_name}</span>
+                <span className="row-note">
+                  ZIP codes attributed:{' '}
                   {community.postal_codes.length === 0 ? 'none' : community.postal_codes.join(', ')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
+      <details className="more">
+        <summary>Record versions</summary>
+        <p>
+          Coverage version {String(region.coverage_version)}, record version{' '}
+          {String(region.version)}.
+        </p>
+      </details>
       {editable && context !== undefined ? (
-        <>
+        <Changes label={`Change ${region.display_name}`}>
           <RegionNameForm key={`n${String(region.version)}`} context={context} region={region} />
           <RegionStateForm
             key={`s${String(region.version)}${region.status}`}
@@ -120,7 +113,7 @@ function Region({
               community={community}
             />
           ))}
-        </>
+        </Changes>
       ) : null}
     </section>
   );
@@ -136,24 +129,39 @@ function MarketView({
   readonly editable: boolean;
 }) {
   return (
-    <section className="market" aria-labelledby={`market-${market.market_id}`}>
-      <h2 id={`market-${market.market_id}`}>{market.display_name}</h2>
-      <dl>
-        <dt>Country</dt>
-        <dd>{market.country_code}</dd>
-        <dt>Jurisdiction</dt>
-        <dd>{market.jurisdiction_code}</dd>
-        <dt>Time zone</dt>
-        <dd>{market.time_zone}</dd>
-        <dt>State</dt>
-        <dd>{STATUS[market.status] ?? market.status}</dd>
-        <dt>Record version</dt>
-        <dd>{String(market.version)}</dd>
+    <section aria-labelledby={`market-${market.market_id}`}>
+      <div className="section-title">
+        <h2 id={`market-${market.market_id}`}>{market.display_name}</h2>
+        <span className="chip" data-tone={market.status === 'ACTIVE' ? 'good' : undefined}>
+          {STATUS[market.status] ?? market.status}
+        </span>
+      </div>
+      <dl className="pairs">
+        <div>
+          <dt>Country</dt>
+          <dd>{market.country_code}</dd>
+        </div>
+        <div>
+          <dt>Jurisdiction</dt>
+          <dd>{market.jurisdiction_code}</dd>
+        </div>
+        <div>
+          <dt>Time zone</dt>
+          <dd>{market.time_zone}</dd>
+        </div>
+        <div>
+          <dt>Record version</dt>
+          <dd>{String(market.version)}</dd>
+        </div>
       </dl>
       {editable && context !== undefined ? (
-        <MarketForm key={String(market.version)} context={context} market={market} />
+        <Changes label={`Change ${market.display_name}`}>
+          <MarketForm key={String(market.version)} context={context} market={market} />
+        </Changes>
       ) : null}
-      {market.service_regions.length === 0 ? <p>No service regions.</p> : null}
+      {market.service_regions.length === 0 ? (
+        <Empty icon="pin" title="No service regions." />
+      ) : null}
       {market.service_regions.map((region) => (
         <Region
           key={region.service_region_id}
@@ -221,23 +229,26 @@ export function MarketsScreen() {
 
   return (
     <>
-      <h1>Markets</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="no-create">
-        Markets and regions cannot be created or activated here: no such command exists yet, and
-        which markets open is the founder&apos;s decision (OD-W8-09).
-      </p>
-      {WAITLIST_DEMAND.available ? null : (
-        <p className="notice" data-testid="no-demand">
-          Waitlist demand is not shown until a minimum count is decided, because a small count can
-          point at a person (OD-W8-11).
-        </p>
-      )}
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the markets again
-        </button>
-      </p>
+      <ScreenHead
+        title="Markets"
+        lead="Where the service runs: each market, its service regions and the ZIP codes they cover."
+        again={{ label: 'Read the markets again', onClick: refresh, disabled: reading }}
+        aboutTitle="What is not here"
+        about={
+          <>
+            <p data-testid="no-create">
+              Markets and regions cannot be created or activated here: no such command exists yet,
+              and which markets open is the founder&apos;s decision (OD-W8-09).
+            </p>
+            {WAITLIST_DEMAND.available ? null : (
+              <p data-testid="no-demand">
+                Waitlist demand is not shown until a minimum count is decided, because a small count
+                can point at a person (OD-W8-11).
+              </p>
+            )}
+          </>
+        }
+      />
       {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <RefusalNotice
@@ -249,7 +260,7 @@ export function MarketsScreen() {
           reference={state.stale.reference}
         />
       ) : null}
-      {state.phase === 'loading' ? <p role="status">Reading the markets.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the markets.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -257,7 +268,9 @@ export function MarketsScreen() {
           reference={state.refusal.reference}
         />
       ) : null}
-      {state.phase === 'ready' && state.data.markets.length === 0 ? <p>No markets.</p> : null}
+      {state.phase === 'ready' && state.data.markets.length === 0 ? (
+        <Empty icon="map" title="No markets." />
+      ) : null}
       {state.phase === 'ready'
         ? state.data.markets.map((market) => (
             <MarketView

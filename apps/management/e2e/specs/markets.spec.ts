@@ -69,11 +69,15 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     const gs = new GeographyStub();
     await enter(page, gs);
     await ready(page);
-    await expect(page.getByRole('heading', { name: 'Region: Fixture region' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Fixture region' })).toBeVisible();
     await expect(
       page.locator(`[data-region="${REGION_ID}"] [data-zips="zip codes covered"]`),
     ).toHaveText('ZIP codes covered (2): 00001, 00002');
-    await expect(page.getByRole('cell', { name: 'Fixture community' })).toBeVisible();
+    await expect(
+      page
+        .getByRole('list', { name: 'Communities of Fixture region' })
+        .getByText('Fixture community'),
+    ).toBeVisible();
     await expect(page.getByTestId('no-create')).toBeVisible();
     await expect(page.getByTestId('no-demand')).toBeVisible();
     await expect(page.getByRole('button', { name: /create|activate/i })).toHaveCount(0);
@@ -118,7 +122,11 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await region.getByLabel('Name of community "Fixture community"').fill('Renamed community');
     await review(page, `community-${COMMUNITY_ID}`);
     await confirm(page, `community-${COMMUNITY_ID}`);
-    await expect(page.getByRole('cell', { name: 'Renamed community' })).toBeVisible();
+    await expect(
+      page
+        .getByRole('list', { name: 'Communities of Renamed region' })
+        .getByText('Renamed community'),
+    ).toBeVisible();
 
     expect(posts(gs).map((r) => [r.path, r.body])).toEqual([
       [
@@ -269,7 +277,7 @@ test.describe('the markets screen (FIX-MGMT-002)', () => {
     await review(page, `region-state-${REGION_ID}`);
     await confirm(page, `region-state-${REGION_ID}`);
     await expect(page.locator('[data-refusal="conflict"]')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Region: Changed elsewhere' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Changed elsewhere' })).toBeVisible();
     expect(listReads(gs)).toBeGreaterThan(reads);
     expect(gs.requestsTo(/\/open$/)).toHaveLength(1);
     expect(gs.region(REGION_ID)?.status).toBe('CLOSED');
