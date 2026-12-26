@@ -43,6 +43,10 @@ import {
   retryDeclinedRefundCommand,
 } from '../application/commands/refund-retry.js';
 import {
+  type WithdrawUnsentRefundInput,
+  withdrawUnsentRefundCommand,
+} from '../application/commands/refund-withdraw.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -490,6 +494,8 @@ export interface CommerceApplication {
     readonly refundPayment: Command<RefundPaymentInput>;
     /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
     readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
+    /** G-COM-005-13: a staff member withdraws a refund that was never sent. */
+    readonly withdrawUnsentRefund: Command<WithdrawUnsentRefundInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
@@ -802,6 +808,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
+      withdrawUnsentRefund: (tx, input) => withdrawUnsentRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),

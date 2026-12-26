@@ -138,6 +138,21 @@ describe('what a payment’s page offers (D-4)', () => {
     );
   });
 
+  it('an open charge the provider did not take is called "send again", and never only a question', () => {
+    const open = (status: 'NOT_APPLIED' | 'UNKNOWN'): string =>
+      paymentPage(
+        payment({
+          state: 'CAPTURE_PENDING',
+          intents: [
+            intent({ provider_answer: { status, amount: null, needs_confirmation: false } }),
+          ],
+        }),
+      );
+    expect(open('NOT_APPLIED')).toContain('Send again what the provider did not take');
+    expect(open('NOT_APPLIED')).not.toContain('Ask the provider what happened');
+    expect(open('UNKNOWN')).toContain('Ask the provider what happened');
+  });
+
   it('a declined charge can be tried again: the amount of the newest hold, and what the request does', () => {
     const declined = payment({
       state: 'CAPTURE_PENDING',
@@ -149,7 +164,7 @@ describe('what a payment’s page offers (D-4)', () => {
       ],
     });
     const markup = paymentPage(declined);
-    expect(actions(markup)).toEqual(['payment-charge-again']);
+    expect(actions(markup)).toEqual([`charge-check-${OPERATION_ID}`, 'payment-charge-again']);
     expect(markup).toContain('Charge $300.00 again</h3>');
     expect(markup).toContain('The provider declined the charge of');
     expect(markup).not.toContain('data-testid="no-action"');
@@ -162,7 +177,7 @@ describe('what a payment’s page offers (D-4)', () => {
       ...declined,
       authorizations: [{ ...hold, amount: { amount_minor: 1.5, currency: 'USD' } }],
     });
-    expect(actions(unreadable)).toEqual([]);
+    expect(actions(unreadable)).toEqual([`charge-check-${OPERATION_ID}`]);
     expect(unreadable).toContain('data-testid="charge-again-unreadable"');
   });
 

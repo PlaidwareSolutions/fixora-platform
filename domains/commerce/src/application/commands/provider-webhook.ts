@@ -2,8 +2,10 @@ import type { Transaction } from '@fixora/platform-database';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import { equals } from '@fixora/money';
 import {
+  type NamedPayoutRequest,
   type PaymentProviderFact,
   type PaymentWebhookFact,
+  findCallOfAnswer,
   heldOperationIdOf,
   isPaymentProviderFact,
   markAnswerCompared,
@@ -28,9 +30,16 @@ import {
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { tookNothing } from './capture-attempts.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
+import {
+  applyPayoutFact,
+  isPayoutFactSubject,
+  lockPayoutRelease,
+  lockRequestsOfHeldReport,
+  namedRequestToKeep,
+} from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -47,7 +56,8 @@ import type { CommerceRuntime } from './runtime.js';
  *
  * - `HELD`: a fact joined to no call yet (PC-7: the common case of a webhook ahead of its call's
  *   completion, and a refund made on the provider's dashboard, which joins no Fixora ask); kept with
- *   the operation id the provider echoed; the sweep re-joins it (Part 3). No item now.
+ *   the operation id the provider echoed; the sweep re-joins it (Part 3). No item now, but for the
+ *   charge of a hold that Fixora asked for and never recorded (`tellOfChargedHold`).
  * - a dispute whose disputed charge is a recorded capture is applied to that payment and handed to
  *   a staff member (FIX-COM-002 Part 12, `dispute-facts.ts`; owner decision 2026-12-02, OD-W6-13).
  * - `KEPT`: a dispute whose charge no capture holds (G-COM-004-7), a call with no Commerce
@@ -337,6 +347,42 @@ export async function onIntentWithPerson(
   return settled('RECONCILIATION', itemId);
 }
 
+/**
+ * G-COM-005-15: a charge of a hold that Fixora never recorded, reported by the hold's reference alone,
+ * joins no request. Fixora asked for that hold, so the payment is known: it gets one open item, at
+ * once, instead of an item that names no payment a while later. Nothing moves. `undefined`: no charge,
+ * or no such hold is known. The caller holds no payment's lock.
+ */
+export async function tellOfChargedHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  fact: PaymentProviderFact,
+  event: { readonly id: string; readonly provider: string },
+  run: AdvanceRun = RUN,
+): Promise<string | undefined> {
+  const { providerReference } = fact;
+  if (fact.subject !== 'CAPTURE' || fact.outcome === 'DECLINED' || providerReference === null) {
+    return undefined;
+  }
+  const hold = { provider: event.provider, providerReference };
+  const operationId =
+    (await findCallOfAnswer(tx, { ...hold, operation: 'authorize' })) ??
+    (await runtime.providerEvents.findHoldRequestOfReference(tx, hold));
+  if (operationId === undefined) return undefined;
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent === undefined || intent.resolution === 'APPLIED') return undefined;
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return (
+    (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
+    (await openUnlinkedItem(runtime, tx, intent, kind, {
+      actor: run.actor,
+      fact,
+      providerEventId: event.id,
+    }))
+  );
+}
+
 export async function recordProviderWebhook(
   runtime: CommerceRuntime,
   events: ProviderEventRepository,
@@ -347,7 +393,9 @@ export async function recordProviderWebhook(
 ): Promise<ProviderWebhookOutcome> {
   const { eventId, provider, fact, occurredAt } = checked(delivery);
   // the events, the audit rows and the items carry a correlation: the route's, or a fresh one
-  const run = () => record(runtime, events, tx, { eventId, provider, fact, occurredAt }, payouts);
+  const { named } = delivery;
+  const run = () =>
+    record(runtime, events, tx, { eventId, provider, fact, occurredAt, named }, payouts);
   if (getContext() !== undefined) return run();
   return runWithContext({ correlation_id: runtime.newId() }, run);
 }
@@ -361,6 +409,7 @@ async function record(
     readonly provider: string;
     readonly fact: PaymentProviderFact;
     readonly occurredAt: Date;
+    readonly named: NamedPayoutRequest | null;
   },
   payouts: PayoutRuntime | undefined,
 ): Promise<ProviderWebhookOutcome> {
@@ -393,6 +442,11 @@ async function record(
     isPayoutFactSubject(fact.subject)
       ? await lockPayoutRelease(payouts, tx, ask.operationId)
       : undefined;
+  // G-COM-002-20: before the event is inserted, as every lock of a request is
+  if (payouts !== undefined) {
+    await lockRequestsOfHeldReport(payouts, tx, provider, fact, input.named);
+  }
+  const namedRequest = await namedRequestToKeep(payouts, tx, provider, input.named);
   // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
   const disputedPaymentId =
     intent === undefined && release === undefined && ask.kind !== 'HELD'
@@ -411,7 +465,12 @@ async function record(
   const source: FactSource = { kind: 'PROVIDER_EVENT', providerEventId: event.id, eventId };
   let outcome: Settled;
   if (ask.kind === 'HELD') {
-    outcome = settled('HELD');
+    // one that names a request has that request's payment locked already; the sweep looks at it
+    const told =
+      named === null
+        ? await tellOfChargedHold(runtime, tx, fact, { id: event.id, provider })
+        : null;
+    outcome = settled('HELD', told ?? null);
   } else if (release !== undefined && payouts !== undefined) {
     outcome = await applyPayoutFact(payouts, tx, release, fact, {
       source,
@@ -430,10 +489,10 @@ async function record(
     // a dispute whose charge no capture holds, or a call Commerce never asked for (no intent under
     // its operation id)
     outcome = settled('KEPT');
+  } else if (await isStepRecorded(runtime, tx, intent)) {
+    outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else if (intent.resolution === 'RECONCILIATION') {
     outcome = await onIntentWithPerson(runtime, tx, intent, fact, event.id);
-  } else if (intent.resolution === 'APPLIED') {
-    outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else {
     outcome = await onOpenIntent(runtime, tx, intent, fact, source, event.id);
   }
@@ -443,6 +502,7 @@ async function record(
     outcome: fact.outcome,
     amount: fact.amount,
     echoedOperationId: named,
+    namedRequest,
     ask:
       ask.kind === 'RECORDED'
         ? {

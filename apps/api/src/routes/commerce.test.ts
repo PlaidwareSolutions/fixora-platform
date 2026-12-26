@@ -43,6 +43,8 @@ const OPERATIONS = [
   'refundPayment',
   // FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again
   'retryDeclinedRefund',
+  // G-COM-005-13: a staff member withdraws a refund that was never sent
+  'withdrawUnsentRefund',
   'reconcilePayment',
   // G-COM-005-5: the staff check of every dispute of a payment
   'checkPaymentDisputes',
@@ -167,6 +169,11 @@ describe('FIX-COM-002: no Commerce route accepts or returns card data', () => {
       required: ['expected_version', 'reason'],
       additionalProperties: false,
     });
+    // G-COM-005-13: a withdrawn refund requires one too
+    expect(requestSchema(operation('withdrawUnsentRefund'))).toMatchObject({
+      required: ['expected_version', 'reason'],
+      additionalProperties: false,
+    });
     const first = operation('capturePayment');
     expect(first.deprecated).toBe(true);
     expect(Object.keys(requestSchema(first)?.properties as object)).toEqual(['expected_version']);
@@ -286,6 +293,10 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
         asked.push(input);
         return Promise.resolve({ outcome: 'changed', aggregateId: 'x', data: {} });
       },
+      reconcilePayment: (_tx: unknown, input: unknown) => {
+        asked.push(input);
+        return Promise.resolve({ outcome: 'changed', aggregateId: 'x', data: {} });
+      },
     },
     queries: {},
     providerCalls: {
@@ -343,6 +354,15 @@ describe('FIX-COM-002 review NOTE and M1: the authorize allow-list and the repla
       { operationId: OPERATION, read: false, paymentMethodReference: 'pm_1' },
       { noResend: true },
     ]);
+  });
+
+  test('G-COM-005-13: reconcilePayment hands on the read a person confirms, and only when it is named', async () => {
+    const body = { expected_version: 1, operation_id: OPERATION, action: 'CONFIRM', reason: 'r' };
+    asked.length = 0;
+    await byId('reconcilePayment').handle(request({ ...body, provider_read_id: USER }));
+    await byId('reconcilePayment').handle(request(body));
+    expect(asked[0]).toMatchObject({ operationId: OPERATION, providerReadId: USER });
+    expect(asked[1]).not.toHaveProperty('providerReadId');
   });
 
   test('a replayed READ re-runs a read advance by the same person; a replay naming no intent does nothing', async () => {

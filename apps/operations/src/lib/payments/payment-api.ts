@@ -150,7 +150,7 @@ export function checkCaptureAgain(
   );
 }
 
-/** Asks the provider what happened to one request (`READ`), or confirms its shown answer. */
+/** Asks the provider what happened to one request (`READ`), or confirms its shown answer or read. */
 export function reconcilePayment(
   deps: PaymentDeps,
   paymentId: string,
@@ -158,8 +158,15 @@ export function reconcilePayment(
   operationId: string,
   action: 'READ' | 'CONFIRM',
   reason: string,
+  providerReadId?: string,
 ): Promise<PaymentResult<PaymentCommandResponse>> {
-  const body = { expected_version: version, operation_id: operationId, action, reason };
+  const body = {
+    expected_version: version,
+    operation_id: operationId,
+    action,
+    reason,
+    ...(providerReadId === undefined ? {} : { provider_read_id: providerReadId }),
+  };
   return submit(deps, `${paymentScope(paymentId)}:${action}:${operationId}`, body, (intent) =>
     deps.api.call('reconcilePayment', { params: { paymentId }, body, ...keyed(intent) }),
   );
@@ -175,6 +182,42 @@ export function checkPaymentDisputes(
   const body = { expected_version: version, reason };
   return submit(deps, `${paymentScope(paymentId)}:check-disputes`, body, (intent) =>
     deps.api.call('checkPaymentDisputes', { params: { paymentId }, body, ...keyed(intent) }),
+  );
+}
+
+/** Sends a refund the provider declined once more. The server reads the amount; none is sent. */
+export function sendRefundAgain(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:send-again:${refundId}`, body, (intent) =>
+    deps.api.call('retryDeclinedRefund', {
+      params: { paymentId, refundId },
+      body,
+      ...keyed(intent),
+    }),
+  );
+}
+
+/** Withdraws a refund that was never sent; the provider is not asked. */
+export function withdrawRefund(
+  deps: PaymentDeps,
+  paymentId: string,
+  refundId: string,
+  version: number,
+  reason: string,
+): Promise<PaymentResult<PaymentCommandResponse>> {
+  const body = { expected_version: version, reason };
+  return submit(deps, `${paymentScope(paymentId)}:withdraw:${refundId}`, body, (intent) =>
+    deps.api.call('withdrawUnsentRefund', {
+      params: { paymentId, refundId },
+      body,
+      ...keyed(intent),
+    }),
   );
 }
 

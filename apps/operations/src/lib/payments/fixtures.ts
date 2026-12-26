@@ -47,6 +47,18 @@ export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPay
   };
 }
 
+export const REFUND_ID = '0c1d2e3f-4a5b-4c6d-8e7f-000000800801';
+export type Refund = StaffPaymentResponse['refunds'][number];
+export const refund = (overrides: Partial<Refund> = {}): Refund => ({
+  id: REFUND_ID,
+  payment_id: PAYMENT_ID,
+  amount: usd(5000),
+  status: 'REQUESTED',
+  requested_at: '2026-12-20T11:00:00.000Z',
+  completed_at: null,
+  ...overrides,
+});
+
 export type Intent = StaffPaymentResponse['intents'][number];
 export const intent = (overrides: Partial<Intent> = {}): Intent => ({
   operation_id: OPERATION_ID,
@@ -57,7 +69,9 @@ export const intent = (overrides: Partial<Intent> = {}): Intent => ({
   resolution: null,
   resolved_at: null,
   reconciliation_item_id: null,
+  refund_id: null,
   provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
+  provider_read: null,
   ...overrides,
 });
 

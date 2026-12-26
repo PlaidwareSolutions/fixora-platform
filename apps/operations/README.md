@@ -181,7 +181,8 @@ trade or a skill stays on the Management app, and the technician's own two steps
   The skills are sent as the complete set, at the version that set was read at.
 - **Change when a technician can work** is for a technician who cannot use their own page. It needs
   `technician.availability.override`; without it the times are shown only. The complete list is sent, in UTC,
-  at the version it was read at.
+  at the version it was read at. A time that is over, or whose start is past, is named before it is added and
+  is not refused, as the server does not refuse it. "Over" is judged by the browser's clock.
 - **The case link** opens the credential case of the technician or the company, or shows the one that exists
   (`src/lib/credentials/case-link.ts`).
 
@@ -285,7 +286,7 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Sixteen Commerce staff commands are called,
+Staff act straight from the payment (owner decision 2026-12-24). Eighteen Commerce staff commands are called,
 only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has two: closing an item
 without a payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`), and a company's lost
 account (below). What is offered is
@@ -316,6 +317,15 @@ same request is sent with the same key.
   until it is answered no new one can be written beside it. It is removed when the request is answered for
   good, and at sign-out (here or in another tab) or a person change; it is never in a URL, a log or a
   report. Without it a pending release waits for a person and has no button.
+- **A refund that did not go through** (`src/lib/payments/refund-offer.ts`, tested as a table): one the
+  provider declined or did not take is sent again as one new refund, one that was never sent is withdrawn, and one whose outcome is unclear is
+  checked with the provider. When that read shows it as paid, a person confirms exactly that read. A refund is
+  tied to its request by `refund_id` only, never by its amount.
+- **A charge that may have been made after all, and a hold of another amount than asked**
+  (`src/lib/payments/read-offer.ts`, tested as a table): checked with the provider, then confirmed by naming
+  exactly the read that is shown. A charge is confirmed when the provider shows it as made; a hold when it is
+  gone, which ends the payment. Both steps are the same two forms as for a refund
+  (`src/components/payments/provider-read-forms.tsx`), so what is sent and what is said about it exist once.
 - **A lost refund is settled only by the server's answer to the same request,** never by a read: a refund on
   the record names no request, so two of one amount cannot be told apart (G-OPSW-008-6).
 - **A lost customer record or company account** (`src/lib/payments/lost-records.ts`, plan section 4c). When
@@ -504,8 +514,9 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `look_record`, `confirm_record`,
-`repeat_record`, `check_disputes`.
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
+`confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
+`look_record`, `confirm_record`, `repeat_record`, `check_disputes`.
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not

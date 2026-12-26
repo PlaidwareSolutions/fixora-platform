@@ -600,6 +600,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-provider-call-amount',
         'payment-payout-read', // G-COM-002-10
         'payment-call-answer', // G-COM-002-13
+        'payment-call-answer-amount', // G-COM-005-13
+        'payment-closed-call-read',
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',
         // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
