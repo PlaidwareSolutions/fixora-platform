@@ -9,21 +9,27 @@ export interface PassportProgress {
   readonly done: number;
   readonly steps: number;
   readonly equipment: number;
+  /** The first step the server holds nothing for. */
+  readonly next: 'address' | 'equipment' | undefined;
 }
 
 export function passportProgress(
   twin: Pick<PropertyTwinResponse, 'property' | 'equipment'>,
 ): PassportProgress {
   const equipment = twin.equipment.length;
-  const steps = [twin.property.address !== null, equipment > 0];
+  const address = twin.property.address !== null;
+  const steps = [address, equipment > 0];
   return Object.freeze({
     done: steps.filter(Boolean).length,
     steps: steps.length,
     equipment,
+    next: !address ? 'address' : equipment === 0 ? 'equipment' : undefined,
   });
 }
 
-export function passportText({ done, steps, equipment }: PassportProgress): string {
-  if (done < steps) return `${String(done)} of ${String(steps)} saved • Add your equipment next`;
+export function passportText({ done, steps, equipment, next }: PassportProgress): string {
+  if (next !== undefined) {
+    return `${String(done)} of ${String(steps)} saved • Add your ${next} next`;
+  }
   return `${String(equipment)} equipment item${equipment === 1 ? '' : 's'} saved`;
 }

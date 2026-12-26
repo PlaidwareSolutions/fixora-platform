@@ -147,6 +147,45 @@ test('a failed read of the homes or the services says so in its place and can be
   await expect(page.getByTestId('service-row')).toHaveCount(1);
 });
 
+test('what is kept from before a failed read is labelled once, and one tap reads it again', async ({
+  page,
+}) => {
+  const person = await mintPrincipal('homeowner');
+  const propertyId = await createPropertyFor(person, await createHouseholdFor(person));
+  for (let n = 0; n < 5; n += 1) {
+    data(await api(person, 'POST', '/diagnostics', { property_id: propertyId }), 201, 'case');
+  }
+  await openHome(page, person);
+  const rows = page.getByTestId('service-row');
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId('passport-card')).toContainText('1 of 2 saved');
+  await page.getByRole('button', { name: 'Show all 5' }).click();
+  await expect(rows).toHaveCount(5);
+
+  // back to the tab with the server out of reach: all three reads fail, one notice says so
+  const comeBack = () =>
+    page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  const notice = page.getByTestId('stale-notice');
+  await expect(notice).toHaveCount(0);
+  await page.route('**/api/v1/**', (route) => route.abort());
+  await comeBack();
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText('This may be out of date.');
+  await expect(rows).toHaveCount(5);
+  await page.unroute('**/api/v1/**');
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/api/v1/booking/service-requests')) asked.push(request.url());
+  });
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(rows).toHaveCount(5);
+  // the five cases hold no request: they are not asked one by one again
+  expect(asked).toEqual([]);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`the home page is accessible on a small phone, ${colorScheme}`, async ({ page }) => {
     const person = await mintPrincipal('homeowner');
