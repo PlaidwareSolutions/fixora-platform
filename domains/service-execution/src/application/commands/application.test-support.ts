@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { type Logger, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { noActiveVersionError } from '@fixora/platform-policy';
+import type { WireInteger } from '@fixora/money';
 import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 
@@ -117,7 +118,7 @@ export function barrier(
 }
 
 export interface MinimumPriceValues {
-  readonly minimumAmountMinor: number;
+  readonly minimumAmountMinor: WireInteger;
   readonly currency: string;
   readonly placeholder: boolean;
 }
