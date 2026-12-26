@@ -1,21 +1,11 @@
 /* The technician screens of the phone design: job cards with icon rows, the sheet, the freshness row.
    Imported after the shared theme and used by this app only. */
 :root {
-  --i-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 21c4.500-5 6.500-8.300 6.500-11a6.500 6.500 0 0 0-13 0c0 2.700 2 6 6.500 11z'/%3E%3Ccircle cx='12' cy='10' r='2.200'/%3E%3C/g%3E%3C/svg%3E");
   --i-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.500'/%3E%3Cpath d='M12 7.500V12l3 2'/%3E%3C/g%3E%3C/svg%3E");
   --i-phone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3.500h3l1.500 4.500-2 1.500c1 2.500 3 4.500 5.500 5.500l1.500-2 4.500 1.500v3c0 1.500-1 2.500-2.500 2.500C10 20 4 14 3.500 6 3.500 4.500 4.500 3.500 6 3.500z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-[data-icon='pin'] {
-  --icon: var(--i-pin);
-}
 [data-icon='clock'] {
   --icon: var(--i-clock);
-}
-.fact[data-icon='calendar'] {
-  --icon: var(--i-calendar);
-}
-.fact[data-icon='tools'] {
-  --icon: var(--i-tools);
 }
 
 /* a job as a card: the trade, what it needs, then icon rows. The one link covers the whole card. */
@@ -151,14 +141,9 @@ main > h1 {
   display: block;
   width: 2.25rem;
   height: 2.25rem;
+  margin-bottom: 0.625rem;
   background: var(--accent);
   mask: var(--icon) center / contain no-repeat;
-}
-.state[data-icon='inbox'] {
-  --icon: var(--i-inbox);
-}
-.state[data-icon='calendar'] {
-  --icon: var(--i-calendar);
 }
 
 /* the one main action, full width, and the quieter one under it */
@@ -365,6 +350,340 @@ button.choice[aria-pressed='true'] {
   color: var(--on-accent);
 }
 
+/* on a phone the bottom bar holds five sections and the profile page the other four; Sync comes back
+   into the header while something needs the person's review */
+@media (min-width: 18rem) and (max-width: 47.99rem) {
+  .workspace header.shell li:not(.dock) > a:not([data-testid='nav-sync']),
+  .workspace header.shell li > a[data-review='0'],
+  .not-phone {
+    display: none;
+  }
+  .workspace header.shell li:not(.dock) > a::before {
+    display: none;
+  }
+}
+@media (max-width: 17.99rem) {
+  .phone-only {
+    display: none;
+  }
+}
+/* between a phone and a wide window: one row of plain entries instead of wrapped pills */
+@media (min-width: 48rem) {
+  .phone-only {
+    display: none;
+  }
+  /* a button is a target, not a banner */
+  .stacked {
+    max-width: 22rem;
+  }
+}
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  .workspace header.shell nav {
+    flex-basis: 100%;
+  }
+  .workspace header.shell ul {
+    padding: 0.25rem;
+    border: 1px solid var(--card-line);
+    border-radius: 26px;
+    background: var(--card);
+    box-shadow: var(--card-shadow);
+  }
+  .workspace header.shell li > a {
+    padding: 0 0.6875rem;
+    border-color: transparent;
+    background: none;
+    font-size: 0.8125rem;
+  }
+  .workspace header.shell li > a[aria-current] {
+    background: var(--accent);
+  }
+  .workspace header.shell li[data-icon] > a::before {
+    display: none;
+  }
+  .workspace header.shell li:last-child > button {
+    position: absolute;
+    top: 0.75rem;
+    right: 1rem;
+  }
+  .workspace > main,
+  .workspace > footer {
+    max-width: 60rem;
+  }
+  .workspace .split {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+@media (min-width: 64rem) {
+  .workspace .split {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+/* a status is one quiet pill everywhere; its word says it, the tint only helps */
+.workspace .badge {
+  padding: 0.1875rem 0.6875rem;
+  border: 1px solid var(--field-line);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.workspace .badge[data-tone='ready'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.workspace .badge[data-tone='progress'] {
+  border-color: #a8660a;
+  background: color-mix(in srgb, #d98a1c 16%, transparent);
+}
+.workspace .badge[data-tone='blocked'] {
+  border-color: #b3402c;
+  background: color-mix(in srgb, #d0523b 15%, transparent);
+}
+/* a further way on beside the main button */
+a.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 1.125rem;
+  box-sizing: border-box;
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  background: var(--quiet);
+  color: var(--quiet-text);
+  text-align: center;
+  text-decoration: none;
+}
+.workspace .notice[data-tone='blocked'] {
+  padding: 0.75rem 1rem;
+  border: 1px solid #b3402c;
+  border-radius: 18px;
+  background: color-mix(in srgb, #d0523b 12%, transparent);
+  color: var(--text);
+}
+ul.alerts {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0;
+  list-style: none;
+}
+.split > * {
+  min-width: 0;
+}
+.split > section,
+.split > div > :first-child {
+  margin-top: 0;
+}
+.wide-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+}
+.wide-cards > li > * {
+  height: 100%;
+  margin: 0;
+  box-sizing: border-box;
+}
+.job {
+  display: flex;
+  flex-direction: column;
+}
+.job .actions {
+  margin-top: auto;
+  padding-top: 1rem;
+}
+.offer .facts,
+.profile .facts {
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+/* the profile: company, status, and how far onboarding has come */
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.card-head h2 {
+  flex: 1;
+  min-width: 8rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.progress {
+  display: flex;
+  gap: 0.25rem;
+  margin: 1.25rem 0 0;
+}
+.progress span {
+  flex: 1;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--line);
+}
+.progress span[data-done='true'] {
+  background: var(--accent);
+}
+ol.steps {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+}
+ol.steps li {
+  position: relative;
+  padding-left: 1.875rem;
+}
+ol.steps li::before {
+  content: '';
+  position: absolute;
+  top: 0.125rem;
+  left: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  box-sizing: border-box;
+  border: 2px solid var(--field-line);
+  border-radius: 50%;
+}
+ol.steps li[data-done='true']::before {
+  border: 0;
+  background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm-1.500 15.700-4.400-4.400 1.700-1.700 2.700 2.700 5.700-6 1.700 1.700z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+ol.steps li[aria-current='step'] {
+  color: var(--text);
+}
+ol.steps li[aria-current='step']::before {
+  border: 6px solid var(--accent);
+}
+.workspace details.more dl {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace details.more dd {
+  margin: 0 0 0.75rem;
+}
+.workspace .profile > details.more {
+  margin: 0.5rem 0 0;
+}
+/* the one answer a technician opens the page for */
+.answer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+.answer > ul {
+  grid-column: 1 / -1;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.answer p {
+  margin: 0;
+  color: var(--muted);
+}
+.answer strong {
+  display: block;
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.answer[data-yes='false'] .icon-chip {
+  background: color-mix(in srgb, #d0523b 15%, transparent);
+  color: var(--text);
+}
+.payouts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+}
+.rows > li > p {
+  margin: 0;
+}
+/* the times a person types: each window is one framed row */
+.windows > li {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0 1rem;
+  align-items: end;
+  margin: 0 0 0.75rem;
+  padding: 0.25rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.windows > li > p {
+  margin: 0.75rem 0 0;
+}
+
+/* the doors: the entry and the sign-in, one centred column */
+.welcome > main {
+  max-width: 27rem;
+  padding-top: clamp(1rem, 8vh, 5rem);
+}
+.welcome-head {
+  margin: 0 0 1.5rem;
+  text-align: center;
+}
+.welcome-head h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+.logo {
+  display: inline-grid;
+  place-items: center;
+  width: 5rem;
+  height: 5rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--card-line);
+  border-radius: 28px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.logo::before {
+  content: '';
+  width: 3rem;
+  height: 3rem;
+  background: var(--accent);
+  mask: var(--mark) center / contain no-repeat;
+}
+form.sign-in button[type='submit'] {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 1rem;
+}
+form.sign-in label:first-child {
+  margin-top: 0;
+}
+.promises {
+  display: grid;
+  gap: 1rem;
+  margin: 2rem 0;
+}
+.promises li {
+  position: relative;
+  padding-left: 3rem;
+  color: var(--muted);
+}
+.promises li::before {
+  content: '';
+  position: absolute;
+  top: 0.375rem;
+  left: 0.375rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  background: var(--accent);
+  mask: var(--icon) center / contain no-repeat;
+}
+.promises strong {
+  display: block;
+  color: var(--text);
+}
+
 /* high contrast: the system's own colours say which day is chosen and which holds a visit */
 @media (forced-colors: active) {
   .week-days button[aria-pressed='true'],
@@ -381,8 +700,24 @@ button.choice[aria-pressed='true'] {
     background: HighlightText;
   }
   .fact::before,
+  .promises li::before,
+  .logo::before,
+  .progress span[data-done='true'],
+  ol.steps li[data-done='true']::before,
   .state[data-icon]::before {
     forced-color-adjust: none;
     background: CanvasText;
   }
+}
+
+/* a disclosure keeps the browser's own marker, as on every page of this app */
+details.more > summary {
+  display: list-item;
+  line-height: 44px;
+}
+details.more > summary::marker {
+  content: normal;
+}
+details.more > summary::after {
+  content: none;
 }

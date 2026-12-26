@@ -27,7 +27,7 @@ import {
   settleEnRoute,
   settleReschedule,
 } from '../lib/appointment-actions';
-import { type AppointmentView, loadAppointment, stateCopy } from '../lib/appointments';
+import { type AppointmentView, loadAppointment } from '../lib/appointments';
 import { useMountBinding, useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { mapsLinkFor } from '../lib/maps-link';
@@ -37,9 +37,9 @@ import { routeAppointmentTap } from '../lib/offline-taps';
 import { ROUTES, briefPath } from '../lib/routes';
 import { type NewTime, loadNewTime, startsByDay, windowFor } from '../lib/visit-time';
 import { tradeText } from '../lib/visits';
-import { zoneOf } from '../lib/zoned-time';
+import { dayIn, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
-import { WindowText } from './appointments';
+import { StateChip, WindowText } from './appointments';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { ZonedWindowText } from './my-jobs';
@@ -140,9 +140,14 @@ function AppointmentCard({
   const zone = zoneOf(appointment.timeZone);
   return (
     <section className="profile" aria-labelledby="appointment-heading" data-testid="appointment">
-      <h2 id="appointment-heading">Appointment</h2>
-      <p className="job-status" data-testid="appointment-state">
-        {stateCopy(appointment.state)}
+      <h2 id="appointment-heading">
+        <span data-testid="appointment-trade">
+          {trade === undefined ? 'Visit' : tradeText(trade)}
+        </span>
+        {appointment.startsAt === null ? null : ` on ${dayIn(appointment.startsAt, zone)}`}
+      </h2>
+      <p className="job-status">
+        <StateChip state={appointment.state} />
       </p>
       <dl className="facts">
         <div className="fact" data-icon="calendar">
@@ -153,12 +158,6 @@ function AppointmentCard({
             <WindowText appointment={appointment} zone={zone} />
           </dd>
         </div>
-        {trade === undefined ? null : (
-          <div className="fact" data-icon="tools">
-            <dt>Service</dt>
-            <dd data-testid="appointment-trade">{tradeText(trade)}</dd>
-          </div>
-        )}
         <div className="fact" data-icon="pin">
           <dt>Area</dt>
           <dd data-testid="appointment-area">
@@ -895,90 +894,92 @@ function DetailContent({
   return (
     <>
       {BACK}
-      <AppointmentCard appointment={appointment} area={area} trade={trade} />
-      {detail.phase === 'sending' ? (
-        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
-          <h2>Sending your {verb(detail.action)}</h2>
-          <p>It is not confirmed yet. Wait for Fixora to answer.</p>
-        </section>
-      ) : null}
-      {detail.phase === 'refused_offline' ? (
-        <>
-          <section
-            className="state"
-            data-state="refused_offline"
-            tabIndex={-1}
-            ref={focusRef}
-            data-testid="offline-refusal"
-          >
-            <h2>{OFFLINE_TITLES[detail.action]}</h2>
-            <p>{OFFLINE_BODY}</p>
-          </section>
-          <ActionButtons appointment={appointment} handlers={handlers} />
-        </>
-      ) : null}
-      {(detail.phase === 'ready' || detail.phase === 'unconfirmed') &&
-      detail.dropped !== undefined ? (
-        <p className="notice" data-testid="queued-tap-dropped">
-          An earlier version of this app kept your {TAP_WORDS[detail.dropped.action]} tap on this
-          device while it was offline. It was not sent to Fixora
-          {detail.dropped.removed
-            ? ' and is no longer kept.'
-            : '. This device would not let the app remove it, but the app will never send it.'}{' '}
-          If it still applies, tap it again.
-        </p>
-      ) : null}
-      {detail.phase === 'unconfirmed' ? (
-        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
-          <h2>We could not confirm your {verb(detail.action)}</h2>
-          <p>
-            It is not final. Fixora may or may not have received it. Check with Fixora to find out;
-            this cannot make the change twice.
+      <div className="split">
+        <AppointmentCard appointment={appointment} area={area} trade={trade} />
+        <div>
+          {detail.phase === 'sending' ? (
+            <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+              <h2>Sending your {verb(detail.action)}</h2>
+              <p>It is not confirmed yet. Wait for Fixora to answer.</p>
+            </section>
+          ) : null}
+          {detail.phase === 'refused_offline' ? (
+            <>
+              <section
+                className="state"
+                data-state="refused_offline"
+                tabIndex={-1}
+                ref={focusRef}
+                data-testid="offline-refusal"
+              >
+                <h2>{OFFLINE_TITLES[detail.action]}</h2>
+                <p>{OFFLINE_BODY}</p>
+              </section>
+              <ActionButtons appointment={appointment} handlers={handlers} />
+            </>
+          ) : null}
+          {(detail.phase === 'ready' || detail.phase === 'unconfirmed') &&
+          detail.dropped !== undefined ? (
+            <p className="notice" data-testid="queued-tap-dropped">
+              An earlier version of this app kept your {TAP_WORDS[detail.dropped.action]} tap on
+              this device while it was offline. It was not sent to Fixora
+              {detail.dropped.removed
+                ? ' and is no longer kept.'
+                : '. This device would not let the app remove it, but the app will never send it.'}{' '}
+              If it still applies, tap it again.
+            </p>
+          ) : null}
+          {detail.phase === 'unconfirmed' ? (
+            <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+              <h2>We could not confirm your {verb(detail.action)}</h2>
+              <p>
+                It is not final. Fixora may or may not have received it. Check with Fixora to find
+                out; this cannot make the change twice.
+              </p>
+              <p>
+                <button type="button" onClick={handlers.check} data-testid="check">
+                  Check with Fixora
+                </button>
+              </p>
+            </section>
+          ) : null}
+          {detail.phase === 'ready' && detail.blocked === true ? (
+            <p className="notice" data-testid="intent-blocked">
+              Another request for this appointment has not been confirmed yet on this device. Reload
+              the page to check it.
+            </p>
+          ) : null}
+          {detail.phase === 'ready' && detail.form === 'reschedule' ? (
+            <RescheduleForm
+              appointment={appointment}
+              newTime={detail.newTime}
+              onSubmit={handlers.submitReschedule}
+              onCancel={handlers.closeForm}
+              focusRef={focusRef}
+            />
+          ) : null}
+          {detail.phase === 'ready' && detail.form === 'cancel' ? (
+            <CancelForm
+              onSubmit={handlers.submitCancel}
+              onCancel={handlers.closeForm}
+              focusRef={focusRef}
+            />
+          ) : null}
+          {detail.phase === 'ready' && detail.form === 'none' ? (
+            <ActionButtons appointment={appointment} handlers={handlers} />
+          ) : null}
+          <p className="stacked">
+            {briefHref === undefined ? null : (
+              <Link className="pill" href={briefHref} data-testid="open-brief">
+                Open the diagnostic brief
+              </Link>
+            )}
+            <Link className="pill" href={ROUTES.calendar} data-testid="to-calendar">
+              Open your calendar
+            </Link>
           </p>
-          <p>
-            <button type="button" onClick={handlers.check} data-testid="check">
-              Check with Fixora
-            </button>
-          </p>
-        </section>
-      ) : null}
-      {detail.phase === 'ready' && detail.blocked === true ? (
-        <p className="notice" data-testid="intent-blocked">
-          Another request for this appointment has not been confirmed yet on this device. Reload the
-          page to check it.
-        </p>
-      ) : null}
-      {detail.phase === 'ready' && detail.form === 'reschedule' ? (
-        <RescheduleForm
-          appointment={appointment}
-          newTime={detail.newTime}
-          onSubmit={handlers.submitReschedule}
-          onCancel={handlers.closeForm}
-          focusRef={focusRef}
-        />
-      ) : null}
-      {detail.phase === 'ready' && detail.form === 'cancel' ? (
-        <CancelForm
-          onSubmit={handlers.submitCancel}
-          onCancel={handlers.closeForm}
-          focusRef={focusRef}
-        />
-      ) : null}
-      {detail.phase === 'ready' && detail.form === 'none' ? (
-        <ActionButtons appointment={appointment} handlers={handlers} />
-      ) : null}
-      {briefHref === undefined ? null : (
-        <p>
-          <Link href={briefHref} data-testid="open-brief">
-            Open the diagnostic brief
-          </Link>
-        </p>
-      )}
-      <p>
-        <Link href={ROUTES.calendar} data-testid="to-calendar">
-          Open your calendar
-        </Link>
-      </p>
+        </div>
+      </div>
     </>
   );
 }

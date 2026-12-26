@@ -44,8 +44,8 @@ describe('the appointment detail (FIX-TECH-004)', () => {
   it('shows window, state and area; with no server section there is no address, contact or action', () => {
     const out = html(ready());
     expect(out).toContain('Arrival window (<span data-testid="appointment-zone">UTC</span>)');
-    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
-    expect(out).toContain('Scheduled.');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 3:00 PM to 5:00 PM UTC');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Scheduled.');
     expect(out).toContain('77406');
     expect(out).toContain('No address or contact is shown here.');
     expect(out).not.toMatch(/has not sent/);
@@ -58,7 +58,7 @@ describe('the appointment detail (FIX-TECH-004)', () => {
   it('FIX-TECH-020: with the zone the single read states, the window is shown in it and named', () => {
     const out = html(ready(appt({ timeZone: 'America/Chicago' })));
     expect(out).toContain('Central Time (America/Chicago)');
-    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(out).not.toContain('Times are in UTC');
   });
   it('draws no brief link, and does not crash, when the request id is not a UUID', () => {
@@ -140,11 +140,11 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const changed = settled({ kind: 'changed', appointment: appt({ state: 'CANCELLED' }) });
     expect(changed).toContain('Fixora did not accept that request');
     expect(changed).not.toContain('This appointment changed');
-    expect(changed).toContain('Cancelled.');
+    expect(changed.replace(/<[^>]+>/g, '')).toContain('Cancelled.');
     expect(changed).not.toMatch(/because (you|the homeowner)|homeowner cancelled/i);
     const done = settled({ kind: 'cancelled', appointment: appt({ state: 'CANCELLED' }) });
     expect(done).toContain('Cancelled. Fixora confirmed it.');
-    expect(done).toContain('Cancelled.');
+    expect(done).toContain('data-testid="appointment-state">Cancelled<');
   });
   it('announces states through a mounted live region and moves focus when controls are replaced', () => {
     expect(html({ phase: 'loading' })).toContain('data-testid="live-region"');

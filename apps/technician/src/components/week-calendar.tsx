@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
-import { stateCopy } from '../lib/appointments';
 import { calendarFile } from '../lib/calendar-file';
 import { ROUTES } from '../lib/routes';
 import { useVisits } from '../lib/use-visits';
@@ -29,9 +28,10 @@ import {
   weekdayName,
 } from '../lib/week';
 import { clockIn, localDateKey, whenIn } from '../lib/zoned-time';
-import { ScheduleBlocked, VisitsFreshness, VisitsNote } from './appointments';
+import { ScheduleBlocked, StateChip, VisitsFreshness, VisitsNote } from './appointments';
 import { Sheet } from './sheet';
 import { StateView } from './state-view';
+import { TimeRange } from './time-range';
 
 const tradeOf = (visit: BookedVisit): string =>
   visit.tradeCode === null ? 'Visit' : tradeText(visit.tradeCode);
@@ -147,7 +147,9 @@ export function VisitCard({
         {tradeOf(visit)}
         {visit.postalCode === null ? '' : ` • ZIP ${visit.postalCode}`}
       </p>
-      <p className="job-status">{stateCopy(visit.appointment.state)}</p>
+      <p className="job-status">
+        <StateChip state={visit.appointment.state} />
+      </p>
       <div className="stacked">
         <Link
           className="button"
@@ -209,7 +211,7 @@ function CopySheet({
       <p>
         <strong>Fixora • {tradeOf(visit)}</strong>
         <br />
-        {whenIn(visit.startsAt, visit.zone)} to {whenIn(visit.endsAt, visit.zone)}
+        <TimeRange startsAt={visit.startsAt} endsAt={visit.endsAt} zone={visit.zone} />
       </p>
       <p>{COPY_WARNING}</p>
       <p className="stacked">

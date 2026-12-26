@@ -14,16 +14,16 @@ import { type JobView, type JobWindow, type JobsAnswer, loadMyJobs } from '../li
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { type Poller, createPoller } from '../lib/poller';
 import { ROUTES, briefPath, findingsPath, visitTimePath } from '../lib/routes';
-import { type Zone, whenIn, zoneOf } from '../lib/zoned-time';
+import { type Zone, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
+import { TimeRange } from './time-range';
 
 /** When this device read the jobs: its own clock, as on the other pages. */
 const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /**
- * A window in the zone the server stated for the job, each end carrying its zone abbreviation (so a
- * window across a DST change reads truthfully); UTC with the label when no zone was stated.
+ * A window in the zone the server stated for the job, always with its zone abbreviation; UTC with the label when no zone was stated.
  */
 export function ZonedWindowText({
   window,
@@ -32,12 +32,7 @@ export function ZonedWindowText({
   readonly window: JobWindow;
   readonly zone: Zone;
 }) {
-  return (
-    <>
-      <time dateTime={window.startsAt}>{whenIn(window.startsAt, zone)}</time> to{' '}
-      <time dateTime={window.endsAt}>{whenIn(window.endsAt, zone)}</time>
-    </>
-  );
+  return <TimeRange startsAt={window.startsAt} endsAt={window.endsAt} zone={zone} />;
 }
 
 /**
@@ -61,68 +56,67 @@ export function JobCard({
   // alone on its page it follows the page title; in the list it follows the list's heading
   const Heading = onVisitPage ? 'h2' : 'h3';
   return (
-    <article className="profile offer" aria-labelledby={heading} data-testid="job">
+    <article className="profile offer job" aria-labelledby={heading} data-testid="job">
       <Heading id={heading}>
         <span data-testid="job-trade">{job.tradeCode}</span>
         {' in '}
         <span data-testid="job-area">{job.postalCode ?? 'an area not stated'}</span>
       </Heading>
-      <dl>
-        <dt>
-          Homeowner is available (<span data-testid="job-zone">{zone.label}</span>)
-        </dt>
-        <dd>
-          {job.windows.length === 0 ? (
-            <span data-testid="job-no-windows">No windows stated</span>
-          ) : (
-            <ul className="plain">
-              {job.windows.map((w) => (
-                <li key={`${w.startsAt}|${w.endsAt}`} data-testid="job-window">
-                  <ZonedWindowText window={w} zone={zone} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </dd>
-        <dt>Visit time</dt>
-        <dd data-testid="job-visit">
-          {job.appointmentId !== null
-            ? 'Set. Open the appointment to see it.'
-            : job.canSchedule
-              ? 'Not set yet.'
-              : 'No visit time can be set from here right now.'}
-        </dd>
+      <dl className="facts">
+        <div className="fact" data-icon="calendar">
+          <dt>Visit time</dt>
+          <dd data-testid="job-visit">
+            {job.appointmentId !== null
+              ? 'Set. Open the appointment to see it.'
+              : job.canSchedule
+                ? 'Not set yet.'
+                : 'No visit time can be set from here right now.'}
+          </dd>
+        </div>
+        <div className="fact" data-icon="clock">
+          <dt>
+            Homeowner is available (<span data-testid="job-zone">{zone.label}</span>)
+          </dt>
+          <dd>
+            {job.windows.length === 0 ? (
+              <span data-testid="job-no-windows">No windows stated</span>
+            ) : (
+              <ul className="plain">
+                {job.windows.map((w) => (
+                  <li key={`${w.startsAt}|${w.endsAt}`} data-testid="job-window">
+                    <ZonedWindowText window={w} zone={zone} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </dd>
+        </div>
       </dl>
-      <p>
+      <div className="actions">
         {job.appointmentId !== null ? (
           <Link
+            className="button"
             href={`${ROUTES.schedule}/${encodeURIComponent(job.appointmentId)}`}
             data-testid="job-appointment"
           >
             Open the appointment
           </Link>
         ) : job.canSchedule && visit !== undefined && !onVisitPage ? (
-          <Link href={visit} data-testid="job-schedule">
+          <Link className="button" href={visit} data-testid="job-schedule">
             Set the visit time
           </Link>
         ) : null}
         {brief === undefined ? null : (
-          <>
-            {' '}
-            <Link href={brief} data-testid="job-brief">
-              Open the diagnostic brief
-            </Link>
-          </>
+          <Link className="pill" href={brief} data-testid="job-brief">
+            Open the diagnostic brief
+          </Link>
         )}
         {findings === undefined ? null : (
-          <>
-            {' '}
-            <Link href={findings} data-testid="job-findings">
-              Findings
-            </Link>
-          </>
+          <Link className="pill" href={findings} data-testid="job-findings">
+            Findings
+          </Link>
         )}
-      </p>
+      </div>
     </article>
   );
 }
@@ -150,30 +144,39 @@ export function JobsBody({
   if (answer.kind === 'refused') {
     return (
       <>
-        <section className="state" data-state="jobs_blocked" aria-labelledby="jobs-blocked">
+        <section
+          className="state"
+          data-state="jobs_blocked"
+          data-icon="lock"
+          aria-labelledby="jobs-blocked"
+        >
           <h2 id="jobs-blocked">Your jobs are not available to you right now</h2>
           <p>
             The server is not showing jobs for your account. Check your profile status or contact
             your company or Fixora.
           </p>
         </section>
-        <p>{refreshButton}</p>
-        {freshness}
+        <div className="freshness">
+          {freshness}
+          {refreshButton}
+        </div>
       </>
     );
   }
   const { jobs } = answer;
   return (
     <>
-      <p className="notice" data-testid="jobs-note">
-        Each job's times are shown in the time zone of its area, as Fixora states it (UTC when it
-        states none). This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
-        it is open.
-      </p>
-      <p>{refreshButton}</p>
-      {freshness}
+      <div className="freshness">
+        {freshness}
+        {refreshButton}
+      </div>
       {jobs.length === 0 ? (
-        <section className="state" data-state="jobs_empty" aria-labelledby="jobs-empty">
+        <section
+          className="state"
+          data-state="jobs_empty"
+          data-icon="tools"
+          aria-labelledby="jobs-empty"
+        >
           <h2 id="jobs-empty">No jobs</h2>
           <p>
             No job is assigned to you. A job appears here once you accept an offer or Fixora assigns
@@ -183,7 +186,7 @@ export function JobsBody({
       ) : (
         <section aria-labelledby="jobs-heading">
           <h2 id="jobs-heading">Your jobs ({jobs.length})</h2>
-          <ul className="plain" data-testid="my-jobs-list">
+          <ul className="grid wide-cards" data-testid="my-jobs-list">
             {jobs.map((job) => (
               <li key={job.assignmentId}>
                 <JobCard job={job} />
@@ -192,6 +195,11 @@ export function JobsBody({
           </ul>
         </section>
       )}
+      <p className="footnote" data-testid="jobs-note">
+        Each job's times are shown in the time zone of its area, as Fixora states it (UTC when it
+        states none). This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
+        it is open.
+      </p>
       {answer.more ? (
         <p className="notice" data-testid="jobs-more">
           You have more jobs than this page shows. The oldest are shown first.
@@ -280,7 +288,13 @@ export function MyJobsScreen() {
     <JobsBody
       answer={view.answer}
       refreshButton={
-        <button type="button" onClick={refresh} disabled={refreshing} data-testid="jobs-refresh">
+        <button
+          type="button"
+          className="quiet"
+          onClick={refresh}
+          disabled={refreshing}
+          data-testid="jobs-refresh"
+        >
           {refreshing ? 'Refreshing' : 'Refresh'}
         </button>
       }

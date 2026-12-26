@@ -211,7 +211,7 @@ async function openAndFill(page: Page): Promise<void> {
   await page.goto(`/jobs/${REQUEST}/visit-time`);
   await page.getByTestId('visit-date').selectOption({ index: 1 });
   await page.getByTestId('visit-start').selectOption('2030-01-05T15:00:00.000Z');
-  await expect(page.getByTestId('visit-preview')).toContainText('3:00 PM UTC to');
+  await expect(page.getByTestId('visit-preview')).toContainText('3:00 PM to 5:00 PM UTC');
 }
 
 const SENT_BODY = '{"starts_at":"2030-01-05T15:00:00.000Z","ends_at":"2030-01-05T17:00:00.000Z"}';
@@ -278,7 +278,7 @@ test.describe('My jobs (mocked states)', () => {
     await expect(cards.nth(2).getByTestId('job-visit')).toHaveText(
       'No visit time can be set from here right now.',
     );
-    await expect(cards.nth(0).getByTestId('job-window')).toContainText('Sat, Jan 5, 2:00 PM UTC');
+    await expect(cards.nth(0).getByTestId('job-window')).toContainText('Sat, Jan 5, 2:00 PM to 6:00 PM UTC');
     expect(await page.locator('main').innerText()).not.toMatch(/99999999|bbbbbbbb|88888888/);
     await checkAccessibility();
   });
@@ -459,7 +459,7 @@ test.describe('Set the visit time (mocked states)', () => {
     const sentBefore = posts.length;
     await page.reload();
     await expect(page.locator('[data-state="visit_unconfirmed"]')).toBeVisible();
-    await expect(page.getByTestId('visit-sent-window')).toContainText('3:00 PM UTC');
+    await expect(page.getByTestId('visit-sent-window')).toContainText('3:00 PM to 5:00 PM UTC');
     expect(posts.length).toBe(sentBefore);
   });
 
@@ -662,8 +662,7 @@ test.describe('Set the visit time (mocked states)', () => {
     await page.getByTestId('visit-date').selectOption({ index: 1 });
     await expect(page.locator('#visit-start option').nth(1)).toHaveText('8:00 AM CST');
     await page.getByTestId('visit-start').selectOption({ index: 3 });
-    await expect(page.getByTestId('visit-preview')).toContainText('9:00 AM CST to');
-    await expect(page.getByTestId('visit-preview')).toContainText('11:00 AM CST');
+    await expect(page.getByTestId('visit-preview')).toContainText('9:00 AM to 11:00 AM CST');
     await checkAccessibility();
     await page.getByTestId('visit-date').selectOption({ index: 0 });
     await expect(page.getByTestId('visit-start')).toHaveValue('');

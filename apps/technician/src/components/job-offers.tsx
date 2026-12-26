@@ -44,6 +44,35 @@ export const when = (iso: string): string => {
   return Number.isNaN(at.getTime()) ? iso : WHEN.format(at);
 };
 
+const DAY_AND_CLOCK = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+const CLOCK_AND_ZONE = new Intl.DateTimeFormat('en-US', {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+const zoneName = (at: Date): string | undefined =>
+  WHEN.formatToParts(at).find((part) => part.type === 'timeZoneName')?.value;
+
+/** An offered window: its day once when both ends are on it (and no clock change lies between). */
+export function windowText(startsAt: string, endsAt: string): string {
+  const from = new Date(startsAt);
+  const to = new Date(endsAt);
+  const oneDay =
+    !Number.isNaN(from.getTime()) &&
+    !Number.isNaN(to.getTime()) &&
+    from.toDateString() === to.toDateString() &&
+    zoneName(from) === zoneName(to);
+  return oneDay
+    ? `${DAY_AND_CLOCK.format(from)} to ${CLOCK_AND_ZONE.format(to)}`
+    : `${when(startsAt)} to ${when(endsAt)}`;
+}
+
 /** A technician status banner: the server's status, in TECH-001's words, never a computed verdict. */
 function StatusNotice({ context }: { readonly context: TechnicianContext | undefined }) {
   if (context?.kind !== 'profiles') return null;
@@ -103,7 +132,7 @@ export function OfferCard({
               <ul className="plain">
                 {offer.windows.map((w) => (
                   <li key={`${w.startsAt}|${w.endsAt}`} data-testid="offer-window">
-                    {when(w.startsAt)} to {when(w.endsAt)}
+                    {windowText(w.startsAt, w.endsAt)}
                   </li>
                 ))}
               </ul>
@@ -357,6 +386,7 @@ export function JobOffersScreen() {
           <section
             className="state"
             data-state="offers_blocked"
+            data-icon="lock"
             role="status"
             aria-labelledby="blocked"
           >
@@ -383,7 +413,12 @@ export function JobOffersScreen() {
       );
     }
     return (
-      <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
+      <section
+        className="state"
+        data-state="no_technician_profile"
+        data-icon="account"
+        aria-labelledby="no-profile"
+      >
         <h2 id="no-profile">No technician profile</h2>
         <p>
           You are signed in, but there is no technician profile for your account, so there are no
@@ -414,7 +449,7 @@ export function JobOffersScreen() {
       ) : (
         <section aria-labelledby="open-offers">
           <h2 id="open-offers">Open offers ({offers.length})</h2>
-          <ul className="plain" data-testid="offer-list">
+          <ul className="grid wide-cards" data-testid="offer-list">
             {offers.map((offer) => (
               <li key={offer.id}>
                 <OfferCard offer={offer} nowMs={nowMs} openHref={`${ROUTES.offers}/${offer.id}`} />
@@ -426,7 +461,7 @@ export function JobOffersScreen() {
       {gone.length > 0 ? (
         <section aria-labelledby="gone-offers">
           <h2 id="gone-offers">No longer open</h2>
-          <ul className="plain" data-testid="gone-list">
+          <ul className="grid wide-cards" data-testid="gone-list">
             {gone.map(({ offer, state }) => (
               <li key={offer.id}>
                 <OfferCard offer={offer} nowMs={nowMs} closedState={state} />

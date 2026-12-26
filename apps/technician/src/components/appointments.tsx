@@ -9,8 +9,9 @@ import { POLL_INTERVAL_MS } from '../lib/offers';
 import { ROUTES } from '../lib/routes';
 import { type VisitsRead, useVisits } from '../lib/use-visits';
 import { type JobsRead, tradeText } from '../lib/visits';
-import { type Zone, UTC_ZONE, whenIn } from '../lib/zoned-time';
+import { type Zone, UTC_ZONE } from '../lib/zoned-time';
 import { StateView } from './state-view';
+import { TimeRange } from './time-range';
 
 /** When this device read the visits: its own clock, as on the other pages. */
 const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -32,8 +33,24 @@ export function WindowText({
   }
   return (
     <span data-testid="appointment-window">
-      <time dateTime={startsAt}>{whenIn(startsAt, zone)}</time> to{' '}
-      <time dateTime={endsAt}>{whenIn(endsAt, zone)}</time>
+      <TimeRange startsAt={startsAt} endsAt={endsAt} zone={zone} />
+    </span>
+  );
+}
+
+const GOOD: ReadonlySet<string> = new Set(['CONFIRMED', 'EN_ROUTE', 'ARRIVED']);
+
+/** The server's state in its fixed words, as a chip; the closing full stop is only read aloud. */
+export function StateChip({ state }: { readonly state: string }) {
+  const words = stateCopy(state);
+  return (
+    <span
+      className="chip"
+      data-tone={GOOD.has(state) ? 'good' : undefined}
+      data-testid="appointment-state"
+    >
+      {words.replace(/\.$/, '')}
+      {words.endsWith('.') ? <span className="hidden-words">.</span> : null}
     </span>
   );
 }
@@ -57,8 +74,8 @@ export function AppointmentCard({
   return (
     <article className="profile offer job-card" aria-labelledby={`appt-${appointment.id}`}>
       <h3 id={`appt-${appointment.id}`}>{tradeCode === null ? window : tradeText(tradeCode)}</h3>
-      <p className="job-status" data-testid="appointment-state">
-        {stateCopy(appointment.state)}
+      <p className="job-status">
+        <StateChip state={appointment.state} />
       </p>
       {tradeCode === null ? null : (
         <dl className="facts">
@@ -177,7 +194,7 @@ export function AppointmentsScreen() {
       ) : (
         <section aria-labelledby="upcoming">
           <h2 id="upcoming">Appointments ({visits.length})</h2>
-          <ul className="plain" data-testid="appointment-list">
+          <ul className="grid wide-cards" data-testid="appointment-list">
             {visits.map((visit) => (
               <li key={visit.appointment.id}>
                 <AppointmentCard {...visit} />
@@ -186,13 +203,11 @@ export function AppointmentsScreen() {
           </ul>
         </section>
       )}
-      <p>
-        <Link href={ROUTES.calendar} data-testid="to-calendar">
+      <p className="actions">
+        <Link className="pill" href={ROUTES.calendar} data-testid="to-calendar">
           Open your calendar
         </Link>
-      </p>
-      <p>
-        <Link href={ROUTES.availability} data-testid="to-availability">
+        <Link className="pill" href={ROUTES.availability} data-testid="to-availability">
           Set your availability
         </Link>
       </p>

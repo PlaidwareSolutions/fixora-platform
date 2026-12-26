@@ -109,7 +109,7 @@ const whenMs = (ms: number): string => whenUtc(new Date(ms).toISOString());
 function JobLink({ subjectId, text }: { readonly subjectId: string; readonly text: string }) {
   const href = findingsPath(subjectId);
   return href === undefined ? null : (
-    <Link href={href} data-testid="sync-job-link">
+    <Link className="pill" href={href} data-testid="sync-job-link">
       {text}
     </Link>
   );
@@ -133,11 +133,11 @@ function Waiting({
         You saved these while this device was offline. They are not findings until Fixora confirms
         them. The app sends them when the connection is back, or now with Send now.
       </p>
-      <ul>
+      <ul className="plain">
         {operations.map((op) => {
           const tried = lastTry(op.operation_id);
           return (
-            <li key={op.operation_id} data-testid="sync-waiting-item">
+            <li key={op.operation_id} className="card" data-testid="sync-waiting-item">
               <p>
                 <strong>
                   {op.payload.supersedes_finding_id === null
@@ -176,7 +176,7 @@ function Unconfirmed({ list }: { readonly list: UnconfirmedList }) {
         Fixora may or may not have these. The app never sends them again by itself: open each one
         and use Check with Fixora, which sends the same request again and cannot do it twice.
       </p>
-      <ul>
+      <ul className="rows">
         {list.items.map((item) => (
           <li
             key={item.key}
@@ -184,11 +184,13 @@ function Unconfirmed({ list }: { readonly list: UnconfirmedList }) {
             data-store={item.store}
             data-action={item.action}
           >
-            <strong>{item.label}</strong>, tapped at {whenMs(item.createdAt)}
+            <span className="row-text">
+              <strong>{item.label}</strong>, tapped at {whenMs(item.createdAt)}
+            </span>
             {item.href === undefined ? null : (
               <>
                 {' '}
-                <Link href={item.href} data-testid="sync-unconfirmed-link">
+                <Link className="pill" href={item.href} data-testid="sync-unconfirmed-link">
                   Open it to check with Fixora
                 </Link>
               </>
@@ -271,6 +273,7 @@ function ReviewItem({
   const review = reviewOf(answer, current ?? { kind: 'loading' });
   return (
     <li
+      className="card"
       data-testid="sync-review-item"
       data-answer={answer.settled.kind}
       data-reapply={review.reapply ? 'true' : 'false'}
@@ -340,13 +343,19 @@ function ReviewItem({
           >
             Remove
           </button>{' '}
-          <button type="button" onClick={handlers.cancelRemove} data-testid="sync-remove-no">
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.cancelRemove}
+            data-testid="sync-remove-no"
+          >
             Keep it
           </button>
         </div>
       ) : (
         <button
           type="button"
+          className="quiet"
           onClick={() => {
             handlers.askRemove(answer.operationId);
           }}
@@ -369,13 +378,16 @@ function Confirmed({
   return (
     <section aria-labelledby="sync-confirmed" data-testid="sync-confirmed">
       <h2 id="sync-confirmed">Confirmed by Fixora</h2>
-      <ul>
+      <ul className="rows">
         {answers.map((a) => (
           <li key={a.operationId} data-testid="sync-confirmed-item">
-            Finding saved. Fixora confirmed it. You kept it on this device at {when(a.queuedAt)}.{' '}
+            <span className="row-text">
+              Finding saved. Fixora confirmed it. You kept it on this device at {when(a.queuedAt)}.
+            </span>{' '}
             <JobLink subjectId={a.subjectId} text="Open the job’s findings" />{' '}
             <button
               type="button"
+              className="quiet"
               onClick={() => {
                 onRemove(a.operationId);
               }}
@@ -396,7 +408,7 @@ export function SyncCenterView(props: SyncViewProps) {
     props;
   if (owner.kind === 'loading') {
     return (
-      <section className="state" data-state="loading" role="status">
+      <section className="state" data-state="loading" data-icon="sync" role="status">
         <p>Checking what this device holds.</p>
       </section>
     );
@@ -439,19 +451,26 @@ export function SyncCenterView(props: SyncViewProps) {
         </p>
       ) : null}
       {resultText(told) === '' ? null : (
-        <p tabIndex={-1} ref={resultRef} data-testid="sync-result" data-result={told}>
+        <p
+          tabIndex={-1}
+          ref={resultRef}
+          className="notice"
+          data-testid="sync-result"
+          data-result={told}
+        >
           {resultText(told)}
         </p>
       )}
       {empty ? (
-        <section className="state" data-state="empty" data-testid="sync-empty">
+        <section className="state" data-state="empty" data-icon="check" data-testid="sync-empty">
+          <h2>All caught up</h2>
           <p>Nothing on this device is waiting to be sent or confirmed.</p>
         </section>
       ) : null}
       {review.length === 0 ? null : (
         <section aria-labelledby="sync-review" data-testid="sync-review">
           <h2 id="sync-review">Needs your review</h2>
-          <ul>
+          <ul className="plain">
             {review.map((a) => (
               <ReviewItem
                 key={a.operationId}
@@ -475,7 +494,12 @@ export function SyncCenterView(props: SyncViewProps) {
       )}
       {snapshot.unconfirmed.items.length === 0 ? null : <Unconfirmed list={snapshot.unconfirmed} />}
       {confirmed.length === 0 ? null : <Confirmed answers={confirmed} onRemove={handlers.remove} />}
-      <button type="button" onClick={handlers.checkAgain} data-testid="sync-check-again">
+      <button
+        type="button"
+        className="quiet"
+        onClick={handlers.checkAgain}
+        data-testid="sync-check-again"
+      >
         Check again
       </button>
     </div>

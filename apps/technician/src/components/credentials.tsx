@@ -80,7 +80,12 @@ export function CredentialAlerts({
 
 export function EligibilityAnswer({ view }: { readonly view: CredentialStatusView }) {
   return (
-    <>
+    <div className="card answer" data-yes={view.eligible}>
+      <span
+        className="icon-chip"
+        data-icon={view.eligible ? 'check' : 'alert'}
+        aria-hidden="true"
+      />
       <p data-testid="eligibility-answer" data-eligible={view.eligible ? 'true' : 'false'}>
         Can you take new work?{' '}
         <strong>{view.eligible ? 'Yes, Fixora says you can.' : 'No, Fixora says not now.'}</strong>
@@ -100,7 +105,7 @@ export function EligibilityAnswer({ view }: { readonly view: CredentialStatusVie
           ))}
         </ul>
       )}
-    </>
+    </div>
   );
 }
 
@@ -115,27 +120,33 @@ export function CredentialList({
     <section aria-labelledby={headingId}>
       <h3 id={headingId}>Your credentials</h3>
       {view.credentials.length === 0 ? (
-        <p data-testid="credentials-empty">
-          Fixora holds no credential of yours. Your company sends Fixora your credentials.
-        </p>
+        <div className="empty">
+          <span className="icon-chip" data-icon="badge" aria-hidden="true" />
+          <p data-testid="credentials-empty">
+            Fixora holds no credential of yours. Your company sends Fixora your credentials.
+          </p>
+        </div>
       ) : (
-        <ul className="credentials" data-testid="credential-list">
+        <ul className="rows" data-testid="credential-list">
           {view.credentials.map((credential) => {
             const copy = credentialStatusCopy(credential.status);
             return (
               <li key={credential.id} data-testid="credential-row">
-                <span>{kindWord(credential.kind)}</span> <code>{credential.code}</code>:{' '}
+                <span className="icon-chip" data-icon="badge" aria-hidden="true" />
+                <div className="row-text">
+                  <span className="row-title">{kindWord(credential.kind)}</span>{' '}
+                  <span className="row-note">
+                    <code>{credential.code}</code>
+                    {credential.expiresAt === null ? null : (
+                      <span data-testid="credential-expiry">
+                        , expiry date {whenUtc(credential.expiresAt)}
+                      </span>
+                    )}
+                  </span>
+                </div>
                 <span className="badge" data-tone={copy.tone} data-testid="credential-state">
                   {copy.heading}
                 </span>
-                {credential.expiresAt === null ? null : (
-                  <>
-                    {' '}
-                    <span data-testid="credential-expiry">
-                      (expiry date {whenUtc(credential.expiresAt)})
-                    </span>
-                  </>
-                )}
               </li>
             );
           })}
@@ -185,7 +196,7 @@ export function CredentialStatusPanel({
   };
   const title = contractorName ?? 'Your company';
   const refresh = (
-    <button type="button" onClick={again} data-testid="credential-refresh">
+    <button type="button" className="quiet" onClick={again} data-testid="credential-refresh">
       Check with Fixora again
     </button>
   );
@@ -195,7 +206,7 @@ export function CredentialStatusPanel({
   } else if (result.phase === 'error') {
     body =
       result.state === 'forbidden' || result.state === 'not_found' ? (
-        <section className="state" data-testid="credential-status-unavailable">
+        <section className="state" data-icon="lock" data-testid="credential-status-unavailable">
           <p>
             Your credential status is not available here. Ask your company or Fixora support if this
             is not expected.
@@ -218,12 +229,14 @@ export function CredentialStatusPanel({
         <CredentialAlerts view={view} headingId={`${id}-alerts`} />
         <EligibilityAnswer view={view} />
         {full ? <CredentialList view={view} headingId={`${id}-list`} /> : null}
-        {full ? null : (
-          <p>
-            <Link href={ROUTES.credentials}>See your credentials</Link>
-          </p>
-        )}
-        {refresh}
+        <div className="actions">
+          {full ? null : (
+            <Link className="pill" href={ROUTES.credentials}>
+              See your credentials
+            </Link>
+          )}
+          {refresh}
+        </div>
       </>
     );
   }
@@ -291,7 +304,7 @@ export function CredentialsScreen() {
   }
   if (result.data.kind === 'none') {
     return (
-      <section className="state" data-state="no_technician_profile">
+      <section className="state" data-state="no_technician_profile" data-icon="account">
         <p>There is no technician profile for your account, so there are no credentials to show.</p>
       </section>
     );

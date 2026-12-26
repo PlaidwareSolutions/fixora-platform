@@ -322,7 +322,7 @@ test.describe('the schedule', () => {
     const rows = page.getByTestId('appointment-list').getByRole('article');
     await expect(rows).toHaveCount(4);
     await expect(rows.nth(0).getByTestId('appointment-window')).toContainText(
-      'Sat, Jan 5, 3:00 PM UTC to',
+      'Sat, Jan 5, 3:00 PM to 5:00 PM UTC',
     );
     await expect(rows.nth(0).getByTestId('appointment-state')).toHaveText('Scheduled.');
     await expect(rows.nth(1).getByTestId('appointment-state')).toContainText('Rescheduled');
@@ -424,7 +424,9 @@ test.describe('the appointment detail: address and contact only when the respons
     });
     await page.goto(`/schedule/${APPT}`);
     await expect(page.getByRole('heading', { name: 'Appointment', level: 1 })).toBeVisible();
-    await expect(page.getByTestId('appointment-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+    await expect(page.getByTestId('appointment-window')).toHaveText(
+      'Sat, Jan 5, 3:00 PM to 5:00 PM UTC',
+    );
     await expect(page.getByTestId('appointment-state')).toHaveText('Confirmed.');
     await expect(page.getByTestId('appointment-area')).toHaveText('77406');
     await expect(page.getByTestId('disclosure-note')).toBeVisible();
@@ -587,7 +589,7 @@ test.describe('reschedule and cancel: only when the response allows, with the in
       'Rescheduled. Fixora confirmed it.',
     );
     await expect(page.locator('[data-state="rescheduled"]')).toBeFocused();
-    await expect(page.getByTestId('appointment-window')).toContainText('Feb 1, 4:00 PM UTC');
+    await expect(page.getByTestId('appointment-window')).toContainText('Feb 1, 4:00 PM to 6:00 PM UTC');
     expect(await storedIntents(page)).toEqual([]);
     expect(posts).toHaveLength(1);
     expect(posts[0]?.path).toBe(`/technician/appointments/${APPT}/reschedule`);
@@ -791,7 +793,9 @@ test.describe('the availability editor (OD-W4-11)', () => {
       'does not create an appointment',
     );
     await expect(page.getByTestId('held-window')).toHaveCount(1);
-    await expect(page.getByTestId('held-window')).toContainText('Sat, Jan 5, 3:00 PM UTC');
+    await expect(page.getByTestId('held-window')).toContainText(
+      'Sat, Jan 5, 3:00 PM to 7:00 PM UTC',
+    );
     await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
     await expect(page.getByTestId('save')).toBeDisabled();
     await checkAccessibility();

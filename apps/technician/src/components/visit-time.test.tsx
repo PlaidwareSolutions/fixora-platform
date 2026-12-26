@@ -140,7 +140,7 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     const sent = { startsAt: '2030-01-05T15:00:00.000Z', endsAt: '2030-01-05T17:00:00.000Z' };
     expect(html({ phase: 'sending', zone: CHICAGO, sent })).toContain('It is not confirmed yet');
     const unknown = html({ phase: 'unconfirmed', job: job(), zone: CHICAGO, sent });
-    expect(unknown).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(unknown.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(unknown).toContain('may or may not have received it');
     expect(unknown).not.toContain('visit-forget');
     const notTaken = html({
@@ -162,7 +162,7 @@ describe('the settled states: truthful copy and a way forward', () => {
   it('confirmed: the window in the zone and a link to the appointment page', () => {
     const out = settled({ kind: 'scheduled', appointment });
     expect(out).toContain('Visit time set. Fixora confirmed it.');
-    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(out).toContain(`href="/schedule/${APPT}"`);
     expect(out).toContain('href="/jobs"');
   });

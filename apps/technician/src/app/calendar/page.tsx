@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHead } from '../../components/page-head';
 import { Protected } from '../../components/protected';
 import { WeekCalendarScreen } from '../../components/week-calendar';
 
@@ -7,7 +8,7 @@ import { WeekCalendarScreen } from '../../components/week-calendar';
 export default function CalendarPage() {
   return (
     <Protected>
-      <h1>Your calendar</h1>
+      <PageHead title="Your calendar" lead="Your booked visits, day by day." />
       <WeekCalendarScreen />
     </Protected>
   );

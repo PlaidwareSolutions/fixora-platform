@@ -34,7 +34,7 @@ import {
 } from '../lib/pending-intents';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
-import { OfferCard, when } from './job-offers';
+import { OfferCard, when, windowText } from './job-offers';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { Sheet } from './sheet';
@@ -119,7 +119,7 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
               <ul className="plain">
                 {assignment.windows.map((w) => (
                   <li key={`${w.startsAt}|${w.endsAt}`} data-testid="assignment-window">
-                    {when(w.startsAt)} to {when(w.endsAt)}
+                    {windowText(w.startsAt, w.endsAt)}
                   </li>
                 ))}
               </ul>

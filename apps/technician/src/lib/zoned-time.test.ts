@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { offerStarts } from './visit-time';
-import { UTC_ZONE, clockIn, dayIn, localDateKey, whenIn, zoneOf } from './zoned-time';
+import { UTC_ZONE, clockIn, dayIn, localDateKey, rangeIn, whenIn, zoneOf } from './zoned-time';
 
 const CHICAGO = zoneOf('America/Chicago');
 
@@ -80,5 +80,23 @@ describe('DST in America/Chicago: the offered starts are instants, labelled loca
   it('a window that spans the change is stated with both abbreviations (a 120-minute window from 1:30 AM CDT ends at 2:30 AM CST)', () => {
     expect(clockIn('2026-11-01T06:30:00Z', CHICAGO)).toBe('1:30 AM CDT');
     expect(clockIn('2026-11-01T08:30:00Z', CHICAGO)).toBe('2:30 AM CST');
+  });
+
+  it('a window names its day once only when both ends are on it, under one zone name', () => {
+    const range = (from: string, to: string) => rangeIn(from, to, CHICAGO).join(' to ');
+    expect(range('2030-01-05T15:00:00Z', '2030-01-05T17:00:00Z')).toBe(
+      'Sat, Jan 5, 9:00 AM to 11:00 AM CST',
+    );
+    // over local midnight, though on one UTC day: both days
+    expect(range('2030-01-06T05:00:00Z', '2030-01-06T07:00:00Z')).toBe(
+      'Sat, Jan 5, 11:00 PM CST to Sun, Jan 6, 1:00 AM CST',
+    );
+    // over the clock change: both zone names
+    expect(range('2026-11-01T06:30:00Z', '2026-11-01T08:30:00Z')).toBe(
+      'Sun, Nov 1, 1:30 AM CDT to Sun, Nov 1, 2:30 AM CST',
+    );
+    expect(range('nonsense', '2030-01-05T17:00:00Z')).toBe(
+      'Time unavailable to Sat, Jan 5, 11:00 AM CST',
+    );
   });
 });

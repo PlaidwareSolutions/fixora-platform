@@ -1,6 +1,10 @@
 'use client';
 
 import type { ClientState } from '@fixora/api-client';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+import { ROUTES } from '../lib/routes';
 
 /**
  * The shared state view (FIX-HO-001 D9, reused by FIX-TECH-001; Client Standard sections 21 and 22): one rendering per
@@ -60,6 +64,25 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   },
 };
 
+/** The picture above the words; it repeats them and is never announced. */
+const ICON: Readonly<Partial<Record<ViewState, string>>> = {
+  loading: 'sync',
+  empty: 'inbox',
+  session_expired: 'key',
+  code_expired: 'key',
+  sign_in_unavailable: 'key',
+  not_registered: 'account',
+  forbidden: 'lock',
+  account_restricted: 'lock',
+  not_found: 'search',
+  rate_limited: 'history',
+  in_progress: 'history',
+  timeout: 'history',
+};
+
+/** Nothing to try again here: the way on is another page. */
+const DEAD_END: ReadonlySet<ViewState> = new Set(['forbidden', 'not_found']);
+
 const RETRYABLE: ReadonlySet<ViewState> = new Set([
   'session_expired',
   'code_expired',
@@ -89,11 +112,13 @@ export function StateView({
   readonly retryAfterMs?: number | undefined;
 }) {
   const copy = COPY[state];
+  const path = usePathname();
   const alert = state !== 'loading' && state !== 'empty';
   return (
     <section
       className="state"
       data-state={state}
+      data-icon={ICON[state] ?? 'alert'}
       role={alert ? 'alert' : 'status'}
       aria-live="polite"
     >
@@ -110,8 +135,13 @@ export function StateView({
           Try again
         </button>
       ) : null}
-      {state !== 'loading' && reference !== undefined ? (
+      {DEAD_END.has(state) && path !== ROUTES.home ? (
         <p>
+          <Link href={ROUTES.home}>Go to the start page</Link>
+        </p>
+      ) : null}
+      {state !== 'loading' && reference !== undefined ? (
+        <p className="help">
           Support reference: <code data-testid="support-reference">{reference}</code>
         </p>
       ) : null}

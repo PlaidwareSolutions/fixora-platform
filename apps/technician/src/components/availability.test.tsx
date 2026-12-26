@@ -26,7 +26,7 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
   it('shows what the server holds, in UTC, and an editor labelled UTC', () => {
     const out = html({ phase: 'ready' });
     expect(out).toContain('What Fixora holds for you now');
-    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
+    expect(out.replace(/<[^>]+>/g, '')).toMatch(/Sat, Jan 5, 3:00 PM to \d+:00 PM UTC/);
     expect(out).toContain('Window 1 starts (UTC)');
     expect(out).toContain('Saving replaces');
   });

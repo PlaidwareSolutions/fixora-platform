@@ -9,11 +9,13 @@ import {
   loadTechnicianContext,
 } from '../lib/context';
 import { type ProfileAction, awaitsSubmit } from '../lib/profile-onboarding';
+import { ROUTES } from '../lib/routes';
 import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
 import { useLoad } from '../lib/use-load';
 import { CredentialPanels } from './credentials';
 import { ProfileOnboarding } from './profile-onboarding';
 import { StateView } from './state-view';
+import { Tile } from './tile';
 
 /** The reference shown for support: the first eight characters of the server's technician id. */
 export function shortReference(id: string): string {
@@ -25,46 +27,133 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
   const { technician, contractorName } = profile;
   const copy = copyFor(technician.status);
   const index = pathIndex(technician.status);
+  const last = ONBOARDING_PATH.length - 1;
   return (
     <article className="profile" aria-labelledby={`profile-${technician.id}`}>
-      <h2 id={`profile-${technician.id}`}>{contractorName ?? 'Your contractor company'}</h2>
+      <div className="card-head">
+        <span className="icon-chip" data-icon="building" aria-hidden="true" />
+        <h2 id={`profile-${technician.id}`}>{contractorName ?? 'Your contractor company'}</h2>
+        <span className="badge" data-tone={copy.tone} data-testid="technician-status">
+          {copy.heading}
+        </span>
+      </div>
       {contractorName === undefined ? (
         <p className="notice">The company name is not available right now.</p>
       ) : null}
-      <dl>
-        <dt>Status</dt>
-        <dd>
-          <span className="badge" data-tone={copy.tone} data-testid="technician-status">
-            {copy.heading}
-          </span>{' '}
-          <code data-testid="technician-status-code">{technician.status}</code>
-        </dd>
-        <dt>What this means</dt>
-        <dd data-testid="technician-status-meaning">{copy.meaning}</dd>
-        <dt>Service profile</dt>
-        <dd data-testid="service-profile">
-          {technician.service_profile_approved ? 'Approved' : 'Not approved yet'}
-        </dd>
-        <dt>Reference</dt>
-        <dd>
-          <code data-testid="technician-reference">{shortReference(technician.id)}</code>
-        </dd>
+      <p data-testid="technician-status-meaning">{copy.meaning}</p>
+      <dl className="facts">
+        <div className="fact" data-icon="tools">
+          <dt>Service profile</dt>
+          <dd data-testid="service-profile">
+            {technician.service_profile_approved ? 'Approved' : 'Not approved yet'}
+          </dd>
+        </div>
       </dl>
       {index >= 0 ? (
-        <ol className="steps" aria-label="Onboarding progress">
-          {ONBOARDING_PATH.map((step, position) => (
-            <li
-              key={step}
-              aria-current={position === index ? 'step' : undefined}
-              data-done={position < index ? 'true' : 'false'}
-            >
-              {copyFor(step).heading}
-              {position < index ? ' (done)' : position === index ? ' (current)' : ''}
-            </li>
-          ))}
-        </ol>
+        <>
+          <div className="progress" aria-hidden="true">
+            {ONBOARDING_PATH.map((step, position) => (
+              <span key={step} data-done={position <= index} />
+            ))}
+          </div>
+          <details className="more" open={index < last}>
+            <summary>
+              Onboarding: step {index + 1} of {last + 1}
+            </summary>
+            <ol className="steps" aria-label="Onboarding progress">
+              {ONBOARDING_PATH.map((step, position) => (
+                <li
+                  key={step}
+                  aria-current={position === index ? 'step' : undefined}
+                  data-done={position < index ? 'true' : 'false'}
+                >
+                  {copyFor(step).heading}
+                  {position < index ? ' (done)' : position === index ? ' (current)' : ''}
+                </li>
+              ))}
+            </ol>
+          </details>
+        </>
       ) : null}
+      <details className="more">
+        <summary>Details for support</summary>
+        <dl>
+          <dt>Reference</dt>
+          <dd>
+            <code data-testid="technician-reference">{shortReference(technician.id)}</code>
+          </dd>
+          <dt>Status code</dt>
+          <dd>
+            <code data-testid="technician-status-code">{technician.status}</code>
+          </dd>
+        </dl>
+      </details>
     </article>
+  );
+}
+
+/**
+ * Ways on from the start page. On a phone the bottom bar holds five sections, so the other four are
+ * rows here and leave the header (their menu entries are hidden there); on a wider window the menu
+ * holds them all and these are the everyday tasks instead.
+ */
+function Shortcuts() {
+  return (
+    <section aria-labelledby="shortcuts">
+      <h2 id="shortcuts">Where to next</h2>
+      <div className="grid phone-only">
+        <Tile
+          href={ROUTES.availability}
+          icon="history"
+          title="Availability"
+          note="The times you want to work"
+        />
+        <Tile
+          href={ROUTES.credentials}
+          icon="badge"
+          title="Credentials"
+          note="What Fixora has on file for you"
+        />
+        <Tile
+          href={ROUTES.earnings}
+          icon="wallet"
+          title="Earnings"
+          note="Where each payout stands"
+        />
+        <Tile
+          href={ROUTES.sync}
+          icon="sync"
+          title="Sync"
+          note="What this device has not had confirmed"
+        />
+      </div>
+      <div className="grid not-phone">
+        <Tile
+          href={ROUTES.offers}
+          icon="inbox"
+          title="See open requests"
+          note="Accept one before it closes"
+        />
+        <Tile
+          href={ROUTES.calendar}
+          icon="calendar"
+          title="Open your calendar"
+          note="Your booked visits, day by day"
+        />
+        <Tile
+          href={ROUTES.availability}
+          icon="history"
+          title="Set the times you want to work"
+          note="What Fixora holds for you now"
+        />
+        <Tile
+          href={ROUTES.earnings}
+          icon="wallet"
+          title="See your payouts"
+          note="Where each completed job stands"
+        />
+      </div>
+    </section>
   );
 }
 
@@ -126,7 +215,12 @@ export function refusalNotice(refusal: Refusal, context: TechnicianContext): Ref
 }
 
 const NO_PROFILE = (
-  <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
+  <section
+    className="state"
+    data-state="no_technician_profile"
+    data-icon="account"
+    aria-labelledby="no-profile"
+  >
     <h2 id="no-profile">No technician profile</h2>
     <p>
       You are signed in, but there is no technician profile for your account. If your company
@@ -244,14 +338,21 @@ export function TechnicianContextScreen() {
           <p>{notice.text}</p>
         </section>
       )}
-      {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
-      <CredentialPanels context={result.data} full={false} />
-      <ContextView
-        context={result.data}
-        onRefused={onRefused}
-        onSend={onSend}
-        onOwnerChanged={retry}
-      />
+      <div className="split">
+        <div>
+          {/* FIX-TECH-014: credential and eligibility state before travel, from the server */}
+          <CredentialPanels context={result.data} full={false} />
+          <Shortcuts />
+        </div>
+        <div>
+          <ContextView
+            context={result.data}
+            onRefused={onRefused}
+            onSend={onSend}
+            onOwnerChanged={retry}
+          />
+        </div>
+      </div>
     </>
   );
 }
