@@ -565,3 +565,90 @@ export function pausedAfterAnswer(database: Database, between: () => Promise<voi
     },
   });
 }
+
+/** What a call answered: its result, or the code and the closed details of its refusal. */
+export const endOf = (call: Promise<{ readonly result: string }>): Promise<unknown> =>
+  call.then(
+    ({ result }) => result,
+    (error: unknown) => {
+      const { code, details } = error as { code?: unknown; details?: unknown };
+      return { code, details };
+    },
+  );
+
+/** The two refusals of a person whose colleague has just settled the item (Commerce section 7). */
+export const SETTLED_MEANWHILE = {
+  code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE',
+  details: { reason: 'RESOLVED' },
+};
+/** The version is checked first (section 7, the order of a handler): the item they saw has changed. */
+export const SEEN_BEFORE = { code: 'VERSION_CONFLICT', details: { current_version: 2 } };
+
+/** When the second of two people acts on one item, from the earliest moment to the latest. */
+export type SecondActs =
+  | 'while the provider is asked'
+  | 'after their own checks, once the first has finished'
+  | 'while the first is storing the answer'
+  | 'after the first has finished';
+
+/** Where a suite can stop the command: each runs its work once, at the next such moment. */
+export interface CommandHooks {
+  readonly duringCall: (work: () => Promise<void>) => void;
+  readonly afterNextCommit: (work: () => Promise<void>) => void;
+  /** Before the transaction that closes the item commits, with its locks still held. */
+  readonly beforeClosing: (work: () => Promise<void>) => void;
+}
+
+/**
+ * Two people send the same request about one item, the second at exactly the named moment, so no order
+ * is left to chance. Answers what each was told, the first one first. `isWaiting`: a session of this
+ * database waits for a lock.
+ */
+export async function twoPeople(
+  when: SecondActs,
+  ask: () => Promise<{ readonly result: string }>,
+  hooks: CommandHooks,
+  isWaiting: () => Promise<boolean>,
+): Promise<readonly [first: unknown, second: unknown]> {
+  let other: unknown;
+  switch (when) {
+    case 'while the provider is asked': {
+      hooks.duringCall(async () => {
+        other = await endOf(ask());
+      });
+      return [await endOf(ask()), other];
+    }
+    case 'after their own checks, once the first has finished': {
+      // the outer request is the second person's: it has checked, and then the first one acts
+      hooks.afterNextCommit(async () => {
+        other = await endOf(ask());
+      });
+      const second = await endOf(ask());
+      return [other, second];
+    }
+    case 'while the first is storing the answer': {
+      const stopped = Promise.withResolvers<undefined>();
+      const goOn = Promise.withResolvers<undefined>();
+      hooks.beforeClosing(async () => {
+        stopped.resolve(undefined);
+        await goOn.promise;
+      });
+      const first = endOf(ask());
+      const early = await Promise.race([stopped.promise, first]);
+      if (early !== undefined) throw new Error('the first request never stored an answer');
+      const second = endOf(ask());
+      try {
+        const until = Date.now() + 10_000;
+        while (!(await isWaiting())) {
+          if (Date.now() > until) throw new Error('the second request never waited for the first');
+          await new Promise((done) => setTimeout(done, 5));
+        }
+      } finally {
+        goOn.resolve(undefined);
+      }
+      return [await first, await second];
+    }
+    case 'after the first has finished':
+      return [await endOf(ask()), await endOf(ask())];
+  }
+}

@@ -21,6 +21,10 @@ body {
 a {
   color: var(--accent);
 }
+/* While the calendar button inside a date and time field has the focus, the field itself matches
+   neither :focus nor :focus-visible, only :focus-within (Chromium), so the ring is kept on the field. The
+   browser draws the button's own ring. */
+input[type='datetime-local']:focus-within,
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
