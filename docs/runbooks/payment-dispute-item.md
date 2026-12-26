@@ -71,7 +71,7 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. If the payment's page shows no button for it, tell the commerce lead |
 | The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | A hold: see "The card was held for another amount than asked" below. A charge: look at it at the provider and tell the commerce lead |
 | The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
-| The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | It cannot be tried again. If the provider shows the card as charged, staff ask Fixora to read it and confirm that read (`reconcilePayment`), which records the charge. The staff pages do not show this yet: tell the commerce lead |
+| The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | It cannot be tried again. If the provider shows the card as charged, open the payment, press **Check with the provider**, then **Confirm that the card was charged**. That records the charge |
 
 **A refund made for another amount than asked** can be closed. While its item is open, nothing more of the payment can be refunded. Look at the provider first, tell the commerce lead what you saw, and close it. Fixora counts the amount that was asked, not the one that was paid.
 
@@ -138,9 +138,11 @@ A long reference number is sometimes refused by chance. Write only its last four
 
 The payment waits for its hold (`AUTHORIZATION_PENDING`), and the provider shows a hold of another amount than the request. Fixora never uses that hold. Closing the item does not help.
 
-1. Open the hold at the provider. Cancel it there, or wait until it lapses.
-2. Ask Fixora to look (`reconcilePayment`, `READ`, with the operation id of the request). Load the payment again: `provider_read` of that request must say `DECLINED`. Here that means the hold is gone.
-3. Confirm it (`CONFIRM`, with the id of that read and a reason). The payment ends, its items are closed, and the homeowner can enter a card again.
+1. Open the hold at the provider. Cancel it there, or wait until it lapses. Fixora's page does not cancel it.
+2. On the payment's page, press **Check with the provider whether the hold is gone**. If the first answer about the hold was lost, the request is still open and that button is not there: press **Ask the provider what happened** instead. Then press **Refresh**. The page shows what the provider said, and when.
+3. When it says that the hold is gone, press **Confirm that the hold is gone**, with a reason. The payment ends, its items are closed, and the homeowner can enter a card again.
+
+If the page says no, it says why in words. The codes below are the server's:
 
 - **`NOTHING_TO_CONFIRM`:** the hold is still there, or Fixora could not see it. Go back to step 1.
 - **`CHARGE_REPORTED`:** the provider reported that this hold was charged, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
@@ -149,8 +151,6 @@ The payment waits for its hold (`AUTHORIZATION_PENDING`), and the provider shows
 - **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.
 
 **The payment has ended, and an item "outcome not known" is open?** A colleague had asked the provider at about the same time, and that later answer did not show the hold gone. Until the item is closed, the homeowner cannot enter a card. Look at the hold at the provider. If it is gone, close the item. If it is still there, cancel it there first.
-
-The staff pages do not show this read yet. Until they do, tell the commerce lead.
 
 ## An item that names no payment (`UNMATCHED_...`)
 
