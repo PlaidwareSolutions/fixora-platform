@@ -499,12 +499,16 @@ describe('the time zone on the technician reads (G-TECH-020-3)', () => {
   const contract = loadApiContract({ repositoryRoot, baseline: false });
 
   test('both schemas declare it additively: a nullable zone, a list of zones, neither required', () => {
-    const { schemas } = contract.document.components as unknown as {
-      schemas: Record<
-        string,
-        { required: string[]; properties: Record<string, Record<string, unknown>> }
-      >;
-    };
+    const { schemas } = (
+      contract.document as {
+        components: {
+          schemas: Record<
+            string,
+            { required: string[]; properties: Record<string, Record<string, unknown>> }
+          >;
+        };
+      }
+    ).components;
     const zone = expect.objectContaining({ type: ['string', 'null'], maxLength: 64 }) as unknown;
     const availability = schemas.TechnicianAvailabilityResponse;
     expect(availability?.properties.time_zone).toEqual(zone);
