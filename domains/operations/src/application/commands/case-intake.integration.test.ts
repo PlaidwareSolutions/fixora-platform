@@ -518,6 +518,33 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
       expect(await deliver(event, consumer)).toEqual({ outcome: 'applied', result: 'applied' });
       expect(await casesAbout(incidentId, 'INCIDENT')).toHaveLength(1);
     });
+
+    // no statement fails here, so the transaction would commit: only the handler's own error saves it
+    test('the case row is not written although no statement fails: the delivery fails, and the next one opens exactly one case', async () => {
+      const consumer = consumerOf(def().consumer);
+      const incidentId = newId();
+      const event = signalFor(def(), incidentId, factsOf());
+      await inTx((tx) =>
+        tx.query(`CREATE FUNCTION operations.test_drop_incident() RETURNS trigger LANGUAGE plpgsql
+          AS $$ BEGIN RETURN NULL; END $$`),
+      );
+      await inTx((tx) =>
+        tx.query(`CREATE TRIGGER test_drop_incident BEFORE INSERT ON operations.ops_cases
+          FOR EACH ROW WHEN (NEW.subject_type = 'INCIDENT')
+          EXECUTE FUNCTION operations.test_drop_incident()`),
+      );
+      try {
+        await expect(deliver(event, consumer)).rejects.toThrow();
+        expect(await casesAbout(incidentId, 'INCIDENT')).toHaveLength(0);
+      } finally {
+        await inTx((tx) => tx.query('DROP FUNCTION operations.test_drop_incident() CASCADE'));
+      }
+      expect(await deliver(event, consumer)).toEqual({ outcome: 'applied', result: 'applied' });
+      const cases = await casesAbout(incidentId, 'INCIDENT');
+      expect(cases.map((c) => [c.caseKind, c.state])).toEqual([['SAFETY', 'OPEN']]);
+      expect(await signalsOf(cases[0]?.id ?? '')).toHaveLength(1);
+      expect(await deliver(event, consumer)).toEqual({ outcome: 'duplicate' });
+    });
   });
 
   test('D-5 out of order: a signal older than the resolution, delivered after it, opens a new case; the older duplicate redelivered is skipped', async () => {

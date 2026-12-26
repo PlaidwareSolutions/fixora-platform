@@ -14,7 +14,7 @@
 | # | Question | Answer, as given | What it decides |
 | --- | --- | --- | --- |
 | 1 | In the Staging test, may one person do both staff steps? On the test site only; the live site still needs two people | "yes" | One person may do both, on Staging only |
-| 2 | Should an injury or safety incident alert staff right away and open an urgent case? | "yes" | It should do both |
+| 2 | Should an injury or safety incident alert staff right away and open an urgent case? | "yes" | It should do both, for an injury or safety incident. The question did not cover other incidents, such as property damage, theft or loss (see the engineering reading below) |
 | 3 | What is the lowest price for a job, in dollars? | "just put a place holder" | **No amount.** A marked placeholder may stand in |
 | 4 | Should a job too small to cover the card fee be blocked, so nobody loses money? | "put it on a place holder" | **Not a final yes.** A marked placeholder may stand in |
 | 5 | Is cancelling free until the technician is on the way? | "yea i agree.. the payment should be on hold" | Yes. The payment is on hold until then. **No fee was named** for a later cancellation |
@@ -33,8 +33,8 @@ This section is engineering's reading, not the part-owner's words.
 
 - **Nothing is built by this record.**
 - **Answer 1.** The steps are read as writing and approving a policy version, which OD-0010-1 still gives to two people on Staging. The question did not name the steps, so the other two-person rules, such as a campaign send, are not covered. The server refuses one person until ADR-0010 is amended and the change is built and reviewed. Production does not change.
-- **Answer 2.** It is built as G-OPS-004-9 (`docs/implementation/G-OPS-004-9-plan.md`). "Right away" means a case in the staff queues and a count on the staff home. Fixora has no approved email, text message or on-call page for staff (G-OPS-004-10), and no urgent mark on a case.
-- **Answers 3, 4 and 6.** A placeholder is marked as one wherever it is shown. It works outside Production only, is refused in Production, and never becomes an approved value. For the lowest price this is stricter than the note of 2026-12-24, which said that without an approved amount no minimum applies: in Production a missing amount must refuse, not let through.
+- **Answer 2.** It is built as G-OPS-004-9 (`docs/implementation/G-OPS-004-9-plan.md`). **Every recorded incident opens a `SAFETY` case, also property damage, theft or loss. That is engineering's reading:** the question covered only "an injury or safety incident". Nothing in the system says which reasons are about safety, and sorting them by guess could hide an injury. "Right away" means a case in the staff queues and a count on the staff home. Fixora has no approved email, text message or on-call page for staff (G-OPS-004-10), and no urgent mark on a case.
+- **Answers 3, 4 and 6.** A placeholder is marked as one wherever it is shown. It works outside Production only, is refused in Production, and never becomes an approved value. **Engineering proposal, not decided:** in Production a missing lowest price should refuse, not let through. It does not override the decision of 2026-12-24 (OD-W6-05), which stands: with no approved amount, no minimum applies.
 - **Answer 5.** It fits the decision of 2026-12-24: the card is held, and a cancelled job frees the whole hold with nothing charged. What follows once the technician is on the way stays as it is today, without a fee.
 
 ## Counsel status

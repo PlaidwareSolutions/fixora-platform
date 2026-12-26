@@ -1,7 +1,7 @@
 # G-OPS-004-9: a recorded incident opens an Operations case (plan and record)
 
 **Status:** built on branch `req/operations-incident-cases`; independent review at tier HIGH pending.
-**Decided by:** a part-owner, 2026-12-26: an injury or safety incident should alert staff right away and open an urgent case (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2).
+**Decided by:** a part-owner, 2026-12-26: an injury or safety incident should alert staff right away and open an urgent case (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2). That a case opens for **every** recorded incident, also property damage, theft or loss, is engineering's reading; the question covered only "an injury or safety incident".
 **Register:** G-OPS-004-9 (built here) and G-OPS-004-10 (open), `docs/execution/wave-8/founder-decisions-needed.md` section 30.
 **Extends:** `docs/implementation/G-OPS-004-8-plan.md` (complaints), whose D-2 this plan replaces.
 
@@ -35,7 +35,7 @@ D-1 to D-7 are the recommended option taken under the part-owner's standing inst
 
 ## 4. Incidents recorded before this change
 
-They get no case by themselves, for the reason given in section 4 of the complaint plan. Staff open one by hand (`createOpsCase`, kind `SAFETY`, subject `INCIDENT`). The rollout warning there applies too: check the incidents recorded while old and new workers run side by side.
+There is **no backfill**. They get no case by themselves, for the reason given in section 4 of the complaint plan. Staff open one by hand (`createOpsCase`, kind `SAFETY`, subject `INCIDENT`). The timeline of such a case is empty: the incident's own event was received before the timeline followed incidents, and it is not read again. The rollout warning there applies too: check the incidents recorded while old and new workers run side by side.
 
 ## 5. Not decided here
 
@@ -54,5 +54,7 @@ The sentences that are now wrong exist only in the redesigned Operations screens
 | The same event many times at once: one case. Two incidents on one job at once: two cases | `case-intake.integration.test.ts`, "G-OPS-004-9" |
 | Nothing of the incident but its id in the case, signal, audit, event or logs | `case-intake.integration.test.ts`, "G-OPS-004-9" |
 | The database refuses the case: nothing is written, and a later delivery opens it | `case-intake.integration.test.ts`, "G-OPS-004-9" |
+| The case row is not written although no statement fails: the delivery fails, and the next one opens exactly one case | `case-intake.integration.test.ts`, "G-OPS-004-9" |
+| From the staff route to a resolved case, with duplicates and a refused action | `vs-009-other-sources.integration.test.ts` |
 | Through the real outbox, Redis and worker, twice: one case; a refusal that lasts: one failure record | `operations-intake.integration.test.ts` |
 | Staff open an incident case by hand; another case kind refuses that subject (D-7) | `operations-routes.integration.test.ts` |
