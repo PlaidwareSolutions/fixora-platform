@@ -97,6 +97,7 @@ export function Decision<T>({
   title,
   statement,
   valid = true,
+  onReview,
   send,
   done,
   children,
@@ -109,6 +110,8 @@ export function Decision<T>({
   readonly title: string;
   readonly statement: string;
   readonly valid?: boolean;
+  /** "Review and confirm" was pressed; the statement is shown next. */
+  readonly onReview?: () => void;
   readonly send: () => Promise<CredentialResult<T>>;
   /** What the page says once it is done; the page reads its record again. */
   readonly done: (data: T) => string;
@@ -123,6 +126,7 @@ export function Decision<T>({
       statement={statement}
       valid={valid}
       action={action}
+      {...(onReview === undefined ? {} : { onReview })}
       onConfirm={() => {
         context.onNotice(undefined);
         void action.run(reportAs, send, {

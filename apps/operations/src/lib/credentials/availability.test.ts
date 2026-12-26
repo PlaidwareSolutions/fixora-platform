@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type Window,
   availabilityOffered,
+  pastOf,
   planWindows,
   readWindowChanges,
   switchWindow,
@@ -30,6 +31,16 @@ describe('a typed time', () => {
     expect(windowOf('2026-12-28T15:00', '2026-12-28T15:00')).toBeUndefined();
     expect(windowOf('2026-12-28T15:00', '2026-12-27T23:00')).toBeUndefined();
     expect(windowOf('2026-12-28T15:00', '')).toBeUndefined();
+  });
+});
+
+describe('a time that is past', () => {
+  it('is over from its last minute on, and has started before it is over', () => {
+    const at = (iso: string) => pastOf(day(28), new Date(iso));
+    expect(at('2026-12-28T15:00:00Z')).toBeUndefined();
+    expect(at('2026-12-28T15:00:01Z')).toBe('started');
+    expect(at('2026-12-28T22:59:59Z')).toBe('started');
+    expect(at('2026-12-28T23:00:00Z')).toBe('over');
   });
 });
 

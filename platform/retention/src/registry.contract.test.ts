@@ -628,6 +628,20 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'platform.payment_call_answers',
         'CONFIDENTIAL',
       ],
+      [
+        'payment-call-answer-amount',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_call_answer_amounts',
+        'CONFIDENTIAL',
+      ],
+      [
+        'payment-closed-call-read',
+        'deferred',
+        '@fixora/platform-payments',
+        'platform.payment_closed_call_reads',
+        'CONFIDENTIAL',
+      ],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
       [
         'event-redelivery-request',
@@ -1458,6 +1472,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
       ['payment-provider-call-amount', expect.stringContaining('OD-W6-14')],
       ['payment-payout-read', expect.stringContaining('OD-W6-14')],
       ['payment-call-answer', expect.stringContaining('OD-W6-14')],
+      ['payment-call-answer-amount', expect.stringContaining('OD-W6-14')],
+      ['payment-closed-call-read', expect.stringContaining('OD-W6-14')],
       // G-PLAT-EVT-REDELIVER-1 (plan D-2): no period is decided for the redelivery requests
       ['event-redelivery-request', expect.stringContaining('G-PLAT-EVT-REDELIVER-1')],
       // FIX-HOME-008 D-12: the service history stays with the house until a period is named
@@ -1610,7 +1626,8 @@ describe('the real retention registry (FD-14 statement 8)', () => {
                     : entry.id.startsWith('commerce-') ||
                         entry.id.startsWith('payment-provider-call') ||
                         entry.id === 'payment-payout-read' ||
-                        entry.id === 'payment-call-answer'
+                        entry.id.startsWith('payment-call-answer') ||
+                        entry.id === 'payment-closed-call-read'
                       ? /OD-W6-14/
                       : entry.id.startsWith('home-')
                         ? /FD-14 statement 2[\s\S]*nothing is purged by a job/
