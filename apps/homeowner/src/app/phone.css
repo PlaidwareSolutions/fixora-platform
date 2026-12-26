@@ -1,0 +1,178 @@
+/* The homeowner screens of the founder's mobile design, on top of the shared glass theme. */
+
+/* a glass row that is one link: picture, words, arrow */
+.glass-row,
+main .service-rows > li > a:only-child {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 72px;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  box-sizing: border-box;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  color: var(--text);
+  text-decoration: none;
+}
+.glass-row::after {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.25rem;
+  border: solid currentcolor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row-text strong {
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+.row-status {
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.row-status.ended {
+  color: var(--ended);
+}
+.row-when {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+:root {
+  --ended: #a4332c;
+  --trade-plumbing: #246b9f;
+  --trade-hvac: #13766c;
+  --trade-electrical: #9a5a10;
+}
+
+/* home */
+.home-title {
+  margin: 0.25rem 0 0;
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+}
+.home-address {
+  margin: 0 0 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.home-address select {
+  width: 100%;
+  margin-top: 0.375rem;
+  font-weight: 700;
+}
+.ring {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ring circle {
+  stroke-width: 3;
+}
+.ring .ring-track {
+  stroke: var(--line);
+}
+.ring .ring-done {
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+main .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  gap: 0.625rem;
+  margin: 0.75rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+main .tiles > li > a:only-child {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-height: 5.125rem;
+  margin: 0;
+  padding: 0.8125rem 0.125rem;
+  border-radius: 20px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  text-align: center;
+}
+main .tiles > li > a:only-child::after {
+  content: none;
+}
+.tiles svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-trade='PLUMBING'] svg {
+  color: var(--trade-plumbing);
+}
+[data-trade='HVAC'] svg {
+  color: var(--trade-hvac);
+}
+[data-trade='ELECTRICAL'] svg {
+  color: var(--trade-electrical);
+  fill: currentcolor;
+}
+main .service-rows {
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+.part-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* the house comes up as the page opens; the reduced-motion guard of globals.css keeps it still */
+.hero .house {
+  animation: house-in 650ms cubic-bezier(0.215, 0.61, 0.355, 1);
+}
+@keyframes house-in {
+  from {
+    transform: translateY(30px);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ended: #ffb4ab;
+    --trade-plumbing: #91ceff;
+    --trade-hvac: #80e2db;
+    --trade-electrical: #ffcd7f;
+  }
+}
+
+/* the design's own wash on the hero card */
+.hero {
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.86), rgb(154 234 212 / 0.81));
+}
+@media (prefers-color-scheme: dark) {
+  .hero {
+    background: linear-gradient(135deg, rgb(38 88 77 / 0.91), rgb(14 54 56 / 0.8));
+  }
+}

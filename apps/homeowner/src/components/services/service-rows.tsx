@@ -1,0 +1,69 @@
+import Link from 'next/link';
+
+import { caseStatusLabel } from '../../lib/diagnose/outcome';
+import { formatInstant } from '../../lib/property-dashboard/time';
+import { ROUTES } from '../../lib/routes';
+import type { ServiceRow } from '../../lib/services/load';
+import { statusWords, tradeName } from '../../lib/services/words';
+import { windowLabel } from '../booking/booking-views';
+
+/** A row's when: the visit's arrival window, else the request's last change, else the case's start. */
+export function whenText(row: ServiceRow): string {
+  if (row.kind === 'case') return `Started ${formatInstant(row.at, row.home.zone)}`;
+  if (row.standing === 'open' && row.visit === 'scheduled' && row.window !== undefined) {
+    return windowLabel(row.window, row.windowZone);
+  }
+  return `Updated ${formatInstant(row.at, row.home.zone)}`;
+}
+
+const KNOWN_CASE_STATUS = new Set(['DRAFT', 'SUBMITTED']);
+
+/**
+ * The rows of the design's Services list: trade, status, date, and the home when the person has
+ * several. A case with no request yet says only that it is open: what happens with it is the
+ * progress page's, in the server's own words (FIX-HO-006 D7).
+ */
+export function ServiceRows({
+  rows,
+  showHome,
+}: {
+  readonly rows: readonly ServiceRow[];
+  readonly showHome: boolean;
+}) {
+  return (
+    <ul className="service-rows">
+      {rows.map((row) => (
+        <li key={row.key}>
+          <Link
+            href={
+              row.kind === 'case'
+                ? ROUTES.diagnoseStatus(row.caseId)
+                : ROUTES.diagnoseRequest(row.requestId)
+            }
+            data-testid="service-row"
+            data-kind={row.kind}
+          >
+            <span className="row-text">
+              <strong>{row.kind === 'case' ? 'Open case' : tradeName(row.tradeCode)}</strong>
+              <span
+                className={
+                  row.kind === 'request' && row.standing === 'ended'
+                    ? 'row-status ended'
+                    : 'row-status'
+                }
+              >
+                {row.kind === 'request'
+                  ? statusWords(row)
+                  : KNOWN_CASE_STATUS.has(row.status)
+                    ? caseStatusLabel(row.status)
+                    : 'See progress'}
+              </span>
+              <span className="row-when">{whenText(row)}</span>
+              {showHome ? <span className="row-when">{row.home.address}</span> : null}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}

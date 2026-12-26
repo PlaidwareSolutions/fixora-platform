@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 
-import { HousePicture } from '../../components/house-picture';
+import { HomeSections } from '../../components/home/home-sections';
 import { Protected } from '../../components/protected';
 import { StateView } from '../../components/state-view';
 import { useServices } from '../../lib/app-context';
@@ -32,16 +32,10 @@ function Home() {
   const households = result.data.households ?? [];
   return (
     <>
-      <h1>Your home</h1>
-      <section className="hero">
-        <h2>What needs fixing?</h2>
-        <p>
-          <Link href={ROUTES.diagnose} className="button">
-            Start a diagnosis
-          </Link>
-        </p>
-        <HousePicture />
-      </section>
+      <h1 className="home-title">Your home</h1>
+      <Suspense>
+        <HomeSections />
+      </Suspense>
       <section className="card">
         <h2>Your household</h2>
         <ul>

@@ -19,6 +19,8 @@ export const ROUTES = Object.freeze({
   onboardingTerms: '/onboarding/terms',
   onboardingHousehold: '/onboarding/household',
   home: '/home',
+  /** The home page with one of several homes chosen. */
+  homeFor: (propertyId: string) => `/home?home=${encodeURIComponent(propertyId)}`,
   household: (householdId: string) => `/households/${encodeURIComponent(householdId)}`,
   accountPending: '/account/pending',
   accountRestricted: '/account/restricted',
