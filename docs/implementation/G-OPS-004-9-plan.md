@@ -55,3 +55,4 @@ The sentences that are now wrong exist only in the redesigned Operations screens
 | Nothing of the incident but its id in the case, signal, audit, event or logs | `case-intake.integration.test.ts`, "G-OPS-004-9" |
 | The database refuses the case: nothing is written, and a later delivery opens it | `case-intake.integration.test.ts`, "G-OPS-004-9" |
 | Through the real outbox, Redis and worker, twice: one case; a refusal that lasts: one failure record | `operations-intake.integration.test.ts` |
+| Staff open an incident case by hand; another case kind refuses that subject (D-7) | `operations-routes.integration.test.ts` |
