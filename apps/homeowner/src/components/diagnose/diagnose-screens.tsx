@@ -36,6 +36,7 @@ import {
   SentView,
   StartView,
 } from './diagnose-views';
+import { CaseState } from './case-state';
 
 /** The diagnostic intake screens (FIX-HO-004 D5 to D9): thin glue over the flow and the views. */
 
@@ -144,27 +145,35 @@ function StartScreen() {
   };
 
   return (
-    <>
-      <StartView
-        items={shown}
-        selected={selected}
-        onSelect={setChosen}
-        onStart={() => {
-          void start();
-        }}
-        busy={busy}
-      />
-      <FailureView
-        failure={failure}
-        onAgain={() => {
-          void start();
-        }}
-        onDismiss={() => {
-          setFailure(undefined);
-        }}
-      />
-      {selected === '' ? null : <ResumeCases key={selected} propertyId={selected} />}
-    </>
+    <div className="split">
+      <div>
+        <StartView
+          items={shown}
+          selected={selected}
+          onSelect={setChosen}
+          onStart={() => {
+            void start();
+          }}
+          busy={busy}
+        />
+        <FailureView
+          failure={failure}
+          onAgain={() => {
+            void start();
+          }}
+          onDismiss={() => {
+            setFailure(undefined);
+          }}
+        />
+      </div>
+      {selected === '' ? null : (
+        <ResumeCases
+          key={selected}
+          propertyId={selected}
+          zone={properties?.find((one) => one.property_id === selected)?.geography.time_zone}
+        />
+      )}
+    </div>
   );
 }
 
@@ -258,7 +267,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
   for (const part of [loadedCase, loadedQuestions]) {
     if (part.result.phase === 'error') {
       return (
-        <StateView
+        <CaseState
           state={part.result.state}
           reference={part.result.failure.correlationId}
           onRetry={() => {
@@ -387,7 +396,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
 function IntakeEntry() {
   const caseId = useSearchParams().get('case');
   if (caseId === null || !isUuid(caseId))
-    return <StateView state="not_found" pageHeading="Answer a few questions" />;
+    return <CaseState state="not_found" pageHeading="Answer a few questions" />;
   return <IntakeScreen caseId={caseId} />;
 }
 

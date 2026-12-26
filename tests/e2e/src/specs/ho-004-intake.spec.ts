@@ -388,7 +388,7 @@ test('AC-07: every focused control of the flow is operated from the keyboard (st
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
 
   // safety: arrow keys choose within a group, Tab moves between groups and to the button
-  const groups = page.getByRole('group');
+  const groups = page.getByRole('group').filter({ has: page.getByRole('radio') });
   await groups.nth(0).getByRole('radio').first().focus();
   await key('ArrowDown');
   await key('Tab');

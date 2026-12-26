@@ -150,28 +150,31 @@ function ProviderFields({
           </p>
         )}
       </div>
-      <button
-        type="button"
-        data-testid="payment-entry-confirm"
-        disabled={busy || working || phase !== 'ready'}
-        onClick={() => {
-          void confirm();
-        }}
-      >
-        {PROVIDER_ENTRY_WORDS.confirm}
-      </button>{' '}
-      <button
-        type="button"
-        data-testid="payment-entry-cancel"
-        // never disabled by a confirmation in flight: the person can always leave card entry
-        disabled={busy}
-        onClick={() => {
-          shown.current = false;
-          onResult({ kind: 'cancelled' });
-        }}
-      >
-        {PROVIDER_ENTRY_WORDS.cancel}
-      </button>
+      <p className="actions">
+        <button
+          type="button"
+          data-testid="payment-entry-confirm"
+          disabled={busy || working || phase !== 'ready'}
+          onClick={() => {
+            void confirm();
+          }}
+        >
+          {PROVIDER_ENTRY_WORDS.confirm}
+        </button>{' '}
+        <button
+          className="secondary"
+          type="button"
+          data-testid="payment-entry-cancel"
+          // never disabled by a confirmation in flight: the person can always leave card entry
+          disabled={busy}
+          onClick={() => {
+            shown.current = false;
+            onResult({ kind: 'cancelled' });
+          }}
+        >
+          {PROVIDER_ENTRY_WORDS.cancel}
+        </button>
+      </p>
     </section>
   );
 }
@@ -220,26 +223,29 @@ export function PaymentEntry({
         This development build has no card provider. The button below stands in for the card
         provider&apos;s own page: it sends Fixora a test payment method, never a card.
       </p>
-      <button
-        type="button"
-        data-testid="payment-entry-fixture"
-        disabled={busy}
-        onClick={() => {
-          onResult({ kind: 'method', reference: fixtureReference() });
-        }}
-      >
-        Use the test payment method
-      </button>{' '}
-      <button
-        type="button"
-        data-testid="payment-entry-cancel"
-        disabled={busy}
-        onClick={() => {
-          onResult({ kind: 'cancelled' });
-        }}
-      >
-        Cancel
-      </button>
+      <p className="actions">
+        <button
+          type="button"
+          data-testid="payment-entry-fixture"
+          disabled={busy}
+          onClick={() => {
+            onResult({ kind: 'method', reference: fixtureReference() });
+          }}
+        >
+          Use the test payment method
+        </button>{' '}
+        <button
+          className="secondary"
+          type="button"
+          data-testid="payment-entry-cancel"
+          disabled={busy}
+          onClick={() => {
+            onResult({ kind: 'cancelled' });
+          }}
+        >
+          Cancel
+        </button>
+      </p>
     </section>
   );
 }

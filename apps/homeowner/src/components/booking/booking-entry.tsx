@@ -36,7 +36,7 @@ export function BookingEntryView({
     <>
       {read.offer === undefined ? null : (
         <p>
-          <Link href={ROUTES.diagnoseBook(caseId)} data-testid="booking-entry">
+          <Link href={ROUTES.diagnoseBook(caseId)} className="button" data-testid="booking-entry">
             Request a technician
           </Link>
         </p>
@@ -44,7 +44,7 @@ export function BookingEntryView({
       {read.requests.length === 0 ? null : (
         <div data-testid="booking-requests">
           <h3>Your requests for this result</h3>
-          <ul>
+          <ul className="entries">
             {read.requests.map((request, index) => (
               <li key={request.id}>
                 <Link href={ROUTES.diagnoseRequest(request.id)} data-testid="booking-request-link">

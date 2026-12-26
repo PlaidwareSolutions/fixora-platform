@@ -95,6 +95,7 @@ export function WorkStatusCard({
       data-outcome={outcome}
       aria-labelledby="service-work-heading"
     >
+      <span aria-hidden="true" className="icon-chip" data-icon="tools" />
       {/* its own polite region (never the app-wide status selectors): a polled change is announced */}
       <div aria-live="polite">
         <h2 id="service-work-heading" data-testid="service-work-title">
@@ -103,23 +104,23 @@ export function WorkStatusCard({
         <p data-testid="service-work-text">{copy.text}</p>
       </div>
       {stale ? (
-        <p data-testid="service-work-stale">
+        <p className="notice stale" data-testid="service-work-stale">
           This may be out of date.{' '}
-          <button type="button" onClick={onRetry}>
+          <button className="secondary" type="button" onClick={onRetry}>
             Try again
           </button>
         </p>
       ) : null}
       {change === undefined ? null : (
         <p>
-          <Link href={change} data-testid="service-work-change-link">
+          <Link href={change} className="button" data-testid="service-work-change-link">
             See the change
           </Link>
         </p>
       )}
       {complete === undefined ? null : (
         <p>
-          <Link href={complete} data-testid="service-work-complete-link">
+          <Link href={complete} className="button" data-testid="service-work-complete-link">
             See the completed work
           </Link>
         </p>
@@ -148,9 +149,9 @@ export function WorkUnavailable({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <section data-testid="service-work-failed" aria-labelledby="service-work-failed-heading">
       <h2 id="service-work-failed-heading">The work on this visit</h2>
-      <p>
-        Where the work stands could not be shown.{' '}
-        <button type="button" onClick={onRetry}>
+      <p>Where the work stands could not be shown.</p>
+      <p className="actions">
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>{' '}
         <Link href={ROUTES.support}>Contact support</Link>

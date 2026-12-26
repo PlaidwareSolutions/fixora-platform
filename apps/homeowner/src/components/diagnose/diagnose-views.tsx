@@ -5,6 +5,8 @@ import type { Question, Values } from '../../lib/diagnose/answers';
 import type { OutcomeView } from '../../lib/diagnose/outcome';
 import type { PickerItem } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
+import { StepsBar } from '../steps-bar';
+import { TestMark } from '../test-mark';
 
 /**
  * Presentational views of the diagnostic intake (FIX-HO-004). They hold no state and call nothing;
@@ -16,10 +18,10 @@ import { ROUTES } from '../../lib/routes';
 export function PlaceholderMarker({ status }: { readonly status: string }) {
   if (status !== 'NOT_FOR_RELEASE') return null;
   return (
-    <p data-testid="not-for-release" className="state" role="note">
+    <TestMark>
       The questions and sentences on this page are placeholders and are not for release. The real
       content is decided by Fixora and its counsel.
-    </p>
+    </TestMark>
   );
 }
 
@@ -38,14 +40,15 @@ export function StartView({
 }) {
   return (
     <form
+      className="card"
       onSubmit={(event) => {
         event.preventDefault();
         onStart();
       }}
     >
       <h1>Start a diagnosis</h1>
-      <p>Choose the home this is about. You will answer a few questions next.</p>
-      <fieldset>
+      <p className="lead">Choose the home this is about. You will answer a few questions next.</p>
+      <fieldset className="pick">
         <legend>Your homes</legend>
         {items.map((item) => (
           <p key={item.propertyId}>
@@ -59,7 +62,7 @@ export function StartView({
                   onSelect(item.propertyId);
                 }}
               />{' '}
-              {item.address} ({item.status})
+              <span className="pick-text">{item.address}</span>
             </label>
           </p>
         ))}
@@ -89,7 +92,11 @@ function QuestionField({
   return (
     <div className="field">
       {question.answer_type === 'yes_no' ? (
-        <fieldset aria-describedby={described} aria-invalid={error ? true : undefined}>
+        <fieldset
+          className="yes-no"
+          aria-describedby={described}
+          aria-invalid={error ? true : undefined}
+        >
           <legend>
             {question.prompt}
             {requiredNote}
@@ -164,14 +171,16 @@ export function QuestionsView({
 }) {
   return (
     <form
+      className="card form-page"
       onSubmit={(event) => {
         event.preventDefault();
         onSave();
       }}
       noValidate
     >
+      <StepsBar now={step} of={steps} />
       <h1>{heading}</h1>
-      <p>
+      <p className="lead">
         Step {step} of {steps}. Your answers are saved when you continue. Text you have not saved is
         lost if you reload this page.
       </p>
@@ -186,14 +195,16 @@ export function QuestionsView({
           }}
         />
       ))}
-      <button type="submit" disabled={busy}>
-        {busy ? 'Saving' : actionLabel}
-      </button>
-      {onBack === undefined ? null : (
-        <button type="button" onClick={onBack} disabled={busy}>
-          Back to the previous step
+      <div className="actions">
+        <button type="submit" disabled={busy}>
+          {busy ? 'Saving' : actionLabel}
         </button>
-      )}
+        {onBack === undefined ? null : (
+          <button type="button" className="secondary" onClick={onBack} disabled={busy}>
+            Back to the previous step
+          </button>
+        )}
+      </div>
     </form>
   );
 }
@@ -215,7 +226,8 @@ export function OutcomeScreen({
 }) {
   if (view.kind === 'neutral') {
     return (
-      <section data-testid="outcome-neutral" role="status">
+      <section className="card narrow" data-testid="outcome-neutral" role="status">
+        <span className="icon-chip" data-icon="help" aria-hidden="true" />
         <h1>We could not show a result</h1>
         <p>This step could not be completed on this page. Please contact support.</p>
         <p>
@@ -227,22 +239,28 @@ export function OutcomeScreen({
   const stop = view.kind === 'stop';
   return (
     <section
+      className={stop ? 'card narrow stop' : 'card narrow'}
       data-testid={`outcome-${view.kind}`}
       data-outcome={view.outcome}
       role={stop ? 'alert' : 'status'}
     >
+      <span className="icon-chip" data-icon={stop ? 'alert' : 'shield'} aria-hidden="true" />
       <h1>Please read this</h1>
-      <p data-testid="outcome-notice">{view.notice}</p>
+      <p className="words" data-testid="outcome-notice">
+        {view.notice}
+      </p>
       {!stop && captureHref !== undefined ? (
         <p>
           {/* a plain link on purpose: the camera is allowed by the response headers of the loaded
               document, so the way into the capture page is a hard navigation (FIX-HO-005 N-1) */}
-          <a href={captureHref}>Continue to add photos or video</a>
+          <a href={captureHref} className="button">
+            Continue to add photos or video
+          </a>
         </p>
       ) : null}
       {!stop && onEdit !== undefined ? (
         <p>
-          <button type="button" onClick={onEdit}>
+          <button type="button" className="secondary" onClick={onEdit}>
             Change my answers
           </button>
         </p>
@@ -256,10 +274,14 @@ export function OutcomeScreen({
 
 export function SentView({ statusLabel }: { readonly statusLabel: string }) {
   return (
-    <section data-testid="case-sent" role="status">
+    <section className="card narrow" data-testid="case-sent" role="status">
+      <span className="icon-chip" data-icon="file" aria-hidden="true" />
       <h1>This case is not open for answers</h1>
       <p>
-        Status: <span data-testid="case-status">{statusLabel}</span>
+        Status:{' '}
+        <span className="chip" data-testid="case-status">
+          {statusLabel}
+        </span>
       </p>
       <p>
         <Link href={ROUTES.home}>Back to home</Link>

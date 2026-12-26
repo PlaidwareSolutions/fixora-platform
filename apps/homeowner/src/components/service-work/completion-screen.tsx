@@ -306,7 +306,12 @@ export function ServiceCompletionPage({ requestId }: { readonly requestId: strin
     <Protected>
       <h1>Completed work</h1>
       {isUuid(requestId) ? (
-        <CompletionScreen key={requestId} requestId={requestId} />
+        <>
+          <CompletionScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}

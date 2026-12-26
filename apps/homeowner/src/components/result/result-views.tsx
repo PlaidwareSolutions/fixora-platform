@@ -29,7 +29,7 @@ interface Common {
 
 function Footer({ caseId, onNext }: Common) {
   return (
-    <p>
+    <p className="foot-links">
       <Link
         href={ROUTES.diagnoseStatus(caseId)}
         data-testid="result-progress"
@@ -88,11 +88,13 @@ export function ResultView({
       <h1 id="result-heading">Your result</h1>
       <section
         ref={safety}
+        className="card safety"
         tabIndex={-1}
         data-testid="result-safety"
         aria-labelledby="result-safety-heading"
         aria-describedby="result-safety-text"
       >
+        <span className="icon-chip" data-icon="shield" aria-hidden="true" />
         <h2 id="result-safety-heading">Safety instruction</h2>
         <p id="result-safety-text" data-testid="result-safety-text">
           {p.safety_instruction}
@@ -105,30 +107,42 @@ export function ResultView({
           <p data-testid="result-reviewed">{p.reviewed_notice}</p>
         )}
       </div>
-      <h2>Summary</h2>
-      <ul data-testid="result-recommendations">
-        {data.recommendations.map((recommendation, index) => (
-          <li key={index}>{recommendation.text}</li>
-        ))}
-      </ul>
-      {scope.length === 0 ? null : (
-        <div data-testid="result-scope">
-          <h2>Details</h2>
-          {scope.map((paragraph, index) => (
-            <p key={index}>{paragraph}</p>
-          ))}
+      <div className="split">
+        <div>
+          <section className="card">
+            <h2>Summary</h2>
+            <ul data-testid="result-recommendations">
+              {data.recommendations.map((recommendation, index) => (
+                <li key={index}>{recommendation.text}</li>
+              ))}
+            </ul>
+          </section>
+          {scope.length === 0 ? null : (
+            <section className="card" data-testid="result-scope">
+              <h2>Details</h2>
+              {scope.map((paragraph, index) => (
+                <p key={index}>{paragraph}</p>
+              ))}
+            </section>
+          )}
+          <section className="card">
+            <h2>Confidence</h2>
+            <p data-testid="result-confidence">{p.confidence_notice}</p>
+            <h2>What is not known</h2>
+            <p data-testid="result-limitations">{p.limitations_notice}</p>
+          </section>
         </div>
-      )}
-      <h2>Confidence</h2>
-      <p data-testid="result-confidence">{p.confidence_notice}</p>
-      <h2>What is not known</h2>
-      <p data-testid="result-limitations">{p.limitations_notice}</p>
-      <h2>Next step</h2>
-      <p data-testid="result-next-step">{p.next_step_notice}</p>
-      <h2>Booking</h2>
-      <p data-testid="result-booking">{p.booking_notice}</p>
-      {/* FIX-FUL-006: the booking action and the existing requests, from Fulfillment's routes */}
-      {booking}
+        <div>
+          <section className="card">
+            <h2>Next step</h2>
+            <p data-testid="result-next-step">{p.next_step_notice}</p>
+            <h2>Booking</h2>
+            <p data-testid="result-booking">{p.booking_notice}</p>
+            {/* FIX-FUL-006: the booking action and the existing requests, from Fulfillment's routes */}
+            {booking}
+          </section>
+        </div>
+      </div>
       {updatedAt === undefined ? null : (
         <p data-testid="result-updated">Last updated {updatedAt.toLocaleTimeString()}.</p>
       )}
@@ -151,7 +165,13 @@ export function NotReadyView({
 }: Common & { readonly data: Status; readonly stale: boolean; readonly onRetry: () => void }) {
   const view = viewOf(data.step);
   return (
-    <section data-testid="result-not-ready" data-step={data.step} aria-labelledby="result-heading">
+    <section
+      className="card narrow"
+      data-testid="result-not-ready"
+      data-step={data.step}
+      aria-labelledby="result-heading"
+    >
+      <span className="icon-chip" data-icon="sync" aria-hidden="true" />
       <h1 id="result-heading">Your result</h1>
       <div role="status" aria-live="polite" data-testid="result-live">
         <h2 data-testid="result-not-ready-title">{data.notice.title}</h2>
@@ -166,6 +186,7 @@ export function NotReadyView({
         {view.action === 'capture' ? (
           <a
             href={ROUTES.diagnoseCapture(caseId)}
+            className="button"
             data-testid="result-action"
             onClick={() => {
               onNext('capture');
@@ -175,12 +196,12 @@ export function NotReadyView({
           </a>
         ) : null}
         {view.action === 'questions' ? (
-          <a href={intakeUrl(caseId)} data-testid="result-action">
+          <a href={intakeUrl(caseId)} className="button" data-testid="result-action">
             Continue your case
           </a>
         ) : null}
         {view.kind === 'ready' ? (
-          <button type="button" onClick={onRetry} data-testid="result-retry">
+          <button className="secondary" type="button" onClick={onRetry} data-testid="result-retry">
             Try again
           </button>
         ) : null}
@@ -198,12 +219,13 @@ export function NeutralResultView({
   readonly onRetry: () => void;
 }) {
   return (
-    <section data-testid="result-neutral">
+    <section className="card narrow" data-testid="result-neutral">
+      <span className="icon-chip" data-icon="help" aria-hidden="true" />
       <h1>Your result</h1>
       <p>We could not show this page.</p>
       {stale ? <StaleNotice onRetry={onRetry} /> : null}
-      <p>
-        <button type="button" onClick={onRetry}>
+      <p className="actions">
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>{' '}
         <Link href={ROUTES.support}>Get help</Link>

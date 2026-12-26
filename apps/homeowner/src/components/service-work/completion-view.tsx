@@ -28,7 +28,7 @@ const recorded = new Intl.DateTimeFormat('en-US', {
 
 function When({ label, at }: { readonly label: string; readonly at: string }) {
   return (
-    <p>
+    <p className="help">
       {label} <time dateTime={at}>{recorded.format(new Date(at))}</time>
     </p>
   );
@@ -95,7 +95,7 @@ export function CompletedWork({
       />
       <section data-testid="completion-record" aria-labelledby="completion-record-heading">
         <h2 id="completion-record-heading">Recorded by your technician</h2>
-        <p data-testid="completion-separate">
+        <p className="help" data-testid="completion-separate">
           This is your technician&apos;s record of the visit. It is separate from the preliminary
           result of your diagnosis, which is not a technician&apos;s finding.
         </p>
@@ -103,7 +103,11 @@ export function CompletedWork({
         {view.findings.length === 0 ? (
           <p data-testid="completion-no-findings">Your technician recorded no findings.</p>
         ) : (
-          <ul data-testid="completion-findings" aria-labelledby="completion-findings-heading">
+          <ul
+            className="entries"
+            data-testid="completion-findings"
+            aria-labelledby="completion-findings-heading"
+          >
             {view.findings.map((finding) => (
               <Finding key={finding.id} finding={finding} />
             ))}
@@ -113,7 +117,11 @@ export function CompletedWork({
         {view.parts.length === 0 ? (
           <p data-testid="completion-no-parts">Your technician recorded no installed parts.</p>
         ) : (
-          <ul data-testid="completion-parts" aria-labelledby="completion-parts-heading">
+          <ul
+            className="entries"
+            data-testid="completion-parts"
+            aria-labelledby="completion-parts-heading"
+          >
             {view.parts.map((part) => (
               <Part key={part.id} part={part} />
             ))}
@@ -177,14 +185,21 @@ export function NotComplete({
 
 export function CompletionInactive({ requestId }: { readonly requestId: string }) {
   return (
-    <section data-testid="completion-inactive" aria-labelledby="completion-inactive-heading">
+    <section
+      data-testid="completion-inactive"
+      aria-labelledby="completion-inactive-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h2 id="completion-inactive-heading">No completed work to show</h2>
       <p>
         Fixora shows the completed work here while a technician is on this request. The request page
         shows where it stands.
       </p>
       <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Go to your request</Link>
+        <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
+          Go to your request
+        </Link>
       </p>
     </section>
   );
@@ -195,7 +210,9 @@ export function CompletionNoWorkOrder() {
     <section
       data-testid="completion-no-work-order"
       aria-labelledby="completion-no-work-order-heading"
+      className="empty"
     >
+      <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h2 id="completion-no-work-order-heading">No work recorded yet</h2>
       <p>Fixora holds no work for this visit yet.</p>
     </section>
@@ -206,9 +223,9 @@ export function CompletionUnreadable({ onRetry }: { readonly onRetry: () => void
   return (
     <section data-testid="completion-unreadable" aria-labelledby="completion-unreadable-heading">
       <h2 id="completion-unreadable-heading">We could not show the completed work</h2>
-      <p>
-        This app could not read what Fixora holds for this visit, so nothing of it is shown.{' '}
-        <button type="button" onClick={onRetry}>
+      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <p className="actions">
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>{' '}
         <Link href={ROUTES.support}>Contact support</Link>
