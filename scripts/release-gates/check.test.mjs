@@ -379,7 +379,7 @@ describe('detection', () => {
 describe('the homeowner support page, in this repository', () => {
   it('still blocks release while its contact details are examples (RG-20)', () => {
     const out = [];
-    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => {} });
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
     const { open, stale, unregistered } = JSON.parse(out.join('\n'));
     const page = 'apps/homeowner/src/app/support/page.tsx';
     assert.equal(code, 1);
