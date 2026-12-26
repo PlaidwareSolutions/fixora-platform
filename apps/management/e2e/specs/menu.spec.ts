@@ -66,6 +66,11 @@ test('wide: every entry shows without a button, and the ring on the current one 
   const seen = await ring(current);
   expect(parseFloat(seen.width)).toBeGreaterThan(0);
   expect(seen.ring).not.toBe(seen.fill);
+  // the homeowner and technician apps mark their bottom bar links `dock`: here they are filled too
+  await current.evaluate((el) => el.closest('li')?.classList.add('dock'));
+  const docked = await ring(current);
+  expect(docked.fill).toBe(seen.fill);
+  expect(docked.ring).toBe(seen.ring);
 });
 
 test('320 px with text at 200%: the brand keeps its words whole, the button takes the next line', async ({
