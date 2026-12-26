@@ -475,8 +475,13 @@ const FACT_OUTCOMES: readonly string[] = Object.freeze(['CONFIRMED', 'DECLINED',
 
 const FACT_COLUMNS = `f.provider_event_id, f.subject, f.outcome, a.currency,
   a.amount_minor::text AS amount_minor, f.echoed_operation_id, f.ask_kind, f.ask_operation_id,
-  f.ask_operation_echoed, f.dispute_stage, f.disputed_reference, f.needs_confirmation, f.disposition, f.reconciliation_item_id,
+  f.ask_operation_echoed, f.named_request, f.dispute_stage, f.disputed_reference, f.needs_confirmation,
+  f.disposition, f.reconciliation_item_id,
   f.recorded_at`;
+/** The report names the payout request: by its call, by the echoed key, or in the payout's own data. */
+const NAMES_REQUEST = (fact: string, request: string): string =>
+  `(${request}.operation_id IN (${fact}.ask_operation_id, ${fact}.echoed_operation_id)
+    OR ${request}.operation_id::text = ${fact}.named_request)`;
 const FACT_FROM = `commerce.provider_event_facts f
   LEFT JOIN commerce.provider_event_fact_amounts a ON a.provider_event_id = f.provider_event_id`;
 
@@ -490,6 +495,7 @@ interface FactRow extends QueryRow {
   readonly ask_kind: ProviderEventFact['ask']['kind'];
   readonly ask_operation_id: string | null;
   readonly ask_operation_echoed: boolean | null;
+  readonly named_request: string | null;
   readonly dispute_stage: ProviderDisputeStage | null;
   readonly disputed_reference: string | null;
   readonly needs_confirmation: boolean;
@@ -516,6 +522,7 @@ function toEventFact(row: FactRow): ProviderEventFact {
         ? null
         : amountOf(row.amount_minor, row.currency),
     echoedOperationId: row.echoed_operation_id,
+    namedRequest: row.named_request,
     ask,
     dispute:
       row.dispute_stage === null
@@ -551,6 +558,14 @@ function assertEventFact(input: ProviderEventFact, operation: string): void {
     operation,
     'echoedOperationId',
     'a lowercase uuid or null',
+  );
+  assertThat(
+    input.namedRequest === null ||
+      ((input.subject === 'PAYOUT_RELEASE' || input.subject === 'PAYOUT_PAID') &&
+        (input.namedRequest === 'UNCLEAR' || isUuid(input.namedRequest))),
+    operation,
+    'namedRequest',
+    'on a payout fact a lowercase uuid or UNCLEAR, or null',
   );
   assertThat(isRecord(input.ask), operation, 'ask', 'an ask');
   if (input.ask.kind === 'RECORDED') {
@@ -849,8 +864,8 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `INSERT INTO commerce.provider_event_facts
            (provider_event_id, subject, outcome, echoed_operation_id, ask_kind, ask_operation_id,
             needs_confirmation, disposition, reconciliation_item_id, recorded_at,
-            ask_operation_echoed, dispute_stage, disputed_reference)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING provider_event_id`,
+            ask_operation_echoed, dispute_stage, disputed_reference, named_request)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING provider_event_id`,
         [
           input.providerEventId,
           input.subject,
@@ -865,6 +880,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           input.ask.kind === 'RECORDED' ? (input.ask.echoed ?? null) : null,
           input.dispute?.stage ?? null,
           input.dispute?.disputedReference ?? null,
+          input.namedRequest,
         ],
       );
       if (input.amount !== null) {
@@ -1096,21 +1112,31 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
       assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
       assertThat(Array.isArray(input.providerReferences), operation, 'references', 'an array');
+      /** About a payout that another report of this call, found by `condition`, named. */
+      const sameReferenceAs = (condition: string): string =>
+        `e.provider_object_reference IN (
+           SELECT known.provider_object_reference
+             FROM commerce.provider_event_facts other
+             JOIN commerce.provider_events known ON known.id = other.provider_event_id
+            WHERE known.provider = $1 AND other.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+              AND ${condition})`;
+      const held = `(f.ask_operation_id = $2 OR f.echoed_operation_id = $2
+        OR e.provider_object_reference = ANY ($3::text[])
+        OR ${sameReferenceAs('(other.ask_operation_id = $2 OR other.echoed_operation_id = $2)')})`;
       const { rows } = await tx.query<
-        { readonly reference: string | null; readonly outcome: string } & QueryRow
+        {
+          readonly reference: string | null;
+          readonly outcome: string;
+          readonly held: boolean;
+        } & QueryRow
       >(
-        `SELECT e.provider_object_reference AS reference, f.outcome
+        // a plain SELECT: the check in the claim of a send runs nothing else
+        `SELECT e.provider_object_reference AS reference, f.outcome, (${held}) IS TRUE AS held
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
           WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-            AND (f.ask_operation_id = $2 OR f.echoed_operation_id = $2
-              OR e.provider_object_reference = ANY ($3::text[])
-              OR e.provider_object_reference IN (
-                SELECT named.provider_object_reference
-                  FROM commerce.provider_event_facts other
-                  JOIN commerce.provider_events named ON named.id = other.provider_event_id
-                 WHERE named.provider = $1 AND other.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-                   AND (other.ask_operation_id = $2 OR other.echoed_operation_id = $2)))
+            AND (${held} OR f.named_request = $2::uuid::text
+              OR ${sameReferenceAs('other.named_request = $2::uuid::text')})
           ORDER BY e.id`,
         [input.provider, input.operationId, input.providerReferences],
       );
@@ -1119,6 +1145,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
           Object.freeze({
             providerReference: row.reference,
             declined: row.outcome === 'DECLINED',
+            namedOnly: !row.held,
           }),
         ),
       );
@@ -1142,7 +1169,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.payout_release_intents r
-             ON r.payout_id = $1 AND r.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
+             ON r.payout_id = $1 AND ${NAMES_REQUEST('f', 'r')}
            LEFT JOIN (
              SELECT i.operation_id, i.provider, k.reference
                FROM unnest($2::uuid[], $3::text[]) AS k (operation_id, reference)
@@ -1152,7 +1179,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
              SELECT i.operation_id, i.provider, oe.provider_object_reference
                FROM commerce.payout_release_intents i
                JOIN commerce.provider_event_facts o
-                 ON i.operation_id IN (o.ask_operation_id, o.echoed_operation_id)
+                 ON ${NAMES_REQUEST('o', 'i')}
                JOIN commerce.provider_events oe
                  ON oe.id = o.provider_event_id AND oe.provider = i.provider
               WHERE i.payout_id = $1 AND o.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
@@ -1204,7 +1231,7 @@ export function createProviderEventRepository(): ProviderEventRepository {
            FROM commerce.provider_events e
            JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
            JOIN commerce.payout_release_intents r
-             ON r.provider = e.provider AND r.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
+             ON r.provider = e.provider AND ${NAMES_REQUEST('f', 'r')}
           WHERE e.provider = $1 AND e.provider_object_reference = $2
             AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
           ORDER BY f.created_at, f.provider_event_id LIMIT 1`,

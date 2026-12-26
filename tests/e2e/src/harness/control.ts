@@ -128,6 +128,8 @@ export interface CorrelationRows {
     readonly id: string;
     readonly event_type: string;
     readonly correlation_id: string;
+    /** The event whose consumer wrote this one; null when the request itself wrote it. */
+    readonly causation_id: string | null;
     readonly market_id: string | null;
     readonly published: boolean;
   }[];

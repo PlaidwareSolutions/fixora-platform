@@ -176,12 +176,13 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
     return outcome;
   }
 
-  const funnel = (name: string, state?: string): void => {
+  const funnel = (name: string, state?: string, correlationId?: string): void => {
     deps.reporter.report({
       kind: 'funnel',
       name,
       route: route(),
       ...(state === undefined ? {} : { state }),
+      ...(correlationId === undefined ? {} : { correlationId }),
     });
   };
 
@@ -260,7 +261,8 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             correlationId: intent.correlationId,
           }),
       );
-      if (outcome.ok) funnel(FIRST_TASK_EVENTS.diagnosisSent);
+      if (outcome.ok)
+        funnel(FIRST_TASK_EVENTS.diagnosisSent, undefined, outcome.intent.correlationId);
       return outcome;
     },
 
