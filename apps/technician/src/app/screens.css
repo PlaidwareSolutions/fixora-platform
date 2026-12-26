@@ -170,6 +170,12 @@ main > h1 {
   width: 100%;
   min-height: 52px;
 }
+.stacked > button.quiet {
+  border-color: var(--line);
+}
+.stacked:last-child {
+  margin-bottom: 0;
+}
 
 /* the design's dialog. It does not block the page: a link behind it still works, and leaving by one
    is counted as leaving the step open. */
@@ -209,4 +215,107 @@ main > h1 {
   .has-dock main {
     padding-top: 0;
   }
+}
+
+/* the week calendar: the month between two round arrows, then seven days edge to edge, so each
+   day keeps its 44 px on the narrowest phone */
+.week {
+  margin-inline: -0.75rem;
+  padding: 0.75rem 0;
+}
+.week-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+}
+button.round {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+}
+button.round::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border: solid currentcolor;
+  border-width: 2.5px 2.5px 0 0;
+  transform: rotate(45deg);
+}
+button.round[data-way='back']::before {
+  transform: rotate(-135deg);
+}
+button.plain-button {
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+}
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0.5rem 0 0;
+}
+.week-days button {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.5rem 0 0.875rem;
+  position: relative;
+  border-radius: 18px;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+.week-days span {
+  font-size: 0.75rem;
+}
+.week-days strong {
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+.week-days button[data-today='true'] strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.week-days button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.week-days button[data-busy='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 0.4375rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: currentcolor;
+}
+.week .week-foot {
+  margin: 0;
+  text-align: right;
+}
+.stacked > a.button {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* the server's trade code, as a word */
+[data-testid='job-trade'],
+[data-testid='assignment-trade'] {
+  display: inline-block;
+  text-transform: lowercase;
+}
+[data-testid='job-trade']::first-letter,
+[data-testid='assignment-trade']::first-letter {
+  text-transform: uppercase;
+}
+.week-days button[data-other='true'] {
+  color: var(--muted);
+}
+.week-days button[data-other='true'][aria-pressed='true'] {
+  color: var(--on-accent);
 }

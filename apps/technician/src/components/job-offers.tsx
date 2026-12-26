@@ -28,6 +28,7 @@ import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
 import { isExpiredAnswer } from '../lib/use-load';
+import { tradeText } from '../lib/visits';
 import { StateView } from './state-view';
 
 const WHEN = new Intl.DateTimeFormat('en-US', {
@@ -41,11 +42,6 @@ const WHEN = new Intl.DateTimeFormat('en-US', {
 export const when = (iso: string): string => {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : WHEN.format(at);
-};
-/** "ELECTRICAL_GENERAL" reads "Electrical general": the server's trade code, humanised, never reinterpreted. */
-const tradeText = (code: string): string => {
-  const text = code.replace(/[_-]+/g, ' ').toLowerCase();
-  return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
 /** A technician status banner: the server's status, in TECH-001's words, never a computed verdict. */

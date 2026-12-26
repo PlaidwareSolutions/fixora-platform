@@ -1,26 +1,15 @@
 'use client';
 
-import {
-  type ApiResult,
-  type ClientState,
-  classifyFailure,
-  createCorrelation,
-} from '@fixora/api-client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 
 import { useServices } from '../lib/app-context';
-import {
-  type AppointmentView,
-  type ScheduleAnswer,
-  loadAppointments,
-  stateCopy,
-} from '../lib/appointments';
+import { type AppointmentView, stateCopy } from '../lib/appointments';
 import { POLL_INTERVAL_MS } from '../lib/offers';
-import { type Poller, createPoller } from '../lib/poller';
 import { ROUTES } from '../lib/routes';
+import { type VisitsRead, useVisits } from '../lib/use-visits';
+import { tradeText } from '../lib/visits';
 import { type Zone, UTC_ZONE, whenIn } from '../lib/zoned-time';
-import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
 
 const CLOCK = new Intl.DateTimeFormat('en-US', {
@@ -53,102 +42,104 @@ export function WindowText({
   );
 }
 
-/** One appointment row: the window and the server's state in words, and a link to the detail. */
-export function AppointmentCard({ appointment }: { readonly appointment: AppointmentView }) {
+/**
+ * One appointment row: the trade when the job list names it (else the window is the heading), the
+ * server's state in words, the window and ZIP, and one link that covers the card.
+ */
+export function AppointmentCard({
+  appointment,
+  tradeCode = null,
+  postalCode = null,
+  zone = UTC_ZONE,
+}: {
+  readonly appointment: AppointmentView;
+  readonly tradeCode?: string | null;
+  readonly postalCode?: string | null;
+  readonly zone?: Zone;
+}) {
+  const window = <WindowText appointment={appointment} zone={zone} />;
   return (
-    <article className="profile offer" aria-labelledby={`appt-${appointment.id}`}>
-      <h3 id={`appt-${appointment.id}`}>
-        <WindowText appointment={appointment} />
-      </h3>
-      <dl>
-        <dt>Status</dt>
-        <dd data-testid="appointment-state">{stateCopy(appointment.state)}</dd>
-      </dl>
-      <p>
+    <article className="profile offer job-card" aria-labelledby={`appt-${appointment.id}`}>
+      <h3 id={`appt-${appointment.id}`}>{tradeCode === null ? window : tradeText(tradeCode)}</h3>
+      <p className="job-status" data-testid="appointment-state">
+        {stateCopy(appointment.state)}
+      </p>
+      {tradeCode === null ? null : (
+        <dl className="facts">
+          <div className="fact" data-icon="calendar">
+            <dt>Arrival window</dt>
+            <dd>{window}</dd>
+          </div>
+          <div className="fact" data-icon="pin">
+            <dt>Area</dt>
+            <dd>{postalCode === null ? 'Area not stated' : `ZIP ${postalCode}`}</dd>
+          </div>
+        </dl>
+      )}
+      <p className="card-link">
         <Link
           href={`${ROUTES.schedule}/${encodeURIComponent(appointment.id)}`}
           data-testid="open-appointment"
         >
-          Open this appointment
+          <span className="hidden-words">Open this appointment</span>
         </Link>
       </p>
     </article>
   );
 }
 
-type Phase =
-  | { readonly phase: 'loading' }
-  | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
-  | { readonly phase: 'ready'; readonly answer: ScheduleAnswer };
+/** When the visits were last read, the refresh, and a visible notice when the latest poll failed. */
+export function VisitsFreshness({ read }: { readonly read: VisitsRead }) {
+  return (
+    <div className="freshness">
+      <p data-testid="last-updated">Last updated {CLOCK.format(read.updatedAt)}</p>
+      <button type="button" className="quiet" onClick={read.refresh} disabled={read.refreshing}>
+        {read.refreshing ? 'Refreshing' : 'Refresh'}
+      </button>
+      {read.failedAt === null ? null : (
+        <p className="notice" role="status" data-testid="refresh-failed">
+          Could not refresh at {CLOCK.format(read.failedAt)}. Showing the last answer.
+        </p>
+      )}
+    </div>
+  );
+}
 
-interface Polled {
-  readonly answer: ApiResult<ScheduleAnswer>;
-  readonly correlationId: string;
+/** The server refused the list: said once, with where to look next. */
+export function ScheduleBlocked() {
+  return (
+    <section
+      className="state"
+      data-state="schedule_blocked"
+      role="status"
+      aria-labelledby="blocked"
+    >
+      <h2 id="blocked">The schedule is not available to you right now</h2>
+      <p>
+        The server is not showing appointments for your account. Check your profile status or
+        contact your company or Fixora.
+      </p>
+    </section>
+  );
+}
+
+/** Which zone the times are in, and how fresh the page is. */
+export function VisitsNote({ jobsRead }: { readonly jobsRead: boolean }) {
+  return (
+    <p className="footnote" data-testid="pull-note">
+      {jobsRead
+        ? "Times are in the time zone of each visit's area, or in UTC when Fixora states none."
+        : 'Times are in UTC: your job list, which states the time zones, could not be read.'}{' '}
+      This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
+    </p>
+  );
 }
 
 /** The schedule: polls the server and shows what it says (TECH-002 pattern). */
 export function AppointmentsScreen() {
-  const { api, session, reporter } = useServices();
-  const [view, setView] = useState<Phase>({ phase: 'loading' });
-  const [refreshing, setRefreshing] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState(() => Date.now());
-  const [failedAt, setFailedAt] = useState<number | null>(null);
-  const pollerRef = useRef<Poller | undefined>(undefined);
-
-  const refresh = useCallback(() => {
-    void pollerRef.current?.refresh();
-  }, []);
-
-  useEffect(() => {
-    const load = async (): Promise<Polled> => {
-      const { correlationId } = createCorrelation();
-      const answer = await session.withRenewal(
-        () => loadAppointments(api, correlationId),
-        isExpiredAnswer,
-      );
-      return { answer, correlationId };
-    };
-    const apply = ({ answer, correlationId }: Polled): void => {
-      const at = Date.now();
-      if (!answer.ok) {
-        const state = classifyFailure(answer.failure);
-        reporter.report({
-          kind: 'error',
-          name: 'load_failed',
-          route: '/schedule',
-          state,
-          correlationId,
-        });
-        setFailedAt(at);
-        setView((current) =>
-          current.phase === 'ready'
-            ? current
-            : { phase: 'error', state, reference: answer.failure.correlationId },
-        );
-        return;
-      }
-      setFailedAt(null);
-      setUpdatedAt(at);
-      setView({ phase: 'ready', answer: answer.data });
-    };
-    const poller = createPoller({
-      intervalMs: POLL_INTERVAL_MS,
-      isVisible: () => document.visibilityState === 'visible',
-      load,
-      apply,
-      onBusy: setRefreshing,
-    });
-    pollerRef.current = poller;
-    poller.start();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void poller.refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      poller.stop();
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [api, session, reporter]);
+  const { reporter } = useServices();
+  const read = useVisits('/schedule');
+  const { view } = read;
 
   const viewed = view.phase === 'ready';
   useEffect(() => {
@@ -158,76 +149,56 @@ export function AppointmentsScreen() {
   if (view.phase === 'loading') return <StateView state="loading" />;
   if (view.phase === 'error') {
     return (
-      <StateView state={view.state} reference={view.reference} onRetry={refresh} alwaysRetry />
+      <StateView state={view.state} reference={view.reference} onRetry={read.refresh} alwaysRetry />
     );
   }
-  const refreshButton = (
-    <button type="button" onClick={refresh} disabled={refreshing}>
-      {refreshing ? 'Refreshing' : 'Refresh'}
-    </button>
-  );
-  const freshness = (
-    <>
-      <p data-testid="last-updated">Last updated {CLOCK.format(updatedAt)}</p>
-      {failedAt === null ? null : (
-        <p className="notice" role="status" data-testid="refresh-failed">
-          Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
-        </p>
-      )}
-    </>
-  );
-
+  const freshness = <VisitsFreshness read={read} />;
   if (view.answer.kind === 'refused') {
     return (
       <>
-        <section
-          className="state"
-          data-state="schedule_blocked"
-          role="status"
-          aria-labelledby="blocked"
-        >
-          <h2 id="blocked">The schedule is not available to you right now</h2>
-          <p>
-            The server is not showing appointments for your account. Check your profile status or
-            contact your company or Fixora.
-          </p>
-        </section>
-        <p>{refreshButton}</p>
+        <ScheduleBlocked />
         {freshness}
       </>
     );
   }
-  const { appointments } = view.answer;
+  const { visits, jobsRead } = view.answer;
   return (
     <>
-      <p className="notice" data-testid="pull-note">
-        Times are shown in UTC: Fixora does not send your market's time zone yet. This page checks
-        again every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
-      </p>
-      <p>{refreshButton}</p>
       {freshness}
-      {appointments.length === 0 ? (
-        <section className="state" data-state="empty" role="status" aria-labelledby="empty">
+      {visits.length === 0 ? (
+        <section
+          className="state"
+          data-state="empty"
+          data-icon="calendar"
+          role="status"
+          aria-labelledby="empty"
+        >
           <h2 id="empty">No appointments</h2>
           <p>You have no appointments on your schedule. They appear here once a job is booked.</p>
         </section>
       ) : (
         <section aria-labelledby="upcoming">
-          <h2 id="upcoming">Appointments ({appointments.length})</h2>
+          <h2 id="upcoming">Appointments ({visits.length})</h2>
           <ul className="plain" data-testid="appointment-list">
-            {appointments.map((appointment) => (
-              <li key={appointment.id}>
-                <AppointmentCard appointment={appointment} />
+            {visits.map((visit) => (
+              <li key={visit.appointment.id}>
+                <AppointmentCard {...visit} />
               </li>
             ))}
           </ul>
         </section>
       )}
       <p>
+        <Link href={ROUTES.calendar} data-testid="to-calendar">
+          Open your calendar
+        </Link>
+      </p>
+      <p>
         <Link href={ROUTES.availability} data-testid="to-availability">
           Set your availability
         </Link>
       </p>
+      <VisitsNote jobsRead={jobsRead} />
     </>
   );
 }
