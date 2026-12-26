@@ -141,11 +141,29 @@ export function readListedRequests(data: unknown): readonly ListedRequest[] {
   return out;
 }
 
+/**
+ * What an earlier load of the same open page found settled: cases with no request, or with only
+ * finished or ended ones. A return to the tab asks for them again only once `SETTLED_MS` have passed
+ * or the case itself changed; everything still open is always asked for again. It lives with the
+ * page, in memory: opening the page anew reads everything.
+ */
+export type SettledCases = Map<
+  string,
+  {
+    readonly version: number;
+    readonly readAt: number;
+    readonly requests: readonly ListedRequest[];
+    readonly rows: readonly RequestRow[];
+  }
+>;
+export const SETTLED_MS = 5 * 60 * 1000;
+
 export async function loadServices(
   api: Caller,
   homes: readonly ServiceHome[],
   correlationId: string,
   signal?: AbortSignal,
+  settled: SettledCases = new Map(),
 ): Promise<LoadAnswer<ServicesView>> {
   const extra = { correlationId, ...(signal === undefined ? {} : { signal }) };
 
@@ -203,24 +221,30 @@ export async function loadServices(
         )?.cases ?? [],
     }));
     const cases = lists.flatMap(({ home, cases }) => cases.map((one) => ({ home, one })));
-    const listed = await pooled(cases, async ({ home, one }) => ({
-      home,
-      one,
-      requests: readListedRequests(
+    const listed = await pooled(cases, async ({ home, one }) => {
+      const caseId = one.diagnostic_case_id;
+      const known = settled.get(caseId);
+      if (known?.version === one.version && Date.now() - known.readAt < SETTLED_MS) {
+        return { home, one, ...known };
+      }
+      const requests = readListedRequests(
         dataOrRefused(
           await api.call('listCaseServiceRequests', {
-            query: { property_id: home.propertyId, diagnostic_case_id: one.diagnostic_case_id },
+            query: { property_id: home.propertyId, diagnostic_case_id: caseId },
             ...extra,
           }),
         ),
-      ),
-    }));
-    const requests = await pooled(
-      listed.flatMap(({ home, one, requests }) =>
-        requests.map((request) => ({ home, caseId: one.diagnostic_case_id, request })),
-      ),
-      ({ home, caseId, request }) => requestRow({ home, caseId }, request),
-    );
+      );
+      const rows: RequestRow[] = [];
+      for (const request of requests) rows.push(await requestRow({ home, caseId }, request));
+      if (rows.every((row) => row.standing !== 'open')) {
+        settled.set(caseId, { version: one.version, readAt: Date.now(), requests, rows });
+      } else {
+        settled.delete(caseId);
+      }
+      return { home, one, requests, rows };
+    });
+    const requests = listed.flatMap(({ rows }) => rows);
     const caseRows: CaseRow[] = listed
       .filter(({ requests }) => requests.length === 0)
       .map(({ home, one }) =>

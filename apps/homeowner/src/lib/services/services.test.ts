@@ -1,7 +1,14 @@
 import type { ApiResult, PropertyResponse } from '@fixora/api-client';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CASE_PAGE, loadServices, readListedRequests, serviceHomes } from './load';
+import {
+  CASE_PAGE,
+  SETTLED_MS,
+  type SettledCases,
+  loadServices,
+  readListedRequests,
+  serviceHomes,
+} from './load';
 import { passportProgress, passportText } from './passport';
 import { standingOf, statusWords, tradeName } from './words';
 
@@ -196,6 +203,47 @@ describe('loadServices', () => {
     expect(table.most()).toBeLessThanOrEqual(4);
   });
 
+  describe('a second load of the same page', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('asks again only for the cases with something open, until the others are old or changed', async () => {
+      vi.useFakeTimers();
+      let version = 1;
+      const table = api({
+        listDiagnosticCases: () => ({
+          cases: [
+            { ...oneCase(10, '2026-01-01T00:00:00Z'), version },
+            oneCase(11, '2026-01-02T00:00:00Z'),
+            oneCase(12, '2026-01-03T00:00:00Z'),
+          ],
+        }),
+        listCaseServiceRequests: ({ query }) => {
+          const { diagnostic_case_id } = query as { diagnostic_case_id: string };
+          if (diagnostic_case_id === id(10)) return { service_requests: [] };
+          const state = diagnostic_case_id === id(11) ? 'CANCELLED' : 'MATCHING';
+          return { service_requests: [request(20, state, '2026-01-05T00:00:00Z')] };
+        },
+      });
+      const settled: SettledCases = new Map();
+      const again = async () => {
+        table.calls.length = 0;
+        const answer = await loadServices(table as never, [HOME], id(9), undefined, settled);
+        return { answer, asked: table.calls.filter((one) => one === 'listCaseServiceRequests') };
+      };
+      const first = await again();
+      expect(first.asked).toHaveLength(3);
+      const second = await again();
+      expect(second.asked).toHaveLength(1);
+      expect(second.answer).toEqual(first.answer);
+      version = 2;
+      expect((await again()).asked).toHaveLength(2);
+      vi.advanceTimersByTime(SETTLED_MS);
+      expect((await again()).asked).toHaveLength(3);
+    });
+  });
+
   it('keeps only an id, a state, a trade and an instant of a listed request', () => {
     const good = request(20, 'MATCHING', '2026-01-03T00:00:00Z');
     expect(
@@ -226,11 +274,13 @@ describe('the home passport', () => {
 
   it('counts only the steps the server can answer for: the address and the equipment', () => {
     const none = passportProgress({ property: property(address), equipment: [] });
-    expect(none).toEqual({ done: 1, steps: 2, equipment: 0 });
+    expect(none).toEqual({ done: 1, steps: 2, equipment: 0, next: 'equipment' });
     expect(passportText(none)).toBe('1 of 2 saved • Add your equipment next');
     const one = passportProgress({ property: property(address), equipment: [{}] as never });
     expect(one.done).toBe(one.steps);
     expect(passportText(one)).toBe('1 equipment item saved');
+    const unplaced = passportProgress({ property: property(null), equipment: [{}] as never });
+    expect(passportText(unplaced)).toBe('1 of 2 saved • Add your address next');
   });
 
   it('a home keeps its address line and the zone the server names', () => {
