@@ -13,7 +13,7 @@
 
 | # | Question | Answer, as given | What it decides |
 | --- | --- | --- | --- |
-| 1 | In the Staging test, may one person do both staff steps? On the test site only; the live site still needs two people | "yes" | One person may do both, on Staging only |
+| 1 | In the Staging test, may one person do both staff steps? On the test site only; the live site still needs two people | "yes" | During the Staging run, one person may operate both staff test logins |
 | 2 | Should an injury or safety incident alert staff right away and open an urgent case? | "yes" | It should do both |
 | 3 | What is the lowest price for a job, in dollars? | "just put a place holder" | **No amount.** A marked placeholder may stand in |
 | 4 | Should a job too small to cover the card fee be blocked, so nobody loses money? | "put it on a place holder" | **Not a final yes.** A marked placeholder may stand in |
@@ -32,7 +32,7 @@
 This section is engineering's reading, not the part-owner's words.
 
 - **Nothing is built by this record.**
-- **Answer 1.** The steps are read as writing and approving a policy version, which OD-0010-1 still gives to two people on Staging. The question did not name the steps, so the other two-person rules, such as a campaign send, are not covered. The server refuses one person until ADR-0010 is amended and the change is built and reviewed. Production does not change.
+- **Answer 1.** The question meant the Wave 5 Staging run, where one person may sign in with both staff test logins in turn. **The server's rule does not change:** a step that needs two staff identities still needs two, on Staging and in Production. ADR-0010 is not amended and nothing is built. (Corrected the same day; the first text read the answer as a change to that rule.)
 - **Answer 2.** It is built as G-OPS-004-9 (`docs/implementation/G-OPS-004-9-plan.md`). "Right away" means a case in the staff queues and a count on the staff home. Fixora has no approved email, text message or on-call page for staff (G-OPS-004-10), and no urgent mark on a case.
 - **Answers 3, 4 and 6.** A placeholder is marked as one wherever it is shown. It works outside Production only, is refused in Production, and never becomes an approved value. For the lowest price this is stricter than the note of 2026-12-24, which said that without an approved amount no minimum applies: in Production a missing amount must refuse, not let through.
 - **Answer 5.** It fits the decision of 2026-12-24: the card is held, and a cancelled job frees the whole hold with nothing charged. What follows once the technician is on the way stays as it is today, without a fee.
