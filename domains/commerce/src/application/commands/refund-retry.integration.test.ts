@@ -924,25 +924,113 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await statusOf(second.paymentId, second.refundId)).toBe('FAILED');
     });
 
-    test('a refund that was sent is never withdrawn, whatever came of it', async () => {
-      const cases: readonly (() => Promise<Asked>)[] = [
-        declined,
-        async () => {
-          const of = await askRefund(await captured());
-          fake.scripts.refund.script(scriptedFailure(PROVIDER_REJECTED, 'refund'));
-          await app.providerCalls.advance(of.ask);
-          return of;
-        },
-        async () => {
-          const of = await askRefund(await captured());
-          fake.scripts.refund.script(answer('PENDING', 're_waiting', null));
-          await app.providerCalls.advance(of.ask);
-          return of;
-        },
-      ];
-      for (const sent of cases) {
-        expect(await notWithdrawn(await sent())).toEqual(precondition('REFUND_SENT'));
-      }
+    const sentWith = async (
+      step: ReturnType<typeof answer> | ReturnType<typeof scriptedFailure>,
+    ) => {
+      const of = await askRefund(await captured());
+      fake.scripts.refund.script(step);
+      await app.providerCalls.advance(of.ask);
+      return of;
+    };
+    const rejected = () => sentWith(scriptedFailure(PROVIDER_REJECTED, 'refund'));
+
+    test('a refund that was sent, and that nothing proves unpaid, is never withdrawn', async () => {
+      const waiting = await sentWith(answer('PENDING', newReference(), null));
+      expect(await notWithdrawn(waiting)).toEqual(precondition('REFUND_SENT'));
+      const busy = await sentWith(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      expect(await notWithdrawn(busy)).toEqual(precondition('REFUND_SENT'));
+      // sent twice: the last "no" says nothing about the first attempt
+      const { version } = await paymentOf(busy.paymentId);
+      const again = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId: busy.paymentId,
+          operationId: busy.ask.operationId,
+          action: 'READ',
+          reason: 'send it again',
+          expectedVersion: version,
+        }),
+      );
+      fake.scripts.refund.script(answer('DECLINED', null, null));
+      await app.providerCalls.advance(followUpOf(again), { resolverUserId: STAFF });
+      expect(fake.scripts.refund.callCount).toBe(3);
+      expect(await notWithdrawn(busy)).toEqual(precondition('REFUND_SENT'));
+    });
+
+    test.each(['declined', 'rejected'] as const)(
+      'G-COM-005-31: one the provider %s took nothing: it is withdrawn, its item is closed, and it is never sent again',
+      async (how) => {
+        const of = how === 'declined' ? await declined() : await rejected();
+        const calls = fake.scripts.refund.callCount;
+        await withdraw(of);
+        expect(await statusOf(of.paymentId, of.refundId)).toBe('FAILED');
+        expect((await kindsOf(of.paymentId)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([]);
+        expect(await refused(of)).toEqual(precondition('REFUND_NOT_REQUESTED'));
+        await app.providerCalls.advance(of.ask);
+        expect(fake.scripts.refund.callCount).toBe(calls);
+      },
+    );
+
+    test('G-COM-005-31: a declined one that was reported as paid is not withdrawn; one reported afterwards counts again', async () => {
+      const before = await declined();
+      await report(before, 'CONFIRMED');
+      expect(await notWithdrawn(before)).toEqual(precondition('REFUND_REPORTED_PAID'));
+      await closeItems(before.paymentId, OTHER_STAFF);
+      expect(await notWithdrawn(before)).toEqual(precondition('REFUND_REPORTED_PAID'));
+
+      const after = await declined();
+      await withdraw(after);
+      await report(after, 'CONFIRMED');
+      expect(await statusOf(after.paymentId, after.refundId)).toBe('REQUESTED');
+      expect(await kindsOf(after.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+    });
+
+    test('G-COM-005-31: nor a declined one while another alert is open, or by the person who closed a conflict about it', async () => {
+      const of = await declined();
+      const itemId = randomUUID();
+      await rows(
+        `INSERT INTO commerce.reconciliation_items
+           (id, kind, payment_id, currency, difference_minor, detected_at)
+         VALUES ($1, 'PROVIDER_ANSWER_CONFLICT', $2, 'USD', 0, $3)`,
+        [itemId, of.paymentId, world.now],
+      );
+      await rows(
+        `INSERT INTO commerce.reconciliation_item_operations
+           (reconciliation_item_id, operation_id) VALUES ($1, $2)`,
+        [itemId, of.ask.operationId],
+      );
+      expect(await notWithdrawn(of)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
+      await closeItems(of.paymentId);
+      expect(await notWithdrawn(of)).toEqual(precondition('SECOND_PERSON_NEEDED'));
+      await withdraw(of, { actor: OTHER_STAFF });
+      expect(await statusOf(of.paymentId, of.refundId)).toBe('FAILED');
+    });
+
+    test('G-COM-005-31: nor one that the provider showed as paid when a person asked', async () => {
+      const of = await declined();
+      const { version } = await paymentOf(of.paymentId);
+      const asked = await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId: of.paymentId,
+          operationId: of.ask.operationId,
+          action: 'READ',
+          reason: 'is it paid',
+          expectedVersion: version,
+        }),
+      );
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true as const,
+          subject: 'REFUND' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: newReference(),
+          amount: FIFTY,
+          occurredAt: REPORTED,
+        }),
+      );
+      await app.providerCalls.advance(followUpOf(asked), { resolverUserId: STAFF });
+      expect(await notWithdrawn(of)).toEqual(precondition('REFUND_REPORTED_PAID'));
     });
 
     test('nor one that waits to be sent, one reported as paid, one completed or one of another payment', async () => {

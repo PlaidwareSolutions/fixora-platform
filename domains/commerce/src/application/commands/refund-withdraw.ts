@@ -8,9 +8,11 @@ import {
   withdrawUnsentRefund,
 } from '../../domain/state-machines/payment-operations.js';
 import { closeItem } from './advance.js';
+import { tookNothing } from './capture-attempts.js';
 import { type PaymentCommandData, type PaymentCommandInput, respond } from './payment-commands.js';
+import { isShownDoneOnly } from './provider-record.js';
 import { reasonText } from './reason-text.js';
-import { intentOfRefund, wasRefundReported } from './refund-attempts.js';
+import { intentOfRefund, readRefundStanding, wasRefundReported } from './refund-attempts.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -32,7 +34,8 @@ export interface WithdrawUnsentRefundInput extends PaymentCommandInput {
 
 /**
  * `WithdrawUnsentRefund` (G-COM-005-13, test money only): a staff member withdraws a refund whose
- * request Fixora closed before it was ever sent, with a reason. It becomes `FAILED`, stops counting
+ * request Fixora closed before it was ever sent, or that the provider proved it did not make
+ * (G-COM-005-31), with a reason. It becomes `FAILED`, stops counting
  * against what can still be refunded, and its open item is closed. The provider is not asked: there is
  * nothing it could know.
  *
@@ -75,6 +78,15 @@ export async function withdrawUnsentRefundCommand(
       const { operationId: earlier } = await intentOfRefund(runtime, tx, paymentId, replaced.id);
       if (await wasRefundReported(runtime, tx, earlier)) paidReported = true;
     }
+    // G-COM-005-13: the provider's own record shows it paid, and nobody recorded that yet
+    if (await isShownDoneOnly(runtime, tx, intent)) paidReported = true;
+    // the open items and the people that count for a declined refund sent again count here as well
+    const { otherItemOpen, conflictClosedByActor } = await readRefundStanding(runtime, tx, {
+      paymentId,
+      refunds,
+      refundId,
+      userId: actor.userId,
+    });
     const { change, failure } = withdrawUnsentRefund(payment, {
       actor: personOf(actor),
       refunds,
@@ -82,7 +94,10 @@ export async function withdrawUnsentRefundCommand(
       standing: {
         requestOpen: intent.resolution === null,
         sent: (await readPaymentCallStanding(tx, operationId)) !== undefined,
+        provenUnpaid: (await tookNothing(tx, intent)) !== null,
         paidReported,
+        otherItemOpen,
+        conflictClosedByActor,
       },
       withdrawnAt: runtime.clock(),
     });

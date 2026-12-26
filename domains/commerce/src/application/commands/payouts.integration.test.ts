@@ -49,6 +49,7 @@ import type { PayeeBlockState } from '../ports/ports.js';
 import { testChange } from '../../domain/state-machines/minted.test-support.js';
 import {
   appRejection,
+  PROVIDER,
   createCapturedPayment,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
@@ -130,9 +131,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
 
   /** A captured payment with its fee split, its processing fee and a NOT_ELIGIBLE payout. */
-  async function seedPayout(): Promise<Seeded> {
+  async function seedPayout(charge: { chargeReference?: string } = {}): Promise<Seeded> {
     return inTx(async (tx) => {
-      const { payment, authorization, capture } = await createCapturedPayment(tx, usd(10_000n));
+      const { payment, authorization, capture } = await createCapturedPayment(
+        tx,
+        usd(10_000n),
+        charge,
+      );
       const { split, rootVersion } = await paymentRepository.recordFeeSplit(
         tx,
         payment.id,
@@ -7999,6 +8004,198 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await lookAt(125);
         expect(await alertsOf(s.payout.id)).toHaveLength(1);
       });
+    });
+  });
+
+  describe('G-COM-005-31: the payout after a refund that took nothing', () => {
+    const HOW = ['never sent', 'declined', 'rejected'] as const;
+    beforeEach(() => {
+      // the refund goes to the provider that the seeded payment names
+      fake = createScriptedPaymentProvider({ provider: PROVIDER });
+      app = composeFor(db(), world, fake.providers);
+    });
+    const charged = async () =>
+      favourable(await seedPayout({ chargeReference: `ch_${randomUUID().slice(0, 8)}` }));
+    interface AskedRefund {
+      readonly refundId: string;
+      readonly operationId: string;
+    }
+    const paymentVersion = async (s: Seeded) =>
+      (await app.queries.getPaymentAsStaff(s.payout.paymentId)).version;
+    const askRefund = async (s: Seeded): Promise<AskedRefund> => {
+      world.policies.set('commerce.refund', { version: 1, values: { staffRefundsAllowed: true } });
+      const expectedVersion = await paymentVersion(s);
+      const asked = await inTx((tx) =>
+        app.commands.refundPayment(tx, {
+          actor: person(STAFF),
+          paymentId: s.payout.paymentId,
+          expectedVersion,
+          amount: { amount_minor: 500, currency: 'USD' },
+          reason: 'by mistake',
+        }),
+      );
+      return {
+        refundId: String(asked.data.refund_id),
+        operationId: asked.followUp?.operationId ?? '',
+      };
+    };
+    const refundAnswer = (status: 'SUCCEEDED' | 'DECLINED' | 'PENDING') =>
+      succeed({
+        status,
+        providerReference: status === 'DECLINED' ? null : `re_${randomUUID().slice(0, 8)}`,
+        amount: status === 'SUCCEEDED' ? usd(500n) : null,
+        occurredAt: PROVIDER_TIME,
+      });
+    /** The refund's request is closed: Fixora stopped it unsent, or the provider said no. */
+    const tookNothing = async (s: Seeded, how: (typeof HOW)[number]): Promise<AskedRefund> => {
+      const asked = await askRefund(s);
+      if (how === 'never sent') {
+        const itemId = randomUUID();
+        await rows(
+          `INSERT INTO commerce.reconciliation_items
+             (id, kind, payment_id, currency, difference_minor, detected_at)
+           VALUES ($1, 'PROVIDER_CALL_NOT_SENT', $2, 'USD', 0, $3)`,
+          [itemId, s.payout.paymentId, world.now],
+        );
+        await rows(
+          `UPDATE commerce.provider_call_intents
+              SET resolution = 'RECONCILIATION', resolved_at = $3, reconciliation_item_id = $2
+            WHERE operation_id = $1`,
+          [asked.operationId, itemId, world.now],
+        );
+      } else {
+        fake.scripts.refund.script(
+          how === 'declined'
+            ? refundAnswer('DECLINED')
+            : scriptedFailure(PROVIDER_REJECTED, 'refund'),
+        );
+        await app.providerCalls.advance({ operationId: asked.operationId, read: false });
+      }
+      return asked;
+    };
+    const withdraw = async (s: Seeded, { refundId }: AskedRefund) => {
+      const expectedVersion = await paymentVersion(s);
+      await inTx((tx) =>
+        app.commands.withdrawUnsentRefund(tx, {
+          actor: person(STAFF),
+          paymentId: s.payout.paymentId,
+          refundId,
+          expectedVersion,
+          reason: 'the customer agreed to none',
+        }),
+      );
+    };
+    const reportedPaid = async ({ operationId }: AskedRefund) => {
+      const verified = await verifiedPaymentWebhook(
+        `evt_${randomUUID()}`,
+        paymentWebhookData({
+          subject: 'REFUND',
+          outcome: 'CONFIRMED',
+          providerReference: `re_${randomUUID().slice(0, 8)}`,
+          amount: usd(500n),
+          operationId,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await inTx(async (tx) =>
+        app.providerWebhooks.record(
+          tx,
+          await readPaymentWebhook(tx, verified, fake.providers.provider),
+        ),
+      );
+    };
+    const reasonsNow = async (s: Seeded) => (await evaluate(s.payout.id)).data.eligibility?.reasons;
+    const payoutCalls = () => fake.scripts.createPayout.callCount;
+    const paidOnce = async (s: Seeded) => {
+      const before = payoutCalls();
+      const asked = followUpOf(await release(s.payout.id));
+      fake.scripts.createPayout.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: `po_${randomUUID().slice(0, 8)}`,
+          amount: s.payout.amount,
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      expect((await app.payoutCalls.advance(asked)).kind).toBe('APPLIED');
+      expect(payoutCalls()).toBe(before + 1);
+    };
+
+    test.each(HOW)(
+      '%s: refused until a person withdraws the refund, then paid in full, once',
+      async (how) => {
+        const s = await charged();
+        const refund = await tookNothing(s, how);
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        await withdraw(s, refund);
+        expect(await reasonsNow(s)).toEqual([]);
+        await paidOnce(s);
+      },
+    );
+
+    test.each(HOW)(
+      '%s and withdrawn, then reported as paid: refused again, at the press and before the send',
+      async (how) => {
+        const pressed = await charged();
+        const first = await tookNothing(pressed, how);
+        await withdraw(pressed, first);
+        await evaluate(pressed.payout.id);
+        await reportedPaid(first);
+        await expect(release(pressed.payout.id)).rejects.toMatchObject({
+          details: { reasons: ['REFUND_RECORDED'] },
+        });
+
+        const released = await charged();
+        const second = await tookNothing(released, how);
+        await withdraw(released, second);
+        await evaluate(released.payout.id);
+        const asked = followUpOf(await release(released.payout.id));
+        await reportedPaid(second);
+        const before = payoutCalls();
+        expect(await app.payoutCalls.advance(asked)).toMatchObject({
+          reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        });
+        expect(payoutCalls()).toBe(before);
+      },
+    );
+
+    test('a refund that waits, is unclear or was paid still refuses, also beside a withdrawn one', async () => {
+      for (const what of ['waits', 'PENDING', 'SUCCEEDED'] as const) {
+        const s = await charged();
+        await withdraw(s, await tookNothing(s, 'declined'));
+        const other = await askRefund(s);
+        if (what !== 'waits') {
+          fake.scripts.refund.script(refundAnswer(what));
+          await app.providerCalls.advance({ operationId: other.operationId, read: false });
+        }
+        expect(await reasonsNow(s)).toContain('REFUND_RECORDED');
+      }
+    });
+
+    test('declined, sent again, declined again and withdrawn: paid; while the second one waits: refused', async () => {
+      const s = await charged();
+      const first = await tookNothing(s, 'declined');
+      const expectedVersion = await paymentVersion(s);
+      const again = await inTx((tx) =>
+        app.commands.retryDeclinedRefund(tx, {
+          actor: person(STAFF),
+          paymentId: s.payout.paymentId,
+          refundId: first.refundId,
+          expectedVersion,
+          reason: 'once more',
+        }),
+      );
+      expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+      const second = {
+        refundId: String(again.data.refund_id),
+        operationId: again.followUp?.operationId ?? '',
+      };
+      fake.scripts.refund.script(refundAnswer('DECLINED'));
+      await app.providerCalls.advance({ operationId: second.operationId, read: false });
+      expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+      await withdraw(s, second);
+      expect(await reasonsNow(s)).toEqual([]);
+      await paidOnce(s);
     });
   });
 });

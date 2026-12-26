@@ -732,14 +732,23 @@ export interface UnsentRefundStanding {
   readonly requestOpen: boolean;
   /** A call was made for it, whatever came of it. */
   readonly sent: boolean;
+  /** It was sent once, and the provider's own answer to it proves that it paid nothing. */
+  readonly provenUnpaid: boolean;
   /** Something said that it was paid, or may have been. */
   readonly paidReported: boolean;
+  /** An open item of the payment that says something else than this proven "no". */
+  readonly otherItemOpen: boolean;
+  /** Whoever acts closed an item about two answers of this refund that disagreed. */
+  readonly conflictClosedByActor: boolean;
 }
 
 /**
  * `WithdrawUnsentRefund` (G-COM-005-13, test money only): a person, never the payer and never a job,
  * withdraws a refund that Fixora stopped before it was ever sent. It fails and stops counting, so that
  * amount can be refunded again. Nothing about the provider is judged: it was never asked.
+ *
+ * Since G-COM-005-31 also one that was sent once and that the provider itself declined or refused to
+ * take: it paid nothing. The rules of `retryDeclinedRefund` about open items and people hold for it.
  */
 export function withdrawUnsentRefund(
   payment: Payment,
@@ -762,9 +771,11 @@ export function withdrawUnsentRefund(
   const refund = input.refunds.find((r) => r.id === input.refundId);
   if (refund === undefined) throw precondition('REFUND_UNKNOWN');
   if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
-  if (standing.sent) throw precondition('REFUND_SENT');
+  if (standing.sent && !standing.provenUnpaid) throw precondition('REFUND_SENT');
   if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
   if (standing.requestOpen) throw precondition('REFUND_REQUEST_OPEN');
+  if (standing.sent && standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
+  if (standing.sent && standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');
   return Object.freeze({
     ...keep(payment),
     failure: Object.freeze({ refundId: refund.id, failedAt: input.withdrawnAt }),

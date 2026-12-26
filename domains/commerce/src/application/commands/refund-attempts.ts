@@ -1,5 +1,10 @@
 import type { Transaction } from '@fixora/platform-database';
-import { listOwnAnswers, readPaymentCall } from '@fixora/platform-payments';
+import {
+  closedCallLastShown,
+  listOwnAnswers,
+  readPaymentCall,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
 
 import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
@@ -183,6 +188,34 @@ export async function refundsFitTheCharge(
     await runtime.payments.listCaptures(tx, paymentId),
     counted,
   );
+}
+
+/**
+ * The refunds of a payment that can change what the contractor's share should be (G-COM-005-31): every
+ * one, except a refund that a person ended (`FAILED`: withdrawn, or replaced by another) and that
+ * provably gave no money back. Its request is closed; it was never sent, or was sent once and the
+ * provider's own answer said no; and neither a report nor the provider's own record says it was paid.
+ * One that nobody withdrew counts: staff still mean the homeowner to get that money.
+ */
+export async function refundsThatCount(
+  runtime: Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents'>,
+  tx: Transaction,
+  paymentId: string,
+): Promise<readonly Refund[]> {
+  const refunds = await runtime.payments.listRefunds(tx, paymentId);
+  const ended = new Set<string>();
+  for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
+    const refund = refunds.find((r) => r.id === intent.refundId);
+    if (refund?.status !== 'FAILED' || intent.resolution !== 'RECONCILIATION') continue;
+    const { operationId } = intent;
+    const paidNothing =
+      (await readPaymentCallStanding(tx, operationId)) === undefined ||
+      (await tookNothing(tx, intent)) !== null;
+    if (!paidNothing || (await wasRefundReported(runtime, tx, operationId))) continue;
+    if ((await closedCallLastShown(tx, operationId)) === 'SUCCEEDED') continue;
+    ended.add(refund.id);
+  }
+  return refunds.filter((refund) => !ended.has(refund.id));
 }
 
 /**

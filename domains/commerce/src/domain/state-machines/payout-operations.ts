@@ -70,6 +70,7 @@ export interface PayoutEligibilityFacts {
   /** Commerce's own records of the payout's payment. */
   readonly paymentRecords: {
     readonly payment: Payment;
+    /** Every refund that can change the share: not one a person ended and that provably paid nothing (G-COM-005-31). */
     readonly refunds: readonly Refund[];
     readonly disputes: readonly Dispute[];
     /**

@@ -110,7 +110,12 @@ export const createPayment = (
 export async function createCapturedPayment(
   tx: Transaction,
   amount: Money = usd(12_550n),
-  fields: { readonly payeeOrganizationId?: string; readonly workOrderId?: string } = {},
+  fields: {
+    readonly payeeOrganizationId?: string;
+    readonly workOrderId?: string;
+    /** The provider's own reference of the charge: a refund needs one. */
+    readonly chargeReference?: string;
+  } = {},
 ): Promise<{
   readonly payment: Payment;
   readonly authorization: PaymentAuthorization;
@@ -126,7 +131,13 @@ export async function createCapturedPayment(
     tx,
     payment.id,
     held.rootVersion,
-    { amount, capturedAt: at },
+    {
+      amount,
+      capturedAt: at,
+      ...(fields.chargeReference === undefined
+        ? {}
+        : { providerReference: fields.chargeReference }),
+    },
   );
   return {
     payment: { ...payment, version: rootVersion },

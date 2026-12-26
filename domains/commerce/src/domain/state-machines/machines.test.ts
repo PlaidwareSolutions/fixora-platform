@@ -487,7 +487,14 @@ describe('operations that move no state run only in their states', () => {
         actor: STAFF,
         refunds: [refund(usd(1_000n))],
         refundId: refund(usd(1_000n)).id,
-        standing: { requestOpen: false, sent: false, paidReported: false },
+        standing: {
+          requestOpen: false,
+          sent: false,
+          provenUnpaid: false,
+          paidReported: false,
+          otherItemOpen: false,
+          conflictClosedByActor: false,
+        },
         withdrawnAt: NOW,
       }),
   };
