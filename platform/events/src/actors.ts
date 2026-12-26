@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 48,
+  version: 49,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1266,6 +1266,17 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 48,
       description:
         'The Growth consumer of WORK_COMPLETED (FIX-VS-011 plan F-1, F-3, OD-W9-10 A): records, once per event and recipient, the fact that a home whose reminder was sent later had a job completed. It claims no cause, moves no recipient and publishes no event.',
+    }),
+    // G-OPS-004-8 (plan D-4): version 49, the Operations case intake of a complaint (renumbered at
+    // merge if another change takes 49)
+    Object.freeze({
+      key: 'operations.complaint-opened',
+      actor_id: '5e75f75e-5da6-481d-9d55-68e961ba9255',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 49,
+      description:
+        "The Operations case intake of COMPLAINT_OPENED v1 (Trust & Risk) (G-OPS-004-8, plan D-1, D-4; OD-W8-15 A): opens a COMPLAINT_CLAIM case about the complaint in its kind's queue, or links the signal to the working case of that kind about that complaint; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing of the complaint and reads no other schema.",
     }),
   ]),
 });

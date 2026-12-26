@@ -71,6 +71,8 @@ consumes:
   - CLAIM_OPENED
   # FIX-GROW-006 (plan D-4; OD-W9-24 A): a campaign run paused on a terminal failure
   - CAMPAIGN_RUN_FAILED
+  # G-OPS-004-8 (plan D-1; OD-W8-15 A): a complaint staff recorded; also a timeline source
+  - COMPLAINT_OPENED
   - NOTIFICATION_FAILED
   # FIX-OPS-004 Part A1 (OD-W8-14 A, founder round 23; specification amendment of 2026-11-30): further
   # failure signals that end in "a person must act"
@@ -150,7 +152,6 @@ consumes:
   - PAYOUT_PAID
   - RECONCILIATION_EXCEPTION_CREATED
   - INCIDENT_OPENED
-  - COMPLAINT_OPENED
   - COMPLAINT_RESOLVED
   - CLAIM_DECIDED
   - CLAIM_CLOSED

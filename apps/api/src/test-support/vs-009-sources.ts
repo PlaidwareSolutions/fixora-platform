@@ -27,6 +27,7 @@ export const VS_009_SOURCES: Readonly<Record<string, SourceProof>> = Object.free
   'operations.payment-capture-failed': { handedOnTo: 'FIX-OPSW-008' },
   'operations.payout-failed': { handedOnTo: 'FIX-OPSW-008' },
   'operations.claim-opened': { handedOnTo: 'FIX-OPSW-009' },
+  'operations.complaint-opened': { handedOnTo: 'FIX-OPSW-009' },
 });
 
 /** The consumers the named suite must prove, in order. */
