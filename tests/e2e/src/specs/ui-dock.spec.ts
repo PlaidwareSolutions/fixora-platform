@@ -3,7 +3,11 @@ import type { Page } from '@playwright/test';
 import {
   FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
+  api,
   createHouseholdFor,
+  createPropertyFor,
+  data,
+  ensureFixtureZone,
   expect,
   mintPrincipal,
   test,
@@ -145,6 +149,9 @@ test('between a phone and the side menu, a button opens every entry inside the w
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   for (const link of await menu.getByRole('link').all()) await expect(link).toBeInViewport();
+  // the focus is inside the menu when it closes, so that it has to be given back
+  await page.keyboard.press('Tab');
+  await expect(menu.getByRole('link').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
@@ -157,4 +164,53 @@ test('between a phone and the side menu, a button opens every entry inside the w
     await expect(menu).toBeVisible();
     await expect(button).toBeHidden();
   }
+});
+
+test('the closed Menu button says how many services are open', async ({ page, baseURL }) => {
+  await ensureFixtureZone();
+  const person = await mintPrincipal('homeowner');
+  const propertyId = await createPropertyFor(person, await createHouseholdFor(person));
+  data(await api(person, 'POST', '/diagnostics', { property_id: propertyId }), 201, 'case');
+  await page.setViewportSize({ width: 800, height: 900 });
+  await open(page, baseURL ?? '', '/services', person.token);
+  const button = page.getByRole('button', { name: /^Menu/ });
+  await expect(button).toHaveAccessibleName('Menu , 1 open service');
+  await expect(button.locator('.badge')).toHaveText('1');
+  await expect(button.locator('.badge')).toBeVisible();
+});
+
+test('a page that fails while it is drawn is reported once, by its code only', async ({
+  page,
+  baseURL,
+}) => {
+  const person = await mintPrincipal('homeowner');
+  const household = await createHouseholdFor(person);
+  const reports: Record<string, unknown>[] = [];
+  page.on('console', (message) => {
+    if (!message.text().startsWith('[fixora report]')) return;
+    void message
+      .args()[1]
+      ?.jsonValue()
+      .then((report: Record<string, unknown>) => {
+        if (report.name === 'runtime_error') reports.push(report);
+      });
+  });
+  await open(page, baseURL ?? '', '/account', person.token);
+  await page.route('**/api/v1/households/*', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { data: null } });
+  });
+  await page.goto(`${baseURL ?? ''}/households/${household}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('This page could not be shown');
+  await expect(page.locator('main')).not.toContainText('reference');
+  await expect.poll(() => reports.length).toBe(1);
+  expect(reports[0]).toMatchObject({
+    kind: 'error',
+    code: 'uncaught_error',
+    route: '/households/[householdId]',
+  });
+  expect(JSON.stringify(reports[0])).not.toMatch(/null|undefined|TypeError|stack|message/i);
+  await page.unroute('**/api/v1/households/*');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your household');
 });

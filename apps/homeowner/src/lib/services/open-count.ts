@@ -1,3 +1,4 @@
+import { createCountStore } from '../count-store';
 import type { ServicesView } from './load';
 
 /**
@@ -5,23 +6,7 @@ import type { ServicesView } from './load';
  * "Services" in the menu. In memory only. It is unknown until the home or Services page has read it,
  * and forgotten when the person may be changing it (a request, visit or booking page) or changes.
  */
-let count: number | undefined;
-const listeners = new Set<() => void>();
-
-export const openCount = Object.freeze({
-  get: (): number | undefined => count,
-  set(next: number | undefined): void {
-    if (next === count) return;
-    count = next;
-    for (const listener of listeners) listener();
-  },
-  subscribe(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  },
-});
+export const openCount = createCountStore();
 
 /** Pages where the number can change under the person: a case or a request is being acted on. */
 export const mayChangeCount = (path: string): boolean =>
