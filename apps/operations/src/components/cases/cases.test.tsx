@@ -18,7 +18,13 @@ import { ShellContext, type ShellState } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CasesOnly } from '../require-permission';
 import { type CaseContext, staffLabel } from './case-forms';
-import { CaseActions, CaseFacts, CaseHistory, CaseNotes } from './case-workspace';
+import {
+  CaseActions,
+  CaseFacts,
+  CaseAssignments,
+  CaseEscalations,
+  CaseNotes,
+} from './case-workspace';
 
 /**
  * The case workspace (FIX-OPSW-010 D-1 to D-7), rendered to static markup: it shows exactly the
@@ -177,7 +183,8 @@ const CaseDetails = (props: Parameters<typeof CaseFacts>[0]) => (
   <>
     <CaseFacts {...props} />
     <CaseNotes {...props} />
-    <CaseHistory {...props} />
+    <CaseAssignments {...props} />
+    <CaseEscalations {...props} />
   </>
 );
 

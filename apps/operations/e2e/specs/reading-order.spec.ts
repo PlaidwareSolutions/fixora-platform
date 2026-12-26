@@ -62,3 +62,23 @@ test('a request: its candidates and work orders before the actions', async ({ pa
   await open(page, '/ops/dispatch/[requestId]');
   await expectBefore(page, ['candidates', 'work-orders'], 'actions');
 });
+
+test('a case: its escalations and notes before the actions', async ({ page }) => {
+  await open(page, '/ops/cases/[caseId]');
+  await expectBefore(page, ['escalations', 'notes'], 'case-actions');
+});
+
+test('an AI review says openly what the reviewer is not shown', async ({ page }) => {
+  await open(page, '/ops/ai-review/[reviewId]');
+  await expect(
+    page.getByText(
+      'The model output and the property context are not available to a reviewer yet.',
+    ),
+  ).toBeVisible();
+  await expect(page.getByText('the wording is not final')).toBeVisible();
+});
+
+test('the confirm step of Send to review is one box', async ({ page }) => {
+  await open(page, '/ops/ai-review');
+  await expectOneBox(page, 'Send to review');
+});

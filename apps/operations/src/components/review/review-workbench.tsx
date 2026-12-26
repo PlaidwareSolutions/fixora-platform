@@ -196,16 +196,13 @@ export function WorkbenchBody({
             </Fact>
             <Fact label="Times sent back for more evidence">{entry.evidence_returns_used}</Fact>
           </dl>
-          <details className="more">
-            <summary>What is not shown yet</summary>
-            <p>
-              The model output and the property context are not available to a reviewer yet. The
-              statements on this page describe what the server does; the wording is not final.
-            </p>
-          </details>
         </section>
       </div>
       <div className="bench-main">
+        <p className="notice" data-testid="not-shown-yet">
+          The model output and the property context are not available to a reviewer yet. The
+          statements on this page describe what the server does; the wording is not final.
+        </p>
         <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
         <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
           <h2 id="actions-title">What you can do</h2>
