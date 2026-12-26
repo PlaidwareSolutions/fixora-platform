@@ -23,6 +23,8 @@ export const ROUTES = Object.freeze({
   home: '/home',
   /** The home page with one of several homes chosen. */
   homeFor: (propertyId: string) => `/home?home=${encodeURIComponent(propertyId)}`,
+  /** The open services of every home. */
+  services: '/services',
   household: (householdId: string) => `/households/${encodeURIComponent(householdId)}`,
   accountPending: '/account/pending',
   accountRestricted: '/account/restricted',

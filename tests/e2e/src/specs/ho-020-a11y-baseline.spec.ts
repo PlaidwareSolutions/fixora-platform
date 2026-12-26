@@ -139,6 +139,13 @@ const SCREENS: readonly Screen[] = [
     marker: '[data-testid="household-role"]',
   },
   {
+    page: '/services',
+    state: 'an open case',
+    persona: 'owner',
+    path: () => '/services',
+    marker: '[data-testid="service-row"]',
+  },
+  {
     page: '/households/[householdId]',
     state: 'household members',
     persona: 'owner',

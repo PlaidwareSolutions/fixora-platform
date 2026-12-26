@@ -1,0 +1,133 @@
+'use client';
+
+import type { PropertyResponse } from '@fixora/api-client';
+import Link from 'next/link';
+import { useEffect } from 'react';
+
+import { useServices } from '../../lib/app-context';
+import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
+import { ROUTES } from '../../lib/routes';
+import { type ServicesView, loadServices, serviceHomes } from '../../lib/services/load';
+import { openCount } from '../../lib/services/open-count';
+import { Protected } from '../protected';
+import { StateView } from '../state-view';
+import { ServiceRows } from './service-rows';
+
+const HEADING = 'Open services';
+
+/** The Services tab of the founder's mobile design: what is open in every home, then what was cancelled. */
+export function ServicesList({
+  view,
+  showHome,
+  stale,
+  onRetry,
+}: {
+  readonly view: ServicesView;
+  readonly showHome: boolean;
+  readonly stale: boolean;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <>
+      <h1>{HEADING}</h1>
+      {stale ? (
+        <p role="status">
+          This may be out of date.{' '}
+          <button type="button" className="secondary" onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {view.open.length === 0 ? (
+        <section className="state empty-card" data-state="empty" role="status">
+          <svg className="row-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4.500 6h15v14h-15zM4.500 10.500h15M8.500 3.500V7M15.500 3.500V7" />
+          </svg>
+          <p>No open services. Start a diagnosis when you need help.</p>
+          <p>
+            <Link href={ROUTES.diagnose} className="button">
+              Start a diagnosis
+            </Link>
+          </p>
+        </section>
+      ) : (
+        <ServiceRows rows={view.open} showHome={showHome} />
+      )}
+      {view.ended.length === 0 ? null : (
+        <section aria-labelledby="ended" data-testid="ended-services">
+          <h2 id="ended">Cancelled and closed</h2>
+          <ServiceRows rows={view.ended} showHome={showHome} />
+        </section>
+      )}
+      {view.mayHaveOlder ? (
+        <p data-testid="services-older">
+          This page shows the newest cases of each home. Older ones may be missing here.
+        </p>
+      ) : null}
+      <p>
+        <Link href={ROUTES.history}>See finished work</Link>
+      </p>
+    </>
+  );
+}
+
+function OfHomes({ properties }: { readonly properties: readonly PropertyResponse[] }) {
+  const { api } = useServices();
+  const homes = serviceHomes(properties);
+  const { state, retry } = useRevalidatingLoad(
+    (correlationId, signal) => loadServices(api, homes, correlationId, signal),
+    `services:${homes.map((home) => home.propertyId).join(',')}`,
+  );
+  const open = state.phase === 'success' ? state.data.open.length : undefined;
+  useEffect(() => {
+    if (open !== undefined) openCount.set(open);
+  }, [open]);
+  if (state.phase === 'error') {
+    return (
+      <StateView
+        state={state.state}
+        reference={state.failure.correlationId}
+        onRetry={retry}
+        pageHeading={HEADING}
+      />
+    );
+  }
+  if (state.phase !== 'success') return <StateView state="loading" />;
+  return (
+    <ServicesList
+      view={state.data}
+      showHome={homes.length > 1}
+      stale={state.stale}
+      onRetry={retry}
+    />
+  );
+}
+
+function Services() {
+  const { api } = useServices();
+  const { state, retry } = useRevalidatingLoad(
+    (correlationId) => api.call('listProperties', { correlationId }),
+    'services-properties',
+  );
+  if (state.phase === 'error') {
+    return (
+      <StateView
+        state={state.state}
+        reference={state.failure.correlationId}
+        onRetry={retry}
+        pageHeading={HEADING}
+      />
+    );
+  }
+  if (state.phase !== 'success') return <StateView state="loading" />;
+  // an archived home's request is still the person's: every home is read here
+  return <OfHomes properties={state.data.properties} />;
+}
+
+export function ServicesPage() {
+  return (
+    <Protected>
+      <Services />
+    </Protected>
+  );
+}

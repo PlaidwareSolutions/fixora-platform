@@ -3,11 +3,13 @@
 import type { PropertyResponse } from '@fixora/api-client';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import { type ServiceHome, loadServices, serviceHomes } from '../../lib/services/load';
+import { openCount } from '../../lib/services/open-count';
 import { passportProgress } from '../../lib/services/passport';
 import { ServiceRows } from '../services/service-rows';
 import { EnrollCard, FixingHero, HomeAddress, PassportCard, TradeTiles } from './home-views';
@@ -33,6 +35,10 @@ function OpenServices({ homes }: { readonly homes: readonly ServiceHome[] }) {
     (correlationId, signal) => loadServices(api, homes, correlationId, signal),
     `open-services:${homes.map((home) => home.propertyId).join(',')}`,
   );
+  const count = state.phase === 'success' ? state.data.open.length : undefined;
+  useEffect(() => {
+    if (count !== undefined) openCount.set(count);
+  }, [count]);
   if (state.phase === 'error') {
     return <PartFailed text="Your open services could not be shown." onRetry={retry} />;
   }
@@ -44,7 +50,7 @@ function OpenServices({ homes }: { readonly homes: readonly ServiceHome[] }) {
       <ServiceRows rows={open.slice(0, SHOWN)} showHome={homes.length > 1} />
       {open.length > SHOWN ? (
         <p>
-          <Link href={ROUTES.diagnose}>See all {String(open.length)}</Link>
+          <Link href={ROUTES.services}>See all {String(open.length)}</Link>
         </p>
       ) : null}
     </section>
@@ -65,10 +71,10 @@ function Passport({ propertyId }: { readonly propertyId: string }) {
   );
 }
 
-function OfHomes({ properties }: { readonly properties: readonly PropertyResponse[] }) {
+function OfHomes({ all }: { readonly all: readonly PropertyResponse[] }) {
   const router = useRouter();
   const asked = useSearchParams().get('home');
-  const homes = serviceHomes(properties);
+  const homes = serviceHomes(all.filter((property) => property.status !== 'ARCHIVED'));
   const selected = homes.find((home) => home.propertyId === asked) ?? homes[0];
   if (selected === undefined) {
     return (
@@ -88,7 +94,7 @@ function OfHomes({ properties }: { readonly properties: readonly PropertyRespons
           router.replace(ROUTES.homeFor(propertyId), { scroll: false });
         }}
       />
-      <OpenServices homes={homes} />
+      <OpenServices homes={serviceHomes(all)} />
       <Passport propertyId={selected.propertyId} />
       <FixingHero />
       <TradeTiles propertyId={selected.propertyId} />
@@ -104,11 +110,7 @@ export function HomeSections() {
     'home-properties',
   );
   if (state.phase === 'success') {
-    return (
-      <OfHomes
-        properties={state.data.properties.filter((property) => property.status !== 'ARCHIVED')}
-      />
-    );
+    return <OfHomes all={state.data.properties} />;
   }
   return (
     <>

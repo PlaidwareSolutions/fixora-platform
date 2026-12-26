@@ -22,6 +22,11 @@ the menu is a row of `/account`. The appearance (system, light, dark) is a cooki
 (`src/lib/appearance.ts`): the server draws the first frame in it, so nothing flashes and no script has to
 be allowed in the content security policy.
 
+`/services` lists the open and the cancelled requests of all the person's homes, put together from existing
+reads (`src/lib/services/load.ts`: the cases of each home, the caller's requests of each case, then the
+visit and the work). Finished work is in `/history`. The case list answers the 20 newest of a home and has
+no next page, so the page says when older ones may be missing.
+
 ## Routes (FIX-HO-001 D9)
 
 | Route                   | What it shows                                                                                                                       |

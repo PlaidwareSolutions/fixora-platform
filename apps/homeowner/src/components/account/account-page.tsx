@@ -30,7 +30,7 @@ function Row({
 }: {
   readonly href: string;
   readonly icon: RowIconName;
-  readonly value?: string;
+  readonly value?: string | undefined;
   readonly children: ReactNode;
 }) {
   return (
@@ -66,34 +66,33 @@ function Homes() {
     (correlationId) => api.call('listProperties', { correlationId }),
     'account-properties',
   );
-  if (state.phase === 'error') {
-    return (
-      <div className="row" role="status">
-        <span className="row-text">Your homes could not be shown.</span>
-        <button type="button" className="secondary" onClick={retry}>
-          Try again
-        </button>
-      </div>
-    );
-  }
-  if (state.phase !== 'success') return null;
-  const homes = serviceHomes(
-    state.data.properties.filter((property) => property.status !== 'ARCHIVED'),
-  );
-  const [first] = homes;
+  const homes =
+    state.phase === 'success'
+      ? serviceHomes(state.data.properties.filter((property) => property.status !== 'ARCHIVED'))
+      : undefined;
+  const first = homes?.[0];
   return (
     <>
       {first === undefined ? null : (
         <PassportRow propertyId={first.propertyId} address={first.address} />
       )}
-      {first === undefined ? null : (
-        <Row href={ROUTES.property} icon="homes" value={String(homes.length)}>
-          My homes
+      {/* always here: on a phone this row is the menu's way to the homes */}
+      <Row href={ROUTES.property} icon="homes" value={homes?.length.toString()}>
+        My homes
+      </Row>
+      {state.phase === 'error' ? (
+        <div className="row" role="status">
+          <span className="row-text">Your homes could not be shown.</span>
+          <button type="button" className="secondary" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+      {homes === undefined ? null : (
+        <Row href={ROUTES.propertyOnboarding} icon="add">
+          {first === undefined ? 'Add your home' : 'Add another home'}
         </Row>
       )}
-      <Row href={ROUTES.propertyOnboarding} icon="add">
-        {first === undefined ? 'Add your home' : 'Add another home'}
-      </Row>
     </>
   );
 }

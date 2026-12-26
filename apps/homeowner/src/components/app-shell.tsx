@@ -11,6 +11,7 @@ import { RECORD_WORDS } from '../lib/records/words';
 import { ROUTES } from '../lib/routes';
 import { NotificationsLink } from './notifications/notifications-link';
 import { PwaNotices } from './pwa/pwa-notices';
+import { ServicesLink } from './services/services-link';
 import { SignOutButton } from './sign-out-button';
 
 /**
@@ -42,7 +43,13 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
             {signedIn ? (
-              <li className="dock" data-slot="2" data-icon="property">
+              <li className="dock" data-slot="2" data-icon="tools">
+                <ServicesLink />
+              </li>
+            ) : null}
+            {signedIn ? (
+              // on a phone: the home passport on the home page, and "My homes" on the Account page
+              <li className="menu-only">
                 <Link href={ROUTES.property} {...here(ROUTES.property)}>
                   Property
                 </Link>
