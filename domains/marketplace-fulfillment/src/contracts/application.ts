@@ -108,6 +108,7 @@ import {
   homeownerAppointmentView,
   technicianAppointmentView,
   getTechnicianEta,
+  gatherMyAppointments,
   listMyAppointments,
   gatherMyAssignments,
   listMyAssignments,
@@ -688,7 +689,9 @@ export function composeFulfillmentApplication(
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
       if (rows.size === 0) return Object.freeze([]);
       const active = await activeTechnicianIdsOf(runtime, userId);
-      return read((tx) => listMyAppointments(runtime, tx, rows, active));
+      // G-TECH-020-3: each appointment's zone after the read transaction closed
+      const gathered = await read((tx) => gatherMyAppointments(runtime, tx, rows, active));
+      return listMyAppointments(gathered, deps.regionTimeZones);
     },
     listMyAssignments: async (userId, scope, page) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);
