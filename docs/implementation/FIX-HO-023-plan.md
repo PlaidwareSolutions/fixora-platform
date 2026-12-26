@@ -18,7 +18,7 @@ Each is the recommended option, taken under the part-owner's standing instructio
 
 | # | Decision | Adopted | Rejected |
 | --- | --- | --- | --- |
-| D-1 | When the photo is offered | A public setting, `PUBLIC_LABEL_PHOTO`, `off` unless a deployment says `on`, and refused in Production. It is switched on together with the server's own switch. If the server still answers "not available", the offer goes away and typing stays | Finding out by pressing, which advertises something that does not work; or a new operation of the API, which is more than one screen needs today |
+| D-1 | When the photo is offered | A public setting, `PUBLIC_LABEL_PHOTO`, `off` unless a deployment says `on`, and refused in Production. It is switched on together with the server's own switch, and the deployment rules refuse it alone. If the server still answers "not available", the offer goes away and typing stays | Finding out by pressing, which advertises something that does not work; or a new operation of the API, which is more than one screen needs today |
 | D-2 | Where | One panel, used by "Add equipment" and by a new form on the page of an item that lacks a model or a serial number. The typed fields are always on the page, under the panel | A page of its own, which puts typing a step away |
 | D-2a | Where the panel lives | `components/label-photo/`, shared by both pages. The property screens keep their rule that no wording there speaks of photos (FIX-HO-003 AC-10): the panel keeps none, and says so | Loosening that scan |
 | D-3 | The camera | The phone's own camera or photo picker, through a file field opened by a press. It needs no camera permission of the page, so `Permissions-Policy` stays closed | A live camera in the page, as in the diagnosis: more permission, and worse focus on small print |
@@ -50,3 +50,15 @@ Unit: the meaning of each answer, the size of the picture sent, one attempt, the
 ## 5. Open, not decided here
 
 Real use waits for OD-W2-09, OD-W12-08, OD-W12-10, OD-W12-11 and the consent wording. HEIC photos: a browser that cannot open them answers "choose a JPEG or PNG". No phone was tested.
+
+## 6. Evidence
+
+Run on 2026-12-26 on one machine. The answer of the label read was scripted in every test and held to the contract; no provider was asked.
+
+- Homeowner app: 1,348 unit and component tests, lint, types. Browser (Chromium): 10 new tests; with the onboarding, dashboard, records and accessibility baseline specs of this app, 199 passed.
+- Repository: format, secrets, conflicts, workspace rules and tests, contracts, browser bundles, architecture.
+- Broken by hand, one at a time, each failing a named test: the size of the picture sent; the setting; its refusal in Production; "not available" shown as a failure; the unsure mark; the form offering a number the item has; the camera opening without the consent; the values filling the form by themselves; Cancel not ending the read; the consent not recorded; the deployment rule. The last test of a late answer did not catch a broken Cancel at first and was made stricter.
+- One attempt is held twice: by this panel and by the mark in the contract (FIX-DIAG-013 D-24). Removing only one changes nothing a test can see; the browser test counts one request on a 503 and on a dropped connection.
+- The pictures showed two faults no check had found, both fixed: the "look twice" note ran into the serial number, and with text at 200% the two columns broke the numbers up.
+- Not tested: a real phone, its camera, a HEIC photo, Safari, a screen reader, a slow connection, a real label or provider. At 200% text the buttons of this app break long words on a phone; that is the shared button style.
+- Status: built, **not DONE** (section 5).

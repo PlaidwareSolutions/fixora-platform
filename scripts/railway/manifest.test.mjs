@@ -62,6 +62,7 @@ import {
 import {
   DEPLOYMENT_YAML_PATH,
   LABEL_READING_REQUIRED_KEYS,
+  checkLabelPhoto,
   LIMIT_SETTINGS,
   MANIFEST_PATH,
   PLATFORM_KEYS,
@@ -2839,6 +2840,23 @@ describe('verify', () => {
       );
     });
 
+    test('the label photo is offered only where the API reads labels: off everywhere today (FIX-HO-023 D-1)', () => {
+      for (const file of ['development.json', 'staging.json', 'production.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        assert.equal(byName(shipped, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO, 'off', file);
+      }
+      const manifest = copy(IDS);
+      byName(manifest, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on';
+      const alone = run('verify', manifest, fakeRailway(appliedState(manifest)));
+      assert.notEqual(alone.code, 0);
+      assert.ok(
+        alone.output.includes('homeowner-web: PUBLIC_LABEL_PHOTO is on while'),
+        alone.output,
+      );
+      byName(manifest, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic';
+      assert.deepEqual(checkLabelPhoto(manifest), []);
+    });
+
     const AI_KEY = 'DIAGNOSIS_ANTHROPIC_API_KEY';
 
     test('the AI provider ships merged and off in both environments: none, with the sealed key slot named (FIX-DIAG-007 Part 2)', () => {
@@ -3862,6 +3880,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
       'label reading on (FIX-DIAG-013)',
       (m) => (byName(m, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic'),
       'RAILWAY_PRODUCTION fixora-api',
+    ],
+    [
+      'the label photo offered (FIX-HO-023)',
+      (m) => (byName(m, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
+      'RAILWAY_PRODUCTION homeowner-web',
     ],
     [
       'diagnosis processing on',
