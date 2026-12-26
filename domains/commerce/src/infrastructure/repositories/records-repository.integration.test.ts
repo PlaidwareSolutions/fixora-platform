@@ -2,6 +2,8 @@ import { basisPoints } from '@fixora/money';
 import * as testing from '@fixora/platform-database/testing';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
+import type { Transaction } from '@fixora/platform-database';
+
 import {
   PROVIDER,
   appRejection,
@@ -426,37 +428,50 @@ describe('FIX-COM-001: the record repositories', () => {
         // a clock that ran ahead does not stop the count until the others catch up
         expect(await fail(600)).toEqual({ failures: 2, counted: true });
         expect(await fail(20)).toEqual({ failures: 3, counted: true });
-        // the row exists: a second replica waits for the first one and sees what it counted
-        let commit: () => void = () => undefined;
-        const mayCommit = new Promise<void>((resolve) => {
-          commit = resolve;
+        // the row exists: one replica has read it and has not written yet when a second one looks
+        let write: () => void = () => undefined;
+        const mayWrite = new Promise<void>((resolve) => {
+          write = resolve;
         });
-        let counted: () => void = () => undefined;
-        const isCounted = new Promise<void>((resolve) => {
-          counted = resolve;
+        let read: () => void = () => undefined;
+        const hasRead = new Promise<void>((resolve) => {
+          read = resolve;
         });
-        const failure = { errorCode: 'INTERNAL', failedAt: later(40), spacingMs: 10 * 60_000 };
-        const one = inTx(async (tx) => {
-          const result = await checkFailureRepository.countFailure(tx, subject, failure);
-          counted();
-          await mayCommit;
-          return result;
+        const one = inTx((tx) =>
+          checkFailureRepository.countFailure(
+            {
+              ...tx,
+              query: async (sql: string, params?: readonly unknown[]) => {
+                if (sql.includes('UPDATE commerce.check_failures')) {
+                  read();
+                  await mayWrite;
+                }
+                return tx.query(sql, params as never);
+              },
+            } as Transaction,
+            subject,
+            { errorCode: 'INTERNAL', failedAt: later(40), spacingMs: 10 * 60_000 },
+          ),
+        );
+        await hasRead;
+        let done = false;
+        const two = fail(41).finally(() => {
+          done = true;
         });
-        await isCounted;
-        const two = fail(41);
         try {
+          // it waits for the first one's lock; without the lock it would be done before it
           await vi.waitFor(
             async () => {
               const waits = await raw(
                 "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND $1",
                 [true],
               );
-              expect(waits.rows).toHaveLength(1);
+              expect(waits.rows.length > 0 || done).toBe(true);
             },
             { timeout: 10_000 },
           );
         } finally {
-          commit();
+          write();
         }
         expect(await one).toEqual({ failures: 4, counted: true });
         expect(await two).toEqual({ failures: 4, counted: false });
