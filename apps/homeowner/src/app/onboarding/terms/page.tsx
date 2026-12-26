@@ -53,7 +53,12 @@ function Terms() {
 
   if (result.phase === 'error')
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Terms of service"
+      />
     );
   if (registration.outcome !== undefined && !registration.outcome.ok) {
     return (
@@ -63,6 +68,7 @@ function Terms() {
         retryAfterMs={registration.outcome.retryAfterMs}
         onRetry={register}
         alwaysRetry
+        pageHeading="Terms of service"
       />
     );
   }
