@@ -1,10 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { type KeptDenial, navigationFor } from '../lib/access';
+import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ShellContext } from '../lib/shell-context';
+import { MainMenu } from './main-menu';
 import { SignOutButton } from '@fixora/staff-shell';
 
 /**
@@ -26,25 +29,28 @@ export function ShellFrame({
   readonly onRetry?: (() => void) | undefined;
   readonly children: ReactNode;
 }) {
+  const path = usePathname();
   return (
-    <>
+    <div className="workspace">
       <a className="skip" href="#main">
         Skip to content
       </a>
       <header className="shell">
         <span className="brand">Fixora operations</span>
-        <nav aria-label="Main">
+        <MainMenu path={path}>
           <ul>
             {navigationFor(permissions).map((entry) => (
-              <li key={entry.path}>
-                <Link href={entry.path}>{entry.label}</Link>
+              <li key={entry.path} data-icon={NAV_ICON[entry.path]}>
+                <Link href={entry.path} aria-current={currentEntry(path, entry.path, '/ops')}>
+                  {entry.label}
+                </Link>
               </li>
             ))}
-            <li>
+            <li data-icon="exit">
               <SignOutButton />
             </li>
           </ul>
-        </nav>
+        </MainMenu>
       </header>
       <main id="main">
         {degraded === undefined ? null : (
@@ -63,6 +69,6 @@ export function ShellFrame({
           {children}
         </ShellContext.Provider>
       </main>
-    </>
+    </div>
   );
 }

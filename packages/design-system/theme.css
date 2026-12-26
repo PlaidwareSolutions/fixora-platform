@@ -300,7 +300,6 @@ input[type='checkbox'] {
     height: 3.75rem;
     border-radius: 999px;
     background: var(--bar);
-    mask: radial-gradient(circle 2.1rem at 50% 0.35rem, transparent 97%, #000);
   }
   .has-dock li.dock {
     position: fixed;
@@ -364,7 +363,10 @@ input[type='checkbox'] {
     height: 3rem;
     border-radius: 50%;
     background: linear-gradient(135deg, #b9ffec, #53e8bd, #31b398);
-    box-shadow: 0 5px 12px rgb(1 57 50 / 0.4);
+    /* the ring is the bar's own dark green: whatever scrolls behind never shows through it */
+    box-shadow:
+      0 0 0 0.375rem #3f625b,
+      0 5px 12px rgb(1 57 50 / 0.4);
   }
   .has-dock li.dock > a:focus-visible {
     outline-color: #9cffe2;
@@ -488,6 +490,9 @@ header.shell li > button {
 }
 /* high contrast: the bar and the icons keep a shape in the person's own colours */
 @media (forced-colors: active) {
+  a.button {
+    border: 1px solid ButtonText;
+  }
   .has-dock nav::before {
     border: 1px solid CanvasText;
     background: Canvas;
