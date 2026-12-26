@@ -2,6 +2,7 @@
 
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
+import { askInWords } from '../../lib/payments/ask-words';
 import { latestHold } from '../../lib/payments/charge-again';
 import {
   COMMAND_LABEL,
@@ -26,6 +27,8 @@ import {
   refundPayment,
 } from '../../lib/payments/payment-api';
 import { CUSTOMER_ITEM, isLostCustomerRecord } from '../../lib/payments/lost-records';
+import { readInWords } from '../../lib/payments/read-offer';
+import { alreadyListed } from '../../lib/payments/refund-offer';
 import type { HeldRefund } from '../../lib/payments/release-keys';
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
@@ -36,6 +39,7 @@ import {
   KEPT_UNTIL_SIGN_OUT,
   MOVES_NO_MONEY,
   NEEDS_SIGN_IN,
+  NOT_FOR_PARTIES,
   PaymentCommand,
   type PaymentContext,
   ReasonField,
@@ -43,6 +47,7 @@ import {
   useExceptionReport,
   useReason,
 } from './payment-forms';
+import { olderRead, useAskedRead } from './provider-read-forms';
 
 /**
  * The commands of a payment (FIX-OPSW-008 D-4 to D-6). Each is one server command; none names a state,
@@ -96,12 +101,6 @@ function useRefundDraft(paymentId: string) {
   return { reason, typed, setTyped, forget };
 }
 
-/** The refunds already on the payment, so that the same one is not written twice by mistake. */
-const listed = ({ refunds }: StaffPaymentResponse): string =>
-  refunds.length === 0
-    ? ''
-    : ` This payment already lists a refund of ${refunds.map((r) => amountText(r.amount)).join(', and one of ')}: confirm only if you mean another one.`;
-
 /**
  * The same refund again (D-15). No read settles a request whose answer was lost: a refund on the
  * record names no request code, so two refunds of one amount cannot be told apart. Only the server's
@@ -152,7 +151,7 @@ export function RefundForm({ context, payment, asker }: FormProps & { readonly a
       id="payment-refund"
       reportAs="refund"
       title="Refund the customer"
-      statement={`This asks the provider to send ${shown ?? 'nothing'} back to the customer’s card. The server refuses more than can still be refunded. A refund cannot be taken back, and a payment with a refund stops its payout.${listed(payment)} ${NEEDS_SIGN_IN}`}
+      statement={`This asks the provider to send ${shown ?? 'nothing'} back to the customer’s card. The server refuses more than can still be refunded. A refund cannot be taken back, and a payment with a refund stops its payout.${alreadyListed(payment)} ${NEEDS_SIGN_IN}`}
       valid={amount !== undefined && reason.valid}
       send={() =>
         amount === undefined
@@ -210,21 +209,23 @@ export function CallForm({
   const settled = useExceptionReport();
   const asked = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
   const found = answerInWords(intent);
+  const read = readInWords(intent);
   const confirm = action === 'confirm';
+  const ask = askInWords(intent, when);
+  const question = useAskedRead(payment, intent);
+  // a refund sent once more is told apart from one a colleague made meanwhile, as a new one is
+  const refund = payment.refunds.find((r) => r.id === intent.refund_id);
+  const listed = ask.movesMoney && refund !== undefined ? alreadyListed(payment, refund) : '';
   return (
     <PaymentCommand
       context={context}
       id={id}
       reportAs={confirm ? 'confirm_answer' : 'ask_provider'}
-      title={
-        confirm
-          ? `Confirm the provider’s answer: ${asked}`
-          : `Ask the provider what happened: ${asked}`
-      }
+      title={confirm ? `Confirm the provider’s answer: ${asked}` : ask.title}
       statement={
         confirm
-          ? `${found ?? ANSWER_UNREADABLE} Confirming records it on this payment under your name, as the provider stated it. It sends nothing to the provider. ${NEEDS_SIGN_IN}`
-          : `This asks the provider what happened to the request of ${when(intent.asked_at)}. It is a question only: nothing is sent again. ${MOVES_NO_MONEY} If the provider settles it, a person confirms the answer next. ${NEEDS_SIGN_IN}`
+          ? `${found ?? ANSWER_UNREADABLE} Confirming records it on this payment under your name, as the provider stated it. It sends nothing to the provider. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`
+          : `${ask.statement}${listed} ${ask.movesMoney ? '' : `${MOVES_NO_MONEY} `}${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`
       }
       valid={reason.valid && (!confirm || found !== undefined)}
       send={() =>
@@ -240,10 +241,19 @@ export function CallForm({
       onOk={(data) => {
         reason.set('');
         if (confirm && data.result === 'APPLIED') settled();
+        // only then is the provider's record read; every other answer is dealt with as it is
+        if (!confirm && intent.provider_answer.status === 'UNKNOWN') question.asked();
         return confirm ? confirmed(data.result) : ASKED;
       }}
     >
       {confirm ? <p data-testid="provider-found">{found ?? ANSWER_UNREADABLE}</p> : null}
+      {!confirm && intent.provider_read !== null && read !== undefined ? (
+        <p data-testid="provider-read">
+          {question.waits
+            ? olderRead(intent.provider_read.read_at, read)
+            : `Asked ${when(intent.provider_read.read_at)}. ${read}.`}
+        </p>
+      ) : null}
       <ReasonField id={id} reason={reason} />
     </PaymentCommand>
   );
