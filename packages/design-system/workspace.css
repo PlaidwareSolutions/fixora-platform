@@ -273,7 +273,7 @@
 /* cards beside each other: as many as fit, one column on a phone */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
   gap: 1rem;
   margin: 1rem 0;
   padding: 0;
@@ -567,7 +567,7 @@ details.more > summary::after {
 details.more[open] > summary::after {
   transform: translateY(0.125rem) rotate(225deg);
 }
-.workspace .notice {
+.workspace p.notice {
   max-width: 60rem;
   padding: 0.625rem 0.875rem;
   border: 1px solid var(--line);
