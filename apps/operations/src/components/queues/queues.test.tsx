@@ -21,7 +21,7 @@ import { OperationsHome } from '../operations-home';
 import { QueuesOnly } from '../require-permission';
 import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile } from './queue-overview';
 import { QueueWaiting } from './waiting-in-queue';
-import { IncidentNotice } from './incident-notice';
+import { IncidentNotice, LastRead } from './incident-notice';
 import { QueuePageBody, type TakeContext, takeContextFor } from './queue-page';
 
 /**
@@ -44,6 +44,11 @@ const queue = (key: string, open: number, mine: number, oldest: string | null): 
   untaken_incident_count: 0,
   newest_untaken_incident_opened_at: null,
 });
+/** The answer of an API from before G-OPS-004-10. */
+const asOlderApi = (q: OpsQueue): OpsQueue =>
+  Object.fromEntries(
+    Object.entries(q).filter(([name]) => !name.includes('untaken')),
+  ) as unknown as OpsQueue;
 const QUEUES: readonly OpsQueue[] = [
   queue('DISPATCH', 7, 2, '2026-11-28T12:00:00.000Z'),
   queue('SAFETY', 0, 0, null),
@@ -150,6 +155,38 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     expect(loading).not.toContain('data-testid="review-count"');
   });
 
+  it('G-OPS-004-10 D-10: what could not be checked is said, never shown as none', () => {
+    const older = QUEUES.map(asOlderApi);
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    for (const state of [ready(older), { phase: 'failed', refusal } as const]) {
+      const markup = markupOf(<IncidentNotice state={state} />);
+      expect(markup).toContain('Fixora could not check for open incidents.');
+      expect(markup).not.toContain('Urgent');
+    }
+    expect(markupOf(<IncidentNotice state={ready(older)} />)).toContain(
+      `<a href="/ops/queues/${QUEUES[1]?.id ?? 'x'}">Look in the Safety queue</a>`,
+    );
+  });
+
+  it('G-OPS-004-10 D-7: the minute is promised only while the reads work and count incidents', () => {
+    const readAt = '2026-12-01T11:58:07.000Z';
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    const older = QUEUES.map(asOlderApi);
+    const line = (state: Parameters<typeof LastRead>[0]['state'], offline = false) =>
+      markupOf(<LastRead state={state} readAt={readAt} offline={offline} />);
+    expect(line(ready(QUEUES))).toContain('Last read 1 Dec 2026, 11:58:07 UTC.');
+    expect(line(ready(QUEUES))).toContain('within about a minute');
+    for (const not of [
+      line(ready(QUEUES, refusal)),
+      line(ready(QUEUES), true),
+      line(ready(older)),
+    ]) {
+      expect(not).toContain('Last read');
+      expect(not).not.toContain('minute');
+    }
+    expect(line({ phase: 'loading' })).toBe('');
+  });
+
   it('G-OPS-004-10: the notice names the incident cases nobody took, links to them, and is there only then', () => {
     const waiting = QUEUES.map((q) =>
       q.queue_key === 'SAFETY'
@@ -160,17 +197,30 @@ describe('the home’s queue sections (D-2, D-3)', () => {
           }
         : q,
     );
-    const markup = markupOf(<IncidentNotice queues={waiting} />);
-    expect(markup).toContain('Urgent: safety incident</h2>');
-    expect(markup).toContain('2 incident cases are open and nobody has taken them.');
+    const markup = markupOf(<IncidentNotice state={ready(waiting)} />);
+    expect(markup).toContain('Urgent: incident</h2>');
+    expect(markup).toContain(
+      '2 incidents are open and nobody has taken them. They may involve an injury, so look at them first.',
+    );
     expect(markup).toContain('1 Dec 2026, 11:00 UTC');
     expect(markup).toContain(`href="/ops/queues/${QUEUES[1]?.id ?? 'x'}?assignee=unassigned"`);
-    for (const none of [QUEUES, undefined]) {
-      const quiet = markupOf(<IncidentNotice queues={none} />);
+    for (const none of [ready(QUEUES), { phase: 'loading' } as const]) {
+      const quiet = markupOf(<IncidentNotice state={none} />);
       expect(quiet).not.toContain('Urgent');
+      expect(quiet).not.toContain('incidents-unchecked');
       // the line that speaks is on the page before there is anything to say
       expect(quiet).toContain('role="alert"');
     }
+
+    // a failed re-read: the notice stays, says when it was read, and promises nothing (D-10)
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    const readAt = '2026-12-01T11:58:07.000Z';
+    const old = markupOf(<IncidentNotice state={ready(waiting, refusal)} readAt={readAt} />);
+    expect(old).toContain('Urgent: incident</h2>');
+    expect(old).toContain(
+      'This was read 1 Dec 2026, 11:58:07 UTC. It could not be read again since.',
+    );
+    expect(markup).not.toContain('incident-age');
   });
 
   it('the home reads the queues only for a holder of ops-queue.read', () => {
@@ -258,7 +308,7 @@ describe('the queue page (D-4 to D-7)', () => {
     const marked = markup
       .split('data-case="')
       .slice(1)
-      .map((row) => row.includes('Urgent: safety incident'));
+      .map((row) => row.includes('Urgent: incident'));
     // the second is about a job and the last one is resolved
     expect(marked).toEqual([true, false, true, false]);
   });

@@ -7,18 +7,13 @@ import { useCallback } from 'react';
 import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { INCIDENT_QUEUE_KEY } from '../../lib/queues/urgent';
-import {
-  type OpsQueue,
-  useQueueDeps,
-  useQueues,
-  useReviewCount,
-} from '../../lib/queues/use-queue-data';
+import { useHomeQueues } from '../../lib/queues/use-home-queues';
+import { type OpsQueue, useQueueDeps, useReviewCount } from '../../lib/queues/use-queue-data';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import type { Loaded } from '../../lib/use-read';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
-import { LiveStatus } from '../live-status';
 import { OfflineNotice } from '../offline-notice';
-import { IncidentNotice } from './incident-notice';
+import { IncidentNotice, LastRead } from './incident-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
@@ -146,9 +141,9 @@ export function ReviewTile({ state }: { readonly state: Loaded<number, QueueRefu
 }
 
 /**
- * The live sections: each read runs only for a holder of its key. The stream of the queue incidents
- * open in reads the counts again (G-OPS-004-10 D-7); it is said only when it is lost, because it
- * covers that one queue and not the whole home.
+ * The live sections: each read runs only for a holder of its key. The home reads its queues again
+ * by itself (G-OPS-004-10 D-7). The stream of the queue incidents open in only makes that sooner where
+ * it exists, so a lost stream is not announced: the page still reads, and says when it last did.
  */
 export function QueueOverview({
   queues: showQueues,
@@ -157,7 +152,7 @@ export function QueueOverview({
   readonly queues: boolean;
   readonly reviews: boolean;
 }) {
-  const queues = useQueues(showQueues);
+  const queues = useHomeQueues(showQueues);
   const reviews = useReviewCount(showReviews);
   const deps = useQueueDeps();
   const listened =
@@ -202,9 +197,11 @@ export function QueueOverview({
           </button>
         ) : null}
       </div>
-      {live.state === 'lost' ? <LiveStatus state="lost" /> : null}
       {showQueues ? (
-        <IncidentNotice queues={queues.state.phase === 'ready' ? queues.state.data : undefined} />
+        <>
+          <IncidentNotice state={queues.state} readAt={queues.readAt} />
+          <LastRead state={queues.state} readAt={queues.readAt} offline={queues.offline} />
+        </>
       ) : null}
       {queues.offline ? (
         <OfflineNotice>The counts are read again when you are back online.</OfflineNotice>

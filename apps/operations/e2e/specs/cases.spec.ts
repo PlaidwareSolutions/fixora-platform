@@ -275,14 +275,14 @@ test('a queue row links to its case workspace', async ({ page }) => {
   );
 });
 
-test('a case about a safety incident says so under its title until it is resolved (G-OPS-004-10)', async ({
+test('a case about an incident says so under its title until it is resolved (G-OPS-004-10)', async ({
   page,
 }) => {
   const cs = new CaseStub();
   cs.caseKind = 'SAFETY';
   cs.subjectType = 'INCIDENT';
   await enter(page, cs);
-  await expect(page.getByTestId('urgent-mark')).toHaveText('Urgent: safety incident');
+  await expect(page.getByTestId('urgent-mark')).toHaveText('Urgent: incident');
   await expectAccessible(page, 'a case about an incident');
   cs.state = 'RESOLVED';
   await page.reload();

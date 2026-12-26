@@ -219,7 +219,11 @@ export class QueueStub {
       if (query.assignee === 'me') rows = rows.filter((c) => c.assignee === AGENT_ID);
       if (query.assignee === 'unassigned') rows = rows.filter((c) => c.assignee === null);
       rows.sort((a, b) => a.opened_at.localeCompare(b.opened_at));
-      const incidents = rows.filter(openIncident);
+      // as the server sorts: untaken incidents, then taken ones, the oldest first in each
+      const incidents = [
+        ...rows.filter((c) => openIncident(c) && c.assignee === null),
+        ...rows.filter((c) => openIncident(c) && c.assignee !== null),
+      ];
       if (query.order === 'newest') rows.reverse();
       rows = [...incidents, ...rows.filter((c) => !openIncident(c))];
       const limit = Number(query.limit ?? '50');

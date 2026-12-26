@@ -21,6 +21,7 @@ import {
   useStaff,
   useTimeline,
 } from '../../lib/cases/use-case-data';
+import { INCIDENT_READ_PERMISSION } from '../../lib/access';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { readableCode } from '../../lib/words';
@@ -69,6 +70,7 @@ interface DetailsProps {
 
 /** What the case is about and who holds it. */
 export function CaseFacts({ view, userId }: DetailsProps) {
+  const { permissions } = useShell();
   const c = view.case;
   return (
     <section className="card" aria-labelledby="case-title" data-section="case">
@@ -105,15 +107,22 @@ export function CaseFacts({ view, userId }: DetailsProps) {
             </>
           ) : null}
           {c.subject_type === 'INCIDENT' ? (
-            // G-OPS-004-9: a route, no call; the incident page checks its own key
+            // G-OPS-004-9: a route, no call; without its key the page would refuse, so say who can (D-12)
             <>
               {' '}
-              <Link
-                href={`/ops/incidents/${encodeURIComponent(c.subject_id)}`}
-                data-testid="incident-link"
-              >
-                Open the incident
-              </Link>
+              {permissions?.includes(INCIDENT_READ_PERMISSION) === true ? (
+                <Link
+                  href={`/ops/incidents/${encodeURIComponent(c.subject_id)}`}
+                  data-testid="incident-link"
+                >
+                  Open the incident
+                </Link>
+              ) : (
+                <span data-testid="incident-no-access">
+                  Your account cannot open this incident. Pass this case to an administrator, who
+                  can.
+                </span>
+              )}
             </>
           ) : null}
           {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
@@ -269,7 +278,7 @@ export function CaseActions({
   );
 }
 
-/** Under the page head: the case is about an open safety incident (G-OPS-004-10 D-1). */
+/** Under the page head: the case is about an open incident (G-OPS-004-10 D-1). */
 export function CaseUrgency({ view }: { readonly view: OpsCaseViewResponse }) {
   return isUrgent(view.case) ? (
     <p className="urgent-line">

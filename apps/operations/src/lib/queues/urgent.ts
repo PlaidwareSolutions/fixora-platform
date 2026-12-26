@@ -4,11 +4,12 @@ import { whenText } from '../words';
 import type { OpsQueue } from './use-queue-data';
 
 /**
- * The open safety incident on the staff screens (G-OPS-004-10 D-1, D-5, D-8). A case is urgent when it
+ * The open incident on the staff screens (G-OPS-004-10 D-1, D-5, D-8, D-10, D-11). A case is urgent when it
  * is about an incident and is neither resolved nor closed: the rule the server sorts by. No severity.
  */
 
-export const URGENT_INCIDENT = 'Urgent: safety incident';
+/** Not "safety": an incident may also be a theft or damage (D-11). */
+export const URGENT_INCIDENT = 'Urgent: incident';
 
 /** The queue an incident's case opens in, so the one whose stream the home listens to. */
 export const INCIDENT_QUEUE_KEY = 'SAFETY';
@@ -16,9 +17,16 @@ export const INCIDENT_QUEUE_KEY = 'SAFETY';
 export const isUrgent = (c: Pick<OpsCaseSummary, 'subject_type' | 'state'>): boolean =>
   c.subject_type === 'INCIDENT' && c.state !== 'RESOLVED' && c.state !== 'CLOSED';
 
+/** The server's count, or `undefined` from an API that does not count yet: unknown is not zero (D-10). */
+const countIn = (queue: Partial<OpsQueue>): number | undefined => queue.untaken_incident_count;
+
 /** The queue holding an incident case nobody has taken, as the server counted it. */
 export const incidentQueue = (queues: readonly OpsQueue[]): OpsQueue | undefined =>
-  queues.find((queue) => queue.untaken_incident_count > 0);
+  queues.find((queue) => (countIn(queue) ?? 0) > 0);
+
+/** Whether the answer says, for every queue, how many incidents nobody has taken. */
+export const incidentsCounted = (queues: readonly OpsQueue[]): boolean =>
+  queues.every((queue) => countIn(queue) !== undefined);
 
 /** What the last answer said, and what a screen reader is told about it. */
 export interface Heard {
@@ -50,5 +58,5 @@ export function hear(before: Heard, queue: OpsQueue | undefined): Heard {
 
 export const waitingText = (count: number): string =>
   count === 1
-    ? '1 incident case is open and nobody has taken it.'
-    : `${String(count)} incident cases are open and nobody has taken them.`;
+    ? '1 incident is open and nobody has taken it. It may involve an injury, so look at it first.'
+    : `${String(count)} incidents are open and nobody has taken them. They may involve an injury, so look at them first.`;

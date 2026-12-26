@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { WORKING_STATES } from '../cases/offer';
-import { NOTHING_HEARD, hear, incidentQueue, isUrgent } from './urgent';
+import { NOTHING_HEARD, hear, incidentQueue, incidentsCounted, isUrgent } from './urgent';
 import type { OpsQueue } from './use-queue-data';
 
 /** G-OPS-004-10 D-1, D-5, D-8: which case is urgent, and what a screen reader is told and when. */
@@ -34,15 +34,26 @@ describe('an open incident', () => {
     expect(incidentQueue([queue(0, null)])).toBeUndefined();
   });
 
+  it('is unknown, not absent, when the API does not count incidents yet (D-10)', () => {
+    const older = Object.fromEntries(
+      Object.entries(queue(0, null)).filter(([name]) => !name.includes('untaken')),
+    ) as unknown as OpsQueue;
+    expect(incidentsCounted([queue(0, null)])).toBe(true);
+    expect(incidentsCounted([queue(0, null), older])).toBe(false);
+    expect(incidentQueue([older])).toBeUndefined();
+  });
+
   it('is spoken when it appears and never again for the same answer', () => {
     const first = hear(NOTHING_HEARD, queue(1, T1));
     expect(first.spoken).toBe(
-      'Urgent: safety incident. 1 incident case is open and nobody has taken it. The newest was opened 26 Dec 2026, 10:00:05 UTC.',
+      'Urgent: incident. 1 incident is open and nobody has taken it. It may involve an injury, so look at it first. The newest was opened 26 Dec 2026, 10:00:05 UTC.',
     );
     // the same answer read again is the same object: no render, nothing said
     expect(hear(first, queue(1, T1))).toBe(first);
     const second = hear(first, queue(2, T2));
-    expect(second.spoken).toContain('2 incident cases are open and nobody has taken them.');
+    expect(second.spoken).toContain(
+      '2 incidents are open and nobody has taken them. They may involve an injury, so look at them first.',
+    );
     expect(second.spoken).not.toBe(first.spoken);
   });
 

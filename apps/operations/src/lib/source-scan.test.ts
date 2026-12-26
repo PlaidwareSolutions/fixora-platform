@@ -454,6 +454,14 @@ describe('source scans', () => {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     expect(code).not.toBe('');
     expect(code).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|requestIdleCallback/);
+    // the app's timers: the clock on screen, two links that expire, and the one that reads: the home's
+    // own reread (G-OPS-004-10 D-7)
+    expect(hits(/setInterval\(/)).toEqual(['lib/use-now.ts']);
+    expect(hits(/setTimeout\(/).sort()).toEqual([
+      'components/credentials/credential-evidence.tsx',
+      'components/review/evidence-panel.tsx',
+      'lib/queues/use-home-queues.ts',
+    ]);
     // the reader hands over the event's kind only; nothing here reads a version or a resource
     expect(code).not.toMatch(/\.version|\.resource|\.data\b/);
     // the streams are opened in three places, each through the hook

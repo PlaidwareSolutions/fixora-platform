@@ -288,7 +288,7 @@ main dd > code,
 .workspace .waiting > a.button {
   margin: 0;
 }
-/* an open safety incident: the words say it, the line and the tint only help */
+/* an open incident: the words say it, the line and the tint only help */
 .workspace .card.urgent {
   display: flex;
   flex-wrap: wrap;
