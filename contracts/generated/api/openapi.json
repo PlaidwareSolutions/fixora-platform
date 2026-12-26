@@ -23841,7 +23841,7 @@
       "post": {
         "operationId": "overrideTechnicianAvailability",
         "summary": "Set the availability of a technician",
-        "description": "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission technician.availability.override, a staff route.",
+        "description": "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Needs a reason_code from the fixed list of Marketplace Supply; the audit record keeps it with the times before and after (owner decision 2026-12-25, statement 3). Permission technician.availability.override, a staff route.",
         "security": [
           {
             "bearerAuth": []
@@ -23873,7 +23873,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SetAvailabilityRequest"
+                "$ref": "#/components/schemas/OverrideAvailabilityRequest"
               }
             }
           }
@@ -36982,6 +36982,114 @@
         ]
       }
     },
+    "/api/v1/manage/event-restarts": {
+      "post": {
+        "operationId": "restartParkedEvent",
+        "summary": "Start one parked event again (staff, administrators only)",
+        "description": "RestartParkedEvent (G-PROD-006-2; owner decision of 2026-12-25, statement 2): an event the outbox dispatcher parked, because every attempt to put it on its queue failed, is due again at once with a fresh set of attempts, and its failure record is resolved. The dispatcher then publishes it to every consumer, each of which applies it at most once. The event itself is never changed. Refused when the event id names no outbox row (404), when the event is not parked (409 EVENT_RESTART_NOT_PARKED: it still waits for the dispatcher, was already started again, or was published) and when it was recorded at or before the 30-day consumer marker window less one hour ago (409 EVENT_RESTART_EXPIRED: a publish that timed out may have arrived then and could no longer be recognised; a person decides). An event that passes that age after the restart, before it is published, is parked again with the same code. The restart and its audit row (event.parked.restart: the operator, the event, the parked state and the reason) commit together; the reason is kept in the audit row only and must not hold personal data. Permission event.redeliver (platform_admin only); a staff power action (two factors, a sign-in within 15 minutes).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestartParkedEventRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Started again; the dispatcher publishes it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ParkedEventRestartResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EVENT_RESTART_EVENT_NOT_FOUND",
+          "EVENT_RESTART_EXPIRED",
+          "EVENT_RESTART_NOT_PARKED",
+          "EVENT_RESTART_REQUEST_INVALID",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/message-template-versions": {
       "post": {
         "operationId": "createMessageTemplateVersion",
@@ -45741,6 +45849,47 @@
           }
         }
       },
+      "RestartParkedEventRequest": {
+        "description": "The parked event and the reason it is started again (G-PROD-006-2). The reason is kept in the audit row only.",
+        "type": "object",
+        "required": [
+          "event_id",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The outbox event id (the job_id of its outbox-dispatch failure record)."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Why the event is started again, for the audit row; no personal data."
+          }
+        }
+      },
+      "ParkedEventRestartResponse": {
+        "description": "The event that was started again, and when (G-PROD-006-2).",
+        "type": "object",
+        "required": [
+          "event_id",
+          "restarted_at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "restarted_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "JobFailureListResponse": {
         "description": "One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only.",
         "type": "object",
@@ -54412,6 +54561,47 @@
                 }
               }
             }
+          }
+        }
+      },
+      "OverrideAvailabilityRequest": {
+        "description": "SetAvailabilityRequest from staff, with a reason code. The server refuses a request without one, or with one outside its fixed list (400 SUPPLY_REQUEST_INVALID, field reason_code); it is optional in this schema only so that the change stays compatible for clients generated before it.",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "windows"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "windows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "required": [
+                "starts_at",
+                "ends_at"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "starts_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ends_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
           }
         }
       },
