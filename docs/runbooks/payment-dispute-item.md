@@ -73,7 +73,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 
 | `dispute_check` | What it means | What to do |
 | --- | --- | --- |
-| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout |
+| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout, unless a refund is recorded on the payment: then the release is refused (`REFUND_RECORDED`), also when that refund was never paid. Tell the engineering lead |
 | `OPEN` | A dispute is still open | Handle it at the provider. Check again when it has ended |
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |

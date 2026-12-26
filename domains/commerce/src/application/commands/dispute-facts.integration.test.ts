@@ -3172,11 +3172,11 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       });
 
       test.each([
-        ['was never tried', 0],
-        ['was tried once and not taken', 1],
+        ['was never tried', 0, 'PROVIDER_CALL_NOT_SENT'],
+        ['was tried once and not taken', 1, 'PROVIDER_NOT_APPLIED'],
       ])(
-        'G-COM-002-26: a check that finds every dispute won frees the payout, never a waiting refund that %s',
-        async (_name, tries) => {
+        'G-COM-002-26: a check that finds every dispute won frees no waiting refund that %s, and the payout stays refused for that refund (G-COM-005-28)',
+        async (_name, tries, told) => {
           const ready = await withPayout();
           const asked = followUpOf(await askRefund(ready.paymentId, 500n));
           if (tries > 0) {
@@ -3193,12 +3193,39 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
             resolved: true,
           });
           expect(fake.scripts.refund.callCount).toBe(tries);
+          const open = (await itemsOf(ready.paymentId)).filter((item) => item.status === 'OPEN');
+          expect(open.map((item) => item.kind)).toEqual([told]);
+          await refused(ready, ['REFUND_RECORDED']);
           // refused for its state, which is final: no report is left to be dealt with
           expect((await appRejection(askRefund(ready.paymentId, 500n))).code).toBe(
             'COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE',
           );
         },
       );
+
+      test('G-COM-002-26: a refund that was paid while the dispute was being reported: after a check that finds it won, the payout stays refused', async () => {
+        const ready = await withPayout();
+        const asked = followUpOf(await askRefund(ready.paymentId, 500n));
+        fake.scripts.refund.script(answer('SUCCEEDED', `re_${ready.reference}`, usd(500n)));
+        const { gateway, payouts } = fake.providers;
+        const providers = registerPaymentProviders({
+          gateway: Object.freeze({
+            ...gateway,
+            refund: async (...args: Parameters<typeof gateway.refund>) => {
+              await ready.report('OPENED', OPENED_AT);
+              return gateway.refund(...args);
+            },
+          }),
+          payouts,
+        });
+        await composeFor(db(), world, providers, { outbox }).providerCalls.advance(asked);
+        await ready.report('CLOSED_WON', CLOSED_AT);
+        await closeAll(ready.paymentId);
+        expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
+        // that money did go out, whatever the refund's own record says (G-COM-005-28 must not free it)
+        await refused(ready, ['REFUND_RECORDED']);
+        expect(fake.scripts.refund.callCount).toBe(1);
+      });
 
       test('G-COM-005-12: a dispute that waited for a charge recorded from the provider’s record joins it, and the check asks about that charge', async () => {
         await drainCaptures();
