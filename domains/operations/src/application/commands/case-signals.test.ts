@@ -59,10 +59,8 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
     expect(types).not.toContain('fixora.marketplace_supply.technician_suspended');
   });
 
-  test('G-OPS-004-8 D-2: INCIDENT_OPENED opens no case (OD-W5-14, OD-RISK-007-02: what follows an incident is the founder\'s)', () => {
-    expect(CASE_SIGNALS.map((s) => s.eventType)).not.toContain(
-      'fixora.trust_risk.incident_opened',
-    );
+  test("G-OPS-004-8 D-2: INCIDENT_OPENED opens no case (OD-W5-14, OD-RISK-007-02: what follows an incident is the founder's)", () => {
+    expect(CASE_SIGNALS.map((s) => s.eventType)).not.toContain('fixora.trust_risk.incident_opened');
     expect(CASE_KINDS.flatMap((k) => k.subjectTypes)).not.toContain('INCIDENT');
   });
 
