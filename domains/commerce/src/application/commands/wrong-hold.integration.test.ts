@@ -31,7 +31,10 @@ import type {
   CommerceOutboxEventInput,
   FollowUp,
 } from '../../contracts/application.js';
-import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
+import {
+  providerEventRepository,
+  reconciliationRepository,
+} from '../../infrastructure/repositories/records-repositories.js';
 import {
   appRejection,
   useTestDatabase,
@@ -783,6 +786,17 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       await confirm(of, read.id);
       expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
       await expect(asked(of.job)).resolves.toBeDefined();
+    });
+
+    test('G-COM-005-30: a reference of one provider says nothing about the same one of another', async () => {
+      const of = await wronglyHeld();
+      await disputed(of);
+      const ask = (provider: string) =>
+        inTx((tx) =>
+          providerEventRepository.isDisputedCharge(tx, { provider, references: [of.hold] }),
+        );
+      expect(await ask(fake.providers.provider)).toBe(true);
+      expect(await ask('another_provider')).toBe(false);
     });
 
     test('a report that the charge was declined, or about another hold, stops nothing', async () => {
