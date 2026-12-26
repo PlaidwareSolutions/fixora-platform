@@ -211,7 +211,7 @@ Run on Staging homeowner address. Create at least two homeowners: **H1** (new, s
 | H-113 | Data export | "Request a copy". | "Your copy is being prepared", then "Your copy is ready" with "Download my copy" (link valid 7 days). Needs recent sign-in. | |
 | H-114 | Request deletion | "Request deletion". | "Your deletion request is recorded. You can cancel it until it is due." Page states nothing is deleted yet. Then "Cancel the deletion request". | |
 | H-115 | Close account | **Use a throwaway account.** "Close my account". | "Your account is closed". Permanent. Cannot sign back into normal use (restricted). | |
-| H-116 | Support | `/support`. | Placeholder text, app version and build id. No contact form. | |
+| H-116 | Support | `/support`. | An example phone number, address and hours, "The support line is not open yet. (Placeholder)", three links to what you can do now, app version and build id. No contact form. | |
 | H-117 | Install prompt | After completing a first task on a phone. | "Add Fixora to your home screen" offer appears once, never during forms. | |
 | H-118 | Update notice | After a new deployment while the app is open. | "Update now / Not now". | |
 

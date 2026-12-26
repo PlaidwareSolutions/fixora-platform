@@ -43,7 +43,13 @@ describe('the entry page', () => {
 
 it('the support page marks its undecided contact words', () => {
   const html = render(testServices().services, <SupportPage />);
-  expect(html).toMatch(/Contact us<\/h2><p><strong[^>]*>Placeholder — not for release\./);
+  // a number kept for fiction and an address no mail can reach, and neither can be called or written to
+  expect(html).toMatch(/\(\d{3}\) 555-01\d\d/);
+  expect(html).toContain('@fixora.example');
+  expect(html).not.toMatch(/tel:|mailto:/);
+  expect(html).toMatch(
+    /Contact us<\/h2>[\s\S]*not open yet\. <small[^>]*>\(Placeholder\)<\/small><\/p><\/section>/,
+  );
 });
 
 describe('a state that takes the whole page', () => {
