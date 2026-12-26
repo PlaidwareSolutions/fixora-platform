@@ -109,6 +109,13 @@ test.describe('the week calendar', () => {
     const other = await look('My jobs');
     expect(current.backgroundColor).toBe(other.backgroundColor);
     expect(current.color).not.toBe(other.color);
+    // on the narrowest phone the name and the button beside it stay apart
+    await page.setViewportSize({ width: 320, height: 700 });
+    const name = await page.getByRole('link', { name: 'Fixora Technician' }).boundingBox();
+    const out = await page.getByRole('button', { name: 'Sign out' }).boundingBox();
+    if (name === null || out === null) throw new Error('the header is not drawn');
+    expect(out.x - (name.x + name.width)).toBeGreaterThanOrEqual(8);
+    await page.setViewportSize(PHONE);
     // the other sections are not in the header of a phone; the profile page leads to each
     for (const name of ['Availability', 'Credentials', 'Earnings', 'Sync']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeHidden();

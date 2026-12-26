@@ -999,4 +999,23 @@ ul.plain.quoted {
 #evidence-camera-help {
   display: block;
   margin: 0.25rem 0 0.5rem;
+/* enlarged text on a narrow phone: a long name or code breaks instead of widening the page */
+main :is(.fact, .job, .offer, .card, code) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+main :is(select, input, textarea) {
+  max-width: 100%;
+}
+main dl.facts {
+  grid-template-columns: minmax(0, 1fr);
+}
+.choices {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+}
+/* on the narrowest phone the name and Sign out stay apart */
+@media (min-width: 18rem) and (max-width: 22rem) {
+  .has-dock .brand {
+    font-size: 1rem;
+  }
 }

@@ -139,6 +139,30 @@ test.describe('times chosen by tapping', () => {
     );
   });
 
+  test('text at 200%: the form stays inside the window', async ({ page }) => {
+    const offer = (await seedOffers(1, await requester())).offers[0];
+    if (offer === undefined) throw new Error('no offer was seeded');
+    await signIn(page, offer.technician.token);
+    await page.goto(`/offers/${offer.offerId}`);
+    await page.getByTestId('accept').click();
+    await expect(page.getByTestId('assignment')).toBeVisible();
+    // the browser's own text size, so the widths that follow the text change with it
+    const browser = await page.context().newCDPSession(page);
+    await browser.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } });
+    await page.goto('/jobs');
+    await page.getByTestId('job-schedule').click();
+    await page.getByTestId('day-choice').first().click();
+    await page.getByTestId('time-choice').first().click();
+    const beside = await page.evaluate(() => {
+      const width = document.documentElement.clientWidth;
+      const outside = [...document.querySelectorAll('main *')]
+        .filter((el) => el.getBoundingClientRect().right > width + 1)
+        .map((el) => `${el.tagName} ${el.getAttribute('data-testid') ?? el.className}`);
+      return { scroll: document.documentElement.scrollWidth - width, outside };
+    });
+    expect(beside).toEqual({ scroll: 0, outside: [] });
+  });
+
   test('moving a visit: only other times that fit, the old and the new time shown, then what Fixora holds', async ({
     page,
   }) => {

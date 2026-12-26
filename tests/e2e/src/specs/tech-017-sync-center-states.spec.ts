@@ -266,6 +266,23 @@ test('hand-off: an answer that arrives while another screen is open is announced
   await expect(page.getByTestId('sync-review-text')).toHaveText(WORDS);
 });
 
+test('phone: Sync is in the header only while something needs review', async ({
+  page,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  await mock(page, {
+    record: (route) => answer(route, 409, error('VERSION_CONFLICT', { current_version: 5 })),
+  });
+  await page.goto('/credentials');
+  await expect(page.getByTestId('nav-sync')).toBeHidden();
+  await seed(page, { 'fixora.technician.offline-queue.v1': envelope() });
+  await page.goto('/credentials');
+  await expect(page.getByTestId('nav-sync')).toHaveText('Sync (1 to review)');
+  await expect(page.getByTestId('nav-sync')).toBeVisible();
+});
+
 test('kept sends of every store are listed with their screens; another person’s is not; opening the page sends nothing', async ({
   page,
   signInAs,
