@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { PROVIDER_REJECTED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
@@ -14,6 +15,7 @@ import {
   fail,
   keptCallAnswers,
   lapseTestPaymentCall,
+  scriptedFailure,
   setTestPaymentCall,
   succeed,
 } from '@fixora/platform-payments/testing';
@@ -169,8 +171,10 @@ describe.each([
       );
     }
   };
-  const lists = (value: string): void => {
-    fake.scripts[find].script(succeed([{ reference: value, occurredAt: MADE_AT }]));
+  const lists = (...values: string[]): void => {
+    fake.scripts[find].script(
+      succeed(values.map((value) => ({ reference: value, occurredAt: MADE_AT }))),
+    );
   };
 
   async function party(): Promise<Party> {
@@ -526,7 +530,8 @@ describe.each([
       fake.scripts[create].script(fail(new Error('the answer was lost')));
       await expect(one.ask(other)).rejects.toThrow();
       const operationId = await one.operationId();
-      lists(reference());
+      const found = reference();
+      lists(found);
       duringCall = () =>
         inTx((tx) => setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: reference() }));
       answered = false;
@@ -539,6 +544,7 @@ describe.each([
         expect(await sweep()).toMatchObject({ answer_item_conflict: 1 });
         expect(await shown(one)).toContain('PROVIDER_ANSWER_CONFLICT OPEN');
       }
+      lists(found);
       expect(await one.recover(other, 'CONFIRM')).toBe('CONFLICT');
       expect(await shown(one)).toEqual([
         'PROVIDER_OUTCOME_UNKNOWN RESOLVED',
@@ -550,18 +556,175 @@ describe.each([
     }
   });
 
+  /**
+   * The request's own answer names `own` and is stored by its server, or (`saved`) that server stops
+   * before it stores it. The item about the unclear answer is open; `meanwhile` runs before the answer.
+   */
+  async function answeredFirst(
+    one: Party,
+    own: string,
+    saved: boolean,
+    meanwhile: () => Promise<unknown> = () => Promise.resolve(),
+  ) {
+    duringCall = async () => {
+      const operationId = await one.operationId();
+      await inTx((tx) => lapseTestPaymentCall(tx, operationId));
+      await expect(one.ask(other)).rejects.toThrow();
+      await meanwhile();
+    };
+    names(own);
+    if (saved) stopAfterAnswer(1);
+    await one.ask(app).catch(() => undefined);
+    expect(stopped).toBe(saved);
+    // the lease was only made to lapse for the test; the answer was applied
+    expect(await one.stored()).toEqual(saved ? [] : [own]);
+  }
+
+  test.each([false, true])(
+    'staff saw one, then the request itself answers with another (its server stopped: %s): confirming tells a person and keeps both',
+    async (saved) => {
+      const one = await party();
+      const [own, found] = [reference(), reference()];
+      await answeredFirst(one, own, saved, async () => {
+        lists(found);
+        expect(await one.recover(other, 'LOOK')).toBe('FOUND');
+      });
+      if (!saved) {
+        // the request has ended: only what the person saw is still compared
+        for (const action of ['LOOK', 'REPEAT'] as const) {
+          await expect(one.recover(other, action)).rejects.toMatchObject({
+            details: { reason: 'RESOLVED' },
+          });
+        }
+      }
+      lists(found);
+      expect(await one.recover(other, 'CONFIRM')).toBe('CONFLICT');
+      expect(await shown(one)).toEqual([
+        'PROVIDER_OUTCOME_UNKNOWN RESOLVED',
+        'PROVIDER_ANSWER_CONFLICT OPEN',
+      ]);
+      // what was stored stays; nothing new is stored, and nothing was sent
+      expect(await one.stored()).toEqual(saved ? [] : [own]);
+      expect(await kept(one)).toEqual([true]);
+      expect(sent()).toBe(1);
+      expect(await sweep()).toEqual({});
+    },
+  );
+
+  test.each([
+    ['only the other one', false],
+    ['both', true],
+  ])(
+    'the request is answered and stored while the list is on its way, and the list names %s: a person is told',
+    async (_, both) => {
+      const one = await party();
+      const [own, found] = [reference(), reference()];
+      // the person's own search is the slow one here
+      fake.scripts[create].script(fail(new Error('the answer was lost')));
+      await expect(one.ask(other)).rejects.toThrow();
+      const operationId = await one.operationId();
+      duringCall = async () => {
+        await inTx((tx) => setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: own }));
+        expect(await one.recover(other, 'REPEAT')).toBe('RECORDED');
+      };
+      if (both) lists(own, found);
+      else lists(found);
+      expect(await one.recover(app, 'CONFIRM')).toBe('CONFLICT');
+      expect(await shown(one)).toEqual([
+        'PROVIDER_OUTCOME_UNKNOWN RESOLVED',
+        'PROVIDER_ANSWER_CONFLICT OPEN',
+      ]);
+      expect(await one.stored()).toEqual([own]);
+      expect(await kept(one)).toEqual([true]);
+      expect(await sweep()).toEqual({});
+    },
+  );
+
+  test('staff saw the very one the request then answered with: confirming ends the item, and nobody is told', async () => {
+    for (const saved of [false, true]) {
+      const one = await party();
+      answered = false;
+      stopped = false;
+      const own = reference();
+      await answeredFirst(one, own, saved);
+      lists(own);
+      expect(await one.recover(other, 'CONFIRM')).toBe('RECORDED');
+      expect(await one.stored()).toEqual([own]);
+      expect(await kept(one)).toEqual([]);
+      expect(await shown(one)).toEqual(['PROVIDER_OUTCOME_UNKNOWN RESOLVED']);
+    }
+  });
+
+  test('the request was answered and the list cannot be read: nothing is stored or closed', async () => {
+    const one = await party();
+    await answeredFirst(one, reference(), true);
+    fake.scripts[find].script(scriptedFailure(PROVIDER_UNAVAILABLE, find));
+    expect(await one.recover(other, 'CONFIRM')).toBe('UNREADABLE');
+    expect(await shown(one)).toEqual(['PROVIDER_OUTCOME_UNKNOWN OPEN']);
+    expect(await one.stored()).toEqual([]);
+  });
+
+  test('a late refusal names no second one: nobody is told, with or without a stop', async () => {
+    for (const stops of [false, true]) {
+      const one = await party();
+      answered = false;
+      stopped = false;
+      const first = reference();
+      duringCall = async () => {
+        const operationId = await one.operationId();
+        await inTx((tx) => lapseTestPaymentCall(tx, operationId));
+        await expect(one.ask(other)).rejects.toThrow();
+        lists(first);
+        expect(await one.recover(other, 'CONFIRM')).toBe('RECORDED');
+      };
+      fake.scripts[create].script(scriptedFailure(PROVIDER_REJECTED, create));
+      if (stops) stopAfterAnswer(1);
+      await one.ask(app).catch(() => undefined);
+      expect(await sweep()).toEqual({});
+      expect(await shown(one)).toEqual(['PROVIDER_OUTCOME_UNKNOWN RESOLVED']);
+      expect(await one.stored()).toEqual([first]);
+    }
+  });
+
+  test.runIf(create === 'onboardPayee')(
+    'no setup address is given while a second account is saved and nobody was told',
+    async () => {
+      const one = await party();
+      stopAfterAnswer(1);
+      await answeredTwice(one, reference(), reference());
+      const [ask] = await rows<{ id: string }>(
+        'SELECT payee_organization_id AS id FROM commerce.payee_onboarding_intents WHERE operation_id = $1',
+        [await one.operationId()],
+      );
+      fake.scripts.getPayeeStatus.script(succeed({ status: 'PENDING', occurredAt: MADE_AT }));
+      await expect(
+        inContext(() =>
+          other.payeeOnboarding.renewAddress({
+            actor: person(STAFF),
+            payeeOrganizationId: ask?.id,
+            reason: 'the address ran out',
+          }),
+        ),
+      ).rejects.toMatchObject({ code: 'COMMERCE_PAYEE_ONBOARDING_HELD' });
+      expect(fake.scripts.getPayeeStatus.callCount).toBe(0);
+      expect(await sweep()).toMatchObject({ answer_item_conflict: 1 });
+    },
+  );
+
   test('a stored answer is not taken before a saved, different one was dealt with: the person who confirms is told first', async () => {
     const one = await party();
+    const found = reference();
     duringCall = async () => {
       const operationId = await one.operationId();
       await inTx((tx) => lapseTestPaymentCall(tx, operationId));
       await expect(one.ask(other)).rejects.toThrow();
       // settled by what staff found, and that server stopped before it stored it
-      await inTx((tx) => setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: reference() }));
+      await inTx((tx) => setTestPaymentCall(tx, operationId, { ANSWERED_BY_A_READ: found }));
     };
     names(reference());
     stopAfterAnswer(1);
     await expect(one.ask(app)).rejects.toThrow('the server stopped');
+    lists(found);
     expect(await one.recover(other, 'CONFIRM')).toBe('CONFLICT');
     expect(await one.stored()).toEqual([]);
     expect(await shown(one)).toEqual([

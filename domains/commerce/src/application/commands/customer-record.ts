@@ -93,7 +93,7 @@ async function recordAsk(
   const operationId = await runtime.reconciliation.operationOfItem(tx, itemId);
   if (operationId === undefined) throw notApplicable('NOT_RECOVERABLE');
   const intent = await runtime.customerReferences.lockIntent(tx, operationId);
-  await requireRecoverable(runtime, tx, itemId, intent);
+  await requireRecoverable(runtime, tx, itemId, intent, request);
   if (intent === undefined) throw notApplicable('NOT_RECOVERABLE');
   await requireAllowedNow(tx, request, operationId);
   const payee = await runtime.payeeReferences.loadPayeeReferenceById(

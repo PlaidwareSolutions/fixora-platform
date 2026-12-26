@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, PROVIDER_UNAVAILABLE } from '@fixora/platform-adapters';
 import { SecretValue } from '@fixora/platform-config';
 import {
   type Database,
@@ -25,7 +25,11 @@ import {
   completeWithConflict,
   dispatchPaymentCall,
 } from './calls.js';
-import { type RecordCallRequest, confirmCreatedRecord } from './created-records.js';
+import {
+  type RecordCallRequest,
+  confirmCreatedRecord,
+  findCreatedRecord,
+} from './created-records.js';
 import {
   hasUncomparedRecord,
   listUncomparedRecords,
@@ -35,6 +39,7 @@ import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
   lapseTestPaymentCall,
+  scriptedFailure,
   setTestPaymentCall,
   succeed,
 } from './testing.js';
@@ -319,6 +324,53 @@ describe('G-COM-002-28: a second, different customer or payee reference', () => 
           [call.input.operationId],
         ),
       ).toEqual([{ r: rec(4) }]);
+    },
+  );
+
+  test.each(KINDS)(
+    '$operation: confirming an answered call reads the list again: every other record is kept, once',
+    async (kind) => {
+      const fake = createScriptedPaymentProvider();
+      const call = kind.call();
+      await complete(await answeredAttempt(kind, fake, call, rec(1)));
+      const records = (...references: string[]) =>
+        succeed(references.map((reference) => ({ reference, occurredAt: PROVIDER_TIME })));
+      const confirm = (
+        outcome: ReturnType<typeof records>,
+        isHeld = false,
+        seen = PROVIDER_TIME,
+      ) => {
+        fake.scripts[kind.find].script(outcome);
+        return confirmCreatedRecord(db(), fake.providers, call, seen, CONTEXT, {
+          isHeld: () => Promise.resolve(isHeld),
+        });
+      };
+      const conflict = (value: boolean) => ({
+        kind: 'NOT_CONFIRMED',
+        search: { kind: 'NOT_OPEN', conflict: value, result: { providerReference: rec(1) } },
+      });
+      // its own record, or none: nothing differs
+      expect(await confirm(records(rec(1)))).toMatchObject(conflict(false));
+      expect(await confirm(records())).toMatchObject(conflict(false));
+      // looking keeps nothing and asks nothing
+      expect(await findCreatedRecord(db(), fake.providers, call, CONTEXT)).toMatchObject({
+        kind: 'NOT_OPEN',
+      });
+      expect(await kept(call)).toEqual([]);
+      // the list cannot be read: that is said, and nothing is taken
+      expect(await confirm(scriptedFailure(PROVIDER_UNAVAILABLE, kind.find) as never)).toEqual({
+        kind: 'NOT_CONFIRMED',
+        search: { kind: 'UNREADABLE' },
+      });
+      // another one, also when the domain holds one already, or another time was shown
+      expect(await confirm(records(rec(2)), true)).toMatchObject(conflict(true));
+      expect(await confirm(records(rec(3)), false, new Date(0))).toMatchObject(conflict(true));
+      expect(await confirm(records(rec(1), rec(2), rec(4)))).toMatchObject(conflict(true));
+      expect(await kept(call)).toEqual([
+        `2 SUCCEEDED ${rec(2)} conflict`,
+        `3 SUCCEEDED ${rec(3)} conflict`,
+        `4 SUCCEEDED ${rec(4)} conflict`,
+      ]);
     },
   );
 

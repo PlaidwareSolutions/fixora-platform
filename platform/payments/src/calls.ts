@@ -601,6 +601,8 @@ function answerConflicts(
   answered: Money | null,
 ): boolean {
   const settled = settledState(dispatched);
+  // G-COM-002-28: a refusal of a customer or payee call names no second record
+  if (isRecordOperation(dispatched.claim.operation) && settled.reference === null) return false;
   // G-COM-002-9: a repeat of an unclear call answered first; the earlier attempt's late answer names
   // another record, so the provider made two
   if (row.settled_by === 'ANSWER' && row.attempt !== dispatched.claim.attempt) {

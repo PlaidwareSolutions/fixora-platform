@@ -79,7 +79,7 @@ async function recordAsk(
     throw notParticipant();
   }
   requireExpectedVersion(item.version, input.expectedVersion);
-  await requireRecoverable(runtime, tx, itemId, intent);
+  await requireRecoverable(runtime, tx, itemId, intent, request);
   await requireAllowedNow(tx, request, intent.operationId);
   const write = (inner: Transaction, step: string, resolution: string | null, why?: string) =>
     auditOnboarding(runtime, inner, {
