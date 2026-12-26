@@ -286,7 +286,7 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Eighteen Commerce staff commands are called,
+Staff act straight from the payment (owner decision 2026-12-24). Nineteen Commerce staff commands are called,
 only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has two: closing an item
 without a payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`), and a company's lost
 account (below). What is offered is
