@@ -171,6 +171,12 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import {
+  RELEASE_HOLDS_SETTINGS,
+  type ReleaseHoldsRun,
+  type ReleaseHoldsSummary,
+  createReleaseHoldsSweep,
+} from '../application/commands/ended-jobs.js';
 import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
@@ -321,6 +327,7 @@ export {
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_ACTOR,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  RELEASE_HOLDS_SETTINGS,
   // G-COM-002-6: the payout creation sweep's settings
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
@@ -667,6 +674,12 @@ export interface CommerceApplication {
      * Without the policy and risk ports composed, nothing is eligible.
      */
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
+    /**
+     * G-COM-004-1 step 3 (ADR-0023): the regular check that frees the card hold of each job that ended
+     * before a charge. `fixora-worker` runs it on the `payments` queue. It needs the provider and the
+     * `approvedScope` and `parties` ports; it is the one job that sends a call, and only that call.
+     */
+    readonly releaseHolds: (run?: ReleaseHoldsRun) => Promise<ReleaseHoldsSummary>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -892,6 +905,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
       evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
+      releaseHolds: createReleaseHoldsSweep(runtime),
     }),
     providerWebhooks: Object.freeze({
       record: (transaction: Transaction, delivery: PaymentWebhookFact) =>

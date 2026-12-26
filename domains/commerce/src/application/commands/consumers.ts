@@ -9,7 +9,8 @@ import type {
   ServiceFactKind,
 } from '../../domain/aggregates/model.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
-import { commerceSystemActor } from './actors.js';
+import { RELEASE_HOLD_ACTOR, commerceSystemActor } from './actors.js';
+import { askForRelease } from './hold-release.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -52,6 +53,7 @@ export const COMMERCE_CONSUMER_NAMES = Object.freeze({
   CLAIM_OPENED: 'commerce.claim-opened',
   CLAIM_CLOSED: 'commerce.claim-closed',
   ELIGIBILITY_BLOCK_CREATED: 'commerce.eligibility-block-created',
+  WORK_ORDER_CANCELLED: 'commerce.work-order-cancelled',
 } as const);
 
 class MalformedEvent extends TypeError {}
@@ -189,7 +191,38 @@ function serviceFactConsumer(
   });
 }
 
-/** The seven consumers, in specification section 10 order. */
+/**
+ * G-COM-004-1 step 3 (ADR-0023 RH-3): the ask for the release is recorded with the event, so no charge
+ * is possible from here on. Nothing is sent here: the regular check does that, after asking again what
+ * became of the job. A work order cannot be cancelled once its work was completed (Service Execution
+ * specification section 5), so the event itself says that the company did not finish. When a charge or an
+ * open request is in the way, nothing is written: the regular check looks at that payment again.
+ */
+function workOrderCancelledConsumer(runtime: CommerceRuntime): CommerceEventConsumer {
+  return Object.freeze<CommerceEventConsumer>({
+    name: COMMERCE_CONSUMER_NAMES.WORK_ORDER_CANCELLED,
+    eventType: COMMERCE_CONSUMED_EVENT_TYPES.WORK_ORDER_CANCELLED,
+    versions: Object.freeze([1]),
+    async handle(tx, event) {
+      const payload = payloadOf(event);
+      const workOrderId = uuidField(payload, 'work_order_id');
+      if (payload.state !== 'CANCELLED') {
+        throw new MalformedEvent('commerce consumer: state is not CANCELLED');
+      }
+      let asked = false;
+      for (const payment of await runtime.payments.listPaymentsForWorkOrder(tx, workOrderId)) {
+        // only a worker that can call the provider which holds the money asks: another one could never
+        // send it, and the payment would wait in VOID_PENDING. The check of the right worker finds it
+        if (payment.provider !== runtime.providers?.provider) continue;
+        const release = await askForRelease(runtime, tx, payment.id, RELEASE_HOLD_ACTOR);
+        if (release.kind === 'ASKED') asked = true;
+      }
+      return asked ? 'applied' : 'skipped';
+    },
+  });
+}
+
+/** The eight consumers, in specification section 10 order. */
 export function createCommerceConsumers(
   runtime: CommerceRuntime,
   facts: ConsumedFactRepository,
@@ -210,5 +243,6 @@ export function createCommerceConsumers(
     // G-COM-004-2: whether a matching block is a payout risk hold is OD-W6-07's, and its clearance
     // is not consumed (section 10), so nothing is recorded
     nothingToApply(names.ELIGIBILITY_BLOCK_CREATED, types.ELIGIBILITY_BLOCK_CREATED, [1]),
+    workOrderCancelledConsumer(runtime),
   ]);
 }

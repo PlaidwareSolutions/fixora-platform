@@ -285,6 +285,14 @@ export interface PaymentRepository {
   createPayment(tx: Transaction, input: NewPayment): Promise<Payment>;
   loadPayment(tx: Transaction, id: string): Promise<Payment | undefined>;
   listPaymentsForWorkOrder(tx: Transaction, workOrderId: string): Promise<readonly Payment[]>;
+  /**
+   * G-COM-004-1 step 3: the payments at `provider` that hold money and were not charged (`AUTHORIZED`,
+   * `CAPTURE_PENDING`), oldest first, at most `limit` (1 to 1000), after `afterPaymentId`.
+   */
+  listHeldPayments(
+    tx: Transaction,
+    input: { readonly provider: string; readonly limit: number; readonly afterPaymentId?: string },
+  ): Promise<readonly Payment[]>;
   savePayment(tx: Transaction, next: PaymentChange): Promise<Payment>;
 
   /** Appends the next numbered authorization (two writers cannot both make number n). */
@@ -1289,6 +1297,18 @@ export interface IntentRepository {
       readonly after?: Pick<ProviderCallIntent, 'operationId' | 'resolvedAt'>;
     },
   ): Promise<readonly ProviderCallIntent[]>;
+  /**
+   * G-COM-004-1 step 3: the operation ids of the open requests to free a hold at `provider`, with or without an item,
+   * oldest first, at most `limit` (1 to 1000), after `afterOperationId`.
+   */
+  listOpenReleases(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly limit: number;
+      readonly afterOperationId?: string;
+    },
+  ): Promise<readonly string[]>;
   /**
    * FIX-COM-004 Part 3 (P3-D6): unresolved intents that already hold an item, asked before
    * `askedBefore`, whose call the provider sweep has neither concluded (a terminal examination)

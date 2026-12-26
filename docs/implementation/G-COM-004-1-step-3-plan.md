@@ -37,11 +37,20 @@ And the card must be free of a charge: no charge was asked for, or each one took
 | Refused, or says the hold was charged | A person decides. The item cannot be closed while the payment waits |
 | Refused, and later reports that this hold is gone | `VOIDED`. The item can then be closed |
 
-## 4. What the API says
+## 4. What starts it (part 3b)
+
+- **The news.** `commerce.work-order-cancelled` reads `WORK_ORDER_CANCELLED` and records the ask in the event's own transaction, so no charge is possible from then on. It sends nothing. A work order cannot be cancelled once its work was completed, so the event itself answers that question. When a charge or an open request is in the way it writes nothing: the check looks again. A worker without the provider of the payment asks for nothing either.
+- **The regular check.** In the job on the `payments` queue, every five minutes, before the other steps and with a bound of its own (one minute, 100 requests and 100 payments). First it sends what was asked for and never sent. Then it looks at the payments in `AUTHORIZED` and `CAPTURE_PENDING` of its own provider, oldest first. It finds jobs taken back without a cancelled work order, holds that landed late, charges held back, and whatever a worker missed.
+- **Nothing starves.** Each run goes on where the last one stopped and starts again at the end. The place and the failure counts are kept in the memory of one worker, as `EvaluatePayouts` keeps them. No table and no database change.
+- **A person is told once for each payment** (`HOLD_NOT_RELEASED`) when a job ended and its hold cannot be freed: the work was completed first, nobody knows how the job ended, or a charge or request is in the way ten minutes after the latest one was asked for. Never beside another open item of that payment. When the job cannot be read five counted times, 30 minutes apart, the item is `SWEEP_ADVANCE_FAILED`.
+- **Without a payment provider** the check reads nothing.
+- **A list of every place that saves a cancelled work order** (plan, section 4, item 10) is held by the tests of step 1.
+
+## 5. What the API says
 
 `contracts/api/README.md` forbids a new value in a published list, because a client that does not know it breaks. So `state` keeps its values and `hold_release` was added: `PENDING` (with `state` `AUTHORIZED`) or `RELEASED` (with `state` `CREATED`). This replaces "the published payment status gains two values" in the plan of all steps. The homeowner sees no new sentence: the approved texts have none.
 
-## 5. Limits
+## 6. Limits
 
 - **A few milliseconds.** Work completed between the last question and the call is not seen. The hold is then freed although the work is done. Asking in the same transaction is not possible across domains.
 - **A refused release waits for the provider.** The payment stays `VOID_PENDING` and its item stays open until the provider reports that the hold is gone. If no such report comes, or the provider says that the hold was charged, Fixora has no command to settle it. Registered as blocking live keys.
@@ -49,6 +58,6 @@ And the card must be free of a charge: no charge was asked for, or each one took
 - **A charge that was held back before it was sent** cannot be asked again once the ask is taken back. That is so without a release too.
 - **To check in the sandbox:** whether Stripe sends `refund.*` events with the release's key when a hold is cancelled. The verifier refuses them today, so Stripe would keep sending them.
 
-## 6. Before it is live
+## 7. Before it is live
 
-Test money only. In each environment: the database change 0159, then `fixora-api` and `fixora-worker` of part 3a, both everywhere, then part 3b.
+Test money only. The order, and how to see that the check has finished once, is in `docs/runbooks/card-hold-release.md`: the database change 0159, `fixora-api` and `fixora-worker` of part 3a everywhere, then part 3b, every older worker stopped, one full pass of the check.

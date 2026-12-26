@@ -923,7 +923,7 @@ No state, arrow, event, permission or table changes.
 - **Asked again in the claim, just before the send, under the payment's lock.** This refund and every other one that was paid or may be paid must fit in the captured amount. If a report about an earlier refund arrived since staff asked, that refund counts again: the new one is closed as not sent (`PROVIDER_CALL_NOT_SENT`) and a person gets the item. When both would fit, the new one waits until a person has closed the item about the report.
 - **A report that such a refund was paid opens its own item** (`PROVIDER_ANSWER_CONFLICT`), also when the refund was not taken or never sent. Before, it was kept silently under the item that says nothing was paid.
 
-# Amendment 2026-12-25: the hold of an ended job is freed (sections 5, 7, 9 and 16; G-COM-004-1 step 3)
+# Amendment 2026-12-25: the hold of an ended job is freed (sections 5, 7 to 10 and 16; G-COM-004-1 step 3)
 
 Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`) and ADR-0023. **In force for test money only.** Section 5 above shows the five new arrows.
 
@@ -936,3 +936,5 @@ Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-dec
 - **A refused release, and later the provider reports that this very hold is gone:** the payment becomes `VOIDED`, unless a charge is not ruled out. The item stays open for a person to close.
 - **Section 9, Events published.** `PAYMENT_AUTHORIZATION_VOIDED`, version 1: the payment, its work order, the amount that was held and the state. No fee, no reason and no provider reference.
 - **Section 8: what the API says.** A published list of states may not grow, so `state` keeps its known values and a new field `hold_release` tells the rest. While the hold is being freed, `state` is `AUTHORIZED` and `hold_release` is `PENDING`. Once it is gone, `state` is `CREATED` and `hold_release` is `RELEASED`. Otherwise `hold_release` is null. The commands refuse in both cases, whatever a reader makes of `state`.
+- **Section 10:** Commerce also consumes `WORK_ORDER_CANCELLED`, version 1. The ask for the release is recorded with the event. Nothing is sent there.
+- **Section 16, the regular check of the card holds:** on the `payments` queue, every five minutes. It sends the releases asked for, looks at every payment that holds money, frees the hold of each job that ended, and gives a person one item for a hold it cannot free.

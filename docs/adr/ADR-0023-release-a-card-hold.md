@@ -64,4 +64,5 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 - **RH-6, the way back.** RH-6 said that the payment never returns to `AUTHORIZED` by itself. That stays true once anything was sent. When nothing was ever sent, and the work turns out to be completed or the card may have been charged, the ask is taken back: the payment returns to where it stood and a person is told. Otherwise finished work could never be charged. The proof is the call's own record, read under the lock that a send takes. **Recommended option taken under the part-owner's standing instruction** (review of #910).
 - **RH-9, a refused release and a later report that the hold is gone** end in `VOIDED` too. A hold that is gone never comes back, so there is nothing for a person to choose.
 - **No fee** is taken, assumed or recorded.
+- **RH-3, the send.** The news of the cancellation records the ask; the regular check sends it, up to five minutes later.
 - Build record: `docs/implementation/G-COM-004-1-step-3-plan.md`.

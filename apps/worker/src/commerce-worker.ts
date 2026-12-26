@@ -2,6 +2,7 @@ import {
   COMMERCE_DECIDED_VALUE_POLICIES,
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  RELEASE_HOLDS_SETTINGS,
   composeCommerceApplication,
 } from '@fixora/domain-commerce/application';
 import {
@@ -20,14 +21,15 @@ import type { EventJob, EventJobWorkerSettings } from '@fixora/platform-queues';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
+import type { JobEndPorts } from './composition/job-ends.js';
+
 /**
  * The Commerce part of `fixora-worker` (FIX-COM-004 Part 1, plan D-7, D-8, D-13). Commerce is
- * composed over the worker's request pool and its one outbox, with **no payment provider** and no
- * port (OD-W6-17, OD-W6-09): the consumers read nothing of another domain and the sweep calls no
- * provider. Kept in a module of its own because a module imports at most one domain's application
+ * composed over the worker's request pool and its one outbox: the consumers read nothing of another
+ * domain and the record-only sweep calls no provider. Kept in a module of its own because a module imports at most one domain's application
  * entry (`ARCH_ROUTE_SINGLE_APPLICATION`).
  *
- * - The seven consumers of specification section 10, each wrapped by `defineEventConsumer`, so the
+ * - The eight consumers of specification section 10, each wrapped by `defineEventConsumer`, so the
  *   runner validates the envelope (ADR-0011 E1) and runs it under `consumeOnce`.
  * - G-COM-DEL-1 (reporting half): `commerce.erasure-held-report`, the held report of the ADR-0017
  *   account-deletion run, bound here to the retention registry and to `consumeOnce` for its intent
@@ -45,6 +47,9 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  * - G-COM-002-6 (FIX-COM-002 Part 4): the same job then runs `CreateCapturePayouts`, which reads the
  *   provider's fee of each confirmed capture and creates its payout `NOT_ELIGIBLE`. With no provider
  *   composed it reads nothing and reports so.
+ * - G-COM-004-1 step 3 (ADR-0023): the same job first runs the regular check of the card holds, within a
+ *   bound of its own. It frees the hold of a job that ended before a charge: the one call the worker
+ *   sends. It needs a provider and `jobEnds`; when it fails, the rest of the job still runs.
  * - FIX-COM-002 Part 9 (`EvaluatePayouts`): the scheduled `commerce-reconcile-payments` job then
  *   evaluates the payouts still `NOT_ELIGIBLE` and holds the eligible ones for a person's release.
  *   It reads Trust & Risk's release rule and the payee's block state on the DECISION pool
@@ -68,7 +73,7 @@ const TRIGGER_RUN_BOUND_MS = 30_000;
 
 /**
  * The payments runner (P3-D11; engineering constants): one job at a time, one attempt (the next slot
- * is the retry), the sweep's bound plus one minute as the job timeout, a day of retained jobs (the
+ * is the retry), the bounds of the hold check and the sweep plus one minute as the job timeout, a day of retained jobs (the
  * slot ids a repeated trigger finds).
  */
 export const PAYMENTS_RUNNER_SETTINGS: EventJobWorkerSettings = Object.freeze({
@@ -76,7 +81,8 @@ export const PAYMENTS_RUNNER_SETTINGS: EventJobWorkerSettings = Object.freeze({
   maxAttempts: 1,
   backoffBaseMs: 1_000,
   backoffMaxMs: 1_000,
-  jobTimeoutMs: RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs + 60_000,
+  jobTimeoutMs:
+    RELEASE_HOLDS_SETTINGS.runBoundMs + RECONCILE_PROVIDER_FACTS_SETTINGS.runBoundMs + 60_000,
   jobRetentionMs: 24 * 60 * 60 * 1000,
 });
 
@@ -117,6 +123,8 @@ export function createCommerceWorker(deps: {
    * absent, every provider call refuses with COMMERCE_PROVIDER_NOT_CONFIGURED.
    */
   readonly providers?: RegisteredPaymentProviders;
+  /** G-COM-004-1 step 3: how Commerce learns that a job ended. Absent: no hold is freed. */
+  readonly jobEnds?: JobEndPorts;
   /**
    * FIX-COM-002 Part 9: what the payout evaluation reads of Trust & Risk, on the decision pool.
    * Absent: no release rule and no risk hold can be read, so no payout becomes eligible.
@@ -225,6 +233,7 @@ export function createCommerceWorker(deps: {
           }),
         }),
     ...(deps.providers === undefined ? {} : { providers: deps.providers }),
+    ...(deps.jobEnds ?? {}),
     ...(deps.clock === undefined ? {} : { clock: deps.clock }),
   });
   const heldReport = commerce.erasureHeldReportConsumer({
@@ -307,11 +316,34 @@ export function createCommerceWorker(deps: {
         }
       },
     });
+  /** Never rejects: a failed check must not keep the sweeps after it from running. */
+  const releaseHolds = async (): Promise<void> => {
+    const started = Date.now();
+    try {
+      const summary = await commerce.jobs.releaseHolds({
+        shouldStop: () =>
+          deps.signal?.aborted === true ||
+          Date.now() - started >= RELEASE_HOLDS_SETTINGS.runBoundMs,
+      });
+      // counts only, never an id
+      deps.logger.info('commerce release-holds run', {
+        examined: summary.examined,
+        provider_composed: summary.providerComposed,
+        interrupted: summary.interrupted,
+        ...summary.outcomes,
+      });
+    } catch (error) {
+      deps.logger.error('commerce release-holds failed; the next slot runs again', {
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    }
+  };
   const paymentsRunner = Object.freeze({
     async process(job: EventJob): Promise<void> {
       if (job.name !== RECONCILE_PROVIDER_FACTS_JOB) {
         throw new TypeError('payments runner: not a job this worker runs');
       }
+      await releaseHolds();
       const started = Date.now();
       const summary = await commerce.jobs.reconcileProviderFacts({
         shouldStop: () =>

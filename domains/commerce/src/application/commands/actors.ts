@@ -28,6 +28,11 @@ export const COMMERCE_SYSTEM_ACTORS = Object.freeze({
    * renumbers it if another lane takes 36 first).
    */
   'commerce.reconcile-provider-facts': '47f88ef3-577f-4faf-8981-19e190267a87',
+  /**
+   * G-COM-004-1 step 3: frees the card hold of a job that ended (the consumer of
+   * `WORK_ORDER_CANCELLED` and the regular check), registry version 49 (a provisional number).
+   */
+  'commerce.release-hold': '70914ce7-3608-4893-b29f-0692b604d889',
 } as const);
 
 export type CommerceSystemActorKey = keyof typeof COMMERCE_SYSTEM_ACTORS;
@@ -43,3 +48,4 @@ export const PROVIDER_WEBHOOK_ACTOR = commerceSystemActor('commerce.provider-web
 export const RECONCILE_PROVIDER_FACTS_ACTOR = commerceSystemActor(
   'commerce.reconcile-provider-facts',
 );
+export const RELEASE_HOLD_ACTOR = commerceSystemActor('commerce.release-hold');

@@ -1,0 +1,255 @@
+import { money } from '@fixora/money';
+import type { Transaction } from '@fixora/platform-database';
+import { isAppError } from '@fixora/platform-errors';
+import { getContext, runWithContext } from '@fixora/platform-observability';
+
+import { RELEASE_HOLD_ACTOR } from './actors.js';
+import { type ReconciliationKind, advancePaymentIntent } from './advance.js';
+import { RELEASE_COMMAND, askForRelease, jobEndOf } from './hold-release.js';
+import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
+
+/**
+ * G-COM-004-1 step 3 (ADR-0023; test money only): the regular check that frees the hold of every job
+ * that ended before a charge. It needs no news: whatever a consumer missed, a late hold or a job taken
+ * back without a cancelled work order, the next run finds. Each run does two things, oldest first:
+ *
+ * 1. sends each release that was asked for and never sent, and applies an answer nobody applied. One the
+ *    provider did not take is not sent again here: that is a person's READ;
+ * 2. looks at the payments that still hold money, asks what became of each job, and asks for and sends
+ *    the release of those that ended. The database allows one release for each payment, so this, the
+ *    consumer and a second worker never release twice.
+ *
+ * A run is bounded and goes on where the last one of this process stopped, so rows that stay as they are
+ * never keep later ones from being looked at. A job that ended whose hold cannot be freed reaches a person
+ * once. A job that cannot be read is left for the next run; when that keeps failing a person is told too.
+ */
+export const RELEASE_HOLDS_SETTINGS = Object.freeze({
+  /** One run's own bound; checked between payments. */
+  runBoundMs: 60 * 1000,
+  /** Requests, and then payments, per run. */
+  batch: 100,
+  /** How long the latest charge, hold or raise may still settle by itself before a person is told. */
+  marginMs: 10 * 60 * 1000,
+  /** Counted failures in a row before a person is told, and the time between two that count. */
+  alertAfterFailures: 5,
+  failureSpacingMs: 30 * 60 * 1000,
+});
+
+export interface ReleaseHoldsRun {
+  readonly now?: Date;
+  /** Stops between payments (the runner's signal and bound). */
+  readonly shouldStop?: () => boolean;
+  readonly batch?: number;
+}
+
+export interface ReleaseHoldsSummary {
+  readonly examined: number;
+  /** Counts only; never an id. */
+  readonly outcomes: Readonly<Record<string, number>>;
+  readonly interrupted: boolean;
+  /** False: no provider is composed, so nothing was read or sent. */
+  readonly providerComposed: boolean;
+}
+
+const ACTOR = RELEASE_HOLD_ACTOR;
+const NOT_RELEASED: ReconciliationKind = 'HOLD_NOT_RELEASED';
+const CANNOT_CHECK: ReconciliationKind = 'SWEEP_ADVANCE_FAILED';
+
+/**
+ * Tells a person, under the payment's lock: once for each payment and kind, and never beside another open
+ * item of the payment, which already has a person look at it. False when nothing was written.
+ */
+async function tellOnce(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  paymentId: string,
+  kind: ReconciliationKind,
+): Promise<boolean> {
+  const payment = await runtime.payments.lockPayment(tx, paymentId);
+  if (payment?.state !== 'AUTHORIZED' && payment?.state !== 'CAPTURE_PENDING') return false;
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
+  if (items.some((item) => item.status === 'OPEN' || item.kind === kind)) return false;
+  const item = await runtime.reconciliation.createReconciliationItem(tx, {
+    id: runtime.newId(),
+    kind,
+    paymentId,
+    // nothing is compared
+    difference: money(0n, payment.currency),
+    detectedAt: runtime.clock(),
+  });
+  await handOver(runtime, tx, RELEASE_COMMAND, [], ACTOR, [
+    { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
+  ]);
+  return true;
+}
+
+/** The failures in a row of one payment, as this process counted them. */
+interface Failures {
+  readonly count: number;
+  readonly countedAt: number;
+}
+
+/**
+ * The job of one process: where the last run stopped and the failures in a row are kept in memory, as
+ * `createEvaluatePayoutsSweep` keeps them. A restart starts from the oldest again and counts from none.
+ */
+export function createReleaseHoldsSweep(
+  runtime: CommerceRuntime,
+): (run?: ReleaseHoldsRun) => Promise<ReleaseHoldsSummary> {
+  let afterRequest: string | undefined;
+  let afterPayment: string | undefined;
+  const failures = new Map<string, Failures>();
+
+  function keepsFailing(paymentId: string, now: Date): boolean {
+    const { alertAfterFailures, failureSpacingMs } = RELEASE_HOLDS_SETTINGS;
+    const at = now.getTime();
+    let known = failures.get(paymentId);
+    if (known === undefined || at - known.countedAt >= failureSpacingMs) {
+      known = { count: (known?.count ?? 0) + 1, countedAt: at };
+      failures.set(paymentId, known);
+    }
+    return known.count >= alertAfterFailures;
+  }
+
+  async function sweep(provider: string, run: ReleaseHoldsRun): Promise<ReleaseHoldsSummary> {
+    const outcomes: Record<string, number> = {};
+    const count = (key: string): void => {
+      outcomes[key] = (outcomes[key] ?? 0) + 1;
+    };
+    const codes = new Set<string>();
+    const failed = (key: string, error: unknown): void => {
+      count(key);
+      codes.add(isAppError(error) ? error.code : 'INTERNAL');
+    };
+    let examined = 0;
+    const progress = { interrupted: false };
+    const stop = (): boolean => {
+      if (run.shouldStop?.() === true) progress.interrupted = true;
+      return progress.interrupted;
+    };
+    const database = requireDatabase(runtime);
+    const now = run.now ?? runtime.clock();
+    const limit = run.batch ?? RELEASE_HOLDS_SETTINGS.batch;
+
+    const send = async (operationId: string): Promise<void> => {
+      try {
+        const outcome = await advancePaymentIntent(runtime, operationId, {
+          noResend: true,
+          actor: ACTOR,
+        });
+        count(`release_${outcome.kind.toLowerCase()}`);
+      } catch (error) {
+        failed('release_failed', error);
+      }
+    };
+    const tell = async (paymentId: string, kind: ReconciliationKind): Promise<void> => {
+      if (await database.transaction((tx) => tellOnce(runtime, tx, paymentId, kind))) {
+        count(`item_${kind.toLowerCase()}`);
+      }
+    };
+
+    // 1. the releases asked for: by the consumer, or by a run that stopped before the send
+    const asked = await database.transaction((tx) =>
+      runtime.intents.listOpenReleases(tx, {
+        provider,
+        limit,
+        ...(afterRequest === undefined ? {} : { afterOperationId: afterRequest }),
+      }),
+    );
+    for (const operationId of asked) {
+      if (stop()) break;
+      examined += 1;
+      afterRequest = operationId;
+      await send(operationId);
+    }
+    if (!progress.interrupted && asked.length < limit) afterRequest = undefined;
+
+    // 2. the payments that still hold money
+    const held = progress.interrupted
+      ? []
+      : await database.transaction((tx) =>
+          runtime.payments.listHeldPayments(tx, {
+            provider,
+            limit,
+            ...(afterPayment === undefined ? {} : { afterPaymentId: afterPayment }),
+          }),
+        );
+    for (const payment of held) {
+      if (stop()) break;
+      examined += 1;
+      afterPayment = payment.id;
+      try {
+        const end = await jobEndOf(runtime, payment.workOrderId);
+        count(`job_${end.toLowerCase()}`);
+        if (end === 'ENDED') {
+          const { release, lastAskedAt } = await database.transaction(async (tx) => ({
+            release: await askForRelease(runtime, tx, payment.id, ACTOR),
+            lastAskedAt: Math.max(
+              payment.stateChangedAt.getTime(),
+              ...(await runtime.intents.listIntentsForPayment(tx, payment.id)).map((intent) =>
+                intent.askedAt.getTime(),
+              ),
+            ),
+          }));
+          if (release.kind === 'ASKED') await send(release.operationId);
+          else {
+            count(`ask_${release.kind.toLowerCase()}`);
+            // a request on its way settles by itself, or the sweep of open requests tells a person
+            const settled = now.getTime() - lastAskedAt >= RELEASE_HOLDS_SETTINGS.marginMs;
+            if (release.kind !== 'NOT_HELD' && settled) await tell(payment.id, NOT_RELEASED);
+          }
+        } else if (end !== 'RUNNING') {
+          await tell(payment.id, NOT_RELEASED);
+        }
+        failures.delete(payment.id);
+      } catch (error) {
+        failed('check_failed', error);
+        if (!keepsFailing(payment.id, now)) continue;
+        try {
+          await tell(payment.id, CANNOT_CHECK);
+        } catch (toldError) {
+          // the count stays, so the next look tries to tell again
+          failed('handoff_failed', toldError);
+        }
+      }
+    }
+    // the end was reached: the next run starts from the oldest again
+    if (!progress.interrupted && held.length < limit) afterPayment = undefined;
+    if (codes.size > 0) {
+      try {
+        // counts and stable codes only, never an id
+        runtime.logger.warn('commerce release-holds: holds were not checked', {
+          operation: RELEASE_COMMAND,
+          failed: (outcomes.check_failed ?? 0) + (outcomes.release_failed ?? 0),
+          error_codes: [...codes].sort().join(','),
+        });
+      } catch {
+        // telemetry never fails the work it observes
+      }
+    }
+    return Object.freeze({
+      examined,
+      outcomes: Object.freeze(outcomes),
+      interrupted: progress.interrupted,
+      providerComposed: true,
+    });
+  }
+
+  return (run: ReleaseHoldsRun = {}) => {
+    // only its own payments: a call goes to the provider that holds the money
+    const provider = runtime.providers?.provider;
+    if (provider === undefined) {
+      return Promise.resolve(
+        Object.freeze({
+          examined: 0,
+          outcomes: Object.freeze({}),
+          interrupted: false,
+          providerComposed: false,
+        }),
+      );
+    }
+    return getContext() !== undefined
+      ? sweep(provider, run)
+      : runWithContext({ correlation_id: runtime.newId() }, () => sweep(provider, run));
+  };
+}

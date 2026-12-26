@@ -46,6 +46,7 @@ import {
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { COMMERCE_POLICY_DEFINITIONS } from './commerce-policy-definitions.js';
+import { createJobEndPorts } from './composition/job-ends.js';
 import { RECONCILE_PROVIDER_FACTS_JOB, createCommerceWorker } from './commerce-worker.js';
 
 /**
@@ -72,9 +73,6 @@ const contracts = loadEventContracts({ repositoryRoot: findRepositoryRoot(proces
 const REGISTERED = contracts.registry.events
   .filter((entry) => entry.owner === 'commerce' && entry.status === 'registered')
   .map((entry) => `${entry.eventType}@${String(entry.version)}`);
-
-/** Registered and readable everywhere first; nothing starts it before the second part of G-COM-004-1 step 3. */
-const NOT_STARTED_YET = ['fixora.commerce.payment_authorization_voided@1'];
 
 const usd = (minor: bigint): Money => money(minor, 'USD');
 const PRICE = usd(10_000n);
@@ -177,6 +175,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     const tag = randomUUID().slice(0, 8);
     const appended: EventEnvelope[] = [];
     let rollBackAfter: string | undefined;
+    let workOrderState = 'SCOPE_CONFIRMED';
     // the real outbox; when armed, the transaction fails after this event was appended
     const armed: Outbox = {
       ...outbox,
@@ -200,7 +199,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
             workOrderId: job.workOrderId,
             serviceRequestId: job.serviceRequestId,
             assignmentId: job.serviceRequestId,
-            workOrderState: 'SCOPE_CONFIRMED',
+            workOrderState,
             current: { scopeVersionId: job.serviceRequestId, total: PRICE },
             changePending: false,
           }),
@@ -297,6 +296,23 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
         paymentId: hold.paymentId,
         advance: () => inContext(() => app.providerCalls.advance(followUp)),
       };
+    }
+    /** The job is cancelled and its news read: the release is asked for and not sent. */
+    async function releaseOfHold(paymentId: string) {
+      workOrderState = 'CANCELLED';
+      const consumer = app.consumers.find((c) => c.name === 'commerce.work-order-cancelled');
+      await inTx((tx) =>
+        required(consumer).handle(tx, {
+          event_id: randomUUID(),
+          event_type: 'fixora.service_execution.work_order_cancelled',
+          event_version: 1,
+          occurred_at: new Date().toISOString(),
+          payload: { work_order_id: job.workOrderId, state: 'CANCELLED' },
+        }),
+      );
+      const asked = (await app.queries.getPaymentAsStaff(paymentId)).hold_release_request;
+      const operationId = required(asked?.operation_id);
+      return () => inContext(() => app.providerCalls.advance({ operationId, read: false }));
     }
     async function captured(): Promise<string> {
       const capture = await captureAsked();
@@ -429,6 +445,8 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       holdAsked,
       captureAsked,
       captured,
+      releaseOfHold,
+      staffView: (paymentId: string) => app.queries.getPaymentAsStaff(paymentId),
       refund,
       advance,
       dispute,
@@ -456,6 +474,21 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       const hold = await s.holdAsked();
       s.fake.scripts.authorize.script(s.answer('DECLINED', `pi_${s.tag}`, null));
       return hold.advance;
+    },
+    'fixora.commerce.payment_authorization_voided@1': async (s) => {
+      const hold = await s.holdAsked();
+      s.fake.scripts.authorize.script(s.answer('SUCCEEDED', `pi_${s.tag}`, PRICE));
+      await hold.advance();
+      s.fake.scripts.releaseAuthorization.script(
+        succeed({
+          status: 'SUCCEEDED',
+          providerReference: `pi_${s.tag}`,
+          amount: PRICE,
+          occurredAt: new Date(),
+          holdAlreadyEnded: false,
+        }),
+      );
+      return s.releaseOfHold(hold.paymentId);
     },
     'fixora.commerce.payment_captured@1': async (s) => {
       const capture = await s.captureAsked();
@@ -553,9 +586,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
       events.map((event) => `${event.eventType}@${String(event.version)}`);
     const published = keys(COMMERCE_PUBLISHED_EVENTS);
     expect(Object.keys(CASES).sort()).toEqual([...published].sort());
-    expect([...published, ...keys(RETIRED_COMMERCE_EVENTS), ...NOT_STARTED_YET].sort()).toEqual(
-      [...REGISTERED].sort(),
-    );
+    expect([...published, ...keys(RETIRED_COMMERCE_EVENTS)].sort()).toEqual([...REGISTERED].sort());
   });
 
   test.each(Object.keys(CASES))(
@@ -731,6 +762,70 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
         "SELECT actor_type, actor_id FROM platform.audit_events WHERE resource_id = $1 AND action = 'payout.eligibility.evaluate'",
       ),
     ).toEqual([{ actor_type: 'system', actor_id: asked.actor_id }]);
+  });
+
+  test('G-COM-004-1: the payments job frees the hold of a job that ended; when a work order cannot be read, its other steps still run', async () => {
+    const s = stage();
+    const hold = await s.holdAsked();
+    s.fake.scripts.authorize.script(s.answer('SUCCEEDED', `pi_${s.tag}`, PRICE));
+    await hold.advance();
+    let away = true;
+    const worker = createCommerceWorker({
+      database: db(),
+      logger,
+      telemetry: NOOP_TELEMETRY,
+      outbox,
+      providers: s.fake.providers,
+      jobEnds: createJobEndPorts({
+        serviceExecution: {
+          getApprovedScopeVersion: (workOrderId) =>
+            away
+              ? Promise.reject(new Error('away'))
+              : Promise.resolve({
+                  workOrderId,
+                  serviceRequestId: 'request',
+                  assignmentId: 'assignment',
+                  workOrderState: 'IN_PROGRESS',
+                  current: null,
+                  changePending: false,
+                } as never),
+        },
+        requestFacts: () => Promise.resolve({ requesterUserId: 'payer' }),
+        assignmentContext: () =>
+          Promise.resolve({
+            serviceRequestId: 'request',
+            endedAt: new Date(),
+            endReason: 'STAFF_TAKEOVER',
+          }),
+      }),
+    });
+    const run = async () => {
+      const from = sink.records.length;
+      await worker.paymentsRunner.process({
+        id: 'release',
+        name: RECONCILE_PROVIDER_FACTS_JOB,
+        data: {},
+        attempt: 1,
+        final: true,
+      });
+      return sink.records.slice(from);
+    };
+    const first = await run();
+    expect(first.find((r) => r.message === 'commerce release-holds run')).toMatchObject({
+      examined: 1,
+      check_failed: 1,
+    });
+    expect(first.map((r) => r.message)).toContain('commerce create-capture-payouts run');
+    away = false;
+    s.fake.scripts.releaseAuthorization.script(s.answer('SUCCEEDED', `pi_${s.tag}`, PRICE));
+    const second = await run();
+    expect(second.find((r) => r.message === 'commerce release-holds run')).toMatchObject({
+      job_ended: 1,
+      release_applied: 1,
+    });
+    expect(await s.staffView(hold.paymentId)).toMatchObject({ hold_release: 'RELEASED' });
+    expect(s.fake.scripts.capture.callCount).toBe(0);
+    await drain();
   });
 
   test('FIX-COM-005 D-12: no audit row, event or worker log line of a payment or a payout holds a card number, a key or a provider reference', async () => {
