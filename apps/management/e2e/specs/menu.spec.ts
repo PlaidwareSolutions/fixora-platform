@@ -90,6 +90,15 @@ test('320 px with text at 200%: the brand keeps its words whole, the button take
   // two words, two lines at most
   expect(name.height).toBeLessThan(130);
   expect(menu.x + menu.width).toBeLessThanOrEqual(320);
+  // the open menu holds its longest words too, whatever an entry is called
+  await button.click();
+  const entries = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
+  await entries.first().evaluate((el) => (el.textContent = 'Partnerintegrations'));
+  for (const entry of await entries.all()) {
+    const at = await box(entry);
+    expect(at.x + at.width).toBeLessThanOrEqual(320);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('a button after a field stands clear of it', async ({ page }) => {
