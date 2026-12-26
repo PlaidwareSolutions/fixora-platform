@@ -81,7 +81,7 @@ describe('FIX-COM-002 Part 1: concurrent commands', () => {
     }
   });
 
-  test('two authorizations of one payment at one version: one asks, the other is a version conflict with no intent', async () => {
+  test('two authorizations of one payment at one version: one asks, the other is refused with no intent', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const job = seedJob(world);
       await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
@@ -104,13 +104,21 @@ describe('FIX-COM-002 Part 1: concurrent commands', () => {
           ),
         ),
       );
-      const codes = results.map(codeOf).sort();
-      expect(codes[0]).toBe('OK');
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      const refused = results.find((result) => result.status === 'rejected');
+      // the loser may read the payment before the winner commits and its request after: it is then
+      // refused for the earlier request, before anything is written
+      const refusal: unknown = refused?.reason;
+      const code = isAppError(refusal) ? refusal.code : String(refusal);
       expect([
         'VERSION_CONFLICT',
         'COMMERCE_WRITE_CONFLICT',
         'DATABASE_SERIALIZATION_FAILURE',
-      ]).toContain(codes[1]);
+        'COMMERCE_PRECONDITION_NOT_MET',
+      ]).toContain(code);
+      if (isAppError(refusal) && code === 'COMMERCE_PRECONDITION_NOT_MET') {
+        expect(refusal.details).toMatchObject({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+      }
       const view = await app.queries.getPaymentAsStaff(payment.id);
       expect(view.intents).toHaveLength(1);
       expect(fake.scripts.authorize.callCount).toBe(0);
