@@ -216,17 +216,30 @@ test.describe.serial('the Services page', () => {
     await expect(page.getByTestId('passport-card')).toHaveCount(0);
   });
 
-  test('on a wide window the whole menu is on one line', async ({ page }) => {
+  test('on a wide window the menu is beside the page and pushes nothing down', async ({ page }) => {
     await signIn(page, owner);
     for (const width of [1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/services');
       await expect(page.getByRole('link', { name: 'Services 1 open' })).toBeVisible();
-      const lines = await page.locator('header.shell li > *').evaluateAll((all) => {
-        const shown = all.map((one) => one.getBoundingClientRect()).filter((at) => at.width > 1);
-        return [...new Set(shown.map((at) => Math.round(at.top + at.height / 2)))];
+      const at = await page.evaluate(() => {
+        const box = (one: Element) => one.getBoundingClientRect();
+        const entries = [...document.querySelectorAll('header.shell li > *')].map(box);
+        const main = document.querySelector('main');
+        if (main === null) return undefined;
+        return {
+          menuRight: Math.max(...entries.map((one) => one.right)),
+          menuBottom: Math.max(...entries.map((one) => one.bottom)),
+          rows: new Set(entries.map((one) => Math.round(one.top))).size,
+          entries: entries.length,
+          pageLeft: box(main).left,
+          pageTop: box(main).top,
+        };
       });
-      expect(lines, String(width)).toHaveLength(1);
+      expect(at?.menuRight, String(width)).toBeLessThanOrEqual(at?.pageLeft ?? 0);
+      expect(at?.menuBottom, String(width)).toBeLessThanOrEqual(800);
+      expect(at?.rows, String(width)).toBe(at?.entries);
+      expect(at?.pageTop, String(width)).toBe(0);
     }
   });
 

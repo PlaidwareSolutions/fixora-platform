@@ -182,18 +182,18 @@ main .service-rows {
 }
 
 /* account: rows of one glass card, a line between them */
-.rows {
+.menu-rows {
   margin: 1rem 0;
   border: 1px solid var(--card-line);
   border-radius: 22px;
   background: var(--card);
   box-shadow: var(--card-shadow);
 }
-.rows > * + * {
+.menu-rows > * + * {
   border-top: 1px solid var(--line);
 }
-.rows > a,
-.rows > .row {
+.menu-rows > a,
+.menu-rows > .row {
   display: flex;
   align-items: center;
   /* the gaps give way before the words do when the text is enlarged on a small phone */
@@ -206,7 +206,7 @@ main .service-rows {
   font-weight: 700;
   text-decoration: none;
 }
-.rows > a::after {
+.menu-rows > a::after {
   content: '';
   flex: none;
   width: 0.4375rem;
@@ -216,7 +216,7 @@ main .service-rows {
   border-width: 2px 2px 0 0;
   transform: rotate(45deg);
 }
-.rows .ring,
+.menu-rows .ring,
 .row-icon {
   flex: none;
   width: 1.5rem;
@@ -231,11 +231,11 @@ main .service-rows {
   stroke-linejoin: round;
 }
 /* a long word breaks inside its row when the text is enlarged */
-.rows .row-text {
+.menu-rows .row-text {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.rows .row-text strong {
+.menu-rows .row-text strong {
   font-size: 0.9375rem;
   font-weight: 700;
 }
@@ -258,10 +258,10 @@ main .service-rows {
   height: 1.625rem;
   stroke: var(--on-accent);
 }
-.rows > .profile-row {
+.menu-rows > .profile-row {
   padding-block: 1rem;
 }
-.rows > .profile-row strong {
+.menu-rows > .profile-row strong {
   font-size: 1.1875rem;
   font-weight: 800;
 }
@@ -395,13 +395,6 @@ main .service-rows {
     right: 0.5rem;
   }
 }
-.empty-card {
-  text-align: center;
-}
-.empty-card .row-icon {
-  width: 2.5rem;
-  height: 2.5rem;
-}
 header .dock .badge {
   margin-left: 0.375rem;
 }
@@ -437,21 +430,4 @@ header .dock .badge {
 }
 :root {
   --i-bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10.500 21h3M12 5V3.500'/%3E%3C/svg%3E");
-}
-
-/* a wide window keeps the whole menu on one line beside the logo */
-@media (min-width: 80rem) {
-  header.shell:has(li.menu-only) {
-    flex-wrap: nowrap;
-    max-width: 90rem;
-  }
-  header.shell:has(li.menu-only) ul {
-    flex-wrap: nowrap;
-    gap: 0.125rem;
-  }
-  header.shell:has(li.menu-only) li > a,
-  header.shell:has(li.menu-only) li > button {
-    padding: 0 0.5rem;
-    font-size: 0.8125rem;
-  }
 }

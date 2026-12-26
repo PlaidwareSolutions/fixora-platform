@@ -52,7 +52,7 @@ export function OpenServices({
     <>
       {notRead ? <ServicesNotRead onRetry={onRetry} /> : null}
       {open.length === 0 ? null : (
-        <section aria-labelledby="open-services" data-testid="open-services">
+        <section aria-labelledby="open-services" data-testid="open-services" className="plain">
           <h2 id="open-services">Open services</h2>
           <ServiceRows rows={open.slice(0, SHOWN)} showHome={showHome} />
           {open.length > SHOWN ? (

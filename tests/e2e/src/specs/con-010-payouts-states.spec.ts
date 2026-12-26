@@ -128,7 +128,10 @@ test('AC: every payout state in words with the amount paid out; the screen deriv
 }) => {
   await mock(page, 'contractor_admin', (route) => answer(route, 200, EVERY));
   await signIn(page);
-  await page.getByRole('link', { name: 'Payouts' }).click();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Payouts' })
+    .click();
   await expect(page).toHaveURL(/\/payouts$/);
   await expect(rows(page)).toHaveCount(7);
   await expect(page.getByTestId('payout-words')).toHaveText([

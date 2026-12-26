@@ -8,6 +8,7 @@ import { OrganizationProvider } from '../lib/organization';
 import { loadClientSettings } from '../lib/server-settings';
 import './globals.css';
 import '@fixora/design-system/theme.css';
+import '@fixora/design-system/workspace.css';
 
 export const metadata: Metadata = {
   title: 'Fixora for contractors',

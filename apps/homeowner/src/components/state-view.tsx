@@ -63,6 +63,18 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   },
 };
 
+const ICON: Readonly<Partial<Record<ViewState, string>>> = {
+  loading: 'sync',
+  empty: 'inbox',
+  code_expired: 'link',
+  sign_in_unavailable: 'lock',
+  session_expired: 'key',
+  provider_unavailable: 'lock',
+  forbidden: 'lock',
+  not_found: 'search',
+  account_restricted: 'lock',
+};
+
 const RETRYABLE: ReadonlySet<ViewState> = new Set([
   'session_expired',
   'code_expired',
@@ -107,6 +119,7 @@ export function StateView({
       role={alert ? 'alert' : 'status'}
       aria-live="polite"
     >
+      <span className="icon-chip" data-icon={ICON[state] ?? 'alert'} aria-hidden="true" />
       <h2>{copy.title}</h2>
       <p>{copy.body}</p>
       {state === 'rate_limited' && retryAfterMs !== undefined ? (
@@ -116,7 +129,7 @@ export function StateView({
         </p>
       ) : null}
       {onRetry !== undefined && (alwaysRetry || RETRYABLE.has(state)) ? (
-        <button type="button" onClick={onRetry}>
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>
       ) : null}
@@ -138,6 +151,11 @@ export function StateView({
     <>
       <h1>{pageHeading}</h1>
       {view}
+      {state === 'not_found' || state === 'forbidden' ? (
+        <p>
+          <Link href={ROUTES.home}>Go to the start page</Link>
+        </p>
+      ) : null}
     </>
   );
 }

@@ -150,7 +150,7 @@ function WithPassport({
   return (
     <>
       <StaleParts parts={[...parts, { stale: isStale(state), retry }]} />
-      <div className="rows">
+      <div className="menu-rows">
         {children(
           <Link href={ROUTES.propertyFor(propertyId)} data-testid="account-passport">
             <Ring progress={state.phase === 'success' ? passportProgress(state.data) : undefined} />
@@ -199,7 +199,7 @@ function Places() {
   return (
     <>
       <StaleParts parts={parts} />
-      <div className="rows">{rows()}</div>
+      <div className="menu-rows">{rows()}</div>
     </>
   );
 }
@@ -223,28 +223,34 @@ function Account() {
   return (
     <>
       <h1>Account</h1>
-      <Places />
-      <div className="rows">
-        <AppearanceChoice />
-        <Row href={ROUTES.accountPreferences} icon="bell">
-          Notification choices
-        </Row>
-      </div>
-      <div className="rows">
-        <Row href={ROUTES.accountPasskeys} icon="key">
-          Passkeys
-        </Row>
-        <Row href={ROUTES.accountPrivacy} icon="privacy">
-          Privacy
-        </Row>
-        {recordScreensShown(settings.appEnv) ? (
-          <Row href={ROUTES.maintenance} icon="tools">
-            {RECORD_WORDS.navLabel}
-          </Row>
-        ) : null}
-        <Row href={ROUTES.support} icon="support">
-          Support
-        </Row>
+      <div className="account-groups">
+        <div>
+          <Places />
+        </div>
+        <div>
+          <div className="menu-rows">
+            <AppearanceChoice />
+            <Row href={ROUTES.accountPreferences} icon="bell">
+              Notification choices
+            </Row>
+          </div>
+          <div className="menu-rows">
+            <Row href={ROUTES.accountPasskeys} icon="key">
+              Passkeys
+            </Row>
+            <Row href={ROUTES.accountPrivacy} icon="privacy">
+              Privacy
+            </Row>
+            {recordScreensShown(settings.appEnv) ? (
+              <Row href={ROUTES.maintenance} icon="tools">
+                {RECORD_WORDS.navLabel}
+              </Row>
+            ) : null}
+            <Row href={ROUTES.support} icon="support">
+              Support
+            </Row>
+          </div>
+        </div>
       </div>
       <p className="sign-out">
         <SignOutButton className="secondary" />

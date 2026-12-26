@@ -136,7 +136,7 @@ const TILES = [
 export function TradeTiles({ propertyId }: { readonly propertyId: string | undefined }) {
   const href = propertyId === undefined ? ROUTES.diagnose : ROUTES.diagnoseFor(propertyId);
   return (
-    <section aria-labelledby="explore">
+    <section aria-labelledby="explore" className="plain">
       <h2 id="explore">Explore services</h2>
       <ul className="tiles">
         {TILES.map(({ code, path }) => (

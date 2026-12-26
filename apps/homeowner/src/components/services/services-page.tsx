@@ -36,14 +36,24 @@ export function ServicesList({
 }) {
   return (
     <>
-      <h1>{HEADING}</h1>
+      <div className="page-head">
+        <div>
+          <h1>{HEADING}</h1>
+          <p className="lead">What is under way in your homes, newest first.</p>
+        </div>
+        {view.open.length === 0 ? null : (
+          <p className="actions">
+            <Link href={ROUTES.diagnose} className="button">
+              Start a diagnosis
+            </Link>
+          </p>
+        )}
+      </div>
       <StaleParts parts={parts} />
       {view.notRead ? <ServicesNotRead onRetry={onRetry} /> : null}
       {view.open.length === 0 && view.notRead ? null : view.open.length === 0 ? (
-        <section className="state empty-card" data-state="empty" role="status">
-          <svg className="row-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M4.500 6h15v14h-15zM4.500 10.500h15M8.500 3.500V7M15.500 3.500V7" />
-          </svg>
+        <section className="empty" data-state="empty" role="status">
+          <span className="icon-chip" data-icon="calendar" aria-hidden="true" />
           <p>No open services. Start a diagnosis when you need help.</p>
           <p>
             <Link href={ROUTES.diagnose} className="button">

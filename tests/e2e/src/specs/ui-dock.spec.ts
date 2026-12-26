@@ -91,3 +91,70 @@ test('the control that has the keyboard focus is never behind the bottom bar', a
     expect(hidden, `at ${String(width)}`).toEqual([]);
   }
 });
+
+test('the raised button shows its picture, dark and centred, and the current tab has no fill', async ({
+  page,
+  baseURL,
+}) => {
+  const person = await mintPrincipal('homeowner');
+  await createHouseholdFor(person);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open(page, baseURL ?? '', '/account', person.token);
+  const looks = await page.evaluate(() => {
+    const raised = document.querySelector('.has-dock li.dock[data-slot="3"]');
+    const link = raised?.querySelector('a');
+    const current = document.querySelector('.has-dock li.dock > a[aria-current="page"]');
+    const other = document.querySelector('.has-dock li.dock[data-slot="1"] > a');
+    if (raised === null || !link || current === null || other === null) return undefined;
+    const picture = getComputedStyle(link, '::before');
+    const disc = getComputedStyle(raised, '::before');
+    const middle = (of: CSSStyleDeclaration, box: DOMRect) =>
+      box.left + parseFloat(of.left) + parseFloat(of.width) / 2;
+    return {
+      colour: picture.backgroundColor,
+      mask: picture.maskImage.startsWith('url('),
+      size: [picture.width, picture.height],
+      same: Math.abs(
+        middle(picture, link.getBoundingClientRect()) -
+          middle(disc, raised.getBoundingClientRect()),
+      ),
+      top: [picture.top, disc.top],
+      current: getComputedStyle(current).backgroundColor,
+      other: getComputedStyle(other).backgroundColor,
+    };
+  });
+  expect(looks?.colour).toBe('rgb(6, 63, 56)');
+  expect(looks?.mask).toBe(true);
+  expect(looks?.size).toEqual(['48px', '48px']);
+  expect(looks?.same).toBeLessThanOrEqual(1);
+  expect(looks?.top[0]).toBe(looks?.top[1]);
+  expect(looks?.current).toBe(looks?.other);
+});
+
+test('between a phone and the side menu, a button opens every entry inside the window', async ({
+  page,
+  baseURL,
+}) => {
+  const person = await mintPrincipal('homeowner');
+  await createHouseholdFor(person);
+  await page.setViewportSize({ width: 800, height: 900 });
+  await open(page, baseURL ?? '', '/account', person.token);
+  const menu = page.getByRole('navigation', { name: 'Main' });
+  const button = page.getByRole('button', { name: 'Menu' });
+  await expect(menu).toBeHidden();
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  for (const link of await menu.getByRole('link').all()) await expect(link).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  await button.click();
+  await menu.getByRole('link', { name: 'Services' }).click();
+  await expect(page).toHaveURL(/\/services$/);
+  await expect(menu).toBeHidden();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(menu).toBeVisible();
+    await expect(button).toBeHidden();
+  }
+});

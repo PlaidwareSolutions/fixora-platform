@@ -27,12 +27,27 @@ function Household({ householdId }: { readonly householdId: string }) {
     );
   return (
     <>
-      <h1>Your household</h1>
-      <dl>
-        <dt>Members</dt>
-        <dd data-testid="member-count">{result.data.active_member_count}</dd>
-        <dt>Created</dt>
-        <dd>{new Date(result.data.created_at).toLocaleDateString()}</dd>
+      <div className="page-head">
+        <div>
+          <h1>Your household</h1>
+          <p className="lead">Your household holds your homes and the people who share them.</p>
+        </div>
+      </div>
+      <dl className="grid small facts">
+        <div className="stat">
+          <dt className="stat-label">Members</dt>
+          <dd className="stat-value" data-testid="member-count">
+            {result.data.active_member_count}
+          </dd>
+        </div>
+        <div className="stat">
+          <dt className="stat-label">Created</dt>
+          <dd className="stat-value">
+            {new Date(result.data.created_at).toLocaleDateString(undefined, {
+              dateStyle: 'medium',
+            })}
+          </dd>
+        </div>
       </dl>
       <p>
         <Link href={ROUTES.home}>Back to your home</Link>

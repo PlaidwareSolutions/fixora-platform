@@ -36,14 +36,14 @@ function Home() {
   }
   const households = result.data.households ?? [];
   return (
-    <>
+    <div className="home">
       <h1 className="home-title">Your home</h1>
       <Suspense>
         <HomeSections />
       </Suspense>
-      <section className="card">
+      <section className="card home-side">
         <h2>Your household</h2>
-        <ul>
+        <ul className="plain-list">
           {households.map((household) => (
             <li key={household.household_id}>
               <Link href={ROUTES.household(household.household_id)}>Household</Link> — your role:{' '}
@@ -58,7 +58,7 @@ function Home() {
           <Link href={ROUTES.accountPasskeys}>Passkeys</Link>
         </p>
       </section>
-    </>
+    </div>
   );
 }
 

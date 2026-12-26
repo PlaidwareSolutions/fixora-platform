@@ -121,6 +121,18 @@ export function InstallOfferView({
   );
 }
 
+/** The day of the build, the same on the server and in the browser; what is no date stays as it is. */
+function builtOn(at: string): string {
+  const day = new Date(at);
+  return Number.isNaN(day.getTime())
+    ? at
+    : new Intl.DateTimeFormat('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'UTC',
+      }).format(day) + ' UTC';
+}
+
 /** The build identity on the support page (section 11): what support asks for. */
 export function AppInfoView({
   version,
@@ -134,7 +146,7 @@ export function AppInfoView({
   readonly apiContractRange: string;
 }) {
   return (
-    <section aria-labelledby="app-info-title" data-pwa="app-info">
+    <section className="card" aria-labelledby="app-info-title" data-pwa="app-info">
       <h2 id="app-info-title">About this app</h2>
       <dl>
         <dt>Version</dt>
@@ -142,7 +154,7 @@ export function AppInfoView({
         <dt>Build</dt>
         <dd>{buildId}</dd>
         <dt>Built</dt>
-        <dd>{deployedAt}</dd>
+        <dd>{builtOn(deployedAt)}</dd>
         <dt>Service connection</dt>
         <dd>{apiContractRange}</dd>
       </dl>

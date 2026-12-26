@@ -20,6 +20,15 @@ placed by the `dock` class, so every link exists once.
 Dark follows the device. An app that lets the person choose sets `data-theme="light"` or `"dark"` on the
 `html` element; without it nothing changes.
 
+## The workspace layout
+
+`workspace.css`, imported after `theme.css`, is the frame of the signed-in screens and the blocks they are
+composed of. `.workspace` around the header and `main` gives a side menu from 64rem and a menu strip (or
+the bottom bar, with `.has-dock`) below it. `data-icon` on a menu entry or an `.icon-chip` names its
+picture. Blocks: `.page-head`, `.lead`, `.actions`, `.section-title`, `.grid`, `.split`, `.stat`, `.tile`,
+`.rows`, `.chip` (`data-tone` good, wait or stop: the word always says it too), `.empty`, `.fields`,
+`.help`, `.table-wrap` and `details.more`. An app adds its own CSS only for what these cannot say.
+
 ## Boundaries
 
 - Browser-safe by default: compiled with `@fixora/tsconfig/library.json`, which excludes Node.js
