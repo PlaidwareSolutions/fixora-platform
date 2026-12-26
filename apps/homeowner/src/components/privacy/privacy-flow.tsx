@@ -119,6 +119,7 @@ export function PrivacyFlow() {
           state={deletion.result.state}
           reference={deletion.result.failure.correlationId}
           onRetry={deletion.retry}
+          pageHeading="Privacy"
         />
       );
     }
@@ -185,6 +186,7 @@ export function PrivacyFlow() {
           state={load.result.state}
           reference={load.result.failure.correlationId}
           onRetry={reload}
+          pageHeading="Privacy"
         />
       );
     }
@@ -199,7 +201,7 @@ export function PrivacyFlow() {
   }
   const context = me.result.data;
   if (!context.registered || context.account_status === undefined) {
-    return <StateView state="not_registered" />;
+    return <StateView state="not_registered" pageHeading="Privacy" />;
   }
   const accountStatus = context.account_status;
   const version = context.version;
