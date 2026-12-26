@@ -2903,6 +2903,20 @@ export type PayeeOnboardingResponse = {
   } | null;
 };
 
+/** RenewPayeeOnboardingAddress (G-COM-002-11 a): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client. */
+export type RenewPayeeOnboardingAddressRequest = {
+  readonly reason: string;
+};
+
+/** A new setup address of a contractor company (G-COM-002-11 a): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the company's provider reference or any key. */
+export type PayeeOnboardingAddressResponse = {
+  readonly payee_organization_id: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  };
+};
+
 /** PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object. */
 export type PreparePaymentEntryRequest = Readonly<Record<string, never>>;
 
@@ -5941,6 +5955,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: StartPayeeOnboardingRequest;
     readonly data: PayeeOnboardingResponse;
+  };
+  readonly renewPayeeOnboardingAddress: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: RenewPayeeOnboardingAddressRequest;
+    readonly data: PayeeOnboardingAddressResponse;
   };
   readonly getPaymentAsStaff: {
     readonly params: { readonly paymentId: string; };

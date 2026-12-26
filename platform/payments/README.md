@@ -24,7 +24,9 @@ card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`;
 provider's idempotency key (ADR-0019 PC-1). No port type names a card number, security code, bank
 account, tax identifier or secret (a scan holds it). A concrete adapter arrives with Part 2.
 Two more reads, `findCustomerReferences` and `findPayees`, list the records that carry an operation id
-(G-COM-002-9, below).
+(G-COM-002-9, below). `createOnboardingAddress` answers another setup address for a payee's account that
+exists (G-COM-002-11 a). It leaves nothing behind, so it carries no operation id and is not a recorded
+call: `askOnboardingAddress` asks once each time.
 
 Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` names the payee's
 account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields

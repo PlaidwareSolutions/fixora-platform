@@ -1,5 +1,6 @@
 import type {
   RecoverCustomerRecordResponse,
+  PayeeOnboardingAddressResponse,
   RecoverPayeeAccountResponse,
   StaffPaymentResponse,
   StaffPayoutResponse,
@@ -228,6 +229,7 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
     /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/reconciliation-items\/([0-9a-f-]{36})\/customer-record$/,
   ],
   ['payee-account', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/payee-account$/],
+  ['setup-address', /^\/api\/v1\/manage\/payees\/([0-9a-f-]{36})\/onboarding-address$/],
   ['resolve-loose', /^\/api\/v1\/manage\/reconciliation-items\/([0-9a-f-]{36})\/resolve$/],
   ['capture', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/v2$/],
   ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
@@ -304,6 +306,8 @@ export class PaymentStub {
   private readonly waitingReads: (() => void)[] = [];
   /** Every matching request gets this answer, before anything is done. */
   failAll: { match: RegExp; answer: ApiAnswer } | undefined;
+  /** The answers to "Make a new setup address", in turn: an address, or the code of a refusal. */
+  setupAddresses: string[] = [];
   /** The command is done, and its answer is lost: the caller gets a 503 this many times. */
   loseAnswers = 0;
   readonly requests: Recorded[] = [];
@@ -427,6 +431,10 @@ export class PaymentStub {
         if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
         return this.recover(name, match[1] ?? '', match[2], body as Record<string, unknown>);
       }
+      if (name === 'setup-address') {
+        if (key !== undefined) this.violations.push(`${path}: an Idempotency-Key`);
+        return this.renew(match[1] ?? '', body as Record<string, unknown>);
+      }
       if (key === undefined || !UUID.test(key)) {
         this.violations.push(`${path}: no Idempotency-Key`);
         return err(400, 'IDEMPOTENCY_KEY_REQUIRED');
@@ -468,6 +476,25 @@ export class PaymentStub {
       return answer;
     }
     return undefined;
+  }
+
+  /** `RenewPayeeOnboardingAddress`: each request is answered anew, and nothing is kept of it. */
+  private renew(companyId: string, fields: Record<string, unknown>): ApiAnswer {
+    const { reason } = fields;
+    if (Object.keys(fields).join() !== 'reason' || typeof reason !== 'string' || !reason.trim()) {
+      this.violations.push(`setup-address: body ${JSON.stringify(fields)}`);
+    }
+    const next = this.setupAddresses.shift() ?? 'COMMERCE_PAYEE_NOT_ONBOARDED';
+    if (next === 'AUTH_FORBIDDEN') return err(403, next);
+    if (next.startsWith('COMMERCE_'))
+      return err(/_(UNAVAILABLE|REFUSED)$/.test(next) ? 503 : 409, next);
+    return ok(
+      {
+        payee_organization_id: companyId,
+        onboarding: { url: next, valid_until: '2026-12-25T11:00:00.000Z' },
+      } satisfies PayeeOnboardingAddressResponse,
+      201,
+    );
   }
 
   /** `RecoverCustomerRecord` and `RecoverPayeeAccount`, in the order of the server's own checks. */

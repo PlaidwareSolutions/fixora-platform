@@ -121,7 +121,7 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 **Tests.** `lost-records.test.ts`, `setup-address.test.ts`, `payment-api.test.ts`, `refusals.test.ts`, `payments.test.tsx`; `lost-records.spec.ts` in the browser.
 
-**Not covered.** After "confirm" the company has no setup address, and no button makes a new one (G-COM-002-11 a). After 23 hours, when nothing is found, only the commerce lead can go on. Two different answers stay with the commerce lead.
+**Not covered.** After "confirm" the company has no setup address: staff make a new one on the company's page, to which the list leads (G-COM-002-11 a; `G-COM-002-9-plan.md`, section 7; 2026-12-25). After 23 hours, when nothing is found, only the commerce lead can go on. Two different answers stay with the commerce lead.
 
 ## 4d. A payout that got stuck: start it again, or read it at the provider (2026-12-25)
 

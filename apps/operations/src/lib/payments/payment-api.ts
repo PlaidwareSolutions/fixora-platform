@@ -1,7 +1,9 @@
 import {
+  type ApiFailure,
   type ApiResult,
   type CheckCaptureAgainResponse,
   type Intent,
+  type PayeeOnboardingAddressResponse,
   type PaymentCommandResponse,
   type PayoutCommandResponse,
   type ReconciliationItemListResponse,
@@ -26,8 +28,13 @@ import {
 } from '../dispatch/dispatch-api';
 import type { ActionResult } from '../review/use-action';
 import { amountToSend } from './money';
-import type { LostSubject } from './lost-records';
-import { type PaymentRefusal, mayHaveActed, paymentRefusalOf, recoveryRefusalOf } from './refusals';
+import {
+  type PaymentRefusal,
+  mayHaveActed,
+  paymentRefusalOf,
+  recoveryRefusalOf,
+  setupAddressRefusalOf,
+} from './refusals';
 import type {
   HeldRefund,
   HeldRelease,
@@ -483,15 +490,18 @@ const recoveryBody = (
  */
 async function askOnce<T>(
   deps: PaymentDeps,
-  subject: LostSubject,
+  refusalOf: (failure: ApiFailure) => PaymentRefusal,
   send: (correlationId: string) => Promise<ApiResult<T>>,
 ): Promise<PaymentResult<T>> {
   const { correlationId } = createCorrelation();
   const answer = await deps.session.withRenewal(() => send(correlationId), isExpiredForCommand);
   return answer.ok
     ? { ok: true, data: answer.data, replayed: false }
-    : { ok: false, refusal: recoveryRefusalOf(answer.failure, subject) };
+    : { ok: false, refusal: refusalOf(answer.failure) };
 }
+
+const asCustomer = (failure: ApiFailure) => recoveryRefusalOf(failure, 'customer');
+const asCompany = (failure: ApiFailure) => recoveryRefusalOf(failure, 'company');
 
 /** A homeowner's lost customer record, at the ITEM's version (G-COM-002-9); it moves no money. */
 export const recoverCustomerRecord = (
@@ -502,7 +512,7 @@ export const recoverCustomerRecord = (
   recovery: Recovery,
   reason: string,
 ): Promise<PaymentResult<RecoverCustomerRecordResponse>> =>
-  askOnce(deps, 'customer', (correlationId) =>
+  askOnce(deps, asCustomer, (correlationId) =>
     deps.api.call('recoverCustomerRecord', {
       params: { paymentId, reconciliationItemId: itemId },
       body: recoveryBody(recovery, itemVersion, reason),
@@ -518,10 +528,24 @@ export const recoverPayeeAccount = (
   recovery: Recovery,
   reason: string,
 ): Promise<PaymentResult<RecoverPayeeAccountResponse>> =>
-  askOnce(deps, 'company', (correlationId) =>
+  askOnce(deps, asCompany, (correlationId) =>
     deps.api.call('recoverPayeeAccount', {
       params: { reconciliationItemId: itemId },
       body: recoveryBody(recovery, itemVersion, reason),
+      correlationId,
+    }),
+  );
+
+/** Another setup address of a company that has its account (G-COM-002-11 a). The answer is a secret. */
+export const renewSetupAddress = (
+  deps: PaymentDeps,
+  companyId: string,
+  reason: string,
+): Promise<PaymentResult<PayeeOnboardingAddressResponse>> =>
+  askOnce(deps, setupAddressRefusalOf, (correlationId) =>
+    deps.api.call('renewPayeeOnboardingAddress', {
+      params: { organizationId: companyId },
+      body: { reason },
       correlationId,
     }),
   );

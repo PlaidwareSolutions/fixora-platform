@@ -335,6 +335,9 @@ same request is sent with the same key.
   is one request: these two take no `Idempotency-Key`, and nothing is sent again by itself.
 - **A company's setup address** may come with the answer to "send again". It is shown once, as text to
   copy (`src/components/payments/setup-address.tsx`), and is never a link, stored, logged or reported.
+  When it was lost or ran out, a holder of `payee.onboard` makes a new one on the company's page
+  (`src/components/payments/new-setup-address.tsx`, `renewPayeeOnboardingAddress`; G-COM-002-11 a): one
+  press is one request, and a member of the company is refused by the server.
 
 Rule R-1 applies: on stubs only, test money only.
 
@@ -516,7 +519,8 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
 `ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
 `confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
-`look_record`, `confirm_record`, `repeat_record`, `check_disputes`.
+`look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's
+page, so with the route `/ops/credentials`).
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not

@@ -336,6 +336,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload

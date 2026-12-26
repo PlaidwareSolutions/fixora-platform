@@ -96,6 +96,27 @@ Filled in section 8 with the evidence. Key: **U** unit/component (`apps/homeowne
 
 **Status of the hand-offs on 2026-12-02 (Part 2, section 9):** H-1 is on `main` (G-COM-002-1). H-2 is built by Part 2 except its staging smoke, which waits for Commerce's switch-on change (`PAYMENT_PROVIDER=stripe`) and the owner's webhook secret. H-3 (AC-1 evidence) stays open on the same two things. H-4 to H-7 are unchanged.
 
+**H-3, first half, built 2026-12-25 (tests only): the payment page against Fixora's real server.** `tests/e2e/src/specs/ho-013-payment-live.spec.ts` stubs no answer of Fixora's API. The page, the routes, Commerce, the provider-call record and PostgreSQL are real, and every outcome is compared with the server's own read. It shows:
+
+- the price of the confirmed scope is the amount held; the page ends on "Your card is authorized", and the server has the hold; two taps ask the provider once;
+- a declined card holds nothing, and another card can be tried on a new payment;
+- when the provider's answer is lost, the page settles on waiting and not on authorized, also after a reload, and offers no second try by itself (a title shown only for a moment between two reads is not recorded here; the source scan guards that);
+- **a raised hold (H-5, added after #868):** the homeowner approves $185.50 on the change page while the card holds $125.50. Approving asks the provider for nothing. A decline keeps the first hold and offers "Try again"; two taps then ask once, and the page ends on the new hold, and the server has it. When the answer is lost, the page shows the first hold only and no button, also after a reload.
+
+**Two parts are stand-ins:** the card provider behind the server is the scripted fake (`apps/api/src/test-support/e2e-payments.ts`), and the provider's card form in the browser is a stand-in served at the provider's address. No card, no Stripe and no money are involved. **So AC-1 stays open:** it asks for the round trip in the provider's test mode, which is the Staging smoke of H-2 (G-HO-013-P2-1).
+
+**The acceptance boxes on 2026-12-25.** No box is ticked here: that is for the review of the change that completes the requirement.
+
+| Box | Where it stands | Evidence |
+| --- | --- | --- |
+| 1. The round trip in provider test mode | **Needs the provider's test mode** (Staging, G-HO-013-P2-1) | On the real server with the scripted provider only: `ho-013-payment-live.spec.ts` |
+| 2. A double submission authorizes once | Proven in the repository | Real server: two taps, one ask, one hold. Stub: a lost answer and a resend with the same key (`ho-013-payment-states.spec.ts`) |
+| 3. A decline and a timeout each show the right way on; a timeout never shows success | Proven in the repository | Real server: both, the timeout also after a reload |
+| 4. A non-payer is refused; a stale sign-in is asked to sign in again | Proven in two halves, not in one run | The server: `commerce-matrix.integration.test.ts`, `commerce-routes.integration.test.ts`. The page: against the stub |
+| 5. No card data in requests, logs or storage | Proven for Fixora's page and its traffic, with a stand-in for the provider's form | `ho-013-payment-states.spec.ts` "AC-5", `source-scan.test.ts`. With the provider's own form: part of the Staging smoke |
+| 6. The amount is the approved version's `price.total`; the client computes none | Proven in the repository | Real server: $125.50, then $185.50, each the amount asked for. `read.test.ts`, the source scan. The change page shows the other prices (FIX-HO-022) |
+| 7. Wording marked not for release until counsel answers | The mark is built; the answer **waits for counsel** (OD-W6-12) | `payment-view.test.tsx`; C-1 below is open |
+
 ## 5. Contradictions with higher-authority sources
 
 - **C-1 (review round 2026-12-01, MINOR-6): the wording is client-held placeholder copy, not server data.** Requirement invariant 5 says "Wording is server data marked not for release until counsel approves (OD-W6-12)". No Commerce read serves payment wording, and this branch adds no route (scope: client only), so every payment sentence is a client constant (`lib/payment/status.ts` `STATUS_COPY`, `lib/payment/commands.ts` `COMMAND_WORDS`, the view's headings), marked not for release and shown only in development and staging (D-4). This contradicts the invariant as written. It is not resolved here: handed to the lead with OD-W6-12 (H-4), to decide whether counsel's wording arrives as server data (a Commerce read, its own requirement) or the invariant is amended to "client copy, gated by environment, until counsel approves".
