@@ -105,12 +105,16 @@ export function BookingForm({
   const heading = useStepFocus(step);
   if (step === 'review') {
     return (
-      <section data-testid="booking-review" aria-labelledby="booking-heading">
+      <section
+        data-testid="booking-review"
+        aria-labelledby="booking-heading"
+        className="card form-page"
+      >
         <h1 id="booking-heading" ref={heading} tabIndex={-1}>
           Check your request
         </h1>
         <h2>Times you are available</h2>
-        <ul data-testid="booking-review-windows">
+        <ul data-testid="booking-review-windows" className="plain-rows">
           {picked.map((w) => (
             <li key={windowId(w)}>{blockLabel(w, offer.timeZone)}</li>
           ))}
@@ -123,7 +127,7 @@ export function BookingForm({
         <p role="status" aria-live="polite" data-testid="booking-sending">
           {sending ? 'Sending your request. Please wait.' : ''}
         </p>
-        <p>
+        <p className="actions">
           <button
             type="button"
             onClick={() => {
@@ -134,7 +138,13 @@ export function BookingForm({
           >
             {sending ? 'Sending' : 'Send request'}
           </button>{' '}
-          <button type="button" onClick={onBack} disabled={sending} data-testid="booking-back">
+          <button
+            className="secondary"
+            type="button"
+            onClick={onBack}
+            disabled={sending}
+            data-testid="booking-back"
+          >
             Change times
           </button>
         </p>
@@ -142,7 +152,11 @@ export function BookingForm({
     );
   }
   return (
-    <section data-testid="booking-choose" aria-labelledby="booking-heading">
+    <section
+      data-testid="booking-choose"
+      aria-labelledby="booking-heading"
+      className="card form-page"
+    >
       <h1 id="booking-heading" ref={heading} tabIndex={-1}>
         Request a technician
       </h1>
@@ -152,9 +166,9 @@ export function BookingForm({
           if (picked.length > 0) onReview();
         }}
       >
-        <fieldset>
+        <fieldset className="windows">
           <legend>When are you available?</legend>
-          <p id="booking-help">
+          <p id="booking-help" className="help">
             Choose up to {offer.maxWindows}. These are the times Fixora can take.
           </p>
           {offer.windows.map((w) => {
@@ -179,7 +193,7 @@ export function BookingForm({
             );
           })}
         </fieldset>
-        <p>
+        <p className="actions">
           <button type="submit" disabled={picked.length === 0} data-testid="booking-review-button">
             Review request
           </button>{' '}
@@ -220,7 +234,9 @@ export function RefusalView({
       data-testid="booking-refused"
       data-kind={refusal.kind}
       aria-labelledby="refusal-heading"
+      className="card form-page stop"
     >
+      <span aria-hidden="true" className="icon-chip" data-icon="alert" />
       <h1 id="refusal-heading" ref={heading} tabIndex={-1}>
         We could not send this request
       </h1>
@@ -234,19 +250,21 @@ export function RefusalView({
           .
         </p>
       ) : null}
-      <p>
+      <p className="actions">
         {refusal.alternative === 'choose_again' ? (
           <button type="button" onClick={onChooseAgain} data-testid="booking-choose-again">
             Choose other times
           </button>
         ) : null}
         {refusal.alternative === 'retry' ? (
-          <button type="button" onClick={onRetry} data-testid="booking-retry">
+          <button className="secondary" type="button" onClick={onRetry} data-testid="booking-retry">
             Try again
           </button>
         ) : null}{' '}
-        <Link href={ROUTES.support}>Contact support</Link> ·{' '}
-        <Link href={ROUTES.home}>Back to home</Link>
+        <span className="foot-links">
+          <Link href={ROUTES.support}>Contact support</Link> ·{' '}
+          <Link href={ROUTES.home}>Back to home</Link>
+        </span>
       </p>
     </section>
   );
@@ -259,7 +277,8 @@ export function RefusalView({
 export function SentView({ requestId }: { readonly requestId: string }) {
   const heading = useStepFocus('sent', true);
   return (
-    <section data-testid="booking-sent" aria-labelledby="sent-heading">
+    <section data-testid="booking-sent" aria-labelledby="sent-heading" className="card narrow">
+      <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h1 id="sent-heading" ref={heading} tabIndex={-1}>
         Your request was received
       </h1>
@@ -267,7 +286,11 @@ export function SentView({ requestId }: { readonly requestId: string }) {
         No technician is booked yet and no appointment time is confirmed.
       </p>
       <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="booking-sent-link">
+        <Link
+          href={ROUTES.diagnoseRequest(requestId)}
+          className="button"
+          data-testid="booking-sent-link"
+        >
           See your request
         </Link>
       </p>
@@ -278,7 +301,12 @@ export function SentView({ requestId }: { readonly requestId: string }) {
 /** No offer: nothing to request. A normal page with the way back, never a form. */
 export function NoOfferView({ caseId }: { readonly caseId: string }) {
   return (
-    <section data-testid="booking-no-offer" aria-labelledby="booking-heading">
+    <section
+      data-testid="booking-no-offer"
+      aria-labelledby="booking-heading"
+      className="card narrow"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="calendar" />
       <h1 id="booking-heading">Requests are not available for this result</h1>
       <p>This result cannot be turned into a request.</p>
       <p>
@@ -335,13 +363,14 @@ export function RequestOutcomeView({
   return (
     <section data-testid="request-outcome" data-outcome={outcome} aria-labelledby="request-heading">
       <h1 id="request-heading">Your request</h1>
-      <div role="status" aria-live="polite">
+      <div role="status" aria-live="polite" className="card">
+        <span aria-hidden="true" className="icon-chip" data-icon="route" />
         <h2 data-testid="request-title">{copy.title}</h2>
         <p data-testid="request-text">{copy.text}</p>
         {stale ? (
-          <p data-testid="request-stale">
+          <p className="notice stale" data-testid="request-stale">
             This may be out of date.{' '}
-            <button type="button" onClick={onRetry}>
+            <button className="secondary" type="button" onClick={onRetry}>
               Try again
             </button>
           </p>
@@ -350,12 +379,14 @@ export function RequestOutcomeView({
       {notice === undefined || notice === null ? null : <p>{notice}</p>}
       <p>
         {outcome === 'neutral' ? (
-          <button type="button" onClick={onRetry}>
+          <button className="secondary" type="button" onClick={onRetry}>
             Try again
           </button>
         ) : null}{' '}
-        <Link href={ROUTES.support}>Contact support</Link> ·{' '}
-        <Link href={ROUTES.home}>Back to home</Link>
+        <span className="foot-links">
+          <Link href={ROUTES.support}>Contact support</Link> ·{' '}
+          <Link href={ROUTES.home}>Back to home</Link>
+        </span>
       </p>
     </section>
   );

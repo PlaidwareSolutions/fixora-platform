@@ -134,6 +134,7 @@ export function FeedbackView({
               {choices[q.key] === undefined ? null : (
                 <p>
                   <button
+                    className="secondary"
                     type="button"
                     disabled={busy}
                     onClick={() => {

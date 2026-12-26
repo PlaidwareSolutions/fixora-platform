@@ -18,6 +18,10 @@ export function whenText(row: ServiceRow): string {
 
 const KNOWN_CASE_STATUS = new Set(['DRAFT', 'SUBMITTED']);
 
+/** What a row says of a case with no request yet: that it is open, and the server's status. */
+const caseWords = (status: string): string =>
+  KNOWN_CASE_STATUS.has(status) ? caseStatusLabel(status) : 'See progress';
+
 /**
  * The rows of the design's Services list: trade, status, date, and the home when the person has
  * several. A case with no request yet says only that it is open: what happens with it is the
@@ -52,11 +56,7 @@ export function ServiceRows({
                     : 'row-status'
                 }
               >
-                {row.kind === 'request'
-                  ? statusWords(row)
-                  : KNOWN_CASE_STATUS.has(row.status)
-                    ? caseStatusLabel(row.status)
-                    : 'See progress'}
+                {row.kind === 'request' ? statusWords(row) : caseWords(row.status)}
               </span>
               <span className="row-when">{whenText(row)}</span>
               {showHome ? <span className="row-when">{row.home.address}</span> : null}
@@ -65,5 +65,22 @@ export function ServiceRows({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The same words for an open case of the home a diagnosis is started for (the start screen). */
+export function OpenCaseText({
+  item,
+  zone,
+}: {
+  readonly item: { readonly status: string; readonly created_at: string };
+  readonly zone: string | null | undefined;
+}) {
+  return (
+    <span className="row-text">
+      <strong>Open case</strong>
+      <span className="row-status">{caseWords(item.status)}</span>
+      <span className="row-when">Started {formatInstant(item.created_at, zone)}</span>
+    </span>
   );
 }

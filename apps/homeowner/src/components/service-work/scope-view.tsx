@@ -35,7 +35,7 @@ const recorded = new Intl.DateTimeFormat('en-US', {
 
 function Recorded({ at }: { readonly at: string }) {
   return (
-    <p>
+    <p className="help">
       Recorded <time dateTime={at}>{recorded.format(new Date(at))}</time>
     </p>
   );
@@ -90,7 +90,7 @@ export function ScopeDetails({
             <Recorded at={view.current.recordedAt} />
           </div>
         )}
-        <p data-testid="scope-separate">
+        <p className="help" data-testid="scope-separate">
           This is the scope your technician confirmed. It is separate from the preliminary result of
           your diagnosis, which is not a technician&apos;s scope.
         </p>
@@ -98,7 +98,7 @@ export function ScopeDetails({
       {view.versions.length === 0 ? null : (
         <section data-testid="scope-versions" aria-labelledby="scope-versions-heading">
           <h2 id="scope-versions-heading">Scope versions</h2>
-          <ol>
+          <ol className="entries">
             {view.versions.map((version) => {
               const label = versionLabel(version, view);
               return (
@@ -128,14 +128,21 @@ export function ScopeDetails({
 
 export function ScopeInactive({ requestId }: { readonly requestId: string }) {
   return (
-    <section data-testid="scope-inactive" aria-labelledby="scope-inactive-heading">
+    <section
+      data-testid="scope-inactive"
+      aria-labelledby="scope-inactive-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="rules" />
       <h2 id="scope-inactive-heading">No scope of work to show</h2>
       <p>
         Fixora shows the scope of work here while a technician is assigned to this request. The
         request page shows where it stands.
       </p>
       <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Go to your request</Link>
+        <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
+          Go to your request
+        </Link>
       </p>
     </section>
   );
@@ -143,7 +150,12 @@ export function ScopeInactive({ requestId }: { readonly requestId: string }) {
 
 export function ScopeNoWorkOrder() {
   return (
-    <section data-testid="scope-no-work-order" aria-labelledby="scope-no-work-order-heading">
+    <section
+      data-testid="scope-no-work-order"
+      aria-labelledby="scope-no-work-order-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="rules" />
       <h2 id="scope-no-work-order-heading">No scope of work yet</h2>
       <p data-testid="scope-none">No scope of work is confirmed for this visit.</p>
       <p>
@@ -158,9 +170,9 @@ export function ScopeUnreadable({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <section data-testid="scope-unreadable" aria-labelledby="scope-unreadable-heading">
       <h2 id="scope-unreadable-heading">We could not show this scope of work</h2>
-      <p>
-        This app could not read what Fixora holds for this visit, so nothing of it is shown.{' '}
-        <button type="button" onClick={onRetry}>
+      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <p className="actions">
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>{' '}
         <Link href={ROUTES.support}>Contact support</Link>

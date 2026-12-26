@@ -8,7 +8,7 @@ import { ROUTES } from '../../lib/routes';
  */
 export function ResultLink({ caseId }: { readonly caseId: string }) {
   return (
-    <Link href={ROUTES.diagnoseResult(caseId)} data-testid="status-result-link">
+    <Link href={ROUTES.diagnoseResult(caseId)} className="button" data-testid="status-result-link">
       Open the result
     </Link>
   );

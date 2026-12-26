@@ -6,6 +6,7 @@ import type { FailureReason } from '../../lib/capture/flow';
 import type { Refusal } from '../../lib/capture/limits';
 import type { MediaState } from '../../lib/capture/media-state';
 import { ROUTES } from '../../lib/routes';
+import { TestMark } from '../test-mark';
 
 /**
  * Presentational views of capture and upload (FIX-HO-005). They hold no state beyond what the glue
@@ -20,16 +21,17 @@ type Requirements = CaptureRequirementsResponse;
 export function WordingMarker({ status }: { readonly status: string }) {
   if (status !== 'NOT_FOR_RELEASE') return null;
   return (
-    <p data-testid="not-for-release" className="state" role="note">
+    <TestMark>
       The consent, people and guidance wording on this page is placeholder text and is not for
       release. The real wording is decided by Fixora and its counsel.
-    </p>
+    </TestMark>
   );
 }
 
 export function UnavailableView() {
   return (
-    <section data-testid="capture-unavailable" role="status">
+    <section className="card narrow" data-testid="capture-unavailable" role="status">
+      <span className="icon-chip" data-icon="file" aria-hidden="true" />
       <h1>Adding photos or video is not available yet</h1>
       <p>This step cannot take files yet, and nothing has been sent. Please try again later.</p>
       <p>
@@ -57,6 +59,7 @@ export function ConsentView({
     requirements.consents.find((consent) => consent.consent_type === type)?.purpose_text ?? '';
   return (
     <form
+      className="card form-page"
       aria-labelledby="consent-heading"
       onSubmit={(event) => {
         event.preventDefault();
@@ -72,24 +75,28 @@ export function ConsentView({
             <input type="checkbox" name="media" required /> Allow Fixora to take in photos and video
             of this problem
           </label>
-          <br />
-          <span data-testid="consent-media-purpose">{text('media_capture')}</span>
+          <span className="help" data-testid="consent-media-purpose">
+            {text('media_capture')}
+          </span>
         </p>
         <p>
           <label>
             <input type="checkbox" name="narration" /> Also allow me to record spoken narration
             (optional)
           </label>
-          <br />
-          <span data-testid="consent-audio-purpose">{text('audio_narration')}</span>
+          <span className="help" data-testid="consent-audio-purpose">
+            {text('audio_narration')}
+          </span>
         </p>
       </fieldset>
-      <button type="submit" disabled={busy}>
-        {busy ? 'Saving' : 'Continue'}
-      </button>{' '}
-      <button type="button" onClick={onDecline} disabled={busy}>
-        No thanks
-      </button>
+      <div className="actions">
+        <button type="submit" disabled={busy}>
+          {busy ? 'Saving' : 'Continue'}
+        </button>
+        <button type="button" className="secondary" onClick={onDecline} disabled={busy}>
+          No thanks
+        </button>
+      </div>
     </form>
   );
 }
@@ -102,11 +109,12 @@ export function DeclinedView({
   readonly onChange: () => void;
 }) {
   return (
-    <section data-testid="capture-declined" role="status">
+    <section className="card narrow" data-testid="capture-declined" role="status">
+      <span className="icon-chip" data-icon="file" aria-hidden="true" />
       <h1>No photos or video</h1>
       <p data-testid="declined-notice">{notice}</p>
       <p>
-        <button type="button" onClick={onChange}>
+        <button type="button" className="secondary" onClick={onChange}>
           I changed my mind
         </button>
       </p>
@@ -128,6 +136,7 @@ export function PeopleView({
 }) {
   return (
     <form
+      className="card form-page"
       aria-labelledby="people-heading"
       onSubmit={(event) => {
         event.preventDefault();
@@ -210,11 +219,17 @@ function ItemRow({
   const failed = item.state === 'FAILED';
   return (
     <li data-testid="asset" data-state={item.state}>
-      <span>
-        {item.label} ({item.sizeText})
+      <span className="row-text">
+        <span className="row-title">{item.label}</span>
+        <span className="row-note">{item.sizeText}</span>
       </span>
-      {': '}
-      <span data-testid="asset-state">{STATE_TEXT[item.state]}</span>
+      <span
+        className="chip"
+        data-testid="asset-state"
+        data-tone={item.state === 'UPLOADED' ? 'good' : item.state === 'FAILED' ? 'stop' : 'wait'}
+      >
+        {STATE_TEXT[item.state]}
+      </span>
       {item.state === 'UPLOADING' && item.progress !== undefined ? (
         <>
           {' '}
@@ -233,6 +248,7 @@ function ItemRow({
           {' '}
           <button
             type="button"
+            className="secondary"
             onClick={() => {
               onRemove(item.id);
             }}
@@ -256,6 +272,7 @@ function ItemRow({
           ) : null}{' '}
           <button
             type="button"
+            className="secondary"
             onClick={() => {
               onRemove(item.id);
             }}
@@ -340,140 +357,156 @@ export function CaptureView({
         </p>
       ) : null}
 
-      <h2>How to film</h2>
-      <ol data-testid="guidance">
-        {requirements.guidance.map((prompt) => (
-          <li key={prompt.key}>{prompt.text}</li>
-        ))}
-      </ol>
+      <div className="capture">
+        <section className="card guide">
+          <h2>How to film</h2>
+          <ol data-testid="guidance">
+            {requirements.guidance.map((prompt) => (
+              <li key={prompt.key}>{prompt.text}</li>
+            ))}
+          </ol>
+        </section>
+        <section className="card">
+          <h2>Camera</h2>
+          {device === 'denied' ? (
+            <p role="status" data-testid="camera-denied">
+              The camera was not allowed on this device, so it stays off. You can choose photos or
+              video from your device below instead; nothing you did so far is lost.
+            </p>
+          ) : null}
+          {device === 'unavailable' ? (
+            <p role="status" data-testid="camera-unavailable">
+              No camera could be used here. You can choose photos or video from your device below.
+            </p>
+          ) : null}
+          {videoOffered && !live ? (
+            <button type="button" onClick={onStartCamera} disabled={device === 'requesting'}>
+              {device === 'requesting' ? 'Opening the camera' : 'Open the camera'}
+            </button>
+          ) : null}
+          {live ? (
+            <div data-testid="viewfinder">
+              <video ref={videoRef} autoPlay muted playsInline aria-label="Camera view" />
+              <p className="actions">
+                {device === 'recording' ? (
+                  <button type="button" onClick={onStopRecording}>
+                    Stop recording
+                  </button>
+                ) : (
+                  <button type="button" onClick={onRecord}>
+                    Start recording
+                  </button>
+                )}{' '}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={onCloseCamera}
+                  disabled={device === 'recording'}
+                >
+                  Close the camera
+                </button>
+              </p>
+            </div>
+          ) : null}
 
-      <h2>Camera</h2>
-      {device === 'denied' ? (
-        <p role="status" data-testid="camera-denied">
-          The camera was not allowed on this device, so it stays off. You can choose photos or video
-          from your device below instead; nothing you did so far is lost.
-        </p>
-      ) : null}
-      {device === 'unavailable' ? (
-        <p role="status" data-testid="camera-unavailable">
-          No camera could be used here. You can choose photos or video from your device below.
-        </p>
-      ) : null}
-      {videoOffered && !live ? (
-        <button type="button" onClick={onStartCamera} disabled={device === 'requesting'}>
-          {device === 'requesting' ? 'Opening the camera' : 'Open the camera'}
-        </button>
-      ) : null}
-      {live ? (
-        <div data-testid="viewfinder">
-          <video ref={videoRef} autoPlay muted playsInline aria-label="Camera view" />
+          {narrationOffered ? (
+            <p>
+              {narrating ? (
+                <button className="secondary" type="button" onClick={onStopNarration}>
+                  Stop narration
+                </button>
+              ) : (
+                <button type="button" className="secondary" onClick={onNarrate}>
+                  Record spoken narration
+                </button>
+              )}
+            </p>
+          ) : null}
+        </section>
+        <section className="card">
+          <h2>From your device</h2>
           <p>
-            {device === 'recording' ? (
-              <button type="button" onClick={onStopRecording}>
-                Stop recording
-              </button>
-            ) : (
-              <button type="button" onClick={onRecord}>
-                Start recording
-              </button>
-            )}{' '}
-            <button type="button" onClick={onCloseCamera} disabled={device === 'recording'}>
-              Close the camera
+            <label htmlFor="capture-files">Choose photos or video</label>{' '}
+            <input
+              id="capture-files"
+              type="file"
+              accept={accept}
+              multiple
+              onChange={(event) => {
+                const files = event.currentTarget.files;
+                if (files !== null && files.length > 0) onFiles(files);
+                event.currentTarget.value = '';
+              }}
+            />
+          </p>
+          {notes.length > 0 ? (
+            <ul data-testid="refusals" role="status">
+              {notes.map((note, index) => (
+                <li key={`${note}-${String(index)}`}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+        <section className="card">
+          <h2>Your files</h2>
+          {items.length === 0 && unfinished.length === 0 ? (
+            <p className="help">Nothing added yet.</p>
+          ) : null}
+          <ul aria-label="Your files" className="file-rows" data-testid="assets">
+            {items.map((item) => (
+              <ItemRow key={item.id} item={item} onRetry={onRetry} onRemove={onRemove} />
+            ))}
+            {unfinished.map((entry) => (
+              <li key={entry.id} data-testid="unfinished">
+                A file from before this page reloaded did not finish.{' '}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    onRemoveUnfinished(entry.id);
+                  }}
+                >
+                  Remove it
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="card send">
+          <h2>Send</h2>
+          <p>
+            Sending is the last step. After it, files can no longer be added.
+            {unfinished.length > 0 ? ' Remove the unfinished file first.' : ''}
+          </p>
+          {noEvidenceText === undefined ? null : (
+            <p>
+              <span id="no-evidence-text" data-testid="no-evidence-text">
+                {noEvidenceText}
+              </span>
+              <br />
+              <label>
+                <input
+                  type="checkbox"
+                  checked={noEvidenceConfirmed === true}
+                  aria-describedby="no-evidence-text"
+                  onChange={(event) => {
+                    onNoEvidenceChange?.(event.target.checked);
+                  }}
+                />{' '}
+                I confirm
+              </label>
+            </p>
+          )}
+          <button type="button" onClick={onSend} disabled={!canSend}>
+            {sending ? 'Sending' : 'Send my case'}
+          </button>
+          <p>
+            <button type="button" className="secondary" onClick={onWithdraw}>
+              Withdraw my consent for photos and video
             </button>
           </p>
-        </div>
-      ) : null}
-
-      {narrationOffered ? (
-        <p>
-          {narrating ? (
-            <button type="button" onClick={onStopNarration}>
-              Stop narration
-            </button>
-          ) : (
-            <button type="button" onClick={onNarrate}>
-              Record spoken narration
-            </button>
-          )}
-        </p>
-      ) : null}
-
-      <h2>From your device</h2>
-      <p>
-        <label htmlFor="capture-files">Choose photos or video</label>{' '}
-        <input
-          id="capture-files"
-          type="file"
-          accept={accept}
-          multiple
-          onChange={(event) => {
-            const files = event.currentTarget.files;
-            if (files !== null && files.length > 0) onFiles(files);
-            event.currentTarget.value = '';
-          }}
-        />
-      </p>
-      {notes.length > 0 ? (
-        <ul data-testid="refusals" role="status">
-          {notes.map((note, index) => (
-            <li key={`${note}-${String(index)}`}>{note}</li>
-          ))}
-        </ul>
-      ) : null}
-
-      <h2>Your files</h2>
-      {items.length === 0 && unfinished.length === 0 ? <p>Nothing added yet.</p> : null}
-      <ul aria-label="Your files" data-testid="assets">
-        {items.map((item) => (
-          <ItemRow key={item.id} item={item} onRetry={onRetry} onRemove={onRemove} />
-        ))}
-        {unfinished.map((entry) => (
-          <li key={entry.id} data-testid="unfinished">
-            A file from before this page reloaded did not finish.{' '}
-            <button
-              type="button"
-              onClick={() => {
-                onRemoveUnfinished(entry.id);
-              }}
-            >
-              Remove it
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      <h2>Send</h2>
-      <p>
-        Sending is the last step. After it, files can no longer be added.
-        {unfinished.length > 0 ? ' Remove the unfinished file first.' : ''}
-      </p>
-      {noEvidenceText === undefined ? null : (
-        <p>
-          <span id="no-evidence-text" data-testid="no-evidence-text">
-            {noEvidenceText}
-          </span>
-          <br />
-          <label>
-            <input
-              type="checkbox"
-              checked={noEvidenceConfirmed === true}
-              aria-describedby="no-evidence-text"
-              onChange={(event) => {
-                onNoEvidenceChange?.(event.target.checked);
-              }}
-            />{' '}
-            I confirm
-          </label>
-        </p>
-      )}
-      <button type="button" onClick={onSend} disabled={!canSend}>
-        {sending ? 'Sending' : 'Send my case'}
-      </button>
-      <p>
-        <button type="button" onClick={onWithdraw}>
-          Withdraw my consent for photos and video
-        </button>
-      </p>
+        </section>
+      </div>
     </section>
   );
 }
@@ -491,10 +524,16 @@ export function SentResult({
 }) {
   return (
     <section
+      className="card narrow"
       data-testid="capture-sent"
       data-outcome={outcome}
       role={kind === 'stop' ? 'alert' : 'status'}
     >
+      <span
+        className="icon-chip"
+        data-icon={kind === 'stop' ? 'alert' : 'check'}
+        aria-hidden="true"
+      />
       <h1>Your case was sent</h1>
       {notice === undefined ? (
         <p>This step could not show a result. Please contact support.</p>
@@ -502,7 +541,9 @@ export function SentResult({
         <p data-testid="outcome-notice">{notice}</p>
       )}
       <p>
-        <Link href={statusHref}>See progress</Link>
+        <Link href={statusHref} className="button">
+          See progress
+        </Link>
       </p>
       <p>
         <Link href={ROUTES.home}>Back to home</Link>

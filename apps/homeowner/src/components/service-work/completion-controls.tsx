@@ -94,7 +94,7 @@ export function SignoffSection({
       {confirming ? (
         <div data-testid="completion-signoff-confirm">
           <p>{SIGNOFF_WORDS.confirmText}</p>
-          <p>
+          <p className="actions">
             <button
               type="button"
               id={IDS.signoffSend}
@@ -105,6 +105,7 @@ export function SignoffSection({
               {busy ? ACTION_WORDS.sending : SIGNOFF_WORDS.confirm}
             </button>{' '}
             <button
+              className="secondary"
               type="button"
               data-testid="completion-signoff-back"
               disabled={busy}
@@ -184,7 +185,7 @@ function ProblemForm({
           aria-labelledby={`${IDS.problemSummary}-heading`}
         >
           <h3 id={`${IDS.problemSummary}-heading`}>{PROBLEM_WORDS.summaryHeading}</h3>
-          <ul>
+          <ul className="entries">
             <li>
               <a href={`#${IDS.problemField}`}>{PROBLEM_WORDS.errors[problem]}</a>
             </li>
@@ -219,7 +220,7 @@ function ProblemForm({
       >
         {PROBLEM_WORDS.counter(count)}
       </p>
-      <p>
+      <p className="actions">
         <button
           type="submit"
           id={IDS.problemReview}
@@ -229,6 +230,7 @@ function ProblemForm({
           {PROBLEM_WORDS.review}
         </button>{' '}
         <button
+          className="secondary"
           type="button"
           data-testid="completion-problem-cancel"
           disabled={busy}
@@ -292,7 +294,7 @@ export function ProblemSection(props: ProblemSectionProps) {
           <blockquote data-testid="completion-problem-confirm-text">
             <p className="scope-words">{draft}</p>
           </blockquote>
-          <p>
+          <p className="actions">
             <button
               type="button"
               id={IDS.problemSend}
@@ -303,6 +305,7 @@ export function ProblemSection(props: ProblemSectionProps) {
               {busy ? ACTION_WORDS.sending : PROBLEM_WORDS.confirm}
             </button>{' '}
             <button
+              className="secondary"
               type="button"
               data-testid="completion-problem-back"
               disabled={busy}

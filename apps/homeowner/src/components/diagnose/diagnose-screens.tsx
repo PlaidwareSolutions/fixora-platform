@@ -144,27 +144,35 @@ function StartScreen() {
   };
 
   return (
-    <>
-      <StartView
-        items={shown}
-        selected={selected}
-        onSelect={setChosen}
-        onStart={() => {
-          void start();
-        }}
-        busy={busy}
-      />
-      <FailureView
-        failure={failure}
-        onAgain={() => {
-          void start();
-        }}
-        onDismiss={() => {
-          setFailure(undefined);
-        }}
-      />
-      {selected === '' ? null : <ResumeCases key={selected} propertyId={selected} />}
-    </>
+    <div className="split">
+      <div>
+        <StartView
+          items={shown}
+          selected={selected}
+          onSelect={setChosen}
+          onStart={() => {
+            void start();
+          }}
+          busy={busy}
+        />
+        <FailureView
+          failure={failure}
+          onAgain={() => {
+            void start();
+          }}
+          onDismiss={() => {
+            setFailure(undefined);
+          }}
+        />
+      </div>
+      {selected === '' ? null : (
+        <ResumeCases
+          key={selected}
+          propertyId={selected}
+          zone={properties?.find((one) => one.property_id === selected)?.geography.time_zone}
+        />
+      )}
+    </div>
   );
 }
 
