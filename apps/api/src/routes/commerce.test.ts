@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { CommerceApplication } from '@fixora/domain-commerce/application';
+import {
+  COMMERCE_RULE_ERRORS,
+  type CommerceApplication,
+} from '@fixora/domain-commerce/application';
+import { AppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import type { ApiRequest } from '../http/router.js';
@@ -46,6 +50,8 @@ const OPERATIONS = [
   // G-COM-005-13: a staff member withdraws a refund that was never sent
   'withdrawUnsentRefund',
   'reconcilePayment',
+  // G-COM-005-5: the staff check of every dispute of a payment
+  'checkPaymentDisputes',
   'resolveReconciliationItem',
   'resolveUnmatchedReconciliationItem',
   // G-COM-002-9: a staff member settles a homeowner's unclear customer record
@@ -75,6 +81,8 @@ const OPERATIONS = [
   'listContractorPayouts',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
+  // G-COM-002-11 (a): another setup address for a company that has its account
+  'renewPayeeOnboardingAddress',
 ];
 
 function operation(id: string): Schema {
@@ -625,6 +633,75 @@ describe('FIX-COM-002 Part 3: the release asks the provider only after its commi
   });
 });
 
+describe("G-COM-005-5: the check of a payment's disputes asks the provider only after its commit", () => {
+  const FOLLOW_UP = { paymentId: 'p', askedByUserId: 'u' };
+  const ran: unknown[] = [];
+  const inputs: unknown[] = [];
+  const committed: (() => Promise<void>)[] = [];
+  const route = commerceRoutes({
+    application: {
+      commands: {
+        checkPaymentDisputes: (_tx: unknown, input: unknown) => {
+          inputs.push(input);
+          return Promise.resolve({
+            outcome: 'unchanged',
+            aggregateId: 'p',
+            data: { payment: {} },
+            checkFollowUp: FOLLOW_UP,
+          });
+        },
+      },
+      queries: {},
+      providerCalls: {},
+      payoutCalls: {},
+      disputeChecks: {
+        run: (followUp: unknown) => {
+          ran.push(followUp);
+          return Promise.resolve('ALL_WON');
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'checkPaymentDisputes');
+  const request = (body: unknown, afterCommit?: (step: () => Promise<void>) => void) =>
+    ({
+      params: { paymentId: '00000000-0000-4000-8000-000000000011' },
+      body,
+      actor: { kind: 'user', id: '00000000-0000-4000-8000-000000000013' },
+      transaction: {},
+      expectedVersion: 3,
+      afterCommit,
+    }) as never;
+  const keep = (step: () => Promise<void>) => void committed.push(step);
+
+  test('202; the read is an after-commit step; the finding is not in the answer; a replay reads nothing', async () => {
+    const response = await route?.handle(
+      request({ expected_version: 3, reason: 'both won' }, keep),
+    );
+    expect(response?.status).toBe(202);
+    expect(JSON.stringify(response)).not.toContain('ALL_WON');
+    expect(inputs).toEqual([expect.objectContaining({ expectedVersion: 3, reason: 'both won' })]);
+    expect(ran).toEqual([]);
+    expect(committed).toHaveLength(1);
+    await committed[0]?.();
+    expect(ran).toEqual([FOLLOW_UP]);
+    expect(route?.afterReplay).toBeUndefined();
+  });
+
+  test('a field outside the allow-list is refused, so nobody can send a finding', async () => {
+    const before = inputs.length;
+    await expect(
+      route?.handle(request({ expected_version: 3, reason: 'r', finding: 'ALL_WON' }, keep)),
+    ).rejects.toMatchObject({ code: 'COMMERCE_REQUEST_INVALID', details: { fields: ['finding'] } });
+    expect(inputs).toHaveLength(before);
+  });
+
+  test('without an after-commit step the request fails instead of losing the read', async () => {
+    await expect(route?.handle(request({ expected_version: 3, reason: 'r' }))).rejects.toThrow(
+      'afterCommit',
+    );
+  });
+});
+
 describe('FIX-TECH-013: the earnings route (plan D-2 to D-4)', () => {
   const COMPANY = '00000000-0000-4000-8000-0000000000c1';
   const USER = '00000000-0000-4000-8000-0000000000a1';
@@ -875,6 +952,90 @@ describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)'
       ['onboarding', 'payee_organization_id', 'provider', 'url', 'valid_until'].sort(),
     );
     expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
+  });
+});
+
+describe('G-COM-002-11: renewPayeeOnboardingAddress (part a)', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000f1';
+  const USER = '00000000-0000-4000-8000-0000000000f2';
+  const asked: unknown[] = [];
+  let refusal: AppError | undefined;
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeOnboarding: {
+        renewAddress: (input: unknown) => {
+          asked.push(input);
+          if (refusal !== undefined) return Promise.reject(refusal);
+          return Promise.resolve({ payee_organization_id: COMPANY });
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'renewPayeeOnboardingAddress');
+  if (route === undefined) throw new Error('renewPayeeOnboardingAddress is not mounted');
+  const signal = new AbortController().signal;
+  const request = (body: unknown, organizationId = COMPANY) =>
+    ({ params: { organizationId }, body, actor: { kind: 'user', id: USER }, signal }) as never;
+
+  test('no request transaction and no idempotency record, on payee.onboard with two factors and a recent sign-in', () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      path: '/api/v1/manage/payees/:organizationId/onboarding-address',
+      idempotency: 'none',
+      concurrency: 'none',
+      serializationRetries: 0,
+      body: 'json',
+    });
+    expect(route.afterReplay).toBeUndefined();
+    expect(route.access?.permission.key).toBe('payee.onboard');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBe('multi');
+  });
+
+  test('the staff member, the path company, the reason and the deadline; the body is closed', async () => {
+    expect(await route.handle(request({ reason: 'ran out' }))).toMatchObject({ status: 201 });
+    expect(asked).toEqual([
+      {
+        actor: { type: 'user', userId: USER },
+        payeeOrganizationId: COMPANY,
+        reason: 'ran out',
+        cancellation: signal,
+      },
+    ]);
+    for (const [body, company, field] of [
+      [{ reason: 'r', url: 'x' }, COMPANY, 'url'],
+      [{ reason: 'r' }, 'not-a-uuid', 'organization_id'],
+    ] as const) {
+      await expect(route.handle(request(body, company))).rejects.toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: [field] },
+      });
+    }
+    expect(asked).toHaveLength(1);
+  });
+
+  test('a member of the company is answered like anyone the server denies: AUTH_FORBIDDEN', async () => {
+    const notPermitted = COMMERCE_RULE_ERRORS.find(
+      (e) => e.code === 'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    if (notPermitted === undefined) throw new Error('no such error');
+    refusal = new AppError(notPermitted);
+    await expect(route.handle(request({ reason: 'ran out' }))).rejects.toMatchObject({
+      code: 'AUTH_FORBIDDEN',
+      status: 403,
+    });
+    refusal = undefined;
+  });
+
+  test('the published answer is the company and the address: no reference or key', () => {
+    const op = operation('renewPayeeOnboardingAddress');
+    const names = responseSchemas(op).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual(
+      ['onboarding', 'payee_organization_id', 'url', 'valid_until'].sort(),
+    );
   });
 });
 

@@ -9,6 +9,7 @@ import {
   useCompany,
   useCompanyTechnicians,
 } from '../../lib/credentials/use-credential-data';
+import { NewSetupAddress } from '../payments/new-setup-address';
 import { shortRef, when } from '../review/labels';
 import { BlockList, OverrideHistory, PlaceBlock } from './block-panel';
 import { CaseLinkSection } from './case-link-section';
@@ -19,7 +20,8 @@ import { TECHNICIAN_STATUS } from './labels';
 import { type RecordBody, RecordScreen } from './record-screen';
 
 /**
- * One company (FIX-OPSW-007 Part 2, P2-5): the company, its administrator's invitation, its
+ * One company (FIX-OPSW-007 Part 2, P2-5): the company, its administrator's invitation, a new
+ * setup address for its account at the payment provider (G-COM-002-11 a), its
  * technicians in every status, its own credentials, its blocks with their history, and its case.
  */
 
@@ -103,6 +105,7 @@ export function CompanyBody({ data, context, userId, onBlock, notice }: RecordBo
         </dl>
       </section>
       <InvitationPanel context={context} contractorId={contractorId} />
+      <NewSetupAddress companyId={contractorId} />
       <Technicians company={data} />
       <section aria-labelledby="credentials-title" data-section="credentials">
         <h2 id="credentials-title">Credentials</h2>

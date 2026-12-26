@@ -14,6 +14,7 @@ authorizeOpsManualAction
 capturePayment
 capturePaymentV2
 checkCaptureAgain
+checkPaymentDisputes
 closeClaim
 closeComplaint
 closeOpsCase
@@ -177,6 +178,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
@@ -185,6 +187,7 @@ resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
 resolveUnmatchedReconciliationItem
+restartParkedEvent
 retirePolicyVersion
 retireSkill
 retireTrade
