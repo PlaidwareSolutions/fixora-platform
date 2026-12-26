@@ -339,6 +339,7 @@ function restoreKept(tx: Transaction, kept: SweepFact): Promise<PaymentProviderF
     amount: kept.fact.amount,
     occurredAt: kept.event.occurredAt,
     echoedOperationId: echoedOperationIdOf(kept),
+    namedRequest: kept.fact.namedRequest,
     dispute: kept.fact.dispute,
   });
 }
@@ -519,7 +520,7 @@ async function decide(
 
 /**
  * G-COM-002-20: a payout report that names no request, about a provider payout that a request's own
- * answer or another report named. It moves nothing (PC-7); a person gets one conflict item that names
+ * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets one conflict item that names
  * the payout, instead of one that names nothing. `undefined`: no request is known for it.
  */
 async function itemOfKnownPayout(

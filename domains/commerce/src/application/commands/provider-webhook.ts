@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import { equals } from '@fixora/money';
 import {
+  type NamedPayoutRequest,
   type PaymentProviderFact,
   type PaymentWebhookFact,
   findCallOfAnswer,
@@ -32,7 +33,13 @@ import { tookNothing } from './capture-attempts.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
-import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
+import {
+  applyPayoutFact,
+  isPayoutFactSubject,
+  lockPayoutRelease,
+  lockRequestsOfHeldReport,
+  namedRequestToKeep,
+} from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -386,7 +393,9 @@ export async function recordProviderWebhook(
 ): Promise<ProviderWebhookOutcome> {
   const { eventId, provider, fact, occurredAt } = checked(delivery);
   // the events, the audit rows and the items carry a correlation: the route's, or a fresh one
-  const run = () => record(runtime, events, tx, { eventId, provider, fact, occurredAt }, payouts);
+  const { named } = delivery;
+  const run = () =>
+    record(runtime, events, tx, { eventId, provider, fact, occurredAt, named }, payouts);
   if (getContext() !== undefined) return run();
   return runWithContext({ correlation_id: runtime.newId() }, run);
 }
@@ -400,6 +409,7 @@ async function record(
     readonly provider: string;
     readonly fact: PaymentProviderFact;
     readonly occurredAt: Date;
+    readonly named: NamedPayoutRequest | null;
   },
   payouts: PayoutRuntime | undefined,
 ): Promise<ProviderWebhookOutcome> {
@@ -432,6 +442,11 @@ async function record(
     isPayoutFactSubject(fact.subject)
       ? await lockPayoutRelease(payouts, tx, ask.operationId)
       : undefined;
+  // G-COM-002-20: before the event is inserted, as every lock of a request is
+  if (payouts !== undefined) {
+    await lockRequestsOfHeldReport(payouts, tx, provider, fact, input.named);
+  }
+  const namedRequest = await namedRequestToKeep(payouts, tx, provider, input.named);
   // FIX-COM-002 Part 12: a dispute joins no ask; its payment is the one whose capture it disputes
   const disputedPaymentId =
     intent === undefined && release === undefined && ask.kind !== 'HELD'
@@ -487,6 +502,7 @@ async function record(
     outcome: fact.outcome,
     amount: fact.amount,
     echoedOperationId: named,
+    namedRequest,
     ask:
       ask.kind === 'RECORDED'
         ? {
