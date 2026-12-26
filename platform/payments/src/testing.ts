@@ -358,6 +358,15 @@ export async function keptCallAnswers(
   return rows.map((row) => row.compared);
 }
 
+/** G-COM-005-13: makes the kept answers of a call look like ones saved before their amount was kept. */
+export async function forgetAnswerAmounts(tx: Transaction, operationId: string): Promise<void> {
+  const { rowCount } = await tx.query(
+    'DELETE FROM platform.payment_call_answer_amounts WHERE operation_id = $1::uuid',
+    [operationId],
+  );
+  if (rowCount === 0) throw new Error('forgetAnswerAmounts: no amount was kept');
+}
+
 /** G-COM-005-9: another attempt of the call answers late, "pending", and names `reference`. */
 export async function keepLateTestAnswer(
   tx: Transaction,

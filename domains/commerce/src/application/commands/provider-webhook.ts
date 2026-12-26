@@ -29,6 +29,7 @@ import {
 } from './advance.js';
 import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { tookNothing } from './capture-attempts.js';
+import { isStepRecorded } from './closed-refund.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import {
@@ -444,10 +445,10 @@ async function record(
     // a dispute whose charge no capture holds, or a call Commerce never asked for (no intent under
     // its operation id)
     outcome = settled('KEPT');
+  } else if (await isStepRecorded(runtime, tx, intent)) {
+    outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else if (intent.resolution === 'RECONCILIATION') {
     outcome = await onIntentWithPerson(runtime, tx, intent, fact, event.id);
-  } else if (intent.resolution === 'APPLIED') {
-    outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else {
     outcome = await onOpenIntent(runtime, tx, intent, fact, source, event.id);
   }
