@@ -1,6 +1,14 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { axe, expectConsoleErrors, signInWithEmailCode, signOut, stub, test } from '../fixtures';
+import {
+  axe,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  signOut,
+  stub,
+  test,
+  openAll,
+} from '../fixtures';
 import { POLICY_ADMIN_ME, POLICY_LIFECYCLE_ME, PoliciesStub, V1_ID, VETO } from '../policies-stub';
 
 /**
@@ -23,8 +31,10 @@ async function enter(page: Page, ps: PoliciesStub, me = POLICY_LIFECYCLE_ME) {
 }
 
 async function ready(page: Page): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1, name: `Policy ${VETO}` })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deletion veto window' })).toBeVisible();
+  await expect(page.locator('.page-head code')).toHaveText(VETO);
   await expect(page.getByRole('heading', { level: 2, name: 'Versions' })).toBeVisible();
+  await openAll(page);
 }
 
 /** Signs out and in again as another staff member (the stub's actor). */
@@ -43,6 +53,7 @@ const lifecyclePosts = (ps: PoliciesStub) =>
   );
 
 async function act(page: Page, id: string, reason?: string): Promise<Locator> {
+  await openAll(page);
   if (reason !== undefined) await page.locator(`#${id}-reason-input`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
@@ -60,7 +71,7 @@ const state = (page: Page, label: string): Locator =>
   page.locator(`[data-version="${label}"]`).getByTestId('version-state');
 
 async function createDraft(page: Page): Promise<string> {
-  await page.getByLabel('Value of vetoWindowHours').fill('48');
+  await page.getByLabel('Value of veto window, in hours').fill('48');
   await panel(page, 'create-version').getByRole('button', { name: 'Review and confirm' }).click();
   await confirm(page, 'create-version');
   await expect(state(page, 'v2')).toHaveText('Draft');

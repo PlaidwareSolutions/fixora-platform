@@ -122,6 +122,9 @@ async function signIn(page: Page): Promise<void> {
 
 const rows = (page: Page) => page.getByTestId('payout-row');
 
+// times are shown in the viewer's own zone; these steps read them in one
+test.use({ timezoneId: 'UTC' });
+
 test('AC: every payout state in words with the amount paid out; the screen derives nothing', async ({
   page,
   checkAccessibility,
@@ -144,7 +147,12 @@ test('AC: every payout state in words with the amount paid out; the screen deriv
     'The payout did not go through. Contact Fixora support',
   ]);
   await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
-  await expect(page.getByTestId('payouts-current')).toContainText('2026-12-01, 14:05 UTC');
+  // the whole work order reference opens in place, by keyboard as by touch
+  const reference = page.getByTestId('work-order-reference').first();
+  await expect(reference.getByText(id(1, '6'))).toBeHidden();
+  await reference.locator('summary').press('Enter');
+  await expect(reference.getByText(id(1, '6'))).toBeVisible();
+  await expect(page.getByTestId('payouts-current')).toContainText('Dec 1, 2026, 2:05 PM UTC');
   await expect(page.locator('main')).not.toContainText(/total|fee|share|%/i);
   await checkAccessibility();
 });
@@ -185,7 +193,7 @@ test('AC: a state newer than this app reads as words with its code, never blank 
   await page.goto('/payouts');
   await expect(rows(page)).toHaveCount(2);
   await expect(page.getByTestId('payout-words')).toHaveText([
-    'Status not known ON_REVIEW',
+    'Status not known: On review',
     'Paid to your company',
   ]);
   await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
@@ -219,16 +227,16 @@ test('AC: a failed re-read keeps the report marked "Not current" and withdraws t
   await signIn(page);
   await page.goto('/payouts');
   await expect(rows(page)).toHaveCount(7);
-  await page.getByRole('button', { name: 'Check with Fixora again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   const stale = page.getByTestId('payouts-stale');
   await expect(stale).toHaveAttribute('data-reason', 'read_failed');
   await expect(stale).toContainText('Not current.');
-  await expect(stale).toContainText('2026-12-01, 14:05 UTC');
+  await expect(stale).toContainText('Dec 1, 2026, 2:05 PM UTC');
   await expect(rows(page)).toHaveCount(7);
   await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
   await expect(page.getByTestId('payouts-live')).toHaveText('The report is not current.');
   await checkAccessibility();
-  await page.getByRole('button', { name: 'Check with Fixora again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByTestId('payouts-current')).toBeVisible();
   await expect(stale).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();
@@ -293,7 +301,10 @@ test('AC: a technician-role member has no Payouts entry, sees the report is not 
   expect(seen).toEqual([]);
 });
 
-test('AC: at 360 px the report fits without page scroll', async ({ page }) => {
+test('AC: at 360 px each payout is a row that fits: neither the page nor the table scrolls sideways', async ({
+  page,
+  checkAccessibility,
+}) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await mock(page, 'contractor_admin', (route) => answer(route, 200, EVERY));
   await signIn(page);
@@ -303,4 +314,14 @@ test('AC: at 360 px the report fits without page scroll', async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+  // the longest value open too, and still a table with its headers for assistive technology
+  await page.getByTestId('work-order-reference').first().locator('summary').click();
+  const table = await page
+    .locator('.table-wrap')
+    .evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth);
+  expect(table).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('table', { name: 'Payouts to your company' })).toBeVisible();
+  await expect(page.getByRole('columnheader')).toHaveCount(5);
+  await expect(page.getByRole('row')).toHaveCount(8);
+  await checkAccessibility();
 });

@@ -4,6 +4,7 @@ import { ROLE_LABEL, ROLE_NOTE, type OrgView, offersSection } from '../lib/org-c
 import { ROUTES } from '../lib/routes';
 import { StateView } from './state-view';
 import { Tile } from './tile';
+import { WorkPicture } from './work-picture';
 
 /** The ways on from the dashboard, in the order a company meets them. Presentation only. */
 const GROUPS = [
@@ -80,7 +81,8 @@ export function OrganizationView({
       );
     case 'none':
       return (
-        <section aria-labelledby="no-org-heading" className="state" data-state="no_organization">
+        <section aria-labelledby="no-org-heading" className="empty" data-state="no_organization">
+          <span className="icon-chip" data-icon="building" aria-hidden="true" />
           <h1 id="no-org-heading">No organization yet</h1>
           <p>
             Your account is not part of a service company on Fixora, so there is nothing to show
@@ -91,7 +93,8 @@ export function OrganizationView({
       );
     case 'ambiguous':
       return (
-        <section aria-labelledby="ambiguous-heading" className="state" data-state="ambiguous">
+        <section aria-labelledby="ambiguous-heading" className="empty" data-state="ambiguous">
+          <span className="icon-chip" data-icon="building" aria-hidden="true" />
           <h1 id="ambiguous-heading">We could not choose your organization</h1>
           <p>
             Your account appears to belong to more than one service company, which this app does not
@@ -102,39 +105,40 @@ export function OrganizationView({
     case 'ready':
       return (
         <>
-          <div className="page-head">
+          <div className="welcome">
             <div>
               <h1 data-testid="organization-name">{view.name}</h1>
               <p className="lead">
                 Your role: <span data-testid="organization-role">{ROLE_LABEL[view.role]}</span>
               </p>
+              {ROLE_NOTE[view.role] === undefined ? null : <p>{ROLE_NOTE[view.role]}</p>}
             </div>
+            <WorkPicture />
           </div>
-          {ROLE_NOTE[view.role] === undefined ? null : <p>{ROLE_NOTE[view.role]}</p>}
-          {GROUPS.map((group) => {
-            const sections = group.sections.filter((section) =>
-              offersSection(view.role, section.href),
-            );
-            return sections.length === 0 ? null : (
-              <section key={group.title} aria-label={group.title}>
-                <div className="section-title">
+          <div className="board">
+            {GROUPS.map((group) => {
+              const sections = group.sections.filter((section) =>
+                offersSection(view.role, section.href),
+              );
+              return sections.length === 0 ? null : (
+                <section key={group.title} aria-label={group.title}>
                   <h2>{group.title}</h2>
-                </div>
-                <ul className="grid">
-                  {sections.map((section) => (
-                    <li key={section.href}>
-                      <Tile
-                        href={section.href}
-                        icon={section.icon}
-                        title={section.title}
-                        note={section.note}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+                  <ul>
+                    {sections.map((section) => (
+                      <li key={section.href}>
+                        <Tile
+                          href={section.href}
+                          icon={section.icon}
+                          title={section.title}
+                          note={section.note}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
         </>
       );
   }

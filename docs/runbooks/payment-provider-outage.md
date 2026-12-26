@@ -82,6 +82,16 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 6. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 
+**An item `PROVIDER_ANSWER_CONFLICT` about a customer record or a company's account** means that the
+provider named two different ones for one request, or one that another request already holds. No money moved. It can appear up to about fifteen
+minutes after a restart: the job finds what a stopped server did not report.
+
+1. Look at the provider for the records that carry the request's id. **Delete neither**, and create no third.
+2. Close the item only when Fixora accepts it (`ResolveReconciliationItem`, or
+   `ResolveUnmatchedReconciliationItem` for a company). Fixora then goes on with the one it had stored.
+3. If the answer is `INTENT_OPEN`, neither is stored, and the homeowner or the company stays on hold. No
+   command says which one is right yet: tell the commerce lead (G-COM-002-9).
+
 ## A check that keeps failing
 
 The worker looks after unfinished payments and payouts every 5 minutes. When a check fails five counted
@@ -106,16 +116,6 @@ and that its log still shows new runs.
 **Example.** Ali waits for $87 and the payment check has failed since 9:00. At about 11:00 the record appears,
 and shows 11:00 as "First failed". The lead mends the fault at 12:00, the record closes at the next good run
 (about 5 minutes; longer when more than 100 payouts wait, or when the worker restarts often), and Ali's payout is checked again.
-
-**An item `PROVIDER_ANSWER_CONFLICT` about a customer record or a company's account** means that the
-provider named two different ones for one request, or one that another request already holds. No money moved. It can appear up to about fifteen
-minutes after a restart: the job finds what a stopped server did not report.
-
-1. Look at the provider for the records that carry the request's id. **Delete neither**, and create no third.
-2. Close the item only when Fixora accepts it (`ResolveReconciliationItem`, or
-   `ResolveUnmatchedReconciliationItem` for a company). Fixora then goes on with the one it had stored.
-3. If the answer is `INTENT_OPEN`, neither is stored, and the homeowner or the company stays on hold. No
-   command says which one is right yet: tell the commerce lead (G-COM-002-9).
 
 ## Verification
 

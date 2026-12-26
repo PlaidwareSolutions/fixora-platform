@@ -1,0 +1,787 @@
+/* The homeowner's own pages, on the shared theme and workspace: only what their blocks cannot say. */
+
+/* one short form or message: a card in the middle of the page */
+.narrow {
+  max-width: 34rem;
+  margin: 1.5rem auto;
+}
+.narrow > .icon-chip,
+.card > .icon-chip:first-child {
+  margin-bottom: 0.75rem;
+}
+.narrow > button {
+  margin-top: 0.75rem;
+}
+
+/* before signing in */
+.front main {
+  max-width: 66rem;
+}
+.front-words {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+.front-card {
+  max-width: 27rem;
+  margin: 1.25rem auto;
+}
+.front-card :is(form, .methods > p) > button {
+  width: 100%;
+  margin-top: 1rem;
+}
+.front-card .actions button {
+  flex: 1 1 10rem;
+}
+.methods > * + * {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.methods > p + p:not(.front-foot) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.front-foot {
+  margin-top: 1.25rem;
+  text-align: center;
+}
+.password-field {
+  position: relative;
+  display: block;
+}
+.password-field input {
+  padding-right: 5.5rem;
+}
+.password-field button,
+.front-card form .password-field button {
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 0.875rem;
+  border-color: transparent;
+  background: none;
+  transform: translateY(-50%);
+}
+.step-words {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.steps-bar {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 0.375rem;
+  margin-bottom: 1.25rem;
+}
+.steps-bar i {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+}
+.steps-bar i[data-done='true'] {
+  background: var(--accent);
+}
+.steps .card h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+@media (min-width: 60rem) {
+  .front-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 27rem);
+    gap: 2.5rem;
+    align-items: center;
+    min-height: 34rem;
+  }
+  .front-hero {
+    align-self: stretch;
+    min-height: 30rem;
+    padding: 2.5rem;
+  }
+  .front-hero .front-words {
+    max-width: 22rem;
+    font-size: 3rem;
+  }
+  .front-hero .house {
+    right: 0;
+    width: min(30rem, 92%);
+  }
+  .front-card {
+    width: 100%;
+    padding: 1.75rem;
+    border: 1px solid var(--card-line);
+    border-radius: 28px;
+    background: var(--card);
+    box-shadow: var(--card-shadow);
+    box-sizing: border-box;
+  }
+  .entry-hero {
+    min-height: 24rem;
+    padding: 3rem;
+  }
+  .entry-hero > :not(.house) {
+    max-width: 27rem;
+  }
+  .entry-hero h1 {
+    font-size: 3.25rem;
+  }
+  .entry-hero p {
+    font-size: 1.125rem;
+  }
+  .entry-hero .house {
+    right: 1.5rem;
+    width: min(27rem, 46%);
+  }
+}
+.front-card > h1:first-child {
+  margin-top: 0;
+}
+a.button.secondary {
+  border: 1px solid var(--field-line);
+  background: var(--quiet);
+  box-shadow: none;
+  color: var(--quiet-text);
+}
+
+/* a message of a state: its picture, what happened, the way on */
+.state > .icon-chip {
+  margin-bottom: 0.625rem;
+}
+.state > h2 {
+  margin-top: 0;
+}
+.facts > .stat > dd {
+  margin: 0;
+}
+
+/* the signed-in pages on a wide window */
+@media (min-width: 64rem) {
+  .home {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-auto-flow: dense;
+    gap: 1.25rem;
+    align-items: start;
+  }
+  .home > * {
+    grid-column: 1;
+    margin-block: 0;
+  }
+  .home > :is(.home-title, .home-address, [data-testid='stale-notice']) {
+    grid-column: 1 / -1;
+  }
+  .home > .home-title {
+    margin-bottom: -0.75rem;
+  }
+  .home > :is([data-testid='passport-card'], [data-testid='enroll-card'], .home-side) {
+    grid-column: 2;
+  }
+  .home > section > h2:first-child {
+    margin-top: 0;
+  }
+  .home > .hero {
+    min-height: 17rem;
+    padding: 2.25rem;
+  }
+  .home > .hero > :not(.house) {
+    max-width: 22rem;
+  }
+  .home > .hero h2 {
+    font-size: 2.75rem;
+  }
+  .home > .hero .house {
+    right: 1rem;
+    width: min(21rem, 48%);
+  }
+  .account-groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    align-items: start;
+  }
+  .account-groups .menu-rows {
+    margin: 0 0 1.25rem;
+  }
+  main .service-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+    gap: 0.875rem;
+  }
+  main .service-rows > li > a:only-child {
+    height: 100%;
+    margin: 0;
+  }
+  /* the menu's last entry is only pushed down when it is "Sign out" */
+  .workspace header.shell li:last-child:not([data-icon='exit']) {
+    margin-top: 0;
+    padding-top: 0;
+  }
+}
+/* between a phone and the side menu: a button opens the menu as a card */
+.has-dock .tablet-menu {
+  display: none;
+}
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  .has-dock .tablet-menu {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 1rem;
+  }
+  .has-dock .tablet-menu .badge {
+    min-width: 1.25rem;
+    margin-left: 0.5rem;
+    padding: 0 0.3125rem;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: #b3261e;
+    color: #ffffff;
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+  .has-dock header.shell .tablet-menu + nav {
+    flex-basis: 100%;
+    margin-top: 0.75rem;
+  }
+  .has-dock header.shell .tablet-menu + nav[data-open='false'] {
+    display: none;
+  }
+  .has-dock header.shell .tablet-menu + nav ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    gap: 0.25rem;
+    padding: 0.5rem;
+    border: 1px solid var(--card-line);
+    border-radius: 22px;
+    background: var(--card);
+    box-shadow: var(--card-shadow);
+  }
+  .has-dock header.shell .tablet-menu + nav li > a,
+  .has-dock header.shell .tablet-menu + nav li > button {
+    justify-content: flex-start;
+    gap: 0.75rem;
+    width: 100%;
+    border-color: transparent;
+    border-radius: 14px;
+    background: none;
+    white-space: normal;
+  }
+  .has-dock header.shell .tablet-menu + nav li > a[aria-current] {
+    background: var(--accent);
+  }
+}
+
+/* a mark a rule keeps on the page */
+.test-mark > details.more {
+  margin: 0 0 0.75rem;
+}
+.test-mark .chip {
+  font-size: 0.75rem;
+}
+
+/* forms and choices */
+.form-page {
+  max-width: 44rem;
+  margin-inline: auto;
+}
+form.card h1,
+.card.narrow h1 {
+  margin: 0;
+}
+.form-page .field + .field {
+  margin-top: 1.25rem;
+}
+.form-page textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.pick p {
+  margin: 0.625rem 0;
+}
+.pick label,
+.yes-no label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  box-sizing: border-box;
+  border: 1px solid var(--field-line);
+  border-radius: 18px;
+  background: var(--field);
+  cursor: pointer;
+}
+.pick label:has(:checked),
+.yes-no label:has(:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.pick-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.yes-no {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+.yes-no legend {
+  margin-bottom: 0.5rem;
+}
+.words {
+  font-size: 1.0625rem;
+  white-space: pre-wrap;
+}
+.foot-links {
+  margin-top: 1.25rem;
+  color: var(--muted);
+}
+.stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.card.stop,
+.card.safety {
+  border-color: var(--ended);
+}
+.card.stop > .icon-chip,
+.card.safety > .icon-chip {
+  background: color-mix(in srgb, var(--ended) 14%, transparent);
+  color: var(--ended);
+}
+.link-rows > li + li,
+.file-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+main .file-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.file-rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0;
+}
+.file-rows progress {
+  width: 8rem;
+  accent-color: var(--accent);
+}
+.capture video {
+  width: 100%;
+  border-radius: 18px;
+  background: #000000;
+}
+@media (min-width: 64rem) {
+  .capture {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-auto-flow: dense;
+    gap: 1.25rem;
+    align-items: start;
+  }
+  .capture > .card {
+    grid-column: 1;
+    margin: 0;
+  }
+  .capture > .guide {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .capture > .send {
+    grid-column: 2;
+  }
+}
+
+/* the pages that are one column of sections: every section is a card, the words above it are its lead */
+.workspace main h1 + p:not([class], [role], [data-testid]) {
+  max-width: 44rem;
+  color: var(--muted);
+}
+.workspace
+  main
+  :is(section, article, form):is([aria-labelledby], [aria-label], [data-testid]):not(
+    .card,
+    .state,
+    .empty,
+    .hero,
+    .pwa-notice,
+    .plain,
+    :has(h1),
+    .card *,
+    .state *,
+    .plain *,
+    section:not(.plain, :has(h1)) *
+  ) {
+  margin: 1rem 0;
+  padding: 1.125rem 1.25rem 1.25rem;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.workspace main :is(section, article) > :is(h2, h3):first-child,
+.workspace main :is(section, article) > div:first-child > :is(h2, h3):first-child {
+  margin-top: 0;
+}
+/* a choice with a box or a dot in front: the whole line is the target */
+.workspace main label:has(> input:is([type='radio'], [type='checkbox'])) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  box-sizing: border-box;
+  border: 1px solid var(--field-line);
+  border-radius: 18px;
+  background: var(--field);
+  cursor: pointer;
+}
+.workspace main label:has(> input:is([type='radio'], [type='checkbox']):checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.workspace main label:has(> input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.workspace main .choices label:has(> input) {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+  gap: 0.3125rem;
+}
+.workspace main .choices label:has(> input:checked) {
+  background: var(--accent);
+}
+main fieldset p {
+  margin: 0.625rem 0;
+}
+/* names and values: a column each where there is room */
+.workspace main dl:not([class]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.875rem 1.5rem;
+  margin: 1rem 0;
+}
+.workspace main dl:not([class]):has(> dt) {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+  gap: 0.625rem 1.25rem;
+}
+.workspace main dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workspace main dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* the disclosure keeps its own marker (FIX-HO-020 A4): the shared sheet draws an arrow instead */
+details.more > summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+}
+details.more[open] > summary {
+  list-style-type: disclosure-open;
+}
+details.more > summary::marker {
+  content: normal;
+}
+details.more > summary::after {
+  content: none;
+}
+
+/* a card inside a card would be a box in a box: a part of a section is set apart by a line */
+.workspace main .plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace main .entries {
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+.entries > li {
+  padding: 0.875rem 0;
+}
+.entries > li:first-child {
+  padding-top: 0;
+}
+.entries > li + li {
+  border-top: 1px solid var(--line);
+}
+.workspace main .plain-rows {
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+.plain-rows > li {
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+.workspace main dl.values,
+.workspace main dl.facts-line {
+  display: grid;
+  gap: 0.375rem 1.25rem;
+  margin: 0 0 0.75rem;
+}
+.workspace main dl.values {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+}
+.workspace main dl.facts-line {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.875rem 1.5rem;
+  margin: 1rem 0;
+}
+@media (min-width: 48rem) {
+  dl.facts-line > .wide {
+    grid-column: span 2;
+  }
+}
+.workspace main :is(.values, .facts-line, dl:not([class])) dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.workspace main .facts-line dd {
+  font-weight: 700;
+}
+.grid.wide-cards,
+.grid.fact-groups {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  align-items: start;
+}
+.workspace main .grid > section {
+  margin: 0;
+}
+.grid.home-links > p {
+  margin: 0;
+}
+.workspace main ul.facts,
+.workspace main ol.facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.facts > li + li {
+  border-top: 1px solid var(--line);
+}
+.facts summary {
+  padding: 0.625rem 0;
+}
+.facts .prov {
+  margin: 0.25rem 0;
+  font-size: 0.8125rem;
+}
+.prov-label {
+  min-height: 0;
+  margin-left: 0.5rem;
+  border-radius: 999px;
+  line-height: 1.5;
+}
+.prov-label > svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: 0;
+}
+.fact-attribute {
+  color: var(--muted);
+}
+.notice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem 1rem;
+}
+.workspace main .notice-head > * {
+  margin: 0;
+}
+[data-testid='preference-channel'] > article {
+  padding: 0.875rem 0;
+}
+[data-testid='preference-channel'] > article + article {
+  border-top: 1px solid var(--line);
+}
+.inner-form,
+[data-testid='record-confirm'] {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.empty.small {
+  padding: 1.25rem 1rem;
+}
+.empty > h2 {
+  font-size: 1.125rem;
+}
+.field-error {
+  display: block;
+  margin: 0.375rem 0 0;
+  color: var(--ended);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+/* a mark a rule keeps: to be read, not to be shouted */
+.workspace main :is(.quiet-mark, p[role='note'], p[data-testid$='not-for-release']) {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.75rem 0;
+  padding: 0.25rem 0.75rem;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--quiet);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.quiet-mark strong {
+  font-weight: 700;
+}
+.workspace main :is(select, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+}
+.form-page .fields p {
+  margin: 0.25rem 0;
+}
+.form-page > button[type='submit'] {
+  margin-top: 1.25rem;
+}
+/* amounts: the name on the left, the money on the right, the last line is the sum */
+.workspace main dl.amounts {
+  margin: 0.75rem 0;
+}
+.amounts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.625rem 0;
+}
+.amounts > div + div {
+  border-top: 1px solid var(--line);
+}
+.amounts dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.amounts[data-testid='payment-price'] > div:last-child dd {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.when {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.workspace main blockquote {
+  margin: 1rem 0;
+  padding: 0.25rem 1.125rem;
+  border-left: 3px solid var(--accent);
+}
+
+/* names of pages start at the same height, with or without a block around them */
+.workspace main h1 {
+  margin-top: 0;
+}
+.workspace .table-wrap > table {
+  display: table;
+  width: 100%;
+}
+.workspace .table-wrap caption {
+  text-align: left;
+}
+.prov-label {
+  border-color: var(--field-line);
+}
+.foot-links {
+  display: inline-block;
+  margin-right: 0.75rem;
+}
+[data-testid='consents'] .entries button {
+  margin-top: 0.75rem;
+}
+@media (min-width: 48rem) {
+  .fields.pairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-testid='consents'] .entries > li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem 1.5rem;
+    align-items: center;
+  }
+  [data-testid='consents'] .entries .notice-head,
+  [data-testid='consents'] .entries details {
+    grid-column: 1 / -1;
+  }
+  [data-testid='consents'] .entries button {
+    margin: 0;
+  }
+  [data-testid='consents'] details.more {
+    margin: 0;
+  }
+}
+
+.front-card .state {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.stat-value {
+  text-wrap: balance;
+}
+.workspace main:has(.form-page) section[data-testid='safety-notice'],
+main:has(.form-page) .test-mark {
+  max-width: 44rem;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+.workspace main .narrow > h1 {
+  margin-bottom: 0.5rem;
+}
+.table-wrap th {
+  text-align: left;
+}
+@media (min-width: 60rem) {
+  .grid.steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 48rem) {
+  .windows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 0.75rem;
+    align-items: stretch;
+  }
+  .windows > .help {
+    grid-column: 1 / -1;
+  }
+  .windows > p > label {
+    height: 100%;
+  }
+}

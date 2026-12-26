@@ -16,9 +16,11 @@ describe('the availability views (FIX-CON-008)', () => {
       />,
     );
     expect(markup.match(/data-testid="window"/g)).toHaveLength(2);
-    expect(markup.indexOf('2026-11-10, 08:00 to 17:00 UTC')).toBeLessThan(
-      markup.indexOf('2026-11-12, 08:00 to 12:00 UTC'),
-    );
+    // the start and the end are each kept whole, so a narrow screen breaks between them
+    const first = '<span>Nov 10, 2026, 8:00 AM</span> <span>to 5:00 PM UTC</span>';
+    const second = '<span>Nov 12, 2026, 8:00 AM</span> <span>to 12:00 PM UTC</span>';
+    expect(markup).toContain(second);
+    expect(markup.split(second)[0]).toContain(first);
   });
 
   it('says calmly that no windows are set', () => {

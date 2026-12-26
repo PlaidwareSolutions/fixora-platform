@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { Front } from '../../../components/front';
 import { StateView, type ViewState } from '../../../components/state-view';
 import { useServices } from '../../../lib/app-context';
 import { ROUTES } from '../../../lib/routes';
@@ -31,11 +32,11 @@ export default function AuthCallbackPage() {
   }, [session, destinations, router]);
   if (failed === undefined) return <StateView state="loading" />;
   return (
-    <>
+    <Front words="Welcome back.">
       <StateView state={failed} pageHeading="Sign in" />
-      <p>
+      <p className="front-foot">
         <Link href={ROUTES.signIn}>Back to sign in</Link>
       </p>
-    </>
+    </Front>
   );
 }

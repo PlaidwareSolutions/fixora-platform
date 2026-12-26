@@ -7,6 +7,7 @@ import { type ReactNode, useSyncExternalStore } from 'react';
 import { type KeptDenial, navigationFor } from '../lib/access';
 import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ShellContext, actionsAllowed } from '../lib/shell-context';
+import { NotForRealData } from './common/not-for-real-data';
 import { MainMenu } from './main-menu';
 import { SignOutButton } from '@fixora/staff-shell';
 
@@ -74,6 +75,7 @@ export function ShellView({
       <header className="shell">
         <span className="brand">Fixora management</span>
         <MainMenu path={path}>
+          <NotForRealData place="menu" />
           <ul>
             {navigationFor(permissions).map((entry) => (
               <li key={entry.path} data-icon={NAV_ICON[entry.path]}>
@@ -88,6 +90,9 @@ export function ShellView({
           </ul>
         </MainMenu>
       </header>
+      <aside className="test-top" aria-label="Test version">
+        <NotForRealData place="page" />
+      </aside>
       <main id="main">
         {offline ? (
           <p className="notice" role="status" data-testid="offline">
