@@ -2,6 +2,7 @@ import type { CurrencyCode, Money, Rate } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import type {
+  DisputeCheckFinding,
   DisputeOutcome,
   DisputeStatus,
   OperationAggregate,
@@ -251,6 +252,8 @@ export interface Dispute {
  * joined by the payment, by the charge one of its captures holds, or by its dispute's reference.
  */
 export interface DisputeReport {
+  /** Commerce's id of the recorded provider event. */
+  readonly id: string;
   /** `null` on a row written before the stage was kept (migration 0149). */
   readonly stage: ProviderDisputeStage | null;
   readonly providerReference: string | null;
@@ -260,6 +263,22 @@ export interface DisputeReport {
   readonly recorded: boolean;
   /** Whether an item about it is still `OPEN`. */
   readonly itemOpen: boolean;
+  /** Fixora's time (database clock) when the report was received. */
+  readonly receivedAt: Date;
+}
+
+/** What the provider showed when a staff member asked for every dispute of a payment (G-COM-005-5). */
+export interface DisputeCheck {
+  readonly finding: DisputeCheckFinding;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+  /** The dispute reports from before that time which were known when the finding was made. */
+  readonly knownReports: number;
+}
+
+export interface NewDisputeCheck extends DisputeCheck {
+  readonly paymentId: string;
+  readonly askedByUserId: string;
 }
 
 export interface NewDispute {
@@ -394,6 +413,12 @@ export interface PaymentRepository {
    * transaction (G-COM-005-3). `undefined` when no capture of that provider holds it.
    */
   lockPaymentOfCapture(
+    tx: Transaction,
+    provider: string,
+    providerReference: string,
+  ): Promise<string | undefined>;
+  /** G-COM-005-8: the payment a recorded dispute belongs to, locked the same way. */
+  lockPaymentOfDispute(
     tx: Transaction,
     provider: string,
     providerReference: string,
@@ -630,6 +655,7 @@ export interface ReconciliationRepository {
    * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute. An
    * `UNMATCHED_DISPUTE` item names no payment, so it counts when its report turned out to be about a
    * dispute of this one (G-COM-004-9).
+   * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
@@ -1018,6 +1044,12 @@ export interface ProviderEventRepository {
   hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
   listDisputeReports(tx: Transaction, paymentId: string): Promise<readonly DisputeReport[]>;
+  /** G-COM-005-5: the database clock, read just before the provider is asked for the disputes. */
+  disputeCheckStart(tx: Transaction): Promise<Date>;
+  /** Append only: what one check found. */
+  recordDisputeCheck(tx: Transaction, input: NewDisputeCheck): Promise<void>;
+  /** The check that started last, or `null` when nobody asked. */
+  latestDisputeCheck(tx: Transaction, paymentId: string): Promise<DisputeCheck | null>;
   /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.

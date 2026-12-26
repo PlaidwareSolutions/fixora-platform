@@ -505,9 +505,24 @@ const press = async (button: Locator): Promise<void> => {
   await button.press('Enter');
 };
 
+/** The texts written into a live region from now on, in order: each is one announcement. */
+async function watchText(region: Locator): Promise<() => Promise<string[]>> {
+  await region.evaluate((el) => {
+    const texts: string[] = [];
+    Object.assign(window, { fixtureTexts: texts });
+    new MutationObserver(() => {
+      if (el.textContent !== '') texts.push(el.textContent);
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+  return () =>
+    region.evaluate(() => (window as unknown as { fixtureTexts: string[] }).fixtureTexts.slice());
+}
+
+/** Fills both fields and leaves the last one: only then is the time judged. */
 async function typeTime(page: Page, start: string, end: string): Promise<void> {
   await page.getByLabel('New time: start (UTC)').fill(start);
   await page.getByLabel('New time: end (UTC)').fill(end);
+  await page.getByLabel('New time: end (UTC)').blur();
 }
 
 test('availability: adding a time moves the focus to it in the list, and taking it out again to the next field', async ({
@@ -560,6 +575,9 @@ test('availability: a time that is past is named before it is added and before i
   await expectAccessible(page, 'a time that is over');
   await add.click();
   await expect(warning).toBeEmpty();
+  await expect(
+    form.getByRole('checkbox', { name: /2020-01-02 15:00.* \(already over\)/ }),
+  ).toBeChecked();
   await typeTime(page, '2090-01-02T15:00', '2090-01-02T23:00');
   await add.click();
   await form.getByRole('button', { name: 'Review and confirm' }).click();
@@ -570,6 +588,72 @@ test('availability: a time that is past is named before it is added and before i
   await done(page).toContainText('times are changed');
   expect(cs.availability.get(technicianId(1))).toHaveLength(2);
   expect(cs.violations).toEqual([]);
+});
+
+test('availability: a time is not judged while it is being typed', async ({ page }) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, workbench(1));
+  const warning = panel(page, 'availability').getByTestId('availability-past');
+  await typeTime(page, '2090-01-02T15:00', '2091-01-02T23:00');
+  const said = await watchText(warning);
+  // the year of the start is typed again, key by key: the field gives 0002, 0020, 0208 and 2089
+  const start = page.getByLabel('New time: start (UTC)');
+  await start.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('208');
+  await expect(start).toHaveValue('0208-01-02T15:00');
+  await page.keyboard.type('9');
+  await expect(start).toHaveValue('2089-01-02T15:00');
+  await start.blur();
+  expect(await said()).toEqual([]);
+  // a time that is past is still said once the field is left
+  await start.fill('2020-01-02T15:00');
+  expect(await said()).toEqual([]);
+  await start.blur();
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  // coming back and leaving again changes nothing, so nothing is said again
+  await start.focus();
+  await start.blur();
+  expect(await said()).toEqual(['The start of this time is in the past.']);
+});
+
+test('availability: a time that ends while the page is open is named, once, and again at the confirmation', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  const at = (time: string): Date => new Date(`2090-01-02T${time}:00Z`);
+  await page.clock.install({ time: at('15:00') });
+  await enter(page, cs, workbench(1));
+  const form = panel(page, 'availability');
+  const warning = form.getByTestId('availability-past');
+  await typeTime(page, '2090-01-02T15:30', '2090-01-02T15:40');
+  await expect(warning).toBeEmpty();
+  const said = await watchText(warning);
+  // the page stays open: the text follows the clock, and is written only when it changes
+  await page.clock.setSystemTime(at('15:35'));
+  await page.clock.runFor(120_000);
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  await page.clock.setSystemTime(at('15:45'));
+  await page.clock.runFor(120_000);
+  await expect(warning).toHaveText('This time is already over.');
+  expect(await said()).toEqual([
+    'The start of this time is in the past.',
+    'This time is already over.',
+  ]);
+
+  // the clock moves and no timer has run yet: the press itself reads the clock
+  await typeTime(page, '2090-01-02T16:00', '2090-01-02T16:10');
+  await form.getByRole('button', { name: 'Add the time to the list' }).click();
+  await page.clock.pauseAt(at('15:59'));
+  await expect(form.getByRole('checkbox', { name: /16:10 UTC$/ })).toBeChecked();
+  await page.clock.setSystemTime(at('18:00'));
+  await form.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('availability-statement')).toContainText(
+    'Already over: 2090-01-02 16:00 UTC to 2090-01-02 16:10 UTC.',
+  );
 });
 
 test('availability: a staff member of the same company is refused in words, and nothing changes', async ({
