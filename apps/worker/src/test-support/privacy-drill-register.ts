@@ -408,7 +408,10 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Platform
   'platform.audit_events': leaves([id({ kept: FD14_3 }), words({ open: AUDIT_WORDS })], {
     set: { resource_type: 'user', resource_id: '{person}' },
-    exempt: { before_summary: 'states and counts', after_summary: 'states and counts' },
+    exempt: {
+      before_summary: 'states, counts and the times a technician can work',
+      after_summary: 'states, counts and the times a technician can work',
+    },
   }),
   'platform.event_redeliveries': none(TECHNICAL, { requested_by_user_id: STAFF }),
   'platform.feature_flag_rollouts': none(CATALOGUE, {

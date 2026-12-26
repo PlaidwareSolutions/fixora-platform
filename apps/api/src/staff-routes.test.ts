@@ -168,6 +168,8 @@ const POWER_ACTIONS = [
   'resolveReconciliationItem',
   // G-COM-004-9 (plan D-8): as resolveReconciliationItem, for a report that matches no payment
   'resolveUnmatchedReconciliationItem',
+  // G-PROD-006-2 (owner decision 2026-12-25, statement 2; as requestEventRedelivery)
+  'restartParkedEvent',
   'retirePolicyVersion',
   // FIX-SUP-007 (OD-W8-24 A, adopted and reported in founder round 23): retiring a trade or a skill
   // changes a governed value (what can be chosen), so it is a power action; the founder is told
