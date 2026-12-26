@@ -14,6 +14,12 @@ const ring = (link: Locator) =>
     return { ring: style.outlineColor, width: style.outlineWidth, fill: style.backgroundColor };
   });
 
+const box = async (at: Locator) => {
+  const found = await at.boundingBox();
+  if (!found) throw new Error('not on the page');
+  return found;
+};
+
 test('narrow: the menu opens from its button, Escape gives the focus back, another page and Back leave it closed', async ({
   page,
 }) => {
@@ -60,4 +66,31 @@ test('wide: every entry shows without a button, and the ring on the current one 
   const seen = await ring(current);
   expect(parseFloat(seen.width)).toBeGreaterThan(0);
   expect(seen.ring).not.toBe(seen.fill);
+});
+
+test('320 px with text at 200%: the brand keeps its words whole, the button takes the next line', async ({
+  page,
+}) => {
+  await stub(page, STAFF_ME);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/manage');
+  await signInWithEmailCode(page);
+  const brand = page.locator('header.shell .brand');
+  const button = page.getByRole('button', { name: 'Menu', exact: true });
+  await expect(button).toBeVisible();
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  const name = await box(brand);
+  const menu = await box(button);
+  expect(menu.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+  // two words, two lines at most
+  expect(name.height).toBeLessThan(130);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(320);
+});
+
+test('a button after a field stands clear of it', async ({ page }) => {
+  await stub(page, STAFF_ME);
+  await page.goto('/manage');
+  const field = await box(page.locator('main form input').first());
+  const go = await box(page.locator('main form input + button').first());
+  expect(go.y - (field.y + field.height)).toBeGreaterThanOrEqual(15);
 });
