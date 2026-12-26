@@ -8,6 +8,7 @@ assignRole
 capturePayment
 capturePaymentV2
 checkCaptureAgain
+checkPaymentDisputes
 closeClaim
 closeUserAccount
 configureIntegration

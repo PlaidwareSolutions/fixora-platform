@@ -722,7 +722,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       expect(await told(of)).toHaveLength(1);
     });
 
-    /** G-COM-005-30: only a dispute says that the hold was charged. It names the hold, no request. */
+    /** G-COM-005-27: only a dispute says that the hold was charged. It names the hold, no request. */
     const disputed = (of: Asked, disputes = of.hold, over: Parameters<typeof report>[1] = {}) =>
       report(of, {
         disputes,
@@ -737,7 +737,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       ['after the read', false],
       ['after the read', true],
     ] as const)(
-      'G-COM-005-30: a dispute names the hold %s (own answer lost: %s): the payment cannot end, no new card, and its alert stays',
+      'G-COM-005-27: a dispute names the hold %s (own answer lost: %s): the payment cannot end, no new card, and its alert stays',
       async (when, lost) => {
         const of = lost ? await lostAnswer() : await wronglyHeld();
         if (when === 'before the read') await disputed(of);
@@ -752,7 +752,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       },
     );
 
-    test('G-COM-005-30: the dispute comes after the payment ended: no new card is held', async () => {
+    test('G-COM-005-27: the dispute comes after the payment ended: no new card is held', async () => {
       for (const lost of [false, true]) {
         const of = lost ? await lostAnswer() : await wronglyHeld();
         const read = await look(of, shows(of, 'DECLINED'));
@@ -766,7 +766,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       }
     });
 
-    test('G-COM-005-30: the dispute comes after the new card was entered and before it is sent: nothing is held', async () => {
+    test('G-COM-005-27: the dispute comes after the new card was entered and before it is sent: nothing is held', async () => {
       const of = await wronglyHeld();
       const read = await look(of, shows(of, 'DECLINED'));
       await confirm(of, read.id);
@@ -778,7 +778,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       expect((await paymentOf(again.paymentId)).state).not.toBe('AUTHORIZED');
     });
 
-    test('G-COM-005-30: a dispute of another charge, or one the provider declined, stops nothing', async () => {
+    test('G-COM-005-27: a dispute of another charge, or one the provider declined, stops nothing', async () => {
       const of = await wronglyHeld();
       await disputed(of, 'pi_somebody_else');
       await disputed(of, of.hold, { outcome: 'DECLINED' });
@@ -788,7 +788,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       await expect(asked(of.job)).resolves.toBeDefined();
     });
 
-    test('G-COM-005-30: a reference of one provider says nothing about the same one of another', async () => {
+    test('G-COM-005-27: a reference of one provider says nothing about the same one of another', async () => {
       const of = await wronglyHeld();
       await disputed(of);
       const ask = (provider: string) =>

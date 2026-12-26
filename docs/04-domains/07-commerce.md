@@ -635,6 +635,8 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 6. **The payment stays `DISPUTED`.** When 2 holds, and only then, the payout rule treats the payment as captured, so neither `DISPUTE_RECORDED` nor `PAYMENT_NOT_CAPTURED` is given. In every other case a `DISPUTED` payment gives both. Any other payment state still gives `PAYMENT_NOT_CAPTURED`.
 7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
 
+**Statements 2a, 2c and 5 are changed** by the amendment "disputes that the reports cannot settle" at the end (G-COM-005-5, G-COM-005-8).
+
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
 
 # Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
@@ -822,6 +824,34 @@ Approved by the engineering lead: a recommended option taken under the part-owne
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
 
+# Amendment 2026-12-24: disputes that the reports cannot settle (G-COM-005-5, G-COM-005-8; sections 5, 7, 8 and 15)
+
+**Status: in force for test money only.** Statements 3, 5 and 6 are lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24. They are not a separate answer of the owners, and are looked at again before live keys. Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Disputes that the reports cannot settle". It changes statements 2a, 2c and 5 of "the payout after a dispute has ended"; the rest of that amendment is unchanged.
+
+**Example.** The provider says the homeowner lost a $300 dispute, and later says they won it. Fixora cannot tell which is true now. A staff member asks the provider. If it shows every dispute of that charge as `WON`, another staff member can release the payout.
+
+1. **A second dispute is recorded.** One more dispute of a `DISPUTED` payment is recorded beside the first, with its own amount, item and events. The payment's state does not move. Its amount may not be more than was captured.
+2. **Several disputes, by the reports alone.** The payout is allowed only when every recorded dispute ended `WON`, each judged by its own reports as in 2b and 2c. One dispute's win says nothing about another. A report that names a recorded dispute, but no charge that a capture holds, belongs to that dispute's payment.
+3. **Reports that contradict each other settle nothing.** Another outcome for a closed dispute, or a report that shows it open at or after its win, refuses the payout. No later report lifts that, not even `WON` after `LOST`. Only a staff check does.
+4. **The staff check.** A staff member with `payment.reconcile`, two factors and a sign-in within 15 minutes asks, with a reason, for a `DISPUTED` payment. After the commit, Fixora reads the provider's own list of every dispute of each captured charge. It sends nothing about a dispute, moves no money and no state, and publishes no event. The finding is recorded and never changed:
+
+   | Finding | What the provider showed | The payout |
+   | --- | --- | --- |
+   | `ALL_WON` | The whole list was read. It holds exactly the disputes Fixora knows, and each is won | The disputes no longer refuse it |
+   | `OPEN`, `LOST`, `OTHER` | At least one dispute has that standing | Refused |
+   | `UNKNOWN_DISPUTE` | A dispute that no report told Fixora about | Refused |
+   | `MISSING_DISPUTE` | A dispute Fixora knows is not on the list | Refused |
+   | `NOT_READ` | The list failed, changed while it was read, or was not read to its end. Also when it showed `ALL_WON` but a report that came in meanwhile does not fit that | Refused |
+
+5. **The latest check decides.** The latest is the one that started last. `ALL_WON` outranks the reports the check saw, whatever their order, and nothing else. A report received later is judged by itself: it must be about a dispute the check covered and agree with the win. Otherwise the payout is refused again, an item tells a person, and only a new check can lift it. A report received before the check but saved after it refuses the payout until a new check, and an item tells a person, also when the report agrees with the win. A check that finds anything else refuses the payout, also when the reports alone would allow it.
+6. **Two people.** Whoever asked for any check of a payment whose finding was recorded may not release, retry, repeat or start again its payout: `SECOND_PERSON_NEEDED`, as for whoever closed an item. The payer and members of the paid company may not ask for a check.
+7. **Everything else still applies.** Every item about the dispute must be closed, and every other release check must pass. The whole rule is read at evaluation, at release, on a retry and again just before the provider is called.
+8. **What staff see.** `GetPayment`, the staff view, answers `dispute_check`: the finding, its time and `allows_payout`, or `null`. `allows_payout` is false as soon as a later report takes an `ALL_WON` away. An ask whose read was lost (the server stopped in between) records nothing: an earlier check then still decides, and staff ask again. It never holds the provider's reference.
+
+- **Section 7, Command contract.** `CheckPaymentDisputes` (Mutation): statement 4. `POST /api/v1/manage/payments/{paymentId}/disputes/check`, answered 202, with the payment's expected version, an idempotency key and a reason. A payment that is not `DISPUTED` is refused (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, `NOT_DISPUTED`). A repeated key reads nothing again.
+
+**Not covered.** A dispute that ended `LOST` or `OTHER` (G-COM-005-6). A dispute whose report never arrives: the check finds it (`UNKNOWN_DISPUTE`), but only a report can record it. A payout withheld at the last check: staff start it again (`StartPayoutAgain`, G-COM-005-9). Refunds after a dispute, wording for customers, evidence sent to the provider, and anything for real money.
+
 # Amendment 2026-12-24: starting a refused or withheld payout again (G-COM-005-9, rules C and D; section 7)
 
 **Status: in force for test money only; looked at again before live keys.** Rule C is a part-owner's answer. Rule D and point 4 are recommended options that the lead took under the part-owner's standing instruction of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Implementation record: `docs/implementation/FIX-COM-002-plan.md`, Part 20. It changes "no command moves it" in the amendments above for the cases below only.
@@ -958,7 +988,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **No declined card is announced,** because no card was declined.
 - **Fixora does not cancel the hold.** Staff cancel it at the provider, or wait until it lapses.
 - **Later reports** about that hold move nothing and open an alert.
-- **A reported charge of a hold Fixora never recorded.** Fixora charges only a hold it recorded, so somebody or something else charged the card. The payment gets one open item at once (`PROVIDER_ANSWER_CONFLICT`), also when the report names only the hold. While that report exists the payment cannot end this way, no new card is held for the job, and the last open item about it cannot be closed (`REQUEST_STUCK`), also after the payment ended. No command settles it yet (register G-COM-005-15). **Since 2026-12-25 a dispute that names the hold counts the same** (G-COM-005-30), because only a charge can be disputed. A dispute opens no item on this payment: when it comes after the payment ended, a person finds it only as an item about an unmatched dispute, about a day later.
+- **A reported charge of a hold Fixora never recorded.** Fixora charges only a hold it recorded, so somebody or something else charged the card. The payment gets one open item at once (`PROVIDER_ANSWER_CONFLICT`), also when the report names only the hold. While that report exists the payment cannot end this way, no new card is held for the job, and the last open item about it cannot be closed (`REQUEST_STUCK`), also after the payment ended. No command settles it yet (register G-COM-005-15). **Since 2026-12-25 a dispute that names the hold counts the same** (G-COM-005-27), because only a charge can be disputed. A dispute opens no item on this payment: when it comes after the payment ended, a person finds it only as an item about an unmatched dispute, about a day later.
 - **A read that comes back after the ending.** A colleague's `READ`, asked later than the confirmed one, can answer after the payment ended. When it does not show the hold gone, it is no proof that it is: no new card is held, and a person gets an open item (`PROVIDER_OUTCOME_UNKNOWN`). Closing it after a look at the provider lets a new card through.
 - **Section 8 and section 15.** As in the amendments above. The audit record names the read and who confirmed it.
 - **Not covered.** A hold the provider reported without a reference, two different holds for one request (also when the call's own answer names the second one as still pending), and a raise of a hold: a person keeps the item. A second hold reported without naming the request or the first hold is not seen, so the payment can end beside it (register G-COM-005-15, before live keys). When the wrong hold is reported as charged only after a new card was held, nothing stops the charge of that new card (register G-COM-005-24, before live keys).

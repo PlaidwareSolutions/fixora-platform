@@ -12,6 +12,7 @@ import { isRecord } from '@fixora/shared-types';
 import {
   isProviderReference,
   readCustomerReferenceAnswer,
+  readDisputeListAnswer,
   readMoneyCallAnswer,
   readOnboardingAddress,
   readPayeeOnboardingAnswer,
@@ -24,6 +25,7 @@ import {
   type MarketplacePayoutProvider,
   type MoneyCallStatus,
   PAYEE_STATUSES,
+  type PaymentDisputeStanding,
   type PaymentGateway,
   type StatusAnswer,
   isMutatingOperation,
@@ -58,7 +60,10 @@ export type PortOutcome =
   | 'ALREADY_ENDED'
   /** A success that states `PORT_SUITE_OTHER_AMOUNT` instead of the amount asked for. */
   | 'OTHER_AMOUNT'
-  /** A search for a lost record: exactly one record carries the operation id, or two do. */
+  /**
+   * A search for a lost record: exactly one record carries the operation id, or two do. A list of a
+   * charge's disputes: one that is won, or that one and one that is still open.
+   */
   | 'FOUND'
   | 'SEVERAL'
   | ProviderFailureCode;
@@ -83,6 +88,7 @@ export interface PortSuiteHost {
     readonly capture: string;
     readonly refund: string;
     readonly payout: string;
+    readonly dispute: string;
   };
   /** Fresh ports that will give this outcome to the next call of this method. */
   prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest;
@@ -221,6 +227,28 @@ function searchAnswers(reference: 'customer' | 'payee'): MethodCases['answers'] 
   return { FOUND: read(1), SEVERAL: read(2), NOT_FOUND: read(0) };
 }
 
+/**
+ * Every dispute of one charge (G-COM-005-5), read to its end. A payout can go on this answer, so an
+ * open dispute is never left out and never shown as won.
+ */
+function disputeAnswers(): MethodCases['answers'] {
+  const read =
+    (...standings: readonly PaymentDisputeStanding[]) =>
+    (answer: unknown, references: References) => {
+      const valid = readDisputeListAnswer(answer);
+      assert.ok(valid.complete, 'the list was read to its end');
+      assert.deepEqual(
+        valid.disputes.map((one) => one.standing),
+        standings,
+        'every dispute, each as the provider shows it',
+      );
+      if (standings.length > 0) {
+        assert.equal(valid.disputes[0]?.providerReference, references.dispute, 'the dispute read');
+      }
+    };
+  return { FOUND: read('WON'), SEVERAL: read('WON', 'OPEN'), NOT_FOUND: read() };
+}
+
 /** A provider may decline without making an object, so only a decline may name none. */
 function assertReference(stated: string | null, expected: string, status: MoneyCallStatus): void {
   if (status === 'DECLINED' && stated === null) return;
@@ -303,6 +331,11 @@ const CASES: Readonly<Record<PortMethod, MethodCases>> = {
     call: ({ gateway }, { capture }) =>
       gateway.getPaymentStatus({ subject: 'CAPTURE', providerReference: capture }, CONTEXT),
     answers: readAnswers(['CAPTURE'], AMOUNTS.capture, 'capture'),
+  },
+  listDisputes: {
+    call: ({ gateway }, { capture }) =>
+      gateway.listDisputes({ disputedReference: capture }, CONTEXT),
+    answers: disputeAnswers(),
   },
   findCustomerReferences: {
     call: ({ gateway }, { payee }) =>

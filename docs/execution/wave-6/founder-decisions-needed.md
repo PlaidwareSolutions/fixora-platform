@@ -1075,6 +1075,8 @@ A dispute report finds its payment by the charge it names. One that names no cha
 
 Fixora records one dispute per payment and one outcome per dispute. When the provider reports a second dispute of the same charge, or `LOST` after `WON`, the report is refused and a person gets a `PROVIDER_FACT_REFUSED` item. **Now (fails closed):** the payout is refused from then on, also after the item is closed, and no command lifts it. The payment screen does not show the second dispute or the new outcome. **Remedy:** record both, with the states and events they need, by a dated amendment to the Commerce specification. Owner: the lead.
 
+**Built 2026-12-24 for test money (plan `docs/implementation/FIX-COM-005-plan.md`, section "Disputes that the reports cannot settle", on its branch; Commerce amendment of the same date).** A second dispute is recorded beside the first. A changed outcome is still refused with an item, and the payout waits; a staff member can now ask the provider for every dispute of the payment (`CheckPaymentDisputes`). Only when it shows all of them won may another person release the payout. **Three rules, each lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24, not a separate answer:** (a) the provider's current record may outrank older or same-second reports, but only through that check, never by a report alone; (b) whoever asked is refused the release; (c) test money only. **Stays open and blocks live keys:** the owners look at the three rules again, and the check runs once against the Stripe sandbox. A lost dispute still waits for G-COM-005-6.
+
 ### G-COM-005-6 Who bears a lost dispute, and the provider's dispute fee (owner, with counsel; raised by the ended-dispute amendment of 2026-12-24; links OD-COM-003-03, OD-W6-13, FD-11 F-6). **Blocks live keys.**
 
 When the homeowner wins, the bank takes the money back and the provider may charge a fee. **Now (fails closed):** the contractor's payout stays refused, and nothing is charged to anyone. If the payout was already sent, nothing takes it back. **Question for the owner:** when a homeowner wins a dispute, who carries the loss and the fee: Fixora, the contractor, or a split by the reason of the dispute? No option is recommended here: it depends on the contractor agreement and on counsel.
@@ -1086,6 +1088,8 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 **Remedy, before live keys.** (1) Check in the Stripe sandbox which events follow a win, in what order and with what status. (2) Proposed, not built: the adapter reads an update whose status is `won`, `lost` or `warning_closed` as the matching closing stage. It needs no migration and no published contract change; it does change the mapping in ADR-0021 SC-6, so it needs a dated note there. An update that really shows the dispute open still refuses. Late updates must not simply be ignored. Owner: the lead.
 
 **Two rare refusals stay silent** (nothing is sent, and nobody is told): a second "won" report dated earlier than the first, which makes an update in between count as later than the win; and an update for the same dispute that names no charge, or one Fixora does not hold, which is kept without the payment. The remedy above should cover both.
+
+**Built 2026-12-24 for test money, with G-COM-005-5 (same plan section and amendment).** An update that says the dispute is closed is read as its closing. An update that shows it open at or after a win still refuses the payout, and the staff check of G-COM-005-5 can end that. Both silent refusals now tell a person. **Stays open and blocks live keys:** part (1) of the remedy, the sandbox run, is not done, so the mapping is not proven against Stripe.
 
 ### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
@@ -1211,6 +1215,10 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed. The payout is `FAILED`, but staff cannot retry it (`EARLIER_REQUEST_UNDECIDED`): the call's last answer is about Ben's request and says nothing about Ana's. **Now:** no money can go out twice; the payout waits, and no command pays it. **What would settle it:** Stripe's own record of every payout named for that request, read by Fixora, showing that each one failed. **Likely remedy:** the read and confirm of G-COM-005-9 (pull request #823). It covers only a payout that is still `RELEASE_PENDING`, so it must also take a `FAILED` one in this state. Not a looser guard. **Deadline:** before live keys. Owner: the lead.
 
+### G-COM-005-23 A payout the provider was too busy for stays stuck when its releaser judged a dispute (lead item; raised by the second review of #826, 2026-12-25). **Blocks live keys.**
+
+Ana releases $400 and Stripe is too busy. Then the homeowner disputes the charge, and Ana asks for a check of the disputes, or closes the item about it. The dispute ends in the company's favour. Ben cannot send the same request again: that is refused for everybody, because Ana released it and also judged the dispute (`SECOND_PERSON_NEEDED`). Ben cannot start it again either: nobody knows whether Ana's request reached Stripe (`EARLIER_REQUEST_UNDECIDED`). **Now:** no money can go out twice; the payout waits, and while Stripe reports nothing about it no command pays it. **Avoided by** letting somebody else ask for the check and close the items (`docs/runbooks/payment-dispute-item.md`). **What would settle it:** a rule for who may send the same request again in this case, or proof from Stripe that the first request never went out (way 2 of G-COM-005-9, not built). Not a looser guard. **Deadline:** before live keys. Owner: the lead.
+
 ### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
 
 Dana approves a new total of $185.50 while her card holds $125.00. Her card has no room for more, so the provider declines the raise. **Now:** the page says so plainly, and she can try again on the same card or ask support. She cannot use another card: the held payment stays the one live payment of the job, and nothing moves the job to a new one. The charge stays refused (`HOLD_NOT_CURRENT`), so no wrong amount is charged, but the job cannot be paid. **Likely remedy:** release the hold (G-COM-004-1, step 2), then a new payment with another card for the new total. It needs a plan for the time between the two. Owner: the lead.
@@ -1299,7 +1307,7 @@ Example: staff refund $50, and Stripe answers that it did not take the request. 
 
 **Today:** only a person's `READ` (`ReconcilePayment`) sends such a request again; the background job and a repeated key do not. The checks before a send (the job, reports, earlier requests, what may still be refunded) apply, but none looks at the time. The page tells staff to look at the provider first when the first try is older than 24 hours. A payout, a customer record and a company account have a limit: 23 hours from the first claim, checked in the claim by the database's clock. **Remedy, not built:** the same limit for these three requests, and a rule for what ends such a request after it. Owner: the lead.
 
-### G-COM-005-30 A new card could be held although a dispute showed that the wrong hold was charged (lead item; found by the join of #826, 2026-12-25). **Built 2026-12-25 for test money.**
+### G-COM-005-27 A new card could be held although a dispute showed that the wrong hold was charged (lead item; found by the join of #826, 2026-12-25). **Built 2026-12-25 for test money.**
 
 Example: Fixora asks for $300, the provider holds $280, and that hold is charged. The homeowner's bank disputes the $280, and only the dispute reaches Fixora. A read then shows the hold as cancelled. Until now staff could end the payment, and the homeowner could enter a card again: two charges for one job were possible.
 
@@ -1312,6 +1320,10 @@ Example: Fixora asks for $300, the provider holds $280, and that hold is charged
 - The dispute names no payment of the provider's, only the charge made from it (Stripe's `ch_`): Fixora does not recognise the hold.
 
 Owner: the lead.
+
+### G-COM-005-28 A payment whose refund was withdrawn can never release its payout (lead item; found at the join of #826, 2026-12-25; the rule is older). **Blocks live keys.**
+
+Example: staff ask for a refund of $50, Fixora stops it before it is sent, and staff withdraw it. The homeowner got nothing back, and the full payout is owed to the contractor. The release is refused with `REFUND_RECORDED`, because the rule refuses while any refund is recorded, whatever became of it. **Harm:** no money leaves, but the contractor stays unpaid and no staff command helps. **Today (fails closed):** the payout stays where it is. **Remedy, not built:** the rule leaves out a refund that is proven never to have been paid: withdrawn before it was sent, or shown as not paid by a confirmed read. The state `FAILED` alone is not that proof, because a declined refund can be reported as paid later. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
