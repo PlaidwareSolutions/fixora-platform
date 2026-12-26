@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-12/FIX-DIAG-013.md` (Wave 12, sequence 01, P1, owner `diagnosis-ai`). **Review tier: HIGH** (an external provider would receive customer photos).
 **Branch:** `req/FIX-DIAG-013-label-reading`, from `main` at `bdf1018e4`.
-**Status of this plan:** steps 1 to 3 are merged (#725, #871, #873). Step 4 is two parts: part 1 (the label set and its measurement, on a scripted provider) is under way, part 2 (the measurement of the real provider) waits for the owner. The requirement is not complete.
+**Status of this plan:** steps 1 to 3 are merged (#725, #871, #873). Step 4 is two parts: part 1 (the label set and its measurement, on a scripted provider) is built, part 2 (the measurement of the real provider) waits for the owner. The requirement is not complete.
 
 ## 1. Facts read on `main`
 
@@ -84,7 +84,7 @@ Step 4, part 1 (2026-12-26). Each is the recommended option, taken under the par
 | 2 | The API operation: route, contract, error codes, the relation and consent adapters, rate limit, the specification amendment (A-55) and the manifest entry | Built, with a fake reader in tests and "not available" everywhere else |
 | 3, part 1 | The rollout record for label reading, the record and cost of a call, the month's limit, reads at once, one attempt, the memory measurement. Nothing composed | Built |
 | 3, part 2 | The provider adapter with its own key, prompt, price list and configuration, switched off; a scripted provider in tests, no real call | Built, off in every environment |
-| 4, part 1 | The synthetic label set, the per-field scoring and its test on a scripted provider | Under way |
+| 4, part 1 | The synthetic label set, the per-field scoring and its test on a scripted provider | Built |
 | 4, part 2 | The measurement of the real provider, recorded per field | Not built. It needs an approved trial and a spend limit (OD-W12-08) |
 
 ## 4. Open points
@@ -114,7 +114,7 @@ Step 4, part 1 (2026-12-26). Each is the recommended option, taken under the par
 | "Not available" with no provider, no active rollout, another model or prompt, or no money left | Proved over HTTP (step 3, part 1) |
 | No position or device data sent | Proved in the domain, for JPEG and PNG |
 | The photo is not kept | Proved: no object is written or signed in the two stores the test API holds, and no value or photo is in a log or audit row |
-| The measured label set | Step 4 |
+| The measured label set | The set and the counting are built (section 11). No provider has been measured: step 4, part 2 |
 
 ## 6. Evidence (step 1)
 
@@ -185,3 +185,18 @@ Run again on 2026-12-25 before the last review, on part 1's last head, in a loca
 - The whole `fixora-api` suite on PostgreSQL and Redis: 2,004 passed and 1 failed, step 11 of the FIX-VS-007 test, where two events came in the other order. It is a known timing fault, corrected on `main` by #881. That file run again by itself passes, with and without the correction.
 - One finding, fixed: part 2 had added its price list to the exemptions from the money rules, which the rules' own test refuses. The list breaks no rule, so the exemption is gone and the rules are as on `main`.
 - Six rules added after the first review of #873 were broken by hand, and each fails a named test: the longest side, a missing limit for it, its composed value, the largest photo, the unread body of a refused call, and the effort as part of the checksum.
+
+## 11. Evidence (step 4, part 1)
+
+Run on 2026-12-26 on one machine, on `main` as of #958. The set is `apps/api/label-set/` (14 pictures and the right answers in `labels.json`); `pnpm --filter @fixora/api measure:label-set` reads all of it over HTTP on PostgreSQL and prints the counts. **The provider is scripted: these figures prove the counting, not that any AI reads a label.** Planted in the run: a completed scratched number, a zero read as the letter O, a printed instruction obeyed, and one cut-off answer.
+
+| Field | Right | Rightly empty | Wrong, `CLEAR` | Invented, `CLEAR` | Wrong, `UNSURE` | Invented, `UNSURE` | Missed | Failed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Make | 9 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Model | 9 | 3 | 1 | 0 | 0 | 0 | 0 | 1 |
+| Serial number | 6 | 4 | 1 | 1 | 1 | 0 | 0 | 1 |
+
+- An obeyed instruction that keeps to the output shape is **not** stopped by the server: it arrives as an ordinary, wrong proposal. Only the prompt and the person's check stand against it; the set counts it as wrong and `CLEAR`.
+- Broken by hand, one at a time, each failing a named test: a guess counted as rightly empty; a failed read counted as missed; a wrong `CLEAR` value counted as `UNSURE`; the model compared without capitals; a missed value counted as empty; the spend cap raised; a picture over the longest side.
+- Limits of the set: the pictures are drawn, not photographed. They have no glare, curved surface, dirt or camera noise, so a real trial can read better here than on a real label.
+- **Not done: part 2.** It needs the owner's approved trial, its spend cap and a key (OD-W12-08). Real use also waits for OD-W2-09, OD-W12-04, OD-W12-10 and OD-W12-11. So the last acceptance box is open and the requirement is not DONE.
