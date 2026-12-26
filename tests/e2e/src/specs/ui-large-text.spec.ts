@@ -119,6 +119,7 @@ for (const how of ['page', 'browser'] as const) {
       `/maintenance?property=${propertyId}`,
       `/history?property=${propertyId}`,
       '/waitlist',
+      '/calendar',
       '/notifications',
       '/account/privacy',
       '/account/preferences',

@@ -1,0 +1,269 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+
+import {
+  type CalendarVisit,
+  type Day,
+  addDays,
+  calendarVisits,
+  dayOf,
+  dayText,
+  firstDay,
+  isDay,
+  nextVisitDay,
+  weekOf,
+} from '../../lib/calendar/days';
+import { calendarFile, calendarFileName } from '../../lib/calendar/file';
+import { ROUTES } from '../../lib/routes';
+import { statusWords, tradeName } from '../../lib/services/words';
+import { windowLabel } from '../booking/booking-views';
+import { Protected } from '../protected';
+import { ServicesNotRead } from '../services/not-read';
+import { ServicesOfHomes } from '../services/of-homes';
+import { type Part, StaleParts } from '../stale-parts';
+
+const HEADING = 'Your calendar';
+const FULL: Intl.DateTimeFormatOptions = { weekday: 'long', month: 'long', day: 'numeric' };
+
+/** Hands the file to the browser, which asks the person or saves it; the link never enters the page. */
+function save(visit: CalendarVisit): void {
+  const url = URL.createObjectURL(
+    new Blob([calendarFile(visit, new Date())], { type: 'text/calendar;charset=utf-8' }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = calendarFileName(visit);
+  link.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 10_000);
+}
+
+function VisitCard({
+  visit,
+  onSave,
+}: {
+  readonly visit: CalendarVisit;
+  readonly onSave: (visit: CalendarVisit) => void;
+}) {
+  return (
+    <li className="card" data-testid="calendar-visit">
+      <h3>{tradeName(visit.row.tradeCode)}</h3>
+      <p>
+        <span className="chip" data-tone="good">
+          {statusWords(visit.row)}
+        </span>
+      </p>
+      <p>
+        <strong>{windowLabel(visit.window, visit.zone)}</strong>
+      </p>
+      <p className="help">{visit.row.home.address}</p>
+      <p className="actions">
+        <Link href={ROUTES.diagnoseRequest(visit.requestId)} className="button">
+          View service
+        </Link>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            onSave(visit);
+          }}
+        >
+          Save to my own calendar
+        </button>
+      </p>
+      <p className="help">
+        A saved copy does not change by itself. This page shows the current time.
+      </p>
+    </li>
+  );
+}
+
+/** The week strip, the chosen day and its visits (the founder's mobile calendar). */
+export function CalendarView({
+  visits,
+  today,
+  onSave = save,
+}: {
+  readonly visits: readonly CalendarVisit[];
+  readonly today: Day;
+  readonly onSave?: (visit: CalendarVisit) => void;
+}) {
+  const [chosen, setChosen] = useState<Day | undefined>(undefined);
+  const day = chosen ?? firstDay(visits, today);
+  const next = nextVisitDay(visits, day);
+  const ofDay = visits.filter((visit) => visit.day === day);
+  const count = (one: Day) => visits.filter((visit) => visit.day === one).length;
+  return (
+    <>
+      <section className="card" aria-label="Choose a day">
+        <div className="calendar-head">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setChosen(addDays(day, -7));
+            }}
+          >
+            <span aria-hidden="true">‹</span>
+            <span className="unseen">Previous week</span>
+          </button>
+          <strong data-testid="calendar-month">
+            {dayText(day, { month: 'long', year: 'numeric' })}
+          </strong>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setChosen(addDays(day, 7));
+            }}
+          >
+            <span aria-hidden="true">›</span>
+            <span className="unseen">Next week</span>
+          </button>
+        </div>
+        <ul className="calendar-week">
+          {weekOf(day).map((one) => {
+            const visitsThen = count(one);
+            return (
+              <li key={one}>
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-pressed={one === day}
+                  aria-current={one === today ? 'date' : undefined}
+                  data-visits={visitsThen > 0}
+                  onClick={() => {
+                    setChosen(one);
+                  }}
+                >
+                  <span aria-hidden="true">{dayText(one, { weekday: 'narrow' })}</span>
+                  <span aria-hidden="true" className="calendar-day">
+                    {dayText(one, { day: 'numeric' })}
+                  </span>
+                  <span className="unseen">
+                    {dayText(one, FULL)}
+                    {visitsThen === 0
+                      ? ''
+                      : `, ${String(visitsThen)} visit${visitsThen === 1 ? '' : 's'}`}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="calendar-jump">
+          <p>
+            <label htmlFor="calendar-date">Go to a date</label>
+            <input
+              id="calendar-date"
+              type="date"
+              value={day}
+              onChange={(event) => {
+                if (isDay(event.target.value)) setChosen(event.target.value);
+              }}
+            />
+          </p>
+          <p className="actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setChosen(today);
+              }}
+            >
+              Today
+            </button>
+            {next === undefined ? null : (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setChosen(next);
+                }}
+              >
+                Next visit
+              </button>
+            )}
+          </p>
+        </div>
+      </section>
+      <section aria-labelledby="calendar-chosen">
+        <h2 id="calendar-chosen" aria-live="polite">
+          {dayText(day, FULL)}
+        </h2>
+        {ofDay.length === 0 ? (
+          <div className="empty" data-testid="calendar-empty" role="status">
+            <span className="icon-chip" data-icon="calendar" aria-hidden="true" />
+            <p>{visits.length === 0 ? 'No visit is scheduled yet.' : 'No visit on this day.'}</p>
+            <p>
+              <Link href={ROUTES.services}>See your open services</Link>
+            </p>
+          </div>
+        ) : (
+          <ul className="calendar-visits">
+            {ofDay.map((visit) => (
+              <VisitCard key={visit.requestId} visit={visit} onSave={onSave} />
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+export function CalendarContent({
+  visits,
+  today,
+  parts,
+  notRead,
+  mayHaveOlder,
+  onRetry,
+}: {
+  readonly visits: readonly CalendarVisit[];
+  readonly today: Day;
+  readonly parts: readonly Part[];
+  readonly notRead: boolean;
+  readonly mayHaveOlder: boolean;
+  readonly onRetry?: () => void;
+}) {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>{HEADING}</h1>
+          <p className="lead">The scheduled visits of your homes.</p>
+        </div>
+      </div>
+      <StaleParts parts={parts} />
+      {notRead ? <ServicesNotRead onRetry={onRetry} /> : null}
+      <CalendarView visits={visits} today={today} />
+      {mayHaveOlder ? (
+        <p>
+          This page reads the newest cases of each home. A visit of an older one may be missing.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function CalendarPage() {
+  return (
+    <Protected>
+      <ServicesOfHomes heading={HEADING}>
+        {({ view, homes, parts, retry }) => (
+          <CalendarContent
+            visits={calendarVisits(view)}
+            today={dayOf(new Date(), homes[0]?.zone ?? undefined)}
+            parts={parts}
+            notRead={view.notRead}
+            mayHaveOlder={view.mayHaveOlder}
+            onRetry={retry}
+          />
+        )}
+      </ServicesOfHomes>
+    </Protected>
+  );
+}

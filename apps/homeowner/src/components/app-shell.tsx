@@ -40,6 +40,14 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         </li>
       ) : null}
       {signedIn ? (
+        // on a phone: a row on the Account page and a link on Services
+        <li className="menu-only" data-icon="calendar">
+          <Link href={ROUTES.calendar} {...here(ROUTES.calendar)}>
+            Calendar
+          </Link>
+        </li>
+      ) : null}
+      {signedIn ? (
         // on a phone: the home passport on the home page, and "My homes" on the Account page
         <li className="menu-only" data-icon="property">
           <Link href={ROUTES.property} {...here(ROUTES.property)}>
