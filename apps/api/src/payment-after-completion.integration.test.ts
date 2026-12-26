@@ -667,7 +667,8 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
       }
       expect(await endOf(job)).toEqual({ ended: true, end_reason: 'STAFF_TAKEOVER' });
       expect(fake.scripts.capture.callCount).toBe(sent + 1);
-      expect(await itemsOf(id)).toEqual([]);
+      // G-COM-002-27: a person is told, in the transaction that records the charge
+      expect(await itemsOf(id)).toEqual([{ kind: 'CHARGED_JOB_TAKEN_BACK' }]);
       expect((await charge(id)).status).toBe(409);
       expect(fake.scripts.capture.callCount).toBe(sent + 1);
       // the payout needs the completion of this work order, which can no longer come
@@ -711,7 +712,11 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
           ok(charged);
           expect(calls).toBe(1);
           await inState(id, 'CAPTURED');
-          expect(await itemsOf(id)).toEqual([]);
+          // told when the takeover was seen; one that came after the charge was recorded is not
+          for (const item of await itemsOf(id)) {
+            expect(item).toEqual({ kind: 'CHARGED_JOB_TAKEN_BACK' });
+          }
+          expect((await itemsOf(id)).length).toBeLessThanOrEqual(1);
         }
         // after both, nothing new is sent, whoever came first
         expect((await charge(id)).status).toBe(409);
