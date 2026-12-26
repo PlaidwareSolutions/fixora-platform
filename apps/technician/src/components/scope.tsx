@@ -312,14 +312,19 @@ function OutcomeView({
             </blockquote>
           </>
         )}
-        <p>
+        <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="scope-check">
             {notTaken ? 'Try again' : 'Check with Fixora'}
-          </button>{' '}
-          <button type="button" onClick={handlers.forget} data-testid="scope-forget">
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.forget}
+            data-testid="scope-forget"
+          >
             Forget it on this device
           </button>
-        </p>
+        </div>
         {outcome.reference === undefined ? null : (
           <p>
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
@@ -478,11 +483,11 @@ function ScopeForm({
         }}
       />
       {entry.kind === 'unavailable' ? null : (
-        <p>
+        <div className="actions">
           <button type="submit" data-testid="confirm-scope">
             Review the scope and price
           </button>
-        </p>
+        </div>
       )}
     </form>
   );
@@ -515,14 +520,19 @@ function ConfirmStep({
       <p>The price Fixora will receive:</p>
       <PriceLines price={confirming.view} testId="scope-confirm-price" />
       <NotForRelease testId="scope-confirm-not-for-release" />
-      <p>
+      <div className="actions">
         <button type="button" onClick={handlers.confirm} data-testid="scope-confirm-yes">
           Yes, confirm this scope and price
-        </button>{' '}
-        <button type="button" onClick={handlers.cancel} data-testid="scope-confirm-cancel">
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          onClick={handlers.cancel}
+          data-testid="scope-confirm-cancel"
+        >
           Not now
         </button>
-      </p>
+      </div>
     </section>
   );
 }
@@ -668,11 +678,11 @@ export function ScopeRegion({
       <section aria-labelledby="start-heading" data-testid="start-offer">
         <h3 id="start-heading">Start work</h3>
         <p>Fixora allows the start of work on this job now, on the scope shown above.</p>
-        <p>
+        <div className="actions">
           <button type="button" onClick={handlers.start} data-testid="start-work">
             Start work
           </button>
-        </p>
+        </div>
       </section>
     );
   } else if (!busy) {
@@ -719,6 +729,8 @@ export function ScopeRegion({
         {!conflict && (busy || !view.canConfirm) ? <UnsavedText draft={draft} /> : null}
         {startPart}
         <History view={view} />
+      </section>
+      <nav aria-label="This job" className="job-links">
         {/* FIX-TECH-009 D-1: not offered while a send or re-read is in flight (the view is about to change) */}
         {changes === undefined || busy ? null : (
           <p>
@@ -766,7 +778,7 @@ export function ScopeRegion({
             </Link>
           </p>
         )}
-      </section>
+      </nav>
     </>
   );
 }
@@ -803,11 +815,11 @@ export function ScopeBody({
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="scope-refresh">
+    <div className="actions">
+      <button type="button" className="quiet" onClick={handlers.reload} data-testid="scope-refresh">
         Read the scope again
       </button>
-    </p>
+    </div>
   );
   const result =
     outcome === undefined ? null : (
@@ -1271,7 +1283,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   };
 
   return (
-    <>
+    <div className="job-work">
       <ScopeBody
         screen={screen}
         draft={draft}
@@ -1292,6 +1304,6 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
           Back to My jobs
         </Link>
       </p>
-    </>
+    </div>
   );
 }

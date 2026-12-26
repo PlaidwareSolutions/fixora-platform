@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 
 import { FindingsScreen } from '../../../../components/findings';
+import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 
 /** `/jobs/[requestId]/findings`: the technician's own findings of a job and recording one (FIX-TECH-007), protected. */
@@ -10,7 +11,7 @@ export default function FindingsPage() {
   const params = useParams<{ requestId: string }>();
   return (
     <Protected>
-      <h1>Findings</h1>
+      <PageHead title="Findings" lead="What you saw on site, in your own words." />
       <FindingsScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );

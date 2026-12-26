@@ -81,7 +81,7 @@ function Media({ items }: { readonly items: NonNullable<BriefView['media']> }) {
   return (
     <section className="profile" aria-labelledby="media-heading" data-testid="media">
       <h2 id="media-heading">Media from the homeowner</h2>
-      <ul>
+      <ul className="plain">
         {items.map((item, index) => (
           <li key={`${String(index)}-${item.contentType}`}>
             <Tile item={item} index={index} />
@@ -100,79 +100,83 @@ export function BriefContent({ brief }: { readonly brief: BriefView }) {
   return (
     <>
       <Safety notice={brief.safetyNotice} />
-      <section className="profile" aria-labelledby="result-heading" data-testid="result">
-        <h2 id="result-heading">Preliminary result</h2>
-        <p data-testid="preliminary">
-          Preliminary: this is not a confirmed finding and not a scope of work.
-        </p>
-        {presentation === null ? null : (
-          <>
-            <p data-testid="preliminary-label">{presentation.preliminaryLabel}</p>
-            {recommendations.length > 0 ? (
-              <ul data-testid="recommendations">
-                {recommendations.map((item, index) => (
-                  <li key={`${String(index)}-${item.text}`}>{item.text}</li>
-                ))}
-              </ul>
-            ) : null}
-            <p data-testid="confidence-notice">{presentation.confidenceNotice}</p>
-            <p data-testid="limitations-notice">{presentation.limitationsNotice}</p>
-            {presentation.reviewedNotice === null ? null : (
-              <p data-testid="reviewed-notice">{presentation.reviewedNotice}</p>
-            )}
-          </>
-        )}
-      </section>
-      {hasContext ? (
-        <section className="profile" aria-labelledby="context-heading" data-testid="context">
-          <h2 id="context-heading">Property context</h2>
-          <dl className="facts">
-            {equipment === null ? null : (
-              <>
-                <div className="fact" data-icon="tools">
-                  <dt>Equipment category</dt>
-                  <dd data-testid="equipment-category">{equipment.category}</dd>
-                </div>
-                {equipment.model === null ? null : (
-                  <div className="fact" data-icon="tools">
-                    <dt>Model</dt>
-                    <dd data-testid="equipment-model">{equipment.model}</dd>
-                  </div>
-                )}
-                {equipment.serial === null ? null : (
-                  <div className="fact" data-icon="tools">
-                    <dt>Serial</dt>
-                    <dd data-testid="equipment-serial">{equipment.serial}</dd>
-                  </div>
-                )}
-              </>
-            )}
-            {postalCode === null ? null : (
-              <div className="fact" data-icon="pin">
-                <dt>Area</dt>
-                <dd data-testid="area">{postalCode}</dd>
-              </div>
-            )}
-            {systems.length > 0 ? (
-              <div className="fact" data-icon="tools">
-                <dt>Systems</dt>
-                <dd data-testid="systems">{systems.join(', ')}</dd>
-              </div>
-            ) : null}
-          </dl>
-          {facts.length > 0 ? (
-            <ul data-testid="facts">
-              {facts.map((fact, index) => (
-                <li key={`${String(index)}-${fact.subject}-${fact.attribute}`}>
-                  {SUBJECT_WORDS[fact.subject]}: {fact.attribute}: {fact.value ?? 'Not stated'} (
-                  {fact.status})
-                </li>
-              ))}
-            </ul>
-          ) : null}
+      <div className="split">
+        <section className="profile" aria-labelledby="result-heading" data-testid="result">
+          <h2 id="result-heading">Preliminary result</h2>
+          <p data-testid="preliminary">
+            Preliminary: this is not a confirmed finding and not a scope of work.
+          </p>
+          {presentation === null ? null : (
+            <>
+              <p data-testid="preliminary-label">{presentation.preliminaryLabel}</p>
+              {recommendations.length > 0 ? (
+                <ul data-testid="recommendations">
+                  {recommendations.map((item, index) => (
+                    <li key={`${String(index)}-${item.text}`}>{item.text}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <p data-testid="confidence-notice">{presentation.confidenceNotice}</p>
+              <p data-testid="limitations-notice">{presentation.limitationsNotice}</p>
+              {presentation.reviewedNotice === null ? null : (
+                <p data-testid="reviewed-notice">{presentation.reviewedNotice}</p>
+              )}
+            </>
+          )}
         </section>
-      ) : null}
-      {media === null ? null : <Media items={media} />}
+        <div>
+          {hasContext ? (
+            <section className="profile" aria-labelledby="context-heading" data-testid="context">
+              <h2 id="context-heading">Property context</h2>
+              <dl className="facts">
+                {equipment === null ? null : (
+                  <>
+                    <div className="fact" data-icon="tools">
+                      <dt>Equipment category</dt>
+                      <dd data-testid="equipment-category">{equipment.category}</dd>
+                    </div>
+                    {equipment.model === null ? null : (
+                      <div className="fact" data-icon="tools">
+                        <dt>Model</dt>
+                        <dd data-testid="equipment-model">{equipment.model}</dd>
+                      </div>
+                    )}
+                    {equipment.serial === null ? null : (
+                      <div className="fact" data-icon="tools">
+                        <dt>Serial</dt>
+                        <dd data-testid="equipment-serial">{equipment.serial}</dd>
+                      </div>
+                    )}
+                  </>
+                )}
+                {postalCode === null ? null : (
+                  <div className="fact" data-icon="pin">
+                    <dt>Area</dt>
+                    <dd data-testid="area">{postalCode}</dd>
+                  </div>
+                )}
+                {systems.length > 0 ? (
+                  <div className="fact" data-icon="tools">
+                    <dt>Systems</dt>
+                    <dd data-testid="systems">{systems.join(', ')}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              {facts.length > 0 ? (
+                <ul className="plain" data-testid="facts">
+                  {facts.map((fact, index) => (
+                    <li key={`${String(index)}-${fact.subject}-${fact.attribute}`}>
+                      {SUBJECT_WORDS[fact.subject]}: {fact.attribute}: {fact.value ?? 'Not stated'}{' '}
+                      ({fact.status})
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+          {media === null ? null : <Media items={media} />}
+        </div>
+      </div>
     </>
   );
 }
@@ -234,11 +238,11 @@ export function BriefBody({
       return (
         <>
           <BriefContent brief={answer.brief} />
-          <p>
+          <div className="actions">
             <button type="button" className="quiet" onClick={onRetry} data-testid="refresh-brief">
               Check for an update
             </button>
-          </p>
+          </div>
           <FindingsLink requestId={requestId} />
           {BACK}
         </>
@@ -248,11 +252,11 @@ export function BriefBody({
         <>
           <NoticeState kind="brief_not_ready" title="The brief is not ready yet">
             <p>There is nothing to show yet. Please check again a little later.</p>
-            <p>
+            <div className="actions">
               <button type="button" onClick={onRetry} data-testid="retry-brief">
                 Try again
               </button>
-            </p>
+            </div>
           </NoticeState>
           <FindingsLink requestId={requestId} />
           {BACK}
@@ -272,11 +276,11 @@ export function BriefBody({
         <>
           <NoticeState kind="brief_unreadable" title="The brief could not be shown">
             <p>Fixora sent an answer this app cannot show safely. Nothing from it is displayed.</p>
-            <p>
+            <div className="actions">
               <button type="button" onClick={onRetry} data-testid="retry-brief">
                 Try again
               </button>
-            </p>
+            </div>
           </NoticeState>
           {BACK}
         </>

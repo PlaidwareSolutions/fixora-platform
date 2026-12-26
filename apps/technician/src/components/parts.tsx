@@ -411,14 +411,19 @@ function OutcomeView({
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
           </p>
         )}
-        <p>
+        <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="part-check">
             {notTaken ? 'Try again' : 'Check with Fixora'}
-          </button>{' '}
-          <button type="button" onClick={handlers.forget} data-testid="part-forget">
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.forget}
+            data-testid="part-forget"
+          >
             Forget it on this device
           </button>
-        </p>
+        </div>
         <p className="notice">
           Forgetting it removes it from this device only. If Fixora already took it, it stays
           recorded.
@@ -499,11 +504,11 @@ function PartItem({
         </p>
       ) : null}
       {correctable ? (
-        <p>
-          <button type="button" onClick={onCorrect} data-testid="correct-part">
+        <div className="actions">
+          <button type="button" className="quiet" onClick={onCorrect} data-testid="correct-part">
             Correct this part
           </button>
-        </p>
+        </div>
       ) : null}
     </li>
   );
@@ -546,7 +551,7 @@ function Field({
     ref: inputRef,
   } as const;
   return (
-    <>
+    <div>
       <label htmlFor={id}>{label}</label>
       <p id={`${id}-help`} className="notice">
         {help}
@@ -575,7 +580,7 @@ function Field({
           {problem}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -731,6 +736,7 @@ function PartForm({
           as corrected; your correction is recorded as a new entry.{' '}
           <button
             type="button"
+            className="quiet"
             onClick={() => {
               set({ correcting: null });
             }}
@@ -771,36 +777,38 @@ function PartForm({
       />
       <fieldset>
         <legend>Optional details</legend>
-        <Field
-          id="part-manufacturer"
-          label="Maker"
-          help={`Optional. Up to ${String(MAX_DETAIL)} characters.`}
-          value={draft.manufacturer}
-          problem={problems.manufacturer === undefined ? undefined : tooLong}
-          onChange={(manufacturer) => {
-            set({ manufacturer });
-          }}
-        />
-        <Field
-          id="part-model"
-          label="Model number"
-          help={`Optional. Up to ${String(MAX_DETAIL)} characters.`}
-          value={draft.modelNumber}
-          problem={problems.modelNumber === undefined ? undefined : tooLong}
-          onChange={(modelNumber) => {
-            set({ modelNumber });
-          }}
-        />
-        <Field
-          id="part-serial"
-          label="Serial number"
-          help={`Optional. Up to ${String(MAX_DETAIL)} characters.`}
-          value={draft.serialNumber}
-          problem={problems.serialNumber === undefined ? undefined : tooLong}
-          onChange={(serialNumber) => {
-            set({ serialNumber });
-          }}
-        />
+        <div className="fields">
+          <Field
+            id="part-manufacturer"
+            label="Maker"
+            help={`Optional. Up to ${String(MAX_DETAIL)} characters.`}
+            value={draft.manufacturer}
+            problem={problems.manufacturer === undefined ? undefined : tooLong}
+            onChange={(manufacturer) => {
+              set({ manufacturer });
+            }}
+          />
+          <Field
+            id="part-model"
+            label="Model number"
+            help={`Optional. Up to ${String(MAX_DETAIL)} characters.`}
+            value={draft.modelNumber}
+            problem={problems.modelNumber === undefined ? undefined : tooLong}
+            onChange={(modelNumber) => {
+              set({ modelNumber });
+            }}
+          />
+          <Field
+            id="part-serial"
+            label="Serial number"
+            help={`Optional. Up to ${String(MAX_DETAIL)} characters.`}
+            value={draft.serialNumber}
+            problem={problems.serialNumber === undefined ? undefined : tooLong}
+            onChange={(serialNumber) => {
+              set({ serialNumber });
+            }}
+          />
+        </div>
         <FittedTo
           draft={draft}
           equipment={equipment}
@@ -814,11 +822,11 @@ function PartForm({
         The installed time sent is this device&apos;s clock when you tap Record; Fixora keeps the
         time it is sent.
       </p>
-      <p>
+      <div className="actions">
         <button type="submit" data-testid="record-part">
           {correcting === undefined ? 'Record the part' : 'Record the correction'}
         </button>
-      </p>
+      </div>
     </form>
   );
 }
@@ -965,7 +973,7 @@ function Neighbours({ requestId }: { readonly requestId: string }) {
   const scope = scopePath(requestId);
   const changes = scopeChangePath(requestId);
   return (
-    <nav aria-label="This job" data-testid="parts-links">
+    <nav aria-label="This job" className="job-links" data-testid="parts-links">
       {scope === undefined ? null : (
         <p>
           <Link href={scope} data-testid="parts-scope-link">
@@ -1021,11 +1029,11 @@ export function PartsBody({
     screen.phase === 'ready' ? screen.equipment : { kind: 'not_read' };
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="parts-refresh">
+    <div className="actions">
+      <button type="button" className="quiet" onClick={handlers.reload} data-testid="parts-refresh">
         Read the parts again
       </button>
-    </p>
+    </div>
   );
   const result =
     outcome === undefined ? null : (
@@ -1112,7 +1120,7 @@ export function PartsBody({
   }
   // a live region mounted from the first render whose text changes; it reuses no app-wide selector
   return (
-    <>
+    <div className="job-work">
       <div aria-live="polite" aria-atomic="true" data-testid="parts-live" style={VISUALLY_HIDDEN}>
         {[
           announcementOf(outcome),
@@ -1123,7 +1131,7 @@ export function PartsBody({
       </div>
       {content}
       {busy ? null : <Neighbours requestId={requestId} />}
-    </>
+    </div>
   );
 }
 

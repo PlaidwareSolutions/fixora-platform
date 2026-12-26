@@ -803,3 +803,153 @@ details.more > summary::after {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
 }
+
+/* a screen of the job: the work in the main column, the job's other screens beside it */
+.job-work > *,
+.job-side > * {
+  margin: 0 0 1rem;
+}
+@media (min-width: 64rem) {
+  .job-work {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 2fr);
+    column-gap: 1.5rem;
+    align-items: start;
+  }
+  .job-work > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .job-work > :is(.job-links, .job-side) {
+    grid-column: 2;
+    grid-row: 1 / span 12;
+  }
+}
+.job-links {
+  padding: 0 1.125rem;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.job-links > p {
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.job-links > p:last-child {
+  border-bottom: 0;
+}
+.workspace .job-links > p > a:only-child {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+.job-links > p > a:not([data-testid^='back-to'])::after {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-left: auto;
+  border: solid var(--accent);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+/* what was recorded: one line between two entries, the words first, when and what kind under them */
+.profile > ul.plain:not(.alerts) > li,
+.profile section > ul.plain > li {
+  padding: 0.875rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.profile > ul.plain:not(.alerts) > li:last-child,
+.profile section > ul.plain > li:last-child {
+  border-bottom: 0;
+}
+.profile li > p {
+  margin: 0.25rem 0;
+}
+.profile li > :is(.finding-text, .part-text, .change-text):first-child {
+  font-weight: 700;
+}
+/* the form under the list is its own part of the card */
+.profile > :is(form, section) {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.profile > h2 + :is(form, section) {
+  margin-top: 0.75rem;
+  padding-top: 0;
+  border-top: 0;
+}
+/* help inside a card is plain, quiet text; a message about what was typed keeps its frame */
+.workspace
+  :is(.profile, .card, .state)
+  p.notice:not([role='alert'], [id$='-problem'], [data-tone]) {
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.workspace p.notice[id$='-problem'],
+.workspace p.notice[data-testid$='-price-empty'],
+.workspace p.notice[data-testid$='-total-problem'] {
+  padding: 0.625rem 0.875rem;
+  border: 1px solid #b3402c;
+  border-radius: 14px;
+  background: color-mix(in srgb, #d0523b 12%, transparent);
+  color: var(--text);
+}
+.workspace :is(.profile, .card, form) fieldset {
+  margin: 1.25rem 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+/* one of several answers: the whole row is the target */
+.workspace fieldset p:has(> input[type='radio']) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+  padding: 0 1rem;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--quiet);
+}
+.workspace fieldset p:has(> input[type='radio']:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.workspace fieldset p > input[type='radio'] {
+  flex: none;
+  margin: 0;
+}
+.workspace fieldset p > input[type='radio'] + label {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+/* the price: amounts at the right, the total under a line */
+.profile dl:not(.facts) > div[data-testid$='-line'],
+.profile dl:not(.facts) > div[data-testid$='-total'] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  grid-column: 1 / -1;
+  gap: 0 1rem;
+}
+.profile dl:not(.facts) > div[data-testid$='-total'] {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}

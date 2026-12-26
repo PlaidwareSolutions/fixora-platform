@@ -220,14 +220,19 @@ function OutcomeView({
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
           </p>
         )}
-        <p>
+        <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="task-check">
             {notTaken ? 'Try again' : 'Check with Fixora'}
-          </button>{' '}
-          <button type="button" onClick={handlers.forget} data-testid="task-forget">
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.forget}
+            data-testid="task-forget"
+          >
             Forget it on this device
           </button>
-        </p>
+        </div>
         <p className="notice">
           Forgetting it removes it from this device only. If Fixora already took it, it stays
           recorded.
@@ -316,11 +321,11 @@ function TaskForm({
         The time sent is this device&apos;s clock when you tap Record; Fixora keeps the time it is
         sent.
       </p>
-      <p>
+      <div className="actions">
         <button type="submit" data-testid="record-task">
           Record the task
         </button>
-      </p>
+      </div>
     </form>
   );
 }
@@ -391,7 +396,7 @@ function Neighbours({ requestId }: { readonly requestId: string }) {
   const scope = scopePath(requestId);
   const parts = partsPath(requestId);
   return (
-    <nav aria-label="This job" data-testid="tasks-links">
+    <nav aria-label="This job" className="job-links" data-testid="tasks-links">
       {scope === undefined ? null : (
         <p>
           <Link href={scope} data-testid="tasks-scope-link">
@@ -442,11 +447,11 @@ export function TasksBody({
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="tasks-refresh">
+    <div className="actions">
+      <button type="button" className="quiet" onClick={handlers.reload} data-testid="tasks-refresh">
         Read the tasks again
       </button>
-    </p>
+    </div>
   );
   const result =
     outcome === undefined ? null : (
@@ -526,13 +531,13 @@ export function TasksBody({
   }
   // a live region mounted from the first render whose text changes; it reuses no app-wide selector
   return (
-    <>
+    <div className="job-work">
       <div aria-live="polite" aria-atomic="true" data-testid="tasks-live" style={VISUALLY_HIDDEN}>
         {announcementOf(outcome)}
       </div>
       {content}
       {busy ? null : <Neighbours requestId={requestId} />}
-    </>
+    </div>
   );
 }
 

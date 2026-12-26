@@ -304,14 +304,19 @@ function OutcomeView({
             </blockquote>
           </>
         )}
-        <p>
+        <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="finding-check">
             {notTaken ? 'Try again' : 'Check with Fixora'}
-          </button>{' '}
-          <button type="button" onClick={handlers.forget} data-testid="finding-forget">
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.forget}
+            data-testid="finding-forget"
+          >
             Forget it on this device
           </button>
-        </p>
+        </div>
         <p className="notice">
           Forgetting it removes it from this device only. If Fixora already took it, it stays done.
         </p>
@@ -417,14 +422,19 @@ function QueuedView({
           This corrects one of your earlier findings; the earlier one stays in the history.
         </p>
       )}
-      <p>
+      <div className="actions">
         <button type="button" onClick={handlers.check} data-testid="finding-send-now">
           Send now
-        </button>{' '}
-        <button type="button" onClick={handlers.forget} data-testid="finding-forget">
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          onClick={handlers.forget}
+          data-testid="finding-forget"
+        >
           Forget it on this device
         </button>
-      </p>
+      </div>
       <p className="notice">
         Forgetting it removes it from this device only. If Fixora already took it, it stays done.
       </p>
@@ -463,11 +473,11 @@ function FindingItem({
         </p>
       ) : null}
       {correctable ? (
-        <p>
-          <button type="button" onClick={onCorrect} data-testid="correct-finding">
+        <div className="actions">
+          <button type="button" className="quiet" onClick={onCorrect} data-testid="correct-finding">
             Correct this finding
           </button>
-        </p>
+        </div>
       ) : null}
     </li>
   );
@@ -507,6 +517,7 @@ function FindingForm({
           stays in the history, marked as corrected.{' '}
           <button
             type="button"
+            className="quiet"
             onClick={() => {
               handlers.edit({ text: draft.text, correcting: null });
             }}
@@ -542,11 +553,11 @@ function FindingForm({
             : `The finding is longer than ${String(MAX_DESCRIPTION)} characters. Shorten it before saving.`}
         </p>
       )}
-      <p>
+      <div className="actions">
         <button type="submit" data-testid="save-finding">
           {correcting === undefined ? 'Save finding' : 'Save the correction'}
         </button>
-      </p>
+      </div>
     </form>
   );
 }
@@ -617,11 +628,11 @@ export function FindingsRegion({
               Accepting tells Fixora you take on this job and starts your review of it. You can
               record your findings after that.
             </p>
-            <p>
+            <div className="actions">
               <button type="button" onClick={handlers.accept} data-testid="accept-work-order">
                 Accept this job and start your review
               </button>
-            </p>
+            </div>
           </section>
           <UnsavedText draft={draft} />
         </>
@@ -745,11 +756,16 @@ export function FindingsBody({
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="findings-refresh">
+    <div className="actions">
+      <button
+        type="button"
+        className="quiet"
+        onClick={handlers.reload}
+        data-testid="findings-refresh"
+      >
         Read the findings again
       </button>
-    </p>
+    </div>
   );
   const result =
     outcome === undefined ? null : (
@@ -1306,7 +1322,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   };
 
   return (
-    <>
+    <div className="job-work">
       <FindingsBody
         screen={screen}
         draft={draft}
@@ -1317,20 +1333,24 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         inputRef={inputRef}
         refreshing={refreshing}
       />
-      {screen.phase === 'ready' && scopeHref !== undefined ? (
-        <p>
-          {/* FIX-TECH-008 D-1: from the findings to the job's scope */}
-          <Link href={scopeHref} data-testid="findings-scope-link">
-            Go to the scope of work
-          </Link>
-        </p>
-      ) : null}
-      <AiHypothesis
-        answer={brief.result.phase === 'success' ? brief.result.data : undefined}
-        failed={brief.result.phase === 'error'}
-        requestId={requestId}
-      />
+      <div className="job-side">
+        {screen.phase === 'ready' && scopeHref !== undefined ? (
+          <nav aria-label="This job" className="job-links">
+            <p>
+              {/* FIX-TECH-008 D-1: from the findings to the job's scope */}
+              <Link href={scopeHref} data-testid="findings-scope-link">
+                Go to the scope of work
+              </Link>
+            </p>
+          </nav>
+        ) : null}
+        <AiHypothesis
+          answer={brief.result.phase === 'success' ? brief.result.data : undefined}
+          failed={brief.result.phase === 'error'}
+          requestId={requestId}
+        />
+      </div>
       {BACK}
-    </>
+    </div>
   );
 }

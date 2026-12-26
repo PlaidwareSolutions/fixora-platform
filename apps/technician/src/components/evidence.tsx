@@ -274,18 +274,23 @@ function AttemptPanel({
               Support reference: <code data-testid="support-reference">{failed.reference}</code>
             </p>
           )}
-          <p>
+          <div className="actions">
             {canRetry ? (
               <>
                 <button type="button" onClick={handlers.retry} data-testid="evidence-retry">
                   Try again
-                </button>{' '}
+                </button>
               </>
             ) : null}
-            <button type="button" onClick={handlers.remove} data-testid="evidence-remove">
+            <button
+              type="button"
+              className="quiet"
+              onClick={handlers.remove}
+              data-testid="evidence-remove"
+            >
               Remove this photo from this page
             </button>
-          </p>
+          </div>
           <p className="notice">
             Removing it here deletes nothing at Fixora. A photo Fixora attached stays attached.
           </p>
@@ -320,15 +325,15 @@ function ItemView({
         <p data-testid="evidence-item-not-attached">Not attached.</p>
       )}
       {checkable ? (
-        <p>
-          <button type="button" onClick={onCheck} data-testid="evidence-check">
+        <div className="actions">
+          <button type="button" className="quiet" onClick={onCheck} data-testid="evidence-check">
             Check with Fixora
-          </button>{' '}
+          </button>
           <span className="notice">
             If this photo already reached storage, Fixora attaches it now; it cannot be attached
             twice.
           </span>
-        </p>
+        </div>
       ) : null}
     </li>
   );
@@ -364,6 +369,7 @@ function CaptureForm({
   }, [handlers]);
   return (
     <form
+      className="card"
       data-testid="evidence-form"
       aria-labelledby="evidence-form-heading"
       noValidate
@@ -446,14 +452,19 @@ function CaptureForm({
             {sizeWords(picked.sizeBytes)}. It is on this page only and is not evidence until Fixora
             attaches it.
           </p>
-          <p>
+          <div className="actions">
             <button type="submit" data-testid="evidence-send">
               Send the photo to Fixora
-            </button>{' '}
-            <button type="button" onClick={handlers.remove} data-testid="evidence-picked-remove">
+            </button>
+            <button
+              type="button"
+              className="quiet"
+              onClick={handlers.remove}
+              data-testid="evidence-picked-remove"
+            >
               Remove this photo from this page
             </button>
-          </p>
+          </div>
         </section>
       )}
     </form>
@@ -616,7 +627,7 @@ function Neighbours({ requestId }: { readonly requestId: string }) {
   const scope = scopePath(requestId);
   const parts = partsPath(requestId);
   return (
-    <nav aria-label="This job" data-testid="evidence-links">
+    <nav aria-label="This job" className="job-links" data-testid="evidence-links">
       {scope === undefined ? null : (
         <p>
           <Link href={scope} data-testid="evidence-scope-link">
@@ -664,11 +675,16 @@ export function EvidenceBody(props: EvidenceBodyProps) {
   const { screen, requestId, phase, handlers, refreshing = false, rereadFailed = false } = props;
   const busy = phase !== 'idle' || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="evidence-refresh">
+    <div className="actions">
+      <button
+        type="button"
+        className="quiet"
+        onClick={handlers.reload}
+        data-testid="evidence-refresh"
+      >
         Read the photos again
       </button>
-    </p>
+    </div>
   );
   let content: ReactNode;
   switch (screen.phase) {
@@ -726,7 +742,7 @@ export function EvidenceBody(props: EvidenceBodyProps) {
       break;
   }
   return (
-    <>
+    <div className="job-work">
       <div
         aria-live="polite"
         aria-atomic="true"
@@ -737,7 +753,7 @@ export function EvidenceBody(props: EvidenceBodyProps) {
       </div>
       {content}
       {busy ? null : <Neighbours requestId={requestId} />}
-    </>
+    </div>
   );
 }
 
