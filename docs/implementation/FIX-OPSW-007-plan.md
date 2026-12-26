@@ -263,6 +263,13 @@ Tier HIGH, as the requirement says: the Operations client, and one server rule a
 
 **Found by the keyboard test of `baseline.spec.ts`, and fixed:** the calendar button inside a date and time field is a Tab stop, and it showed no focus. The browser draws that button inside the field. While it has the focus, the field matches neither `:focus` nor `:focus-visible`, only `:focus-within`, so the app's ring went out and a rule on `:focus` could not help. `globals.css` now keeps the ring on the field for `:focus-within` and gives the button a ring of its own, so the person sees which of the two is the stop. This holds for every date and time field of the app. The test is unchanged. Broken by hand (`:focus-within` put back to `:focus`): "/ops/credentials/[technicianId]: ready: accessible, reached by keyboard ..." failed. The Management app has date and time fields too and is not changed here.
 
+**Follow-ups of the review (2026-12-25, their own pull request).** Browser tests in `onboarding.spec.ts` and `audit.spec.ts` / `campaigns.spec.ts` (Management) failed before each fix.
+
+- After "Add the time to the list" the pressed button was switched off and nothing had the focus. The focus now goes to the time's checkbox in the list. Taking out a time that was only added removed its checkbox with the focus; it now goes to the start field.
+- A time that is over, or whose start is past, is said under the fields, and one that is over again in the confirmation. The server accepts such a time, so the screen does not refuse it.
+- The Management app's date, time, and date and time fields keep the focus ring while their picker button has the focus.
+- The audit row is unchanged. That it holds counts and versions and not the times is a rule written in the command (`replaceAvailability`), and a reason would be a new field of the published request. Both need a decision.
+
 ## 14. Completion evidence (2026-12-25)
 
 **FIX-OPSW-007 is DONE with this pull request**, by the reading of OD-OPSW-006-01 (A): built and tested in the repository is enough. Nothing here was run on Staging, and staff use no real data in the screens before FIX-SEC-005's live proof (rule R-1).

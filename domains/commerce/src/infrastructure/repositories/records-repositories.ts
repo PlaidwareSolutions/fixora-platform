@@ -1024,6 +1024,44 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toSweepFact));
     },
 
+    async listRefundReports(tx: Transaction, input) {
+      const operation = 'listRefundReports';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        isProviderReference(input.providerReference),
+        operation,
+        'providerReference',
+        'an opaque provider reference',
+      );
+      const { rows } = await tx.query<
+        FactRow & { readonly report_reference: string | null; readonly stored_at: Date }
+      >(
+        `SELECT ${FACT_COLUMNS}, e.provider_object_reference AS report_reference,
+                f.created_at AS stored_at
+           FROM ${FACT_FROM}
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject = 'REFUND'
+            AND (f.ask_operation_id = $2 OR f.echoed_operation_id = $2
+              OR e.provider_object_reference = $3)
+          ORDER BY f.created_at, f.provider_event_id`,
+        [input.provider, input.operationId, input.providerReference],
+      );
+      return Object.freeze(
+        rows.map((row) => {
+          const { outcome, amount } = toEventFact(row);
+          return Object.freeze({
+            outcome,
+            amount,
+            providerReference: row.report_reference,
+            storedAt: row.stored_at,
+          });
+        }),
+      );
+    },
+
     async listUnappliedPayoutReports(tx: Transaction, input) {
       const operation = 'listUnappliedPayoutReports';
       assertTransaction(tx, operation);
