@@ -286,7 +286,7 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Seventeen Commerce staff commands are called,
+Staff act straight from the payment (owner decision 2026-12-24). Nineteen Commerce staff commands are called,
 only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has two: closing an item
 without a payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`), and a company's lost
 account (below). What is offered is
@@ -296,7 +296,8 @@ retry a payout. "Charge again" is beside it in `charge-again.ts`: shown when the
 over and the provider said it did not charge; whether the card may be charged again is the server's
 answer. "Read the charge again" (`charge-check.ts`) is shown while an item says that a payout is missing
 and shows a difference: the server sets the payout up only when the provider's amount equals the recorded
-one. Every action states its amount and effect before "Confirm". Every one but the payout check (whose
+one. "Check the disputes" is shown while the payment reads `DISPUTED`; what the latest check found is
+shown with the disputes, in the runbook's words (`dispute-check.ts`). Every action states its amount and effect before "Confirm". Every one but the payout check (whose
 contract takes none) needs a reason, and the server requires two factors and a sign-in from the last 15
 minutes. On `AUTH_RECENT_SIGN_IN_REQUIRED` the gate shows the sign-in form in place, then the
 same request is sent with the same key.
@@ -518,8 +519,8 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
 `ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
 `confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
-`look_record`, `confirm_record`, `repeat_record`, `new_setup_address` (from a company's page, so with the route
-`/ops/credentials`).
+`look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's
+page, so with the route `/ops/credentials`).
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not
