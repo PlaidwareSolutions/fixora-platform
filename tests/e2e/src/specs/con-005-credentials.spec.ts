@@ -5,6 +5,7 @@ import {
   CONTRACTOR_ORIGIN,
   STORAGE_ORIGIN,
   expect,
+  expectPickerFocus,
   mintPrincipal,
   test,
 } from '../harness/index.js';
@@ -186,6 +187,17 @@ test('AC: the list shows the server status words, a rejected credential shows it
   ]);
   await expect(page.getByText(/\bapproved\b/i)).toHaveCount(0);
   await checkAccessibility();
+});
+
+test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({
+  page,
+}) => {
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, []);
+  await signIn(page);
+  await page.goto('/credentials');
+  await expectPickerFocus(page.getByLabel('Issued on (optional)'));
+  await expectPickerFocus(page.getByLabel('Expires on (optional)'));
 });
 
 test('AC: finishing an upload says the document was received and never shows the credential as approved', async ({

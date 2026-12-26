@@ -30,6 +30,7 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import { openItemForRelease } from './payout-advance.js';
@@ -40,6 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
+  tellOfChargedHold,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 import { tellPersonOfUnmatched } from './unmatched-items.js';
@@ -477,7 +479,11 @@ async function decide(
     if (kept.fact.recordedAt.getTime() >= decision.now.getTime() - decision.margin) {
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
-    const itemId = await itemOfKnownPayout(runtime, payouts, tx, kept, fact);
+    const itemId =
+      (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
+      // told when it was received, or now that the hold is known
+      kept.fact.reconciliationItemId ??
+      (await tellOfChargedHold(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     return awaiting('STILL_HELD');
   }
@@ -500,10 +506,10 @@ async function decide(
     return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
   }
   let settled: Settled;
-  if (intent.resolution === 'RECONCILIATION') {
-    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
-  } else if (intent.resolution === 'APPLIED') {
+  if (await isStepRecorded(runtime, tx, intent)) {
     settled = await onAppliedIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
+  } else if (intent.resolution === 'RECONCILIATION') {
+    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
   } else {
     settled = await onOpenIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
   }

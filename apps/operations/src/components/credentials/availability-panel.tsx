@@ -1,8 +1,11 @@
 'use client';
 
+import { type FocusEvent, useLayoutEffect, useRef, useState } from 'react';
+
 import {
   MAX_WINDOWS,
   type Window,
+  pastOf,
   planWindows,
   readWindowChanges,
   switchWindow,
@@ -13,6 +16,7 @@ import { AVAILABILITY_OVERRIDE_PERMISSION } from '../../lib/credentials/permissi
 import { type AvailabilityData, useAvailability } from '../../lib/credentials/use-credential-data';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { useNow } from '../../lib/use-now';
 import { CheckedField } from '../checked-field';
 import { when } from '../review/labels';
 import { CredentialNotice } from './credential-notice';
@@ -25,6 +29,19 @@ import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-f
  * is UTC, as in the technician app: no answer names a time zone.
  */
 const span = (window: Window): string => `${when(window.starts_at)} to ${when(window.ends_at)}`;
+
+const PAST_WARNING = {
+  over: 'This time is already over.',
+  started: 'The start of this time is in the past.',
+} as const;
+
+/** What the list says beside a time that is added here; it follows the clock. */
+const PAST_NOTE = { over: ' (already over)', started: ' (the start is past)' } as const;
+
+const START_FIELD = 'availability-start';
+/** One id for one time, however the server or this screen wrote its two instants. */
+const boxId = (window: Window): string =>
+  `availability-time-${String(Date.parse(window.starts_at))}-${String(Date.parse(window.ends_at))}`;
 
 function ChangeAvailability({
   context,
@@ -46,9 +63,35 @@ function ChangeAvailability({
   const typing = start !== '' || end !== '';
   const changed = plan.added.length > 0 || plan.removed.length > 0;
   const tooMany = plan.next.length > MAX_WINDOWS;
+  const [now, readClock] = useNow();
+  // a date field gives a value after every key (the year 2089 is 0002 first), so a time is judged only
+  // as it stood when the person last left a field
+  const both = `${start}/${end}`;
+  const [left, setLeft] = useState(both);
+  const leaveField = (event: FocusEvent): void => {
+    // the window lost the focus and the field did not: the person may still be typing
+    if (document.activeElement === event.target) return;
+    readClock();
+    setLeft(both);
+  };
+  const past = typed === undefined || left !== both ? undefined : pastOf(typed, now);
+  const over = plan.added.filter((window) => pastOf(window, now) === 'over');
+  const noteOf = (window: Window): string => {
+    const at = plan.added.includes(window) ? pastOf(window, now) : undefined;
+    return at === undefined ? '' : PAST_NOTE[at];
+  };
   const keep = (window: Window, on: boolean): void => {
     setText(switchWindow(changes, held, window, on));
   };
+  // adding a time switches the pressed button off, and taking out one that was only added removes its
+  // checkbox: without this the focus falls to the top of the document (WCAG 2.4.3)
+  const focusNext = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (focusNext.current === undefined) return;
+    const target = document.getElementById(focusNext.current);
+    focusNext.current = undefined;
+    target?.focus();
+  });
   const listed = [...plan.next, ...plan.removed].sort(
     (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
   );
@@ -60,9 +103,10 @@ function ChangeAvailability({
       reportAs="override_availability"
       reports={ONBOARDING_REPORTS}
       title="Change when the technician can work"
-      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. The change is recorded with your account.`}
+      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. The change is recorded with your account.`}
       // a time that is typed but not in the list would be lost without a word
       valid={changed && !tooMany && !typing}
+      onReview={readClock}
       send={() => overrideAvailability(deps, scope, technicianId, version, plan.next)}
       done={() => {
         setText('');
@@ -79,43 +123,49 @@ function ChangeAvailability({
             <li key={`${window.starts_at}/${window.ends_at}`}>
               <label>
                 <input
+                  id={boxId(window)}
                   type="checkbox"
                   checked={!plan.removed.includes(window)}
                   onChange={(event) => {
+                    if (plan.added.includes(window)) focusNext.current = START_FIELD;
                     keep(window, event.target.checked);
                   }}
                 />{' '}
                 {span(window)}
+                {noteOf(window)}
               </label>
             </li>
           ))}
         </ul>
       )}
       {tooMany ? <p className="field-error">The list holds at most {MAX_WINDOWS} times.</p> : null}
-      <CheckedField
-        id="availability-start"
-        type="datetime-local"
-        label="New time: start (UTC)"
-        value={start}
-        invalid={false}
-        error=""
-        onChange={setStart}
-      />
-      <CheckedField
-        id="availability-end"
-        type="datetime-local"
-        label="New time: end (UTC)"
-        value={end}
-        invalid={start !== '' && end !== '' && typed === undefined}
-        error="The end must be after the start."
-        hint="Add the time to the list, or empty both fields, before you confirm."
-        onChange={setEnd}
-      />
+      <div onBlur={leaveField}>
+        <CheckedField
+          id={START_FIELD}
+          type="datetime-local"
+          label="New time: start (UTC)"
+          value={start}
+          invalid={false}
+          error=""
+          onChange={setStart}
+        />
+        <CheckedField
+          id="availability-end"
+          type="datetime-local"
+          label="New time: end (UTC)"
+          value={end}
+          invalid={start !== '' && end !== '' && typed === undefined}
+          error="The end must be after the start."
+          hint="Add the time to the list, or empty both fields, before you confirm."
+          onChange={setEnd}
+        />
+      </div>
       <button
         type="button"
         disabled={typed === undefined}
         onClick={() => {
           if (typed === undefined) return;
+          focusNext.current = boxId(typed);
           keep(typed, true);
           setStart('');
           setEnd('');
@@ -123,6 +173,11 @@ function ChangeAvailability({
       >
         Add the time to the list
       </button>
+      {/* Always there, so that a screen reader says the text once, when it appears. Below the button:
+          leaving a field by pressing the button must not move the button away from the pointer. */}
+      <p role="status" className="hint" data-testid="availability-past">
+        {past === undefined ? null : PAST_WARNING[past]}
+      </p>
     </Decision>
   );
 }
