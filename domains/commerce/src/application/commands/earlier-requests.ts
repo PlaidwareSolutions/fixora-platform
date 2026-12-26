@@ -13,7 +13,8 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
-import { isShownPaidOnly } from './closed-refund.js';
+import { isShownDoneOnly } from './provider-record.js';
+import { wasRefundReported } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -118,11 +119,18 @@ export async function earlierRequestInTheWay(
         ? []
         : [of.id];
   for (const paymentId of paymentIds) {
+    const refunds = operation === 'refund' ? await runtime.payments.listRefunds(tx, paymentId) : [];
     for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
       if (intent.providerOperation !== operation || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
-      if (await isShownPaidOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+      // G-COM-005-13: a refund that does not count any more (sent again, or withdrawn) and that a report
+      // which joined no call says was paid: the money may be gone, so nothing more is refunded
+      const failed = refunds.some((r) => r.id === intent.refundId && r.status === 'FAILED');
+      if (failed && (await wasRefundReported(runtime, tx, intent.operationId))) {
+        return 'EARLIER_REQUEST_UNDECIDED';
+      }
+      if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
   }
   return undefined;

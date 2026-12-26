@@ -222,7 +222,21 @@ const BY_DETAIL: Readonly<
         'That refund is not on record for this payment',
         `Tell the commerce lead. ${NOTHING}`,
       ),
-      REFUND_NOT_REQUESTED: entry('refetch', 'That refund was never asked for', NOTHING),
+      REFUND_NOT_REQUESTED: entry(
+        'refetch',
+        'That refund is not waiting any more',
+        `It was paid, replaced or withdrawn already. ${NOTHING}`,
+      ),
+      REFUND_SENT: entry(
+        'refetch',
+        'This refund was sent to the provider',
+        `Only a refund that was never sent can be withdrawn. The customer may have the money. ${NOTHING}`,
+      ),
+      REFUND_REQUEST_OPEN: entry(
+        'refetch',
+        'This refund may still be sent',
+        `It is waiting to go to the provider. Look again in a few minutes. If this does not change, check the refund with the provider. ${NOTHING}`,
+      ),
       FULL_REFUND_FROM_CAPTURED: entry(
         'keep',
         'The whole charge cannot be refunded in one step',
@@ -432,8 +446,8 @@ const BY_DETAIL: Readonly<
       ),
       CONFIRMATION_WAITING: entry(
         'refetch',
-        'The provider shows this refund as paid',
-        `Confirm it on the payment’s page first; that closes the item. Until then nothing more of this payment can be refunded. ${NOTHING}`,
+        'The provider shows that this money has moved',
+        `Confirm it on the payment’s page first; that closes the item. Until then this payment cannot be charged or refunded again. ${NOTHING}`,
       ),
       SECOND_PERSON_NEEDED: entry(
         'keep',
@@ -444,6 +458,11 @@ const BY_DETAIL: Readonly<
         'refetch',
         'Something new was reported since you asked',
         `The provider reported something about this payout after the answer you saw. Ask the provider again, then confirm the new answer. ${NOTHING}`,
+      ),
+      FEES_DIFFER: entry(
+        'keep',
+        'Fixora cannot tell which fee was taken',
+        `This payment was sent to the provider more than once, and Fixora’s fee was not the same each time. The provider shows that the customer was charged, not which fee it took. Nobody can record it here yet. Tell the commerce lead. ${NOTHING}`,
       ),
       REPORT_DISAGREES: entry(
         'refetch',

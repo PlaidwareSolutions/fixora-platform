@@ -1024,12 +1024,12 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toSweepFact));
     },
 
-    async listRefundReports(tx: Transaction, input) {
-      const operation = 'listRefundReports';
+    async listRequestReports(tx: Transaction, input) {
+      const operation = 'listRequestReports';
       assertTransaction(tx, operation);
       assertThat(isRecord(input), operation, 'input', 'an object');
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
-      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(input.operationIds.every(isUuid), operation, 'operationIds', 'lowercase uuids');
       assertThat(
         isProviderReference(input.providerReference),
         operation,
@@ -1043,11 +1043,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
                 f.created_at AS stored_at
            FROM ${FACT_FROM}
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
-          WHERE e.provider = $1 AND f.subject = 'REFUND'
-            AND (f.ask_operation_id = $2 OR f.echoed_operation_id = $2
+          WHERE e.provider = $1 AND f.subject = $4
+            AND (f.ask_operation_id = ANY($2::uuid[]) OR f.echoed_operation_id = ANY($2::uuid[])
               OR e.provider_object_reference = $3)
           ORDER BY f.created_at, f.provider_event_id`,
-        [input.provider, input.operationId, input.providerReference],
+        [input.provider, [...input.operationIds], input.providerReference, input.subject],
       );
       return Object.freeze(
         rows.map((row) => {

@@ -195,6 +195,9 @@ export const PRECONDITIONS = Object.freeze([
   'CHARGE_REPORTED',
   'REFUND_REPORTED_PAID',
   'DECLINE_NOT_PROVEN',
+  // G-COM-005-13: withdrawing a refund that was, or may still be, sent to the provider
+  'REFUND_SENT',
+  'REFUND_REQUEST_OPEN',
   'RECONCILIATION_ITEM_OPEN',
   'HOLD_LAPSED',
   // FIX-COM-002 Part 14: two answers about an earlier request of the payout wait for a person
