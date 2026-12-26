@@ -412,7 +412,7 @@ test('a cancel sends a reason the server listed with a key, then reads the serve
   await expect(page.getByTestId('cancel-reason')).toHaveCount(2);
   await expect(page.getByTestId('cancel-form')).toContainText('I no longer need this');
   await expect(page.getByTestId('cancel-terms')).toHaveText(
-    `${CANCEL_FREE} This cancels the visit only: your technician can still set another time.`,
+    `${CANCEL_FREE} This cancels the visit only: your request stays open.`,
   );
   await checkAccessibility();
   // nothing is sent by opening, choosing or backing out

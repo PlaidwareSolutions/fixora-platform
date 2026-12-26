@@ -13,11 +13,13 @@ Can a homeowner today cancel free until the technician is on the way, and what h
 
 | Moment | Cancel the visit | Cancel the whole request |
 | --- | --- | --- |
-| Before "on the way" | Allowed. The visit is `CANCELLED`, the reason is recorded, nothing is charged. The request and the technician's assignment stay, so the technician can set another time | The API allows it and ends the assignment too. No screen offers it |
+| Before "on the way" | Allowed. The visit is `CANCELLED`, the reason is recorded, nothing is charged. The request and the assignment stay. An active technician can set another time; a suspended or removed one cannot (FIX-FUL-008), and then a person at Fixora takes the job over | The API allows it and ends the assignment too. No screen offers it |
 | "On the way" and "arrived" | Refused by the state table (409). The app shows no button | **The API still allows it**, and the visit itself stays "on the way" or "arrived" |
 | Work completed | Refused | The API still allows it. The homeowner can still pay for the completed work (`payment-after-completion.integration.test.ts`) |
 
-Free is a fact and not only a promise: no fee exists in any policy, Commerce reads no cancellation message (`domains/commerce/manifest.yaml:117`), and the card is held only when the homeowner confirms the scope on site (OD-W6-03), which comes after "on the way". The record says "the payment is on hold until then". Today there is no hold at all before the visit, which is kinder to the homeowner; a hold at booking would be a change of OD-W6-03 and is not built.
+Free is a fact and not only a promise: no fee exists in any policy, Commerce reads no cancellation message (`domains/commerce/manifest.yaml:117`), and cancelling a visit moves no money.
+
+**A hold can already exist before "on the way".** The technician may confirm the scope and its price while the visit is still `SCHEDULED` or `CONFIRMED` (`ConfirmScope`), and Commerce then allows the card to be held (`approvedPriceFrom`, `domains/commerce/src/application/commands/runtime.ts`). Usually the scope is confirmed on site and the hold comes later. **Nothing releases such a hold when the visit or the job is cancelled**: that is step 3 of G-COM-004-1, pull requests #910 and #912, which are paused. A hold is not a charge, but the money stays blocked on the card until the hold is released or runs out at the provider.
 
 ## Gap list
 
@@ -37,7 +39,7 @@ A button that ends the whole job must be offered only until the technician is on
 
 ## Design
 
-- Two sentences in `lib/tracking/cancel-words.ts`. The cancel form: "You can cancel until your technician is on the way, and you are not charged for it. This cancels the visit only: your technician can still set another time." Under way: "This visit can no longer be cancelled here."
+- Two sentences in `lib/tracking/cancel-words.ts`. The cancel form: "You can cancel until your technician is on the way, and you are not charged for it. This cancels the visit only: your request stays open." Under way: "This visit can no longer be cancelled here."
 - No amount, no fee "later" and no hint of one: none is decided.
 - The rule that this screen writes no money word stays. The scan and the browser test allow this one sentence, word for word, and nothing else.
 - No server rule, contract, migration or permission changes.

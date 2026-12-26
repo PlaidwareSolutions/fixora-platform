@@ -2,7 +2,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { CANCEL_FREE } from './cancel-words';
+/** Written out here, not imported: a changed sentence must fail this scan (G-HO-009-1). */
+const CANCEL_FREE =
+  'You can cancel until your technician is on the way, and you are not charged for it.';
 
 /** FIX-HO-009 source scans: no price or payment code or wording, no ETA or position, no storage, no spread of a response. */
 const SRC = resolve(import.meta.dirname, '../..');
