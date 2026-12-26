@@ -106,8 +106,8 @@ test('the open exceptions: what the server listed, with the navigation entry and
   const rows = page.locator('[data-section="dispatch-list"] tbody tr');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Waiting for a person (manual dispatch)');
-  await expect(rows.nth(0)).toContainText('NO_ELIGIBLE_CANDIDATE');
-  await expect(rows.nth(2)).toContainText('ASSIGNED_TECHNICIAN_UNAVAILABLE');
+  await expect(rows.nth(0)).toContainText('No eligible candidate');
+  await expect(rows.nth(2)).toContainText('Assigned technician unavailable');
   await axe(page);
   await page.getByRole('link', { name: `Open request ${requestId(1).slice(0, 8)}` }).click();
   await expect(page.getByTestId('request-state')).toHaveText(
@@ -161,7 +161,9 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   await expect(page.getByTestId('request-state')).toHaveText(
     'Waiting for a person (manual dispatch)',
   );
-  await expect(page.getByTestId('request-reason')).toHaveText('NO_ELIGIBLE_TECHNICIAN');
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'No eligible technician NO_ELIGIBLE_TECHNICIAN',
+  );
   await panel(page, 'assign')
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));

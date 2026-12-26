@@ -24,6 +24,7 @@ import type { MatchCandidate } from '../../lib/dispatch/use-dispatch-data';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
+import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { requestStateLabel } from './labels';
 
@@ -174,34 +175,38 @@ function AssignDecision({
         `Technician ${shortRef(technicianId)} is assigned (the request is ${requestStateLabel(data.request.state).toLowerCase()}).`
       }
     >
-      <label htmlFor="assign-technician">Technician</label>
-      <select
-        id="assign-technician"
-        value={choice}
-        onChange={(event) => {
-          setPicked(event.target.value);
-        }}
-      >
-        {open.map((c) => (
-          <option key={c.id} value={c.technician_id}>
-            {`Candidate ${shortRef(c.technician_id)}: rank ${c.rank === null ? 'none' : String(c.rank)}, ${c.eligibility_result}`}
-          </option>
-        ))}
-        <option value={OTHER}>Another technician, by identifier</option>
-      </select>
+      <div className="field">
+        <label htmlFor="assign-technician">Technician</label>
+        <select
+          id="assign-technician"
+          value={choice}
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        >
+          {open.map((c) => (
+            <option key={c.id} value={c.technician_id}>
+              {`Candidate ${shortRef(c.technician_id)}: rank ${c.rank === null ? 'none' : String(c.rank)}, ${readableCode(c.eligibility_result)}`}
+            </option>
+          ))}
+          <option value={OTHER}>Another technician, by identifier</option>
+        </select>
+      </div>
       {choice === OTHER ? (
         <>
-          <label htmlFor="assign-technician-id">Technician identifier</label>
-          <input
-            id="assign-technician-id"
-            value={typed}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
-            onChange={(event) => {
-              setTyped(event.target.value);
-            }}
-          />
+          <div className="field">
+            <label htmlFor="assign-technician-id">Technician identifier</label>
+            <input
+              id="assign-technician-id"
+              value={typed}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
+              onChange={(event) => {
+                setTyped(event.target.value);
+              }}
+            />
+          </div>
         </>
       ) : null}
     </Decision>

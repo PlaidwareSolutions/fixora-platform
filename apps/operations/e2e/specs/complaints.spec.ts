@@ -264,7 +264,7 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   await page.locator('#incident-lookup').fill(workOrderId(1));
   const rows = page.locator('[data-section="incident-list"] tbody tr');
   await expect(rows).toHaveCount(1);
-  await expect(rows.nth(0)).toContainText('FIXTURE_WATER');
+  await expect(rows.nth(0)).toContainText('Fixture water');
   await axe(page);
   const open = panel(page, 'incident-open');
   await open.getByLabel('Work order identifier').fill(workOrderId(1));

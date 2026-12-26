@@ -42,7 +42,7 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
   const mayOpen = permissions.includes(OPS_CASE_CREATE_PERMISSION);
   const mayRead = permissions.includes(OPS_CASE_READ_PERMISSION);
   return (
-    <section aria-labelledby="dispatch-case-title" data-section="case-link">
+    <section className="card" aria-labelledby="dispatch-case-title" data-section="case-link">
       <h2 id="dispatch-case-title">Operations case</h2>
       {link === undefined ? null : (
         <p role="status" data-testid="case-linked" data-how={link.how}>

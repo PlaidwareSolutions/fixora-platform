@@ -178,21 +178,23 @@ function EvidenceForm({
         return 'The evidence reference is recorded.';
       }}
     >
-      <label htmlFor="claim-evidence-kind">Kind of record</label>
-      <select
-        id="claim-evidence-kind"
-        value={kind}
-        onChange={(event) => {
-          setKind(event.target.value);
-        }}
-      >
-        <option value="">Choose</option>
-        {EVIDENCE_KINDS.map((k) => (
-          <option key={k} value={k}>
-            {EVIDENCE_KIND[k]}
-          </option>
-        ))}
-      </select>
+      <div className="field">
+        <label htmlFor="claim-evidence-kind">Kind of record</label>
+        <select
+          id="claim-evidence-kind"
+          value={kind}
+          onChange={(event) => {
+            setKind(event.target.value);
+          }}
+        >
+          <option value="">Choose</option>
+          {EVIDENCE_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {EVIDENCE_KIND[k]}
+            </option>
+          ))}
+        </select>
+      </div>
       <CheckedField
         id="claim-evidence-reference"
         label="Its identifier"
@@ -228,22 +230,24 @@ function DecideForm({
       send={() => decideClaim(deps, scope, claimId, version, code)}
       done={(data) => `The claim is decided (outcome ${data.outcome_code ?? 'none'}).`}
     >
-      <label htmlFor="claim-outcome">Outcome code (from the approved list)</label>
-      <input
-        id="claim-outcome"
-        value={outcome}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={outcome !== '' && !OUTCOME_PATTERN.test(code)}
-        aria-describedby="claim-outcome-hint"
-        onChange={(event) => {
-          setOutcome(event.target.value);
-        }}
-      />
-      <p id="claim-outcome-hint" className="hint">
-        Upper-case letters, digits and underscores. This screen has no read of the approved list, so
-        none is shown.
-      </p>
+      <div className="field">
+        <label htmlFor="claim-outcome">Outcome code (from the approved list)</label>
+        <input
+          id="claim-outcome"
+          value={outcome}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={outcome !== '' && !OUTCOME_PATTERN.test(code)}
+          aria-describedby="claim-outcome-hint"
+          onChange={(event) => {
+            setOutcome(event.target.value);
+          }}
+        />
+        <p id="claim-outcome-hint" className="hint">
+          Upper-case letters, digits and underscores. This screen has no read of the approved list,
+          so none is shown.
+        </p>
+      </div>
     </ClaimCommand>
   );
 }

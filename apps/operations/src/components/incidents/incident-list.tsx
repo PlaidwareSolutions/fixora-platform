@@ -1,6 +1,5 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -12,15 +11,18 @@ import { useClaimDeps } from '../../lib/claims/use-claim-data';
 import { CODE_PATTERN } from '../../lib/complaints/complaint-api';
 import { useIncidentList } from '../../lib/complaints/use-complaint-data';
 import { INCIDENT_LIST_SCOPE, occurredAtOf, openIncident } from '../../lib/incidents/incident-api';
+import { readableCode } from '../../lib/words';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { INCIDENT_REPORTS } from '../complaints/labels';
 import { WorkOrderField, workOrderOf } from '../complaints/work-order-field';
-import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
+import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * The incidents (FIX-OPSW-009 Part 2 D-13): the incidents of one work order, newest first (at most 50;
@@ -46,11 +48,15 @@ function OpenIncidentForm({
   const at = occurredAtOf(occurred);
   if (deps === undefined) return null;
   return (
-    <section aria-labelledby="open-incident-title" data-section="open-incident">
+    <section
+      className="card single"
+      aria-labelledby="open-incident-title"
+      data-section="open-incident"
+    >
       <h2 id="open-incident-title">Open an incident</h2>
       {notice === undefined ? null : <ClaimNotice refusal={notice} />}
       {opened === undefined ? null : (
-        <p data-testid="opened-incident">
+        <p className="way-on" data-testid="opened-incident">
           <Link href={`/ops/incidents/${encodeURIComponent(opened)}`}>
             Open the new incident {shortRef(opened)}
           </Link>
@@ -95,22 +101,24 @@ function OpenIncidentForm({
           error={NOT_AN_IDENTIFIER}
           onChange={setWorkOrder}
         />
-        <label htmlFor="incident-reason">Reason code (from the approved list)</label>
-        <input
-          id="incident-reason"
-          value={reason}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={reason !== '' && !CODE_PATTERN.test(code)}
-          aria-describedby="incident-reason-hint"
-          onChange={(event) => {
-            setReason(event.target.value);
-          }}
-        />
-        <p id="incident-reason-hint" className="hint">
-          Upper-case letters, digits and underscores. This screen has no read of the approved list,
-          so none is shown.
-        </p>
+        <div className="field">
+          <label htmlFor="incident-reason">Reason code (from the approved list)</label>
+          <input
+            id="incident-reason"
+            value={reason}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={reason !== '' && !CODE_PATTERN.test(code)}
+            aria-describedby="incident-reason-hint"
+            onChange={(event) => {
+              setReason(event.target.value);
+            }}
+          />
+          <p id="incident-reason-hint" className="hint">
+            Upper-case letters, digits and underscores. This screen has no read of the approved
+            list, so none is shown.
+          </p>
+        </div>
         <CheckedField
           id="incident-occurred"
           label="When it occurred"
@@ -148,83 +156,66 @@ export function IncidentList() {
   const secondFactor =
     blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={secondFactor.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
+    return <SecondFactorNeeded reference={secondFactor.reference} />;
   }
   return (
     <>
-      <h1>Incidents</h1>
-      <NotForRealData />
+      <PageHead
+        title="Incidents"
+        lead="Incidents are listed by work order: type a work order identifier to see its incidents."
+      >
+        {shown ? <RefreshButton busy={busy} onRefresh={refresh} /> : null}
+      </PageHead>
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Actions are switched off; the list is read again when you are back
-          online.
-        </p>
+        <OfflineNotice>
+          Actions are switched off; the list is read again when you are back online.
+        </OfflineNotice>
       ) : null}
-      <p>Incidents are listed by work order: type a work order identifier to see its incidents.</p>
       <WorkOrderField
         id="incident-lookup"
         label="Work order identifier"
         value={lookup}
         onChange={setLookup}
       />
-      {shown ? (
-        <p>
-          <button type="button" onClick={refresh} disabled={busy}>
-            Refresh
-          </button>
-        </p>
-      ) : null}
-      {shown && state.phase === 'loading' ? <p role="status">Reading the incidents.</p> : null}
+      {shown && state.phase === 'loading' ? <Loading>Reading the incidents.</Loading> : null}
       {shown && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
       {shown && state.phase === 'ready' ? (
         <section aria-labelledby="incident-list-title" data-section="incident-list">
           {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
           <h2 id="incident-list-title">Incidents of work order {shortRef(workOrderId)}</h2>
           {state.data.incidents.length === 0 ? (
-            <p data-testid="incident-list-empty">No incident is recorded on this work order.</p>
+            <Empty icon="siren" testId="incident-list-empty">
+              No incident is recorded on this work order.
+            </Empty>
           ) : (
-            <table>
-              <caption>Newest opened first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Incident</th>
-                  <th scope="col">Reason</th>
-                  <th scope="col">Occurred</th>
-                  <th scope="col">Opened</th>
+            <Records
+              label="Incidents of the work order"
+              caption="Newest opened first"
+              columns={['Incident', 'Reason', 'Occurred', 'Opened']}
+            >
+              {state.data.incidents.map((i) => (
+                <tr role="row" key={i.incident_id}>
+                  <RowHead>
+                    <Link
+                      href={`/ops/incidents/${i.incident_id}`}
+                      aria-label={`Open incident ${shortRef(i.incident_id)}`}
+                    >
+                      Incident {shortRef(i.incident_id)}
+                    </Link>
+                  </RowHead>
+                  <Cell label="Reason">{readableCode(i.reason_code)}</Cell>
+                  <Cell label="Occurred">
+                    <When iso={i.occurred_at} />
+                  </Cell>
+                  <Cell label="Opened">
+                    <When iso={i.opened_at} />
+                  </Cell>
                 </tr>
-              </thead>
-              <tbody>
-                {state.data.incidents.map((i) => (
-                  <tr key={i.incident_id}>
-                    <th scope="row">
-                      <Link
-                        href={`/ops/incidents/${i.incident_id}`}
-                        aria-label={`Open incident ${shortRef(i.incident_id)}`}
-                      >
-                        {shortRef(i.incident_id)}
-                      </Link>
-                    </th>
-                    <td>
-                      <code>{i.reason_code}</code>
-                    </td>
-                    <td>{when(i.occurred_at)}</td>
-                    <td>{when(i.opened_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </Records>
           )}
           {state.data.truncated ? (
-            <p data-testid="incident-list-truncated">
+            <p className="help" data-testid="incident-list-truncated">
               This work order has more incidents than the 50 shown; the newest are listed first.
             </p>
           ) : null}

@@ -411,7 +411,10 @@ export const SCREENS: readonly ScreenRow[] = [
     empty: { handler: dispatch(false), marker: '[data-testid="dispatch-list-empty"]' },
     noAction: 'it lists requests; the commands are on the request page',
     checkedFields: ['open-request'],
-    recordText: ['FIXTURE_TRADE', 'NO_ELIGIBLE_CANDIDATE'],
+    recordText: [
+      { sent: 'FIXTURE_TRADE', shown: 'Fixture trade' },
+      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible candidate' },
+    ],
   },
   {
     page: '/ops/dispatch/[requestId]',
@@ -427,7 +430,11 @@ export const SCREENS: readonly ScreenRow[] = [
       { match: /\/service-requests\/[^/]+\/candidates$/, report: 'dispatch_load_failed' },
       { match: /\/service-requests\/[^/]+\/work-orders$/, report: 'dispatch_load_failed' },
     ],
-    recordText: ['FIXTURE_TRADE', 'NO_ELIGIBLE_CANDIDATE', '00000501'],
+    recordText: [
+      { sent: 'FIXTURE_TRADE', shown: 'Fixture trade' },
+      { sent: 'NO_ELIGIBLE_CANDIDATE', shown: 'No eligible candidate' },
+      '00000501',
+    ],
   },
   {
     page: '/ops/exceptions',
@@ -465,7 +472,7 @@ export const SCREENS: readonly ScreenRow[] = [
     empty: { handler: claims(false), marker: '[data-testid="claim-list-empty"]' },
     checkedFields: ['claim-incident', 'claim-work-order', 'open-claim-id'],
     fill: [{ field: '#claim-work-order', text: workOrderId(1) }],
-    recordText: ['00000601', '2026-11-21'],
+    recordText: ['00000601', { sent: '2026-11-21', shown: '21 Nov 2026' }],
   },
   {
     page: '/ops/claims/[claimId]',
@@ -503,7 +510,7 @@ export const SCREENS: readonly ScreenRow[] = [
       { field: '#complaint-subject', text: 'WORK_ORDER' },
       { field: '#complaint-category', text: 'FIXTURE_LATE' },
     ],
-    recordText: ['FIXTURE_LATE'],
+    recordText: [{ sent: 'FIXTURE_LATE', shown: 'Fixture late' }],
   },
   {
     page: '/ops/complaints/[complaintId]',
@@ -515,7 +522,7 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: complaints(true),
     ready: '[data-testid="complaint-status"]',
     read: { match: /\/manage\/complaints\/[^/]+$/, report: 'complaint_load_failed' },
-    recordText: ['FIXTURE_LATE'],
+    recordText: [{ sent: 'FIXTURE_LATE', shown: 'Fixture late' }],
   },
   {
     page: '/ops/incidents',
@@ -535,7 +542,7 @@ export const SCREENS: readonly ScreenRow[] = [
       { field: '#incident-reason', text: 'FIXTURE_WATER' },
       { field: '#incident-occurred', text: '2026-11-21T09:00' },
     ],
-    recordText: ['FIXTURE_WATER'],
+    recordText: [{ sent: 'FIXTURE_WATER', shown: 'Fixture water' }],
   },
   {
     page: '/ops/incidents/[incidentId]',
@@ -548,7 +555,7 @@ export const SCREENS: readonly ScreenRow[] = [
     ready: '[data-testid="incident-status"]',
     read: { match: /\/manage\/incidents\/[^/]+$/, report: 'incident_load_failed' },
     noAction: 'an incident has no further step',
-    recordText: ['FIXTURE_WATER'],
+    recordText: [{ sent: 'FIXTURE_WATER', shown: 'Fixture water' }],
   },
   {
     page: '/ops/payments',

@@ -1,6 +1,5 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect } from 'react';
 
@@ -10,8 +9,10 @@ import { isUuid } from '../../lib/claims/claim-api';
 import { useIncident } from '../../lib/complaints/use-complaint-data';
 import { useShell } from '../../lib/shell-context';
 import { ClaimNotice } from '../claims/claim-notice';
-import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
+import { shortRef } from '../review/labels';
+import { Coded, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * One incident (FIX-OPSW-009 Part 2 D-13): the Trust & Risk record. An incident has one state and no
@@ -30,71 +31,58 @@ export function IncidentView({ incidentId }: { readonly incidentId: string }) {
   const readRefusal =
     state.phase === 'failed' ? state.refusal : state.phase === 'ready' ? state.stale : undefined;
   if (readRefusal?.effect === 'second_factor') {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={readRefusal.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
+    return <SecondFactorNeeded reference={readRefusal.reference} />;
   }
   return (
     <>
-      <h1>Incident {shortRef(incidentId)}</h1>
-      <NotForRealData />
-      <p>
-        <Link href="/ops/incidents">Back to the incidents</Link>
-      </p>
-      <p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
+      <PageHead
+        title={`Incident ${shortRef(incidentId)}`}
+        lead="A safety or loss event that happened during service on a work order."
+        state={valid && state.phase === 'ready' ? 'Open' : undefined}
+        back={{ href: '/ops/incidents', label: 'Back to the incidents' }}
+      >
+        <RefreshButton
+          busy={busy}
+          onRefresh={() => {
             shell.retryAccess?.();
             refresh();
           }}
-        >
-          Refresh
-        </button>
-      </p>
+        />
+      </PageHead>
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline; the incident is read again when you are back online.
-        </p>
+        <OfflineNotice>The incident is read again when you are back online.</OfflineNotice>
       ) : null}
       {!valid ? (
-        <p role="status" data-testid="not-found">
+        <Empty icon="search" testId="not-found" announced>
           That is not an incident identifier.
-        </p>
+        </Empty>
       ) : null}
-      {valid && state.phase === 'loading' ? <p role="status">Reading the incident.</p> : null}
+      {valid && state.phase === 'loading' ? <Loading>Reading the incident.</Loading> : null}
       {valid && state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
       {valid && state.phase === 'ready' ? (
-        <section aria-labelledby="incident-title" data-section="incident">
+        <section className="card" aria-labelledby="incident-title" data-section="incident">
           {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
           <h2 id="incident-title">The incident</h2>
-          <dl>
-            <dt>State</dt>
-            <dd data-testid="incident-status">Open</dd>
-            <dt>Reason</dt>
-            <dd>
-              <code>{state.data.reason_code}</code> (reason list {state.data.policy_version})
-            </dd>
-            <dt>Occurred</dt>
-            <dd>{when(state.data.occurred_at)}</dd>
-            <dt>Opened</dt>
-            <dd>{when(state.data.opened_at)}</dd>
-            <dt>Work order</dt>
-            <dd>
+          <dl className="facts">
+            <Fact label="State" testId="incident-status">
+              Open
+            </Fact>
+            <Fact label="Reason">
+              <Coded code={state.data.reason_code} />
+              <span className="row-note">reason list {state.data.policy_version}</span>
+            </Fact>
+            <Fact label="Occurred">
+              <When iso={state.data.occurred_at} />
+            </Fact>
+            <Fact label="Opened">
+              <When iso={state.data.opened_at} />
+            </Fact>
+            <Fact label="Work order">
               <code>{shortRef(state.data.work_order_id)}</code>
-            </dd>
-            <dt>Service request</dt>
-            <dd>
+            </Fact>
+            <Fact label="Service request">
               <code>{shortRef(state.data.service_request_id)}</code>
-            </dd>
+            </Fact>
           </dl>
           <p className="hint" data-testid="no-action">
             An incident has no further step, and nothing follows from it on this screen.
