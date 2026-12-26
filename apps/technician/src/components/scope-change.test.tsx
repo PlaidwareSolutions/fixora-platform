@@ -504,7 +504,7 @@ describe('FIX-TECH-021: the price of a change', () => {
     expect(refused).toContain('value="145.50"');
   });
 
-  it('G-SVC-006-1: a change priced below the minimum says why; with no minimum in force it says that nothing was saved', () => {
+  it('G-SVC-006-1: a change priced below the minimum says why; with an unusable minimum it says that nothing was saved', () => {
     const draft = { text: 'Words', price: { labor: '49.99', materials: '' } };
     const below = render(ready(view()), {
       draft,
@@ -524,6 +524,8 @@ describe('FIX-TECH-021: the price of a change', () => {
       draft,
       outcome: { kind: 'settled', settled: { kind: 'request_minimum_unusable' } },
     });
-    expect(none).toContain('The lowest price for a job is not set, so nothing was saved.');
+    expect(none).toContain(
+      'The lowest price for a job needs a correction by Fixora, so nothing was saved.',
+    );
   });
 });
