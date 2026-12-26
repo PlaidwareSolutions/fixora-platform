@@ -1,6 +1,10 @@
 'use client';
 
-import type { CurrentUserContextResponse, PropertyListResponse } from '@fixora/api-client';
+import type {
+  ClientState,
+  CurrentUserContextResponse,
+  PropertyListResponse,
+} from '@fixora/api-client';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -46,9 +50,17 @@ function Row({
 }
 
 /** A read that failed with nothing kept, said in its place with a way to try again. */
-function FailedRow({ text, onRetry }: { readonly text: string; readonly onRetry: () => void }) {
+function FailedRow({
+  text,
+  state,
+  onRetry,
+}: {
+  readonly text: string;
+  readonly state: ClientState;
+  readonly onRetry: () => void;
+}) {
   return (
-    <div className="row" role="status">
+    <div className="row" role="alert" data-state={state}>
       <span className="row-text">{text}</span>
       <button type="button" className="secondary" onClick={onRetry}>
         Try again
@@ -83,7 +95,11 @@ export function PlaceRows({
         My homes
       </Row>
       {homes.phase === 'error' ? (
-        <FailedRow text="Your homes could not be shown." onRetry={onRetryHomes} />
+        <FailedRow
+          text="Your homes could not be shown."
+          state={homes.state}
+          onRetry={onRetryHomes}
+        />
       ) : null}
       {count === undefined ? null : (
         <Row href={ROUTES.propertyOnboarding} icon="add">
@@ -91,7 +107,7 @@ export function PlaceRows({
         </Row>
       )}
       {me.phase === 'error' ? (
-        <FailedRow text="Your household could not be shown." onRetry={onRetryMe} />
+        <FailedRow text="Your household could not be shown." state={me.state} onRetry={onRetryMe} />
       ) : null}
       {me.phase === 'success'
         ? (me.data.households ?? []).map((household) => (
