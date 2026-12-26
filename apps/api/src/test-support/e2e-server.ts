@@ -1206,7 +1206,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         },
       ),
     ),
-    logger,
+    // FIX-HO-020 AC-2: the request lines, as production writes them, so a browser test can find a
+    // client report's correlation id in the server's own telemetry (the rest of the server stays quiet)
+    logger: createLogger({ identity: IDENTITY, sink: createStdoutSink(), level: 'info' }),
     telemetry: NOOP_TELEMETRY,
     database,
     provider,
