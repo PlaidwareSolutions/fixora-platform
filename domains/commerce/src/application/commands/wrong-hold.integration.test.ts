@@ -895,6 +895,27 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
   });
 
+  test('a confirmation and a new card at once: a new hold is asked for only once the wrong one ended', async () => {
+    const outcomes: string[] = [];
+    for (let round = 0; round < 6; round += 1) {
+      const of = await wronglyHeld();
+      const read = await look(of, shows(of, 'DECLINED'));
+      const [ended, card] = await Promise.allSettled([confirm(of, read.id), asked(of.job)]);
+      expect(ended.status).toBe('fulfilled');
+      outcomes.push(card.status);
+      // too early is refused; the homeowner enters the card again
+      const again = card.status === 'fulfilled' ? card.value : await asked(of.job);
+      // whoever came first, one payment of this job is live and no third one starts
+      expect((await appRejection(asked(of.job))).code).toBe('COMMERCE_LIVE_PAYMENT_EXISTS');
+      expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+      const sent = fake.scripts.authorize.callCount;
+      fake.scripts.authorize.script(answer(again.hold, of.job.price));
+      expect(await app.providerCalls.advance(again.ask)).toMatchObject({ kind: 'APPLIED' });
+      expect(fake.scripts.authorize.callCount).toBe(sent + 1);
+    }
+    expect(outcomes).toHaveLength(6);
+  });
+
   test('the hold is reported after the payment ended: nothing moves and a person is told', async () => {
     const of = await wronglyHeld();
     const read = await look(of, shows(of, 'DECLINED'));

@@ -180,6 +180,21 @@ describe('FIX-COM-002 Part 1: ReconcilePayment for the payment calls', () => {
     expect(now.intents.map((intent) => intent.resolution)).toEqual(['RECONCILIATION']);
     expect(now.state).toBe('AUTHORIZATION_PENDING');
     expect(fake.scripts.authorize.callCount).toBe(1);
+    // G-COM-005-29: no command moves this hold, so the alert that shows it cannot be closed
+    const item = now.reconciliation_items[0];
+    const closing = await appRejection(
+      inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: payment.id,
+          reconciliationItemId: item?.id,
+          reason: 'looked at it',
+          expectedVersion: item?.version,
+        }),
+      ),
+    );
+    expect(closing.details).toEqual({ reason: 'REQUEST_STUCK' });
+    expect((await staffView(payment.id)).reconciliation_items).toEqual(now.reconciliation_items);
   });
 
   test('a timeout, a bound read, then a staff confirmation: AUTHORIZED, the item resolved by that person', async () => {

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
+import { HousePicture } from '../components/house-picture';
 import { SessionNotice } from '../components/session-notice';
 import { StateView } from '../components/state-view';
 import { useServices, useSessionStatus } from '../lib/app-context';
@@ -22,8 +23,11 @@ export default function EntryPage() {
   }
   return (
     <>
-      <h1>Take care of your home with Fixora</h1>
-      <p>Sign in to see your household and add your home.</p>
+      <div className="hero">
+        <h1>Take care of your home with Fixora</h1>
+        <p>Sign in to see your household and add your home.</p>
+        <HousePicture />
+      </div>
       <SessionNotice />
       {status === 'unavailable' ? (
         <StateView
@@ -37,7 +41,9 @@ export default function EntryPage() {
         <StateView state="sign_in_unavailable" />
       ) : (
         <p>
-          <Link href={ROUTES.signIn}>Sign in</Link>
+          <Link href={ROUTES.signIn} className="button">
+            Sign in
+          </Link>
         </p>
       )}
     </>

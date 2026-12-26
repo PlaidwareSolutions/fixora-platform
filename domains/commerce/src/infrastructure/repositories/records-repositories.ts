@@ -945,7 +945,16 @@ export function createProviderEventRepository(): ProviderEventRepository {
             WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
               AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
                 OR s.restored_operation_id = $1
-                OR (e.provider_object_reference = ANY($2::text[])
+                OR ((e.provider_object_reference = ANY($2::text[])
+                    OR e.provider_object_reference IN (
+                      SELECT named.provider_object_reference
+                        FROM commerce.provider_event_facts other
+                        JOIN commerce.provider_events named ON named.id = other.provider_event_id
+                        LEFT JOIN commerce.provider_event_fact_sweeps swept
+                          ON swept.provider_event_id = other.provider_event_id
+                       WHERE other.subject = 'REFUND'
+                         AND (other.ask_operation_id = $1 OR other.echoed_operation_id = $1
+                           OR swept.restored_operation_id = $1)))
                   AND e.provider = (SELECT p.provider FROM commerce.provider_call_intents i
                                       JOIN commerce.payments p ON p.id = i.payment_id
                                      WHERE i.operation_id = $1)))
@@ -1463,23 +1472,6 @@ export function createProviderEventRepository(): ProviderEventRepository {
             startedAt: row.started_at,
             knownReports: row.known_reports,
           });
-    },
-
-    async hasUnjoinedDispute(tx: Transaction, paymentId) {
-      const operation = 'hasUnjoinedDispute';
-      assertTransaction(tx, operation);
-      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
-      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
-        `SELECT EXISTS (
-             SELECT 1 FROM ${DISPUTE_OF_CAPTURE}
-               ${DISPUTE_ITEM}
-              WHERE c.payment_id = $1 AND f.disposition = 'KEPT' AND e.payment_id IS NULL
-                AND (s.outcome IS NULL OR s.outcome = 'AWAITING_PERSON')
-                AND ${DISPUTE_NOT_DEALT_WITH}
-           ) AS found`,
-        [paymentId],
-      );
-      return rows[0]?.found === true;
     },
 
     async recordSweepFailure(tx: Transaction, input) {
