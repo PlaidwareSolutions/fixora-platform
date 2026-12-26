@@ -33,7 +33,8 @@ describe('the ready brief (FIX-TECH-006)', () => {
     const at = (needle: string) => out.indexOf(needle);
     expect(at('If you smell gas')).toBeGreaterThan(-1);
     expect(at('If you smell gas')).toBeLessThan(at('Inspect the igniter.'));
-    expect(at('Inspect the igniter.')).toBeLessThan(at('WATER_HEATER'));
+    expect(at('Inspect the igniter.')).toBeLessThan(at('Water heater'));
+    expect(at('Plumbing')).toBeGreaterThan(-1);
     expect(out).toContain('not a confirmed finding and not a scope of work');
     expect(out).toContain('Preliminary result');
     expect(out).toContain('Confidence is limited.');

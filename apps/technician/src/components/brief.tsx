@@ -14,6 +14,7 @@ import {
 } from '../lib/brief';
 import { ROUTES, findingsPath } from '../lib/routes';
 import { useLoad } from '../lib/use-load';
+import { codeWords } from '../lib/words';
 import { StateView } from './state-view';
 
 /**
@@ -36,6 +37,9 @@ const SUBJECT_WORDS: Readonly<Record<Fact['subject'], string>> = Object.freeze({
   system: 'System',
   equipment: 'Equipment',
 });
+
+/** A code in capitals as words; any other text of the server is shown exactly as it came. */
+const asWords = (text: string): string => (/^[A-Z][A-Z0-9_]*$/.test(text) ? codeWords(text) : text);
 
 function Safety({ notice }: { readonly notice: string }) {
   const ref = useRef<HTMLElement>(null);
@@ -133,7 +137,7 @@ export function BriefContent({ brief }: { readonly brief: BriefView }) {
                   <>
                     <div className="fact" data-icon="tools">
                       <dt>Equipment category</dt>
-                      <dd data-testid="equipment-category">{equipment.category}</dd>
+                      <dd data-testid="equipment-category">{asWords(equipment.category)}</dd>
                     </div>
                     {equipment.model === null ? null : (
                       <div className="fact" data-icon="tools">
@@ -158,7 +162,7 @@ export function BriefContent({ brief }: { readonly brief: BriefView }) {
                 {systems.length > 0 ? (
                   <div className="fact" data-icon="tools">
                     <dt>Systems</dt>
-                    <dd data-testid="systems">{systems.join(', ')}</dd>
+                    <dd data-testid="systems">{systems.map(asWords).join(', ')}</dd>
                   </div>
                 ) : null}
               </dl>
@@ -202,9 +206,23 @@ function NoticeState({
  * FIX-TECH-007 D-1: from the brief to the technician's own findings of the same job. The id is the
  * route's, UUID-validated by `findingsPath`; the findings screen decides what the person may do.
  */
-function FindingsLink({ requestId }: { readonly requestId: string }) {
+function FindingsLink({
+  requestId,
+  main = false,
+}: {
+  readonly requestId: string;
+  /** The one main action of a ready brief; beside "Try again" it is the quieter way on. */
+  readonly main?: boolean;
+}) {
   const findingsHref = findingsPath(requestId);
   if (findingsHref === undefined) return null;
+  if (main) {
+    return (
+      <Link href={findingsHref} className="button" data-testid="brief-findings">
+        Record findings
+      </Link>
+    );
+  }
   return (
     <p>
       <Link href={findingsHref} data-testid="brief-findings">
@@ -239,11 +257,11 @@ export function BriefBody({
         <>
           <BriefContent brief={answer.brief} />
           <div className="actions">
+            <FindingsLink requestId={requestId} main />
             <button type="button" className="quiet" onClick={onRetry} data-testid="refresh-brief">
               Check for an update
             </button>
           </div>
-          <FindingsLink requestId={requestId} />
           {BACK}
         </>
       );
