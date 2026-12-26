@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 293 lines below, **23 are met, 254 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 296 lines below, **23 are met, 257 are blocking and 8 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -350,7 +350,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 76 blocking, 6 not checked.
+3 met, 79 blocking, 6 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -407,7 +407,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-51 | G-ENG-006-1, -2 and -3, G-HO-017-2: four gaps due before email is switched on | Engineering | blocking | They hold back email only. RG-25 |
 | Z-52 | G-SEC-005-3: staff are signed out when their web service sleeps | Owner; engineering | blocking | An answer is due before the live staff sign-in proof. RG-10 |
 | Z-53 | G-COM-005-7: a dispute that names no charge does not stop its payout | Engineering | blocking | "Blocks live keys" |
-| Z-54 | G-COM-002-13: a contradicting payout or payment answer can be lost, and a second payout sent | Engineering | blocking | Built and merged (#815): the answer is kept, and a person is told. Still open before live keys: no alert fires when the job that compares the answers does not run, because its limit is not set (OD-DATA-007-01). A contradicting answer from before #815 cannot be found again |
+| Z-54 | G-COM-002-13: a contradicting payout or payment answer can be lost, and a second payout sent | Engineering | blocking | Built and merged (#815): the answer is kept, and a person is told. Still open before live keys: no alert fires when the job that compares the answers does not run, because its limit is not set (OD-DATA-007-01), or when it hangs, because the scheduler gives a job no timeout (G-COM-002-31). A contradicting answer from before #815 cannot be found again |
 | Z-55 | G-COM-002-14: a second hold, raise or refund can be sent while the first may still succeed | Engineering | blocking | "Blocks live keys" |
 | Z-56 | G-COM-004-9: an older `fixora-worker` refuses version 2 of the reconciliation event | Person with Railway access | not checked | Before version 2 is published in Production, see in Railway that only the new worker runs (`docs/implementation/G-COM-004-9-plan.md` section 6). GitHub's status is not enough there |
 | Z-57 | G-OPSW-008-6: two staff refunds of one payment can be asked for in the short time before the first is recorded | Owner; engineering | blocking | To decide before live keys; does not block test money |
@@ -426,8 +426,8 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-74 | G-HO-013-H5-1: a hold that the card provider will not raise has no way to another card | Engineering | blocking | "Blocks live keys". The job cannot be paid; no wrong amount is charged |
 | Z-75 | G-HO-013-H5-2: Stripe's incremental authorization on Fixora's pricing | Owner; engineering | blocking | "Blocks live keys". Written answer owed (ADR-0021), and one sandbox run |
 | Z-76 | G-COM-002-30: an answer from before migration 0152 that contradicted its record was never kept | Engineering | not checked | Before live keys: confirm that no real payout request is older than that migration |
-| Z-77 | G-COM-002-25: a refused refund that is later reported as declined can never be asked for again | Engineering | blocking | "Blocks live keys". Proven. Too little can be refunded, never too much. A fix is proposed, not built |
-| Z-78 | G-COM-002-26: a refund is still sent when the payment becomes disputed after staff asked for it | Engineering | blocking | "Blocks live keys". Proven. The homeowner may get the money back twice, from Fixora and from her bank. Not built |
+| Z-77 | G-COM-002-25: a refused refund that is later reported as declined can never be asked for again | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". What real Stripe sends is not known |
+| Z-78 | G-COM-002-26: a refund is still sent when the payment becomes disputed after staff asked for it | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". A dispute reported after the send cannot be stopped |
 | Z-79 | G-COM-002-27: a charge can land on a job that was taken back during the call, and nobody is told | Engineering | blocking | "Blocks live keys". An item must be opened. Until then staff must notice it, and need two partial refunds to give everything back. Not built |
 | Z-80 | G-COM-002-28: a second, different customer record or company account can go unnoticed when the server stops at the wrong moment | Engineering | blocking | "Blocks live keys". Reproduced in review. No money moves. Not built |
 | Z-81 | OD-COM-002-06: one person can receive a company's setup address and later release its payouts | Owner | blocking | To be answered before live keys. Today one administrator role holds both permissions. Making a new setup address (G-COM-002-11 a) gives one person more chances to receive one |
@@ -436,6 +436,9 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-84 | G-COM-005-24: a new card can be charged although the old, wrong hold is reported as charged afterwards | Engineering | blocking | "Blocks live keys". Reproduced in review. The homeowner could pay twice, if the provider contradicts itself. Staff see it on the first payment only. Not built |
 | Z-85 | G-COM-005-25: a raise, a charge or a refund the provider did not take can be sent again without a time limit | Engineering | blocking | "Blocks live keys". Reproduced in review. After 24 hours the provider may treat it as a new request, so money can move twice if the first one did arrive. The page warns staff; nothing stops it. Not built |
 | Z-86 | G-COM-005-26: a payout with a request that Stripe never answered cannot be started again | Engineering | blocking | "Blocks live keys". Refused for safety, so nothing is paid twice; the contractor waits. No command moves it yet |
+| Z-87 | G-COM-002-31: nobody is told when a payment check keeps failing | Engineering | blocking | Built, its own pull request: staff see one record under Job failures. To be marked met when that merges. "Blocks live keys" until then. A worker that does not run at all, and a payment check that hangs, stay with Z-54 |
+| Z-88 | G-COM-002-29: a refund that was tried and not paid cannot be given up | Engineering | blocking | "Blocks live keys". Three cases, all proven by test. In two the amount is stuck with nothing open: staff keep the item open and give the money back at the provider. In the third, a real dispute of a partly refunded payment, only the open item of the dispute stops the refund from being sent as well. Staff keep that item open. Not built |
+| Z-89 | G-COM-002-32: a refund that was sent again and paid while a dispute was recorded has no item that says so | Engineering | blocking | "Blocks live keys". Proven by test. The homeowner may get the money from the bank as well. Not built |
 | Z-90 | G-COM-005-27: a wrong hold can be ended and a new card held when only a dispute says the old one was charged | Engineering | blocking | "Blocks live keys". Reproduced in review. It needs a provider that contradicts itself. Not built |
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
 | Z-95 | G-COM-005-32: a payout that failed cannot be paid again when Stripe's report beat its answer to the repeat | Engineering | blocking | "Blocks live keys". Retry refuses for good although every attempt answered. No money moves twice; the contractor waits |
