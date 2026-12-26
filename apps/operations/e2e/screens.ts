@@ -17,6 +17,7 @@ import {
   credential,
   staffBlock,
   stubTrade,
+  stubWindow,
   technician,
   technicianId,
 } from './credential-stub';
@@ -31,6 +32,7 @@ import { ExceptionsStub, meWith } from './exceptions-stub';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { AGENT_ID, QUEUE_AGENT_ME, QueueStub, queueId, stubCase } from './queue-stub';
 import {
+  COMPANY_ID,
   PAYMENTS_ME,
   PaymentStub,
   itemId,
@@ -163,6 +165,7 @@ const credentials = (filled: boolean) => (): Handler => {
   if (filled) {
     stub.technicians = [technician(1, { status: 'SUSPENDED' }), technician(2)];
     stub.trades = [stubTrade()];
+    stub.availability.set(technicianId(1), [stubWindow(28)]);
     stub.credentials = [credential(1, { status: 'VERIFYING' })];
     stub.blocks = [staffBlock(1)];
   }
@@ -205,7 +208,11 @@ const payments = (filled: boolean) => (): Handler => {
       }),
     ];
     stub.payouts = [stubPayout(1)];
-    stub.looseItems = [stubItem(2, { kind: 'UNMATCHED_REFUND' })];
+    stub.looseItems = [
+      stubItem(2, { kind: 'UNMATCHED_REFUND' }),
+      stubItem(3, { kind: 'PROVIDER_OUTCOME_UNKNOWN' }),
+    ];
+    stub.lost.set(itemId(3), { companyId: COMPANY_ID, look: 'NONE', repeat: 'STILL_UNCLEAR' });
   }
   return stub.handler;
 };
@@ -352,13 +359,19 @@ export const SCREENS: readonly ScreenRow[] = [
       { match: /\/contractors\/[^/]+\/credentials$/, report: 'credential_load_failed' },
       { match: /\/technicians\/[^/]+\/eligibility$/, report: 'credential_load_failed' },
       { match: /\/technicians\/[^/]+\/skills$/, report: 'credential_load_failed' },
+      { match: /\/technicians\/[^/]+\/availability$/, report: 'credential_load_failed' },
       { match: /\/manage\/trades$/, report: 'credential_load_failed' },
       ...(['technician', 'contractor'] as const).flatMap((subjectType) => [
         { match: /\/eligibility-blocks$/, subjectType, report: 'credential_load_failed' },
         { match: /\/manual-overrides$/, subjectType, report: 'credential_load_failed' },
       ]),
     ],
-    recordText: ['FIXTURE_LICENCE_1', 'FIXTURE_BLOCKED', 'FIXTURE_SKILL_ONE'],
+    recordText: [
+      'FIXTURE_LICENCE_1',
+      'FIXTURE_BLOCKED',
+      'FIXTURE_SKILL_ONE',
+      '2026-12-28 15:00 UTC',
+    ],
   },
   {
     page: '/ops/credentials/companies/[contractorId]',

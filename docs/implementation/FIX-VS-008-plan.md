@@ -136,3 +136,52 @@ Run on `req/FIX-VS-008` against a private PostgreSQL 16 cluster (port 5448, data
 - Neighbouring suites (same database and Redis): `apps/api` `svc-008-equipment`, `home-service-history`, `event-redeliveries`, `platform-records`, `vs-010-notifications`, `home-queries`, `service-routes` with this suite: 8 files, 54 tests passed. `domains/home-intelligence` integration: 16 files, 273 passed. `apps/worker` `home-equipment-facts`, `home-service-history`, `redelivery`: 3 files, 13 passed.
 - `@fixora/api` lint, typecheck, unit: green (70 files, 1501 tests). `tests/architecture` (`test:architecture`, run per package: turbo cannot spawn in this worktree, "Exec format error"): 39 files, 287 tests. `node --test scripts/*.test.mjs`: 362 tests, 361 pass, 0 fail (1 skipped). `prettier --check` on the touched files: clean. `node scripts/progress-metrics.mjs --check`: OK.
 - **Production files changed: none.** Test-support only: `apps/api/src/test-support/identity-api.ts` exposes `serviceExecution.application` (D-2).
+
+## 11. Part 2a: the local browser run in CI (2026-12-25)
+
+**Scope:** the browser half of section 9 on the local stack, before Staging, after the FIX-VS-004, FIX-VS-005 and FIX-VS-010 Part 2a precedent: the real homeowner and technician screens, the real API and PostgreSQL, **no mocked server**. One product fix (11.3), test support, one spec and documentation; no route, contract, migration, permission, event or policy change. **Status stays `IN PROGRESS`**: Part 2b, Staging, follows (11.6). Tier: STANDARD (a screen changes what it shows).
+
+### 11.1 Decisions
+
+| ID | Decision | Alternatives rejected |
+| --- | --- | --- |
+| P2a-1 | One serial spec `tests/e2e/src/specs/vs-008-twin-learning.spec.ts` in the `chromium` project: one home with one furnace, two visits by two technicians, the homeowner on a desktop and on a phone | One spec per scenario (repeats the set-up) |
+| P2a-2 | Booking, the finding, the scope, the part, the after-work photo, completing and the homeowner's sign-off are done on the screens. The visit time and the arrival go through the technician's routes: their screens are proved by FIX-VS-004 and FIX-VS-005 | Repeating those legs |
+| P2a-3 | Stand-in: the six learning consumers of `fixora-worker`, built from the domain's own factories and fed by the in-process dispatcher (`POST /home/consumers {on}`; off by default) | A worker process (needs Redis in the browser job) |
+| P2a-4 | Stand-in: the forced failure is one named consumer told to refuse after doing its work, so its transaction rolls back; three attempts without a pause, then the open failure record | A switch in production code |
+| P2a-5 | Stand-in: `POST /home/redeliveries/run`, one run over the operator's pending requests. The real runner and job are Part 1's proof (test 4 there) | |
+| P2a-6 | The fact that is not good enough is a second technician's different serial number for the same furnace: OD-W7-22 A, never over another technician's confirmation without a person. The test first proves that the learning ran and left the difference for a person (`home.equipment-fact.needs-person`), so "unchanged" cannot mean "not read yet" | A wait |
+| P2a-7 | No outcome leg: no route records one (H-1), and the history says that none is recorded | |
+
+### 11.2 Test matrix
+
+| Test | What is asserted |
+| --- | --- |
+| 1 | Before the job the history is empty and the serial number is the homeowner's own word; the work on the screens; the history still empty before completion; the homeowner signs the work off |
+| 2 (desktop, phone) | One visit with one finding and one part, each confirmed by the technician, no outcome, no price; the furnace shows one serial and one model, source "Confirmed by a technician"; the serial's history holds two statements, the replaced one marked and without the technician's number |
+| 3 | Another homeowner and the technician are refused the history and the equipment (404); the other homeowner's screen shows the not-found state |
+| 4 | A different serial from a second technician is not learned: nothing changes on either screen, and the difference is left for a person |
+| 5 | The history write fails: the work stays completed, the visit is absent, one open failure; without the second factor 401, without the permission 403; asked too early `FAILED`, after the repair `DELIVERED` and the visit appears, asked again `ALREADY_APPLIED` and it is there once |
+
+### 11.3 Findings
+
+- **Product fault, fixed.** The history of a model or serial number showed the item's **current** number on every line. After a technician's confirmation, the homeowner's replaced statement read the technician's number under "Provided by you". The answer carries no value for an identifier fact, and the item carries only its current numbers. `factValueText` (`apps/homeowner/src/lib/property-dashboard/fact-detail.ts`) now answers the existing words "Not stated" for a replaced one; unit test in `fact-detail.test.ts`. FIX-HO-003 D4's rule stands for current facts.
+- **Open (O-5).** The homeowner cannot read what the replaced number was: the contract returns `null` for the value of an identifier fact. Showing it, or wording this case better than "Not stated", needs a contract change and customer wording; neither is decided here.
+- **Test faults, fixed.** The visit was sent with the wrong field names (this stopped every earlier run in the set-up); the equipment page says "Confirmed" and gives the source in the detail; the history screen reads the home first and stops at its 404; staff routes ask for the second factor before the permission (ADR-0014).
+
+### 11.4 Hand-breaks (once each, then restored)
+
+| Break | Rule changed | Result |
+| --- | --- | --- |
+| B1 | A replaced identifier fact shows the item's current number (the product fault itself, before its fix) | unit test red; test 2 red: the technician's number under "Provided by you" |
+| B2 | A second technician's different value supersedes the confirmed one (`technician-confirmation.ts`) | test 4 red: `home.equipment-fact.confirm` instead of `needs-person` |
+| B3 | A technician's value over the homeowner's word is dropped (the same file) | test 2 red: the homeowner's old serial number is still current |
+
+### 11.5 Evidence (2026-12-25)
+
+- The spec alone: 6 of 6 passed in each of five consecutive runs (24 to 42 seconds with the servers' start, on a busy machine).
+- The whole CI browser part that holds it (part 2, `chromium` and `pwa`, shard 2 of 2): 271 of 271 passed in 4.0 minutes. The journey is about 20 seconds of that.
+
+### 11.6 What is left (Part 2b, Staging)
+
+Section 9 as written: a completed job on Staging (FIX-VS-005 Part 2b), Staging identities (a homeowner, a technician, a platform administrator with the second factor), the policy versions, an approved and reversible way to make one projection fail there, H-1 answered or the outcome leg dropped, the real worker over Redis, the evidence and the completion record. Until then the requirement is not DONE.

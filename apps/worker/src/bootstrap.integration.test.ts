@@ -598,6 +598,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'payment-provider-call-amount',
         'payment-payout-read', // G-COM-002-10
         'payment-call-answer', // G-COM-002-13
+        'payment-call-answer-amount', // G-COM-005-13
+        'payment-closed-call-read',
         // G-PLAT-EVT-REDELIVER-1 (plan D-2): the operator's redelivery requests, deferred (no period)
         'event-redelivery-request',
         // FIX-HOME-008 D-12: the service-history projections, deferred (OD-W7-14 period)
@@ -619,6 +621,7 @@ describe('fixora-worker bootstrap against real services', () => {
         'diagnosis-ai-rollout',
         // FIX-DIAG-012: the AI provider cost record, deferred (G-DIAG-RET-1)
         'diagnosis-ai-provider-call',
+        'diagnosis-label-read-call',
         // FIX-ECO-001 D-17: every ecosystem table, deferred (OD-W10-07; the key class until FIX-ECO-002)
         'ecosystem-partner',
         'ecosystem-partner-organization',

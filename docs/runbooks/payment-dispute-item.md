@@ -30,7 +30,7 @@ If the charge is recorded within 30 days of the report, Fixora applies the dispu
 
 Whoever closes an item about a dispute, `UNMATCHED_DISPUTE` included, can neither release that payment's payout nor retry it. The answer is `SECOND_PERSON_NEEDED`. If several people each closed an item, each of them is refused. **So let one person close all the items of a payment, and another release the payout.** The second person looks at the dispute at the provider too.
 
-**If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it for good, and no command sends it later (G-COM-005-9). Let someone else close the item.
+**If you already released this payout, do not close a new dispute item on the payment.** When the payout has not gone out yet, closing the item stops it, and you cannot start it again: another person must (`StartPayoutAgain`). Let someone else close the item.
 
 ## The payout after a recorded dispute has ended
 
@@ -45,11 +45,22 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | `OTHER` | Refused. Ask the commerce lead |
 | A second dispute, a different outcome later, or a report Fixora could not record | Refused, **also after you close the item**. Ask the commerce lead (G-COM-005-5) |
 
-**The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again. Whoever released it is refused. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
+**The provider was too busy or could not be reached** (`PROVIDER_NOT_APPLIED`). For 23 hours after the first request, a second staff member may send the same payout again: on the payout's page, **Send the same (amount) again**. Whoever released it is refused, and the page says so beforehand. Look at the provider first: if the payout is there, do not repeat it. If the answer is `REPEAT_WINDOW_OVER`, `PROVIDER_REPORTED` or `REPEAT_NOT_APPLICABLE`, it cannot be repeated: tell the commerce lead. Never pay the contractor in another way while the item is open, because the first request may still pay.
 
 **An update in the same second as the win, or later**, also refuses the payout for good, and you get a `PROVIDER_FACT_REFUSED` item. Look at the dispute at the provider. If it shows the homeowner lost, nothing is wrong with the money, but Fixora cannot release this payout yet: note what you saw and tell the commerce lead (G-COM-005-8).
 
-**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused: tell the commerce lead (G-COM-005-9). Its item cannot be closed while the payout is stuck (`PAYOUT_STUCK`).
+**A payout withheld at the last check** (`PROVIDER_CALL_NOT_SENT`) stays `RELEASE_PENDING`. Nothing was sent. Release, retry and asking the provider are all refused. **Once the reason is settled, staff may start it again** (`StartPayoutAgain`, G-COM-005-9): somebody who closed no item about the dispute and no contradiction about the payout. That closes the payout's item; by hand it cannot be closed (`PAYOUT_STUCK`). If the answer is `EARLIER_REQUEST_UNDECIDED`, an earlier request is still unclear: tell the commerce lead.
+
+**A hold or charge that got an answer while its payment still did not move** keeps its last item the same way (`REQUEST_STUCK`):
+
+| What happened | What you can do |
+| --- | --- |
+| The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. If the payment's page shows no button for it, tell the commerce lead |
+| The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | Look at it at the provider and tell the commerce lead. No button ends it yet |
+| The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+| The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+
+**A refund made for another amount than asked** can be closed. While its item is open, nothing more of the payment can be refunded. Look at the provider first, tell the commerce lead what you saw, and close it. Fixora counts the amount that was asked, not the one that was paid.
 
 **Refused with `DISPUTE_RECORDED`, and every item of the payment is closed?** Look in the general list of open items for an `UNMATCHED_DISPUTE` item from before the charge was recorded. The list does not say which payment it belongs to, and the refusal does not name it. Compare its time with the dispute at the provider. While it is open, it holds the payout. If there is none, ask the commerce lead.
 

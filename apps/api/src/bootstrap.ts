@@ -162,6 +162,8 @@ import { apiSection, apiSettingsFrom } from './config.js';
 import { selectAuthenticationProvider } from './http/authentication.js';
 import { createRouter } from './http/router.js';
 import { type ListeningAddress, createApiServer } from './http/server.js';
+import { labelReadingFrom, labelReadingSection } from './label-reading/index.js';
+import { LABEL_READ_BUCKET } from './routes/diagnosis.js';
 import { FLAG_DEFINITIONS } from './flag-definitions.js';
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { POLICY_DEFINITIONS } from './policy-definitions.js';
@@ -188,6 +190,11 @@ export interface ApiBootstrapOptions {
    * reaches R2.
    */
   readonly createObjectStore?: typeof createR2ObjectStore;
+  /**
+   * The HTTP boundary of label reading's provider (FIX-DIAG-013); the platform's `fetch` by default.
+   * `main.ts` never passes it: no test reaches the network.
+   */
+  readonly labelReaderFetch?: typeof fetch;
   /**
    * The declared code policies (FIX-RISK-002 D7); `POLICY_DEFINITIONS` by default. `main.ts` never
    * passes it: a test passes an invalid entry, which is refused before anything opens.
@@ -246,8 +253,8 @@ function causeCode(error: unknown): string | undefined {
  * application and the actor resolver over its facade) and the Home Intelligence composition
  * (FIX-HOME-002), the router with the API root, the health routes, the identity routes and the
  * home routes, and the server with the unselected authentication provider, the deny-all
- * authoriser and the cross-origin policy of `API_CORS_ALLOWED_ORIGINS` (FIX-SEC-002; no rate limiter
- * is composed while no route binds a bucket); listen until the signal aborts; then stop accepting, give in-flight requests the
+ * authoriser and the cross-origin policy of `API_CORS_ALLOWED_ORIGINS` (FIX-SEC-002; a rate limiter
+ * only with label reading, the one feature that binds a bucket, FIX-DIAG-013); listen until the signal aborts; then stop accepting, give in-flight requests the
  * request deadline, close the remaining connections and the database. A configuration error throws
  * before anything is opened; a stop signal during start-up ends the process without listening; a
  * start-up failure is logged as one, with its cause's code and never a value. Nothing here reads a
@@ -267,6 +274,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       emailProviderSection,
       engagementUnsubscribeSection,
       paymentsSection,
+      labelReadingSection,
     ],
   });
   const settings = apiSettingsFrom(config.api, config.runtime.APP_ENV);
@@ -276,6 +284,14 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   // opens when `PAYMENT_PROVIDER=stripe` and a key is missing, malformed or live; with `unselected`
   // (the default) nothing is composed and Commerce keeps COMMERCE_PROVIDER_NOT_CONFIGURED
   const payments = composePayments(config.payments, config.runtime.APP_ENV);
+  // FIX-DIAG-013 step 3 (ADR-0016, amendment of 2026-12-25): off unless a provider is named, and then
+  // refused here, before anything opens, unless its key, limits and Redis are all set
+  const labelReading = labelReadingFrom({
+    source: options.source,
+    config: config.labelReading,
+    environment: config.runtime.APP_ENV,
+    ...(options.labelReaderFetch === undefined ? {} : { fetch: options.labelReaderFetch }),
+  });
   // FIX-VS-002 Part 2: the private object store of this environment, only when all five storage keys
   // are set (a partial set is refused here, by key); absent, Diagnosis keeps its
   // DIAGNOSIS_STORAGE_UNAVAILABLE refusal
@@ -332,6 +348,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     logger,
     pool: REQUEST_POOL_SETTINGS,
   });
+  const labelReads = labelReading?.openRateLimiter(LABEL_READ_BUCKET, logger);
   let decisionDatabase: Database | undefined;
   let started = false;
   try {
@@ -470,6 +487,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       ...(objectStore === undefined ? {} : { objectStore }),
       // FIX-VS-002 F-1 (OD-W2-02): the decided limits; null while the keys are unset (fail closed)
       mediaLimits: settings.mediaLimits,
+      ...(labelReading === undefined ? {} : { labelReading: labelReading.composition }),
     });
     // FIX-SUP-002 D1, D2 (ADR-0011 S2, P1): the Marketplace Supply application; its ports run over the
     // Customer & Identity, Trust & Risk and Home Intelligence facades on the decision pool. No object
@@ -596,7 +614,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       approvedScope: createApprovedScopeAdapter(serviceExecutionFacade),
       parties: createPaymentPartiesAdapter({
         requestFacts: (id) => fulfillmentForService.lookups.requestFacts(id),
-        technicianOfRequest: (id) => fulfillmentForService.lookups.technicianOfRequest(id),
+        assignmentContext: (id) => fulfillmentForService.lookups.assignmentContext(id),
         supply: fulfillmentSupply,
       }),
       memberships: createOrganizationMembershipAdapter(identityFacade),
@@ -912,12 +930,18 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       logger,
       telemetry,
       database,
-      provider: selectAuthenticationProvider(config.stytch, { appEnv: config.runtime.APP_ENV }),
+      provider: selectAuthenticationProvider(config.stytch, {
+        logger,
+        telemetry,
+        appEnv: config.runtime.APP_ENV,
+      }),
       // FIX-ID-005 D15: the Customer & Identity authoriser decides every protected route
       authorizer: customerIdentity.authorizer,
       actorResolver: customerIdentity.actorResolver,
       // FIX-HO-001, ADR-0014 decision 4: verifies the account on the provider's email-verified report
       accountVerifier: customerIdentity.accountVerifier,
+      // FIX-DIAG-013: label reads are the only counted requests; without a reader no route has a bucket
+      ...(labelReads === undefined ? {} : { rateLimiter: labelReads.limiter }),
       settings: {
         bodyLimitBytes: settings.bodyLimitBytes,
         requestTimeoutMs: settings.requestTimeoutMs,
@@ -936,6 +960,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
         health_check_timeout_ms: settings.healthCheckTimeoutMs,
         log_level: settings.logLevel,
         auth_provider: config.stytch.AUTH_PROVIDER,
+        label_reading: config.labelReading.LABEL_READING_PROVIDER,
         authorizer: customerIdentity.authorizer.name,
         routes: router.routes.length,
         cors_allowed_origins: settings.cors.origins.size, // the count only, never an origin (D8)
@@ -966,9 +991,13 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     throw error;
   } finally {
     try {
-      await decisionDatabase?.close();
+      await labelReads?.close();
     } finally {
-      await database.close();
+      try {
+        await decisionDatabase?.close();
+      } finally {
+        await database.close();
+      }
     }
     if (started) logger.info('fixora-api stopped');
   }

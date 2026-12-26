@@ -8,7 +8,9 @@ import {
   type PayoutRiskPort,
   type WorkOrderClaimsPort,
   type TechnicianWorkPort,
+  assignmentStandingOf,
   composeCommerceApplication,
+  isPayable,
   payoutReleaseContextSchema,
   payoutReleasePolicy,
   platformFeeContextSchema,
@@ -50,6 +52,7 @@ export function createApprovedScopeAdapter(
       return Object.freeze({
         workOrderId: view.workOrderId,
         serviceRequestId: view.serviceRequestId,
+        assignmentId: view.assignmentId,
         // FIX-COM-004 review MAJOR-1: carried as returned, so Commerce refuses a cancelled work order
         workOrderState: view.workOrderState,
         current:
@@ -70,25 +73,46 @@ export interface PartiesSources {
   readonly requestFacts: (
     serviceRequestId: string,
   ) => Promise<{ readonly requesterUserId: string } | undefined>;
-  readonly technicianOfRequest: (serviceRequestId: string) => Promise<string | undefined>;
+  readonly assignmentContext: (assignmentId: string) => Promise<
+    | {
+        readonly serviceRequestId: string;
+        readonly technicianId: string;
+        readonly endedAt: Date | null;
+        readonly endReason: string | null;
+      }
+    | undefined
+  >;
   readonly supply: Pick<MarketplaceSupplyFacade, 'technicianAffiliation'>;
 }
 
-/** The request's creator pays (OD-W6-18 A); the live assignment's contractor company is paid (FD-11). */
+/**
+ * The request's creator pays (OD-W6-18 A). The contractor company of the work order's own assignment
+ * is paid (FD-11), while it is live or once its work was completed (G-COM-002-21, G-COM-002-22):
+ * OD-COM-004-01 lets a payment be created after completion, and completion ends the assignment. Any
+ * other end (takeover, cancellation, an unrecorded reason) names nobody, and no other assignment of the request
+ * is looked at, so a reassigned job never pays the company that did not do this work order.
+ */
 export function createPaymentPartiesAdapter(sources: PartiesSources): PaymentPartiesPort {
   return Object.freeze({
-    partiesOfRequest: async (serviceRequestId: string) => {
+    partiesOfRequest: async (
+      serviceRequestId: string,
+      assignmentId: string,
+      workCompleted: boolean,
+    ) => {
       const facts = await sources.requestFacts(serviceRequestId);
       if (facts === undefined) return null;
-      const technicianId = await sources.technicianOfRequest(serviceRequestId);
+      const read = await sources.assignmentContext(assignmentId);
+      const assignment = read?.serviceRequestId === serviceRequestId ? read : undefined;
+      const assignmentStanding = assignmentStandingOf(assignment, workCompleted);
       const affiliation =
-        technicianId === undefined
-          ? null
-          : await sources.supply.technicianAffiliation(technicianId);
+        assignment !== undefined && isPayable(assignmentStanding)
+          ? await sources.supply.technicianAffiliation(assignment.technicianId)
+          : null;
       return Object.freeze({
         serviceRequestId,
         payerUserId: facts.requesterUserId,
         payeeOrganizationId: affiliation?.contractorId ?? null,
+        assignmentStanding,
       });
     },
   });

@@ -90,6 +90,7 @@ export function PaymentCommand<T>({
   valid = true,
   send,
   onOk,
+  onRefused,
   children,
 }: {
   readonly context: PaymentContext;
@@ -102,6 +103,8 @@ export function PaymentCommand<T>({
   readonly send: () => Promise<PaymentResult<T>>;
   /** The message for the server's answer. */
   readonly onOk: (data: T) => string;
+  /** Told of a refusal before the page acts on it. */
+  readonly onRefused?: (refusal: PaymentRefusal) => void;
   readonly children?: ReactNode;
 }) {
   const action = useAction<PaymentRefusal>(PAYMENT_REPORTS);
@@ -120,6 +123,7 @@ export function PaymentCommand<T>({
             context.onDone(onOk(data));
           },
           onRefusal: (refusal) => {
+            onRefused?.(refusal);
             context.onNotice(refusal);
             if (refusal.effect === 'second_factor') context.onBlock(refusal);
             else if (refusal.effect === 'refetch') context.onRefetch();

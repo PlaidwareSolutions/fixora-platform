@@ -24,6 +24,8 @@ import { workOrderRepository } from '../../infrastructure/repositories/work-orde
 export interface ApprovedScopeVersion {
   readonly workOrderId: string;
   readonly serviceRequestId: string;
+  /** The assignment the work order was made for; fixed (G-COM-002-21: whose company is paid). */
+  readonly assignmentId: string;
   readonly workOrderState: WorkOrderState;
   /**
    * The current authorised version: the confirmed version, or the latest approved proposal
@@ -67,6 +69,7 @@ export function createServiceExecutionFacade(options: {
         return Object.freeze({
           workOrderId: found.id,
           serviceRequestId: found.serviceRequestId,
+          assignmentId: found.assignmentId,
           workOrderState: found.state,
           current:
             current === undefined

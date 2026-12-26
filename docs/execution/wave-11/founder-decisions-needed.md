@@ -311,6 +311,8 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) Each becomes a small engineering row before the pilot, after FIX-DEP-003 (1) and FIX-OBS-002/003 (3, 4). (B) Accept them for the pilot and handle the cases by reading logs.
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** The runbooks say the tool or signal is missing and route the case to the owner; nothing is repaired in Production by any other path.
+- **State on 2026-12-25.** (3) is built (G-ENG-005-3). (2) is half built: an event that one consumer failed is delivered to it again with `requestEventRedelivery`.
+- **G-PROD-006-2, open for the owner (access).** An event that could not be put on the queue at all is parked, and no command starts it again. **Who may do that?** `event.redeliver` (`platform_admin`) was given for one published event to one named consumer; a parked event would go to every consumer, so using that right would widen it. (A) The same people and the same right, with a recent sign-in, a reason and an audit record. (B) A right of its own. (C) No command; engineering repairs each case. **Engineering recommendation: A.** It is the same small group and the same kind of repair, and an event that was never published reached no consumer in the usual case. Any command must refuse a parked event older than the 30 days for which a repeated delivery is recognised, because a publish that timed out may still have arrived.
 
 ### G-DEP-003-1 The edge baseline does not cover Production (lead item; raised by the FIX-DEP-003 plan, D-7, hand-off H-2)
 
@@ -374,6 +376,12 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) Each is built before what it blocks. (B) Accept them and rely on people reading logs.
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** No service notice goes by email, campaigns are switched off, and Production refuses the real AI provider. The runbooks say what is missing.
+
+### G-PROD-004-6 A worker that cannot reach Redis did not stop (lead item; found on `main` on 2026-12-25)
+
+- **What was wrong.** When Redis was unreachable or silent from the start, or was lost while the worker ran, `fixora-worker` did not end on the stop signal. It still ran after 35 seconds, so the platform had to kill it. The AI worker had the same fault with its media jobs switched on. Without them (its state today) it stops. The API does not use Redis.
+- **Fixed (an engineering choice, with this entry's pull request).** From the stop signal on, a worker waits for Redis only while Redis answers. After about 2 seconds without an answer it says so in the log, ends its connections and closes. A connection lost for a moment during the stop is tried again until then. A job whose end could not be reported to Redis is delivered again after the next start, and a consumer that already applied it ignores the repeat.
+- **Open: how long a stop may take.** No document sets a limit for a stopping worker, and `deploy/railway/` sets no waiting time before the platform kills the old one. A job in progress may use its whole time limit (`EVENT_CONSUMER_JOB_TIMEOUT_MS`). Proposal: choose the two together with the Staging drill. Not blocking.
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

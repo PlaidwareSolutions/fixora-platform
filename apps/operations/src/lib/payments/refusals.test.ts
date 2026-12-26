@@ -9,8 +9,10 @@ import {
   ELIGIBILITY_REASON,
   type PaymentRefusal,
   eligibilityReason,
+  isLostAnswer,
   paymentCopy,
   paymentRefusalOf,
+  recoveryRefusalOf,
   refusalCopy,
 } from './refusals';
 
@@ -98,8 +100,17 @@ describe('payment refusals (D-8)', () => {
   const unmatched = [
     ...source('application/commands/unmatched-items.ts').matchAll(/refused\('([A-Z_]+)'\)/g),
   ].map((m) => m[1] ?? '');
+  const recovery = ['customer-record', 'payee-account', 'record-recovery'].flatMap((name) =>
+    [...source(`application/commands/${name}.ts`).matchAll(/notApplicable\('([A-Z_]+)'\)/g)].map(
+      (m) => m[1] ?? '',
+    ),
+  );
+  it('the refusals about a lost record are read from its commands', () => {
+    expect([...new Set(recovery)].sort()).toEqual(['NOT_RECOVERABLE', 'RESOLVED']);
+  });
   it('the refusals of closing an unmatched report are read from the command', () => {
-    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED']);
+    // INTENT_OPEN: the item of a company's onboarding request that is still unclear (G-COM-002-11 b)
+    expect(unmatched).toEqual(['NOT_UNMATCHED', 'RESOLVED', 'INTENT_OPEN']);
   });
   it.each([
     ...listOf(COMMON, 'PRECONDITIONS').map(
@@ -108,11 +119,13 @@ describe('payment refusals (D-8)', () => {
     ...listOf(COMMON, 'AMOUNT_RULES').map(
       (v) => ['COMMERCE_AMOUNT_NOT_ALLOWED', 'rule', v] as const,
     ),
-    ...[...new Set([...applicable, ...unmatched])].map(
+    ...[...new Set([...applicable, ...unmatched, ...recovery])].map(
       (v) => ['COMMERCE_RECONCILIATION_NOT_APPLICABLE', 'reason', v] as const,
     ),
     ...[
       'WORK_ORDER_UNKNOWN',
+      'ASSIGNMENT_TAKEN_BACK',
+      'ASSIGNMENT_END_UNKNOWN',
       'SCOPE_NOT_CONFIRMED',
       'PRICE_NOT_RECORDED',
       'CHANGE_PENDING',
@@ -130,7 +143,7 @@ describe('payment refusals (D-8)', () => {
   });
 
   it('checks every reason a reconciliation can be refused for', () => {
-    expect(applicable).toHaveLength(10);
+    expect(applicable).toHaveLength(15);
   });
 
   it('an unknown detail reads as its code, and an unknown code as a refusal, never a success', () => {
@@ -151,8 +164,12 @@ describe('payment refusals (D-8)', () => {
     expect(refusal.effect).toBe('keep');
     expect(titleOf(refusal)).toBe('Another staff member must do this');
     // the same code answers a payout (G-COM-005-4) and another try of a charge (OD-COM-002-05)
-    expect(paymentCopy(refusal.id).body).toMatch(/payout, or charge the card again/);
-    expect(paymentCopy(refusal.id).body).toContain('closed no such item');
+    expect(paymentCopy(refusal.id).body).toMatch(
+      /payout, charge the card again, or send the refund again/,
+    );
+    expect(paymentCopy(refusal.id).body).toContain(
+      'you confirmed that a stuck earlier try of this payout failed',
+    );
   });
 
   it('every eligibility reason has its text, and one it does not know is named', () => {
@@ -164,6 +181,86 @@ describe('payment refusals (D-8)', () => {
         api('COMMERCE_PAYOUT_NOT_ELIGIBLE', { reasons: ['CLAIM_OPEN', 7, 'SIGNOFF_MISSING'] }),
       ).reasons,
     ).toEqual(['CLAIM_OPEN', 'SIGNOFF_MISSING']);
+  });
+});
+
+describe('a refusal about a lost record (section 4c)', () => {
+  const SUBJECTS = ['customer', 'company'] as const;
+  const bodyOf = (refusal: PaymentRefusal): string => paymentCopy(refusal.id).body;
+
+  it('too late to send again speaks of the record, never of a payout', () => {
+    for (const subject of SUBJECTS) {
+      const failure = api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REPEAT_WINDOW_OVER' });
+      const refusal = recoveryRefusalOf(failure, subject);
+      expect(refusal.effect).toBe('refetch');
+      expect(`${titleOf(refusal)} ${bodyOf(refusal)}`).not.toMatch(/payout|paid/);
+      expect(bodyOf(refusal)).toContain('You can still look for the record');
+      expect(titleOf(paymentRefusalOf(failure))).toContain('payout');
+    }
+  });
+
+  it('an open request sends staff to the record, not only to a payment or a payout they do not have', () => {
+    const failure = api('COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'INTENT_OPEN' });
+    expect(bodyOf(paymentRefusalOf(failure))).toMatch(
+      /lost customer record or a company’s account, look for that record.*did not take the request, send it again first/,
+    );
+  });
+
+  it.each(['network', 'timeout', 'malformed'])(
+    'no answer (%s) is never called a refusal: the step may have been carried out',
+    (kind) => {
+      for (const subject of SUBJECTS) {
+        const refusal = recoveryRefusalOf(
+          { kind, correlationId: 'corr-1' } as unknown as ApiFailure,
+          subject,
+        );
+        expect(isLostAnswer(refusal)).toBe(true);
+        expect(refusal.effect).toBe('retry');
+        expect(bodyOf(refusal)).toContain('may have been carried out');
+        expect(bodyOf(refusal)).not.toContain('Nothing was');
+        expect(bodyOf(refusal).includes('setup address')).toBe(subject === 'company');
+      }
+    },
+  );
+
+  it('too late to send again: says what is left, and when the item can be closed', () => {
+    const failure = api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'REPEAT_WINDOW_OVER' });
+    const text = bodyOf(recoveryRefusalOf(failure, 'customer'));
+    expect(text).toMatch(/did not take the request, close the item/);
+    expect(text).toMatch(/Otherwise tell the commerce lead/);
+  });
+
+  it('a confirmation without a time, refused because the request is unclear again: look again', () => {
+    const refusal = recoveryRefusalOf(
+      api('COMMERCE_REQUEST_INVALID', { fields: ['provider_created_at'] }, 400),
+      'company',
+    );
+    expect(refusal.effect).toBe('refetch');
+    expect(bodyOf(refusal)).toContain('Look for the record again');
+    const other = api('COMMERCE_REQUEST_INVALID', { fields: ['reason'] }, 400);
+    expect(recoveryRefusalOf(other, 'company').id).toBe('request_invalid');
+  });
+
+  it('an answer the server could not save may have taken a setup address with it: a company only', () => {
+    const failure = api('COMMERCE_WRITE_REJECTED', {}, 500);
+    expect(bodyOf(recoveryRefusalOf(failure, 'company'))).toMatch(/setup address .* may be gone/);
+    expect(recoveryRefusalOf(failure, 'customer').id).toBe('write_rejected');
+  });
+
+  it('a server that failed reads the same; a refusal of its own keeps its words', () => {
+    const of = (code: string, status: number) =>
+      recoveryRefusalOf(api(code, {}, status), 'company');
+    expect(isLostAnswer(of('SERVICE_UNAVAILABLE', 503))).toBe(true);
+    expect(isLostAnswer(of('SOMETHING_NEW', 502))).toBe(true);
+    for (const [code, status, id] of [
+      ['COMMERCE_PORT_UNAVAILABLE', 503, 'port_unavailable'],
+      ['COMMERCE_ACTOR_NOT_PERMITTED', 403, 'actor_not_permitted'],
+      ['VERSION_CONFLICT', 409, 'conflict'],
+      ['AUTH_RECENT_SIGN_IN_REQUIRED', 401, 'recent_sign_in'],
+      ['RATE_LIMITED', 429, 'rate_limited'],
+    ] as const) {
+      expect(of(code, status).id).toBe(id);
+    }
   });
 });
 

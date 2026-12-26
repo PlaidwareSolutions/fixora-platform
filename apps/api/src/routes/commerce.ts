@@ -140,6 +140,8 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     captureChecks,
     paymentEntry,
     payeeOnboarding,
+    customerRecords,
+    payeeAccounts,
   } = application;
 
   function route(input: {
@@ -180,7 +182,10 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       operationId: input.operationId,
       auth: 'authenticated',
       ...(input.method === 'POST' && input.transactional === false
-        ? { body: 'json' as const }
+        ? {
+            body: 'json' as const,
+            ...(input.versioned === true ? { concurrency: 'expected-version' as const } : {}),
+          }
         : input.method === 'POST'
           ? {
               body: 'json' as const,
@@ -338,6 +343,24 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     paymentId: pathId(request, 'paymentId', 'payment_id'),
     ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion }),
   });
+
+  /** The body and the item of a recovery (G-COM-002-9). */
+  const recovery = (request: ApiRequest) => {
+    const body = readBody(request.body, [
+      'expected_version',
+      'action',
+      'reason',
+      'provider_created_at',
+    ]);
+    return {
+      reconciliationItemId: pathId(request, 'reconciliationItemId', 'reconciliation_item_id'),
+      expectedVersion: request.expectedVersion,
+      action: body.action,
+      reason: body.reason,
+      providerCreatedAt: body.provider_created_at,
+      cancellation: request.signal,
+    };
+  };
 
   return [
     // ---- technician (FIX-TECH-013: own completed jobs' payout status; never an amount) ----------
@@ -596,6 +619,56 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // FIX-COM-005 (OD-COM-003-03): a staff member sends again a refund the provider declined;
+      // nothing sends one again on its own
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/retry',
+      operationId: 'retryDeclinedRefund',
+      replay: 'advance',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        ...POLICY_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.retryDeclinedRefund(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        afterCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-13: a staff member withdraws a refund that was never sent; the provider is not asked
+      method: 'POST',
+      path: '/manage/payments/:paymentId/refunds/:refundId/withdraw',
+      operationId: 'withdrawUnsentRefund',
+      permission: PAYMENT_REFUND,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_REFUND_NOT_FOUND'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.withdrawUnsentRefund(transactionOf(request), {
+          ...onPayment(request),
+          refundId: request.params.refundId,
+          reason: body.reason,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
       method: 'POST',
       path: '/manage/payments/:paymentId/reconcile',
       operationId: 'reconcilePayment',
@@ -617,12 +690,14 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
           'operation_id',
           'action',
           'reason',
+          'provider_read_id',
         ]);
         const result = await commands.reconcilePayment(transactionOf(request), {
           ...onPayment(request),
           operationId: body.operation_id,
           action: body.action,
           reason: body.reason,
+          ...(body.provider_read_id === undefined ? {} : { providerReadId: body.provider_read_id }),
         });
         afterCommit(request, result.followUp);
         return result.followUp === undefined ? ok(result.data) : accepted(result.data);
@@ -716,6 +791,62 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         return ok(result.data);
       },
     }),
+    route({
+      // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): a person looks for, confirms or asks
+      // again for a customer record whose answer was lost. The command calls the provider itself,
+      // outside any transaction (ADR-0019 PC-4), and is safe to repeat on its own terms
+      method: 'POST',
+      path: '/manage/payments/:paymentId/reconciliation-items/:reconciliationItemId/customer-record',
+      operationId: 'recoverCustomerRecord',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) =>
+        ok(
+          await customerRecords.recover({
+            actor: actingUser(request),
+            paymentId: pathId(request, 'paymentId', 'payment_id'),
+            ...recovery(request),
+          }),
+        ),
+    }),
+    route({
+      // G-COM-002-11 (b): the same for a contractor company's account, whose item names no payment. A
+      // repeat may create the account, so it needs the key of the onboarding start
+      method: 'POST',
+      path: '/manage/reconciliation-items/:reconciliationItemId/payee-account',
+      operationId: 'recoverPayeeAccount',
+      permission: PAYEE_ONBOARD,
+      audience: 'staff',
+      versioned: true,
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_RECONCILIATION_ITEM_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+        error('COMMERCE_PRECONDITION_NOT_MET'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) =>
+        ok(await payeeAccounts.recover({ actor: actingUser(request), ...recovery(request) })),
+    }),
     // ---- payouts (FIX-COM-002 Part 3; OD-W6-07 option A: a person releases each payout) -------
     route({
       method: 'POST',
@@ -800,6 +931,31 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       handle: async (request) => {
         const body = readBody(request.body, ['expected_version', 'reason']);
         const result = await commands.repeatPayoutRelease(transactionOf(request), {
+          ...onPayout(request),
+          reason: body.reason,
+        });
+        afterPayoutCommit(request, result.followUp);
+        return accepted(result.data);
+      },
+    }),
+    route({
+      // G-COM-005-9 (rules C and D of 2026-12-24): a staff member asks again for a payout the provider
+      // refused or Fixora withheld; nothing starts again on its own
+      method: 'POST',
+      path: '/manage/payouts/:payoutId/start-again',
+      operationId: 'startPayoutAgain',
+      replay: 'payout',
+      permission: PAYOUT_RELEASE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        ...COMMAND_ERRORS,
+        error('COMMERCE_PAYOUT_NOT_FOUND'),
+        error('COMMERCE_PAYOUT_NOT_ELIGIBLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.startPayoutAgain(transactionOf(request), {
           ...onPayout(request),
           reason: body.reason,
         });

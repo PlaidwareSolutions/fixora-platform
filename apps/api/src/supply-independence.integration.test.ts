@@ -198,6 +198,20 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
         (version) => ({ expected_version: version }),
       ),
     },
+    {
+      // FIX-OPSW-007: matching ranks by soonest availability, so the staff fallback is no way to
+      // draw jobs to one's own company or to empty a colleague's list
+      operationId: 'overrideTechnicianAvailability',
+      refusals: [SELF, SELF, SELF, UNKNOWN_SCOPE],
+      prepare: atStatus(
+        'APPROVED',
+        (id) => `/manage/technicians/${id}/availability`,
+        (version) => ({
+          expected_version: version,
+          windows: [{ starts_at: '2030-01-07T15:00:00Z', ends_at: '2030-01-07T19:00:00Z' }],
+        }),
+      ),
+    },
   ];
 
   test.each(routes.map((route) => [route.operationId, route] as const))(

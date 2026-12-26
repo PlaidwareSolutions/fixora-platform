@@ -317,7 +317,9 @@ recordRejectionPathChoice
 recordTechnicianFinding
 recordWarranty
 recordWorkTask
+recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion
@@ -355,6 +357,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
@@ -382,6 +385,7 @@ startCredentialVerification
 startHumanReview
 startMatching
 startPayeeOnboarding
+startPayoutAgain
 startWork
 streamOpsCaseEvents
 streamOpsQueueEvents
@@ -411,3 +415,4 @@ validatePolicyVersion
 verifyCredential
 withdrawClaim
 withdrawConsent
+withdrawUnsentRefund

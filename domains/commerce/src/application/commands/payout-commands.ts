@@ -28,15 +28,28 @@ import {
   placePayoutHold,
   requestPayoutRelease,
   retryPayoutRelease,
+  startPayoutAgain,
   usableReleaseRule,
 } from '../../domain/state-machines/payout-operations.js';
 import { PAYOUT_RELEASE_POLICY_NAME } from '../../policies/payout-release.js';
 import { moveTarget, precondition } from '../../domain/state-machines/common.js';
 import { PAYOUT_MACHINE } from '../../domain/state-machines/transitions.js';
-import type { PayoutRiskPort, WorkOrderClaimsPort } from '../ports/ports.js';
+import type {
+  CommercePolicyDecision,
+  CommercePolicyPort,
+  PayoutRiskPort,
+  WorkOrderClaimsPort,
+} from '../ports/ports.js';
 import { type ProviderAnswerDto, providerAnswerOf } from '../queries/provider-answer.js';
-import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import { answerDisagrees } from './payout-advance.js';
+import { mayRepeat } from './payout-repeat.js';
+import {
+  closeItemsOfReplaced,
+  lockReleaseRequests,
+  mayStartAgain,
+  newRequestRefusal,
+} from './payout-start-again.js';
+import { payoutFailureInDoubt, stuckReadStep } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommandResult,
@@ -95,6 +108,8 @@ export interface PayoutDto {
 
 export interface PayoutReleaseRequestDto {
   readonly operation_id: string;
+  /** Who asked first, as a payment's requests say it; whoever asked cannot also send it again. */
+  readonly asked_by_user_id: string;
   readonly asked_at: string;
   readonly resolution: string | null;
   readonly resolved_at: string | null;
@@ -112,8 +127,21 @@ export interface PayoutReleaseRequestDto {
   readonly provider_answer: ProviderAnswerDto;
 }
 
+export type StuckStep = 'START_NEW' | 'ASK_PROVIDER' | 'CONFIRM_FOUND';
+
 export interface StaffPayoutDto extends PayoutDto {
   readonly release_requests: readonly PayoutReleaseRequestDto[];
+  /**
+   * G-COM-005-9: `RepeatPayoutRelease` can move this payout, which is stuck in `RELEASE_PENDING`. A
+   * hint about the payout, not about the reader: the command checks everything again.
+   */
+  readonly way_out: 'SEND_SAME_AGAIN' | null;
+  /**
+   * The same hint for what else moves a stuck payout: `StartPayoutAgain` (`START_NEW`), or
+   * `ReconcilePayout` (`ASK_PROVIDER`: it can be read; `CONFIRM_FOUND`: what the latest read found can
+   * be confirmed too). A field of its own: a published list of values does not grow (FIX-API-002).
+   */
+  readonly stuck_step: StuckStep | null;
   /**
    * G-COM-005-7: a dispute the provider reported matches no payment, and nobody has looked at it: its
    * item is open, or not opened yet (that can take a day). False again once a payment has the dispute.
@@ -146,6 +174,7 @@ export function toReleaseRequestDto(
 ): PayoutReleaseRequestDto {
   return Object.freeze({
     operation_id: intent.operationId,
+    asked_by_user_id: intent.askedByUserId,
     asked_at: intent.askedAt.toISOString(),
     resolution: intent.resolution,
     resolved_at: intent.resolvedAt === null ? null : intent.resolvedAt.toISOString(),
@@ -156,6 +185,21 @@ export function toReleaseRequestDto(
         : Object.freeze({ id: read.id, found: read.finding, read_at: read.readAt.toISOString() }),
     provider_answer: answer,
   });
+}
+
+/** Each command's own rule answers, asked without a person. */
+async function waysOut(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payout: Payout,
+  last: PayoutReleaseIntent | undefined,
+): Promise<Pick<StaffPayoutDto, 'way_out' | 'stuck_step'>> {
+  if (!('refusal' in (await mayRepeat(runtime, tx, payout, last)))) {
+    return { way_out: 'SEND_SAME_AGAIN', stuck_step: null };
+  }
+  const startNew = await mayStartAgain(runtime, tx, payout, last);
+  const stuck_step = startNew ? 'START_NEW' : await stuckReadStep(runtime, tx, payout, last);
+  return { way_out: null, stuck_step };
 }
 
 export async function getPayoutAsStaff(
@@ -186,6 +230,7 @@ export async function getPayoutAsStaff(
     return Object.freeze({
       ...toPayoutDto(payout),
       release_requests: Object.freeze(requests),
+      ...(await waysOut(runtime, tx, payout, intents.at(-1))),
       unmatched_dispute_open: await runtime.reconciliation.hasUnmatchedDispute(tx),
     });
   });
@@ -207,10 +252,7 @@ export async function releaseRuleOf(
   let decision;
   try {
     decision = await runtime.policy.evaluate({
-      policyName: PAYOUT_RELEASE_POLICY_NAME,
-      subject: { type: 'payout', id: payout.id },
-      scope: { geography: {} },
-      context: { payout_id: payout.id },
+      ...releaseQuestionOf(payout),
       operationId: runtime.newId(),
       actor: 'userId' in actor ? { type: 'user', id: actor.userId } : actor,
     });
@@ -220,13 +262,21 @@ export async function releaseRuleOf(
     }
     throw portUnavailable();
   }
+  return ruleOf(runtime.policy, decision);
+}
+
+/** The rule an answer names: `null` unless it allows; an answer nobody can read is the port error. */
+async function ruleOf(
+  policy: CommercePolicyPort,
+  decision: Omit<CommercePolicyDecision, 'decisionId'>,
+): Promise<PayoutReleaseRule | null> {
   if (decision.policyName !== PAYOUT_RELEASE_POLICY_NAME) throw portUnavailable();
   if (decision.outcome !== 'allow') return null;
   const version = /^v([1-9][0-9]*)$/.exec(decision.policyVersion)?.[1];
   if (version === undefined) throw portUnavailable();
   let values;
   try {
-    values = await runtime.policy.valuesOf(decision);
+    values = await policy.valuesOf(decision);
   } catch {
     throw portUnavailable();
   }
@@ -236,6 +286,38 @@ export async function releaseRuleOf(
     requireCustomerSignoff: values.requireCustomerSignoff,
     reviewPeriodSeconds: values.reviewPeriodSeconds,
   });
+}
+
+/** What is asked about the release rule: the same with and without a record. */
+function releaseQuestionOf(payout: Payout) {
+  return {
+    policyName: PAYOUT_RELEASE_POLICY_NAME,
+    subject: { type: 'payout', id: payout.id },
+    scope: { geography: {} },
+    context: { payout_id: payout.id },
+  };
+}
+
+/**
+ * G-COM-004-11: the rule as it stands now, read without a decision record, for the job's question
+ * "would this payout be held?". "Not yet" keeps no record because it decides nothing: the payout
+ * stays as it is and is looked at again (ADR-0010 PE-22 asks for a record of a decision that gates a
+ * change). Whoever moves a payout asks `releaseRuleOf`, which records the decision. A call that
+ * fails is the port error, as there; `undefined` only where no preview is composed.
+ */
+export async function standingReleaseRuleOf(
+  runtime: PayoutRuntime,
+  payout: Payout,
+): Promise<PayoutReleaseRule | null | undefined> {
+  if (runtime.policy?.preview === undefined) return undefined;
+  try {
+    return await ruleOf(runtime.policy, await runtime.policy.preview(releaseQuestionOf(payout)));
+  } catch (error) {
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED' && isNoActiveVersion(error)) {
+      return null;
+    }
+    throw portUnavailable();
+  }
 }
 
 /**
@@ -332,7 +414,11 @@ export async function earlierAnswerInConflict(
   tx: Transaction,
   payoutId: string,
 ): Promise<boolean> {
-  for (const { operationId } of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
+  for (const release of await runtime.releaseIntents.listReleaseIntents(tx, payoutId)) {
+    const { operationId } = release;
+    // G-COM-005-9: a confirmed failure that a later report denies stays in conflict, also once its
+    // item is closed: the payout may have been paid
+    if (await payoutFailureInDoubt(runtime, tx, release)) return true;
     const open = await runtime.reconciliation.findOpenItemOfOperation(
       tx,
       operationId,
@@ -544,17 +630,37 @@ export async function retryFailedPayoutCommand(
   return askRelease(runtime, tx, input, RETRY);
 }
 
+/**
+ * `StartPayoutAgain` (G-COM-005-9, rules C and D of 2026-12-24; test money only): a staff member asks
+ * for a payout again that the provider clearly refused, once its cause is fixed (C), or that Fixora
+ * itself withheld and never sent (D). The payout stays `RELEASE_PENDING`; everything a release checks
+ * is checked again, and a new request is recorded under a new operation id. Refused unless every
+ * earlier request is closed and provably moved nothing that still stands (`earlierRequestsRefuse`).
+ * The replaced request's item is closed under this person. Nothing starts a payout again on its own.
+ */
+export async function startPayoutAgainCommand(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  input: ReleasePayoutInput,
+): Promise<PayoutCommandResult> {
+  return askRelease(runtime, tx, input, START_AGAIN);
+}
+
 interface ReleaseAsk {
-  readonly name: 'ReleasePayout' | 'RetryFailedPayout';
-  readonly action: 'payout.release' | 'payout.release.retry';
+  readonly name: 'ReleasePayout' | 'RetryFailedPayout' | 'StartPayoutAgain';
+  readonly action: 'payout.release' | 'payout.release.retry' | 'payout.release.start-again';
 }
 const RELEASE: ReleaseAsk = Object.freeze({ name: 'ReleasePayout', action: 'payout.release' });
 const RETRY: ReleaseAsk = Object.freeze({
   name: 'RetryFailedPayout',
   action: 'payout.release.retry',
 });
+const START_AGAIN: ReleaseAsk = Object.freeze({
+  name: 'StartPayoutAgain',
+  action: 'payout.release.start-again',
+});
 
-/** The ask of a release and of a retry: the same checks, the same record before any call. */
+/** The ask of a release, a retry and a start again: the same checks, the same record before any call. */
 async function askRelease(
   runtime: PayoutRuntime,
   tx: Transaction,
@@ -572,14 +678,18 @@ async function askRelease(
     if ((await organizationsOf(runtime, actor.userId)).includes(payout.payeeOrganizationId)) {
       throw notParticipant();
     }
+    // the homeowner who pays for the job does not send its payout again, as in ReconcilePayout
+    if (
+      ask === START_AGAIN &&
+      (await runtime.payments.loadPayment(tx, payout.paymentId))?.payerUserId === actor.userId
+    ) {
+      throw notParticipant();
+    }
     if (payout.provider !== providers.provider) {
       throw new TypeError(`${name}: the composed provider is not the payout provider`);
     }
     const rule = await releaseRuleOf(runtime, payout, actor);
     const facts = await eligibilityFactsOf(runtime, tx, payout);
-    // the attempts before this one: a retry names the last, and none may still be open
-    const earlier =
-      ask === RETRY ? await runtime.releaseIntents.listReleaseIntents(tx, payoutId) : [];
     const asked =
       ask === RETRY
         ? retryPayoutRelease(payout, {
@@ -588,27 +698,30 @@ async function askRelease(
             now: runtime.clock(),
             actor: personOf(actor),
           })
-        : requestPayoutRelease(payout, {
-            facts,
-            rule,
-            now: runtime.clock(),
-            actor: personOf(actor),
-          });
-    if (earlier.some((intent) => intent.resolution === null)) {
+        : ask === START_AGAIN
+          ? startPayoutAgain(payout, {
+              facts,
+              rule,
+              now: runtime.clock(),
+              actor: personOf(actor),
+            })
+          : requestPayoutRelease(payout, {
+              facts,
+              rule,
+              now: runtime.clock(),
+              actor: personOf(actor),
+            });
+    // the attempts before this one: a later ask names the last, and none may still be open
+    const retried = ask === RELEASE ? undefined : await lockReleaseRequests(runtime, tx, payoutId);
+    if (ask === RETRY && retried?.resolution === null) {
       throw new Error('RetryFailedPayout: a failed payout with a release request still open');
     }
-    const retried = earlier.at(-1);
-    // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
-    if (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, actor.userId)) {
-      throw precondition('SECOND_PERSON_NEEDED');
+    // G-COM-005-9: an open request may still be sent, and an applied one is not this command's
+    if (ask === START_AGAIN && retried?.resolution !== 'RECONCILIATION') {
+      throw precondition('EARLIER_REQUEST_UNDECIDED');
     }
-    // Part 14 (P14-D3): the provider may have made the payout it also reported failed
-    if (retried !== undefined && (await earlierAnswerInConflict(runtime, tx, payoutId))) {
-      throw precondition('EARLIER_ANSWER_IN_CONFLICT');
-    }
-    // G-COM-002-19: the earlier payout may still turn out to have been paid
-    const inTheWay = await earlierPayoutInTheWay(runtime, tx, { payoutId, userId: actor.userId });
-    if (inTheWay !== undefined) throw precondition(inTheWay);
+    const refused = await newRequestRefusal(runtime, tx, payout, retried, actor.userId);
+    if (refused !== undefined) throw precondition(refused);
     // eligible means the rule is configured and the payee reference recorded (P3-D4)
     const usedRule = asked.eligibility.rule;
     const reference = await runtime.payeeReferences.loadPayeeReference(
@@ -620,6 +733,10 @@ async function askRelease(
       throw new Error(`${name}: an eligible payout without its rule or payee reference`);
     }
     const saved = await runtime.payoutRecords.savePayout(tx, asked.change);
+    const closedItems =
+      ask === START_AGAIN && retried !== undefined
+        ? await closeItemsOfReplaced(runtime, tx, retried.operationId, actor.userId)
+        : [];
     const operationId = runtime.newId();
     const { recorded } = await runtime.operations.recordOperation(
       tx,
@@ -650,6 +767,7 @@ async function askRelease(
       extra: {
         operation_id: intent.operationId,
         ...(retried === undefined ? {} : { retry_of_operation_id: retried.operationId }),
+        ...(ask === START_AGAIN ? { closed_reconciliation_items: closedItems.join(',') } : {}),
         rule_policy_name: usedRule.policyName,
         rule_policy_version: usedRule.policyVersion,
       },

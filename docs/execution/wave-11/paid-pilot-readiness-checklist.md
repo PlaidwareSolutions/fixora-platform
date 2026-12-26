@@ -6,9 +6,9 @@
 
 ## 1. The short version
 
-**Fixora is not ready for real people, paid or unpaid.** 231 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
+**Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 274 lines below, **19 are met, 240 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 284 lines below, **22 are met, 247 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -96,7 +96,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 
 `outline.md` section 4.
 
-5 met, 31 blocking, 1 not checked.
+6 met, 30 blocking, 1 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-14 | The AI provider in Production | Engineering; owner | blocking | RG-12, RG-34 |
 | H-15 | The sign-in provider in Production | Owner | blocking | RG-09; terms and prices to be re-read before first use |
 | H-16 | Staff access to real data | Owner; engineering | blocking | Rule R-1 stands (ADR-0015). RG-10 |
-| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS; FIX-OPSW-008 is READY |
+| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-006 and FIX-OPSW-007 (in the repository), FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005 is IN PROGRESS; FIX-OPSW-008 is READY |
 | H-18 | Real money waits for Production | Owner | blocking | OD-W6-09. RG-21, RG-22 |
 | H-19 | Counsel and the accountant on money | Counsel; CPA | blocking | Section 8, items 15 to 20 |
 | H-20 | Email and message wording | Counsel | blocking | Section 8, items 10 to 14 |
@@ -131,10 +131,10 @@ Written from the gate check, which fails when this table and the code disagree. 
 | G-4 | A requirement that lifts the refusals | Engineering | met | FIX-PROD-008 exists (READY); the refusals themselves are section 3 |
 | G-5 | Named requirements for the first staff screens | Engineering | met | Founder round 23, OD-W8-16 A; their state is H-17 |
 | G-6 | What counts as pilot evidence | Owner | blocking | OD-W11-12 open |
-| G-7 | The twelve incident guides | Engineering | blocking | Eleven are indexed in `docs/runbooks/README.md`; the payment provider outage guide is not written |
+| G-7 | The twelve incident guides | Engineering | met | All twelve are written and indexed in `docs/runbooks/README.md`. The people to call are G-8 |
 | G-8 | Named people for incidents | Owner | blocking | "Not named" in every guide; FD-15, OD-W11-09 |
 | G-9 | Somewhere for alerts to go | Owner (vendor) | blocking | No monitoring vendor is chosen; OD-W11-06 |
-| G-10 | A load test and an expected volume | Owner; engineering | blocking | FIX-PROD-003 is READY, not started; the volume is OD-W11-10 |
+| G-10 | A load test and an expected volume | Owner; engineering | blocking | FIX-PROD-003 is IN PROGRESS: the scenarios run on a developer machine and in CI, not on Staging; the volume is OD-W11-10 |
 | G-11 | Threat model and open security reviews | Engineering; owner | blocking | The infrastructure half is written; the application half is not |
 | G-12 | No requirement names the beta | Owner | blocking | OD-W11-10 open |
 
@@ -265,7 +265,7 @@ OD-W11-06. Engineering opens no account and holds no key.
 
 `founder-decisions-needed.md`. "Met" here means the owner's decision is recorded, not that its work is finished.
 
-4 met, 19 blocking, 0 not checked, 8 adopted by the lead.
+5 met, 18 blocking, 0 not checked, 8 adopted by the lead.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -297,15 +297,15 @@ OD-W11-06. Engineering opens no account and holds no key.
 | G-DEP-008-2 | An approval cannot prove a person approved it | Owner | blocking | Open; a second account for engineering sessions is suggested before the first release |
 | G-PROD-004-1 | Privacy export holding a database connection while the file store works | Engineering | met | Files are read and written with no transaction open (`docs/implementation/G-PROD-004-1-plan.md`). Two partner calls of the same register entry must change before a real partner is connected; none is today |
 | G-PROD-006-1 | Staff script for Production | Engineering | blocking | RG-07 |
-| G-PROD-006-2 | A way to restart a stopped background job | Engineering | blocking | Open. `requestEventRedelivery` covers one event for one consumer (`docs/runbooks/event-redelivery.md`) |
-| G-PROD-006-3 | A count of failed notices | Engineering | blocking | Open |
+| G-PROD-006-2 | A way to restart a stopped background job | Engineering | blocking | Half built. `requestEventRedelivery` covers one event for one consumer (`docs/runbooks/event-redelivery.md`). An event that never reached the queue cannot be started again; who may do so is the owner's to say |
+| G-PROD-006-3 | A count of failed notices | Engineering | met | `fixora-worker` counts them by channel (`engagement.notification.failed_final` and `needs_person`, G-ENG-005-3). No alert uses the count yet: G-9 |
 | G-PROD-006-4 | A signal for failing sign-ins | Engineering | blocking | Open |
 
 ## 11. Requirements the sign-off waits for
 
 The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines read on the date above.
 
-2 met, 16 blocking, 0 not checked.
+4 met, 14 blocking, 0 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -313,7 +313,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-DEP-008 | Release and rollback | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-PROD-001 | Restore from a real backup | Engineering; owner | blocking | READY |
 | FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3 |
-| FIX-PROD-003 | Load test | Engineering | blocking | READY |
+| FIX-PROD-003 | Load test | Engineering | blocking | IN PROGRESS, Parts 1 and 1b |
 | FIX-PROD-004 | Failure drills | Engineering | blocking | READY |
 | FIX-PROD-005 | Export and erasure test | Engineering | blocking | READY |
 | FIX-PROD-006 | Incident guides | Engineering | blocking | IN PROGRESS, Part 1 of 2 |
@@ -322,8 +322,8 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-VS-008 | Completion -> Digital Twin learning | Engineering | blocking | IN PROGRESS |
 | FIX-VS-010 | Transactional engagement/notifications | Engineering | blocking | IN PROGRESS |
 | FIX-SEC-005 | Staff sign-in | Engineering; owner | blocking | IN PROGRESS; live proof waits for the owner |
-| FIX-OPSW-006 | Staff dispatch screen | Engineering | blocking | IN PROGRESS |
-| FIX-OPSW-007 | Staff credentials screen | Engineering | blocking | IN PROGRESS |
+| FIX-OPSW-006 | Staff dispatch screen | Engineering | met | DONE in the repository, 2026-12-25; no real staff data before the live proof of FIX-SEC-005, which has its own line |
+| FIX-OPSW-007 | Staff credentials screen | Engineering | met | DONE in the repository, 2026-12-25; no real staff data before the live proof of FIX-SEC-005, which has its own line |
 | FIX-OPSW-011 | Staff service-exceptions screen | Engineering | met | DONE |
 | FIX-SVC-007 | Service part of that screen | Engineering | met | DONE |
 | FIX-OPSW-008 | Staff payment screen | Engineering | blocking | READY |
@@ -340,7 +340,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | X-2 | A release approved by the owner, with its own database login and a rehearsed rollback | Owner; engineering | blocking | RG-08 |
 | X-3 | A timed restore from a real Production backup; recovery targets recorded | Owner; engineering | blocking | FIX-PROD-001 not started |
 | X-4 | Threat model written; every Critical and High finding fixed or accepted | Engineering; owner | blocking | 8 High findings in `security-threat-model.md`: 1 mitigated, 7 await an owner decision |
-| X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | FIX-PROD-003 not started |
+| X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | not run: FIX-PROD-003 has the scenarios, and no volume is stated (OD-W11-10) |
 | X-6 | Each outside service made to fail on purpose | Engineering | blocking | FIX-PROD-004 not started |
 | X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | FIX-PROD-005 not started |
 | X-8 | Every incident guide exists with a named person | Engineering; owner | blocking | One guide missing; no person named |
@@ -350,16 +350,16 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-4 met, 57 blocking, 5 not checked.
+3 met, 68 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
-| Z-1 | G-COM-002-9: a payer can stay on hold after an unclear customer record | Engineering | blocking | "Blocks live keys" |
+| Z-1 | G-COM-002-9: a payer can stay on hold after an unclear customer record | Engineering | blocking | "Blocks live keys". A staff command exists for test money. Still open: the sandbox run, nothing found after 23 hours, and two different answers, which no command settles |
 | Z-2 | G-COM-002-10: a payout the provider never confirms | Engineering | met | Built and merged (FIX-COM-002 plan, Part 13) |
 | Z-3 | G-COM-002-11: no new sign-up link for a contractor whose link lapsed | Engineering | blocking | Due before real payouts |
 | Z-4 | G-COM-002-12: a disputed payout can drop out of sight | Owner; engineering | blocking | "Blocks live keys"; one question waits for the owner |
 | Z-5 | G-COM-005-2: a dispute that arrives before its charge | Engineering | blocking | The stop is built and merged (FIX-COM-005 plan, section G-COM-005-2); its follow-up fix, pull request #739, is merged too. The payout after a dispute the homeowner lost is approved and not merged (#740) |
-| Z-6 | G-COM-005-3: two reports at the same moment | Engineering | met | Built and merged. The last two races were run and merged on 2026-12-24 (#763) |
+| Z-6 | G-COM-005-3: two reports at the same moment | Engineering | blocking | Built and merged; its plan records two races that were not raced |
 | Z-7 | OD-COM-002-02: the list of refund reasons | Owner | blocking | Open |
 | Z-8 | OD-COM-002-03: may staff charge for their own company | Owner | blocking | Decided for testing 2026-12-24; again before real money |
 | Z-9 | OD-W6-21 B: contractors start their own payment sign-up | Engineering | blocking | Decided 2026-12-24; not built on `main` |
@@ -414,12 +414,25 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-58 | G-COM-002-16: a raise or refund whose answer is lost, and that Stripe does not know, can never be cleared | Engineering | blocking | "Blocks live keys" |
 | Z-59 | G-COM-002-17: after a stop, a refund's only item still says "declined" although Stripe answered that it was made | Engineering | met | Built and merged (#815). What real Stripe does is not tested |
 | Z-60 | G-COM-002-19: a second payout is sent when a retry follows a reported failure before the first call has answered (proven) | Engineering | met | Built (FIX-COM-002 plan, Part 18). What real Stripe does is not tested |
-| Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Only "too busy" and "could not be reached", within 23 hours, have a command (test money). A payout reported failed after a refused repeat has none (G-COM-005-19) |
-| Z-65 | G-COM-002-20: nobody is told when a report names a second payout of the same request | Engineering | blocking | "Blocks live keys" |
+| Z-61 | G-COM-005-9: payouts that get stuck and that no staff command moves | Engineering; owner | blocking | "Blocks live keys". Commands (test money) exist for "too busy" and "could not be reached", within 23 hours, and for a payout that Stripe refused or Fixora withheld, and for one that Stripe can show as paid or failed. A payout reported failed after a refused repeat has none (G-COM-005-19) |
+| Z-62 | G-COM-005-12: a charge that worked although its attempt reads declined or unknown cannot be recorded | Engineering | blocking | "Blocks live keys". Built for test money: staff read the hold itself and a person confirms it (ADR-0019, ADR-0021). Still needed: the sandbox proof (Z-66), and a rule for a hold shown as cancelled (G-COM-005-14) |
+| Z-63 | G-COM-005-13: what a declined refund does at the provider is not proven, and a refund whose reference is taken has no way out | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run, and a decision for that case. A refund that was never sent no longer counts (G-COM-002-23). A "paid" report with no usable name stops no second refund: this blocks until the sandbox run |
+| Z-65 | G-COM-002-20: a payout report that names no request can go unnoticed when staff retry | Engineering | blocking | "Blocks live keys". Part 1 (a payout already known) is built; parts 2 and 3 are not |
+| Z-66 | G-COM-005-11: what a declined charge does at the provider is not proven | Engineering, with whoever holds the sandbox access | blocking | "Blocks live keys". Still needed: the sandbox run of its six steps, and the check of the hold's own status that follows from it |
+| Z-67 | G-COM-002-21: a payment after the work is completed, for the company that did it | Engineering | blocking | Built (#864). Its open end, a job cancelled or taken back right after its completion, is built with Z-68. To be marked met when that merges. "Blocks live keys" |
+| Z-68 | G-COM-002-22: a payment made before a job was taken back or cancelled can still be held and charged | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys" |
+| Z-69 | G-COM-002-23: a refund of a closed or cancelled job was recorded and never sent | Engineering | blocking | Built; "Blocks live keys" until its pull request is merged. Not tried with real Stripe |
 | Z-70 | G-COM-005-15: a hold of another amount than asked ends in no state | Engineering | blocking | "Blocks live keys". The rule is adopted for test money, not built |
 | Z-71 | G-COM-005-16: a charge or a refund of another amount than asked has no way out | Engineering | blocking | "Blocks live keys" |
 | Z-72 | G-COM-005-17: a refund rejected for another reason than a decline keeps counting | Engineering | blocking | "Blocks live keys" |
-| Z-73 | G-COM-005-18: a refund shown under a reference that another refund already holds has no way out | Engineering | blocking | "Blocks live keys" |
+| Z-74 | G-HO-013-H5-1: a hold that the card provider will not raise has no way to another card | Engineering | blocking | "Blocks live keys". The job cannot be paid; no wrong amount is charged |
+| Z-75 | G-HO-013-H5-2: Stripe's incremental authorization on Fixora's pricing | Owner; engineering | blocking | "Blocks live keys". Written answer owed (ADR-0021), and one sandbox run |
+| Z-77 | G-COM-002-25: a refused refund that is later reported as declined can never be asked for again | Engineering | blocking | "Blocks live keys". Proven. Too little can be refunded, never too much. A fix is proposed, not built |
+| Z-78 | G-COM-002-26: a refund is still sent when the payment becomes disputed after staff asked for it | Engineering | blocking | "Blocks live keys". Proven. The homeowner may get the money back twice, from Fixora and from her bank. Not built |
+| Z-79 | G-COM-002-27: a charge can land on a job that was taken back during the call, and nobody is told | Engineering | blocking | "Blocks live keys". An item must be opened. Until then staff must notice it, and need two partial refunds to give everything back. Not built |
+| Z-80 | G-COM-002-28: a second, different customer record or company account can go unnoticed when the server stops at the wrong moment | Engineering | blocking | "Blocks live keys". Reproduced in review. No money moves. Not built |
+| Z-81 | OD-COM-002-06: one person can receive a company's setup address and later release its payouts | Owner | blocking | To be answered before live keys. Today one administrator role holds both permissions |
+| Z-82 | G-COM-005-21: a charge tried twice with different fees, and made after all, cannot be recorded | Engineering | blocking | "Blocks live keys". The contractor is not paid until the fee Stripe really took is read. No wrong amount is recorded |
 
 ## 14. Refusals that stay
 

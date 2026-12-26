@@ -135,8 +135,12 @@ const POWER_ACTIONS = [
   // The founder's list does not name it; the lead applied the stricter rule (fail closed) pending
   // the owner's word, recorded in docs/implementation/FIX-SVC-002-plan.md
   'recordCustomerSignoff',
+  // G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B; as reconcilePayment)
+  'recoverCustomerRecord',
   // FIX-ECO-002 D-3
   'recoverIntegration',
+  // G-COM-002-11 (b) (as startPayeeOnboarding)
+  'recoverPayeeAccount',
   // FIX-COM-002 D-14 (OD-W6-08 option A, as capturePayment)
   'refundPayment',
   // FIX-DIAG-011 D-15 (as approveAiRollout)
@@ -169,6 +173,8 @@ const POWER_ACTIONS = [
   'retireWebhookEndpoint',
   // FIX-COM-005 (owner's answer of 2026-12-24): a declined charge tried again, as capturePayment
   'retryDeclinedCapture',
+  // FIX-COM-005 (OD-COM-003-03): a declined refund sent again, as refundPayment
+  'retryDeclinedRefund',
   // FIX-COM-002 Part 10 (owner decision 2026-12-02; as releasePayout)
   'retryFailedPayout',
   // FIX-MGMT-013 D-5 (OD-MGMT-013-01, lead-adopted at the recommended option): revealing an audit
@@ -197,6 +203,8 @@ const POWER_ACTIONS = [
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): starting a contractor company's provider
   // onboarding creates its account at the provider, a staff money action as releasePayout
   'startPayeeOnboarding',
+  // G-COM-005-9 (rules C and D of 2026-12-24; as releasePayout)
+  'startPayoutAgain',
   'suspendUser',
   // FIX-ECO-002 D-3
   'syncExternalCatalog',
@@ -207,6 +215,8 @@ const POWER_ACTIONS = [
   'testIntegration',
   // FIX-RISK-009 withdrawal Part B (lead ruling OQ-WD-2): withdrawing closes the claim
   'withdrawClaim',
+  // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
+  'withdrawUnsentRefund',
 ];
 
 /**

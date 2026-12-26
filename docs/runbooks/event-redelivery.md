@@ -86,6 +86,37 @@ When every consumer that reads the event's version has applied it, the worker al
 
 If the worker stopped between the delivery and writing the outcome, the next run delivers again and the request reads `ALREADY_APPLIED`: the effect happened once; only the label is imprecise.
 
+## A completed job is missing from the home's service history
+
+(FIX-VS-008 H-2; FIX-HOME-008 D-8; FIX-SVC-008 H-3.) After a job, `fixora-worker` runs six Home Intelligence consumers. One that fails never changes the job: the work order stays completed, and only the home's record is behind. No Operations case is opened (`ops_case_id` is null), so the open failure record is the only trace: look for it when a homeowner reports a missing visit, finding or part, or an old model or serial number, and after any database incident.
+
+**What a person must decide leaves no failure record.** For example, when a second technician reports another model or serial number than the one a technician already confirmed, nothing failed: the home keeps the confirmed number and the audit trail gets the entry `home.equipment-fact.needs-person` for a person to decide. So when a number looks old and step 1 finds nothing, look for that audit entry (resource type `installed_part`, the part's id). Do not redeliver: it would change nothing.
+
+1. Read the open failures of the consumer that fits what is missing:
+
+   | Missing for the homeowner | Consumer |
+   | --- | --- |
+   | The whole visit | `home-intelligence.work-completed`, or `home-intelligence.service-requested` (without it the visit has no home) |
+   | A finding | `home-intelligence.technician-finding-recorded` |
+   | A part | `home-intelligence.part-installed` |
+   | The technician's model or serial number on the equipment | `home-intelligence.part-installed-equipment-facts` |
+   | An outcome | `home-intelligence.service-outcome-recorded` |
+
+   ```sh
+   node scripts/staff/staff-call.mjs call listJobFailures --environment <env> \
+     --query status=open --query job_type=event-consumer:<consumer>
+   ```
+
+   The record names the event (`job_id`) and the work order or part it is about (`entity_type`, `entity_id`).
+
+2. Fix the cause first. A request made while the cause remains reads `FAILED`, and the record stays open.
+3. Ask for the redelivery of that one event to that one consumer, with a reason, and read the outcome (steps 2 and 3 above). `DELIVERED` or `ALREADY_APPLIED` closes the record.
+4. Check with the homeowner's own view that the visit now shows. When several records are open for one job, repeat for each, `home-intelligence.service-requested` first: the others need the home it links.
+
+**A corrected part.** When a technician corrects a part, the correction waits for the part it corrects. If that part arrived later than the retries allow, the correction is the open record of `home-intelligence.part-installed-equipment-facts`: check that the first part has no open record of its own (redeliver it first if it has), then redeliver the correction.
+
+**Never add or edit a row of the `home` schema by hand.** The rows carry who recorded them and from which event; a row made by hand has neither, and the redelivery would then find it and change nothing.
+
 ## Past the window (the remaining gap)
 
 An event recorded (or published, if earlier) at or before the 30-day consumer marker window less one hour ago cannot be redelivered safely by this command: the consumer's marker may have expired, so an earlier application could no longer be recognised and the effect could happen twice. The delivered outbox row is itself deleted 30 days after delivery. Record the event id, the consumer and what is missing, and ask engineering and the owner of the consumer's domain: a person decides, case by case, how the missed effect is made good. No supported command does it.

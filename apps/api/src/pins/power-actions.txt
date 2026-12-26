@@ -36,7 +36,9 @@ rebuildAnalyticsProjection
 reconcilePayment
 reconcilePayout
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion
@@ -55,6 +57,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
@@ -67,8 +70,10 @@ scheduleCampaign
 sendTestDelivery
 startCampaignRun
 startPayeeOnboarding
+startPayoutAgain
 suspendUser
 syncExternalCatalog
 takeOverServiceRequest
 testIntegration
 withdrawClaim
+withdrawUnsentRefund

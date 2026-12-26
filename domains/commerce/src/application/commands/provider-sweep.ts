@@ -6,6 +6,7 @@ import {
   type PaymentFactSubject,
   type PaymentProviderFact,
   type RegisteredPaymentProviders,
+  findCallOfAnswer,
   isPaymentCallInLease,
   readPaymentCall,
   resolvePaymentCall,
@@ -29,8 +30,10 @@ import {
   statusReadScopeOf,
 } from './advance.js';
 import { RECONCILE_PROVIDER_FACTS_ACTOR } from './actors.js';
+import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, handDisputeToPerson, lockDisputedPayment } from './dispute-facts.js';
 import type { PayoutRuntime } from './payout-commands.js';
+import { openItemForRelease } from './payout-advance.js';
 import { applyPayoutFact, isPayoutFactSubject, lockPayoutRelease } from './payout-facts.js';
 import {
   type Settled,
@@ -304,13 +307,14 @@ async function sweep(
 const JOINED_BY_ECHO_ONLY: ReadonlySet<PaymentFactSubject> = new Set([
   'CAPTURE',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_RELEASE',
 ]);
 
 /**
  * The operation id the webhook carried (P3-D3): for a held fact the one kept with it; for a fact
  * joined at receipt, its ask's operation id when the provider echoed it. A row written before the
  * column was added (none in any environment) is read as echoed only where nothing else could have
- * joined it: a capture or a raise, or a fact with no reference.
+ * joined it: a capture, a raise or a release, or a fact with no reference.
  */
 function echoedOperationIdOf(kept: SweepFact): string | null {
   const ask = kept.fact.ask;
@@ -474,6 +478,8 @@ async function decide(
     if (kept.fact.recordedAt.getTime() >= decision.now.getTime() - decision.margin) {
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
+    const itemId = await itemOfKnownPayout(runtime, payouts, tx, kept, fact);
+    if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     return awaiting('STILL_HELD');
   }
   const intent = await runtime.intents.lockIntent(tx, ask.operationId);
@@ -495,14 +501,49 @@ async function decide(
     return write(OUTCOME_OF[applied.disposition], { itemId: applied.itemId });
   }
   let settled: Settled;
-  if (intent.resolution === 'RECONCILIATION') {
-    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
-  } else if (intent.resolution === 'APPLIED') {
+  if (await isStepRecorded(runtime, tx, intent)) {
     settled = await onAppliedIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
+  } else if (intent.resolution === 'RECONCILIATION') {
+    settled = await onIntentWithPerson(runtime, tx, intent, fact, kept.event.id, RUN);
   } else {
     settled = await onOpenIntent(runtime, tx, intent, fact, source, kept.event.id, RUN);
   }
   return write(OUTCOME_OF[settled.disposition], { itemId: settled.itemId });
+}
+
+/**
+ * G-COM-002-20: a payout report that names no request, about a provider payout that a request's own
+ * answer or another report named. It moves nothing (PC-7); a person gets one conflict item that names
+ * the payout, instead of one that names nothing. `undefined`: no request is known for it.
+ */
+async function itemOfKnownPayout(
+  runtime: CommerceRuntime,
+  payouts: PayoutRuntime | undefined,
+  tx: Transaction,
+  kept: SweepFact,
+  fact: PaymentProviderFact,
+): Promise<string | undefined> {
+  const { provider, providerObjectReference: providerReference } = kept.event;
+  if (payouts === undefined || providerReference === null || !isPayoutFactSubject(fact.subject)) {
+    return undefined;
+  }
+  const operationId =
+    (await runtime.providerEvents.findPayoutRequestOfReference(tx, {
+      provider,
+      providerReference,
+    })) ?? (await findCallOfAnswer(tx, { provider, operation: 'createPayout', providerReference }));
+  if (operationId === undefined) return undefined;
+  const release = await lockPayoutRelease(payouts, tx, operationId);
+  if (release === undefined) return undefined;
+  const kind = 'PROVIDER_ANSWER_CONFLICT';
+  return (
+    (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
+    (await openItemForRelease(payouts, tx, release, kind, {
+      actor: RUN.actor,
+      fact,
+      providerEventId: kept.event.id,
+    }))
+  );
 }
 
 /** G-COM-005-2: a dispute kept with no payment that names the charge it disputes. */

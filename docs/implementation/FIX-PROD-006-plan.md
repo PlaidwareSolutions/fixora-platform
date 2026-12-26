@@ -24,7 +24,7 @@ runbook once FIX-COM-006 is DONE, and the escalation persons and support hours o
 | Worker queue backlog | none | `worker-queue-backlog.md` |
 | R2 upload failure | `r2-upload-failure.md` (every environment) | Indexed; unchanged |
 | AI provider outage | none | `ai-provider-outage.md` |
-| Payment provider outage | none | **Part 2**: FIX-COM-006 is IN PROGRESS; writing against an adapter not on `main` would describe code that may change |
+| Payment provider outage | none | **Part 2**: written 2026-12-25 (section 7). Earlier: FIX-COM-006 is IN PROGRESS; writing against an adapter not on `main` would describe code that may change |
 | Messaging provider outage | none | `messaging-provider-outage.md` (FIX-ENG-006 is DONE; email is the only channel, OD-W7-03) |
 | Authentication provider outage | none | `authentication-provider-outage.md` |
 | Cloudflare issue | none | `cloudflare-issue.md` |
@@ -49,9 +49,35 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 | ID | Gap | Runbooks |
 | --- | --- | --- |
 | G-PROD-006-1 | The audited staff script (`scripts/staff/staff-call.mjs`) has no Production target, so the staff-driven repairs the runbooks name have no Production path yet | messaging, worker backlog |
-| G-PROD-006-2 | Re-driving a parked consumer job has a library function (`retryParked`) and no route or script | worker backlog |
-| G-PROD-006-3 | No gauge counts failed notifications, which OD-W11-22 names | messaging |
+| G-PROD-006-2 | **Half built.** A consumer that used up its attempts gets the event again through `requestEventRedelivery` (G-PLAT-EVT-REDELIVER-1, #555). An event the dispatcher parked before publishing has only the library function `retryParked`, with no route or script; who may use one is open (register, G-PROD-006-2) | worker backlog |
+| G-PROD-006-3 | **Closed by G-ENG-005-3 (#561).** `fixora-worker` samples `engagement.notification.failed_final` and `.needs_person`, by channel. No alert uses them yet (OD-W11-22) | messaging |
 | G-PROD-006-4 | The authentication provider adapter writes no log line of its own and no authentication metric exists | authentication |
+
+### 3.1 G-PROD-006-4 built (2026-12-25)
+
+**Review tier: HIGH** (operating model section 13: the adapter of an external provider, on the path of
+every signed-in request). No verdict, answer, error or right changes; only what is reported.
+
+- **What.** One counter, `auth.provider.calls` with `operation` and `outcome`, and one log line,
+  `authentication provider call failed`, for an operational failure. Both label sets are closed in
+  `platform/auth-stytch/src/observe.ts`; its README lists them.
+- **Where.** The API's session check and the staff applications' server sign-in. The API's composition
+  requires the logger and the telemetry, so leaving them out does not compile.
+- **A refusal is counted, not logged.** A wrong code or an ended session is ordinary, and a line for
+  each would bury the outage. Which names are such a refusal is a closed list per operation; any other
+  refusal is a provider failure, counted and logged, whatever the person is told.
+- **Never reported:** credential, code, address, user id, request path, provider text. A test searches
+  both outputs for each of them.
+- **Broken by hand, each failed a test and was restored:** an unreadable answer not reported; refusals
+  logged; a timeout named "unreachable"; a request path in the log; and after the independent review: the
+  observers left out of the staff applications; the API's body timeout renamed; the send-code answer
+  not checked; a nameless 404, an unknown name, or a session name at enrolment counted as refused; the
+  unknown-address names removed; reporting unguarded; a stalled answer's status lost.
+- **Not visible today:** the staff applications' counts. The exporter writes at `debug` and they log from
+  `info`; the level is not raised for this, and the runbook says to read their log lines.
+- **Left open.** The browser sign-in of homeowners, contractors and technicians goes straight to the
+  provider and leaves no signal here. No alert threshold is set (OD-W11-22). Not seen against a real
+  provider: none answers the tests.
 
 ## 4. Review checklist (AC-3)
 
@@ -66,7 +92,7 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 
 | AC | Part 1 |
 | --- | --- |
-| AC-1 Every IDS section 57 runbook exists for Production and is indexed with its owner | Ten of eleven; payment in Part 2 |
+| AC-1 Every IDS section 57 runbook exists for Production and is indexed with its owner | All eleven since 2026-12-25; each names a role and no person yet |
 | AC-2 Detection, owner steps, escalation role; person named or "not named (FD-15)" | Met for each written runbook |
 | AC-3 No table edit, secret or personal data | Section 4 |
 
@@ -74,3 +100,11 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 
 Documentation only: `pnpm run format:check`, the secrets scan and `node scripts/progress-metrics.mjs
 --check` on the branch; CI's docs checks on the head.
+
+## 7. The payment provider outage guide (Part 2, 2026-12-25)
+
+`docs/runbooks/payment-provider-outage.md`, in the form of P-1. The adapter is on `main` now, though
+FIX-COM-006 is not DONE, so the guide describes `main` at `0903bd1d7` and says that no environment has a
+provider. Payment changes in review are not described; a change that alters a row of its table updates it.
+The gaps only the owner can close are named there: PAY-OUT-1 to PAY-OUT-4. Part 2 still waits for the
+escalation persons and support hours (FD-15, OD-W11-09), so **FIX-PROD-006 stays IN PROGRESS.**

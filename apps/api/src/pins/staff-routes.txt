@@ -162,7 +162,9 @@ reconcilePayout
 recordBackgroundCheck
 recordClaimEvidence
 recordCustomerSignoff
+recoverCustomerRecord
 recoverIntegration
+recoverPayeeAccount
 refundPayment
 registerModelVersion
 registerPromptVersion
@@ -188,6 +190,7 @@ retireSkill
 retireTrade
 retireWebhookEndpoint
 retryDeclinedCapture
+retryDeclinedRefund
 retryFailedPayout
 revealAuditEvent
 revealUserContactDetails
@@ -207,6 +210,7 @@ startCredentialVerification
 startHumanReview
 startMatching
 startPayeeOnboarding
+startPayoutAgain
 streamOpsCaseEvents
 streamOpsQueueEvents
 submitClaimForReview
@@ -222,3 +226,4 @@ validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
+withdrawUnsentRefund

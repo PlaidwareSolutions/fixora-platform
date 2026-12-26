@@ -578,7 +578,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 | --- | --- | --- | --- |
 | P9-D1 | **Where it runs** | Inside the `commerce.reconcile-payments` job of `fixora-worker`, after the payment and payout sweeps of the same run, under that job's actor (`commerce.reconcile-payments`). A run the earlier sweeps report interrupted does not start it. Its counts join the run summary with the prefix `evaluation_` | A new queue job and trigger (a second schedule for the same cadence); the `reconcile-provider-facts` job (it reads the provider; this job reads Fixora's records only) |
 | P9-D2 | **What one evaluation does** | One transaction per payout: load it (moved meanwhile: counted `evaluation_already_evaluated`), read the inputs of P3-D3, evaluate. **Eligible:** `markPayoutEligible` then `placePayoutHold`, saved on the version read, `PAYOUT_ELIGIBLE` and `PAYOUT_HELD` handed to the outbox, one audit row `payout.eligibility.evaluate` with the rule's name and version, under the job's actor. **Not eligible:** nothing moves and nothing is written; the reasons are counted (`evaluation_reason_<reason>`) | An audit row for each not-eligible pass (one row per payout per run, for nothing that changed; the person's command still audits its own evaluation) |
-| P9-D3 | **The rule is asked last** | The other inputs are evaluated first with no rule; only a payout they all hold for asks Trust & Risk for the rule version. No active version: `RELEASE_RULE_UNCONFIGURED`, nothing moves | Asking the policy for every payout on every run |
+| P9-D3 | **The rule is asked last** | The other inputs are evaluated first with no rule; only a payout they all hold for asks Trust & Risk for the rule version. No active version: `RELEASE_RULE_UNCONFIGURED`, nothing moves. **2026-12-25 (G-COM-004-11):** the rule is first read without a decision record; a recorded decision is asked only for a payout about to be held | Asking the policy for every payout on every run |
 | P9-D4 | **It never releases** | The job ends at `HOLD`. It imports no release path; the source scan of P3-D8 still holds one caller of `requestPayoutRelease` | A `ReleaseEligiblePayouts` job (OD-W6-07 A) |
 | P9-D5 | **Batches** | `listPayoutsAwaitingEvaluation`: payouts in the machine's initial state by id, 100 a run, after the id the last run stopped at. The position is kept in memory only: a restart or another replica starts from the first again, which repeats an evaluation and changes nothing. A batch shorter than the limit ends the walk; the next run starts from the first | A stored cursor (a table for a position that is safe to lose) |
 | P9-D6 | **Failures** | A write conflict is counted (`evaluation_conflict`) and the payout is looked at on a later run. Any other error is counted `evaluation_failed`, logged by code with no id, and fails the run after the batch finishes; one payout's failure does not stop the others. An unreadable block state is such a failure: the payout stays `NOT_ELIGIBLE` | Stopping the batch at the first error |
@@ -775,7 +775,7 @@ Tier HIGH (money). Closes the evidence gaps of two hand-off lines of the require
 | P14-D3 | **The guard, smallest form** | While any request of the payout has an open `PROVIDER_ANSWER_CONFLICT` item, `RetryFailedPayout` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `EARLIER_ANSWER_IN_CONFLICT`). It is read again before a send, and once more inside the claim, because the item can open after the retry committed. Before the send it comes ahead of an unanswered eligibility read (`UNKNOWN`), which would leave the request waiting. When it is found: nothing is sent and the new request is closed with a `PROVIDER_CALL_NOT_SENT` item, as for any other fact that changed after the release. A person who has checked closes the conflict item, and may then retry | An eligibility reason (a published list, and it would describe the job, not the request); leaving the new request open (closing the conflict item because the first payout DID pay would then let a repeated key send the second) |
 | P14-D4 | **A pending answer in the payments package** | "Pending" is not a result, so it does not disagree with a settled one; another reference, or another amount when both carry one, still does (ADR-0019 PC-9, clarification 2026-12-24). This is how `contradictsRecordedAnswer` already reads a pending record, and how an unknown answer is already read | Leaving it (a false item, and a blocked retry, in the ordinary flow) |
 | P14-D5 | **`APPLY_CONFLICT`** | No code change. One test each for a payment and a payout, with a real competing write committed between the read and the save, both times. When the request was resolved between the second try and the item, nothing more is compared: the call record already held the answer, so the report that resolved it was compared with it then (`contradictsRecordedAnswer`) | A mocked repository |
-| P14-D6 | **A pending answer on an applied release** (review of #762, MAJOR 1) | It names the payout the provider took. The latest attempt is compared with the reference on the payout. A retry clears that reference, so a replaced attempt is compared with every report applied to it (`commerce.provider_event_facts`). Another reference, or nothing recorded to compare with, opens the item | Staying quiet when nothing is recorded: the other payout may still pay, and a false item only delays |
+| P14-D6 | **A pending answer on an applied release** (review of #762, MAJOR 1) | It names the payout the provider took. The latest attempt is compared with the reference on the payout. A retry clears that reference, so a replaced attempt is compared with every report applied to it, when it was received (`commerce.provider_event_facts`) or later by the provider sweep (`commerce.provider_event_fact_sweeps`). Another reference, or nothing recorded to compare with, opens the item | Staying quiet when nothing is recorded: the other payout may still pay, and a false item only delays |
 
 ## P14-3. Acceptance mapped to tests
 
@@ -784,9 +784,13 @@ Tier HIGH (money). Closes the evidence gaps of two hand-off lines of the require
 - The same file, "Part 14: a write conflict that lasts": two conflicts open one item and lose no answer; one conflict only is re-run and applied. `commands.integration.test.ts`, "Part 14": the payment side.
 - Payments package `calls.integration.test.ts`, "FIX-COM-002 Part 14": a pending answer after a settlement, by reference and by amount, including an amount after a report without one.
 
-**Broken by hand, 24 rules, 23 caught and restored:** the comparison never run; a reported conflict ignored; a call not taken ignored; a replaced attempt's final answer compared with the payout; a second item opened; an answer compared on a release already with a person; the origin of the fact not checked; the retry not refused; only the last attempt looked at; the check not repeated before the send; the check placed after the unanswered read; the check not repeated in the claim; a withheld send whose conflict a person just closed; a pending answer counted as a conflict, never compared (in the package, and on the payout), and its amount compared with none; a pending answer on a replaced attempt compared with the payout, always quiet, and compared with a refused report; the payout rule run once only; a lasting conflict closing the request, for a payout and for a payment. **One not caught:** "nothing recorded to compare with" read as agreeing. No sequence found reaches it, because a failure staff confirm from a read also settles the call record, and the payments package compares that. It is kept as the side that does not pay.
+**Broken by hand, 24 rules, 23 caught and restored:** the comparison never run; a reported conflict ignored; a call not taken ignored; a replaced attempt's final answer compared with the payout; a second item opened; an answer compared on a release already with a person; the origin of the fact not checked; the retry not refused; only the last attempt looked at; the check not repeated before the send; the check placed after the unanswered read; the check not repeated in the claim; a withheld send whose conflict a person just closed; a pending answer counted as a conflict, never compared (in the package, and on the payout), and its amount compared with none; a pending answer on a replaced attempt compared with the payout, always quiet, and compared with a refused report; the payout rule run once only; a lasting conflict closing the request, for a payout and for a payment. **One not caught:** "nothing recorded to compare with" read as agreeing. It is kept as the side that does not pay.
 
 **Correction (review of #762).** An earlier text said the origin check could not be reached. It can: the lease lapses, staff read and confirm, then the late answer agrees. Without the check a false item opens. It is now tested.
+
+**Second correction (follow-up to #762; G-COM-002-24).** An earlier text said that no sequence reaches "nothing recorded to compare with". One did: a failed report without the operation id is held while the call is out; the provider answers "pending" about the same payout and that is saved; before Commerce compares, the sweep applies the report and staff retry. The report kept `HELD`, so nothing was found, and a false item held the retry back. Reports the sweep applied are now counted, and that sequence is a test. A report that names no payout still opens an item, now also tested. With both kinds of report counted, no sequence is known that finds nothing.
+
+Five more rules broken by hand, all caught: swept reports not counted; swept reports of any call counted; a report the sweep found already applied counted; a report refused when received counted; a report that names no payout read as agreeing.
 
 ## P14-4. Limits
 
@@ -882,7 +886,13 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | **A raise or refund whose answer is lost, and that the provider does not know, can never be ended.** A lost raise always ends here with Stripe, because a read never finds a raise | G-COM-002-16; blocks live keys | Nobody |
 | **A charge whose answer is lost** has the same end with Stripe, unless a report arrives | G-COM-005-12; blocks live keys | Being built: a staff read of the hold (2026-12-25) |
 | A contradicting answer from before #815 was never kept and cannot be found again. No alert fires when the sweep itself does not run: its limit is not set | G-COM-002-13, OD-DATA-007-01; the limit is owed before live keys | Nobody |
+| No payment could be created once the work was completed, and one on a work order whose job was taken over could name the next company | G-COM-002-21; blocks live keys until merged | Built 2026-12-25, its own pull request |
+| A payment made before a job was taken from the company could still be held and charged | G-COM-002-22; blocks live keys until merged | Built 2026-12-25 (`G-COM-002-22-plan.md`), its own pull request |
+| A charge can land on a job that was taken back during the call; nobody is told, and giving it all back takes two refunds | G-COM-002-27; blocks live keys | Nobody |
 | Nobody is told when a report names a second payout of the same request. No box needs it: no rule refuses that report, it is kept | G-COM-002-20 (registered in #837); blocks live keys | Nobody |
+| A refund of a closed or cancelled job was recorded and never sent | G-COM-002-23; blocks live keys until merged | Built, its own pull request: a refund no longer asks about the job, and a second refund is not sent once a report says that the first may have been paid |
+| A refused refund that is later reported as declined can never be asked for again | G-COM-002-25; blocks live keys | Nobody; a fix is proposed |
+| A refund is still sent when the payment becomes disputed after staff asked for it | G-COM-002-26; blocks live keys | Nobody |
 | A payout whose reports and reads never agree can drop out of sight | G-COM-002-12; blocks live keys | Nobody; needs an owner's answer |
 | An unclear customer record or onboarding stays blocked with its item; no staff command ends it | G-COM-002-9, G-COM-002-11 (b); block live keys | #827 (part 1); the two staff commands follow it |
 | A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Nobody |
@@ -969,4 +979,80 @@ With the payout code of `main` at 4b99c112e: a release is asked, a report says t
 
 ## P18-4. Limits
 
-Those of the register entry G-COM-002-19. Starting a refused or withheld payout again (`StartPayoutAgain`) is another change and calls the same check. FIX-COM-002 stays IN PROGRESS.
+Those of the register entry G-COM-002-19. Starting a refused or withheld payout again (`StartPayoutAgain`, Part 20) calls the same check. FIX-COM-002 stays IN PROGRESS.
+
+# Part 19: a payout report without a request is recognised by its payout (G-COM-002-20, part 1; 2026-12-25)
+
+Tier HIGH (money). Test money only. No migration, no new permission, no published contract field.
+
+## P19-1. Check before building
+
+Two payouts of one request were reported failed. A "paid" report about the second one followed, without the request's id. It was held, joined to nothing, and the retry was allowed. A database run on pull request #823 sent the second payout in the same order with one payout. The Stripe verifier passes no request id when the event names no request key (ADR-0021 SC-5).
+
+## P19-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P19-D1 | **When such a report is about a request** | It names, at the same provider, exactly a payout that a kept own answer, the call's record or a report with the request's id named | Company, amount or time: they do not prove whose payout it is (part 3 of the register entry) |
+| P19-D2 | **What it does** | It counts in the check of Part 18 like a report with the id: "paid" refuses, a later "failed" about the same payout allows. It never moves a payout (PC-7) | Counting only "paid", which would refuse for ever |
+| P19-D3 | **What a person sees** | The provider sweep opens one `PROVIDER_ANSWER_CONFLICT` item that names the payout, or joins the open one. Closing it does not free the retry, and who closed it may not retry (OD-COM-002-04) | `UNMATCHED_PAYOUT`, which names nothing |
+| P19-D4 | **When** | The check sees the report as soon as it is recorded; the item follows once the report has been held for the sweep's margin (10 minutes) | An item at the receipt: most held reports are joined within one run |
+
+## P19-3. Acceptance mapped to tests
+
+- `payouts.integration.test.ts`, "G-COM-002-20": at the request and in the claim of the send; a payout named by a report, or only by the call's own contradicting answer; the later failure that ends it; one item, on the payout, that does not free the retry; a payout known for another contractor payout or for none.
+- `calls.integration.test.ts` of the payments package, "G-COM-002-20": the call that named a provider object.
+
+**Broken by hand:** each rule, one at a time; the pull request lists the result.
+
+## P19-4. Limits
+
+Parts 2 and 3 of the register entry G-COM-002-20. The lookup reads every payout report of the database, as Part 18's did; it is slow at volume. FIX-COM-002 stays IN PROGRESS.
+
+# Part 20: staff start a refused or withheld payout again (`StartPayoutAgain`; G-COM-005-9, rules C and D; 2026-12-24)
+
+## P20-1. Check before building
+
+A payout whose last release request was refused or withheld stays `RELEASE_PENDING`. Release, retry and the read of the provider's answer were all refused, so no command moved it. The rules are in the register, G-COM-005-9. Test money only.
+
+## P20-2. Decisions
+
+| # | Decision | Chosen | Rejected |
+| --- | --- | --- | --- |
+| P20-D1 | **The command** | `StartPayoutAgain`, `POST /api/v1/manage/payouts/{payoutId}/start-again`, on the same ask as the release and the retry, so every check is the same code. The payout keeps its state and its version moves; a screen that is out of date is refused | A new arrow; the ordinary retry for a payout that is not `FAILED` |
+| P20-D2 | **What the earlier requests must have proven** | One function, `earlierRequestsRefuse`, asked at the press, in the check before the send and in the claim. It calls Part 18's `earlierPayoutInTheWay` (reports, own answers, who closed a conflict) and adds its own stricter `isSettled`: Part 18 also accepts a request that the provider was too busy to take, because there the provider reported the failure | A list of conditions in each place |
+| P20-D3 | **C and D in one payout** | Every request is judged by itself: never sent, or settled as C says. **Lead-adopted 2026-12-24 at the recommended option, under the part-owner's standing instruction; not a separate answer.** The register's two lists, read strictly, left such a payout stuck for good although no money can have left | Both cases refused |
+| P20-D4 | **A provider report blocks D too** | The register names it for C only. A report about a payout that Fixora never sent means that something is unclear. **Lead-approved 2026-12-24** | D as the register lists it |
+| P20-D5 | **The old item** | Closed by the command, under the person. Left open, a late report about the replaced request would only be kept with it, and nobody would be told | Leaving it for a person to close |
+| P20-D6 | **The ordinary retry** | Asks the same function. The stricter `isSettled` applies only when an earlier request ended without moving the payout, which only happens after this command; every other retry has the rules of Part 18 | The stricter rule for every retry |
+| P20-D8 | **"Send again" (`RepeatPayoutRelease`)** | Asks the same function, `earlierRequestsRefuse`, at the button, before the send and in the claim. A payout started again can be too busy at the provider and then be sent again, so the requests before it must still meet both rules | Only the rules of Part 18, which let an older request pass that never answered for itself |
+| P20-D7 | **No migration** | The database already allows one open request per payout (0144), and the audit row names the replaced request | A column that names it |
+
+**Limits.**
+
+- A request that is still open is refused, also one that was never sent (item 3 of G-COM-005-9). Nothing here ends it.
+- A payout that the provider was too busy to take is question A, not this command.
+- A report that Fixora cannot link to the payout does not stop it (G-COM-004-9).
+- The staff payment screen has no button for it yet.
+
+**A stuck payout that a person confirmed as failed** (`G-COM-005-9-read-stuck-plan.md`, section 3). Its request counts as settled here too (`payoutFailureConfirmed`), whatever its call record says, so another person can retry it. Once a later report says anything but "failed", it no longer counts, also after a person closed the alert about it. "Send again" stays stricter: after any report about the payout it is refused.
+
+## P20-3. Acceptance mapped to tests
+
+- `payouts.integration.test.ts`, "G-COM-005-9 (C, D)": both rules, both mixed chains, a chain with "send again" (`RepeatPayoutRelease`), a failed payout before a refusal, each refusal, two people at once, news after the press and inside the claim, and both orders of a race with a send that is claiming the old request.
+- `dispute-facts.integration.test.ts`, "G-COM-005-9 (D)": a payout withheld for a dispute, the contractor wins, and only another person than the one who closed the alerts starts it again.
+- `commerce-matrix.integration.test.ts`: the route for every kind of person.
+
+## P20-4. Rules broken by hand
+
+Each rule was removed on its own and the payout tests of P20-3 were run; at least one failed each time, and the rule was put back. **Not caught on their own (2):** "at its only attempt", for a refusal and for a decline. Part 18's own check refuses a request that was sent twice as well; this one is a second line.
+
+- What counts as settled (`isSettled`): a refusal at its only attempt; "refused" and not "too busy"; a decline at its only attempt; an answer of the call's own.
+- Every earlier request is asked, not the last one only; the last one must be closed.
+- A report about a request that made no payout refuses. A report about a declined one refuses unless it also says declined. A report that a failed payout was paid refuses, unless the failure is newer. Another payout reported under the same request is judged by its own reports, and must have failed last (added after the second look). Each also after the alert is closed (added after the review of #811, which showed that closing it was enough to start again). A report that names only the provider's payout counts too (Part 19).
+- The payer of the job is refused.
+- The second person after a closed conflict, also when the item names only the request.
+- The lock on the earlier requests; the checks at the press, before the send and inside the claim.
+- The closing of the old item; the state; the provider's reference on the payout (a unit test).
+
+An open conflict has no rule of its own here: `earlierAnswerInConflict` refuses it first, in all three places. A first version repeated it, and breaking the copy changed no test, so the copy was removed.

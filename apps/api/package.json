@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:contract": "vitest run --config vitest.contract.config.ts",
-    "load": "vitest run --config vitest.integration.config.ts load-journeys"
+    "load": "vitest run --config vitest.integration.config.ts load-journeys",
+    "measure:label-read": "vitest run --config vitest.integration.config.ts label-read-memory"
   },
   "dependencies": {
     "@fixora/domain-commerce": "workspace:*",
@@ -46,6 +47,7 @@
     "@fixora/platform-payments": "workspace:*",
     "@fixora/platform-payments-stripe": "workspace:*",
     "@fixora/platform-policy": "workspace:*",
+    "@fixora/platform-queues": "workspace:*",
     "@fixora/platform-realtime": "workspace:*",
     "@fixora/platform-security": "workspace:*",
     "@fixora/platform-storage": "workspace:*",
@@ -57,7 +59,6 @@
     "@fixora/eslint-config": "workspace:*",
     "@fixora/money": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
-    "@fixora/platform-queues": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

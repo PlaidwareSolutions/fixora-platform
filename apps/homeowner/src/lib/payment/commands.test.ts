@@ -1,4 +1,4 @@
-import type { ApiClient, ApiResult, Intent } from '@fixora/api-client';
+import { type ApiClient, type ApiResult, type Intent, isUuid } from '@fixora/api-client';
 import { createSessionController } from '@fixora/auth-client';
 import { describe, expect, it } from 'vitest';
 
@@ -12,12 +12,14 @@ import {
   attemptAuthorize,
   attemptCreate,
   attemptEntry,
+  attemptRaise,
   authorizeBody,
   authorizePayload,
   authorizeStep,
   createPayload,
   createStep,
   createdTarget,
+  raiseKey,
   sendAuthorize,
   settleCommand,
   stillUnsettled,
@@ -252,6 +254,7 @@ describe('FIX-HO-013 review round 2026-12-01 MAJOR-1: a sent but unsettled answe
     workMoves: true,
     scope: null,
     payment,
+    raise: null,
   });
 
   it('stays unsettled while the read still shows what it showed before the send; settles on any change', () => {
@@ -328,5 +331,77 @@ describe('FIX-HO-013 Part 2, P2-2: the card-entry request', () => {
     expect((await attemptEntry(deps, target)).kind).toBe('try_again');
     expect(COMMAND_WORDS.entryTryAgain).toMatch(/Nothing was authorized or charged/);
     expect(COMMAND_WORDS.entryUnavailable).not.toMatch(/was sent|authorized\b(?! here)/);
+  });
+});
+
+describe('FIX-HO-013 H-5: raising the hold to the approved price', () => {
+  const RAISE = '99999999-9999-4999-8999-99999999999b';
+
+  it('the same key on a repeated click and after a reload; another version is another request', async () => {
+    const first = await book([failure(500, 'INTERNAL'), accepted({})]);
+    await attemptRaise(first.deps, target);
+    await attemptRaise(first.deps, target);
+    // a reload: a new command book, nothing kept in the browser
+    const reloaded = await book([accepted({})]);
+    await attemptRaise(reloaded.deps, target);
+    await attemptRaise(reloaded.deps, { ...target, version: 3 });
+    const keys = [...first.sent, ...reloaded.sent].map((s) => s.input.idempotencyKey);
+    expect(keys.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(keys.slice(0, -1))).toEqual(new Set([RAISE]));
+    expect(keys.at(-1)).toBe('99999999-9999-4999-8999-99999999999c');
+    // the client library sends a uuid only
+    expect(keys.every(isUuid)).toBe(true);
+    const top = { paymentId: `${PAY.slice(0, -12)}ffffffffffff`, version: 1 };
+    expect(raiseKey(top)).toBe(`${PAY.slice(0, -12)}000000000000`);
+  });
+
+  it('the body is the version the server stated and nothing else (no amount, no card)', async () => {
+    const { deps, sent } = await book([accepted({})]);
+    expect((await attemptRaise(deps, target)).kind).toBe('accepted');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.operation).toBe('adjustAuthorization');
+    expect(sent[0]?.input.params).toEqual({ paymentId: PAY });
+    expect(sent[0]?.input.body).toEqual({ expected_version: 2 });
+    expect(validate(schema('PaymentVersionRequest'), sent[0]?.input.body)).toEqual([]);
+  });
+
+  it('offline: nothing is sent', async () => {
+    const { deps, sent } = await book([]);
+    expect(await attemptRaise({ ...deps, online: () => false }, target)).toEqual({
+      kind: 'offline',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('an offer that is out of date is a conflict (the page re-reads); one still running is unsettled', async () => {
+    for (const [status, code] of [
+      [409, 'COMMERCE_PRECONDITION_NOT_MET'],
+      [422, 'COMMERCE_AMOUNT_NOT_ALLOWED'],
+      [409, 'COMMERCE_APPROVED_PRICE_UNAVAILABLE'],
+    ] as const) {
+      const { deps } = await book([failure(status, code)]);
+      expect((await attemptRaise(deps, target)).kind, code).toBe('conflict');
+    }
+    const inProgress = failure(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS');
+    const running = await book([inProgress, inProgress, inProgress]);
+    expect((await attemptRaise(running.deps, target)).kind).toBe('unsettled');
+    const off = failure(503, 'COMMERCE_PROVIDER_NOT_CONFIGURED');
+    const noProvider = await book([off, off, off]);
+    expect((await attemptRaise(noProvider.deps, target)).kind).toBe('not_available');
+  });
+
+  it('a lost answer stays unsettled until Fixora shows another version', () => {
+    const answer = parsePayment(paymentBody({ state: 'AUTHORIZED', holds: [18550] }), PAY, WO);
+    if (answer.kind !== 'payment') throw new Error('fixture unreadable');
+    const at = (version: number): ServicePayment => ({
+      kind: 'payment',
+      workOrderId: WO,
+      workMoves: true,
+      scope: null,
+      payment: { ...answer.view, version },
+      raise: null,
+    });
+    expect(stillUnsettled(at(2), { step: 'raise', target })).toBe(true);
+    expect(stillUnsettled(at(3), { step: 'raise', target })).toBe(false);
   });
 });

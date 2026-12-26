@@ -39,6 +39,14 @@ import {
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
 import {
+  type RetryDeclinedRefundInput,
+  retryDeclinedRefundCommand,
+} from '../application/commands/refund-retry.js';
+import {
+  type WithdrawUnsentRefundInput,
+  withdrawUnsentRefundCommand,
+} from '../application/commands/refund-withdraw.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -51,6 +59,17 @@ import {
   type StartPayeeOnboardingInput,
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
+import {
+  type CustomerRecordDto,
+  type RecoverCustomerRecordInput,
+  recoverCustomerRecordCommand,
+} from '../application/commands/customer-record.js';
+import {
+  type PayeeAccountDto,
+  type RecoverPayeeAccountInput,
+  recoverPayeeAccountCommand,
+} from '../application/commands/payee-account.js';
+import type { RecoveryAction, RecoveryResult } from '../application/commands/record-recovery.js';
 import type { CustomerReferenceRuntime } from '../application/commands/held-asks.js';
 import { payeeOnboardingIntentRepository } from '../infrastructure/repositories/payee-onboarding-repository.js';
 import { customerReferenceIntentRepository } from '../infrastructure/repositories/customer-reference-repository.js';
@@ -87,6 +106,7 @@ import {
   getPayoutAsStaff,
   releasePayoutCommand,
   retryFailedPayoutCommand,
+  startPayoutAgainCommand,
 } from '../application/commands/payout-commands.js';
 import { repeatPayoutReleaseCommand } from '../application/commands/payout-repeat.js';
 import {
@@ -155,6 +175,7 @@ import {
   type SweepSummary,
   reconcilePaymentsSweep,
 } from '../application/commands/sweep.js';
+import { assignmentStandingOf, isPayable } from '../application/commands/assignment-standing.js';
 import {
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
@@ -309,7 +330,14 @@ export {
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
   WORK_ORDER_STATES_KNOWN,
   WORK_ORDER_STATES_REFUSING_CHARGE,
+  // G-COM-002-21: the one rule for how the end of a work order's assignment counts
+  assignmentStandingOf,
+  isPayable,
 };
+export type {
+  AssignmentEndFacts,
+  AssignmentStanding,
+} from '../application/commands/assignment-standing.js';
 export type {
   CommerceConsumedEvent,
   CommerceConsumerEffect,
@@ -377,6 +405,12 @@ export type {
   ReleasePayoutInput,
   StaffPayoutDto,
   RefundDto,
+  CustomerRecordDto,
+  PayeeAccountDto,
+  RecoverCustomerRecordInput,
+  RecoverPayeeAccountInput,
+  RecoveryAction,
+  RecoveryResult,
   ResolveReconciliationItemData,
   ResolveReconciliationItemInput,
   ResolveUnmatchedItemData,
@@ -450,6 +484,10 @@ export interface CommerceApplication {
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
+    /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
+    readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
+    /** G-COM-005-13: a staff member withdraws a refund that was never sent. */
+    readonly withdrawUnsentRefund: Command<WithdrawUnsentRefundInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
@@ -484,6 +522,11 @@ export interface CommerceApplication {
       tx: Transaction,
       input: ReleasePayoutInput,
     ) => Promise<PayoutCommandResult>;
+    /** G-COM-005-9 (C, D): a staff member starts a refused or withheld payout again. */
+    readonly startPayoutAgain: (
+      tx: Transaction,
+      input: ReleasePayoutInput,
+    ) => Promise<PayoutCommandResult>;
     /**
      * G-COM-005-9 (owner decision 2026-12-24, test money only): a second staff member asks again,
      * under the same operation id and inside its window, for a payout the provider was too busy to
@@ -509,6 +552,21 @@ export interface CommerceApplication {
    */
   readonly paymentEntry: {
     readonly prepare: (input: PreparePaymentEntryInput) => Promise<PaymentEntryDto>;
+  };
+  /**
+   * G-COM-002-9 (ADR-0019, amendment 2026-12-24, part B): `RecoverCustomerRecord`, a staff member
+   * looks for, confirms or asks again for a homeowner's customer record whose answer was lost. It
+   * takes no transaction, as `paymentEntry` (ADR-0019 PC-4), and moves no money.
+   */
+  readonly customerRecords: {
+    readonly recover: (input: RecoverCustomerRecordInput) => Promise<CustomerRecordDto>;
+  };
+  /**
+   * G-COM-002-11 (b): `RecoverPayeeAccount`, the same for a contractor company's account, from an item
+   * that names no payment.
+   */
+  readonly payeeAccounts: {
+    readonly recover: (input: RecoverPayeeAccountInput) => Promise<PayeeAccountDto>;
   };
   /**
    * FIX-COM-002 Part 11 (G-COM-002-7; owner decision 2026-12-02): `StartPayeeOnboarding`, a staff
@@ -707,6 +765,14 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     paymentEntry: Object.freeze({
       prepare: (input: PreparePaymentEntryInput) => preparePaymentEntryCommand(entryRuntime, input),
     }),
+    customerRecords: Object.freeze({
+      recover: (input: RecoverCustomerRecordInput) =>
+        recoverCustomerRecordCommand(entryRuntime, input),
+    }),
+    payeeAccounts: Object.freeze({
+      recover: (input: RecoverPayeeAccountInput) =>
+        recoverPayeeAccountCommand(onboardingRuntime, input),
+    }),
     payeeOnboarding: Object.freeze({
       start: (input: StartPayeeOnboardingInput) =>
         startPayeeOnboardingCommand(onboardingRuntime, input),
@@ -718,17 +784,20 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
+      retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
+      withdrawUnsentRefund: (tx, input) => withdrawUnsentRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
       checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
-        resolveUnmatchedItemCommand(runtime, tx, input),
+        resolveUnmatchedItemCommand(onboardingRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
         evaluatePayoutEligibilityCommand(payoutRuntime, tx, input),
       releasePayout: (tx, input) => releasePayoutCommand(payoutRuntime, tx, input),
       retryFailedPayout: (tx, input) => retryFailedPayoutCommand(payoutRuntime, tx, input),
       repeatPayoutRelease: (tx, input) => repeatPayoutReleaseCommand(payoutRuntime, tx, input),
+      startPayoutAgain: (tx, input) => startPayoutAgainCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
     payoutCalls: Object.freeze({

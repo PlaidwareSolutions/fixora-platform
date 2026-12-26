@@ -15,6 +15,7 @@ import type {
   PaymentChange,
   Refund,
   RefundCompletion,
+  RefundFailure,
 } from '../aggregates/model.js';
 import { COMMERCE_LIVE_PAYMENT_EXISTS } from '../errors/commerce-rule-errors.js';
 import { assertThat, isProviderReference, isRecord, isUuid } from '../value-objects/checks.js';
@@ -133,11 +134,26 @@ export const capturedAmount = (payment: Payment, captures: readonly PaymentCaptu
     captures.map((c) => c.amount),
   );
 
+/** What the refunds take of the capture. A failed one took nothing and no longer counts (FIX-COM-005). */
 const refundTotal = (payment: Payment, refunds: readonly Refund[]): Money =>
   sum(
     payment.currency,
-    refunds.map((r) => r.amount),
+    refunds.filter((r) => r.status !== 'FAILED').map((r) => r.amount),
   );
+
+/** Whether these refunds together take more than was captured (G-COM-002-23, asked again at the send). */
+export const refundsExceedCapture = (
+  payment: Payment,
+  captures: readonly PaymentCapture[],
+  refunds: readonly Pick<Refund, 'amount'>[],
+): boolean =>
+  compare(
+    sum(
+      payment.currency,
+      refunds.map((r) => r.amount),
+    ),
+    capturedAmount(payment, captures),
+  ) > 0;
 
 // CreatePayment ---------------------------------------------------------------------------------
 
@@ -636,6 +652,119 @@ export function prepareRefund(
   });
 }
 
+/** What Fixora knows about a declined refund and the ones it replaced (plan F-2 to F-6). */
+export interface RefundStanding {
+  /** The provider's own answer to each request is a decline, and each was sent exactly once. */
+  readonly declineProven: boolean;
+  /** Something said that one of them was paid, or may have been: never sent again. */
+  readonly paidReported: boolean;
+  /** An open item that is not about a decline. */
+  readonly otherItemOpen: boolean;
+  /** The person who asks closed an item in which two answers about one of them disagreed. */
+  readonly conflictClosedByActor: boolean;
+}
+
+/** Each refund that `refundId` replaced, directly or through another. */
+export function replacedRefunds(refunds: readonly Refund[], refundId: string): readonly Refund[] {
+  const chain: Refund[] = [];
+  let next = refunds.find((r) => r.id === refundId)?.replacesRefundId ?? null;
+  while (next !== null) {
+    const refund = refunds.find((r) => r.id === next);
+    if (refund === undefined || chain.includes(refund)) {
+      throw new TypeError('replacedRefunds: the refunds must be all those of the payment');
+    }
+    chain.push(refund);
+    next = refund.replacesRefundId;
+  }
+  return Object.freeze(chain);
+}
+
+/**
+ * `RetryDeclinedRefund` (OD-COM-003-03, test money only): a person, never the payer and never a job,
+ * sends a refund again that the provider proved it declined. The declined refund fails and stops
+ * counting, and one for the same amount replaces it, checked as every other refund request.
+ */
+export function retryDeclinedRefund(
+  payment: Payment,
+  input: Omit<PrepareRefundInput, 'amount'> & {
+    readonly refundId: string;
+    readonly standing: RefundStanding;
+  },
+): PaymentResult & { readonly refund: NewRefund; readonly failure: RefundFailure } {
+  const operation = 'retryDeclinedRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  const { standing } = input;
+  const declined = input.refunds.find((r) => r.id === input.refundId);
+  if (declined === undefined) throw precondition('REFUND_UNKNOWN');
+  if (declined.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
+  // the reported payment first: it is the most important thing for a person to know
+  if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  if (!standing.declineProven) throw precondition('DECLINE_NOT_PROVEN');
+  if (standing.otherItemOpen) throw precondition('RECONCILIATION_ITEM_OPEN');
+  if (standing.conflictClosedByActor) throw precondition('SECOND_PERSON_NEEDED');
+  const asked = prepareRefund(payment, {
+    actor: input.actor,
+    captures: input.captures,
+    refunds: input.refunds.filter((r) => r !== declined),
+    amount: declined.amount,
+    requestedAt: input.requestedAt,
+  });
+  return Object.freeze({
+    ...asked,
+    refund: Object.freeze({ ...asked.refund, replacesRefundId: declined.id }),
+    failure: Object.freeze({ refundId: declined.id, failedAt: input.requestedAt }),
+  });
+}
+
+/** What Fixora knows about the request of a refund that a person withdraws. */
+export interface UnsentRefundStanding {
+  /** Its request is still open, so it may be sent at any moment. */
+  readonly requestOpen: boolean;
+  /** A call was made for it, whatever came of it. */
+  readonly sent: boolean;
+  /** Something said that it was paid, or may have been. */
+  readonly paidReported: boolean;
+}
+
+/**
+ * `WithdrawUnsentRefund` (G-COM-005-13, test money only): a person, never the payer and never a job,
+ * withdraws a refund that Fixora stopped before it was ever sent. It fails and stops counting, so that
+ * amount can be refunded again. Nothing about the provider is judged: it was never asked.
+ */
+export function withdrawUnsentRefund(
+  payment: Payment,
+  input: {
+    readonly actor: unknown;
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly standing: UnsentRefundStanding;
+    readonly withdrawnAt: Date;
+  },
+): PaymentResult & { readonly failure: RefundFailure } {
+  const operation = 'withdrawUnsentRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertInstant(input.withdrawnAt, operation, 'withdrawnAt');
+  const { standing } = input;
+  const refund = input.refunds.find((r) => r.id === input.refundId);
+  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+  if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
+  if (standing.sent) throw precondition('REFUND_SENT');
+  if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  if (standing.requestOpen) throw precondition('REFUND_REQUEST_OPEN');
+  return Object.freeze({
+    ...keep(payment),
+    failure: Object.freeze({ refundId: refund.id, failedAt: input.withdrawnAt }),
+  });
+}
+
 /**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
@@ -678,6 +807,15 @@ export function completeRefund(
     // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
     if (appliedAt.getTime() < refund.requestedAt.getTime()) {
       throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
+    }
+    // one refund at the provider is one refund here: another one of the payment already holds this one
+    if (
+      fact.providerReference !== null &&
+      input.refunds.some(
+        (r) => r.id !== refund.id && r.providerReference === fact.providerReference,
+      )
+    ) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
     }
     const completedAfter = add(
       refundTotal(

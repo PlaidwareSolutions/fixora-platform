@@ -18,6 +18,7 @@ import {
   type ProviderEventRepository,
   type SweepFact,
   type ReconciliationItem,
+  type ReconciliationItemSubject,
   type ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import { COMMERCE_RECONCILIATION_ITEM_NOT_FOUND } from '../../domain/errors/commerce-errors.js';
@@ -255,6 +256,28 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return Object.freeze(rows.map(toItem));
     },
 
+    async listItemSubjectsForPayment(tx: Transaction, paymentId) {
+      const operation = 'listItemSubjectsForPayment';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      const { rows } = await tx.query<
+        { readonly id: string; readonly about: ReconciliationItemSubject } & QueryRow
+      >(
+        `SELECT i.id, CASE
+            WHEN EXISTS (SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.customer_reference_intents c ON c.operation_id = o.operation_id
+                WHERE o.reconciliation_item_id = i.id) THEN 'CUSTOMER_RECORD'
+            WHEN i.payout_id IS NOT NULL
+              OR EXISTS (SELECT 1 FROM commerce.reconciliation_item_operations o
+                JOIN commerce.payout_release_intents p ON p.operation_id = o.operation_id
+                WHERE o.reconciliation_item_id = i.id) THEN 'PAYOUT'
+            ELSE 'PAYMENT' END AS about
+           FROM commerce.reconciliation_items i WHERE i.payment_id = $1`,
+        [paymentId],
+      );
+      return new Map(rows.map((row) => [row.id, row.about]));
+    },
+
     async listOpenReconciliationItems(tx: Transaction, limit) {
       const operation = 'listOpenReconciliationItems';
       assertTransaction(tx, operation);
@@ -264,12 +287,21 @@ export function createReconciliationRepository(): ReconciliationRepository {
         'limit',
         'an integer from 1 to 51',
       );
-      const { rows } = await tx.query<ItemRow>(
-        `SELECT ${ITEM_COLUMNS} FROM commerce.reconciliation_items WHERE status = 'OPEN'
-           ORDER BY detected_at, id LIMIT $1`,
+      const { rows } = await tx.query<ItemRow & { readonly payee_organization_id: string | null }>(
+        `SELECT ${ITEM_COLUMNS},
+                (SELECT n.payee_organization_id
+                   FROM commerce.reconciliation_item_operations o
+                   JOIN commerce.payee_onboarding_intents n ON n.operation_id = o.operation_id
+                  WHERE o.reconciliation_item_id = reconciliation_items.id) AS payee_organization_id
+           FROM commerce.reconciliation_items WHERE status = 'OPEN'
+          ORDER BY detected_at, id LIMIT $1`,
         [limit],
       );
-      return Object.freeze(rows.map(toItem));
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({ item: toItem(row), payeeOrganizationId: row.payee_organization_id }),
+        ),
+      );
     },
 
     async hasUnmatchedDispute(tx: Transaction) {
@@ -336,6 +368,20 @@ export function createReconciliationRepository(): ReconciliationRepository {
         [paymentId, userId],
       );
       return rows[0]?.found === true;
+    },
+
+    async closedItemOfOperation(tx: Transaction, operationId, userId) {
+      const operation = 'closedItemOfOperation';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query(
+        `SELECT 1 FROM commerce.reconciliation_items i
+           JOIN commerce.reconciliation_item_operations o ON o.reconciliation_item_id = i.id
+          WHERE o.operation_id = $1 AND i.resolved_by_user_id = $2 LIMIT 1`,
+        [operationId, userId],
+      );
+      return rows.length > 0;
     },
 
     async closedPayoutConflict(tx: Transaction, payoutId, userId) {
@@ -418,6 +464,7 @@ const toEvent = (row: EventRow): ProviderEvent =>
 const FACT_SUBJECTS: readonly string[] = Object.freeze([
   'AUTHORIZATION',
   'AUTHORIZATION_ADJUSTMENT',
+  'AUTHORIZATION_RELEASE',
   'CAPTURE',
   'REFUND',
   'DISPUTE',
@@ -855,6 +902,36 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows.rows.length > 0;
     },
 
+    async hasReportedRefund(tx: Transaction, input) {
+      const operation = 'hasReportedRefund';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(
+        input.references.every(isProviderReference),
+        operation,
+        'references',
+        'opaque provider references',
+      );
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+             LEFT JOIN commerce.provider_event_fact_sweeps s
+               ON s.provider_event_id = f.provider_event_id
+            WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
+              AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
+                OR s.restored_operation_id = $1
+                OR (e.provider_object_reference = ANY($2::text[])
+                  AND e.provider = (SELECT p.provider FROM commerce.provider_call_intents i
+                                      JOIN commerce.payments p ON p.id = i.payment_id
+                                     WHERE i.operation_id = $1)))
+         ) AS found`,
+        [input.operationId, [...input.references]],
+      );
+      return rows[0]?.found === true;
+    },
+
     async reportedDeclineReferences(tx: Transaction, operationId) {
       const operation = 'reportedDeclineReferences';
       assertTransaction(tx, operation);
@@ -947,6 +1024,44 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toSweepFact));
     },
 
+    async listRequestReports(tx: Transaction, input) {
+      const operation = 'listRequestReports';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(input.operationIds.every(isUuid), operation, 'operationIds', 'lowercase uuids');
+      assertThat(
+        isProviderReference(input.providerReference),
+        operation,
+        'providerReference',
+        'an opaque provider reference',
+      );
+      const { rows } = await tx.query<
+        FactRow & { readonly report_reference: string | null; readonly stored_at: Date }
+      >(
+        `SELECT ${FACT_COLUMNS}, e.provider_object_reference AS report_reference,
+                f.created_at AS stored_at
+           FROM ${FACT_FROM}
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject = $4
+            AND (f.ask_operation_id = ANY($2::uuid[]) OR f.echoed_operation_id = ANY($2::uuid[])
+              OR e.provider_object_reference = $3)
+          ORDER BY f.created_at, f.provider_event_id`,
+        [input.provider, [...input.operationIds], input.providerReference, input.subject],
+      );
+      return Object.freeze(
+        rows.map((row) => {
+          const { outcome, amount } = toEventFact(row);
+          return Object.freeze({
+            outcome,
+            amount,
+            providerReference: row.report_reference,
+            storedAt: row.stored_at,
+          });
+        }),
+      );
+    },
+
     async listUnappliedPayoutReports(tx: Transaction, input) {
       const operation = 'listUnappliedPayoutReports';
       assertTransaction(tx, operation);
@@ -974,7 +1089,42 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return Object.freeze(rows.map(toEventFact));
     },
 
-    async listPayoutRequestReports(tx: Transaction, payoutId) {
+    async payoutReportsOfCall(tx: Transaction, input) {
+      const operation = 'payoutReportsOfCall';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(isUuid(input.operationId), operation, 'operationId', 'a lowercase uuid');
+      assertThat(Array.isArray(input.providerReferences), operation, 'references', 'an array');
+      const { rows } = await tx.query<
+        { readonly reference: string | null; readonly outcome: string } & QueryRow
+      >(
+        `SELECT e.provider_object_reference AS reference, f.outcome
+           FROM commerce.provider_event_facts f
+           JOIN commerce.provider_events e ON e.id = f.provider_event_id
+          WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+            AND (f.ask_operation_id = $2 OR f.echoed_operation_id = $2
+              OR e.provider_object_reference = ANY ($3::text[])
+              OR e.provider_object_reference IN (
+                SELECT named.provider_object_reference
+                  FROM commerce.provider_event_facts other
+                  JOIN commerce.provider_events named ON named.id = other.provider_event_id
+                 WHERE named.provider = $1 AND other.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+                   AND (other.ask_operation_id = $2 OR other.echoed_operation_id = $2)))
+          ORDER BY e.id`,
+        [input.provider, input.operationId, input.providerReferences],
+      );
+      return Object.freeze(
+        rows.map((row) =>
+          Object.freeze({
+            providerReference: row.reference,
+            declined: row.outcome === 'DECLINED',
+          }),
+        ),
+      );
+    },
+
+    async listPayoutRequestReports(tx: Transaction, payoutId, named) {
       const operation = 'listPayoutRequestReports';
       assertTransaction(tx, operation);
       assertThat(isUuid(payoutId), operation, 'payoutId', 'a lowercase uuid');
@@ -986,15 +1136,32 @@ export function createProviderEventRepository(): ProviderEventRepository {
           readonly outcome: PayoutRequestReport['outcome'];
         } & QueryRow
       >(
-        `SELECT r.operation_id, e.provider_object_reference AS reference, f.subject, f.outcome
+        // a plain SELECT: the check in the claim of a send runs nothing else
+        `SELECT COALESCE(r.operation_id, n.operation_id) AS operation_id,
+                e.provider_object_reference AS reference, f.subject, f.outcome
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
            LEFT JOIN commerce.payout_release_intents r
              ON r.payout_id = $1 AND r.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
+           LEFT JOIN (
+             SELECT i.operation_id, i.provider, k.reference
+               FROM unnest($2::uuid[], $3::text[]) AS k (operation_id, reference)
+               JOIN commerce.payout_release_intents i
+                 ON i.payout_id = $1 AND i.operation_id = k.operation_id
+             UNION
+             SELECT i.operation_id, i.provider, oe.provider_object_reference
+               FROM commerce.payout_release_intents i
+               JOIN commerce.provider_event_facts o
+                 ON i.operation_id IN (o.ask_operation_id, o.echoed_operation_id)
+               JOIN commerce.provider_events oe
+                 ON oe.id = o.provider_event_id AND oe.provider = i.provider
+              WHERE i.payout_id = $1 AND o.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+           ) n ON r.operation_id IS NULL
+             AND n.provider = e.provider AND n.reference = e.provider_object_reference
           WHERE f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-            AND (e.payout_id = $1 OR r.operation_id IS NOT NULL)
+            AND (e.payout_id = $1 OR r.operation_id IS NOT NULL OR n.operation_id IS NOT NULL)
           ORDER BY e.occurred_at, f.created_at, f.provider_event_id`,
-        [payoutId],
+        [payoutId, named.map((n) => n.operationId), named.map((n) => n.providerReference)],
       );
       return Object.freeze(
         rows.map((row) =>
@@ -1008,6 +1175,25 @@ export function createProviderEventRepository(): ProviderEventRepository {
       );
     },
 
+    async findPayoutRequestOfReference(tx: Transaction, input) {
+      const operation = 'findPayoutRequestOfReference';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ readonly operation_id: string } & QueryRow>(
+        `SELECT r.operation_id
+           FROM commerce.provider_events e
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+           JOIN commerce.payout_release_intents r
+             ON r.provider = e.provider AND r.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
+          WHERE e.provider = $1 AND e.provider_object_reference = $2
+            AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
+          ORDER BY f.created_at, f.provider_event_id LIMIT 1`,
+        [input.provider, input.providerReference],
+      );
+      return rows[0]?.operation_id;
+    },
+
     async appliedPayoutReferences(tx: Transaction, input) {
       const operation = 'appliedPayoutReferences';
       assertTransaction(tx, operation);
@@ -1018,8 +1204,11 @@ export function createProviderEventRepository(): ProviderEventRepository {
         `SELECT DISTINCT e.provider_object_reference AS reference
            FROM commerce.provider_event_facts f
            JOIN commerce.provider_events e ON e.id = f.provider_event_id
+           LEFT JOIN commerce.provider_event_fact_sweeps s
+             ON s.provider_event_id = f.provider_event_id
           WHERE e.provider = $1 AND f.subject IN ('PAYOUT_RELEASE', 'PAYOUT_PAID')
-            AND f.ask_operation_id = $2 AND f.disposition = 'APPLIED'`,
+            AND ((f.ask_operation_id = $2 AND f.disposition = 'APPLIED')
+              OR (s.restored_operation_id = $2 AND s.outcome = 'APPLIED'))`,
         [input.provider, input.operationId],
       );
       return Object.freeze(rows.map((row) => row.reference));
@@ -1360,6 +1549,26 @@ export function createCustomerPaymentProfileRepository(): CustomerPaymentProfile
           `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
            WHERE payer_user_id = $1 AND provider = $2 AND payee_organization_id = $3`,
           [payerUserId, provider, payeeOrganizationId],
+        )
+      ).rows[0];
+      return row === undefined ? undefined : toProfile(row);
+    },
+
+    async loadProfileByReference(tx: Transaction, provider, providerCustomerReference) {
+      const operation = 'loadProfileByReference';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(providerCustomerReference),
+        operation,
+        'providerCustomerReference',
+        'a provider reference',
+      );
+      const row = (
+        await tx.query<ProfileRow>(
+          `SELECT ${PROFILE_COLUMNS} FROM commerce.customer_payment_profile_references
+           WHERE provider = $1 AND provider_customer_reference = $2`,
+          [provider, providerCustomerReference],
         )
       ).rows[0];
       return row === undefined ? undefined : toProfile(row);

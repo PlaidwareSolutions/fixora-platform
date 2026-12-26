@@ -1,0 +1,225 @@
+'use client';
+
+import { useLayoutEffect, useRef } from 'react';
+
+import {
+  MAX_WINDOWS,
+  type Window,
+  pastOf,
+  planWindows,
+  readWindowChanges,
+  switchWindow,
+  windowOf,
+} from '../../lib/credentials/availability';
+import { overrideAvailability } from '../../lib/credentials/credential-api';
+import { AVAILABILITY_OVERRIDE_PERMISSION } from '../../lib/credentials/permissions';
+import { type AvailabilityData, useAvailability } from '../../lib/credentials/use-credential-data';
+import { useDraft } from '../../lib/review/use-draft';
+import { ShellContext, useShell } from '../../lib/shell-context';
+import { CheckedField } from '../checked-field';
+import { when } from '../review/labels';
+import { CredentialNotice } from './credential-notice';
+import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-forms';
+
+/**
+ * When a technician can work (FIX-OPSW-007 AC-1; the last staff leg of the runbook). The technician
+ * sets it in the technician app (OD-W4-11 A); staff read it here, and change it only when the
+ * technician cannot. The change replaces the complete list at the version it was read at. Every time
+ * is UTC, as in the technician app: no answer names a time zone.
+ */
+const span = (window: Window): string => `${when(window.starts_at)} to ${when(window.ends_at)}`;
+
+const PAST_WARNING = {
+  over: 'This time is already over.',
+  started: 'The start of this time is in the past.',
+} as const;
+
+const START_FIELD = 'availability-start';
+/** One id for one time, however the server or this screen wrote its two instants. */
+const boxId = (window: Window): string =>
+  `availability-time-${String(Date.parse(window.starts_at))}-${String(Date.parse(window.ends_at))}`;
+
+function ChangeAvailability({
+  context,
+  technicianId,
+  data,
+}: {
+  readonly context: DecisionContext;
+  readonly technicianId: string;
+  readonly data: AvailabilityData;
+}) {
+  const { deps, scope } = context;
+  const [text, setText] = useDraft(`${scope}:availability-changes`);
+  const [start, setStart] = useDraft(`${scope}:availability-start`);
+  const [end, setEnd] = useDraft(`${scope}:availability-end`);
+  const { version, windows: held } = data;
+  const changes = readWindowChanges(text);
+  const plan = planWindows(held, changes);
+  const typed = windowOf(start, end);
+  const typing = start !== '' || end !== '';
+  const changed = plan.added.length > 0 || plan.removed.length > 0;
+  const tooMany = plan.next.length > MAX_WINDOWS;
+  const now = new Date();
+  const past = typed === undefined ? undefined : pastOf(typed, now);
+  const over = plan.added.filter((window) => pastOf(window, now) === 'over');
+  const keep = (window: Window, on: boolean): void => {
+    setText(switchWindow(changes, held, window, on));
+  };
+  // adding a time switches the pressed button off, and taking out one that was only added removes its
+  // checkbox: without this the focus falls to the top of the document (WCAG 2.4.3)
+  const focusNext = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (focusNext.current === undefined) return;
+    const target = document.getElementById(focusNext.current);
+    focusNext.current = undefined;
+    target?.focus();
+  });
+  const listed = [...plan.next, ...plan.removed].sort(
+    (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
+  );
+  return (
+    <Decision
+      key={version}
+      context={context}
+      id="availability"
+      reportAs="override_availability"
+      reports={ONBOARDING_REPORTS}
+      title="Change when the technician can work"
+      statement={`This replaces the technician’s complete list of times. ${plan.added.length === 0 ? '' : `Added: ${plan.added.map(span).join('; ')}. `}${plan.removed.length === 0 ? '' : `Taken away: ${plan.removed.map(span).join('; ')}. `}${over.length === 0 ? '' : `Already over: ${over.map(span).join('; ')}. `}The list then has ${String(plan.next.length)}. ${plan.next.length === 0 ? 'With no time in the list, the technician is offered no job. ' : ''}It assigns no job and changes no visit. The change is recorded with your account.`}
+      // a time that is typed but not in the list would be lost without a word
+      valid={changed && !tooMany && !typing}
+      send={() => overrideAvailability(deps, scope, technicianId, version, plan.next)}
+      done={() => {
+        setText('');
+        return 'The times are changed.';
+      }}
+    >
+      <p className="hint">
+        The technician sets these times in the technician app. Change them here only when the
+        technician cannot.
+      </p>
+      {listed.length === 0 ? null : (
+        <ul className="credentials" aria-label="Times the technician can work">
+          {listed.map((window) => (
+            <li key={`${window.starts_at}/${window.ends_at}`}>
+              <label>
+                <input
+                  id={boxId(window)}
+                  type="checkbox"
+                  checked={!plan.removed.includes(window)}
+                  onChange={(event) => {
+                    if (plan.added.includes(window)) focusNext.current = START_FIELD;
+                    keep(window, event.target.checked);
+                  }}
+                />{' '}
+                {span(window)}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {tooMany ? <p className="field-error">The list holds at most {MAX_WINDOWS} times.</p> : null}
+      <CheckedField
+        id={START_FIELD}
+        type="datetime-local"
+        label="New time: start (UTC)"
+        value={start}
+        invalid={false}
+        error=""
+        onChange={setStart}
+      />
+      <CheckedField
+        id="availability-end"
+        type="datetime-local"
+        label="New time: end (UTC)"
+        value={end}
+        invalid={start !== '' && end !== '' && typed === undefined}
+        error="The end must be after the start."
+        hint="Add the time to the list, or empty both fields, before you confirm."
+        onChange={setEnd}
+      />
+      {/* always there, so that a screen reader says it when it appears */}
+      <p role="status" className="hint" data-testid="availability-past">
+        {past === undefined ? null : PAST_WARNING[past]}
+      </p>
+      <button
+        type="button"
+        disabled={typed === undefined}
+        onClick={() => {
+          if (typed === undefined) return;
+          focusNext.current = boxId(typed);
+          keep(typed, true);
+          setStart('');
+          setEnd('');
+        }}
+      >
+        Add the time to the list
+      </button>
+    </Decision>
+  );
+}
+
+function Availability({
+  context,
+  technicianId,
+  version,
+}: {
+  readonly context: DecisionContext;
+  readonly technicianId: string;
+  readonly version: number;
+}) {
+  const { state, refresh, busy } = useAvailability(technicianId, version);
+  const shell = useShell();
+  const mayChange = (shell.permissions ?? []).includes(AVAILABILITY_OVERRIDE_PERMISSION);
+  if (state.phase === 'loading') return <p role="status">Reading the times.</p>;
+  if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} />;
+  const { windows } = state.data;
+  // a list older than the technician just read is on its way out: no change may start from it
+  const behind = busy || state.data.version < version;
+  return (
+    <ShellContext.Provider
+      value={{
+        ...shell,
+        staleLists: shell.staleLists === true || state.stale !== undefined,
+        readingAgain: shell.readingAgain === true || behind,
+      }}
+    >
+      {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
+      {windows.length === 0 ? (
+        <p data-testid="availability-none">No time is set, so the technician is offered no job.</p>
+      ) : (
+        <ul aria-label="Times set now" data-testid="availability-now">
+          {windows.map((window) => (
+            <li key={`${window.starts_at}/${window.ends_at}`}>{span(window)}</li>
+          ))}
+        </ul>
+      )}
+      {mayChange ? (
+        <ChangeAvailability
+          context={{
+            ...context,
+            onRefetch: () => {
+              context.onRefetch();
+              refresh();
+            },
+          }}
+          technicianId={technicianId}
+          data={state.data}
+        />
+      ) : null}
+    </ShellContext.Provider>
+  );
+}
+
+export function AvailabilityPanel(props: {
+  readonly context: DecisionContext;
+  readonly technicianId: string;
+  readonly version: number;
+}) {
+  return (
+    <section aria-labelledby="availability-section-title" data-section="availability">
+      <h2 id="availability-section-title">When the technician can work</h2>
+      <Availability {...props} />
+    </section>
+  );
+}

@@ -296,7 +296,7 @@ paths:
     post:
       operationId: retryDeclinedCapture
       summary: 'Try a declined charge again (staff)'
-      description: 'RetryDeclinedCapture (FIX-COM-005; part-owner answer 2026-12-24, OD-COM-003-03, test money only: a staff member may try a declined charge again, nothing tries again on its own). The payment stays CAPTURE_PENDING. The same hold and exactly the held approved price, no amount in the body, under a new operation id; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) unless the provider answered every earlier attempt with a decline (DECLINE_NOT_PROVEN, also after an unclear answer or a rejection for another reason), once any report said that an attempt charged the card (CHARGE_REPORTED), while another alert about the payment is open (RECONCILIATION_ITEM_OPEN), for a person who closed an alert that an earlier charge of this payment was in doubt (SECOND_PERSON_NEEDED), when the hold is no longer the approved price (HOLD_NOT_CURRENT) and seven days after the hold was made (HOLD_LAPSED). A charge that was sent more than once is also refused (DECLINE_NOT_PROVEN): a later decline does not show that the first request took no money. Refused for a cancelled or closed work order. A reason is required and audited. Never the payer. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
+      description: 'RetryDeclinedCapture (FIX-COM-005; part-owner answer 2026-12-24, OD-COM-003-03, test money only: a staff member may try a declined charge again, nothing tries again on its own). The payment stays CAPTURE_PENDING. The same hold and exactly the held approved price, no amount in the body, under a new operation id; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) unless the provider answered every earlier attempt with a decline, or with its own rejection of a request sent exactly once (DECLINE_NOT_PROVEN, also after an unclear answer or while the provider was unavailable), once any report said that an attempt charged the card (CHARGE_REPORTED), while an alert about anything but such a decline or rejection is open (RECONCILIATION_ITEM_OPEN), for a person who closed an alert that an earlier charge of this payment was in doubt (SECOND_PERSON_NEEDED), when the hold is no longer the approved price (HOLD_NOT_CURRENT) and seven days after the hold was made (HOLD_LAPSED). A charge that was sent more than once is also refused (DECLINE_NOT_PROVEN): a later decline does not show that the first request took no money. Refused for a cancelled or closed work order. A reason is required and audited. Never the payer. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.'
       security:
         - bearerAuth: []
       parameters:
@@ -579,7 +579,7 @@ paths:
     post:
       operationId: reconcilePayment
       summary: 'Reconcile a payment call (staff)'
-      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -690,11 +690,101 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/customer-record:
+    post:
+      operationId: recoverCustomerRecord
+      summary: "Settle a homeowner's unclear customer record (staff)"
+      description: "RecoverCustomerRecord (G-COM-002-9; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a homeowner's customer record was lost, so the homeowner cannot enter a card. action LOOK reads the provider's records and answers when the one made for this request was created; CONFIRM looks again and stores it when provider_created_at still agrees, or stores the answer that arrived meanwhile (ANSWERED), at any time; REPEAT sends the same request again, with the same request id, within 23 hours of the first try (afterwards COMMERCE_PRECONDITION_NOT_MET, precondition REPEAT_WINDOW_OVER). It moves no money. A stored record closes the item under the caller. Refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE) for a settled item (RESOLVED) and for one about anything else (NOT_RECOVERABLE). expected_version is the item version. Every ask is audited with its reason. No Idempotency-Key: a second call answers from the record. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: reconciliationItemId
+          in: path
+          required: true
+          description: 'The reconciliation item id.'
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoverCustomerRecordRequest'
+      responses:
+        '200':
+          description: 'What was found, recorded or answered; the item is resolved only when result is RECORDED or CONFLICT.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RecoverCustomerRecordResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_RECONCILIATION_ITEM_NOT_FOUND
+        - COMMERCE_RECONCILIATION_NOT_APPLICABLE
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/payments/{paymentId}/reconciliation-items/{reconciliationItemId}/resolve:
     post:
       operationId: resolveReconciliationItem
       summary: 'Resolve a reconciliation item (staff)'
-      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), as is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
+      description: 'ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge sent more than once and then declined or rejected, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -787,11 +877,93 @@ paths:
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
         - VERSION_CONFLICT
+  /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account:
+    post:
+      operationId: recoverPayeeAccount
+      summary: "Settle a contractor company's unclear account (staff)"
+      description: "RecoverPayeeAccount (G-COM-002-11 b; ADR-0019, amendment 2026-12-24, part B; test money only): the payment provider's answer about a contractor company's account was lost, so the company cannot be onboarded. The item names no payment; listReconciliationItems names its company. The actions, the 23 hours, the refusals and the audit are those of recoverCustomerRecord. The answer to a REPEAT may carry the provider's hosted onboarding address, which is never stored: it is answered once. Any other item is 404. Staff, two factors, a sign-in within 15 minutes; never a member of the company. Permission payee.onboard."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: reconciliationItemId
+          in: path
+          required: true
+          description: 'The reconciliation item id.'
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoverPayeeAccountRequest'
+      responses:
+        '200':
+          description: 'What was found, recorded or answered; the item is resolved only when result is RECORDED or CONFLICT.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RecoverPayeeAccountResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_RECONCILIATION_ITEM_NOT_FOUND
+        - COMMERCE_RECONCILIATION_NOT_APPLICABLE
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
   /api/v1/manage/reconciliation-items/{reconciliationItemId}/resolve:
     post:
       operationId: resolveUnmatchedReconciliationItem
       summary: 'Resolve the reconciliation item of an unmatched provider report (staff)'
-      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
+      description: 'ResolveUnmatchedReconciliationItem (G-COM-004-9; ADR-0019 PC-7; OD-W6-25 option A): a named staff member closes one open item of a provider report that matches no payment (the UNMATCHED_ kinds of listReconciliationItems), with a reason kept in the audit. It says what the person found: it changes no payment, no payout and no provider report. It also closes the item of a contractor company onboarding request that has ended, or that the provider never took, which then ends too, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it; G-COM-002-11 b), never by a member of that company; before that, and while the request is unclear, it is refused (INTENT_OPEN). An item of a payment, or of another kind, is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason NOT_UNMATCHED), as is one already resolved (RESOLVED). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes. Permission payment.reconcile.'
       security:
         - bearerAuth: []
       parameters:
@@ -957,6 +1129,215 @@ paths:
         - COMMERCE_PORT_UNAVAILABLE
         - COMMERCE_PRECONDITION_NOT_MET
         - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds/{refundId}/retry:
+    post:
+      operationId: retryDeclinedRefund
+      summary: 'Send a declined refund again (staff)'
+      description: 'RetryDeclinedRefund (FIX-COM-005; OD-COM-003-03, test money only: a staff member may send a declined refund again, nothing sends one again on its own). The same amount, none in the body. In one transaction the declined refund is marked failed and stops counting against what can still be refunded, and a new refund with a new operation id replaces it; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) once anything reported the refund, or one it replaced, as paid (REFUND_REPORTED_PAID); unless the provider itself declined it or refused to take it (G-COM-005-17) and the refund was sent exactly once (DECLINE_NOT_PROVEN); while another alert about the payment is open (RECONCILIATION_ITEM_OPEN); for the person who closed an alert about conflicting answers to this refund (SECOND_PERSON_NEEDED); and when the refund was replaced or completed already (REFUND_NOT_REQUESTED). A member of the company the payment pays is refused. Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.refund has no active version. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The id of the declined refund.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetryDeclinedRefundRequest'
+      responses:
+        '202':
+          description: 'Accepted: the request is recorded; the provider call follows the commit (read the outcome with getPayment).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_POLICY_NOT_CONFIGURED
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REFUND_NOT_FOUND
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payments/{paymentId}/refunds/{refundId}/withdraw:
+    post:
+      operationId: withdrawUnsentRefund
+      summary: 'Withdraw a refund that was never sent (staff)'
+      description: 'WithdrawUnsentRefund (G-COM-005-13, test money only): a staff member withdraws a refund whose request Fixora closed before it was ever sent to the provider. It is marked failed and stops counting against what can still be refunded, its open item is closed, and the provider is not asked. Refused (COMMERCE_PRECONDITION_NOT_MET) when a call was ever made for it, whatever came of it (REFUND_SENT); once anything reported it as paid (REFUND_REPORTED_PAID); while its request is still open and may be sent at any moment (REFUND_REQUEST_OPEN); and when it was withdrawn, replaced or completed already (REFUND_NOT_REQUESTED). A member of the company the payment pays is refused. A reason is required and audited. Staff, two factors, a sign-in within 15 minutes. Permission payment.refund.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: 'The payment id.'
+          schema:
+            type: string
+            format: uuid
+        - name: refundId
+          in: path
+          required: true
+          description: 'The id of the refund that was never sent.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and withdraws nothing a second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithdrawUnsentRefundRequest'
+      responses:
+        '200':
+          description: 'The refund is withdrawn; nothing was sent.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYMENT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REFUND_NOT_FOUND
         - COMMERCE_REQUEST_INVALID
         - COMMERCE_WRITE_CONFLICT
         - COMMERCE_WRITE_REJECTED
@@ -1194,7 +1575,7 @@ paths:
     post:
       operationId: reconcilePayout
       summary: 'Reconcile a payout release call (staff)'
-      description: "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
+      description: "ReconcilePayout for one release's provider call (FIX-COM-002 Part 8; G-COM-002-8; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). Nothing is sent and no state is set by hand. READ (202): after the commit Fixora's record of the call is read and a call whose outcome is unknown is settled from the provider's own record, bound to that call; a fact a read settles is never applied without a person. A payout the provider accepted and never reported on (its release handed to a person, or already RELEASED) is read as well, bound to its recorded reference, and what was found is on the release request's provider_read (G-COM-002-10; ADR-0019 PC-5, amendment 2026-12-24). CONFIRM (200): a fact that a provider read or a recorded provider webhook established is applied with the caller as the confirming staff member (never the payer, never a member of the payee company): RELEASED or FAILED, or for a payout never reported on what the latest read found (PAID or FAILED; the request names that read by provider_read_id; refused when a newer read replaced it, and while a provider report disagrees). A stuck payout (RELEASE_PENDING, its last request ended for a person) is served too when the provider named a payout for that request: READ asks about every one named, PAID needs exactly one paid with the asked amount and every other one failed, FAILED needs every one failed; CONFIRM is refused with REPORT_SINCE_READ when a report arrived since the read, and closes every item of the request (G-COM-005-9); the release request is resolved and its reconciliation item closed. Refused (COMMERCE_PROVIDER_NOT_CONFIGURED) while no payout provider is composed. expected_version is the payout's. Staff, two factors, a sign-in within 15 minutes; a reason is audited. Permission payment.reconcile."
       security:
         - bearerAuth: []
       parameters:
@@ -1503,7 +1884,7 @@ paths:
     post:
       operationId: repeatPayoutRelease
       summary: 'Send a payout again that the provider did not take (staff)'
-      description: 'RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it or who closed an item about a dispute of its payment (SECOND_PERSON_NEEDED), for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), and while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT). Refused to the payer and to a member of the payee company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
+      description: 'RepeatPayoutRelease (G-COM-005-9; owner decision 2026-12-24, test money only): a second staff member asks again for a payout the provider was too busy to take or could not be reached for. The same request goes out under the same operation id, only within 23 hours of the first one, so the provider answers with the first payout if it did arrive. The payout stays RELEASE_PENDING until an answer. Refused (COMMERCE_PRECONDITION_NOT_MET) to the person who released it or who closed an item about a dispute of its payment or about two answers that disagree about the payout, or who confirmed that an earlier, stuck request of the payout failed (SECOND_PERSON_NEEDED), for any other last result or while a repeat is on its way (REPEAT_NOT_APPLICABLE), after the window (REPEAT_WINDOW_OVER), once the provider reported anything about the payout (PROVIDER_REPORTED), and while two answers wait for a person (EARLIER_ANSWER_IN_CONFLICT) or an older request may still have paid (EARLIER_REQUEST_UNDECIDED). Refused to the payer and to a member of the payee company; the rule and the facts are read again (COMMERCE_PAYOUT_NOT_ELIGIBLE). Nothing repeats on its own. Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
       security:
         - bearerAuth: []
       parameters:
@@ -1529,6 +1910,103 @@ paths:
       responses:
         '202':
           description: 'Accepted: the repeat is recorded; the provider call follows the commit (read the outcome with getPayoutAsStaff).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PayoutCommandResponse'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-error-codes:
+        - API_ACTOR_NOT_REGISTERED
+        - API_BODY_INVALID_JSON
+        - API_BODY_TOO_LARGE
+        - API_REQUEST_TIMEOUT
+        - API_UNSUPPORTED_MEDIA_TYPE
+        - AUTH_AUTHORIZER_UNAVAILABLE
+        - AUTH_CREDENTIAL_EXPIRED
+        - AUTH_CREDENTIAL_INVALID
+        - AUTH_FORBIDDEN
+        - AUTH_MULTI_FACTOR_REQUIRED
+        - AUTH_PROVIDER_UNAVAILABLE
+        - AUTH_RECENT_SIGN_IN_REQUIRED
+        - AUTH_REQUIRED
+        - AUTH_SESSION_TOO_OLD
+        - COMMERCE_AMOUNT_NOT_ALLOWED
+        - COMMERCE_APPROVED_PRICE_UNAVAILABLE
+        - COMMERCE_IDEMPOTENCY_MISMATCH
+        - COMMERCE_INVALID_STATE_TRANSITION
+        - COMMERCE_OPERATION_NOT_ALLOWED_IN_STATE
+        - COMMERCE_PAYOUT_NOT_ELIGIBLE
+        - COMMERCE_PAYOUT_NOT_FOUND
+        - COMMERCE_PORT_UNAVAILABLE
+        - COMMERCE_PRECONDITION_NOT_MET
+        - COMMERCE_PROVIDER_NOT_CONFIGURED
+        - COMMERCE_REQUEST_INVALID
+        - COMMERCE_WRITE_CONFLICT
+        - COMMERCE_WRITE_REJECTED
+        - DATABASE_COMMIT_UNKNOWN
+        - DATABASE_SERIALIZATION_FAILURE
+        - DATABASE_STATEMENT_FAILED
+        - DATABASE_UNAVAILABLE
+        - EXPECTED_VERSION_INVALID
+        - EXPECTED_VERSION_REQUIRED
+        - IDEMPOTENCY_KEY_INVALID
+        - IDEMPOTENCY_KEY_REQUIRED
+        - IDEMPOTENCY_KEY_REUSED
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - INTERNAL_UNEXPECTED
+        - VERSION_CONFLICT
+  /api/v1/manage/payouts/{payoutId}/start-again:
+    post:
+      operationId: startPayoutAgain
+      summary: 'Start a refused or withheld payout again (staff)'
+      description: 'StartPayoutAgain (G-COM-005-9, rules C and D of 2026-12-24; test money only; nothing starts a payout again on its own). For a payout still RELEASE_PENDING whose last release request the payout provider clearly refused, once the cause is fixed (say what was fixed in the reason), or that Fixora withheld and never sent. The payout keeps its state. A new release request under a new operation id is recorded before the provider is asked after the commit; the replaced request keeps its record and its open item is closed under this person. COMMERCE_PRECONDITION_NOT_MET names why not: EARLIER_ANSWER_IN_CONFLICT (two answers about an earlier request wait for a person), EARLIER_REQUEST_UNDECIDED (an earlier request is open, was sent more than once, has no clear outcome, or a provider report speaks against what it proved, also once the alert about that report is closed), SECOND_PERSON_NEEDED (this person closed such a conflict, or an item about a dispute of the payment). Everything a release checks is checked again (COMMERCE_PAYOUT_NOT_ELIGIBLE), here and just before the send. Refused to the payer and to a member of the payee company, and while no payout provider is composed (COMMERCE_PROVIDER_NOT_CONFIGURED). Staff, two factors, a sign-in within 15 minutes. Permission payout.release.'
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: payoutId
+          in: path
+          required: true
+          description: 'The payout id.'
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result and calls the provider no second time; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReleasePayoutRequest'
+      responses:
+        '202':
+          description: 'Accepted: the new release request is recorded; the provider call follows the commit (read the outcome with getPayoutAsStaff).'
           content:
             application/json:
               schema:
@@ -12010,7 +12488,7 @@ paths:
     post:
       operationId: readEquipmentLabel
       summary: 'Read an equipment label'
-      description: "ExtractEquipmentIdentity (specification amendment A-55): reads make, model and serial number from one photo of a label on the caller's own equipment. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Needs the media capture consent of the caller. Permission diagnostic.media.upload."
+      description: "ExtractEquipmentIdentity (specification amendment A-55): reads make, model and serial number from one photo of a label on the caller's own equipment. The photo is never stored, and nothing is written except one audit row that a read happened and what the read cost, with no value read, no person and no photo in the cost. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured, no version set is active for label reading, or the month has no money left for it, the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Needs the media capture consent of the caller. Permission diagnostic.media.upload."
       security:
         - bearerAuth: []
       parameters:
@@ -12024,7 +12502,7 @@ paths:
         - name: Idempotency-Key
           in: header
           required: true
-          description: 'The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.'
+          description: 'The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read that is paid for again, bounded by the rate limit: no client sends it again by itself (x-fixora-single-attempt).'
           schema:
             type: string
       requestBody:
@@ -12067,6 +12545,7 @@ paths:
           $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-single-attempt: true
       x-fixora-error-codes:
         - API_ACTOR_NOT_REGISTERED
         - API_BODY_INVALID_JSON
@@ -12101,7 +12580,7 @@ paths:
     post:
       operationId: readEquipmentLabelAsTechnician
       summary: 'Read an equipment label on a job'
-      description: 'ExtractEquipmentIdentity (specification amendment A-55) for the technician the work order is assigned to now. The photo is never stored, and nothing is written except one audit row that a read happened, with no value read. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Until counsel answers OD-W12-04 it reads synthetic test photos only: everywhere else it answers 403 DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED. Needs the media capture consent of the homeowner who made the request. Permission technician.work-order.record.'
+      description: 'ExtractEquipmentIdentity (specification amendment A-55) for the technician the work order is assigned to now. The photo is never stored, and nothing is written except one audit row that a read happened and what the read cost, with no value read, no person and no photo in the cost. The answer is a proposal for a form: only the person who saves the form writes a value. Where no reader is configured, no version set is active for label reading, or the month has no money left for it, the answer is 503 DIAGNOSIS_LABEL_READING_NOT_AVAILABLE and the form is typed. The relation, the consent and the availability are checked before the photo is received and again before it is used. Until counsel answers OD-W12-04 it reads synthetic test photos only: everywhere else it answers 403 DIAGNOSIS_LABEL_PURPOSE_NOT_PERMITTED. Needs the media capture consent of the homeowner who made the request. Permission technician.work-order.record.'
       security:
         - bearerAuth: []
       parameters:
@@ -12115,7 +12594,7 @@ paths:
         - name: Idempotency-Key
           in: header
           required: true
-          description: 'The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read, bounded by the rate limit.'
+          description: 'The client key of this read (FIX-DIAG-013): a second request with the same key while the first is running is refused 409 IDEMPOTENCY_REQUEST_IN_PROGRESS. The key is then forgotten: no answer is stored and nothing is replayed, so sending the request again is a new read that is paid for again, bounded by the rate limit: no client sends it again by itself (x-fixora-single-attempt).'
           schema:
             type: string
       requestBody:
@@ -12158,6 +12637,7 @@ paths:
           $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+      x-fixora-single-attempt: true
       x-fixora-error-codes:
         - API_ACTOR_NOT_REGISTERED
         - API_BODY_INVALID_JSON
@@ -13293,10 +13773,19 @@ paths:
     get:
       operationId: listAiRollouts
       summary: 'The AI rollout record'
-      description: 'ListAiRollouts (FIX-DIAG-011): the active version set of this environment and its rollout history, newest first. Permission ai-rollout.read (platform_admin only).'
+      description: 'ListAiRollouts (FIX-DIAG-011): the active version set of this environment for one purpose and its rollout history, newest first. Permission ai-rollout.read (platform_admin only).'
       security:
         - bearerAuth: []
       parameters:
+        - name: purpose
+          in: query
+          required: false
+          description: 'What the version sets are for; diagnosis when absent.'
+          schema:
+            type: string
+            enum:
+              - diagnosis
+              - label_reading
         - name: limit
           in: query
           required: false
@@ -13358,7 +13847,7 @@ paths:
     post:
       operationId: proposeAiRollout
       summary: 'Propose an AI rollout or a rollback'
-      description: 'ProposeAiRollout (FIX-DIAG-011, founder round 27): proposes the version set this environment runs as, against the active rollout the proposer read, with an evidence reference; a rollback is a new proposal naming an earlier superseded rollout. A provider change is refused (ADR-0016); a model switch is refused until the owner approval it needs exists (OD-DIAG-011-01). One version set is live per environment and no rollout removes human review or the deterministic safety rules. Permission ai-rollout.propose (platform_admin only); two factors and a sign-in within 15 minutes.'
+      description: 'ProposeAiRollout (FIX-DIAG-011, founder round 27): proposes the version set this environment runs as, against the active rollout the proposer read, with an evidence reference; a rollback is a new proposal naming an earlier superseded rollout. A provider change is refused (ADR-0016); a model switch is refused until the owner approval it needs exists (OD-DIAG-011-01). One version set is live per environment and purpose and no rollout removes human review or the deterministic safety rules. Permission ai-rollout.propose (platform_admin only); two factors and a sign-in within 15 minutes.'
       security:
         - bearerAuth: []
       parameters:
@@ -16633,7 +17122,7 @@ paths:
     post:
       operationId: overrideTechnicianAvailability
       summary: 'Set the availability of a technician'
-      description: 'SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Permission technician.availability.override, a staff route.'
+      description: "SetAvailability (overrideTechnicianAvailability) as the audited staff fallback (FIX-SUP-006 review m2; OD-W4-11 A: the technician sets their own availability through setMyAvailability, and the company administrator only reads it): replaces the windows (supply intent, invariant 5). Refused for a member or technician of the technician's company (SUPPLY_SELF_APPROVAL_REFUSED), and while it is not known which companies the caller acts for (SUPPLY_DECIDER_SCOPE_UNKNOWN). Permission technician.availability.override, a staff route."
       security:
         - bearerAuth: []
       parameters:
@@ -16711,8 +17200,10 @@ paths:
         - IDEMPOTENCY_KEY_REUSED
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - INTERNAL_UNEXPECTED
+        - SUPPLY_DECIDER_SCOPE_UNKNOWN
         - SUPPLY_IDEMPOTENCY_MISMATCH
         - SUPPLY_REQUEST_INVALID
+        - SUPPLY_SELF_APPROVAL_REFUSED
         - SUPPLY_TECHNICIAN_NOT_FOUND
         - SUPPLY_WRITE_CONFLICT
         - SUPPLY_WRITE_REJECTED
@@ -37910,7 +38401,9 @@ components:
         - unpriced_calls
         - input_units
         - output_units
+        - unanswered_calls
         - cost_micro_usd
+        - label_reading_cost_micro_usd
         - monthly_ceiling_micro_usd
       additionalProperties: false
       properties:
@@ -37944,8 +38437,16 @@ components:
           description: 'Units (tokens) the provider reported writing.'
           type: integer
           minimum: 0
+        unanswered_calls:
+          description: 'Equipment label reads with no recorded answer (a timeout, a cut-off answer, a stopped process, or one still running); each is in cost_micro_usd at the most it can have cost.'
+          type: integer
+          minimum: 0
         cost_micro_usd:
-          description: 'Whole micro-US-dollars (1 USD = 1,000,000), each call rounded up.'
+          description: 'Whole micro-US-dollars (1 USD = 1,000,000), each call rounded up, with each unanswered label read at its highest cost.'
+          type: integer
+          minimum: 0
+        label_reading_cost_micro_usd:
+          description: 'The part of cost_micro_usd that reading equipment labels cost.'
           type: integer
           minimum: 0
         monthly_ceiling_micro_usd:
@@ -37987,6 +38488,12 @@ components:
           enum:
             - rollout
             - rollback
+        purpose:
+          type: string
+          enum:
+            - diagnosis
+            - label_reading
+          description: 'What the version set is for (FIX-DIAG-013); diagnosis when absent. Each purpose has its own active rollout and its own open proposal.'
         model_version_id:
           type: string
           format: uuid
@@ -38035,6 +38542,7 @@ components:
       required:
         - ai_rollout_id
         - environment
+        - purpose
         - kind
         - status
         - model_version_id
@@ -38060,6 +38568,12 @@ components:
             - development
             - staging
             - production
+        purpose:
+          description: 'What the version set is for: the diagnosis analysis, or reading an equipment label (FIX-DIAG-013).'
+          type: string
+          enum:
+            - DIAGNOSIS
+            - LABEL_READING
         kind:
           type: string
           enum:
@@ -38122,6 +38636,7 @@ components:
       type: object
       required:
         - environment
+        - purpose
         - active
         - rollouts
         - next_after
@@ -38133,6 +38648,12 @@ components:
             - development
             - staging
             - production
+        purpose:
+          description: 'What the version set is for: the diagnosis analysis, or reading an equipment label (FIX-DIAG-013).'
+          type: string
+          enum:
+            - DIAGNOSIS
+            - LABEL_READING
         active:
           description: 'The active rollout (an AiRolloutResponse), or null when none is active.'
           type:
@@ -38141,6 +38662,7 @@ components:
           required:
             - ai_rollout_id
             - environment
+            - purpose
             - kind
             - status
             - model_version_id
@@ -38166,6 +38688,11 @@ components:
                 - development
                 - staging
                 - production
+            purpose:
+              type: string
+              enum:
+                - DIAGNOSIS
+                - LABEL_READING
             kind:
               type: string
               enum:
@@ -40376,8 +40903,24 @@ components:
         amount:
           $ref: '#/components/schemas/PositiveMoney'
         reason: { type: string, minLength: 1, maxLength: 500 }
+    RetryDeclinedRefundRequest:
+      description: "A declined refund sent again (FIX-COM-005): the version read and a reason recorded in the audit. No amount: it is the declined refund's, read by the server."
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    WithdrawUnsentRefundRequest:
+      description: 'A refund that was never sent, withdrawn (G-COM-005-13): the version read and a reason recorded in the audit.'
+      type: object
+      required: [expected_version, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
     ReconcilePaymentRequest:
-      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit.'
+      description: 'A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund or charge whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge whose answer was lost is confirmed only with it, and it is refused with READ (G-COM-005-13, G-COM-005-12).'
       type: object
       required: [expected_version, operation_id, action, reason]
       additionalProperties: false
@@ -40386,8 +40929,9 @@ components:
         operation_id: { type: string, format: uuid }
         action: { type: string, enum: [READ, CONFIRM] }
         reason: { type: string, minLength: 1, maxLength: 500 }
+        provider_read_id: { type: string, format: uuid }
     ReconcilePayoutRequest:
-      description: "A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10)."
+      description: "A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on, or of a stuck one, requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10)."
       type: object
       required: [expected_version, operation_id, action, reason]
       additionalProperties: false
@@ -40420,6 +40964,88 @@ components:
           properties:
             payment_capture_id: { type: string, format: uuid }
             status: { type: string, enum: [WAITING] }
+    RecoverCustomerRecordRequest:
+      description: 'RecoverCustomerRecord (G-COM-002-9): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; the other actions ignore it. CONFIRM needs it, except after ANSWERED or NOT_TAKEN, which name no time: without it, CONFIRM only applies the answer the request already has, and is refused (COMMERCE_REQUEST_INVALID) while the request is unclear.'
+      type: object
+      required: [expected_version, action, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        action: { type: string, enum: [LOOK, CONFIRM, REPEAT] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        provider_created_at: { type: string, format: date-time }
+    RecoverCustomerRecordResponse:
+      description: "What the provider or the record said (G-COM-002-9). FOUND: one record carries this request's id, made at provider_created_at. NONE: none was found, which is no proof that none was made. SEVERAL: more than one. TAKEN: one was found, but Fixora already holds that one for someone else, or another one for this homeowner; nothing changes. A REPEAT answers TAKEN, and sends nothing, when Fixora already holds one for this homeowner. UNREADABLE: the provider's list could not be read to its end. ANSWERED: the provider has answered meanwhile. NOT_TAKEN: the request was not taken and nothing was made; REPEAT may send it again within 23 hours of the first try; afterwards, or at once when the provider refused it, the item may be closed (resolveReconciliationItem), and the homeowner's next try asks anew. IN_PROGRESS: a request is on its way. STILL_UNCLEAR: the repeat's answer was lost too. REPEAT_NOT_TAKEN and REPEAT_REFUSED: the provider did not take, or refused, the repeat, and the first request is as unclear as before. CONFLICT: two different records were answered, or one that Fixora holds for someone else, and a new item says so. RECORDED: the record is stored and the homeowner can enter a card. Never a provider reference."
+      type: object
+      required: [payment_id, reconciliation_item_id, result, provider_created_at]
+      additionalProperties: false
+      properties:
+        payment_id: { type: string, format: uuid }
+        reconciliation_item_id: { type: string, format: uuid }
+        result:
+          type: string
+          enum:
+            [
+              FOUND,
+              NONE,
+              SEVERAL,
+              TAKEN,
+              UNREADABLE,
+              ANSWERED,
+              NOT_TAKEN,
+              IN_PROGRESS,
+              STILL_UNCLEAR,
+              REPEAT_NOT_TAKEN,
+              REPEAT_REFUSED,
+              CONFLICT,
+              RECORDED,
+            ]
+        provider_created_at: { type: [string, 'null'], format: date-time }
+    RecoverPayeeAccountRequest:
+      description: 'RecoverPayeeAccount (G-COM-002-11 b): the item version, what to do and a reason recorded in the audit. provider_created_at is the time LOOK answered; CONFIRM needs it, except after ANSWERED or NOT_TAKEN, as in recoverCustomerRecord; the other actions ignore it.'
+      type: object
+      required: [expected_version, action, reason]
+      additionalProperties: false
+      properties:
+        expected_version: { type: integer, minimum: 1 }
+        action: { type: string, enum: [LOOK, CONFIRM, REPEAT] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        provider_created_at: { type: string, format: date-time }
+    RecoverPayeeAccountResponse:
+      description: 'What the provider or the record said (G-COM-002-11 b): the results are those of recoverCustomerRecord, about the account of the company; after NOT_TAKEN the item is closed with resolveUnmatchedReconciliationItem, on the same terms. onboarding is the hosted address that came with the answer to a REPEAT, or null. Never a provider reference.'
+      type: object
+      required:
+        [payee_organization_id, reconciliation_item_id, result, provider_created_at, onboarding]
+      additionalProperties: false
+      properties:
+        payee_organization_id: { type: string, format: uuid }
+        reconciliation_item_id: { type: string, format: uuid }
+        result:
+          type: string
+          enum:
+            [
+              FOUND,
+              NONE,
+              SEVERAL,
+              TAKEN,
+              UNREADABLE,
+              ANSWERED,
+              NOT_TAKEN,
+              IN_PROGRESS,
+              STILL_UNCLEAR,
+              REPEAT_NOT_TAKEN,
+              REPEAT_REFUSED,
+              CONFLICT,
+              RECORDED,
+            ]
+        provider_created_at: { type: [string, 'null'], format: date-time }
+        onboarding:
+          type: [object, 'null']
+          required: [url, valid_until]
+          additionalProperties: false
+          properties:
+            url: { type: string, format: uri }
+            valid_until: { type: string, format: date-time }
     ResolveReconciliationItemRequest:
       description: 'A staff resolution of one reconciliation item (FIX-COM-002 Part 2, P2-D3): the item version and a reason recorded in the audit.'
       type: object
@@ -40503,6 +41129,10 @@ components:
         status: { type: string, enum: [REQUESTED, COMPLETED] }
         requested_at: { type: string, format: date-time }
         completed_at: { type: [string, 'null'], format: date-time }
+        failed_at:
+          description: 'FIX-COM-005: present when the refund failed: the provider declined it and another one replaced it, or staff withdrew it before it was sent (G-COM-005-13). The status then still reads REQUESTED, and the refund no longer counts. Only staff see such a refund in a payment.'
+          type: string
+          format: date-time
     PaymentResponse:
       description: "A payment as its payer sees it (FIX-COM-002 D-20): state, version, amounts as ADR-0018 wire objects and Fixora's times. Never a provider reference, token, address or card field."
       type: object
@@ -40684,11 +41314,12 @@ components:
           type: string
           enum: [APPLIED, ALREADY_APPLIED, RECONCILIATION]
     PayoutReleaseRequestStatus:
-      description: 'One release request of a payout (FIX-COM-002 Part 3, P3-D7): when it was asked, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).'
+      description: 'One release request of a payout (FIX-COM-002 Part 3, P3-D7): who asked for it first (an internal id; that person cannot send it again) and when, how it was resolved (APPLIED or RECONCILIATION; null while open), its reconciliation item, if any, and what the latest staff-asked read of a payout the provider never reported on found (provider_read; null when none was made; it is not a result until a person confirms it by its id).'
       type: object
       required:
         [
           operation_id,
+          asked_by_user_id,
           asked_at,
           resolution,
           resolved_at,
@@ -40699,6 +41330,7 @@ components:
       additionalProperties: false
       properties:
         operation_id: { type: string, format: uuid }
+        asked_by_user_id: { type: string, format: uuid }
         asked_at: { type: string, format: date-time }
         resolution: { type: [string, 'null'], enum: [APPLIED, RECONCILIATION, null] }
         resolved_at: { type: [string, 'null'], format: date-time }
@@ -40714,7 +41346,7 @@ components:
         provider_answer:
           $ref: '#/components/schemas/ProviderAnswer'
     StaffPayoutResponse:
-      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release.'
+      description: 'A payout as staff see it (FIX-COM-002 Part 3, P3-D11): the payout with every release request, its resolution and its reconciliation item. Never a provider reference. `unmatched_dispute_open` is true while a dispute the provider reported matches no payment and nobody has closed its reconciliation item (G-COM-005-7); that item can open a day after the report, and the flag does not wait for it. It is false again once a payment has the dispute. The dispute may be about this payout, and it stops no release. `way_out` names the command that can move a payout stuck in RELEASE_PENDING (G-COM-005-9): SEND_SAME_AGAIN is repeatPayoutRelease; null when it cannot be sent again as the same request. `stuck_step` names what else can move such a payout: START_NEW is startPayoutAgain; ASK_PROVIDER is reconcilePayout with READ; CONFIRM_FOUND is reconcilePayout with CONFIRM of the latest provider_read, whose finding still stands (READ stays possible too); null when nothing can now, or way_out is set. Both are a hint about the payout, not about the reader: the command checks everything again, refuses a person who may not do it (whoever asked first, for a repeat), and names every release condition that does not hold.'
       type: object
       required:
         [
@@ -40730,6 +41362,8 @@ components:
           state_changed_at,
           created_at,
           release_requests,
+          way_out,
+          stuck_step,
           unmatched_dispute_open,
         ]
       additionalProperties: false
@@ -40754,6 +41388,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PayoutReleaseRequestStatus'
+        way_out: { type: [string, 'null'], enum: [SEND_SAME_AGAIN, null] }
+        stuck_step:
+          type: [string, 'null']
+          enum: [START_NEW, ASK_PROVIDER, CONFIRM_FOUND, null]
         unmatched_dispute_open: { type: boolean }
     PaymentStatusResponse:
       description: "The newest payment of a work order the caller's request created, or null."
@@ -40764,7 +41402,7 @@ components:
         work_order_id: { type: string, format: uuid }
         payment:
           type: [object, 'null']
-          required: [id, state, version, state_changed_at]
+          required: [id, state, version, state_changed_at, hold_raise]
           additionalProperties: false
           properties:
             id: { type: string, format: uuid }
@@ -40784,6 +41422,10 @@ components:
                 ]
             version: { type: integer, minimum: 1 }
             state_changed_at: { type: string, format: date-time }
+            hold_raise:
+              description: 'Whether the payer can have the hold raised to the newly approved price (adjustAuthorization, FIX-HO-013 H-5). NEEDED: not asked yet. WAITING: asked, no final answer yet. NOT_RAISED: the last request ended without a confirmed raise; it may be asked again. CHECKING: the answer is unclear and it is with a person. Null: nothing to raise, or it cannot be asked now.'
+              type: [string, 'null']
+              enum: [NEEDED, WAITING, NOT_RAISED, CHECKING, null]
     ContractorPayoutsResponse:
       description: "The payouts paid to one company, newest recorded first, with each payout's status and the amount paid out (FIX-CON-010; OD-W6-20 option A). No payee share, processing fee, platform fee, payment, provider or reference."
       type: object
@@ -40965,6 +41607,8 @@ components:
                 resolution,
                 resolved_at,
                 reconciliation_item_id,
+                refund_id,
+                provider_read,
                 provider_answer,
               ]
             additionalProperties: false
@@ -40982,6 +41626,19 @@ components:
               resolution: { type: [string, 'null'], enum: [APPLIED, RECONCILIATION, null] }
               resolved_at: { type: [string, 'null'], format: date-time }
               reconciliation_item_id: { type: [string, 'null'], format: uuid }
+              refund_id:
+                description: 'G-COM-005-13: the refund this request is for; null for every other request.'
+                type: [string, 'null']
+                format: uuid
+              provider_read:
+                description: 'What the latest staff-asked read found about a refund whose request was closed, or about the hold of a charge that reads declined or unknown (G-COM-005-13, G-COM-005-12); null when none was made. It is not a result until a person confirms it by its id.'
+                type: [object, 'null']
+                required: [id, found, read_at]
+                additionalProperties: false
+                properties:
+                  id: { type: string, format: uuid }
+                  found: { type: string, enum: [SUCCEEDED, DECLINED, NOTHING] }
+                  read_at: { type: string, format: date-time }
               provider_answer:
                 $ref: '#/components/schemas/ProviderAnswer'
         reconciliation_items:
@@ -40989,9 +41646,23 @@ components:
           items:
             type: object
             required:
-              [id, kind, status, difference, detected_at, resolved_by_user_id, resolved_at, version]
+              [
+                about,
+                id,
+                kind,
+                status,
+                difference,
+                detected_at,
+                resolved_by_user_id,
+                resolved_at,
+                version,
+              ]
             additionalProperties: false
             properties:
+              about:
+                description: "What the item is about: a request for the homeowner's customer record at the provider (recoverCustomerRecord), a payout of this payment, or the payment itself (a hold, a charge, a refund or a dispute). It names no person and no provider reference."
+                type: string
+                enum: [CUSTOMER_RECORD, PAYOUT, PAYMENT]
               id: { type: string, format: uuid }
               kind: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
               status: { type: string, enum: [OPEN, RESOLVED] }
@@ -41057,7 +41728,7 @@ components:
           description: 'True while a person must still confirm an answer that came after it had been lost, before it is applied (ADR-0019 PC-5a). False once the request is resolved.'
           type: boolean
     ReconciliationItemListResponse:
-      description: 'The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match.'
+      description: 'The open reconciliation items, oldest first (FIX-OPSW-008). kind is an open set of codes. payment_id and payout_id may both be null: the item is about something Fixora could not match, or about the onboarding of a contractor company, and then payee_organization_id names the company.'
       type: object
       required: [items, truncated]
       additionalProperties: false
@@ -41067,7 +41738,18 @@ components:
           maxItems: 50
           items:
             type: object
-            required: [id, kind, status, difference, detected_at, version, payment_id, payout_id]
+            required:
+              [
+                id,
+                kind,
+                status,
+                difference,
+                detected_at,
+                version,
+                payment_id,
+                payout_id,
+                payee_organization_id,
+              ]
             additionalProperties: false
             properties:
               id: { type: string, format: uuid }
@@ -41079,6 +41761,7 @@ components:
               version: { type: integer, minimum: 1 }
               payment_id: { type: [string, 'null'], format: uuid }
               payout_id: { type: [string, 'null'], format: uuid }
+              payee_organization_id: { type: [string, 'null'], format: uuid }
         truncated: { type: boolean }
     ScopePriceLine:
       description: 'One line of a scope version price (FIX-SVC-006 D-2): its kind and a positive amount; at most one line per kind.'

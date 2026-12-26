@@ -50,7 +50,11 @@ describe('the entry points', () => {
     ]);
   });
 
-  test('the testing entry exposes the in-memory store and the test queue harness only', () => {
-    expect(Object.keys(testing)).toEqual(['createMemoryRedisStore', 'createTestQueueHarness']);
+  test('the testing entry exposes the in-memory store, the test queue harness and the Redis proxy only', () => {
+    expect(Object.keys(testing)).toEqual([
+      'createMemoryRedisStore',
+      'createTestQueueHarness',
+      'createTestRedisProxy', // G-PROD-004-6
+    ]);
   });
 });

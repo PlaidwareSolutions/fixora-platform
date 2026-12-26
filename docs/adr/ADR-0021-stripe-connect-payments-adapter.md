@@ -138,10 +138,17 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 | `payout.created` | `PAYOUT_RELEASE` | `CONFIRMED`, `amount`, with the echoed key |
 
 **Not mapped yet:**
-- `payment_intent.canceled`, a hold released or expired (**one half is proposed below, amendment 2026-12-25**). There is no subject for it: a hold that lapses (7 days, card-not-present) is a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
+- `payment_intent.canceled`, a hold released or expired (**mapped since: see the note of 2026-12-24 and the amendment of 2026-12-25 below**). A hold that lapses (7 days, card-not-present) is still a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
 - `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
 
 The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
+
+**Note, 2026-12-24 (ADR-0023 RH-9, RH-10; G-COM-004-1 step 2): a hold that ended.** To verify in the sandbox run: each answer named here.
+
+- **Report.** `payment_intent.canceled` with the key operation `releaseAuthorization` is the report of that release: the subject `AUTHORIZATION_RELEASE`, `CONFIRMED`, with the intent's `amount` (the hold it had). Without a Fixora key it is not a release of Fixora's, and the amendment of 2026-12-25 says how it is read. A release joins by the echoed operation id only, because the release shares the hold's reference.
+- **Call.** `releaseAuthorization` cancels the PaymentIntent on the connected account and sends no amount and no reason.
+- **SC-8.** `payment_intent_unexpected_state` stays unclear, except on a release when Stripe attaches that same intent. `canceled` is then the result asked for (`SUCCEEDED`, the hold had already ended), and `succeeded` is `DECLINED` (it was charged).
+- **SC-7.** A release creates no object of its own, so a read by operation id also needs the hold's reference and reads that intent. Only `canceled` or `succeeded` proves anything. A `cancellation_reason` of `automatic` or `expired` says that the hold expired.
 
 ### SC-7 Reads, payees and payouts
 
@@ -149,8 +156,9 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - With a reference: the object is read on the connected account the composite names.
   - With an operation id only: PaymentIntents and charges are found with Stripe Search on `metadata['fixora_operation_id']`; refunds and payouts with a list call on the account, filtered by metadata.
   - Search is eventually consistent, so `found: false` is never proof of absence, as ADR-0019 PC-5 already requires.
+  - **Amendment 2026-12-24 (G-COM-005-12; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a charge is read through its hold.** A capture creates no object that carries Fixora's id, so a search for one finds nothing, however often it is repeated. When a person asks about a charge, the PaymentIntent it was asked on is read by its reference. `succeeded` with exactly the held amount received shows the charge; `canceled` shows that the hold is gone and nothing was charged; any other status shows nothing. One PaymentIntent can be captured only once, so this answers for every attempt on it. Rules: ADR-0019 PC-5, third amendment. Not yet seen in the sandbox (G-COM-005-11).
   - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
-- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's organization id only, and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
+- **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
 - **`getPayeeStatus`** maps the account to:
   - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
   - `RESTRICTED` when Stripe gives a disabled reason;
@@ -206,15 +214,15 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 - The adapter has **no method that submits, updates or closes a dispute**. Neither the port nor the adapter can send evidence. A source scan in Part 2 holds that the adapter calls no dispute-writing endpoint.
 - Who responds to a dispute, and whether any evidence may be sent, stays with counsel (OD-W6-13).
 
-## Amendment, 2026-12-24 (accepted for test money; part A built, part B not): what Stripe's memory of a key and its lists may be used for
+## Amendment, 2026-12-24 (accepted for test money; parts A and B built): what Stripe's memory of a key and its lists may be used for
 
-**State: accepted for test money with parts A and B of ADR-0019 (2026-12-24; who decided what is written there); part A built, part B not.** Looked at again before real money. It goes with the amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing that blocks live keys is lifted.
+**State: accepted for test money with parts A and B of ADR-0019 (2026-12-24; who decided what is written there); parts A and B built; the adapter still withholds `onboardPayee`, so for a company's account B cannot run against Stripe yet.** Looked at again before real money. It goes with the amendment of the same date in ADR-0019, which holds the rules, the evidence, the sandbox list and the two questions for the owner. Nothing that blocks live keys is lifted.
 
 - **SC-4, with A or B.** Inside the window of that amendment (it ends an hour before 24 hours have passed since the first claim), a named person may repeat a payout that was not taken (A), or a customer-record or account call whose answer was lost (B), under the same key and with the same parameters. For A the key is a second guard: the failure already means, as far as the adapter can tell, that nothing was done. For B it is the main guard. "Key expiry alone is never the condition" for starting again stays true: after the window nothing is repeated. For the two calls of B, starting again needs Stripe's written confirmation; the 30-day event list is no longer enough for them, and stays as it is for every other call.
 - **SC-7, with B.** Two reads are added, for a person's use only: customers of one connected account, and connected accounts of the platform, both listed by creation time and compared with `metadata.fixora_operation_id`. Stripe's lists have no metadata filter, so Fixora reads every page of the time range; a list it could not read to the end counts as unclear. Finding none is still never proof.
 - **SC-8, one tightening with A.** Only a `429`, a connection that failed before the request was written, and a call Fixora cancelled before sending are `PROVIDER_UNAVAILABLE`. `EHOSTUNREACH` and `ENETUNREACH` count only when the failing step was the connect itself; otherwise they are unclear (pull request #787). A `409`, a `5xx` and a timeout stay unclear, and a payout with an unclear outcome is never repeated.
 
-**A correction to make with B's build.** SC-7 says that a new connected account carries "metadata of Fixora's organization id only". The adapter writes the operation id only, as SC-4 says for every object. B depends on what the adapter does; the sentence in SC-7 is corrected to match in that build.
+**Built 2026-12-24 (`docs/implementation/G-COM-002-9-plan.md`): the two reads and the repeat, in the payments package and the adapter. `RecoverCustomerRecord` uses them for a homeowner's customer record and `RecoverPayeeAccount` for a company's account.** A list that does not end within 50 pages (5,000 objects) counts as unclear. SC-7 said that a new connected account carries the organization id; the adapter writes the operation id only, as SC-4 says for every object, and SC-7 is corrected.
 
 ## Consequences
 
@@ -275,10 +283,11 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 | `payout.paid`, `.failed`, `.canceled` of either | `PAYOUT_PAID`, no amount (no change) | Joins the item that is open |
 | `payment_intent.canceled`, no Fixora key, any other reason or none | `AUTHORIZATION`, `CONFIRMED`, **no amount** | An unclear fact about a hold Fixora knows. One `PROVIDER_OUTCOME_UNKNOWN` item on that payment tells a person. The payment does not move |
 | `payment_intent.canceled` with `cancellation_reason` `automatic` or `expired` | Acknowledged only, `HOLD_ENDED_BY_PROVIDER` | Stripe ended the hold itself. No alarm, no record. **What must follow stays G-COM-006-1** |
-| `payment_intent.canceled` with a Fixora key | Refused | Fixora sends no cancellation today; see the first point below |
+| `payment_intent.canceled` with the key of a release (`releaseAuthorization`), any reason | `AUTHORIZATION_RELEASE`, `CONFIRMED`, with the amount held | The report of Fixora's own release (G-COM-004-1, step 2). No alarm |
+| `payment_intent.canceled` with any other Fixora key | Refused | No other Fixora call cancels a hold |
 
 - **A payout below zero is not always a reversal.** When a company's Stripe balance is below zero, Stripe debits its bank by itself. That is also a payout below zero, with the same events (<https://docs.stripe.com/payouts>, "Negative payouts"; <https://docs.stripe.com/connect/account-balances>, read 2026-12-25). Under direct charges, a refund or a dispute after the payout can cause it. Only `original_payout` tells the two apart. A person is told of both, because Fixora cannot explain either from its own records. The runbook says which is which.
-- **When Fixora releases a hold itself (G-COM-004-1, step 2; ADR-0023 RH-10).** That step cancels the PaymentIntent with a Fixora key, and Stripe then sends the same `payment_intent.canceled`. It must not look like a person's act on the dashboard. **The build of that step must, in the same pull request:** (1) map a cancellation that carries the key of the release to the release's own fact; (2) keep the two rows above for one without a Fixora key: a person's cancellation opens the item, and a hold that lapsed opens none; (3) add a test for each of the three. Until then no Fixora call can cause this event, and one with a Fixora key is refused, never read as a dashboard act.
+- **When Fixora releases a hold itself (G-COM-004-1, step 2; ADR-0023 RH-10).** That step cancels the PaymentIntent with a Fixora key, and Stripe then sends the same `payment_intent.canceled`. It must not look like a person's act on the dashboard. **That step had to do three things in the same pull request, and it does:** (1) map a cancellation that carries the key of the release to the release's own fact; (2) keep the two rows above for one without a Fixora key: a person's cancellation opens the item, and a hold that lapsed opens none; (3) add a test for each of the three. One with the key of any other Fixora call is refused, never read as a dashboard act.
 - **Why no amount.** A confirmed fact without an amount is unclear by rule (ADR-0019 PC-7), so nothing can apply it, and no call record is settled by it. The port does not carry an amount below zero.
 - **One more subscribed type:** `payment_intent.canceled`.
 - **Limit: the item does not say "taken back" or "cancelled".** The person finds that at Stripe. A subject and an item kind of their own need a migration and a new event kind; that belongs to G-COM-006-1.
