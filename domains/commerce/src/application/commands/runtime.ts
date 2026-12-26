@@ -338,6 +338,50 @@ export async function mayStillAskFor(
   }
 }
 
+/**
+ * How long the recording of a charge waits for its job, both looks together. The payment is locked and
+ * the charge not yet saved meanwhile. Engineering's choice; a pool already gives up after two seconds.
+ */
+export const JOB_OF_CHARGE_LIMIT_MS = 3_000;
+
+/**
+ * G-COM-002-27: how the job of a charge stands, asked once more when the charge is recorded. `STANDS`:
+ * the company has the job or did its work, whatever became of the work order since. `TAKEN_BACK`: staff
+ * took it over, or it was cancelled, before the work was completed; asked twice, for the reason
+ * `mayStillAskFor` gives. `UNKNOWN`: Fixora cannot tell, or no answer came in time. It never throws and
+ * never hangs: the charge was made and must be recorded.
+ */
+export async function jobOfChargeStands(
+  runtime: CommerceRuntime,
+  workOrderId: string,
+): Promise<'STANDS' | 'TAKEN_BACK' | 'UNKNOWN'> {
+  const ask = async () => {
+    const scope = await approvedScopeOf(runtime, workOrderId);
+    if (scope === undefined || !WORK_ORDER_STATES_KNOWN.has(scope.workOrderState)) return 'UNKNOWN';
+    if (scope.workOrderState === 'CANCELLED') return 'TAKEN_BACK';
+    const standing = await standingOf(runtime, scope);
+    if (isPayable(standing)) return 'STANDS';
+    return standing === 'TAKEN_BACK' ? 'TAKEN_BACK' : 'UNKNOWN';
+  };
+  const look = async () => {
+    const standing = await ask();
+    return standing === 'TAKEN_BACK' ? ask() : standing;
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const outOfTime = new Promise<'UNKNOWN'>((resolve) => {
+    timer = setTimeout(() => {
+      resolve('UNKNOWN');
+    }, JOB_OF_CHARGE_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([look(), outOfTime]);
+  } catch {
+    return 'UNKNOWN';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function organizationsOf(
   runtime: CommerceRuntime,
   userId: string,

@@ -958,6 +958,26 @@ export function createPaymentRepository(): PaymentRepository {
       );
       return rows[0]?.payment_id;
     },
+
+    async lockPaymentOfDispute(tx: Transaction, provider, providerReference) {
+      const operation = 'lockPaymentOfDispute';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      assertThat(
+        isProviderReference(providerReference),
+        operation,
+        'providerReference',
+        'an opaque provider reference',
+      );
+      const { rows } = await tx.query<{ payment_id: string }>(
+        `SELECT d.payment_id FROM commerce.disputes d
+           JOIN commerce.payments p ON p.id = d.payment_id
+          WHERE d.provider = $1 AND d.provider_reference = $2
+            FOR UPDATE OF p`,
+        [provider, providerReference],
+      );
+      return rows[0]?.payment_id;
+    },
   });
 }
 

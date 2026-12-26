@@ -579,3 +579,4 @@ Recorded under ADR-0019 PC-7 (a provider report that joins nothing reaches a per
 
 - `RECONCILIATION_EXCEPTION_CREATED` (owner `commerce`) gains version 2: the version 1 payload with `payment_id` nullable and the kinds `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`, each with a null `payment_id`; `CONFIDENTIAL`. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
 - Section 26 applied in two deployments. First the consumer (the Operations timeline) lists versions 1 and 2 while Commerce still publishes version 1. Then, only where that `fixora-worker` is live, Commerce publishes version 2 for every item. Version 1 stays registered, so delivered events still validate.
+- Amended 2026-12-25 (G-COM-002-27): version 2 gains the kind `CHARGED_JOB_TAKEN_BACK`, about a payment (`payment_id` set). Version 1 does not.

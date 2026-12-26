@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { scriptedProvider, testServices } from '../test-services';
 import {
+  COMPANY_ID,
   ITEM_ID,
   OPERATION_ID,
   PAYMENT_ID,
@@ -22,6 +23,7 @@ import {
   askReleaseAgain,
   capturePayment,
   checkCaptureAgain,
+  checkPaymentDisputes,
   closeItem,
   evaluatePayout,
   isReason,
@@ -35,6 +37,7 @@ import {
   recoverPayeeAccount,
   refundPayment,
   releasePayout,
+  renewSetupAddress,
   retryDeclinedCapture,
   sendRefundAgain,
   withdrawRefund,
@@ -130,10 +133,11 @@ describe('the commands: one route, a closed body and a request code each; none n
   it('sends exactly what each contract takes', async () => {
     const amount = readTypedAmount('50.00', 'USD');
     if (amount === undefined) throw new Error('fixture');
-    const { deps, seen, asker } = await setup(Array.from({ length: 11 }, () => ok({}, 202)));
+    const { deps, seen, asker } = await setup(Array.from({ length: 12 }, () => ok({}, 202)));
     await capturePayment(deps, PAYMENT_ID, 3, 'why');
     await retryDeclinedCapture(deps, PAYMENT_ID, 4, 'why');
     await checkCaptureAgain(deps, PAYMENT_ID, 5, 'why');
+    await checkPaymentDisputes(deps, PAYMENT_ID, 6, 'why');
     await refundPayment(deps, asker, PAYMENT_ID, 3, amount, 'why');
     await reconcilePayment(deps, PAYMENT_ID, 3, OPERATION_ID, 'READ', 'why');
     await closeItem(deps, PAYMENT_ID, ITEM_ID, 1, 'why');
@@ -147,6 +151,7 @@ describe('the commands: one route, a closed body and a request code each; none n
       ['POST', `${PAYMENT}/capture/v2`, { expected_version: 3, reason }],
       ['POST', `${PAYMENT}/capture/retry`, { expected_version: 4, reason }],
       ['POST', `${PAYMENT}/capture/check-again`, { expected_version: 5, reason }],
+      ['POST', `${PAYMENT}/disputes/check`, { expected_version: 6, reason }],
       ['POST', `${PAYMENT}/refunds`, { expected_version: 3, amount: usd(5000), reason }],
       [
         'POST',
@@ -178,7 +183,7 @@ describe('the commands: one route, a closed body and a request code each; none n
         },
       ],
     ]);
-    expect(new Set(seen.map(keyOf)).size).toBe(11);
+    expect(new Set(seen.map(keyOf)).size).toBe(12);
     expect(JSON.stringify(seen.map((s) => s.body))).not.toMatch(/"state"|"status"/);
   });
 
@@ -462,6 +467,24 @@ describe('a lost customer record or company account (section 4c, L-4)', () => {
       ],
     ]);
     expect(seen.map(keyOf)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(items.size).toBe(0);
+  });
+
+  it('a new setup address: the reason only, no key, and nothing kept (G-COM-002-11 a)', async () => {
+    const { deps, seen, items } = await setup([ok({}, 201), 'lost', ok({}, 201)]);
+    await renewSetupAddress(deps, COMPANY_ID, 'It ran out');
+    expect(seen.map((r) => [r.method, r.url, r.body, keyOf(r)])).toEqual([
+      [
+        'POST',
+        `${BASE}/payees/${COMPANY_ID}/onboarding-address`,
+        { reason: 'It ran out' },
+        undefined,
+      ],
+    ]);
+    const lost = await renewSetupAddress(deps, COMPANY_ID, 'It ran out');
+    expect(lost.ok).toBe(false);
+    // one press, one request: never sent again by itself
+    expect(seen).toHaveLength(2);
     expect(items.size).toBe(0);
   });
 

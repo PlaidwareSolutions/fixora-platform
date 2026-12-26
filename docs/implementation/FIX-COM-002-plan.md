@@ -661,7 +661,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 ## P11-4. Still open
 
 - **Stripe is not switched on for onboarding.** The adapter withholds `onboardPayee` until the connected-account configuration is decided (asked of the owner on 2026-12-02). Until then the route answers `COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE` in a Stripe deployment.
-- **A new hosted address for a company that already has its account** (the first one lapsed, or the company did not finish): the port has no operation for it. Register G-COM-002-11.
+- **A new hosted address for a company that already has its account** (the first one lapsed, or the company did not finish): the port had no operation for it. Built 2026-12-25 for test money: G-COM-002-11 (a).
 - **An unclear onboarding call has no staff close** (the company stays held): register G-COM-002-11, as G-COM-002-9 for the payer's customer reference.
 - **The payee's status at the provider is not read at evaluation** (`getPayeeStatus`; the second half of G-COM-002-7's remedy): a company that has its account and has not finished onboarding counts as active until the provider declines.
 - No contractor screen (the owner's statement 3). FIX-COM-002 stays IN PROGRESS.
@@ -888,14 +888,14 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A contradicting answer from before #815 was never kept and cannot be found again. No alert fires when the sweep itself does not run: its limit is not set | G-COM-002-13, OD-DATA-007-01; the limit is owed before live keys | Nobody |
 | No payment could be created once the work was completed, and one on a work order whose job was taken over could name the next company | G-COM-002-21; blocks live keys until merged | Built 2026-12-25, its own pull request |
 | A payment made before a job was taken from the company could still be held and charged | G-COM-002-22; blocks live keys until merged | Built 2026-12-25 (`G-COM-002-22-plan.md`), its own pull request |
-| A charge can land on a job that was taken back during the call; nobody is told, and giving it all back takes two refunds | G-COM-002-27; blocks live keys | Nobody |
+| A charge can land on a job that was taken back during the call; nobody is told, and giving it all back takes two refunds | G-COM-002-27; blocks live keys | Part 1 built 2026-12-25 (`G-COM-002-27-plan.md`), its own pull request: a person is told. Parts 2 and 3: nobody |
 | Nobody is told when a report names a second payout of the same request. No box needs it: no rule refuses that report, it is kept | G-COM-002-20 (registered in #837); blocks live keys | Nobody |
 | A refund of a closed or cancelled job was recorded and never sent | G-COM-002-23; blocks live keys until merged | Built, its own pull request: a refund no longer asks about the job, and a second refund is not sent once a report says that the first may have been paid |
-| A refused refund that is later reported as declined can never be asked for again | G-COM-002-25; blocks live keys | Nobody; a fix is proposed |
-| A refund is still sent when the payment becomes disputed after staff asked for it | G-COM-002-26; blocks live keys | Nobody |
+| A refused refund that is later reported as declined can never be asked for again | G-COM-002-25; blocks live keys until merged | Built 2026-12-25 (`G-COM-002-25-plan.md`), its own pull request |
+| A refund is still sent when the payment becomes disputed after staff asked for it | G-COM-002-26; blocks live keys until merged | Built 2026-12-25 (`G-COM-002-26-plan.md`), its own pull request |
 | A payout whose reports and reads never agree can drop out of sight | G-COM-002-12; blocks live keys | Nobody; needs an owner's answer |
 | An unclear customer record or onboarding stays blocked with its item; no staff command ends it | G-COM-002-9, G-COM-002-11 (b); block live keys | #827 (part 1); the two staff commands follow it |
-| A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Nobody |
+| A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Built for test money, 2026-12-25 (`G-COM-002-9-plan.md`, section 7). The Stripe adapter still withholds it |
 | A stuck payout stays visible (#778). Only one the provider was too busy for, or that could not be reached, has a command: a second person sends it again within 23 hours (#814). No command moves the others | G-COM-005-9, G-COM-005-19; blocks live keys | #811 (refused or withheld) |
 | A payout withheld because Trust & Risk gave no answer: only the person who released can repeat it, with the same key | G-COM-005-9, item 3; blocks live keys | Nobody |
 | A payout that was not set up is read again when the card fee could not be read (#794, on `main`). A fee that is never readable leaves the contractor unpaid | G-COM-005-9, rule E; blocks live keys | Nobody for the rest |
