@@ -90,7 +90,7 @@ export function IncidentNotice({
           {safety === undefined ? null : (
             <>
               {' '}
-              <Link href={`/ops/queues/${safety.id}`}>Look in the Safety queue</Link>.
+              <Link href={`/ops/queues/${safety.id}`}>Look in the Safety queue</Link>
             </>
           )}
         </p>
