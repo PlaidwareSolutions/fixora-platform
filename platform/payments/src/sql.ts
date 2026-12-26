@@ -134,6 +134,15 @@ export const LATEST_PAYOUT_READ_SQL =
 export const LATEST_PAYOUT_FAILURE_READ_SQL =
   "SELECT r.asked_references, r.reports_seen, r.undeclined_reports_seen, EXISTS (SELECT 1 FROM platform.payment_payout_reads l WHERE l.operation_id = r.operation_id AND l.shown_not_failed AND (l.started_at, l.id) > (r.started_at, r.id)) AS contradicted FROM platform.payment_payout_reads r WHERE r.operation_id = $1::uuid AND r.finding = 'FAILED' AND r.asked_references IS NOT NULL ORDER BY r.started_at DESC, r.id DESC LIMIT 1";
 
+/** G-COM-005-13 (ADR-0019 PC-5, second amendment of 2026-12-24): `closed-calls.ts` only. */
+export const PAYMENT_CLOSED_CALL_READS_TABLE = 'platform.payment_closed_call_reads';
+export const INSERT_CLOSED_CALL_READ_SQL =
+  'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz) RETURNING read_id::text AS read_id';
+export const LATEST_CLOSED_CALL_READ_SQL =
+  'SELECT read_id::text AS read_id, finding, provider_reference, provider_occurred_at, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
+export const CLOSED_CALL_LAST_SHOWN_SQL =
+  "SELECT finding FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid AND finding <> 'NOTHING' ORDER BY started_at DESC, id DESC LIMIT 1";
+
 /** Whether the first claim of an operation id is younger than the given seconds (database clock). */
 export const IN_REPEAT_WINDOW_SQL =
   'SELECT clock_timestamp() < created_at + make_interval(secs => $2::integer) AS in_window FROM platform.payment_provider_calls WHERE operation_id = $1::uuid';
@@ -142,6 +151,14 @@ export const IN_REPEAT_WINDOW_SQL =
 export const INSERT_CALL_ANSWER_SQL =
   'INSERT INTO platform.payment_call_answers (operation_id, attempt, state, conflict, provider_reference) VALUES ($1::uuid, $2, $3, $4, $5) ON CONFLICT (operation_id, attempt) DO NOTHING';
 
+/** G-COM-005-13: the amount that answer named, if any. */
+export const INSERT_CALL_ANSWER_AMOUNT_SQL =
+  'INSERT INTO platform.payment_call_answer_amounts (operation_id, attempt, currency, amount_minor) VALUES ($1::uuid, $2, $3, $4::bigint) ON CONFLICT (operation_id, attempt) DO NOTHING';
+
+/** Every own answer the call gave, compared or not, by attempt. */
+export const LIST_CALL_ANSWERS_SQL =
+  'SELECT a.state, a.conflict, a.provider_reference, m.amount_minor::text AS amount_minor, m.currency FROM platform.payment_call_answers a LEFT JOIN platform.payment_call_answer_amounts m ON m.operation_id = a.operation_id AND m.attempt = a.attempt WHERE a.operation_id = $1::uuid ORDER BY a.attempt';
+
 const NO_LATER_ANSWER =
   'NOT EXISTS (SELECT 1 FROM platform.payment_call_answers later WHERE later.operation_id = a.operation_id AND later.attempt > a.attempt)';
 
@@ -149,12 +166,8 @@ const NO_LATER_ANSWER =
 export const READ_CALL_ANSWER_SQL =
   'SELECT operation_id::text AS operation_id, conflict, carried_over, saved_at, (compared_at IS NOT NULL) AS compared FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt DESC LIMIT 1';
 
-/** Every own answer the call gave, compared or not, by attempt. */
 export const FIND_CALL_OF_ANSWER_SQL =
   'SELECT a.operation_id::text AS operation_id FROM platform.payment_call_answers a JOIN platform.payment_provider_calls c ON c.operation_id = a.operation_id WHERE c.provider = $1 AND c.operation = $2 AND a.provider_reference = $3 ORDER BY a.saved_at, a.operation_id LIMIT 1';
-
-export const LIST_CALL_ANSWERS_SQL =
-  'SELECT state, provider_reference FROM platform.payment_call_answers WHERE operation_id = $1::uuid ORDER BY attempt';
 
 /**
  * The mark, set once. `$2` null marks whatever is there; otherwise only the answer the caller holds:

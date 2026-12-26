@@ -195,6 +195,9 @@ export const PRECONDITIONS = Object.freeze([
   'CHARGE_REPORTED',
   'REFUND_REPORTED_PAID',
   'DECLINE_NOT_PROVEN',
+  // G-COM-005-13: withdrawing a refund that was, or may still be, sent to the provider
+  'REFUND_SENT',
+  'REFUND_REQUEST_OPEN',
   'RECONCILIATION_ITEM_OPEN',
   'HOLD_LAPSED',
   // FIX-COM-002 Part 14: two answers about an earlier request of the payout wait for a person
@@ -211,7 +214,8 @@ export const PRECONDITIONS = Object.freeze([
   'EARLIER_REQUEST_UNDECIDED',
   // G-COM-002-2: two holds of this booking may already sit on the card; staff look at them first
   'EARLIER_HOLDS_NEED_REVIEW',
-  // review m3: the provider names another payout object than the one recorded
+  // review m3: the provider names another payout object than the one recorded; G-COM-005-13: or a
+  // refund that another refund of the payment already holds
   'PROVIDER_REFERENCE_MISMATCH',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
