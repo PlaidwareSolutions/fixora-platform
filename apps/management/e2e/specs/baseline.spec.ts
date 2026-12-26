@@ -315,6 +315,8 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       await context.setOffline(false);
 
       // its own read failing: an alert with the support reference (the correlation id)
+      // back online the page reads again: leave it first, so that no read of it meets the next stub
+      await page.goto('about:blank');
       const ready = screen.handler();
       const reports = recordReports(page);
       await enter(page, screen.path, screen.me, (request) =>
