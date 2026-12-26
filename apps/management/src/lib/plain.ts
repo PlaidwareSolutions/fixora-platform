@@ -18,6 +18,28 @@ export function plainName(key: string): string {
   return text === '' ? key : `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
+/** The units a setting's key may end in, as words. */
+const UNITS: Readonly<Record<string, string>> = Object.freeze({
+  seconds: 'seconds',
+  minutes: 'minutes',
+  hours: 'hours',
+  days: 'days',
+  bps: 'basis points',
+});
+
+/** A policy setting (`vetoWindowHours`): its words, and its unit when the key ends in one. */
+export function plainSetting(key: string): string {
+  const name = plainName(key);
+  const at = name.lastIndexOf(' ');
+  const last = name.slice(at + 1);
+  const unit = at > 0 && Object.hasOwn(UNITS, last) ? UNITS[last] : undefined;
+  return unit === undefined ? name : `${name.slice(0, at)}, in ${unit}`;
+}
+
+/** The same words inside a sentence: a small first letter, but "AI" stays "AI". */
+export const inSentence = (text: string): string =>
+  text.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase());
+
 /** The first part of a dotted key and the rest, both read plainly: the area and the name in it. */
 export function plainParts(key: string): { readonly area: string; readonly name: string } {
   const at = key.indexOf('.');

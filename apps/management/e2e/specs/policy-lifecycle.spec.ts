@@ -71,7 +71,7 @@ const state = (page: Page, label: string): Locator =>
   page.locator(`[data-version="${label}"]`).getByTestId('version-state');
 
 async function createDraft(page: Page): Promise<string> {
-  await page.getByLabel('Value of vetoWindowHours').fill('48');
+  await page.getByLabel('Value of veto window, in hours').fill('48');
   await panel(page, 'create-version').getByRole('button', { name: 'Review and confirm' }).click();
   await confirm(page, 'create-version');
   await expect(state(page, 'v2')).toHaveText('Draft');

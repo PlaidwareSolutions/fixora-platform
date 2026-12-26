@@ -381,6 +381,15 @@ export function CreateIntegrationForm({
 
 type Status = IntegrationStatusResponse;
 
+/** An integration in a statement: its plain name and its key, because two keys may read alike. */
+function Named({ integration }: { readonly integration: Status }) {
+  return (
+    <>
+      {plainName(integration.adapter_key)} (<code>{integration.adapter_key}</code>)
+    </>
+  );
+}
+
 /** `configureIntegration`: DRAFT, FAILED or DISABLED to CONFIGURED. */
 export function ConfigureForm({
   context,
@@ -402,7 +411,7 @@ export function ConfigureForm({
       statement={
         <>
           <p>
-            This moves {plainName(integration.adapter_key)} from {plainName(integration.state)} to
+            This moves <Named integration={integration} /> from {plainName(integration.state)} to
             Configured. It needs at least one credential reference; it sends nothing to the partner.
             A test comes next.
           </p>
@@ -440,7 +449,7 @@ export function TestForm({
         <>
           <p>
             This asks the partner for a connection test. A pass leaves{' '}
-            {plainName(integration.adapter_key)} in Testing, ready to activate; a refusal or an
+            <Named integration={integration} /> in Testing, ready to activate; a refusal or an
             unclear answer moves it to Failed. An unclear answer is never a pass.
           </p>
         </>
@@ -476,7 +485,7 @@ export function ActivateForm({
       statement={
         <>
           <p>
-            This moves {plainName(integration.adapter_key)} from Testing to Active. Deliveries the
+            This moves <Named integration={integration} /> from Testing to Active. Deliveries the
             partner is entitled to start going to its endpoints. The server allows it only on the
             pass of the last test.
           </p>
@@ -545,7 +554,7 @@ export function ReasonedMoveForm({
       statement={
         <>
           <p>
-            This moves {plainName(integration.adapter_key)} from {plainName(integration.state)} to{' '}
+            This moves <Named integration={integration} /> from {plainName(integration.state)} to{' '}
             {plainName(text.to)} with the reason <code data-testid={`${id}-reason`}>{reason}</code>.{' '}
             {text.effect}
           </p>
@@ -594,8 +603,8 @@ export function RegisterEndpointForm({
         <>
           <p>
             This registers <code data-testid={`${id}-url`}>{url}</code> as a webhook endpoint of{' '}
-            {plainName(integration.adapter_key)}. The server checks the destination first and
-            refuses an address it does not allow. Afterwards only the scheme and host are shown.
+            <Named integration={integration} />. The server checks the destination first and refuses
+            an address it does not allow. Afterwards only the scheme and host are shown.
           </p>
         </>
       }
@@ -645,8 +654,8 @@ export function RetireEndpointForm({
         <>
           <p>
             This retires the endpoint {endpointName(endpoint)} of{' '}
-            {plainName(integration.adapter_key)}: nothing more is delivered to it. The server
-            refuses while a signing reference still names it.
+            <Named integration={integration} />: nothing more is delivered to it. The server refuses
+            while a signing reference still names it.
           </p>
         </>
       }
@@ -687,7 +696,7 @@ export function SendTestDeliveryForm({
       statement={
         <>
           <p>
-            This queues one signed test delivery of {plainName(integration.adapter_key)} to the
+            This queues one signed test delivery of <Named integration={integration} /> to the
             endpoint {endpointName(endpoint)}. It is sent like any other delivery, so it may take a
             moment, and it is retried if the partner does not answer. Nothing else changes.
           </p>
@@ -762,8 +771,8 @@ export function RotateCredentialForm({
             </p>
           )}
           <p>
-            On an active integration the server refuses to leave a purpose without a reference, and
-            refuses a variable it cannot find.
+            The integration is <Named integration={integration} />. While it is active the server
+            refuses to leave a purpose without a reference, and refuses a variable it cannot find.
           </p>
         </>
       }

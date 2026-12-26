@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { plainAction, plainEvent, plainName, plainParts } from './plain';
+import { inSentence, plainAction, plainEvent, plainName, plainParts, plainSetting } from './plain';
 
 describe('the plain reading of a key', () => {
   it('uses the words of the key, in its order, and adds none', () => {
@@ -10,6 +10,24 @@ describe('the plain reading of a key', () => {
     expect(plainName('ai-rollout.read')).toBe('AI rollout read');
     expect(plainName('')).toBe('');
     expect(plainName('--')).toBe('--');
+  });
+
+  it('reads a policy setting with its unit, and only a unit the key ends in', () => {
+    expect(plainSetting('vetoWindowHours')).toBe('Veto window, in hours');
+    expect(plainSetting('eligibilityFindingMaxAgeSeconds')).toBe(
+      'Eligibility finding max age, in seconds',
+    );
+    expect(plainSetting('leadDays')).toBe('Lead, in days');
+    expect(plainSetting('feeRateBps')).toBe('Fee rate, in basis points');
+    // a minute of the day is not a number of minutes, and a unit alone is a name
+    expect(plainSetting('morningStartMinute')).toBe('Morning start minute');
+    expect(plainSetting('hours')).toBe('Hours');
+    expect(plainSetting('outcomeCodes')).toBe('Outcome codes');
+  });
+
+  it('starts small inside a sentence, except a word in capitals', () => {
+    expect(inSentence('Veto window, in hours')).toBe('veto window, in hours');
+    expect(inSentence('AI analysis completed')).toBe('AI analysis completed');
   });
 
   it('reads a dotted key as its area and its name', () => {

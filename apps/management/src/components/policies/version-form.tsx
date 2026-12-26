@@ -22,7 +22,7 @@ import {
   valueText,
   valuesOf,
 } from '../../lib/policies/values';
-import { plainName, plainParts } from '../../lib/plain';
+import { inSentence, plainParts, plainSetting } from '../../lib/plain';
 import { instantText, windowOf } from '../../lib/policies/window';
 import {
   Command,
@@ -30,6 +30,7 @@ import {
   type Outcome,
   applied,
 } from '../common/command';
+import { Codes } from '../common/screen';
 
 /**
  * Create a draft version of one declared policy (FIX-MGMT-004 D-4, D-5): one field per declared
@@ -138,12 +139,13 @@ function SourceNotice({
       {source.notCopied.length > 0 ? (
         <p data-testid={`${id}-source-not-copied`}>
           Left empty, because the field cannot hold the stored value exactly or there was none:{' '}
-          {source.notCopied.join(', ')}.
+          {source.notCopied.map(plainSetting).join('; ')}.
         </p>
       ) : null}
       {source.dropped.length > 0 ? (
         <p data-testid={`${id}-source-dropped`}>
-          Not copied, because the policy no longer declares them: {source.dropped.join(', ')}.
+          Not copied, because the policy no longer has them:{' '}
+          {source.dropped.map(plainSetting).join('; ')}.
         </p>
       ) : null}
       {source.scopeToChoose ? (
@@ -249,7 +251,7 @@ function ParameterField({
   return (
     <fieldset className="parameter" data-parameter={name}>
       <legend>
-        {plainName(name)} <span className="raw">{KIND_TEXT[kind]}</span>
+        {plainSetting(name)} <span className="raw">{KIND_TEXT[kind]}</span>
       </legend>
       <div className="choices">
         <input
@@ -275,7 +277,9 @@ function ParameterField({
       </div>
       {mode === 'unresolved' ? (
         <>
-          <label htmlFor={`${id}-decision`}>Decision that {name} waits for</label>
+          <label htmlFor={`${id}-decision`}>
+            Decision that waits: {inSentence(plainSetting(name))}
+          </label>
           <input
             id={`${id}-decision`}
             value={decision}
@@ -289,7 +293,11 @@ function ParameterField({
           />
         </>
       ) : kind === 'boolean' ? (
-        <div className="choices" role="radiogroup" aria-label={`Value of ${name}`}>
+        <div
+          className="choices"
+          role="radiogroup"
+          aria-label={`Value of ${inSentence(plainSetting(name))}`}
+        >
           <input
             type="radio"
             id={`${id}-yes`}
@@ -313,7 +321,9 @@ function ParameterField({
         </div>
       ) : kind === 'string-list' ? (
         <>
-          <label htmlFor={`${id}-text`}>Value of {name}, one item per line</label>
+          <label htmlFor={`${id}-text`}>
+            Value of {inSentence(plainSetting(name))}, one item per line
+          </label>
           <textarea
             id={`${id}-text`}
             rows={4}
@@ -328,7 +338,7 @@ function ParameterField({
         </>
       ) : (
         <>
-          <label htmlFor={`${id}-text`}>Value of {name}</label>
+          <label htmlFor={`${id}-text`}>Value of {inSentence(plainSetting(name))}</label>
           <input
             id={`${id}-text`}
             value={text}
@@ -478,7 +488,9 @@ export function VersionForm({
           </div>
           {names.map((name) => (
             <div key={name}>
-              <dt>{plainName(name)}</dt>
+              <dt>
+                {plainSetting(name)} (<code>{name}</code>)
+              </dt>
               <dd data-testid={`${id}-value-text-${name}`}>{valueText(values[name])}</dd>
             </div>
           ))}
@@ -650,6 +662,9 @@ export function VersionForm({
             serverMarked={marked('values')}
           />
         ))}
+        {names.length === 0 ? null : (
+          <Codes items={names.map((name) => ({ name: plainSetting(name), code: name }))} />
+        )}
       </fieldset>
       <fieldset>
         <legend>When it is in force (optional)</legend>

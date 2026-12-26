@@ -35,7 +35,7 @@ describe('ShellView', () => {
     expect(markup).toContain('href="/manage"');
   });
 
-  it('every screen says it is a test version (rule R-1), in the menu and at the end of the page', () => {
+  it('every screen says it is a test version (rule R-1), in the menu and above the page', () => {
     const markup = view(false);
     // one of the two is shown, by the width of the window (browser: shell.spec.ts)
     expect(markup.match(/data-testid="r1-notice"/g)).toHaveLength(2);

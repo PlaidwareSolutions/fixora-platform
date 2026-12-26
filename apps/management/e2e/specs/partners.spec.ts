@@ -162,6 +162,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await page.getByLabel('Reason code to disable Scripted webhook').fill('TEST_FINISHED');
     const disable = await review(page, `disable-${INTEGRATION_ID}`);
     await expect(disable).toContainText('core journeys');
+    await expect(disable).toContainText('Scripted webhook (scripted-webhook)');
     await panel(page, `disable-${INTEGRATION_ID}`)
       .getByRole('button', { name: /^Confirm: / })
       .click();
@@ -321,7 +322,9 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await run(page, `grant-${PARTNER_ID}`, 'The entitlement was granted');
     // the statement names the endpoint and the test event; the send queues one delivery
     const statement = await review(page, send);
-    await expect(statement).toContainText('signed test delivery of Scripted webhook');
+    await expect(statement).toContainText(
+      'signed test delivery of Scripted webhook (scripted-webhook)',
+    );
     await expect(statement).toContainText('https://hooks.example (registered 30 Nov 2026');
     await panel(page, send)
       .getByRole('button', { name: /^Confirm: / })

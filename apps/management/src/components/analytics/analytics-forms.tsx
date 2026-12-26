@@ -10,7 +10,7 @@ import type {
 } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
-import { plainEvent } from '../../lib/plain';
+import { inSentence, plainEvent } from '../../lib/plain';
 import {
   ANALYTICS_SCOPE,
   type AnalyticsResult,
@@ -70,10 +70,7 @@ export function AnalyticsOutcomeView({ outcome }: { readonly outcome: Outcome<An
 /** What a version counts, in one sentence made of the events' own words. */
 export function countsText(version: AnalyticsCatalogVersion): string {
   const list = (events: readonly string[]): string =>
-    events
-      // inside a sentence: small first letter, but "AI" stays "AI"
-      .map((event) => plainEvent(event).replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase()))
-      .join(', ');
+    events.map((event) => inSentence(plainEvent(event))).join(', ');
   const over = version.denominator_events;
   return over === null
     ? `Counts: ${list(version.numerator_events)}.`

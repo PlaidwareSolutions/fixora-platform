@@ -75,6 +75,7 @@ export function ShellView({
       <header className="shell">
         <span className="brand">Fixora management</span>
         <MainMenu path={path}>
+          <NotForRealData place="menu" />
           <ul>
             {navigationFor(permissions).map((entry) => (
               <li key={entry.path} data-icon={NAV_ICON[entry.path]}>
@@ -88,8 +89,10 @@ export function ShellView({
             </li>
           </ul>
         </MainMenu>
-        <NotForRealData place="menu" />
       </header>
+      <aside className="test-top" aria-label="Test version">
+        <NotForRealData place="page" />
+      </aside>
       <main id="main">
         {offline ? (
           <p className="notice" role="status" data-testid="offline">
@@ -125,9 +128,6 @@ export function ShellView({
           </ShellContext.Provider>
         </div>
       </main>
-      <footer className="test-foot">
-        <NotForRealData place="page" />
-      </footer>
     </div>
   );
 }

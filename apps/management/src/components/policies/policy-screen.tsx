@@ -18,7 +18,7 @@ import { readMarkets } from '../../lib/geography/geography-api';
 import { STEP_PERMISSION, stepsFor } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
-import { plainName, plainParts } from '../../lib/plain';
+import { plainName, plainParts, plainSetting } from '../../lib/plain';
 import { scopeText } from '../../lib/policies/scope';
 import { seedFromVersion } from '../../lib/policies/seed';
 import {
@@ -33,7 +33,7 @@ import { openPanelKey } from '../../lib/use-open';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
 import { RefusalNotice } from '../common/refusal-notice';
-import { Changes, Empty, Reading, ScreenHead } from '../common/screen';
+import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import { OutcomeView } from './outcome-view';
 import { LifecycleStepForm } from './lifecycle-forms';
 import { PreviewPanel } from './preview-panel';
@@ -147,9 +147,7 @@ function VersionValues({
         ) : (
           entries.map(([name, value]) => (
             <div key={name}>
-              <dt>
-                {plainName(name)} <code className="raw">{name}</code>
-              </dt>
+              <dt>{plainSetting(name)}</dt>
               <dd>{valueText(value)}</dd>
             </div>
           ))
@@ -163,6 +161,9 @@ function VersionValues({
           <dd>{instantText(answer.data.approved_at, 'not approved')}</dd>
         </div>
       </dl>
+      {entries.length === 0 ? null : (
+        <Codes items={entries.map(([name]) => ({ name: plainSetting(name), code: name }))} />
+      )}
       {onStartFrom === undefined ? null : (
         <div className="actions">
           <button

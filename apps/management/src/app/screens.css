@@ -57,7 +57,7 @@
 .rows .codes {
   position: relative;
 }
-/* the test version, said once: at the end of the side menu, or of the page where that is a button */
+/* the test version, said once: under the brand in the side menu, or above the page */
 .workspace .test-version {
   margin: 0;
   font-size: 0.8125rem;
@@ -67,20 +67,24 @@
   font-size: 0.8125rem;
   font-weight: 600;
 }
-.workspace header.shell > .test-version {
+.workspace header.shell .test-version {
   display: none;
 }
-.test-foot {
+.test-top {
   max-width: 72rem;
   margin: 0 auto;
-  padding: 0 1rem 1rem;
+  padding: 0 1rem;
 }
 @media (min-width: 64rem) {
-  .workspace header.shell > .test-version {
-    display: block;
-    padding: 0 0.875rem;
+  .workspace header.shell nav {
+    flex-direction: column;
   }
-  .workspace > .test-foot {
+  .workspace header.shell .test-version {
+    display: block;
+    margin: -1rem 0 0.5rem;
+    padding: 0 0.5rem;
+  }
+  .workspace > .test-top {
     display: none;
   }
 }
