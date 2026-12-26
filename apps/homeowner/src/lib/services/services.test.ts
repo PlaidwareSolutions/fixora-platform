@@ -208,39 +208,95 @@ describe('loadServices', () => {
       vi.useRealTimers();
     });
 
-    it('asks again only for the cases with something open, until the others are old or changed', async () => {
+    /** The page's own loads, one after the other, with what each asked for. */
+    const page = (table: ReturnType<typeof api>) => {
+      const settled: SettledCases = new Map();
+      return async () => {
+        table.calls.length = 0;
+        const answer = await loadServices(table as never, [HOME], id(9), undefined, settled);
+        if (answer === 'pending' || !answer.ok) throw new Error('expected data');
+        const asked = table.calls.filter((one) => one === 'listCaseServiceRequests').length;
+        return { open: answer.data.open, ended: answer.data.ended, asked };
+      };
+    };
+
+    it('does not ask again for a case that has no request and cannot get one, until it is old or changed', async () => {
       vi.useFakeTimers();
-      let version = 1;
+      let draft = { version: 1, status: 'DRAFT' };
       const table = api({
         listDiagnosticCases: () => ({
           cases: [
-            { ...oneCase(10, '2026-01-01T00:00:00Z'), version },
+            { ...oneCase(10, '2026-01-01T00:00:00Z'), ...draft },
             oneCase(11, '2026-01-02T00:00:00Z'),
-            oneCase(12, '2026-01-03T00:00:00Z'),
+            { ...oneCase(12, '2026-01-03T00:00:00Z'), status: 'CLOSED' },
+            { ...oneCase(13, '2026-01-04T00:00:00Z'), status: 'A_NEW_WORD' },
           ],
         }),
-        listCaseServiceRequests: ({ query }) => {
-          const { diagnostic_case_id } = query as { diagnostic_case_id: string };
-          if (diagnostic_case_id === id(10)) return { service_requests: [] };
-          const state = diagnostic_case_id === id(11) ? 'CANCELLED' : 'MATCHING';
-          return { service_requests: [request(20, state, '2026-01-05T00:00:00Z')] };
-        },
+        listCaseServiceRequests: ({ query }) => ({
+          service_requests:
+            (query as { diagnostic_case_id: string }).diagnostic_case_id === id(12)
+              ? [request(20, 'CANCELLED', '2026-01-05T00:00:00Z')]
+              : [],
+        }),
       });
-      const settled: SettledCases = new Map();
-      const again = async () => {
-        table.calls.length = 0;
-        const answer = await loadServices(table as never, [HOME], id(9), undefined, settled);
-        return { answer, asked: table.calls.filter((one) => one === 'listCaseServiceRequests') };
-      };
+      const again = page(table);
       const first = await again();
-      expect(first.asked).toHaveLength(3);
+      expect(first.asked).toBe(4);
+      // the draft is left alone; the bookable case, the one with a request and the unknown status are not
       const second = await again();
-      expect(second.asked).toHaveLength(1);
-      expect(second.answer).toEqual(first.answer);
-      version = 2;
-      expect((await again()).asked).toHaveLength(2);
+      expect(second.asked).toBe(3);
+      expect([second.open, second.ended]).toEqual([first.open, first.ended]);
+      draft = { version: 2, status: 'CUSTOMER_DECISION' };
+      expect((await again()).asked).toBe(4);
+      expect((await again()).asked).toBe(4);
+      draft = { version: 3, status: 'CLOSED' };
+      expect((await again()).asked).toBe(4);
+      expect((await again()).asked).toBe(3);
       vi.advanceTimersByTime(SETTLED_MS);
-      expect((await again()).asked).toHaveLength(3);
+      expect((await again()).asked).toBe(4);
+    });
+
+    it('shows a request made elsewhere for a case whose version did not move', async () => {
+      let booked = false;
+      const again = page(
+        api({
+          listDiagnosticCases: () => ({ cases: [oneCase(10, '2026-01-01T00:00:00Z')] }),
+          listCaseServiceRequests: () => ({
+            service_requests: booked ? [request(20, 'MATCHING', '2026-01-05T00:00:00Z')] : [],
+          }),
+        }),
+      );
+      expect((await again()).open).toMatchObject([{ kind: 'case', key: id(10) }]);
+      booked = true;
+      expect((await again()).open).toMatchObject([{ kind: 'request', key: id(20) }]);
+    });
+
+    it('shows the new visit of a request whose earlier visit was cancelled', async () => {
+      let visit = { id: id(30), state: 'CANCELLED' };
+      const again = page(
+        api({
+          listDiagnosticCases: () => ({ cases: [oneCase(10, '2026-01-01T00:00:00Z')] }),
+          listCaseServiceRequests: () => ({
+            service_requests: [request(20, 'SCHEDULED', '2026-01-05T00:00:00Z')],
+          }),
+          getServiceRequest: () => ({
+            ...request(20, 'SCHEDULED', '2026-01-05T00:00:00Z'),
+            current_appointment_id: visit.id,
+          }),
+          getAppointment: () => ({
+            ...visit,
+            service_request_id: id(20),
+            window_starts_at: '2026-02-01T15:00:00Z',
+            window_ends_at: '2026-02-01T17:00:00Z',
+          }),
+          listWorkOrdersForServiceRequest: () => ({ work_orders: [] }),
+        }),
+      );
+      const cancelled = await again();
+      expect([cancelled.open.length, cancelled.ended.length]).toEqual([0, 1]);
+      visit = { id: id(31), state: 'SCHEDULED' };
+      const renewed = await again();
+      expect([renewed.open.length, renewed.ended.length]).toEqual([1, 0]);
     });
   });
 
