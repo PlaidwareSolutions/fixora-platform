@@ -97,9 +97,11 @@ describe('the home’s queue sections (D-2, D-3)', () => {
   });
 
   it('the AI review tile shows the server’s count, and says "or more" at the read’s bound', () => {
-    expect(markupOf(<ReviewTile state={ready(4)} />)).toContain('(4 open)');
+    expect(markupOf(<ReviewTile state={ready(4)} />)).toContain(
+      'data-testid="review-count">4 open<',
+    );
     expect(markupOf(<ReviewTile state={ready(REVIEW_COUNT_BOUND)} />)).toContain(
-      `(${String(REVIEW_COUNT_BOUND)} or more open)`,
+      `data-testid="review-count">${String(REVIEW_COUNT_BOUND)} or more open<`,
     );
     const loading = markupOf(<ReviewTile state={{ phase: 'loading' }} />);
     expect(loading).toContain('href="/ops/ai-review"');
@@ -241,7 +243,9 @@ describe('no invented threshold (OD-W8-05 open)', () => {
   it('no colour, "overdue", "at risk", "SLA" or "target" in the queue screens', () => {
     for (const text of sources) {
       const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      expect(code).not.toMatch(/overdue|at risk|\bSLA\b|target|className="(?!notice)/i);
+      expect(code).not.toMatch(/overdue|at risk|\bSLA\b|target/i);
+      // a class is fixed layout: none is computed from a case, and no tone is given to one
+      expect(code).not.toMatch(/className=\{|style=|data-tone/);
       expect(code).not.toMatch(/\b(red|amber|green|yellow)\b/i);
     }
   });

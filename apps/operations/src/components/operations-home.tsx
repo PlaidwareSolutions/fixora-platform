@@ -1,7 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-
 import {
   CLAIM_READ_PERMISSION,
   COMPLAINT_READ_PERMISSION,
@@ -16,6 +14,66 @@ import {
 } from '../lib/access';
 import { useShell } from '../lib/shell-context';
 import { QueueOverview } from './queues/queue-overview';
+import { Tile } from './tile';
+
+const SECTIONS = [
+  {
+    permission: CREDENTIAL_REVIEW_PERMISSION,
+    href: '/ops/credentials',
+    title: 'Credential review queue',
+    icon: 'badge',
+    note: 'Technicians and companies waiting for a check',
+    testId: undefined,
+  },
+  {
+    permission: DISPATCH_EXCEPTION_PERMISSION,
+    href: '/ops/dispatch',
+    title: 'Dispatch exceptions',
+    icon: 'route',
+    note: 'Requests that found no technician by themselves',
+    testId: undefined,
+  },
+  {
+    permission: SERVICE_EXCEPTION_PERMISSIONS,
+    href: '/ops/exceptions',
+    title: 'Service exceptions',
+    icon: 'alert',
+    note: 'Jobs that stopped and need a person',
+    testId: 'exceptions-prompt',
+  },
+  {
+    permission: CLAIM_READ_PERMISSION,
+    href: '/ops/claims',
+    title: 'Claims',
+    icon: 'file',
+    note: 'What a customer asks to be put right',
+    testId: undefined,
+  },
+  {
+    permission: COMPLAINT_READ_PERMISSION,
+    href: '/ops/complaints',
+    title: 'Complaints',
+    icon: 'message',
+    note: 'What went wrong, and the answer given',
+    testId: undefined,
+  },
+  {
+    permission: INCIDENT_READ_PERMISSION,
+    href: '/ops/incidents',
+    title: 'Incidents',
+    icon: 'siren',
+    note: 'Safety and damage reports',
+    testId: undefined,
+  },
+  {
+    permission: PAYMENT_STAFF_READ_PERMISSION,
+    href: '/ops/payments',
+    title: 'Payments',
+    icon: 'wallet',
+    note: 'Charges, refunds and payouts to look at',
+    testId: undefined,
+  },
+] as const;
 
 /**
  * The Operations home's content (founder round 32): the gate admits a holder of either surface's key,
@@ -31,50 +89,32 @@ import { QueueOverview } from './queues/queue-overview';
  */
 export function OperationsHome() {
   const { permissions = [] } = useShell();
+  const sections = SECTIONS.filter((section) => holdsAny(permissions, section.permission));
   return (
     <>
-      <h1>Operations</h1>
       <QueueOverview
         queues={holdsAny(permissions, OPS_QUEUE_PERMISSION)}
         reviews={holdsAny(permissions, DIAGNOSIS_REVIEW_PERMISSION)}
       />
-      {holdsAny(permissions, CREDENTIAL_REVIEW_PERMISSION) ? (
-        <p>
-          <Link href="/ops/credentials">Credential review queue</Link>
-        </p>
-      ) : null}
-      {holdsAny(permissions, DISPATCH_EXCEPTION_PERMISSION) ? (
-        <p>
-          <Link href="/ops/dispatch">Dispatch exceptions</Link>
-        </p>
-      ) : null}
-      {holdsAny(permissions, SERVICE_EXCEPTION_PERMISSIONS) ? (
-        <p data-testid="exceptions-prompt">
-          <Link href="/ops/exceptions">Service exceptions</Link>: records the server says a person
-          must look at (needs-person records, refused completions, rejection paths awaiting
-          confirmation, work orders whose assignment ended, job failures).
-        </p>
-      ) : null}
-      {holdsAny(permissions, CLAIM_READ_PERMISSION) ? (
-        <p>
-          <Link href="/ops/claims">Claims</Link>
-        </p>
-      ) : null}
-      {holdsAny(permissions, COMPLAINT_READ_PERMISSION) ? (
-        <p>
-          <Link href="/ops/complaints">Complaints</Link>
-        </p>
-      ) : null}
-      {holdsAny(permissions, INCIDENT_READ_PERMISSION) ? (
-        <p>
-          <Link href="/ops/incidents">Incidents</Link>
-        </p>
-      ) : null}
-      {holdsAny(permissions, PAYMENT_STAFF_READ_PERMISSION) ? (
-        <p>
-          <Link href="/ops/payments">Payments</Link>
-        </p>
-      ) : null}
+      {sections.length === 0 ? null : (
+        <section aria-label="Work areas">
+          <div className="section-title">
+            <h2>Work areas</h2>
+          </div>
+          <ul className="grid">
+            {sections.map((section) => (
+              <li key={section.href} data-testid={section.testId}>
+                <Tile
+                  href={section.href}
+                  icon={section.icon}
+                  title={section.title}
+                  note={section.note}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

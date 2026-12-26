@@ -1,7 +1,62 @@
 'use client';
 
+import { ROLE_LABEL, ROLE_NOTE, type OrgView, offersSection } from '../lib/org-context';
+import { ROUTES } from '../lib/routes';
 import { StateView } from './state-view';
-import { ROLE_LABEL, ROLE_NOTE, type OrgView } from '../lib/org-context';
+import { Tile } from './tile';
+
+/** The ways on from the dashboard, in the order a company meets them. Presentation only. */
+const GROUPS = [
+  {
+    title: 'Work',
+    sections: [
+      { href: ROUTES.jobs, icon: 'briefcase', title: 'Jobs', note: 'How many, and how far along' },
+      { href: ROUTES.payouts, icon: 'wallet', title: 'Payouts', note: 'What Fixora has paid out' },
+      {
+        href: ROUTES.availability,
+        icon: 'calendar',
+        title: 'Availability',
+        note: 'When your technicians can work',
+      },
+    ],
+  },
+  {
+    title: 'People',
+    sections: [
+      {
+        href: ROUTES.technicians,
+        icon: 'team',
+        title: 'Technicians',
+        note: 'Your team and their progress',
+      },
+      { href: ROUTES.team, icon: 'key', title: 'Team and roles', note: 'Who can do what here' },
+    ],
+  },
+  {
+    title: 'Company',
+    sections: [
+      {
+        href: ROUTES.profile,
+        icon: 'building',
+        title: 'Company profile',
+        note: 'Your name and your agreement',
+      },
+      {
+        href: ROUTES.serviceZones,
+        icon: 'pin',
+        title: 'Service areas',
+        note: 'The places you serve',
+      },
+      {
+        href: ROUTES.credentials,
+        icon: 'badge',
+        title: 'Credentials',
+        note: 'Licences and certificates',
+      },
+      { href: ROUTES.insurance, icon: 'shield', title: 'Insurance', note: 'Your policies' },
+    ],
+  },
+] as const;
 
 /** What the dashboard shows for each organization view (FIX-CON-001 D-4, D-9). Presentation only. */
 export function OrganizationView({
@@ -47,11 +102,39 @@ export function OrganizationView({
     case 'ready':
       return (
         <>
-          <h1 data-testid="organization-name">{view.name}</h1>
-          <p>
-            Your role: <span data-testid="organization-role">{ROLE_LABEL[view.role]}</span>
-          </p>
+          <div className="page-head">
+            <div>
+              <h1 data-testid="organization-name">{view.name}</h1>
+              <p className="lead">
+                Your role: <span data-testid="organization-role">{ROLE_LABEL[view.role]}</span>
+              </p>
+            </div>
+          </div>
           {ROLE_NOTE[view.role] === undefined ? null : <p>{ROLE_NOTE[view.role]}</p>}
+          {GROUPS.map((group) => {
+            const sections = group.sections.filter((section) =>
+              offersSection(view.role, section.href),
+            );
+            return sections.length === 0 ? null : (
+              <section key={group.title} aria-label={group.title}>
+                <div className="section-title">
+                  <h2>{group.title}</h2>
+                </div>
+                <ul className="grid">
+                  {sections.map((section) => (
+                    <li key={section.href}>
+                      <Tile
+                        href={section.href}
+                        icon={section.icon}
+                        title={section.title}
+                        note={section.note}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
         </>
       );
   }
