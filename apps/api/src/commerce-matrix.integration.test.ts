@@ -169,7 +169,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (32 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (33 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -991,9 +991,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (32 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 32 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 33 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(32);
+    expect(ROWS).toHaveLength(33);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [

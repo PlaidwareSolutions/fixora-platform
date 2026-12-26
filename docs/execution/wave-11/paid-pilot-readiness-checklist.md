@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 288 lines below, **22 are met, 251 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 290 lines below, **22 are met, 253 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -434,6 +434,8 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-83 | G-COM-005-23: a payout the provider was too busy for stays stuck when whoever released it also asked for a check of its disputes, or closed an item about one | Engineering | blocking | "Blocks live keys". No money moves. The runbook says how to avoid it. No way out is built |
 | Z-84 | G-COM-005-24: a new card can be charged although the old, wrong hold is reported as charged afterwards | Engineering | blocking | "Blocks live keys". Reproduced in review. The homeowner could pay twice, if the provider contradicts itself. Staff see it on the first payment only. Not built |
 | Z-85 | G-COM-005-25: a raise, a charge or a refund the provider did not take can be sent again without a time limit | Engineering | blocking | "Blocks live keys". Reproduced in review. After 24 hours the provider may treat it as a new request, so money can move twice if the first one did arrive. The page warns staff; nothing stops it. Not built |
+| Z-90 | G-COM-005-27: a wrong hold can be ended and a new card held when only a dispute says the old one was charged | Engineering | blocking | "Blocks live keys". Reproduced in review. It needs a provider that contradicts itself. Not built |
+| Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
 
 ## 14. Refusals that stay
 
