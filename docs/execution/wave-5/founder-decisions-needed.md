@@ -265,7 +265,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 **Decided 2026-11-16 (founder, round 17): option A. Only staff open an incident, from a closed reason list the founder and counsel approve before use; nothing opens one automatically and no consequence, eligibility effect or notification follows. Reporting by technicians or homeowners is designed once counsel names the categories.**
 
-**Amended 2026-12-26 (a part-owner):** staff are alerted and a case opens for them (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`). Nothing else follows: no consequence, no eligibility effect, and no message to a customer, technician or contractor.
+**Amended 2026-12-26 (a part-owner, who answered "yes"):** an injury or safety incident alerts staff and opens a case for them (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`). Opening one for every recorded incident is engineering's reading. The rest of the founder's decision of 2026-11-16 above is unchanged: no consequence, eligibility effect or other notification follows.
 
 - **Question.** `OpenIncident` exists in the Trust & Risk specification with no definition. What is an incident (for example a hazard found on site, an injury, property damage), who may open one (technician, homeowner, staff), what categories and severities exist, what is the relation to `SAFETY_ESCALATED` and to claims (Wave 6), and what follows?
 - **Blocks.** FIX-RISK-007 and any incident entry point in a screen.
