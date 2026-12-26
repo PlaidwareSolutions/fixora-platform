@@ -1,0 +1,514 @@
+/* The Fixora glass theme (Client Standard section 24), carried over from the founder's mobile design:
+   colours, radii, buttons, cards and the page background of its `glass.dart` and theme. Each app
+   imports it AFTER its own globals.css, so it restyles the existing markup and changes no behaviour.
+   Manrope: SIL Open Font License 1.1, fonts/OFL.txt. */
+@font-face {
+  font-family: 'Manrope';
+  src: url('./fonts/Manrope.ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: swap;
+}
+:root {
+  color-scheme: light dark;
+  --text: #142e2a;
+  --muted: #465a52;
+  --accent: #086450;
+  --on-accent: #ffffff;
+  --surface: #faf9f5;
+  --line: rgb(20 46 42 / 0.16);
+  --field-line: #6b8079;
+  --card: linear-gradient(135deg, rgb(255 255 255 / 0.92), rgb(250 255 252 / 0.6));
+  --card-line: rgb(255 255 255 / 0.93);
+  --card-shadow: 0 6px 18px rgb(4 64 54 / 0.09);
+  --field: rgb(255 255 255 / 0.85);
+  --button: linear-gradient(#0f7a63, #086450 45%, #075449);
+  --button-ring: rgb(8 84 73 / 0.22);
+  --quiet: rgb(255 255 255 / 0.62);
+  --quiet-text: #075449;
+  --page: linear-gradient(135deg, #c5f4e7, #eff8f3 37%, #f9f6ef 72%, #cdebe8);
+  --bloom-a: rgb(118 227 205 / 0.53);
+  --bloom-b: rgb(143 202 217 / 0.4);
+  --bloom-c: rgb(255 207 162 / 0.33);
+  --bar: linear-gradient(#3f625b, #11332f);
+  font-family:
+    'Manrope',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  background: var(--surface);
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #edf7f2;
+    --muted: #b5cbc3;
+    --accent: #91e1bf;
+    --on-accent: #062c28;
+    --surface: #10201e;
+    --line: rgb(237 247 242 / 0.18);
+    --field-line: #8aa79e;
+    --card: linear-gradient(135deg, rgb(51 87 80 / 0.56), rgb(23 47 48 / 0.6));
+    --card-line: rgb(215 255 245 / 0.22);
+    --card-shadow: 0 6px 18px rgb(0 5 8 / 0.24);
+    --field: rgb(33 64 64 / 0.7);
+    --button: linear-gradient(#c4f6e4, #65e7bf 48%, #5cd9b3);
+    --button-ring: rgb(6 44 40 / 0.5);
+    --quiet: rgb(63 135 123 / 0.26);
+    --quiet-text: #aaf6df;
+    --page: linear-gradient(135deg, #123d38, #0a2122 37%, #101d24 72%, #153c39);
+    --bloom-a: rgb(33 227 180 / 0.26);
+    --bloom-b: rgb(61 158 171 / 0.15);
+    --bloom-c: rgb(48 239 196 / 0.13);
+    --bar: linear-gradient(#315450, #0d2424);
+  }
+}
+/* the page: the design's diagonal wash and three soft lights, fixed behind the content */
+body {
+  min-height: 100vh;
+}
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(circle at 98% 24%, var(--bloom-a), transparent 68vmax),
+    radial-gradient(circle at 0% 64%, var(--bloom-b), transparent 60vmax),
+    radial-gradient(circle at 95% 94%, var(--bloom-c), transparent 64vmax), var(--page);
+}
+a {
+  color: var(--accent);
+  font-weight: 700;
+}
+h1,
+h2,
+h3 {
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+h1 {
+  font-size: 1.75rem;
+}
+h2 {
+  font-size: 1.3125rem;
+}
+h3 {
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+}
+/* header: the logo, then glass pills */
+header.shell {
+  border-bottom: 0;
+  max-width: 72rem;
+  margin: 0 auto;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.brand::before {
+  content: '';
+  width: 1.75rem;
+  height: 1.75rem;
+  background: var(--accent);
+  mask: var(--mark) center / contain no-repeat;
+}
+:root {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2.2 12.2 12 4l9.8 8.2' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M17 4.2h2.4v5H17z'/%3E%3Cpath fill-rule='evenodd' d='M8.6 13.6h6.8v7H8.6zm2.3 2.2v2.4h2.2v-2.4z'/%3E%3C/svg%3E");
+}
+header.shell ul {
+  gap: 0.375rem;
+}
+header.shell li > a,
+header.shell li > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  box-sizing: border-box;
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  background: var(--quiet);
+  box-shadow: none;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+header.shell li > a:hover,
+header.shell li > button:hover {
+  color: var(--accent);
+}
+header.shell a[aria-current='page'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* glass cards: every block the screens already group their content in */
+.state,
+.profile,
+.notice-box,
+.pwa-notice,
+main fieldset,
+main table {
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.state,
+.profile,
+.notice-box,
+.pwa-notice,
+main fieldset {
+  padding: 1rem 1.125rem;
+}
+main table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+main th,
+main td {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 0.625rem 0.875rem;
+}
+main tr:last-child > th,
+main tr:last-child > td {
+  border-bottom: 0;
+}
+/* buttons: the design's pills */
+button {
+  min-height: 48px;
+  padding: 0.5rem 1.375rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--button);
+  box-shadow: 0 0 0 3px var(--button-ring);
+  color: var(--on-accent);
+  font-weight: 800;
+}
+button.secondary,
+.pwa-actions button.secondary {
+  border-color: var(--field-line);
+  background: var(--quiet);
+  box-shadow: none;
+  color: var(--quiet-text);
+}
+label,
+legend {
+  font-weight: 700;
+}
+input,
+select,
+textarea {
+  border: 1px solid var(--field-line);
+  border-radius: 16px;
+  background: var(--field);
+  color: var(--text);
+}
+input:not([type='radio'], [type='checkbox']),
+select,
+textarea {
+  min-height: 48px;
+  padding: 0.625rem 0.875rem;
+}
+input[type='radio'],
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+/* the bottom bar of the phone design. The links stay in the one Main navigation, in their order; a
+   link marked `dock` is only placed at the bottom of a phone screen. `data-slot` 3 is the raised one. */
+:root {
+  --i-home: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4 11.5 12 5l8 6.5M6 10.5V20h12v-9.5M10 20v-5h4v5'/%3E%3C/svg%3E");
+  --i-property: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M6 3.5h12v17H6zM9.5 8h5M9.5 12h5M9.5 16h3'/%3E%3C/svg%3E");
+  --i-add: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M12 5v14M5 12h14'/%3E%3C/svg%3E");
+  --i-history: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4.5 5v4.5H9M5 9.5a8 8 0 1 1-1 4M12 8v4.5l3 2'/%3E%3C/svg%3E");
+  --i-account: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' cx='12' cy='8' r='3.7'/%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4.5 20c.6-4 3.6-6 7.500-6s6.900 2 7.500 6'/%3E%3C/svg%3E");
+  --i-tools: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M14.500 6.500a4 4 0 0 1 5-3l-2.500 2.500 1 2 2 .5 1-1.500a4 4 0 0 1-5.500 4L8 18.500a1.800 1.800 0 0 1-2.700-2.700z'/%3E%3C/svg%3E");
+  --i-inbox: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4 13l2.500-8h11L20 13v6H4zM4 13h4.500l1 2.500h5l1-2.500H20'/%3E%3C/svg%3E");
+  --i-calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4.500 6h15v14h-15zM4.500 10.500h15M8.500 3.500V7M15.500 3.500V7'/%3E%3C/svg%3E");
+  --i-wallet: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4 6.500h14v3M4 6.500v12h16v-9H4M16 14h.5'/%3E%3C/svg%3E");
+}
+.dock[data-icon='home'] {
+  --icon: var(--i-home);
+}
+.dock[data-icon='property'] {
+  --icon: var(--i-property);
+}
+.dock[data-icon='add'] {
+  --icon: var(--i-add);
+}
+.dock[data-icon='history'] {
+  --icon: var(--i-history);
+}
+.dock[data-icon='account'] {
+  --icon: var(--i-account);
+}
+.dock[data-icon='tools'] {
+  --icon: var(--i-tools);
+}
+.dock[data-icon='inbox'] {
+  --icon: var(--i-inbox);
+}
+.dock[data-icon='calendar'] {
+  --icon: var(--i-calendar);
+}
+.dock[data-icon='wallet'] {
+  --icon: var(--i-wallet);
+}
+.dock > a::before {
+  content: '';
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-right: 0.375rem;
+  background: currentcolor;
+  mask: var(--icon) center / contain no-repeat;
+}
+@media (max-width: 47.99rem) {
+  .has-dock {
+    --dock: min(22rem, 100vw - 1.5rem);
+    scroll-padding-bottom: 7rem;
+  }
+  .has-dock main,
+  .has-dock:not(:has(.shell-footer)) main {
+    padding-bottom: 7rem;
+  }
+  .has-dock .shell-footer {
+    padding-bottom: 7rem;
+  }
+  .has-dock nav::before {
+    content: '';
+    position: fixed;
+    z-index: 10;
+    bottom: max(0.5rem, env(safe-area-inset-bottom));
+    left: calc(50% - var(--dock) / 2);
+    width: var(--dock);
+    height: 3.75rem;
+    border-radius: 999px;
+    background: var(--bar);
+    mask: radial-gradient(circle 2.1rem at 50% 0.35rem, transparent 97%, #000);
+  }
+  .has-dock li.dock {
+    position: fixed;
+    z-index: 11;
+    bottom: max(0.5rem, env(safe-area-inset-bottom));
+    left: calc(50% + (var(--slot) - 3.5) * var(--dock) * 0.192);
+    width: calc(var(--dock) * 0.192);
+    height: 3.75rem;
+  }
+  .has-dock li.dock > a {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #e1efeb;
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+  .has-dock li.dock > a::before {
+    margin: 0;
+  }
+  .has-dock li.dock > a[aria-current='page'] {
+    color: #9cffe2;
+    font-weight: 800;
+  }
+  .has-dock li.dock[data-slot='3'] > a {
+    justify-content: flex-end;
+    padding-bottom: 0.375rem;
+    box-sizing: border-box;
+  }
+  .has-dock li.dock[data-slot='3'] > a::before {
+    position: absolute;
+    top: -1.25rem;
+    width: 3rem;
+    height: 3rem;
+    background: #063f38;
+    mask: var(--icon) center / 1.625rem no-repeat;
+  }
+  .has-dock li.dock[data-slot='3']::before {
+    content: '';
+    position: absolute;
+    top: -1.25rem;
+    left: calc(50% - 1.5rem);
+    width: 3rem;
+    height: 3rem;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #b9ffec, #53e8bd, #31b398);
+    box-shadow: 0 5px 12px rgb(1 57 50 / 0.4);
+  }
+  .has-dock li.dock > a:focus-visible {
+    outline-color: #9cffe2;
+    border-radius: 1rem;
+  }
+}
+.dock[data-slot='1'] {
+  --slot: 1;
+}
+.dock[data-slot='2'] {
+  --slot: 2;
+}
+.dock[data-slot='3'] {
+  --slot: 3;
+}
+.dock[data-slot='4'] {
+  --slot: 4;
+}
+.dock[data-slot='5'] {
+  --slot: 5;
+}
+/* the hero card: words on the left, the house on the right */
+.hero {
+  position: relative;
+  overflow: hidden;
+  min-height: 11.5rem;
+  margin: 1rem 0;
+  padding: 1.5rem 1.25rem;
+  box-sizing: border-box;
+  border: 1px solid var(--card-line);
+  border-radius: 28px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.hero > :not(.house) {
+  position: relative;
+  max-width: 13rem;
+}
+.hero h2,
+.hero h1 {
+  margin-top: 0;
+  font-size: 2rem;
+}
+.house {
+  position: absolute;
+  right: -0.75rem;
+  bottom: 0;
+  width: min(12rem, 48%);
+}
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 1.375rem;
+  border-radius: 999px;
+  background: var(--button);
+  box-shadow: 0 0 0 3px var(--button-ring);
+  color: var(--on-accent);
+  font-weight: 800;
+  text-decoration: none;
+}
+.card {
+  margin: 1rem 0;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.card > :first-child {
+  margin-top: 0;
+}
+.card > :last-child {
+  margin-bottom: 0;
+}
+/* menus wrap instead of widening the page */
+header.shell {
+  position: relative;
+  flex-wrap: wrap;
+}
+header.shell ul {
+  flex-wrap: wrap;
+}
+.brand,
+header.shell li > a,
+header.shell li > button {
+  white-space: nowrap;
+}
+@media (max-width: 47.99rem) {
+  /* sign out sits at the top right, beside the logo */
+  .has-dock header.shell li:last-child > button {
+    position: absolute;
+    top: 0.75rem;
+    right: 1rem;
+  }
+}
+/* details: a small quiet label over a strong value */
+main dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+main dd {
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+main > dl,
+main > section > dl {
+  margin: 1rem 0;
+  padding: 1rem 1.125rem 0.25rem;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+/* a link alone in its paragraph is a quiet pill; alone in its list item, a glass row with an arrow */
+main p > a:only-child:not(.button) {
+  padding: 0 1.125rem;
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  background: var(--quiet);
+  color: var(--quiet-text);
+  text-decoration: none;
+}
+main ul:has(> li > a:only-child) {
+  padding: 0;
+  list-style: none;
+}
+main li > a:only-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 52px;
+  margin: 0.5rem 0;
+  padding: 0.25rem 1.125rem;
+  box-sizing: border-box;
+  border: 1px solid var(--card-line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  color: var(--text);
+  text-decoration: none;
+}
+main li > a:only-child::after {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid var(--accent);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.card ul {
+  padding: 0;
+  list-style: none;
+}
+.card p {
+  margin: 0.5rem 0;
+}
