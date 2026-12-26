@@ -299,7 +299,8 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       await enter(page, screen.path, screen.me, screen.handler());
       await expect(h1(page, screen.heading)).toBeVisible();
       await expect(reading(page)).toHaveCount(0);
-      if (screen.guard !== undefined) await expect(page.getByText(screen.guard)).toBeVisible();
+      if (screen.guard !== undefined)
+        await expect(page.getByText(screen.guard).first()).toBeVisible();
       await axe(page);
 
       // offline: actions off, a notice

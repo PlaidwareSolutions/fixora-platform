@@ -254,7 +254,7 @@ test.describe('the analytics screens (FIX-MGMT-011)', () => {
     await settled(page, READ_ONE);
     await expect(page.locator('#define-metric-reason')).toHaveValue('');
     const second = await review(page, 'define-metric', 'Meaning changed in review');
-    await expect(second).toContainText('This records version 2 of');
+    await expect(second).toContainText('This puts into use version 2 of');
     await expect(second).toContainText('The figures of version 1 are kept');
     await confirm(page, 'define-metric', 'Version 2 of Manual dispatches is in use');
     expect(analytics.commands()[1]?.body).toEqual({
