@@ -20,7 +20,7 @@ describe('ConfirmationFacts', () => {
   it('says plainly when the command records no reason, and never offers one', () => {
     const shown = html(null, false);
     expect(shown).toContain('data-fact="no-reason"');
-    expect(shown).toContain('This command records no reason');
+    expect(shown).toContain('No reason is recorded');
     expect(shown).not.toContain('data-fact="reason"');
   });
 

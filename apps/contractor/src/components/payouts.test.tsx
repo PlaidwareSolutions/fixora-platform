@@ -47,8 +47,16 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup).toContain('<caption>Payouts to your company</caption>');
     expect(markup).toContain('The payout did not go through. Contact Fixora support');
     expect(markup).toContain('82.00 USD');
-    expect(markup).toContain('As Fixora answered at');
+    expect(markup).toContain('Updated');
     expect(markup).toContain('data-testid="payouts-export"');
+  });
+
+  it('a work order shows its short reference and opens to the whole one, not only on hover', () => {
+    const markup = body({ kind: 'current', report: report([row]) });
+    expect(markup).toMatch(
+      new RegExp(`<summary><code>66666666</code></summary><code>${row.work_order_id}</code>`),
+    );
+    expect(markup).not.toContain('title=');
   });
 
   it('a state newer than this app reads as words with its code, and the rest of the report stays (D-10)', () => {
@@ -59,12 +67,12 @@ describe('the payouts screen (FIX-CON-010)', () => {
         { ...row, payout_id: '44444444-4444-4444-8444-444444444442' },
       ]),
     });
-    expect(markup).toContain('Status not known <code>ON_REVIEW</code>');
+    expect(markup).toContain('Status not known: On review');
     expect(markup).toContain('The payout did not go through. Contact Fixora support');
     expect(markup.match(/82\.00 USD/g)).toHaveLength(2);
     expect(markup).toContain('data-testid="payouts-export"');
     // the code stands beside unknown words only
-    expect(markup).not.toContain('<code>FAILED</code>');
+    expect(markup).not.toContain('FAILED</');
   });
 
   it('none recorded: the empty state, and nothing to export (G-COM-002-6)', () => {
@@ -77,7 +85,7 @@ describe('the payouts screen (FIX-CON-010)', () => {
     for (const reason of ['offline', 'read_failed', 'checking'] as const) {
       const markup = body({ kind: 'stale', report: report([row]), reason });
       expect(markup).toContain('Not current.');
-      expect(markup).toContain('2026-12-01, 14:05 UTC');
+      expect(markup).toContain('Dec 1, 2026, 2:05 PM UTC');
       expect(markup).not.toContain('payouts-export');
       expect(markup).not.toContain('payouts-current');
       expect(markup).toContain('82.00 USD');

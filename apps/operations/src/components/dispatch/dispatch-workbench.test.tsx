@@ -196,7 +196,7 @@ describe('assign (D-9)', () => {
     );
     expect(markup).toContain(`value="${TECHNICIAN_ID}"`);
     expect(markup).not.toContain(`value="${OTHER_TECHNICIAN_ID}"`);
-    expect(markup).toContain('Another technician, by identifier');
+    expect(markup).toContain('Another technician, by reference');
     // both candidates are shown in the table, the withdrawn one marked
     expect(markup).toContain(`data-candidate="${OTHER_TECHNICIAN_ID}"`);
     expect(enabledConfirms(markup)).toBe(1);

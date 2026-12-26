@@ -197,7 +197,7 @@ test('AC: the detail shows status, eligibility and credentials as reported; one 
   await expect(page.getByRole('heading', { name: 'Technician 0a1b2c3d', level: 1 })).toBeVisible();
   await expect(page.getByTestId('technician-status').first()).toHaveText('In review');
   await expect(page.getByTestId('eligibility')).toContainText('Not eligible');
-  await expect(page.getByTestId('eligibility')).toContainText('NO_ACTIVE_POLICY');
+  await expect(page.getByTestId('eligibility')).toContainText('No active policy');
   await expect(page.getByTestId('credential-row')).toContainText('Being verified');
   await expect(
     page.locator('section[aria-label="Skills"] [data-state="unavailable"]'),

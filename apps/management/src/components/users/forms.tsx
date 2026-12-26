@@ -34,7 +34,8 @@ import {
   type Outcome,
   applied,
 } from '../common/command';
-import { RefusalNotice } from '../common/refusal-notice';
+import { OutcomeNotice } from '../common/outcome';
+import { plainName } from '../../lib/plain';
 
 /**
  * The confirmed commands of the access screens (FIX-MGMT-012 D-3 to D-6): each states what it will
@@ -64,21 +65,7 @@ export const REQUEST_REPORTS: ActionReportNames = Object.freeze({
 export type UserFormContext = CommonFormContext<UserRefusal>;
 
 export function UserOutcomeView({ outcome }: { readonly outcome: Outcome<UserRefusal> }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={userRefusalCopy(outcome.refusal)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={userRefusalCopy} />;
 }
 
 function ReasonField({
@@ -277,8 +264,8 @@ export function RevokeForm({
       id={id}
       reportAs={twoPerson ? 'propose_role_revocation' : 'revoke_role'}
       operation={twoPerson ? 'proposeRoleChange' : 'revokeRole'}
-      title={`${twoPerson ? 'Propose taking' : 'Take'} the role ${assignment.role_key} away`}
-      reasonLabel={`Reason to take ${assignment.role_key} away`}
+      title={`${twoPerson ? 'Propose taking' : 'Take'} the role ${plainName(assignment.role_key)} away`}
+      reasonLabel={`Reason to take ${plainName(assignment.role_key)} away`}
       statement={(reason) =>
         twoPerson ? (
           <>
@@ -396,7 +383,7 @@ export function AssignForm({
         <option value="">Choose a role</option>
         {roles.map((option) => (
           <option key={option.role_key} value={option.role_key}>
-            {option.role_key} ({option.role_kind}
+            {plainName(option.role_key)} ({option.role_kind}
             {pathOf(option.role_kind) === 'two_person' ? ', needs a second person' : ''})
           </option>
         ))}
@@ -460,7 +447,7 @@ export function RevealForm({
           data.contact_addresses.length === 0 ? (
             <p>This person has no contact address.</p>
           ) : (
-            <dl data-testid="revealed">
+            <dl className="pairs" data-testid="revealed">
               {data.contact_addresses.map((entry) => (
                 <div key={entry.channel}>
                   <dt>{entry.channel}</dt>

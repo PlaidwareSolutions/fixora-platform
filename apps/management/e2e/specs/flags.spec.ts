@@ -19,6 +19,8 @@ import {
   signOut,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
 
@@ -55,12 +57,14 @@ async function switchPerson(page: Page, fs: FlagsStub, stubs: Stubs, userId: str
 
 const ready = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Feature flags' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: NEW_FLOW })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Example new flow' })).toBeVisible();
+  await openAll(page);
 };
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
@@ -85,12 +89,12 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     const fs = new FlagsStub();
     await enter(page, fs);
     await ready(page);
-    await expect(page.getByTestId('release-control-only')).toContainText(
+    await expect(page.getByTestId('guard')).toContainText(
       'never grants a permission, records consent or replaces a safety',
     );
     await expect(page.getByTestId(`${NEW_FLOW}-rules`)).toHaveText('On for environment staging');
     await expect(page.getByTestId(`${NEW_FLOW}-version`)).toContainText('1, since');
-    await expect(page.getByTestId(`${FRESH}-version`)).toContainText('no state');
+    await expect(page.getByTestId(`${FRESH}-version`)).toContainText('off everywhere');
     await expect(page.getByTestId(`${FRESH}-rules`)).toHaveText(
       'No rule: the flag is off everywhere.',
     );
@@ -147,7 +151,7 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
       'Turns on for 25% of market austin.',
     );
     await expect(page.getByTestId(`${id}-facts`)).toContainText('Start the Austin rollout');
-    await expect(page.getByTestId(`${id}-facts`)).toContainText('power action');
+    await expect(page.getByTestId(`${id}-facts`)).toContainText('sign-in from the last 15 minutes');
     await axe(page);
     await confirm(page, id, 'The change was proposed');
     const [proposed] = fs.commands();
@@ -297,7 +301,9 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     await expect(page.getByTestId(`decline-${rolloutId}-statement`)).toContainText(
       'This withdraws the change of EXAMPLE_NEW_FLOW. Nothing changes',
     );
-    await expect(page.getByTestId(`decline-${rolloutId}-facts`)).not.toContainText('power action');
+    await expect(page.getByTestId(`decline-${rolloutId}-facts`)).not.toContainText(
+      'sign-in from the last 15 minutes',
+    );
     // the proposer was never offered an approval
     await expect(panel(page, `approve-${rolloutId}`)).toHaveCount(0);
     await confirm(page, `decline-${rolloutId}`, 'The proposal was withdrawn');
@@ -415,6 +421,7 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     await confirm(page, `decline-${rolloutId}`, 'The proposal was declined');
     // nothing was typed in this session: the form starts from version 2's rules
     await expect(page.locator(`#${id}-rule-1-environment`)).toHaveValue('dev');
+    await openAll(page);
     await expect(page.getByTestId(`${id}-unchanged`)).toBeVisible();
     await axe(page);
     expect(fs.violations).toEqual([]);

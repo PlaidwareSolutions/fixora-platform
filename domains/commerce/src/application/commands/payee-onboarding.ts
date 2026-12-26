@@ -21,12 +21,14 @@ import {
 } from '../../domain/errors/commerce-application-errors.js';
 import { COMMERCE_WRITE_CONFLICT } from '../../domain/errors/commerce-errors.js';
 import type { PayeeCompanyPort } from '../ports/ports.js';
-import { type HeldKind, heldItemOf, openHeldItem } from './held-asks.js';
+import { type HeldKind, conflictWasClosed, heldItemOf, openHeldItem } from './held-asks.js';
 import { reasonText } from './reason-text.js';
 import {
   type CommerceRuntime,
   type UserActor,
+  notParticipant,
   observed,
+  organizationsOf,
   portUnavailable,
   readId,
   requireDatabase,
@@ -131,6 +133,21 @@ async function requireContractor(
     throw portUnavailable();
   }
   if (!exists) throw new AppError(COMMERCE_PAYEE_NOT_FOUND);
+}
+
+/**
+ * A contractor company, and a staff member who does not belong to it: whoever has the setup address
+ * enters the bank account, so the rule is the one of a payout.
+ */
+export async function requireOutsider(
+  runtime: PayeeOnboardingRuntime,
+  actor: UserActor,
+  payeeOrganizationId: string,
+): Promise<void> {
+  await requireContractor(runtime, payeeOrganizationId);
+  if ((await organizationsOf(runtime, actor.userId)).includes(payeeOrganizationId)) {
+    throw notParticipant();
+  }
 }
 
 /**
@@ -241,7 +258,12 @@ async function handToPerson(
     if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
     // resolved meanwhile by another request: a retry reads how. Two different answers still reach a
     // person: the provider made two accounts (G-COM-002-9)
-    if (intent.resolution !== null && kind !== 'PROVIDER_ANSWER_CONFLICT') return unavailable();
+    if (
+      intent.resolution !== null &&
+      (kind !== 'PROVIDER_ANSWER_CONFLICT' || (await conflictWasClosed(runtime, tx, operationId)))
+    ) {
+      return unavailable();
+    }
     await openHeldItem(runtime, tx, { operationId, paymentId: null }, kind, NAME);
     return held();
   });
@@ -301,7 +323,7 @@ export async function startPayeeOnboardingCommand(
   return observed(runtime, NAME, undefined, async () => {
     const providers = requireProviders(runtime);
     const database: Database = requireDatabase(runtime);
-    await requireContractor(runtime, payeeOrganizationId);
+    await requireOutsider(runtime, actor, payeeOrganizationId);
     const ask = (): Promise<PayeeOnboardingIntent> =>
       database.transaction((tx) =>
         openAsk(runtime, tx, actor, providers.provider, payeeOrganizationId, reason),

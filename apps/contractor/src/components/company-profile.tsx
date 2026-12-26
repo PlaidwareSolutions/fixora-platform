@@ -3,13 +3,14 @@
 import type { ContractorAgreementResponse, ContractorResponse } from '@fixora/api-client';
 import { useEffect, useId, useState } from 'react';
 
-import { AGREEMENT_STATUS_COPY, dateOf, legalNameProblem } from '../lib/agreement';
+import { AGREEMENT_STATUS_COPY, acceptedAt, legalNameProblem } from '../lib/agreement';
 import { useServices } from '../lib/app-context';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { PageHead, RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -70,17 +71,17 @@ export function ProfileForm({
         }}
       />
       {shown === undefined ? null : (
-        <p id={`${id}-problem`} role="alert" data-testid="profile-problem">
+        <p className="problem" id={`${id}-problem`} role="alert" data-testid="profile-problem">
           {shown}
         </p>
       )}
-      <p>
+      <p className="actions">
         <button type="submit" disabled={pending}>
           Save profile
         </button>
       </p>
       {saved ? (
-        <p role="status" data-testid="profile-saved">
+        <p className="done" role="status" data-testid="profile-saved">
           Profile saved.
         </p>
       ) : null}
@@ -102,35 +103,41 @@ export function AgreementPanel({
   const history = agreement.acceptance;
   return (
     <section
+      className="card"
       aria-labelledby="agreement-heading"
       data-testid="agreement"
       data-status={agreement.status}
     >
       <h2 id="agreement-heading">Agreement</h2>
       <p>
-        <strong>{copy.title}</strong>
+        <strong className="mark" data-tone={agreement.status === 'ACCEPTED' ? 'good' : undefined}>
+          {copy.title}
+        </strong>
       </p>
       <p>{copy.body}</p>
       {label === null ? null : (
-        <p>
+        <p className="help">
           Current version: <code data-testid="agreement-version">{label}</code>
         </p>
       )}
       {history === null ? null : (
-        <p data-testid="agreement-acceptance">
-          Accepted version <code>{history.version_label}</code> on {dateOf(history.accepted_at)}.
+        <p className="help" data-testid="agreement-acceptance">
+          Accepted version <code>{history.version_label}</code> on {acceptedAt(history.accepted_at)}
+          .
         </p>
       )}
       {agreement.status === 'PENDING' && label !== null ? (
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            onAccept(label);
-          }}
-        >
-          Accept version {label}
-        </button>
+        <p className="actions">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              onAccept(label);
+            }}
+          >
+            Accept version {label}
+          </button>
+        </p>
       ) : null}
     </section>
   );
@@ -154,7 +161,7 @@ function ProfileSection({ contractorId }: { readonly contractorId: string }) {
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
   const state: ViewState | undefined = failed?.state;
   return (
-    <section aria-labelledby="profile-heading">
+    <section className="card" aria-labelledby="profile-heading">
       <h2 id="profile-heading">Business profile</h2>
       {failed !== undefined && state !== undefined && state !== 'validation' ? (
         <StateView
@@ -260,12 +267,16 @@ export function CompanyProfileScreen() {
     if (allowed) reporter.report({ kind: 'funnel', name: 'profile_viewed', route: ROUTES.profile });
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
-      <h1>Company profile</h1>
-      <ProfileSection contractorId={view.organizationId} />
-      <AgreementSection contractorId={view.organizationId} />
+      <PageHead title="Company profile" lead="Your company's name and its agreement with Fixora." />
+      <div className="pair">
+        <ProfileSection contractorId={view.organizationId} />
+        <div>
+          <AgreementSection contractorId={view.organizationId} />
+        </div>
+      </div>
     </>
   );
 }

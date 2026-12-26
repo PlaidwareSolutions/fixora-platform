@@ -29,12 +29,16 @@ export default function UserPage() {
   return (
     <UsersOnly>
       {userId === undefined ? (
-        <>
+        <section className="empty">
+          <span className="icon-chip" data-icon="search" aria-hidden="true" />
           <h1>That is not an account link</h1>
-          <p>
-            <Link href="/manage/access">All accounts</Link>
-          </p>
-        </>
+          <p>The address may be mistyped or cut short.</p>
+          <div className="actions">
+            <Link className="button" href="/manage/access">
+              All accounts
+            </Link>
+          </div>
+        </section>
       ) : (
         <UserScreen key={userId} userId={userId} />
       )}

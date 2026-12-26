@@ -1,4 +1,4 @@
-# Redelivering one event to one consumer
+# Redelivering one event to one consumer, and starting a parked event again
 
 **Owner:** platform (outbox and worker; G-PLAT-EVT-REDELIVER-1). **Implementation record:** `docs/implementation/G-PLAT-EVT-REDELIVER-1-plan.md`. **Register:** `docs/execution/wave-8/founder-decisions-needed.md`, G-PLAT-EVT-REDELIVER-1.
 
@@ -54,7 +54,7 @@ Use it after the cause is fixed (the database is back, the worker that reads the
 | Answer | Meaning | What to do |
 | --- | --- | --- |
 | 404 `EVENT_REDELIVERY_EVENT_NOT_FOUND` | No outbox row has this id (a delivered row is deleted 30 days after delivery) | Check the id. If the row is gone, see "Past the window" |
-| 409 `EVENT_REDELIVERY_NOT_PUBLISHED` | The dispatcher has not published the row yet; it owns it | Wait, or for a parked row use the dispatcher's retry, not this command |
+| 409 `EVENT_REDELIVERY_NOT_PUBLISHED` | The dispatcher has not published the row yet; it owns it | Wait, or for a parked event use "Starting a parked event again" below |
 | 409 `EVENT_REDELIVERY_EXPIRED` | Recorded (or published, if earlier) at or before 30 days less one hour ago. The age counts from when the event was recorded: the consumer's marker may date from a delivery before the row was marked published | See "Past the window" |
 | 409 `EVENT_REDELIVERY_PENDING` | A request for this event and consumer is still `REQUESTED` | Read that request's outcome first |
 | 400 `EVENT_REDELIVERY_REQUEST_INVALID` | The body is not exactly `event_id`, `consumer`, `reason`, each well formed | Fix the field named in `details.fields` |
@@ -85,6 +85,41 @@ When every consumer that reads the event's version has applied it, the worker al
 **A handler that hangs on something other than SQL.** The request reads `FAILED` / `EVENT_CONSUMER_TIMEOUT` after the timeout, but the abandoned handler keeps its database connection idle in its transaction until it finishes (the statement timeout ends only a running statement). This is the same as on the queue path. It cannot apply the event twice: the marker row of `consumeOnce` is held by that transaction, so a second delivery of the event to that consumer waits on it: it fails at the lock timeout (`FAILED`, nothing applied), or reads `ALREADY_APPLIED` once the first commits. If the connection stays busy, restart the worker.
 
 If the worker stopped between the delivery and writing the outcome, the next run delivers again and the request reads `ALREADY_APPLIED`: the effect happened once; only the label is imprecise.
+
+## Starting a parked event again
+
+(G-PROD-006-2; owner decision of 2026-12-25.) An event the dispatcher could not put on its queue after every attempt is **parked**: `outbox.backlog.parked` counts it, and nothing starts it by itself. `restartParkedEvent` makes it due again. It then goes to **every** consumer, not one; each applies it at most once, also when an attempt that timed out had arrived after all. The event itself is never changed.
+
+**It arrives late, and behind newer events.** When several parked events belong to one record (`entity_type`, `entity_id`), start the oldest first (`first_failed_at` is when it was parked, so this is usually, not always, the oldest event) and check that it is not parked again before the next. A homeowner may get an in-app notice about something up to 30 days old: consider that before you start it, and say in the reason why it is still wanted.
+
+**Who:** the same administrators as above: `event.redeliver` (`platform_admin` only), two factor kinds, a sign-in within the last 15 minutes. Each restart writes an audit row `event.parked.restart` with the operator, the event, how it had failed and the reason.
+
+1. Fix the cause first: Redis answers and `fixora-worker` runs. Otherwise the event is only parked again.
+2. Find the event. The `job_id` is the event id:
+
+   ```sh
+   node scripts/staff/staff-call.mjs call listJobFailures --environment <env> \
+     --query status=open --query job_type=outbox-dispatch
+   ```
+
+3. Start it again (one event for each call; no personal data in the reason):
+
+   ```sh
+   node scripts/staff/staff-call.mjs call restartParkedEvent --environment <env> \
+     --body '{"event_id": "<event_id>", "reason": "<why>"}'
+   ```
+
+4. Run step 2 again after a minute. The restart closes the record; if the event is parked again, the record is open again with the new code.
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| 200 | Started again; the dispatcher publishes it on its next run | Step 4 |
+| 404 `EVENT_RESTART_EVENT_NOT_FOUND` | No event has this id | Check the id |
+| 409 `EVENT_RESTART_NOT_PARKED` | It waits for the dispatcher, someone else started it already, or it was published | Nothing. If one consumer failed it, use `requestEventRedelivery` |
+| 409 `EVENT_RESTART_EXPIRED` | Recorded 30 days less one hour ago, or earlier | See "Past the window" |
+| 400 `EVENT_RESTART_REQUEST_INVALID` | The body is not exactly `event_id` and `reason`, each well formed | Fix the field named in `details.fields` |
+
+**The record is open with `EVENT_RESTART_EXPIRED`:** the event was started again in time, but passed the 30 days before the dispatcher could publish it (the worker was not running). It was not published. See "Past the window".
 
 ## A completed job is missing from the home's service history
 

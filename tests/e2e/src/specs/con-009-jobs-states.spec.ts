@@ -142,6 +142,9 @@ const countOf = (page: Page, label: string) =>
     .filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
     .getByRole('cell');
 
+// times are shown in the viewer's own zone; these steps read them in one
+test.use({ timezoneId: 'UTC' });
+
 test('AC: while the report is read the screen says so, then shows exactly the counts sent', async ({
   page,
   checkAccessibility,
@@ -160,17 +163,18 @@ test('AC: while the report is read the screen says so, then shows exactly the co
   await expect(counts(page)).toHaveCount(0);
   release();
   await expect(page.getByTestId('assignment-counts').getByTestId('count')).toHaveText([
+    // the live count, then the reasons with work, then the zeros
     '2',
-    '0',
-    '0',
     '6',
+    '0',
+    '0',
     '0',
   ]);
   const byState = page.getByTestId('work-order-counts').getByTestId('count');
   await expect(byState).toHaveCount(15);
   await expect(countOf(page, 'Scheduled')).toHaveText('1');
   await expect(countOf(page, 'Closed')).toHaveText('5');
-  await expect(page.getByTestId('report-read-at')).toHaveText('Counted at 2026-11-27, 14:05 UTC.');
+  await expect(page.getByTestId('report-read-at')).toHaveText('Updated Nov 27, 2026, 2:05 PM UTC.');
   // nothing derived: no total, share or ranking appears beside the counts
   await expect(page.locator('main')).not.toContainText(/total|%|rank|score|average/i);
   await checkAccessibility();
@@ -236,7 +240,7 @@ test('AC: the server failing the report (the 500 of the technician-row bound) sh
   await checkAccessibility();
 });
 
-test('AC: a failed "Count again" shows the error, and none of the earlier counts', async ({
+test('AC: a failed "Refresh" shows the error, and none of the earlier counts', async ({
   page,
   checkAccessibility,
 }) => {
@@ -250,7 +254,7 @@ test('AC: a failed "Count again" shows the error, and none of the earlier counts
   await signIn(page);
   await page.goto('/jobs');
   await expect(counts(page)).toHaveCount(20);
-  await page.getByRole('button', { name: 'Count again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.locator('main [data-state="unavailable"]')).toBeVisible();
   await expect(counts(page)).toHaveCount(0);
   // the live region stays, empty: no earlier read time is shown
@@ -294,9 +298,13 @@ test('AC: a status from a newer server is shown as its own unknown row, never dr
   await page.goto('/jobs');
   const rows = page.getByTestId('work-order-counts').getByTestId('count-row');
   await expect(rows).toHaveCount(16);
-  await expect(rows.nth(15)).toHaveAttribute('data-known', 'false');
-  await expect(rows.nth(15).getByRole('rowheader')).toHaveText('Unknown status');
-  await expect(rows.nth(15).getByRole('cell')).toHaveText('3');
+  // exactly one row is unknown: after the known row with work, before the zeros
+  const unknown = page.locator('[data-testid="count-row"][data-known="false"]');
+  await expect(unknown).toHaveCount(1);
+  await expect(unknown.getByRole('rowheader')).toHaveText('Unknown status');
+  await expect(unknown.getByRole('cell')).toHaveText('3');
+  await expect(rows.nth(0).getByRole('rowheader')).toHaveText('Closed');
+  await expect(rows.nth(1)).toHaveAttribute('data-known', 'false');
   await expect(page.locator('main')).not.toContainText('ON_HOLD');
   // the unknown count is not "nothing yet" and moves no known row
   await expect(page.getByTestId('nothing-yet')).toHaveCount(0);
@@ -336,7 +344,7 @@ test('AC: a technician-role member has no Jobs entry, sees the report is not ava
   expect(seen).toEqual([]);
 });
 
-test('review MINOR-3: "Count again" is announced in the same polite region, and the time is machine-readable', async ({
+test('review MINOR-3: "Refresh" is announced in the same polite region, and the time is machine-readable', async ({
   page,
   checkAccessibility,
 }) => {
@@ -350,13 +358,13 @@ test('review MINOR-3: "Count again" is announced in the same polite region, and 
   await signIn(page);
   await page.goto('/jobs');
   const region = page.getByTestId('report-read-at');
-  await expect(region).toHaveText('Counted at 2026-11-27, 14:05 UTC.');
+  await expect(region).toHaveText('Updated Nov 27, 2026, 2:05 PM UTC.');
   await expect(region).toHaveAttribute('role', 'status');
   await expect(region).toHaveAttribute('aria-live', 'polite');
   await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:05:09.000Z');
   const before = await region.elementHandle();
-  await page.getByRole('button', { name: 'Count again' }).click();
-  await expect(region).toHaveText('Counted at 2026-11-27, 14:07 UTC.');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(region).toHaveText('Updated Nov 27, 2026, 2:07 PM UTC.');
   await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:07:30.000Z');
   // the same live region, never remounted, so assistive technology announces the new answer
   expect(await before.evaluate((node) => node.isConnected)).toBe(true);
@@ -380,7 +388,7 @@ test('review MINOR-1: the screen reports job_report_viewed once, with exactly ki
   });
   await page.goto('/jobs');
   await expect(counts(page)).toHaveCount(20);
-  await page.getByRole('button', { name: 'Count again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(counts(page)).toHaveCount(20);
   await expect
     .poll(() => reports.filter((r) => JSON.stringify(r).includes('job_report_viewed')))
@@ -394,4 +402,33 @@ test('review MINOR-2: a 404 on the report still offers a retry', async ({ page }
   await expect(page.locator('main [data-state="not_found"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(counts(page)).toHaveCount(0);
+});
+
+test.describe('for a viewer in New York', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('the time is in their own zone, and the rows at zero open from one button', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    await mock(page, 'contractor_admin', (route) =>
+      answer(route, 200, report({ states: { CLOSED: 1 } })),
+    );
+    await signIn(page);
+    await page.goto('/jobs');
+    await expect(page.getByTestId('report-read-at')).toHaveText(
+      'Updated Nov 27, 2026, 9:05 AM EST.',
+    );
+    // shown: the live count and the one state with work; nothing is dropped from the page
+    await expect(counts(page)).toHaveCount(20);
+    await expect(counts(page).filter({ visible: true })).toHaveCount(2);
+    const all = page.getByRole('button', { name: 'Show all states' });
+    await expect(all).toHaveAttribute('aria-expanded', 'false');
+    await all.click();
+    await expect(all).toHaveAttribute('aria-expanded', 'true');
+    await expect(counts(page).filter({ visible: true })).toHaveCount(20);
+    await checkAccessibility();
+    await all.click();
+    await expect(counts(page).filter({ visible: true })).toHaveCount(2);
+  });
 });

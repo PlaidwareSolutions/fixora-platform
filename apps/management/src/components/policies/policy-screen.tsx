@@ -2,7 +2,7 @@
 
 import type { PolicyVersionDetailResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
-import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import {
@@ -18,6 +18,7 @@ import { readMarkets } from '../../lib/geography/geography-api';
 import { STEP_PERMISSION, stepsFor } from '../../lib/policies/lifecycle';
 import { readVersion } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
+import { plainName, plainParts, plainSetting } from '../../lib/plain';
 import { scopeText } from '../../lib/policies/scope';
 import { seedFromVersion } from '../../lib/policies/seed';
 import {
@@ -28,10 +29,11 @@ import {
 } from '../../lib/policies/use-policies';
 import { valueText } from '../../lib/policies/values';
 import { instantText } from '../../lib/policies/window';
+import { openPanelKey } from '../../lib/use-open';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import { OutcomeView } from './outcome-view';
 import { LifecycleStepForm } from './lifecycle-forms';
 import { PreviewPanel } from './preview-panel';
@@ -123,7 +125,7 @@ function VersionValues({
       live = false;
     };
   }, [deps, versionId]);
-  if (answer === undefined) return <p role="status">Reading the values.</p>;
+  if (answer === undefined) return <Reading>Reading the values.</Reading>;
   if (!answer.ok) {
     return (
       <RefusalNotice
@@ -136,7 +138,7 @@ function VersionValues({
   const entries = Object.entries(answer.data.values);
   return (
     <>
-      <dl data-testid={`values-${versionId}`}>
+      <dl className="pairs" data-testid={`values-${versionId}`}>
         {entries.length === 0 ? (
           <div>
             <dt>Values</dt>
@@ -145,22 +147,28 @@ function VersionValues({
         ) : (
           entries.map(([name, value]) => (
             <div key={name}>
-              <dt>
-                <code>{name}</code>
-              </dt>
+              <dt>{plainSetting(name)}</dt>
               <dd>{valueText(value)}</dd>
             </div>
           ))
         )}
-        <dt>Created</dt>
-        <dd>{instantText(answer.data.created_at)}</dd>
-        <dt>Approved</dt>
-        <dd>{instantText(answer.data.approved_at, 'not approved')}</dd>
+        <div>
+          <dt>Created</dt>
+          <dd>{instantText(answer.data.created_at)}</dd>
+        </div>
+        <div>
+          <dt>Approved</dt>
+          <dd>{instantText(answer.data.approved_at, 'not approved')}</dd>
+        </div>
       </dl>
+      {entries.length === 0 ? null : (
+        <Codes items={entries.map(([name]) => ({ name: plainSetting(name), code: name }))} />
+      )}
       {onStartFrom === undefined ? null : (
-        <p>
+        <div className="actions">
           <button
             type="button"
+            className="secondary"
             data-testid={`start-from-${versionId}`}
             onClick={() => {
               onStartFrom(answer.data);
@@ -168,7 +176,7 @@ function VersionValues({
           >
             Start a new draft from {answer.data.policy_version}
           </button>
-        </p>
+        </div>
       )}
     </>
   );
@@ -185,29 +193,39 @@ function VersionRow({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <tr data-version={version.policy_version}>
-      <th scope="row">{version.policy_version}</th>
-      <td data-testid="version-state">{STATE[version.state] ?? version.state}</td>
-      <td>{scopeText(version.scope.geography, names)}</td>
-      <td>
-        {instantText(version.effective_from, 'on activation')} to{' '}
-        {instantText(version.effective_to, 'no end')}
-      </td>
-      <td>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          {open ? 'Hide' : 'Show'} the values of {version.policy_version}
-        </button>
-        {open ? (
+    <li data-version={version.policy_version}>
+      <span className="icon-chip" data-icon="rules" aria-hidden="true" />
+      <div className="row-text">
+        <span className="row-title">{version.policy_version}</span>
+        <span className="row-note">
+          {scopeText(version.scope.geography, names)}, from{' '}
+          {instantText(version.effective_from, 'activation')} to{' '}
+          {instantText(version.effective_to, 'no end')}
+        </span>
+      </div>
+      <span
+        className="chip"
+        data-testid="version-state"
+        data-tone={version.state === 'ACTIVE' ? 'good' : undefined}
+      >
+        {STATE[version.state] ?? version.state}
+      </span>
+      <button
+        type="button"
+        className="secondary small"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        {open ? 'Hide' : 'Show'} the values of {version.policy_version}
+      </button>
+      {open ? (
+        <div className="row-more">
           <VersionValues versionId={version.policy_version_id} onStartFrom={onStartFrom} />
-        ) : null}
-      </td>
-    </tr>
+        </div>
+      ) : null}
+    </li>
   );
 }
 
@@ -241,28 +259,35 @@ function LifecycleSection({
   if (movable.length === 0) return null;
   return (
     <section aria-labelledby="lifecycle-heading" data-testid="lifecycle">
-      <h2 id="lifecycle-heading">Move a version on</h2>
-      <p className="notice">
-        A version goes from draft to validated, approved by someone other than its author, and
-        active; an active version is retired, and one never active can be abandoned. Each step
-        states what it changes before you confirm it.
-      </p>
+      <div className="section-title">
+        <h2 id="lifecycle-heading">Move a version on</h2>
+      </div>
+      <p className="help">Each step states what it changes before you confirm it.</p>
+      <details className="more" data-about>
+        <summary>The steps of a version</summary>
+        <p>
+          A version goes from draft to validated, approved by someone other than its author, and
+          active; an active version is retired, and one never active can be abandoned.
+        </p>
+      </details>
       {movable.map(({ version, steps }) => (
         <section key={version.policy_version_id} data-lifecycle={version.policy_version}>
           <h3>
             {version.policy_version} ({STATE[version.state] ?? version.state})
           </h3>
-          {steps.map((step) => (
-            <LifecycleStepForm
-              key={step}
-              step={step}
-              context={context}
-              policyName={policyName}
-              version={version}
-              versions={versions}
-              names={names}
-            />
-          ))}
+          <Changes label={`Steps of ${version.policy_version}`}>
+            {steps.map((step) => (
+              <LifecycleStepForm
+                key={step}
+                step={step}
+                context={context}
+                policyName={policyName}
+                version={version}
+                versions={versions}
+                names={names}
+              />
+            ))}
+          </Changes>
         </section>
       ))}
     </section>
@@ -274,6 +299,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
   const shell = useShell();
   const { reporter, drafts } = useServices();
   const { state, refresh, reading } = usePolicy(policyName);
+  const path = usePathname();
   // each fill from an earlier version mounts the draft form again, so it reads the drafts written
   const [seeded, setSeeded] = useState(0);
   // the source notice takes focus once, after the fill, not on a later remount (offline and back)
@@ -333,6 +359,8 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
           onBlock: setBlocked,
         };
   const canCreate = holds(shell.permissions, POLICY_VERSION_CREATE_PERMISSION);
+  const creates = canCreate && parameters !== undefined;
+  const previews = holds(shell.permissions, POLICY_PREVIEW_PERMISSION);
   // a rollback is a new draft authored from an earlier version (FIX-MGMT-014 D-5; OD-W8-22 A)
   const startFrom: StartFrom | undefined =
     // not while the screen is stale or reading (the draft form's own request may be in flight)
@@ -348,6 +376,8 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
             detail.policy_version,
             seedFromVersion(parameters, detail, offered),
           );
+          // the form it fills is open when it mounts again
+          drafts.set(openPanelKey(path, 'create-version'), 'yes');
           setOutcome(undefined);
           setSeeded((n) => n + 1);
           setFocusSeed(true);
@@ -356,27 +386,23 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
 
   return (
     <>
-      <p>
-        <Link href="/manage/policies">All policies</Link>
-      </p>
-      <h1>
-        Policy <code>{policyName}</code>
-      </h1>
-      <NotForRealData />
-      <p>
-        <button
-          type="button"
-          onClick={() => {
+      <ScreenHead
+        back={{ href: '/manage/policies', label: 'All policies' }}
+        kind="Policy"
+        title={plainParts(policyName).name}
+        code={policyName}
+        lead="Its versions, what each one says, and where and when it applies."
+        again={{
+          what: 'the versions',
+          onClick: () => {
             if (options.markets_state === 'failed') setMarketsAttempt((n) => n + 1);
             refresh();
-          }}
-          disabled={reading}
-        >
-          Read the versions again
-        </button>
-      </p>
+          },
+          disabled: reading,
+        }}
+      />
       {outcome === undefined ? null : <OutcomeView outcome={outcome} />}
-      {state.phase === 'loading' ? <p role="status">Reading the versions.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the versions.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -396,41 +422,40 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
       ) : null}
       {state.phase === 'ready' ? (
         <>
-          <dl>
-            <dt>Owner</dt>
-            <dd>{state.data.policy?.owner ?? 'unknown'}</dd>
-            <dt>Declared by the service</dt>
-            <dd data-testid="declared">{state.data.policy?.declared === true ? 'Yes' : 'No'}</dd>
+          <dl className="pairs">
+            <div>
+              <dt>Owner</dt>
+              <dd>
+                {state.data.policy === undefined ? 'unknown' : plainName(state.data.policy.owner)}
+              </dd>
+            </div>
+            <div>
+              <dt>Known to the service</dt>
+              <dd data-testid="declared">{state.data.policy?.declared === true ? 'Yes' : 'No'}</dd>
+            </div>
           </dl>
-          <h2>Versions</h2>
-          <p className="notice" data-testid="history-only">
-            Versions are history: none can be edited here. A change is a new version.
-          </p>
+          <div className="section-title">
+            <h2>Versions</h2>
+            <p className="help" data-testid="history-only">
+              Versions are history: none can be edited here. A change is a new version.
+            </p>
+          </div>
           {state.data.versions.versions.length === 0 ? (
-            <p>No versions yet.</p>
+            <Empty icon="rules" title="No versions yet.">
+              Nothing is in force for this policy until a version is created, approved and
+              activated.
+            </Empty>
           ) : (
-            <table>
-              <caption>Versions of {policyName}, by number</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Version</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Scope</th>
-                  <th scope="col">In force</th>
-                  <th scope="col">Values</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.data.versions.versions.map((version) => (
-                  <VersionRow
-                    key={version.policy_version_id}
-                    version={version}
-                    names={options.names}
-                    onStartFrom={startFrom}
-                  />
-                ))}
-              </tbody>
-            </table>
+            <ul className="rows" aria-label="Versions, by number">
+              {state.data.versions.versions.map((version) => (
+                <VersionRow
+                  key={version.policy_version_id}
+                  version={version}
+                  names={options.names}
+                  onStartFrom={startFrom}
+                />
+              ))}
+            </ul>
           )}
           {context === undefined ? null : (
             <LifecycleSection
@@ -441,28 +466,36 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
               permissions={shell.permissions}
             />
           )}
-          {context !== undefined && holds(shell.permissions, POLICY_PREVIEW_PERMISSION) ? (
-            <PreviewPanel context={context} policyName={policyName} />
-          ) : null}
           {parameters === undefined ? (
             <p className="notice" data-testid="not-authorable">
               {state.data.policy !== undefined &&
               notAuthorableReason(state.data.policy) === 'unknown_kind'
-                ? 'No new version can be created here: the policy uses a parameter kind this screen cannot author.'
-                : 'No new version can be created here: the service does not declare this policy.'}
+                ? 'No new version can be created here: the policy holds a kind of setting this screen cannot fill in.'
+                : 'No new version can be created here: the service does not know this policy.'}
             </p>
-          ) : canCreate && context !== undefined ? (
-            <VersionForm
-              key={seeded}
-              focusSource={focusSeed}
-              onSourceFocused={() => {
-                setFocusSeed(false);
-              }}
-              context={context}
-              policyName={policyName}
-              parameters={parameters}
-              options={options}
-            />
+          ) : null}
+          {context !== undefined && (creates || previews) ? (
+            <>
+              <div className="section-title">
+                <h2>{creates ? 'Change this policy' : 'Try this policy'}</h2>
+              </div>
+              <Changes label="A new version, and a simulation">
+                {creates ? (
+                  <VersionForm
+                    key={seeded}
+                    focusSource={focusSeed}
+                    onSourceFocused={() => {
+                      setFocusSeed(false);
+                    }}
+                    context={context}
+                    policyName={policyName}
+                    parameters={parameters}
+                    options={options}
+                  />
+                ) : null}
+                {previews ? <PreviewPanel context={context} policyName={policyName} /> : null}
+              </Changes>
+            </>
           ) : null}
         </>
       ) : null}

@@ -3,15 +3,23 @@ import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 import {
   type UncomparedAnswer,
+  hasUncomparedRecord,
   listUncomparedAnswers,
+  listUncomparedRecords,
   markAnswerCompared,
   readPaymentCall,
   readUncomparedAnswer,
 } from '@fixora/platform-payments';
 
-import type { PayoutReleaseIntent, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import type {
+  CustomerReferenceIntentRepository,
+  PayeeOnboardingIntentRepository,
+  PayoutReleaseIntent,
+  ProviderCallIntent,
+} from '../../domain/aggregates/model.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { applyOutcome, compareOnResolvedIntent, openUnlinkedItem } from './advance.js';
+import { hasOpenConflict, openHeldItem } from './held-asks.js';
 import {
   applyPayoutOutcome,
   compareOnResolvedRelease,
@@ -44,15 +52,25 @@ export const SAVED_ANSWERS_SETTINGS = Object.freeze({
 const PAYMENT_CALLS = ['authorize', 'adjustAuthorization', 'capture', 'refund'] as const;
 const PAYOUT_CALLS = ['createPayout'] as const;
 
+export interface SavedAnswersRuntime extends PayoutRuntime {
+  readonly customerReferences: CustomerReferenceIntentRepository;
+  readonly onboardingIntents: PayeeOnboardingIntentRepository;
+}
+
+type Page = Parameters<typeof listUncomparedAnswers>[1];
+const answersOf =
+  (operations: Page['operations']) => (tx: Transaction, page: Omit<Page, 'operations'>) =>
+    listUncomparedAnswers(tx, { operations, ...page });
+
 export async function compareSavedAnswersSweep(
-  runtime: PayoutRuntime,
+  runtime: SavedAnswersRuntime,
   run: SweepRun = {},
 ): Promise<SweepSummary> {
   if (getContext() !== undefined) return sweep(runtime, run);
   return runWithContext({ correlation_id: runtime.newId() }, () => sweep(runtime, run));
 }
 
-async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummary> {
+async function sweep(runtime: SavedAnswersRuntime, run: SweepRun): Promise<SweepSummary> {
   const database = requireDatabase(runtime);
   const now = run.now ?? runtime.clock();
   const savedBefore = new Date(
@@ -66,19 +84,19 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
   const codes = new Set<string>();
   let examined = 0;
   let interrupted = false;
-  const halves = [
-    [PAYMENT_CALLS, comparePaymentAnswer, handPaymentAnswerToPerson],
-    [PAYOUT_CALLS, comparePayoutAnswer, handPayoutAnswerToPerson],
+  const parts = [
+    [answersOf(PAYMENT_CALLS), comparePaymentAnswer, handPaymentAnswerToPerson],
+    [answersOf(PAYOUT_CALLS), comparePayoutAnswer, handPayoutAnswerToPerson],
+    [recordsOf('createCustomerReference'), tellCustomerRecord, undefined],
+    [recordsOf('onboardPayee'), tellPayeeAccount, undefined],
   ] as const;
-  for (const [operations, compare, handToPerson] of halves) {
+  for (const [list, compare, handToPerson] of parts) {
     let after: string | null = null;
     for (let page = 0; page < SAVED_ANSWERS_SETTINGS.pages && !interrupted; page += 1) {
       let listed: Awaited<ReturnType<typeof listUncomparedAnswers>>;
       try {
         const from: string | null = after;
-        listed = await database.transaction((tx) =>
-          listUncomparedAnswers(tx, { operations, savedBefore, limit, after: from }),
-        );
+        listed = await database.transaction((tx) => list(tx, { savedBefore, limit, after: from }));
       } catch (error) {
         // the rest of the run still takes place: this step comes first and must not stop it
         count('answer_failed');
@@ -100,8 +118,13 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
           examined += 1;
           count('answer_failed');
           codes.add(isAppError(error) ? error.code : 'INTERNAL');
-          if (now.getTime() - answer.savedAt.getTime() < SAVED_ANSWERS_SETTINGS.givingUpMs)
+          if (
+            // telling a person is all there is to do about a record: there is nothing else to try
+            handToPerson === undefined ||
+            now.getTime() - answer.savedAt.getTime() < SAVED_ANSWERS_SETTINGS.givingUpMs
+          ) {
             continue;
+          }
           try {
             const told = await database.transaction((tx) =>
               handToPerson(runtime, tx, answer.operationId),
@@ -133,6 +156,52 @@ async function sweep(runtime: PayoutRuntime, run: SweepRun): Promise<SweepSummar
 }
 
 const CONFLICT_KIND = 'PROVIDER_ANSWER_CONFLICT';
+
+const recordsOf =
+  (operation: Parameters<typeof listUncomparedRecords>[1]['operation']) =>
+  (tx: Transaction, page: Omit<Page, 'operations'>) =>
+    listUncomparedRecords(tx, { operation, ...page });
+
+/**
+ * G-COM-002-28: the provider named a second, different customer record or company account, and the
+ * server stopped before a person was told. One item now, under the ask's lock, whether the ask ended
+ * or not. Nothing is chosen between the two: what is stored stays, and nothing new is stored.
+ */
+async function tellRecord(
+  runtime: SavedAnswersRuntime,
+  tx: Transaction,
+  ask: { readonly operationId: string; readonly paymentId: string | null } | undefined,
+): Promise<string> {
+  if (ask === undefined) throw new Error('saved answers: a record call without its request');
+  // read under the lock: the call's own step, a person or another sweep may have told them since
+  if (!(await hasUncomparedRecord(tx, ask.operationId))) return 'answer_already_compared';
+  const known = await hasOpenConflict(runtime, tx, ask.operationId);
+  await openHeldItem(
+    runtime,
+    tx,
+    ask,
+    CONFLICT_KIND,
+    'ReconcilePayments',
+    RECONCILE_PAYMENTS_ACTOR,
+  );
+  return itemOr(!known);
+}
+
+const tellCustomerRecord = async (
+  runtime: SavedAnswersRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<string> =>
+  tellRecord(runtime, tx, await runtime.customerReferences.lockIntent(tx, operationId));
+
+async function tellPayeeAccount(
+  runtime: SavedAnswersRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<string> {
+  const ask = await runtime.onboardingIntents.lockOnboardingIntent(tx, operationId);
+  return tellRecord(runtime, tx, ask && { operationId, paymentId: null });
+}
 
 /**
  * An answer from before answers were kept carries no mark, although Commerce may have dealt with it:

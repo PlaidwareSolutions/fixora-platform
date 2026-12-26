@@ -9,6 +9,7 @@ import {
   jobReportDisplay,
   readAtText,
   readJobReport,
+  workFirst,
 } from './job-report';
 
 /** The contract the server publishes (generated from contracts/api/openapi.yaml). */
@@ -78,7 +79,7 @@ describe('readJobReport (P2-D2, P2-D4, P2-D5)', () => {
     );
     expect(report).toBeDefined();
     expect(report?.live).toBe(2);
-    expect(report?.readAt).toBe('2026-11-27, 14:05 UTC');
+    expect(report?.readAt).toBe('Nov 27, 2026, 2:05 PM UTC');
     expect(report?.asOf).toBe('2026-11-27T14:05:09.123Z');
     expect(report?.ended).toEqual([
       { label: 'Request cancelled', count: 0, known: true },
@@ -161,9 +162,18 @@ describe('readJobReport (P2-D2, P2-D4, P2-D5)', () => {
   });
 
   it('writes the read time in UTC, converting an offset rather than relabelling it', () => {
-    expect(readAtText('2026-11-27T23:30:00-06:00')).toBe('2026-11-28, 05:30 UTC');
+    expect(readAtText('2026-11-27T23:30:00-06:00')).toBe('Nov 28, 2026, 5:30 AM UTC');
     expect(readAtText('2026-02-30T10:00:00Z')).toBeUndefined();
     expect(readAtText(42)).toBeUndefined();
+  });
+});
+
+describe('workFirst: where to look first, not a ranking', () => {
+  it('puts the rows with work before the rows at zero, keeps the contract order in both, and drops nothing', () => {
+    const row = (label: string, count: number, known = true) => ({ label, count, known });
+    const given = [row('a', 0), row('b', 1), row('c', 0), row('d', 9), row('new', 3, false)];
+    expect(workFirst(given).map((r) => r.label)).toEqual(['b', 'd', 'new', 'a', 'c']);
+    expect(given.map((r) => r.label)).toEqual(['a', 'b', 'c', 'd', 'new']);
   });
 });
 

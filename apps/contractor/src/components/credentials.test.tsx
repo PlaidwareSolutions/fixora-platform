@@ -20,7 +20,7 @@ describe('the credential views (FIX-CON-005)', () => {
     const markup = renderToStaticMarkup(<CredentialRows credentials={[base]} />);
     expect(markup).toContain('data-status="SUBMITTED"');
     expect(markup).toContain('Submitted');
-    expect(markup).toContain('expires 2031-02-03');
+    expect(markup).toContain('expires Feb 3, 2031');
     expect(markup).not.toMatch(/Verified|approve/i);
     expect(markup).not.toContain('<button');
   });
@@ -33,7 +33,7 @@ describe('the credential views (FIX-CON-005)', () => {
     );
     expect(markup).toContain('Rejected');
     expect(markup).toContain('data-testid="rejection-code"');
-    expect(markup).toContain('<code>DOCUMENT_UNREADABLE</code>');
+    expect(markup).toContain('data-code="DOCUMENT_UNREADABLE">Reason: Document unreadable</span>');
   });
 
   it('does not show a reason code on a credential that is not rejected', () => {
@@ -110,7 +110,40 @@ describe('the credential views (FIX-CON-005)', () => {
     expect(markup).toContain('Licence number');
     expect(markup).toContain('Issued by');
     expect(markup).toContain('The list of required credentials has not been published yet');
+    // FIX-CON-005 D-5: no code is suggested
+    expect(markup).not.toMatch(/<datalist| list=/);
     expect(markup).not.toContain('<option value="INSURANCE"');
     expect(markup).toContain('A renewal is a new credential');
+  });
+
+  it('a renewal repeats the kind and the code of its own record, as words, and asks for neither', () => {
+    const markup = renderToStaticMarkup(
+      <AddCredentialForm
+        pending={false}
+        renewal={{ kind: 'LICENSE', code: 'TRADE_LICENSE' }}
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(markup).toContain('<h2>Renew Trade licence</h2>');
+    expect(markup).not.toMatch(/name="(code|kind)"/);
+    expect(markup).toContain('The list of required credentials has not been published yet');
+    expect(markup).toContain('Cancel');
+  });
+
+  it('offers a renewal of a licence or another credential, not of insurance or an unknown kind', () => {
+    const offered = (kind: string) =>
+      renderToStaticMarkup(
+        <CredentialRows
+          credentials={[{ ...base, kind: kind as typeof base.kind }]}
+          onRenew={() => undefined}
+        />,
+      ).includes('>Renew<');
+    expect(['LICENSE', 'OTHER', 'INSURANCE', 'LATER_KIND'].map(offered)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

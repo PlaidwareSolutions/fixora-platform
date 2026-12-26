@@ -122,6 +122,7 @@ test('Take states what changes, assigns to me at the version read, and reads aga
 }) => {
   const qs = seeded();
   await enter(page, qs, `/ops/queues/${queueId(0)}`);
+  await expect(row(page, 4)).toBeVisible();
   await expect(row(page, 4).getByRole('button', { name: 'Take' })).toHaveCount(0);
   await row(page, 1).getByRole('button', { name: 'Take' }).click();
   await expect(row(page, 1)).toContainText(

@@ -114,7 +114,7 @@ test('queue: what the server listed, paged, with the navigation entry, rule R-1 
   });
 
   // an active technician is not in any list: it is opened by its identifier (G-OPSW-007-2)
-  await page.getByLabel(/Technician identifier/).fill(technicianId(4));
+  await page.getByLabel(/Technician reference/).fill(technicianId(4));
   await page.getByTestId('open-by-id').click();
   await expect(page.getByTestId('technician-status')).toHaveText('Active');
   await expect(panel(page, 'suspend')).toBeVisible();

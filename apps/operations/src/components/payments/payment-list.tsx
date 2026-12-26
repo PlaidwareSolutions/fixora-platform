@@ -30,7 +30,6 @@ import { ShellContext, useShell } from '../../lib/shell-context';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { QueueNotice } from '../queues/queue-notice';
 import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
 import { LostRecord } from './lost-record';
 import {
   MOVES_NO_MONEY,
@@ -44,6 +43,8 @@ import {
 import { SecondFactorNeeded, useAnswers } from './payment-frame';
 import { PaymentNotice } from './payment-notice';
 import { useSetupAddresses } from './setup-address';
+import { Cell, Empty, Loading, Records, RowHead } from '../blocks';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * The payment exceptions (FIX-OPSW-008 D-1): the open items Commerce holds for a person, the cases of
@@ -93,44 +94,44 @@ export function ItemTable({
   readonly mayClose?: boolean;
   readonly mayOnboard?: boolean;
 }) {
-  if (data.items.length === 0) return <p data-testid="open-items-empty">No item is open.</p>;
+  if (data.items.length === 0)
+    return (
+      <Empty icon="wallet" testId="open-items-empty">
+        No item is open.
+      </Empty>
+    );
   return (
     <>
-      <table>
-        <caption>Oldest first</caption>
-        <thead>
-          <tr>
-            <th scope="col">What happened</th>
-            <th scope="col">Opened</th>
-            <th scope="col">Difference</th>
-            <th scope="col">Where to handle it</th>
+      <Records
+        label="Open items (list)"
+        caption="Oldest first"
+        columns={['What happened', 'Opened', 'Difference', 'Where to handle it']}
+      >
+        {data.items.map((item: OpenItem) => (
+          <tr role="row" key={item.id} data-item={item.id}>
+            <RowHead>{labelOf(item)}</RowHead>
+            <Cell label="Opened">{when(item.detected_at)}</Cell>
+            <Cell label="Difference">
+              {isNoAmount(item.difference) ? 'None' : amountText(item.difference)}
+            </Cell>
+            <Cell label="Where to handle it">
+              {item.payment_id === null ? null : (
+                <Link href={paymentHref(item.payment_id)}>
+                  Open payment {shortRef(item.payment_id)}
+                </Link>
+              )}{' '}
+              {item.payout_id === null ? null : (
+                <Link href={payoutHref(item.payout_id)}>
+                  Open payout {shortRef(item.payout_id)}
+                </Link>
+              )}
+              {item.payment_id === null && item.payout_id === null
+                ? withoutPayment(item, mayClose, mayOnboard)
+                : null}
+            </Cell>
           </tr>
-        </thead>
-        <tbody>
-          {data.items.map((item: OpenItem) => (
-            <tr key={item.id} data-item={item.id}>
-              <th scope="row">{labelOf(item)}</th>
-              <td>{when(item.detected_at)}</td>
-              <td>{isNoAmount(item.difference) ? 'None' : amountText(item.difference)}</td>
-              <td>
-                {item.payment_id === null ? null : (
-                  <Link href={paymentHref(item.payment_id)}>
-                    Open payment {shortRef(item.payment_id)}
-                  </Link>
-                )}{' '}
-                {item.payout_id === null ? null : (
-                  <Link href={payoutHref(item.payout_id)}>
-                    Open payout {shortRef(item.payout_id)}
-                  </Link>
-                )}
-                {item.payment_id === null && item.payout_id === null
-                  ? withoutPayment(item, mayClose, mayOnboard)
-                  : null}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+        ))}
+      </Records>
       {data.truncated ? (
         <p data-testid="open-items-truncated">
           More items are open than are shown; the oldest are listed first.
@@ -189,7 +190,7 @@ function UnmatchedItem({
 }) {
   const [open] = useState(only);
   return (
-    <details open={open} data-unmatched={item.id}>
+    <details className="fold" open={open} data-unmatched={item.id}>
       <summary>
         {itemKind(item.kind).label}, opened {when(item.detected_at)}
       </summary>
@@ -207,6 +208,7 @@ export function CompanyItem({
   mayOnboard,
   mayClose,
   onRecorded,
+  onSettle,
 }: {
   readonly item: OpenItem;
   readonly companyId: string;
@@ -215,10 +217,12 @@ export function CompanyItem({
   readonly mayOnboard: boolean;
   readonly mayClose: boolean;
   readonly onRecorded: (answer: RecoverPayeeAccountResponse) => string;
+  /** Told of a step that may store the account, before its answer: the answer may be lost. */
+  readonly onSettle?: () => void;
 }) {
   const [open] = useState(only);
   return (
-    <details open={open} data-company-item={item.id}>
+    <details className="fold" open={open} data-company-item={item.id}>
       <summary>
         {companyItem(item.kind).label}: company {shortRef(companyId)}, opened{' '}
         {when(item.detected_at)}
@@ -234,9 +238,10 @@ export function CompanyItem({
           id={item.id}
           scope={`${unmatchedScope(item.id)}:lost`}
           opened={item.detected_at}
-          send={(recovery, reason) =>
-            recoverPayeeAccount(context.deps, item.id, item.version, recovery, reason)
-          }
+          send={(recovery, reason) => {
+            if (recovery.action !== 'LOOK') onSettle?.();
+            return recoverPayeeAccount(context.deps, item.id, item.version, recovery, reason);
+          }}
           onRecorded={onRecorded}
         />
       ) : null}
@@ -272,6 +277,7 @@ function OpenById({ noun }: { readonly noun: 'payment' | 'payout' }) {
       {valid ? (
         <Link
           href={noun === 'payment' ? paymentHref(id) : payoutHref(id)}
+          className="button secondary"
           data-testid={`open-${noun}`}
         >
           Open {noun} {shortRef(id)}
@@ -285,17 +291,19 @@ function Cases({ cases }: { readonly cases: ReturnType<typeof usePaymentCases> }
   const { state } = cases;
   return (
     <>
-      {state.phase === 'loading' ? <p role="status">Reading the cases.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the cases.</Loading> : null}
       {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <QueueNotice refusal={state.stale} />
       ) : null}
       {state.phase === 'ready' && (state.data === null || state.data.cases.length === 0) ? (
-        <p data-testid="payment-cases-empty">No case is open.</p>
+        <p className="nothing-yet" data-testid="payment-cases-empty">
+          No case is open.
+        </p>
       ) : null}
       {state.phase === 'ready' && state.data !== null && state.data.cases.length > 0 ? (
         <>
-          <ul data-testid="payment-cases">
+          <ul className="plain-rows" data-testid="payment-cases">
             {state.data.cases.map((c) => (
               <li key={c.id}>
                 <Link href={`/ops/cases/${encodeURIComponent(c.id)}`}>
@@ -329,6 +337,8 @@ export function PaymentList() {
   const deps = usePaymentDeps();
   const { blocked, done, notice, handlers } = useAnswers(items.refresh);
   const { take, panels } = useSetupAddresses();
+  /** The company whose account somebody here settled last. */
+  const [settled, setSettled] = useState<string | undefined>(undefined);
   const { reporter } = useServices();
 
   useEffect(() => {
@@ -353,28 +363,29 @@ export function PaymentList() {
             : [];
         })
       : [];
+  // its item is gone, so the account may be stored and its setup address missing
+  const settledCompany =
+    state.phase === 'ready' &&
+    settled !== undefined &&
+    !state.data.items.some((item) => companyOf(item) === settled)
+      ? settled
+      : undefined;
   const unmatched = state.phase === 'ready' && mayClose ? state.data.items.filter(isUnmatched) : [];
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || items.offline;
   return (
     <>
-      <h1>Payments</h1>
-      <NotForRealData />
-      <p>
-        Test money only. This page lists the payments and payouts that need a person. It moves no
-        money.
-      </p>
-      <p>
-        <button
-          type="button"
-          disabled={items.busy}
-          onClick={() => {
+      <PageHead
+        title="Payments"
+        lead="Test money only. This page lists the payments and payouts that need a person. It moves no money."
+      >
+        <RefreshButton
+          busy={items.busy}
+          onRefresh={() => {
             items.refresh();
             cases.refresh();
           }}
-        >
-          Refresh
-        </button>
-      </p>
+        />
+      </PageHead>
       {items.offline ? (
         <p className="notice" role="status" data-testid="offline">
           You are offline. The lists are read again when you are back online.
@@ -382,7 +393,7 @@ export function PaymentList() {
       ) : null}
       <section aria-labelledby="open-items-title" data-section="open-items">
         <h2 id="open-items-title">Open items</h2>
-        {state.phase === 'loading' ? <p role="status">Reading the open items.</p> : null}
+        {state.phase === 'loading' ? <Loading>Reading the open items.</Loading> : null}
         {state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
         {state.phase === 'ready' ? (
           <>
@@ -395,12 +406,23 @@ export function PaymentList() {
         {done}
         {notice}
         {panels}
+        {settledCompany === undefined ? null : (
+          <p data-testid="company-settled">
+            If the account is stored but its setup address is missing or was not handed over, make a
+            new one on the company’s page. An address shown here goes when you leave this page.{' '}
+            <Link href={companyHref(settledCompany)}>Open company {shortRef(settledCompany)}</Link>
+          </p>
+        )}
         {deps === undefined ? null : (
           <ShellContext.Provider
             value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
           >
             {companies.length === 0 ? null : (
-              <section aria-labelledby="companies-title" data-section="companies">
+              <section
+                className="card deeds"
+                aria-labelledby="companies-title"
+                data-section="companies"
+              >
                 <h2 id="companies-title">{COMPANIES}</h2>
                 {companies.map(({ item, companyId }) => (
                   <CompanyItem
@@ -412,12 +434,19 @@ export function PaymentList() {
                     mayOnboard={mayOnboard}
                     mayClose={mayClose}
                     onRecorded={take}
+                    onSettle={() => {
+                      setSettled(companyId);
+                    }}
                   />
                 ))}
               </section>
             )}
             {unmatched.length === 0 ? null : (
-              <section aria-labelledby="unmatched-title" data-section="unmatched">
+              <section
+                className="card deeds"
+                aria-labelledby="unmatched-title"
+                data-section="unmatched"
+              >
                 <h2 id="unmatched-title">Reports that match no payment</h2>
                 <p>
                   The provider reported money that Fixora cannot tie to a payment. Look it up at the
@@ -436,7 +465,7 @@ export function PaymentList() {
           </ShellContext.Provider>
         )}
       </div>
-      <section aria-labelledby="payment-cases-title" data-section="payment-cases">
+      <section className="card" aria-labelledby="payment-cases-title" data-section="payment-cases">
         <h2 id="payment-cases-title">Cases about failed charges and payouts</h2>
         {queues ? (
           <Cases cases={cases} />
@@ -444,10 +473,12 @@ export function PaymentList() {
           <p data-testid="cases-not-yours">Your account cannot see the case queues.</p>
         )}
       </section>
-      <section aria-labelledby="open-by-id-title" data-section="open-by-id">
+      <section className="card" aria-labelledby="open-by-id-title" data-section="open-by-id">
         <h2 id="open-by-id-title">Open by identifier</h2>
-        <OpenById noun="payment" />
-        <OpenById noun="payout" />
+        <div className="fields">
+          <OpenById noun="payment" />
+          <OpenById noun="payout" />
+        </div>
       </section>
     </>
   );

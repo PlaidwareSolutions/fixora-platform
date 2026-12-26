@@ -117,6 +117,18 @@ export type EventRedeliveryResponse = {
   readonly completed_at: string | null;
 };
 
+/** The parked event and the reason it is started again (G-PROD-006-2). The reason is kept in the audit row only. */
+export type RestartParkedEventRequest = {
+  readonly event_id: string;
+  readonly reason: string;
+};
+
+/** The event that was started again, and when (G-PROD-006-2). */
+export type ParkedEventRestartResponse = {
+  readonly event_id: string;
+  readonly restarted_at: string;
+};
+
 /** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
 export type JobFailureListResponse = {
   readonly job_failures: ReadonlyArray<{
@@ -2171,6 +2183,16 @@ export type SetAvailabilityRequest = {
   }>;
 };
 
+/** SetAvailabilityRequest from staff, with a reason code. The server refuses a request without one, or with one outside its fixed list (400 SUPPLY_REQUEST_INVALID, field reason_code); it is optional in this schema only so that the change stays compatible for clients generated before it. */
+export type OverrideAvailabilityRequest = {
+  readonly expected_version: number;
+  readonly windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+  readonly reason_code?: string;
+};
+
 /** The complete zone set of a contractor or one technician, at the contractor version the caller read. Each zone names a service region, a postal code, or both, and optionally a trade. */
 export type SetServiceZonesRequest = {
   readonly expected_version: number;
@@ -2903,6 +2925,20 @@ export type PayeeOnboardingResponse = {
   } | null;
 };
 
+/** RenewPayeeOnboardingAddress (G-COM-002-11 a): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client. */
+export type RenewPayeeOnboardingAddressRequest = {
+  readonly reason: string;
+};
+
+/** A new setup address of a contractor company (G-COM-002-11 a): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the company's provider reference or any key. */
+export type PayeeOnboardingAddressResponse = {
+  readonly payee_organization_id: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  };
+};
+
 /** PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object. */
 export type PreparePaymentEntryRequest = Readonly<Record<string, never>>;
 
@@ -2975,6 +3011,12 @@ export type ReconcilePayoutRequest = {
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
   readonly provider_read_id?: string;
+};
+
+/** A staff check of a payment's disputes at the provider (G-COM-005-5): the payment's version and a reason recorded in the audit. */
+export type CheckPaymentDisputesRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
 };
 
 /** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
@@ -3301,6 +3343,11 @@ export type StaffPaymentResponse = {
     readonly opened_at: string;
     readonly resolved_at: string | null;
   }>;
+  readonly dispute_check: {
+    readonly finding: "ALL_WON" | "OPEN" | "LOST" | "OTHER" | "UNKNOWN_DISPUTE" | "MISSING_DISPUTE" | "NOT_READ";
+    readonly allows_payout: boolean;
+    readonly checked_at: string;
+  } | null;
   readonly payouts: ReadonlyArray<{
     readonly id: string;
     readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
@@ -5451,6 +5498,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: EventRedeliveryResponse;
   };
+  readonly restartParkedEvent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RestartParkedEventRequest;
+    readonly data: ParkedEventRestartResponse;
+  };
   readonly listFeatureFlags: {
     readonly params: undefined;
     readonly query: undefined;
@@ -5931,6 +5984,12 @@ export interface OperationTypes {
     readonly body: StartPayeeOnboardingRequest;
     readonly data: PayeeOnboardingResponse;
   };
+  readonly renewPayeeOnboardingAddress: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: RenewPayeeOnboardingAddressRequest;
+    readonly data: PayeeOnboardingAddressResponse;
+  };
   readonly getPaymentAsStaff: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -5959,6 +6018,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: CapturePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly checkPaymentDisputes: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckPaymentDisputesRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly reconcilePayment: {
@@ -6312,7 +6377,7 @@ export interface OperationTypes {
   readonly overrideTechnicianAvailability: {
     readonly params: { readonly technicianId: string; };
     readonly query: undefined;
-    readonly body: SetAvailabilityRequest;
+    readonly body: OverrideAvailabilityRequest;
     readonly data: TechnicianResponse;
   };
   readonly recordBackgroundCheck: {

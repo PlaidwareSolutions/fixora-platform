@@ -19,6 +19,9 @@ export const E2E_PORTS = Object.freeze({
   webIdp: port('E2E_WEB_IDP_PORT', 3102),
   /** FIX-TECH-001: the technician app. */
   webTechnician: port('E2E_WEB_TECHNICIAN_PORT', 3103),
+  /** FIX-VS-009: the Operations app, and the identity provider stand-in its server calls. */
+  operations: port('E2E_OPERATIONS_PORT', 3105),
+  staffProvider: port('E2E_STAFF_PROVIDER_PORT', 3106),
 });
 
 export const API_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.api)}`;

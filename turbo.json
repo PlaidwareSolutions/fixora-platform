@@ -43,6 +43,10 @@
         "$TURBO_ROOT$/domains/diagnosis-ai/src/**"
       ]
     },
+    "@fixora/worker#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/deploy/railway/**"]
+    },
     "@fixora/domain-marketplace-supply#test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/docs/implementation/FIX-SUP-*-plan.md"]
@@ -178,6 +182,8 @@
         "E2E_WEB_PORT",
         "E2E_WEB_TECHNICIAN_PORT",
         "E2E_CONTRACTOR_PORT",
+        "E2E_OPERATIONS_PORT",
+        "E2E_STAFF_PROVIDER_PORT",
         "CI"
       ]
     },

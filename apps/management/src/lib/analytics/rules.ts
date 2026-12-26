@@ -5,6 +5,8 @@ import type {
   AnalyticsDisplayedValue,
 } from '@fixora/api-client';
 
+import { whenText } from '../when';
+
 /**
  * The words and the small presentation rules of the analytics screens (FIX-MGMT-011 D-4 to D-8).
  * Nothing here decides what may be shown: whether a figure is shown or withheld is the server's
@@ -122,10 +124,10 @@ export function placeText(value: {
 }
 
 /** A time as the server sent it, in UTC. */
-export const at = (value: string | null): string =>
-  value === null ? 'not yet' : `${value.slice(0, 10)} ${value.slice(11, 16)} UTC`;
+export const at = (value: string | null): string => whenText(value, 'not yet');
 
-export const periodText = (start: string, end: string): string => `${at(start)} to ${at(end)}`;
+export const periodText = (start: string, end: string): string =>
+  `${at(start).replace(/ UTC$/, '')} to ${at(end)}`;
 
 /** The newest version of a metric that is recorded, if any. */
 export function recordedVersion(

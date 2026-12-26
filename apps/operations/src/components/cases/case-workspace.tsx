@@ -23,11 +23,11 @@ import {
 } from '../../lib/cases/use-case-data';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
+import { readableCode } from '../../lib/words';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { LiveStatus } from '../live-status';
 import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
 import { AuditHistorySection } from './audit-history';
 import { CaseAgeSection } from './case-age';
 import { CaseNotice } from './case-notice';
@@ -42,6 +42,9 @@ import {
   ResolveForm,
   TakeForm,
 } from './case-forms';
+import { Cell, Done, Fact, Loading, Records, When } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * The case workspace (FIX-OPSW-010 D-1 to D-5): the server's answer for one case, and the commands
@@ -57,149 +60,157 @@ const personLabel = (id: string, userId: string | undefined): string =>
 const reasonLabel = (code: string): string =>
   OPS_ESCALATION_REASONS.find((o) => o.code === code)?.label ?? code;
 
-export function CaseDetails({
-  view,
-  userId,
-}: {
+interface DetailsProps {
   readonly view: OpsCaseViewResponse;
   readonly userId: string | undefined;
-}) {
+}
+
+/** What the case is about and who holds it. */
+export function CaseFacts({ view, userId }: DetailsProps) {
   const c = view.case;
   return (
-    <>
-      <section aria-labelledby="case-title" data-section="case">
-        <h2 id="case-title">Case {shortRef(c.id)}</h2>
-        <dl>
-          <dt>State</dt>
-          <dd data-testid="case-state">{caseStateLabel(c.state)}</dd>
-          <dt>Kind</dt>
-          <dd>
-            <code>{c.case_kind}</code>
-          </dd>
-          <dt>About</dt>
-          <dd>
-            <code>{c.subject_type}</code> <code>{shortRef(c.subject_id)}</code>
-            {c.subject_type === 'CLAIM' ? (
-              // FIX-OPSW-009 D-10: a route, no call; the claim page checks its own key
-              <>
-                {' '}
-                <Link
-                  href={`/ops/claims/${encodeURIComponent(c.subject_id)}`}
-                  data-testid="claim-link"
-                >
-                  Open the claim workbench
-                </Link>
-              </>
-            ) : null}
-            {c.subject_type === 'COMPLAINT' ? (
-              // FIX-OPSW-009 Part 2 D-18: a route, no call; the complaint page checks its own key
-              <>
-                {' '}
-                <Link
-                  href={`/ops/complaints/${encodeURIComponent(c.subject_id)}`}
-                  data-testid="complaint-link"
-                >
-                  Open the complaint workbench
-                </Link>
-              </>
-            ) : null}
-            {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
-              // FIX-OPSW-008 D-1: a route, no call; the payment pages check their own key
-              <>
-                {' '}
-                <Link
-                  href={`/ops/payments/${c.subject_type === 'PAYOUT' ? 'payouts/' : ''}${encodeURIComponent(c.subject_id)}`}
-                  data-testid="payment-link"
-                >
-                  {c.subject_type === 'PAYOUT' ? 'Open the payout' : 'Open the payment'}
-                </Link>
-              </>
-            ) : null}
-          </dd>
-          <dt>Held by</dt>
-          <dd data-testid="case-assignee">
-            {view.current_assignment === null
-              ? 'Nobody'
-              : personLabel(view.current_assignment.assignee_user_id, userId)}
-          </dd>
-          <dt>Opened</dt>
-          <dd>{when(c.opened_at)}</dd>
-          <dt>Last change</dt>
-          <dd>{when(c.state_changed_at)}</dd>
-          <dt>Version</dt>
-          <dd>{c.version}</dd>
-        </dl>
-        {c.state === 'ASSIGNED' ||
-        c.state === 'IN_PROGRESS' ||
-        c.state === 'WAITING_EXTERNAL' ||
-        c.state === 'WAITING_CUSTOMER' ? (
-          <p className="hint" data-testid="no-work-moves">
-            Starting work, waiting and resuming cannot be recorded here yet (G-OPSW-010-1).
-          </p>
-        ) : null}
-      </section>
-      <section aria-labelledby="assignments-title" data-section="assignments">
-        <h2 id="assignments-title">Assignments</h2>
-        {view.assignments.length === 0 ? (
-          <p>The case has never been assigned.</p>
-        ) : (
-          <table>
-            <caption>Every assignment of the case, as the server listed them</caption>
-            <thead>
-              <tr>
-                <th scope="col">Held by</th>
-                <th scope="col">Assigned by</th>
-                <th scope="col">From</th>
-                <th scope="col">Until</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.assignments.map((a) => (
-                <tr key={a.id}>
-                  <td>{personLabel(a.assignee_user_id, userId)}</td>
-                  <td>{personLabel(a.assigned_by_user_id, userId)}</td>
-                  <td>{when(a.assigned_at)}</td>
-                  <td>{a.ended_at === null ? 'Now' : when(a.ended_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-      <section aria-labelledby="escalations-title" data-section="escalations">
-        <h2 id="escalations-title">Escalations</h2>
-        {view.escalations.length === 0 ? (
-          <p>The case has not been escalated.</p>
-        ) : (
-          <ul>
-            {view.escalations.map((e) => (
-              <li key={e.id}>
-                {reasonLabel(e.reason_code)} (<code>{e.reason_code}</code>), by{' '}
-                {personLabel(e.escalated_by_user_id, userId)}, {when(e.escalated_at)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section aria-labelledby="notes-title" data-section="notes">
-        <h2 id="notes-title">Internal notes</h2>
-        <p className="hint">Staff only. Never shown to the person the case is about.</p>
-        {view.notes.length === 0 ? (
-          <p>No note yet.</p>
-        ) : (
-          <ol data-testid="notes">
-            {view.notes.map((n) => (
-              <li key={n.id}>
-                <p>
-                  {personLabel(n.author_user_id, userId)}, {when(n.written_at)}
-                </p>
-                <p className="note-text">{n.body_text}</p>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-    </>
+    <section className="card" aria-labelledby="case-title" data-section="case">
+      <h2 id="case-title">The case</h2>
+      <dl className="facts">
+        <Fact label="State" testId="case-state">
+          {caseStateLabel(c.state)}
+        </Fact>
+        <Fact label="Kind">{readableCode(c.case_kind)}</Fact>
+        <Fact label="About">
+          {readableCode(c.subject_type)} <code>{shortRef(c.subject_id)}</code>
+          {c.subject_type === 'CLAIM' ? (
+            // FIX-OPSW-009 D-10: a route, no call; the claim page checks its own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/claims/${encodeURIComponent(c.subject_id)}`}
+                data-testid="claim-link"
+              >
+                Open the claim workbench
+              </Link>
+            </>
+          ) : null}
+          {c.subject_type === 'COMPLAINT' ? (
+            // FIX-OPSW-009 Part 2 D-18: a route, no call; the complaint page checks its own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/complaints/${encodeURIComponent(c.subject_id)}`}
+                data-testid="complaint-link"
+              >
+                Open the complaint workbench
+              </Link>
+            </>
+          ) : null}
+          {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
+            // FIX-OPSW-008 D-1: a route, no call; the payment pages check their own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/payments/${c.subject_type === 'PAYOUT' ? 'payouts/' : ''}${encodeURIComponent(c.subject_id)}`}
+                data-testid="payment-link"
+              >
+                {c.subject_type === 'PAYOUT' ? 'Open the payout' : 'Open the payment'}
+              </Link>
+            </>
+          ) : null}
+        </Fact>
+        <Fact label="Held by" testId="case-assignee">
+          {view.current_assignment === null
+            ? 'Nobody'
+            : personLabel(view.current_assignment.assignee_user_id, userId)}
+        </Fact>
+        <Fact label="Opened">
+          <When iso={c.opened_at} />
+        </Fact>
+        <Fact label="Last change">
+          <When iso={c.state_changed_at} />
+        </Fact>
+        <Fact label="Version">{c.version}</Fact>
+      </dl>
+      {c.state === 'ASSIGNED' ||
+      c.state === 'IN_PROGRESS' ||
+      c.state === 'WAITING_EXTERNAL' ||
+      c.state === 'WAITING_CUSTOMER' ? (
+        <p className="hint" data-testid="no-work-moves">
+          Starting work, waiting and resuming cannot be recorded here yet (G-OPSW-010-1).
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Who held it before. */
+export function CaseAssignments({ view, userId }: DetailsProps) {
+  return (
+    <section className="card" aria-labelledby="assignments-title" data-section="assignments">
+      <h2 id="assignments-title">Assignments</h2>
+      {view.assignments.length === 0 ? (
+        <p className="nothing-yet">The case has never been assigned.</p>
+      ) : (
+        <Records
+          label="Assignments of the case"
+          caption="Everyone the case was assigned to"
+          columns={['Held by', 'Assigned by', 'From', 'Until']}
+        >
+          {view.assignments.map((a) => (
+            <tr role="row" key={a.id}>
+              <Cell label="Held by">{personLabel(a.assignee_user_id, userId)}</Cell>
+              <Cell label="Assigned by">{personLabel(a.assigned_by_user_id, userId)}</Cell>
+              <Cell label="From">
+                <When iso={a.assigned_at} />
+              </Cell>
+              <Cell label="Until">{a.ended_at === null ? 'Now' : when(a.ended_at)}</Cell>
+            </tr>
+          ))}
+        </Records>
+      )}
+    </section>
+  );
+}
+
+/** Why it was escalated: read before anything is done with the case. */
+export function CaseEscalations({ view, userId }: DetailsProps) {
+  return (
+    <section className="card" aria-labelledby="escalations-title" data-section="escalations">
+      <h2 id="escalations-title">Escalations</h2>
+      {view.escalations.length === 0 ? (
+        <p className="nothing-yet">The case has not been escalated.</p>
+      ) : (
+        <ul className="plain-rows">
+          {view.escalations.map((e) => (
+            <li key={e.id}>
+              {reasonLabel(e.reason_code)} (<code>{e.reason_code}</code>), by{' '}
+              {personLabel(e.escalated_by_user_id, userId)}, <When iso={e.escalated_at} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** What staff wrote about it; staff only. */
+export function CaseNotes({ view, userId }: DetailsProps) {
+  return (
+    <section className="card" aria-labelledby="notes-title" data-section="notes">
+      <h2 id="notes-title">Internal notes</h2>
+      <p className="hint">Staff only. Never shown to the person the case is about.</p>
+      {view.notes.length === 0 ? (
+        <p className="nothing-yet">No note yet.</p>
+      ) : (
+        <ol className="plain-rows" data-testid="notes">
+          {view.notes.map((n) => (
+            <li key={n.id}>
+              <p className="row-note">
+                {personLabel(n.author_user_id, userId)}, <When iso={n.written_at} />
+              </p>
+              <p className="note-text">{n.body_text}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -218,9 +229,15 @@ export function CaseActions({
   const any =
     offer.take || offer.assign || offer.escalate || offer.note || offer.resolve || offer.close;
   return (
-    <section aria-labelledby="case-actions-title" data-section="case-actions">
+    <section
+      className="card deeds"
+      aria-labelledby="case-actions-title"
+      data-section="case-actions"
+    >
       <h2 id="case-actions-title">Actions</h2>
-      {any ? null : <p>No action is open to you on this case in its current state.</p>}
+      {any ? null : (
+        <p className="nothing-yet">No action is open to you on this case in its current state.</p>
+      )}
       {offer.take ? <TakeForm context={context} /> : null}
       {offer.assign ? (
         <AssignForm context={context} staff={staff} currentAssignee={currentAssignee} />
@@ -319,88 +336,92 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
 
   return (
     <>
-      <h1>Case</h1>
-      <NotForRealData />
-      <p>
-        {queueId === undefined ? (
-          <Link href="/ops">Back to the Operations home</Link>
-        ) : (
-          <Link href={`/ops/queues/${queueId}`}>Back to the queue</Link>
-        )}
-      </p>
-      <p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
+      <PageHead
+        title={`Case ${shortRef(caseId)}`}
+        lead="Who holds the case, what was done, and what you can do next."
+        back={
+          queueId === undefined
+            ? { href: '/ops', label: 'Back to the Operations home' }
+            : { href: `/ops/queues/${queueId}`, label: 'Back to the queue' }
+        }
+        state={view === undefined ? undefined : caseStateLabel(view.case.state)}
+      >
+        <LiveStatus state={live.state} />
+        <RefreshButton
+          busy={busy}
+          onRefresh={() => {
             shell.retryAccess?.();
             refresh();
             live.reconnect();
             if (offer.assign) staff.refresh();
           }}
-        >
-          Refresh
-        </button>
-      </p>
-      <LiveStatus state={live.state} />
+        />
+      </PageHead>
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Every action is switched off; the case is read again when you are back
-          online. What you typed is kept.
-        </p>
+        <OfflineNotice>
+          Every action is switched off; the case is read again when you are back online. What you
+          typed is kept.
+        </OfflineNotice>
       ) : null}
-      {done === undefined ? null : (
-        <p role="status" data-testid="done">
-          {done}
-        </p>
-      )}
+      {done === undefined ? null : <Done>{done}</Done>}
       {notice === undefined ? null : <CaseNotice refusal={notice} />}
-      {state.phase === 'loading' ? <p role="status">Reading the case.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the case.</Loading> : null}
       {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} /> : null}
       {view === undefined ? null : (
         <>
           {state.phase === 'ready' && state.stale !== undefined ? (
             <CaseNotice refusal={state.stale} />
           ) : null}
-          <CaseDetails view={view} userId={shell.userId} />
-          <CaseAgeSection age={age} />
-          <ShellContext.Provider value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}>
-            {/* review M-1: a re-read that changes the version or the holder is a new set of panels, so a
+          <div className="bench">
+            <div className="bench-facts">
+              <CaseFacts view={view} userId={shell.userId} />
+              <CaseAgeSection age={age} />
+              <CaseAssignments view={view} userId={shell.userId} />
+            </div>
+            <div className="bench-main">
+              <CaseEscalations view={view} userId={shell.userId} />
+              <CaseNotes view={view} userId={shell.userId} />
+              <ShellContext.Provider
+                value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}
+              >
+                {/* review M-1: a re-read that changes the version or the holder is a new set of panels, so a
                 confirmation started on what was read before is dropped and never sent at the new
                 version; typed drafts are in the draft store and stay */}
-            <CaseActions
-              key={`${String(view.case.version)}:${view.current_assignment?.assignee_user_id ?? ''}`}
-              offer={offer}
-              context={context}
-              staff={staff}
-              currentAssignee={view.current_assignment?.assignee_user_id}
-            />
-            <ManualActionsSection
-              key={`actions:${String(view.case.version)}`}
-              view={view}
-              actions={actions}
-              context={context}
-              permissions={shell.permissions ?? []}
-            />
-          </ShellContext.Provider>
-          <TimelineSection timeline={timeline} />
-          {/* FIX-OPSW-012: administrators only; read on request, never with the case */}
-          <AuditHistorySection
-            deps={deps}
-            view={view}
-            actions={actions.state.phase === 'ready' ? actions.state.data : undefined}
-            permissions={shell.permissions ?? []}
-            userId={shell.userId}
-            offline={offline}
-            onRefusal={(refusal) => {
-              // review M-3: a sign-in the audit read asks for goes to the gate, as a command's does;
-              // nothing else about the case changes
-              if (refusal.effect === 'step_up') {
-                notices.raise('recent_sign_in_required');
-                session.markExpired();
-              }
-            }}
-          />
+                <CaseActions
+                  key={`${String(view.case.version)}:${view.current_assignment?.assignee_user_id ?? ''}`}
+                  offer={offer}
+                  context={context}
+                  staff={staff}
+                  currentAssignee={view.current_assignment?.assignee_user_id}
+                />
+                <ManualActionsSection
+                  key={`actions:${String(view.case.version)}`}
+                  view={view}
+                  actions={actions}
+                  context={context}
+                  permissions={shell.permissions ?? []}
+                />
+              </ShellContext.Provider>
+              <TimelineSection timeline={timeline} />
+              {/* FIX-OPSW-012: administrators only; read on request, never with the case */}
+              <AuditHistorySection
+                deps={deps}
+                view={view}
+                actions={actions.state.phase === 'ready' ? actions.state.data : undefined}
+                permissions={shell.permissions ?? []}
+                userId={shell.userId}
+                offline={offline}
+                onRefusal={(refusal) => {
+                  // review M-3: a sign-in the audit read asks for goes to the gate, as a command's does;
+                  // nothing else about the case changes
+                  if (refusal.effect === 'step_up') {
+                    notices.raise('recent_sign_in_required');
+                    session.markExpired();
+                  }
+                }}
+              />
+            </div>
+          </div>
         </>
       )}
     </>

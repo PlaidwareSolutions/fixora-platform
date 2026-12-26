@@ -106,8 +106,8 @@ test('the open exceptions: what the server listed, with the navigation entry and
   const rows = page.locator('[data-section="dispatch-list"] tbody tr');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Waiting for a person (manual dispatch)');
-  await expect(rows.nth(0)).toContainText('NO_ELIGIBLE_CANDIDATE');
-  await expect(rows.nth(2)).toContainText('ASSIGNED_TECHNICIAN_UNAVAILABLE');
+  await expect(rows.nth(0)).toContainText('No eligible candidate');
+  await expect(rows.nth(2)).toContainText('Assigned technician unavailable');
   await axe(page);
   await page.getByRole('link', { name: `Open request ${requestId(1).slice(0, 8)}` }).click();
   await expect(page.getByTestId('request-state')).toHaveText(
@@ -161,7 +161,9 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   await expect(page.getByTestId('request-state')).toHaveText(
     'Waiting for a person (manual dispatch)',
   );
-  await expect(page.getByTestId('request-reason')).toHaveText('NO_ELIGIBLE_TECHNICIAN');
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'No eligible technician NO_ELIGIBLE_TECHNICIAN',
+  );
   await panel(page, 'assign')
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));
@@ -350,12 +352,12 @@ test('assign refusals: yourself, and a technician the eligibility check refuses;
   const assign = panel(page, 'assign');
   await assign.getByLabel('Technician', { exact: true }).selectOption('other');
   await expect(assign.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
-  await assign.getByLabel('Technician identifier').fill(technicianId(3));
+  await assign.getByLabel('Technician reference').fill(technicianId(3));
   await confirm(page, 'assign');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
   await expect(refusal(page).getByTestId('refusal-reasons')).toContainText('FIXTURE_NOT_ELIGIBLE');
   expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
-  await assign.getByLabel('Technician identifier').fill(technicianId(4));
+  await assign.getByLabel('Technician reference').fill(technicianId(4));
   await confirm(page, 'assign');
   await decided(page, 'is assigned');
   expect(ds.requestsTo(/\/assign$/).map((r) => r.body)).toEqual([
@@ -482,7 +484,7 @@ test('the takeover a person decides on (AC-1): a request the list does not hold 
   ];
   await enter(page, ds, '/ops/dispatch');
   await expect(page.locator('[data-section="dispatch-list"] tbody tr')).toHaveCount(1);
-  const field = page.getByLabel(/^Request identifier/);
+  const field = page.getByLabel(/^Request reference/);
   await field.fill('not-an-id');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByTestId('open-by-id')).toHaveCount(0);

@@ -386,6 +386,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     await inTx((tx) =>
       setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: holder.reference }),
     );
+    fake.scripts.findCustomerReferences.script(listed(holder.reference));
     expect(
       await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
     ).toMatchObject({ result: 'CONFLICT' });
@@ -884,8 +885,9 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     await inTx((tx) =>
       setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: one.reference }),
     );
+    fake.scripts.findCustomerReferences.script(listed(one.reference));
     afterTransaction = {
-      left: 2,
+      left: 4,
       work: () =>
         inTx(async (tx) => {
           await tx.query(
@@ -943,18 +945,20 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect(await stored(job)).toEqual([first]);
   });
 
-  test('an answer that arrived meanwhile is shown by looking and stored by confirming, without a search', async () => {
+  test('an answer that arrived meanwhile is shown by looking and stored by confirming what was seen', async () => {
     const one = await held();
     await inTx((tx) =>
       setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: one.reference }),
     );
     expect(await one.recover('LOOK')).toMatchObject({ result: 'ANSWERED' });
     await unchanged(one);
+    // the person saw a record: it is compared with the answer
+    fake.scripts.findCustomerReferences.script(listed(one.reference));
     expect(
       await one.recover('CONFIRM', { providerCreatedAt: MADE_AT.toISOString() }),
     ).toMatchObject({ result: 'RECORDED' });
     await settled(one);
-    expect(fake.scripts.findCustomerReferences.callCount).toBe(0);
+    expect(fake.scripts.findCustomerReferences.callCount).toBe(1);
   });
 
   test('every refusal comes before any provider call and writes nothing', async () => {

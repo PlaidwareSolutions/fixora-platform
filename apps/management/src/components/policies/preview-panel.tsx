@@ -8,6 +8,7 @@ import { previewPolicy } from '../../lib/policies/lifecycle-api';
 import { POLICIES_SCOPE } from '../../lib/policies/policies-api';
 import { type PolicyRefusal, policyRefusalCopy } from '../../lib/policies/refusals';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Fold } from '../common/screen';
 import type { FormContext } from './version-form';
 
 /**
@@ -173,29 +174,30 @@ export function PreviewPanel({
   };
 
   return (
-    <section aria-labelledby="preview-heading" data-testid="preview">
-      <h2 id="preview-heading">Simulate a request</h2>
-      <p className="notice" data-testid="preview-scope-note">
+    <Fold id="preview" title="Simulate a request" testId="preview">
+      <p className="help" data-testid="preview-scope-note">
         This shows what the version <strong>in force</strong> would answer for one request. It
         records nothing and decides nothing. It cannot evaluate a draft or a version that is not yet
         active: to see a draft&apos;s effect, validate it and read its values.
       </p>
       <form onSubmit={onSubmit}>
-        {FIELDS.map(([name, label]) => (
-          <div key={name}>
-            <label htmlFor={`preview-${name}`}>{label}</label>
-            <input
-              id={`preview-${name}`}
-              value={text[name]}
-              autoComplete="off"
-              spellCheck={false}
-              {...marks(name)}
-              onChange={(event) => {
-                set(name, event.target.value);
-              }}
-            />
-          </div>
-        ))}
+        <div className="fields">
+          {FIELDS.map(([name, label]) => (
+            <div key={name}>
+              <label htmlFor={`preview-${name}`}>{label}</label>
+              <input
+                id={`preview-${name}`}
+                value={text[name]}
+                autoComplete="off"
+                spellCheck={false}
+                {...marks(name)}
+                onChange={(event) => {
+                  set(name, event.target.value);
+                }}
+              />
+            </div>
+          ))}
+        </div>
         <label htmlFor="preview-context">Context the policy reads (a JSON object)</label>
         <textarea
           id="preview-context"
@@ -212,9 +214,11 @@ export function PreviewPanel({
             {parsed.problem}
           </p>
         ) : null}
-        <button type="submit" disabled={!parsed.ok || sending || held}>
-          {sending ? 'Simulating' : 'Simulate'}
-        </button>
+        <div className="actions">
+          <button type="submit" className="secondary" disabled={!parsed.ok || sending || held}>
+            {sending ? 'Simulating' : 'Simulate'}
+          </button>
+        </div>
       </form>
       {answer === undefined ? null : answer.ok ? (
         <section className="notice-box" role="status" data-testid="preview-answer">
@@ -238,6 +242,6 @@ export function PreviewPanel({
           reference={answer.refusal.reference}
         />
       )}
-    </section>
+    </Fold>
   );
 }
