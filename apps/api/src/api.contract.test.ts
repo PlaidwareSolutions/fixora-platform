@@ -67,7 +67,7 @@ import {
 } from '@fixora/platform-errors';
 import { FEATURE_FLAG_ERRORS } from '@fixora/platform-feature-flags/store';
 import { IDEMPOTENCY_ERRORS, IDEMPOTENCY_KEY_HEADER } from '@fixora/platform-idempotency';
-import { EVENT_REDELIVERY_ERRORS } from '@fixora/platform-outbox';
+import { EVENT_REDELIVERY_ERRORS, EVENT_RESTART_ERRORS } from '@fixora/platform-outbox';
 import { POLICY_ERRORS } from '@fixora/platform-policy';
 import { SECURITY_ERRORS } from '@fixora/platform-security';
 import { isRecord } from '@fixora/shared-types';
@@ -156,6 +156,8 @@ const CATALOG = createErrorCatalog([
   ...FEATURE_FLAG_ERRORS,
   // G-PLAT-EVT-REDELIVER-1: the operator's event redelivery (the outbox package owns the codes)
   ...EVENT_REDELIVERY_ERRORS,
+  // G-PROD-006-2: the restart of a parked event
+  ...EVENT_RESTART_ERRORS,
   // FIX-OPS-002 Part 1: the Operations case and queue routes
   ...OPERATIONS_ERRORS,
   ...OPERATIONS_APPLICATION_ERRORS,
