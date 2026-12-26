@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { WORKING_STATES } from '../cases/offer';
 import { NOTHING_HEARD, hear, incidentQueue, isUrgent } from './urgent';
 import type { OpsQueue } from './use-queue-data';
 
@@ -18,11 +19,11 @@ const queue = (count: number, newest: string | null, key = 'SAFETY'): OpsQueue =
 
 describe('an open incident', () => {
   it('is urgent until it is resolved or closed, whoever holds it; no other subject ever is', () => {
-    for (const state of ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'ESCALATED', 'WAITING_CUSTOMER']) {
+    for (const state of WORKING_STATES) {
       expect(isUrgent({ subject_type: 'INCIDENT', state }), state).toBe(true);
       expect(isUrgent({ subject_type: 'WORK_ORDER', state }), state).toBe(false);
     }
-    for (const state of ['RESOLVED', 'CLOSED']) {
+    for (const state of ['RESOLVED', 'CLOSED'] as const) {
       expect(isUrgent({ subject_type: 'INCIDENT', state }), state).toBe(false);
     }
   });

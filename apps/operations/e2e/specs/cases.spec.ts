@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect } from '@playwright/test';
 
+import { expectAccessible } from '../baseline-checks';
 import { CASE_AGENT_ME, CASE_ID, CaseStub, OTHER_ID, ADMIN_ID, AGENT_ID } from '../case-stub';
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 
