@@ -85,6 +85,8 @@ Set by the plan: the slice tests are the acceptance criteria.
 
 **Note 2026-12-25 (Part 1).** Plan: `docs/implementation/FIX-VS-007-plan.md`. Part 1 is the server-side suite `apps/api/src/vs-007-payment-payout.integration.test.ts`; it proves box 1. Boxes 3 and 4 name both runs, so CI alone does not tick them. Part 2 also needs G-HO-013-1 (the homeowner's screen that raises the hold).
 
+**Note 2026-12-25 (repository half).** Tests 8a, 8b and 8c rehearse box 3 in CI (lost answers, a declined refund, a payout reported failed, each ended through staff commands only), and test 12 scans that run for box 4. The text for box 5 is prepared in plan section 10 and not claimed. Boxes 2 to 5 stay open: each needs the Staging run.
+
 ## Out of Scope
 
 - Real money, Production and the paid pilot (Wave 11).
