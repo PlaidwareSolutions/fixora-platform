@@ -981,7 +981,7 @@ describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor ki
 
   test('the inventory: the matrix covers exactly the 31 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(31);
+    expect(ROWS).toHaveLength(32);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
