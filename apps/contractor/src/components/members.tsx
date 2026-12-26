@@ -23,6 +23,7 @@ import { ROUTES } from '../lib/routes';
 import { dateOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -207,7 +208,7 @@ export function MembersScreen() {
     if (allowed) reporter.report({ kind: 'funnel', name: 'members_viewed', route: ROUTES.members });
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
       <h1>Company members</h1>

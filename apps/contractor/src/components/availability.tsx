@@ -16,6 +16,7 @@ import { ROUTES } from '../lib/routes';
 import { TECHNICIAN_STATUS_LABEL, labelOf, shortId } from '../lib/technician-status';
 import { useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -153,7 +154,7 @@ export function AvailabilityScreen() {
     }
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
       <h1>Availability</h1>

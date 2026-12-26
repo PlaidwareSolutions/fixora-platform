@@ -25,6 +25,7 @@ import {
 import { type LoadState, useLoad } from '../lib/use-server';
 import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -139,7 +140,7 @@ export function RosterScreen() {
     }
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
       <h1>Technicians</h1>
@@ -306,6 +307,6 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
 export function DetailScreen({ technicianId }: { readonly technicianId: string }) {
   const { view, retry, allowed } = useRosterGate();
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return <Detail technicianId={technicianId} />;
 }

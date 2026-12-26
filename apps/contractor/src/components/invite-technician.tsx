@@ -26,6 +26,7 @@ import { ROUTES } from '../lib/routes';
 import { dateOf } from '../lib/technician-status';
 import { useCommand } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -338,6 +339,6 @@ export function InviteScreen() {
   const { view, retry } = useOrganization();
   const allowed = view.phase === 'ready' && offersSection(view.role, ROUTES.technicians);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return <InviteBody organizationId={view.organizationId} />;
 }

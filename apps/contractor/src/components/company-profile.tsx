@@ -10,6 +10,7 @@ import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -260,7 +261,7 @@ export function CompanyProfileScreen() {
     if (allowed) reporter.report({ kind: 'funnel', name: 'profile_viewed', route: ROUTES.profile });
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
       <h1>Company profile</h1>

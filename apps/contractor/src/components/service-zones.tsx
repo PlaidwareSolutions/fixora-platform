@@ -26,6 +26,7 @@ import {
 import { shortId } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -440,7 +441,7 @@ export function ServiceZonesScreen() {
     }
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
       <h1>Service areas</h1>

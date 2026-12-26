@@ -37,6 +37,7 @@ import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -443,7 +444,7 @@ export function CredentialsPanel({
 export function CredentialsScreen() {
   const { view, retry } = useOrganization();
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!offersSection(view.role, ROUTES.credentials)) return <StateView state="forbidden" />;
+  if (!offersSection(view.role, ROUTES.credentials)) return <RefusedPage />;
   return (
     <>
       <h1>Credentials</h1>

@@ -12,6 +12,7 @@ export function SessionNotice() {
   if (!raised) return null;
   return (
     <section className="state" role="alert" data-state="provider_session_may_be_live">
+      <span className="icon-chip" data-icon="lock" aria-hidden="true" />
       <h2>You are signed out on this device</h2>
       <p>
         We could not reach the sign-in service to end your session there, so it may still be active.
@@ -19,6 +20,7 @@ export function SessionNotice() {
       </p>
       <button
         type="button"
+        className="secondary"
         onClick={() => {
           notices.dismiss('provider_session_may_be_live');
         }}

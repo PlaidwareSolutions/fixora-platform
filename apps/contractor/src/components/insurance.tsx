@@ -23,6 +23,7 @@ import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf } from '../lib/technician-stat
 import { useCommand, useLoad } from '../lib/use-server';
 import { UPLOADABLE, type UploadState, UploadControl } from './credentials';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -240,7 +241,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
 export function InsuranceScreen() {
   const { view, retry } = useOrganization();
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!offersSection(view.role, ROUTES.insurance)) return <StateView state="forbidden" />;
+  if (!offersSection(view.role, ROUTES.insurance)) return <RefusedPage />;
   return (
     <>
       <h1>Insurance</h1>

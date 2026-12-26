@@ -29,6 +29,7 @@ import {
 } from '../lib/team';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -363,7 +364,7 @@ export function TeamScreen() {
     if (allowed) reporter.report({ kind: 'funnel', name: 'team_viewed', route: ROUTES.team });
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
       <h1>Team and roles</h1>
