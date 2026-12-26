@@ -52,6 +52,8 @@ describe('the roster views (FIX-CON-003)', () => {
     expect(markup).toContain('Not eligible');
     expect(markup).toContain('<li data-code="NO_ACTIVE_POLICY">No active policy</li>');
     expect(markup).not.toContain('Checked against');
+    // the reasons are in the open, never behind a closed line
+    expect(markup).not.toContain('<details');
   });
 
   it('renders credentials by status and kind only', () => {

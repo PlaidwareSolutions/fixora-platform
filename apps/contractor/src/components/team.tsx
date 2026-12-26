@@ -29,7 +29,7 @@ import {
 } from '../lib/team';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { Empty, PageHead, RefusedPage } from './page';
+import { Empty, PageHead, RefusedPage, focusOnMount } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -79,10 +79,11 @@ export function RoleEditor({
     >
       <fieldset>
         <legend>Roles of member {memberRef(member.user_id)}</legend>
-        {ROLE_CHOICES.map((role) => (
+        {ROLE_CHOICES.map((role, index) => (
           <p key={role} className="choice">
             <input
               id={`${id}-${role}`}
+              ref={index === 0 ? focusOnMount : undefined}
               type="checkbox"
               name="role"
               value={role}
@@ -134,6 +135,8 @@ export function ReviewChange({
   const before = heldRoles(member.role_keys).known;
   return (
     <div
+      ref={focusOnMount}
+      tabIndex={-1}
       className="row-more confirm"
       role="group"
       aria-label={`Confirm the roles of member ${memberRef(member.user_id)}`}
@@ -169,6 +172,7 @@ export function MemberLine({
   identity,
   editable,
   editing = false,
+  refocus = false,
   onEdit,
 }: {
   readonly member: Member;
@@ -176,6 +180,8 @@ export function MemberLine({
   readonly editable: boolean;
   /** The editor or the review is open under the line, so the button that opens it is not offered twice. */
   readonly editing?: boolean;
+  /** The editor was closed again: the button that opened it takes the focus back. */
+  readonly refocus?: boolean;
   readonly onEdit: () => void;
 }) {
   return (
@@ -193,6 +199,7 @@ export function MemberLine({
       </div>
       {editing ? null : editable ? (
         <button
+          ref={refocus ? focusOnMount : undefined}
           type="button"
           className="secondary"
           aria-label={`Change roles of member ${memberRef(member.user_id)}`}
@@ -284,6 +291,7 @@ function Row({
   readonly reload: () => void;
 }) {
   const [step, setStep] = useState<Step>({ kind: 'view' });
+  const [opened, setOpened] = useState(false);
   const held = heldRoles(member.role_keys).known;
   const [selection, setSelection] = useState<readonly PartnerRole[]>(held);
   return (
@@ -293,7 +301,9 @@ function Row({
         identity={identity}
         editable={isEditable(member.role_keys)}
         editing={step.kind !== 'view'}
+        refocus={opened}
         onEdit={() => {
+          setOpened(true);
           setSelection(held);
           setStep({ kind: 'edit' });
         }}

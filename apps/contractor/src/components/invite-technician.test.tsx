@@ -1,12 +1,19 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { LinkLostPanel, LinkPanel } from './invite-technician';
+import { CreatePanel, LinkLostPanel, LinkPanel } from './invite-technician';
 
 const LINK =
   'https://contractor.example.test/organization-invitations/accept#token=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
 
 describe('the invitation panels (FIX-CON-004)', () => {
+  it('says before anything is created not to send the link yet, and that Fixora does not email it', () => {
+    const markup = renderToStaticMarkup(<CreatePanel working={false} onCreate={() => undefined} />);
+    expect(markup).toContain('do not send this link to anyone yet');
+    expect(markup).toContain('Fixora does not email the link');
+    expect(markup).toContain('Create invitation');
+  });
+
   it('shows the link in a read-only field with the server expiry and says it is shown once', () => {
     const markup = renderToStaticMarkup(
       <LinkPanel

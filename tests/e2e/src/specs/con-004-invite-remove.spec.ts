@@ -239,6 +239,7 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
     .click();
   await page.getByRole('link', { name: 'Invite a technician' }).click();
   await expect(page.getByRole('heading', { name: 'Invite a technician', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('do-not-send-yet')).toBeVisible();
   await page.getByRole('button', { name: 'Create invitation' }).click();
 
   const field = page.getByTestId('invitation-link');
@@ -341,7 +342,12 @@ test('AC: an administrator removes a member after confirming; the list is reload
     .click();
   await expect(rows.nth(1)).toContainText('ends on their next request');
   await checkAccessibility();
+  // the question takes the focus from the button it replaces, and gives it back
+  await expect(
+    rows.nth(1).getByRole('group', { name: /^Confirm removal of member/ }),
+  ).toBeFocused();
   await rows.nth(1).getByRole('button', { name: 'Keep' }).click();
+  await expect(rows.nth(1).getByRole('button', { name: /^Remove member/ })).toBeFocused();
   expect(world.removals).toEqual([]);
   await rows
     .nth(1)
