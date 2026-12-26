@@ -2,6 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { CANCEL_FREE } from './cancel-words';
+
 /** FIX-HO-009 source scans: no price or payment code or wording, no ETA or position, no storage, no spread of a response. */
 const SRC = resolve(import.meta.dirname, '../..');
 const roots = [resolve(SRC, 'lib/tracking'), resolve(SRC, 'components/tracking')];
@@ -32,20 +34,27 @@ describe('FIX-HO-009 source scans', () => {
   it('finds the modules it is meant to scan', () => {
     expect(files.length).toBeGreaterThanOrEqual(7);
   });
-  it('writes no price, estimate or payment word and no currency sign', () => {
+  it('writes no price, estimate or payment word and no currency sign, but for the one sentence that says a cancellation is not charged', () => {
     const words =
       /\b(price|prices|pricing|priced|estimate|estimates|estimated|cost|costs|fee|fees|pay|pays|paying|paid|payment|payments|deposit|deposits|charge|charges|charged|invoice|invoices|quote|quotes|dollar|dollars|free|billed|billing|refund|refunds)\b|[$€£]/i;
     let scanned = 0;
+    let free = 0;
     for (const f of files) {
       const t = code(f);
       for (const m of t.matchAll(/(['"`])((?:(?!\1)[^\\]|\\.)*)\1|>([^<>{}]+)</g)) {
         const text = (m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, '');
         scanned += 1;
+        // G-HO-009-1: the owner's answer of 2026-12-26, word for word and written once
+        if (text === CANCEL_FREE) {
+          free += 1;
+          continue;
+        }
         expect(words.test(text), `${f}: ${text}`).toBe(false);
       }
       expect(/NumberFormat|currency|toFixed|toLocaleString\(/i.test(t), f).toBe(false);
     }
     expect(scanned).toBeGreaterThan(40);
+    expect(free).toBe(1);
   });
   it('has no ETA, no live location and no stream (FIX-HO-010)', () => {
     for (const f of files) {

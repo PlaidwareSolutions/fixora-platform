@@ -35,6 +35,9 @@ const CORS = {
 };
 const PRICE =
   /\$|\bprice|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|\bdeposit|\bfree\b|\bbill|\binvoice|\brefund/i;
+/** G-HO-009-1: the one sentence about money the screen may say, word for word. */
+const CANCEL_FREE =
+  'You can cancel until your technician is on the way, and you are not charged for it.';
 /**
  * FIX-FUL-007 review m4: a homeowner read always carries `allowed_actions` in the contract's shape.
  * `ALLOWED` lists replacement windows the contract permits but the real server does not send today
@@ -408,6 +411,9 @@ test('a cancel sends a reason the server listed with a key, then reads the serve
   await page.getByTestId('cancel-open').click();
   await expect(page.getByTestId('cancel-reason')).toHaveCount(2);
   await expect(page.getByTestId('cancel-form')).toContainText('I no longer need this');
+  await expect(page.getByTestId('cancel-terms')).toHaveText(
+    `${CANCEL_FREE} This cancels the visit only: your technician can still set another time.`,
+  );
   await checkAccessibility();
   // nothing is sent by opening, choosing or backing out
   await page.getByTestId('cancel-reason').first().check();
@@ -509,7 +515,9 @@ test('no screen of the flow shows a price, an estimate or a payment word', async
   seen.push(await text(page));
   await page.getByTestId('action-back').click();
   await page.getByTestId('cancel-open').click();
-  seen.push(await text(page));
+  const form = await text(page);
+  expect(form).toContain(CANCEL_FREE);
+  seen.push(form.replace(CANCEL_FREE, ''));
   for (const state of ['UNSCHEDULED', 'EN_ROUTE', 'RESCHEDULED', 'CANCELLED', 'NO_SHOW', 'ODD']) {
     stub.appointments[APPT] = appointment({ state });
     await open(page);
