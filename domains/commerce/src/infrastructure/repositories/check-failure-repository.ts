@@ -9,7 +9,7 @@ import { assertThat, isDate, isRecord, isUuid } from '../../domain/value-objects
 import { assertTransaction, write } from './sql.js';
 
 /**
- * G-COM-002-31 (migration `0160`): how often in a row a scheduled check failed. One row per check, and
+ * G-COM-002-31 (migration `0162`): how often in a row a scheduled check failed. One row per check, and
  * per payout for the check of one payout, so the number survives a restart and is shared by replicas.
  * It holds no amount and decides nothing about money.
  */

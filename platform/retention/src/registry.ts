@@ -767,7 +767,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What a staff member asked the payment provider for when it created a payee company's provider account, recorded before the call under its operation id, with who asked and its resolution; no reference, address or bank field (no row deleted).",
   ),
-  // G-COM-002-31 (migration 0160): the failures in a row of a scheduled check
+  // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
   commerceRecord(
     'commerce-check-failure',
     'commerce.check_failures',

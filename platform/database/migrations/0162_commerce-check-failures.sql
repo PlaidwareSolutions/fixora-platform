@@ -1,4 +1,4 @@
--- 0160_commerce-check-failures.sql (G-COM-002-31)
+-- 0162_commerce-check-failures.sql (G-COM-002-31)
 -- owner: commerce
 --
 -- How often in a row one of Commerce's scheduled checks failed, so that a person is told after a

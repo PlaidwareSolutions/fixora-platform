@@ -29,7 +29,7 @@ G-COM-002-20 part 3 is another matter: a report that names no request at all.
   | `commerce-check-provider-answers` | The provider answered no question at all |
 
 - **C-2. Five counted failures in a row, 30 minutes apart, so two hours at the earliest.** These are `disputeAttempts` and `disputeAttemptSpacingMs`, which already decide it for one dispute and one payout. No new number. Recommended option, taken under the part-owner's standing instruction. It is not one of the alert limits OD-W11-22 leaves open, and it sends no message to anybody.
-- **C-3. The count is in the database** (`commerce.check_failures`, migration `0160`, provisional number). A restart loses nothing and replicas share it. The count of one payout's check moves there too.
+- **C-3. The count is in the database** (`commerce.check_failures`, migration `0162`, provisional number). A restart loses nothing and replicas share it. The count of one payout's check moves there too.
 - **C-4. A fault a person already has does not count.** One request or report with its item is not a broken check.
 - **C-5. The first run that works closes the record.** A run that was stopped halfway, or had nothing to ask the provider, counts neither way. The queue taking the job again does not close it: the check has to run.
 - **C-6. It counts and tells, nothing else.** It sends nothing, asks the provider nothing and changes no payment, payout or request. A count that cannot be written never fails the run it is about.

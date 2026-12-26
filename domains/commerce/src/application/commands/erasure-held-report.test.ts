@@ -61,7 +61,7 @@ const COMMERCE_TABLES = [
   ['commerce.customer_reference_intents', 'commerce-customer-reference-intent'],
   // FIX-COM-002 Part 11 (migration 0146)
   ['commerce.payee_onboarding_intents', 'commerce-payee-onboarding-intent'],
-  // G-COM-002-31 (migration 0160)
+  // G-COM-002-31 (migration 0162)
   ['commerce.check_failures', 'commerce-check-failure'],
   ['commerce.aggregate_operations', 'commerce-aggregate-operation'],
 ] as const;
