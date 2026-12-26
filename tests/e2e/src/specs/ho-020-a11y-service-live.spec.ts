@@ -19,12 +19,16 @@ import {
   api,
   createHouseholdFor,
   createPropertyFor,
+  concludedCase,
   data,
   ensureFixtureZone,
+  ensureTrade,
   expect,
   mintMember,
   mintPlatformAdmin,
   mintPrincipal,
+  registerFor,
+  requestLines,
   retireCompletionFixture,
   retireSchedulingFixture,
   seedVisit,
@@ -267,10 +271,28 @@ async function reported(
   return report;
 }
 
+/**
+ * AC-2, the server half: the API wrote exactly one line for this operation and
+ * correlation id, with its answer, by id and pattern only (never a word or an id of the visit).
+ */
+async function inServerTelemetry(
+  correlationId: string | undefined,
+  operation: string,
+  status: number,
+): Promise<void> {
+  expect(correlationId).toMatch(/^[0-9a-f-]{36}$/);
+  // the reads of one page load share an id, so the line is found by its operation too
+  const lines = () => requestLines(correlationId ?? '').filter((l) => l.operation_id === operation);
+  await expect.poll(() => lines().length).toBe(1);
+  const [line] = lines();
+  expect(line?.status).toBe(status);
+  expect(String(line?.route)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/);
+}
+
 /** AC-2: the event carries the correlation id of the one command it describes, sent and echoed. */
 function sameCorrelation(report: Record<string, string>, seen: Exchange[], suffix: string): void {
   const command = seen.filter((e) => e.method === 'POST' && e.path.endsWith(suffix));
-  const answered = command.filter((e) => e.status === 200);
+  const answered = command.filter((e) => e.status === 200 || e.status === 201);
   expect(answered).toHaveLength(1);
   const [one] = answered;
   expect(report.correlationId).toBe(one?.sent);
@@ -301,6 +323,50 @@ test.describe
   test.afterAll(async () => {
     await retireCompletionFixture();
     await retireSchedulingFixture();
+  });
+
+  test('the booking page passes the checks at each of its steps; booking_request_sent carries the correlation id of the request the API created', async ({
+    page,
+  }) => {
+    await ensureFixtureZone();
+    const staff = await mintPlatformAdmin();
+    await ensureTrade(staff, 'PLUMBING');
+    const owner = await mintPrincipal('homeowner');
+    await registerFor(owner);
+    const caseId = await concludedCase(owner, staff, 'PLUMBING');
+    const unready = await concludedCase(owner, staff);
+    await signIn(page, owner);
+    const reports = collectReports(page);
+    const seen = exchanges(page);
+
+    await page.goto(`${WEB_ORIGIN}/diagnose/book?case=${unready}`);
+    await checked(page, async () => {
+      await expect(page.getByTestId('booking-no-offer')).toBeVisible();
+    });
+    await page.goto(`${WEB_ORIGIN}/diagnose/book?case=${caseId}`);
+    await checked(page, async () => {
+      await expect(page.getByTestId('booking-window').first()).toBeVisible();
+    });
+    await page.getByTestId('booking-window').first().check();
+    await page.getByTestId('booking-review-button').click();
+    await checked(page, async () => {
+      await expect(page.getByTestId('booking-review')).toBeVisible();
+    });
+    // the send fails before it reaches Fixora: the page keeps its heading and says so
+    await page.context().setOffline(true);
+    await page.getByTestId('booking-send').click();
+    await expect(page.locator('main [role="alert"][data-state]')).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    expect(await structural(page, false)).toEqual([]);
+    await page.context().setOffline(false);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByTestId('booking-send').click();
+    await expect(page).toHaveURL(/\/diagnose\/request\?request=[0-9a-f-]{36}$/);
+    const requestId = new URL(page.url()).searchParams.get('request') ?? '';
+    const sent = await reported(reports, 'booking_request_sent');
+    sameCorrelation(sent, seen, '/service-requests');
+    await inServerTelemetry(sent.correlationId, 'createServiceRequest', 201);
+    nothingPersonal(reports, [caseId, unready, requestId, 'PLUMBING', owner.subject]);
   });
 
   test('the request page, the scope page and the scope-change page pass the checks; scope_change_viewed, then scope_change_approved with the correlation id of the approve the API answered', async ({
@@ -341,6 +407,7 @@ test.describe
     );
     const approved = await reported(reports, 'scope_change_approved');
     sameCorrelation(approved, seen, '/approve');
+    await inServerTelemetry(approved.correlationId, 'approveScopeChange', 200);
     expect(reports.some((r) => r.name === 'scope_change_rejected')).toBe(false);
 
     const pendingIds = seen
@@ -385,7 +452,9 @@ test.describe
     await expect(page.getByTestId('completion-action-notice')).toHaveText(
       'Fixora recorded your sign-off.',
     );
-    sameCorrelation(await reported(reports, 'service_signed_off'), seen, '/signoff');
+    const signed = await reported(reports, 'service_signed_off');
+    sameCorrelation(signed, seen, '/signoff');
+    await inServerTelemetry(signed.correlationId, 'recordCustomerSignoffAsHomeowner', 200);
     // the page after the sign-off (the decision recorded, nothing more offered)
     await checked(page, async () => {
       await expect(page.getByTestId('completion-signoff-not-offered')).toBeVisible();
@@ -421,6 +490,7 @@ test.describe
       expect(failed.operation).toMatch(/^[a-zA-Z]+$/);
       const exchange = refused.find((e) => e.sent === failed.correlationId);
       expect(exchange?.echoed).toBe(failed.correlationId);
+      await inServerTelemetry(failed.correlationId, failed.operation ?? '', 403);
     }
     expect(JSON.stringify(reports)).not.toContain('AUTH_FORBIDDEN');
     nothingPersonal(reports, [FINDING, v.requestId, v.workOrderId, v.householdId]);

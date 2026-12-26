@@ -64,7 +64,7 @@ Mapped in the catalogue doc (its two last sections). The FIX-HO-004 to FIX-HO-00
 | --- | --- | --- |
 | G-HO-020-1 | The screen-reader pass with real assistive technology (VoiceOver on iOS Safari, TalkBack on Android Chrome), real touch, the browser's own 200 % text resize, and the contrast of transient states (hover, pressed, focus on coloured surfaces). | Owner hand-off. The automated checks (section 8.4) are what this row claims; AC-1's "recorded screen-reader pass" is recorded as not yet done. |
 | G-HO-020-2 | Critical workflow abandonment (section 20). | Not built: no event is better than a misleading one. A later part can follow FIX-TECH-019 Part 2's pattern. |
-| G-HO-020-3 | Pages the baseline cannot reach in the E2E composition: `/account/restricted` (needs a restricted account), `/auth/callback` (the real provider round trip), `/diagnose/book` (a booking offer needs the fulfillment fixtures; covered by `ho-008` specs with `checkAccessibility`). Loading states show no h1 (they last until the first answer). | Listed in `NOT_REACHED`; the coverage test fails on any other unlisted page. |
+| G-HO-020-3 | Pages the baseline did not reach: `/account/restricted`, `/auth/callback`, `/diagnose/book`. | **Closed 2026-12-25** (section 7): all three are audited and the list of unreached pages is gone, so a new page fails the coverage test until it is audited. Loading states still show no h1 (they last until the first answer). |
 | G-HO-020-4 | The E2E composition feeds only Customer & Identity's and (on request) Fulfillment's consumers, so no feedback request follows a live sign-off. | The feedback section's checks and `review_submitted` are proved against the stubbed API (`ho-014-feedback.spec.ts`). Wiring Engagement's consumers into the E2E server is server work for a later row. |
 | G-HO-020-5 | Sign-up and forgot-password use the browser's native `required` validation, so a blank submit shows the browser's bubble, not an associated message (A7 cannot run there). | Recorded, not changed (FIX-HO-021's forms). |
 | G-HO-020-6 | (Review m1.) The 44 px link rule uses `:only-child`, which ignores text nodes, so a link that is its paragraph's only element but sits inside a sentence also becomes a 44 px box and does not wrap (sign-in "Create an account", records no-homes link). Cosmetic; a later screen pass marks such links explicitly. | later screen pass |
@@ -137,3 +137,42 @@ Four breaks in four distinct places, one build, `ho-020-a11y-baseline.spec.ts` r
 | A9 reduced motion | the `prefers-reduced-motion: reduce` guard renamed away | "A9 reduced motion": `reducedMotionGuard` false |
 | A7 error association | `aria-describedby` removed from the maintenance fields | "A7, A8 ... /maintenance (the maintenance form open)": `A7 maintenance-new-performedOn: no aria-describedby`, `... describes no visible message` |
 | A4 one h1 | `pageHeading` removed from the result page's error and not-found states | "A1 to A5, A10 at 320" and "at 1280" for `/diagnose/result (refused: no such case)`: `A4 h1 count 0` |
+
+## 7. Repository proof completed (2026-12-25)
+
+Read again against the code on `main`: what the acceptance criteria still lacked without a person or Staging. Tier STANDARD: screens change what they show in a failed state. No route, contract, migration, permission or vendor changes. Status stays `IN PROGRESS`.
+
+### 7.1 What was missing
+
+| Criterion | Gap found | Now |
+| --- | --- | --- |
+| AC-1 | Three pages were registered as unreachable by the baseline. Two are plain pages; the third became reachable with FIX-FUL-006 | `/account/restricted`, `/auth/callback` (failed) and `/diagnose/book` (refused) in `ho-020-a11y-baseline.spec.ts`; the booking offer, its review, no offer and a failed send in `ho-020-a11y-service-live.spec.ts` |
+| AC-1 | Whole-page error states were audited for some pages only | One test makes the real API unable to check any sign-in and audits every signed-in page at both widths |
+| AC-1 | The pages the service worker draws offline, and the kept copy inside a screen (FIX-HO-019), had no accessibility check | Axe and the structural checks at both widths in `ho-019-offline.spec.ts` |
+| AC-2 | The server half was read from the echoed header, never from the server's telemetry | The browser composition writes the API's request lines as production does; the live spec finds the client report's id in exactly one line of that operation, with its status and the route pattern, for the booking, the approval, the sign-off and the refused reads |
+| AC-2 | The events of a thing Fixora created carried no correlation id, so onboarding, diagnosis and booking could be joined to the server only when they failed | `household_created_viewed`, `property_created_viewed`, `diagnostic_started`, `capture_submitted` and `booking_request_sent` carry the id of the command Fixora answered (allowed by OD-W7-21 A); T-TS-7 holds it |
+| AC-3 | Nothing | T-TF-0 to T-TF-4, T-TS-0 to T-TS-6 and the live spec's `nothingPersonal`, which now also covers the booking |
+
+### 7.2 Product faults found and fixed (existing words only)
+
+- **No page heading when a read fails.** Eleven signed-in pages lost their `h1` when their read failed: the terms, pending account, home, household creation, adding a home, waitlist, start of a diagnosis, privacy, passkeys, booking and request pages. So did the failed provider return and the "sign-in unavailable" state of any protected page. Each now keeps its own heading above the state, as D-8 did for the others.
+- **Small links offline.** On the offline page and the kept reads, "Try again" and the link to the kept history were 18 px high at phone width; links there are now at least 44 x 44.
+
+### 7.3 Broken by hand
+
+The new checks were run on the unchanged screens first and failed on each fault of 7.2 (`A4 h1 count 0` on the pages above at both widths; `A3 target a[Try again] 66x18`), and T-TS-7 and the `diagnostic_started` test failed before the ids were added. No browser check reaches seven of the headings (the review of 2026-12-25 took them out and nothing failed). They have checks of their own since: `protected.test.tsx` for "sign-in unavailable", and `state-view.test.tsx`, which counts the named states in the source of the other five files. By hand: with `booking_request_sent` given the command's idempotency key instead of its correlation id, the live spec's booking test went red; restored, the four tests pass.
+
+### 7.4 Left
+
+- **A person:** the screen-reader pass (G-HO-020-1, `docs/runbooks/homeowner-screen-reader-check.md`). AC-1 stays open for it.
+- `review_submitted` is still proved against a stubbed API (G-HO-020-4): the client half only. The server half is the same request line as every other operation's.
+- Critical workflow abandonment (G-HO-020-2) is not an acceptance criterion and is not built.
+
+### 7.5 Checks
+
+Run locally on this change, against PostgreSQL and Redis in containers:
+
+- Homeowner unit tests: 1267 of 1267. Types and lint of the homeowner app, the API and the browser tests: clean.
+- Browser, `ho-`, `vs-` and `ful-` specs, `chromium` and `pwa` projects, one run: 424 passed, 27 failed. All 27 are in the four specs that write the web origin `127.0.0.1:3101` into their stubbed answers (`ho-003-mocked`, `ho-003-dashboard`, `ho-009-tracking`, `ho-010-technician-status`), and that run used another port. The same specs with the origin set to the port in use: 36 of 36.
+- `ho-020-a11y-service-live` on the `technician` project: 4 of 4.
+- Not run: Staging, and the screen-reader pass.
