@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CredentialResult } from '../../lib/credentials/credential-api';
-import type { CredentialEvidenceReadResponse } from '@fixora/api-client';
+import { type CredentialEvidenceReadResponse, createApiClient } from '@fixora/api-client';
 
 import type { CredentialDeps } from '../../lib/credentials/credential-api';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../../lib/credentials/fixtures';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import type { CompanyData, WorkbenchData } from '../../lib/credentials/use-credential-data';
+import type { AppServices } from '../../lib/app-context';
 import { ShellContext } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CLEAR_STATEMENT, OverrideHistory } from './block-panel';
@@ -382,7 +383,16 @@ describe('the onboarding legs around the review (Part 2)', () => {
       version: 1,
     },
   ): string => {
-    const { services } = testServices();
+    const { services: base } = testServices();
+    // the setup address asks through the API client; nothing is sent here
+    const services: AppServices = {
+      ...base,
+      api: createApiClient({
+        baseUrl: 'https://api.example.test',
+        client: { app: 'operations-web', version: 't', buildId: 't' },
+        credential: () => undefined,
+      }),
+    };
     return render(
       services,
       <ShellContext.Provider value={{ userId: ME, permissions }}>
@@ -409,8 +419,15 @@ describe('the onboarding legs around the review (Part 2)', () => {
     ['organization-invitation.create', 'invite-administrator'],
     ['risk.eligibility-block.create', 'place-block-company'],
     ['ops-case.create', 'open-case'],
+    ['payee.onboard', 'new-setup-address'],
   ])('%s shows its control and no other', (key, action) => {
-    const controls = ['create-company', 'invite-administrator', 'place-block-company', 'open-case'];
+    const controls = [
+      'create-company',
+      'invite-administrator',
+      'place-block-company',
+      'open-case',
+      'new-setup-address',
+    ];
     const markup = company([key]);
     for (const control of controls) {
       expect(has(markup, control), control).toBe(control === action);

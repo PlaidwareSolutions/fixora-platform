@@ -47,11 +47,13 @@ registerWebhookEndpoint
 reinstateUser
 releasePayout
 releaseRetentionHold
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
 resolveReconciliationItem
 resolveUnmatchedReconciliationItem
+restartParkedEvent
 retirePolicyVersion
 retireSkill
 retireTrade

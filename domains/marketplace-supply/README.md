@@ -82,7 +82,9 @@ permission keys (`trade.manage`, `technician.skills.revise`, `technician.availab
 `technician.self.availability.read`, `technician.self.availability.set`) are seeded by the
 identity-supply-reference-permissions migration; `technician.availability.set` is retired (its route refuses
 everyone: the technician sets their own availability, OD-W4-11 A). A `REJECTED` or `INACTIVE` record
-is closed to its technician's self routes (`SELF_AVAILABILITY_CLOSED`).
+is closed to its technician's self routes (`SELF_AVAILABILITY_CLOSED`). The staff write needs a reason
+from `TECHNICIAN_AVAILABILITY_REASONS`; the audit row of either write keeps the times before and after
+(at most 200 in each summary; owner decision 2026-12-25, statement 3).
 
 FIX-TECH-014: `getMyCredentialStatus` (query `GetMyCredentialStatus`) answers the technician's own
 account status, technician-held credentials and the `GetTechnicianEligibility` answer (one shared

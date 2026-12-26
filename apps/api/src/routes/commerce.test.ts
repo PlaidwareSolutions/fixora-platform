@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { CommerceApplication } from '@fixora/domain-commerce/application';
+import {
+  COMMERCE_RULE_ERRORS,
+  type CommerceApplication,
+} from '@fixora/domain-commerce/application';
+import { AppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import type { ApiRequest } from '../http/router.js';
@@ -75,6 +79,8 @@ const OPERATIONS = [
   'listContractorPayouts',
   // FIX-COM-002 Part 11 (owner decision 2026-12-02): a staff member starts a payee's onboarding
   'startPayeeOnboarding',
+  // G-COM-002-11 (a): another setup address for a company that has its account
+  'renewPayeeOnboardingAddress',
 ];
 
 function operation(id: string): Schema {
@@ -875,6 +881,90 @@ describe('FIX-COM-002 Part 11: startPayeeOnboarding (owner decision 2026-12-02)'
       ['onboarding', 'payee_organization_id', 'provider', 'url', 'valid_until'].sort(),
     );
     expect(names.filter((n) => /reference|account|secret|key$/i.test(n))).toEqual([]);
+  });
+});
+
+describe('G-COM-002-11: renewPayeeOnboardingAddress (part a)', () => {
+  const COMPANY = '00000000-0000-4000-8000-0000000000f1';
+  const USER = '00000000-0000-4000-8000-0000000000f2';
+  const asked: unknown[] = [];
+  let refusal: AppError | undefined;
+  const route = commerceRoutes({
+    application: {
+      commands: {},
+      queries: {},
+      payeeOnboarding: {
+        renewAddress: (input: unknown) => {
+          asked.push(input);
+          if (refusal !== undefined) return Promise.reject(refusal);
+          return Promise.resolve({ payee_organization_id: COMPANY });
+        },
+      },
+    } as never,
+  }).find((r) => r.operationId === 'renewPayeeOnboardingAddress');
+  if (route === undefined) throw new Error('renewPayeeOnboardingAddress is not mounted');
+  const signal = new AbortController().signal;
+  const request = (body: unknown, organizationId = COMPANY) =>
+    ({ params: { organizationId }, body, actor: { kind: 'user', id: USER }, signal }) as never;
+
+  test('no request transaction and no idempotency record, on payee.onboard with two factors and a recent sign-in', () => {
+    expect(route).toMatchObject({
+      method: 'POST',
+      path: '/api/v1/manage/payees/:organizationId/onboarding-address',
+      idempotency: 'none',
+      concurrency: 'none',
+      serializationRetries: 0,
+      body: 'json',
+    });
+    expect(route.afterReplay).toBeUndefined();
+    expect(route.access?.permission.key).toBe('payee.onboard');
+    expect(route.access?.recentAuthentication).toBe(true);
+    expect(route.access?.requiredFactors).toBe('multi');
+  });
+
+  test('the staff member, the path company, the reason and the deadline; the body is closed', async () => {
+    expect(await route.handle(request({ reason: 'ran out' }))).toMatchObject({ status: 201 });
+    expect(asked).toEqual([
+      {
+        actor: { type: 'user', userId: USER },
+        payeeOrganizationId: COMPANY,
+        reason: 'ran out',
+        cancellation: signal,
+      },
+    ]);
+    for (const [body, company, field] of [
+      [{ reason: 'r', url: 'x' }, COMPANY, 'url'],
+      [{ reason: 'r' }, 'not-a-uuid', 'organization_id'],
+    ] as const) {
+      await expect(route.handle(request(body, company))).rejects.toMatchObject({
+        code: 'COMMERCE_REQUEST_INVALID',
+        details: { fields: [field] },
+      });
+    }
+    expect(asked).toHaveLength(1);
+  });
+
+  test('a member of the company is answered like anyone the server denies: AUTH_FORBIDDEN', async () => {
+    const notPermitted = COMMERCE_RULE_ERRORS.find(
+      (e) => e.code === 'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    if (notPermitted === undefined) throw new Error('no such error');
+    refusal = new AppError(notPermitted);
+    await expect(route.handle(request({ reason: 'ran out' }))).rejects.toMatchObject({
+      code: 'AUTH_FORBIDDEN',
+      status: 403,
+    });
+    refusal = undefined;
+  });
+
+  test('the published answer is the company and the address: no reference or key', () => {
+    const op = operation('renewPayeeOnboardingAddress');
+    const names = responseSchemas(op).flatMap((schema) =>
+      propertyNames((resolve(schema).properties as { data: Schema }).data),
+    );
+    expect([...new Set(names)].sort()).toEqual(
+      ['onboarding', 'payee_organization_id', 'url', 'valid_until'].sort(),
+    );
   });
 });
 

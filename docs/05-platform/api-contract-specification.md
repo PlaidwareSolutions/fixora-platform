@@ -740,3 +740,10 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **`x-fixora-single-attempt: true`.** On an operation that takes an `Idempotency-Key` without replay and pays for each attempt. The shared client sends it once and `runCommand` never repeats it, whatever `attempts` asks: only the person repeats it. The linter refuses any other value, and the mark on an operation without a key.
 - **A bound on requests at once.** A route that calls a provider may bound how many of its requests run at once in one process. It is asked after the authorisation and the route's own check and before the body is read. A refusal is a retryable 503 of the owning domain.
 - **`listAiRollouts`** takes `purpose` and answers it; **`proposeAiRollout`** takes it; both default to `diagnosis`. A rollout answers its `purpose`. **`getAiCost`** gains `unanswered_calls` and `label_reading_cost_micro_usd`.
+
+# Amendment 2026-12-25: G-PROD-006-2 (starting a parked event again)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under the owner decision of 2026-12-25 (three answers, statement 2). The text above is unchanged and reads together with this note (`docs/implementation/G-PROD-006-2-plan.md`).
+
+- **Section 18, new route `POST /api/v1/manage/event-restarts`.** `restartParkedEvent`: permission `event.redeliver` (`platform_admin` only), a staff power action, `Idempotency-Key` required, body `{ event_id, reason }`, answered 200 with the event id and the time. It makes one event that the outbox dispatcher parked due again, for every consumer, with one audit row.
+- **Error codes.** `EVENT_RESTART_REQUEST_INVALID` (400), `EVENT_RESTART_EVENT_NOT_FOUND` (404), `EVENT_RESTART_NOT_PARKED` (409), `EVENT_RESTART_EXPIRED` (409).
