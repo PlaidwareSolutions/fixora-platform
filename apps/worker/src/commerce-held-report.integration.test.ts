@@ -288,6 +288,6 @@ describe('G-COM-DEL-1: the Commerce held report in fixora-worker', () => {
     const schema = (await commerceTables()).map((table) => `commerce.${table}`).sort();
     const report = commerceHeldReport(RETENTION_CLASSES, { intentId: randomUUID(), generation: 1 });
     expect(report.tables.map((t) => t.table).sort()).toEqual(schema);
-    expect(schema).toHaveLength(28); // G-COM-005-9: the repeats of a release; G-COM-005-2: the sweep's failed attempts; FIX-COM-004 Part 3: the sweep records and the read attempts; FIX-COM-002 Part 3: the payee references and the release intents; G-COM-002-1: the customer-reference asks; FIX-COM-002 Part 11: the payee onboarding asks
+    expect(schema).toHaveLength(29); // G-COM-005-5: the staff checks of a payment's disputes; G-COM-005-9: the repeats of a release; G-COM-005-2: the sweep's failed attempts; FIX-COM-004 Part 3: the sweep records and the read attempts; FIX-COM-002 Part 3: the payee references and the release intents; G-COM-002-1: the customer-reference asks; FIX-COM-002 Part 11: the payee onboarding asks
   });
 });

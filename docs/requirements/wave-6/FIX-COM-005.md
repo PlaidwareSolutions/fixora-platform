@@ -77,7 +77,7 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 - [ ] Each exception kind is resolved by the fallback through commands only.
 - [x] No log line, event or audit row contains a card number, payment credential or provider secret (a scan test).
 
-Evidence, box by box, 2026-12-25: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`). An open box there names what is missing: box 2 a time limit (G-COM-005-25) and a dispute that is not read as a charge (G-COM-005-30), box 4 the rows 1 to 6 of its open table.
+Evidence, box by box, 2026-12-25: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`). An open box there names what is missing: box 2 a time limit (G-COM-005-25) and a dispute that is not read as a charge (G-COM-005-27), box 4 the rows 1 to 5 of its open table.
 
 ## Hand-off from FIX-COM-003 (2026-11-25)
 

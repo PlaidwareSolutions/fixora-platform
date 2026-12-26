@@ -94,6 +94,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   intents: [],
   reconciliation_items: [],
   disputes: [],
+  dispute_check: null,
   payouts: [],
   payouts_truncated: false,
   ...overrides,
@@ -209,6 +210,7 @@ const FIELDS: Readonly<Record<string, readonly string[]>> = {
   refund: ['amount', 'expected_version', 'reason'],
   'payment-reconcile': ['action', 'expected_version', 'operation_id', 'reason'],
   resolve: ['expected_version', 'reason'],
+  'dispute-check': ['expected_version', 'reason'],
   'resolve-loose': ['expected_version', 'reason'],
   'refund-retry': ['expected_version', 'reason'],
   'refund-withdraw': ['expected_version', 'reason'],
@@ -233,6 +235,7 @@ const ROUTES: readonly (readonly [string, RegExp])[] = [
   ['capture-retry', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/retry$/],
   ['capture-check', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/capture\/check-again$/],
   ['refund', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds$/],
+  ['dispute-check', /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/disputes\/check$/],
   [
     'refund-retry',
     /^\/api\/v1\/manage\/payments\/([0-9a-f-]{36})\/refunds\/([0-9a-f-]{36})\/retry$/,
@@ -266,6 +269,8 @@ export class PaymentStub {
   recentSignIn = true;
   /** The provider's answers are applied when a request is made; off: the outcome stays unknown. */
   providerAnswers = false;
+  /** What the provider shows when the disputes are checked; none: the read was interrupted. */
+  disputesShown: NonNullable<StubPayment['dispute_check']>['finding'] | undefined = 'ALL_WON';
   /** What the provider's own record shows about a refund whose request was closed. */
   refundRead: 'SUCCEEDED' | 'DECLINED' | 'NOTHING' = 'NOTHING';
   /** The same about a charge or a hold whose request was closed. */
@@ -650,6 +655,21 @@ export class PaymentStub {
         }),
       ];
       return this.waiting({ payment });
+    }
+    if (name === 'dispute-check') {
+      if (payment.state !== 'DISPUTED') {
+        return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOT_DISPUTED' });
+      }
+      const answer = ok({ payment: { ...payment } }, 202);
+      // the read follows the answer
+      if (this.disputesShown !== undefined) {
+        payment.dispute_check = {
+          finding: this.disputesShown,
+          allows_payout: this.disputesShown === 'ALL_WON',
+          checked_at: `2026-12-22T1${String(this.counter % 10)}:00:00.000Z`,
+        };
+      }
+      return answer;
     }
     if (name === 'capture-retry') {
       if (payment.state !== 'CAPTURE_PENDING') {
