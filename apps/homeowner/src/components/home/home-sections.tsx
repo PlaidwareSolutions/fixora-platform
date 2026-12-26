@@ -1,6 +1,6 @@
 'use client';
 
-import type { PropertyResponse } from '@fixora/api-client';
+import type { PropertyResponse, PropertyTwinResponse } from '@fixora/api-client';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -17,6 +17,7 @@ import {
 } from '../../lib/services/load';
 import { countOf, openCount } from '../../lib/services/open-count';
 import { passportProgress } from '../../lib/services/passport';
+import { ServicesNotRead } from '../services/not-read';
 import { ServiceRows } from '../services/service-rows';
 import { type Part, StaleParts, isStale } from '../stale-parts';
 import { EnrollCard, FixingHero, HomeAddress, PassportCard, TradeTiles } from './home-views';
@@ -40,13 +41,16 @@ function PartFailed({ text, onRetry }: { readonly text: string; readonly onRetry
 export function OpenServices({
   view,
   showHome,
+  onRetry,
 }: {
   readonly view: ServicesView;
   readonly showHome: boolean;
+  readonly onRetry?: () => void;
 }) {
-  const { open, ended, mayHaveOlder } = view;
+  const { open, ended, mayHaveOlder, notRead } = view;
   return (
     <>
+      {notRead ? <ServicesNotRead onRetry={onRetry} /> : null}
       {open.length === 0 ? null : (
         <section aria-labelledby="open-services" data-testid="open-services">
           <h2 id="open-services">Open services</h2>
@@ -54,7 +58,7 @@ export function OpenServices({
           {open.length > SHOWN ? (
             <p>
               <Link href={ROUTES.services}>
-                {mayHaveOlder ? 'See all services' : `See all ${String(open.length)}`}
+                {mayHaveOlder || notRead ? 'See all services' : `See all ${String(open.length)}`}
               </Link>
             </p>
           ) : null}
@@ -63,7 +67,7 @@ export function OpenServices({
       {ended.length === 0 ? null : (
         // a request nobody could take is said without a tap; one that was cancelled waits for one
         <details data-testid="ended-services" open={ended.some((row) => row.outcome === 'none')}>
-          <summary>Cancelled and closed ({ended.length})</summary>
+          <summary>No longer open ({ended.length})</summary>
           <ServiceRows rows={ended} showHome={showHome} />
         </details>
       )}
@@ -85,7 +89,8 @@ function WithHome({
   readonly homes: readonly ServiceHome[];
   /** With the archived homes: a request there is still the person's. */
   readonly every: readonly ServiceHome[];
-  readonly selected: ServiceHome;
+  /** The home the page is about; none when every home is archived. */
+  readonly selected: ServiceHome | undefined;
   readonly list: Part;
 }) {
   const { api } = useServices();
@@ -99,10 +104,13 @@ function WithHome({
   useEffect(() => {
     if (read !== undefined) openCount.set(countOf(read));
   }, [read]);
-  const { propertyId } = selected;
-  const passport = useRevalidatingLoad(
-    (correlationId) => api.call('getPropertyTwin', { params: { propertyId }, correlationId }),
-    `passport:${propertyId}`,
+  const propertyId = selected?.propertyId;
+  const passport = useRevalidatingLoad<PropertyTwinResponse>(
+    (correlationId) =>
+      propertyId === undefined
+        ? Promise.resolve('pending')
+        : api.call('getPropertyTwin', { params: { propertyId }, correlationId }),
+    `passport:${propertyId ?? 'none'}`,
   );
   return (
     <>
@@ -113,25 +121,35 @@ function WithHome({
           { stale: isStale(passport.state), retry: passport.retry },
         ]}
       />
-      <HomeAddress
-        homes={homes}
-        selected={selected}
-        onSelect={(chosen) => {
-          router.replace(ROUTES.homeFor(chosen), { scroll: false });
-        }}
-      />
+      {selected === undefined ? null : (
+        <HomeAddress
+          homes={homes}
+          selected={selected}
+          onSelect={(chosen) => {
+            router.replace(ROUTES.homeFor(chosen), { scroll: false });
+          }}
+        />
+      )}
       {services.state.phase === 'error' ? (
         <PartFailed text="Your open services could not be shown." onRetry={services.retry} />
       ) : null}
       {services.state.phase === 'success' ? (
-        <OpenServices view={services.state.data} showHome={every.length > 1} />
+        <OpenServices
+          view={services.state.data}
+          showHome={every.length > 1}
+          onRetry={services.retry}
+        />
       ) : null}
-      <PassportCard
-        propertyId={propertyId}
-        progress={
-          passport.state.phase === 'success' ? passportProgress(passport.state.data) : undefined
-        }
-      />
+      {propertyId === undefined ? (
+        <EnrollCard />
+      ) : (
+        <PassportCard
+          propertyId={propertyId}
+          progress={
+            passport.state.phase === 'success' ? passportProgress(passport.state.data) : undefined
+          }
+        />
+      )}
       <FixingHero />
       <TradeTiles propertyId={propertyId} />
     </>
@@ -148,7 +166,8 @@ function OfHomes({
   const asked = useSearchParams().get('home');
   const homes = serviceHomes(properties.filter((property) => property.status !== 'ARCHIVED'));
   const selected = homes.find((home) => home.propertyId === asked) ?? homes[0];
-  if (selected === undefined) {
+  // no home at all: nothing to read. An archived home is read here as on the Services page
+  if (properties.length === 0) {
     return (
       <>
         <StaleParts parts={[list]} />

@@ -438,3 +438,20 @@ header .dock .badge {
 :root {
   --i-bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10.500 21h3M12 5V3.500'/%3E%3C/svg%3E");
 }
+
+/* a wide window keeps the whole menu on one line beside the logo */
+@media (min-width: 80rem) {
+  header.shell:has(li.menu-only) {
+    flex-wrap: nowrap;
+    max-width: 90rem;
+  }
+  header.shell:has(li.menu-only) ul {
+    flex-wrap: nowrap;
+    gap: 0.125rem;
+  }
+  header.shell:has(li.menu-only) li > a,
+  header.shell:has(li.menu-only) li > button {
+    padding: 0 0.5rem;
+    font-size: 0.8125rem;
+  }
+}

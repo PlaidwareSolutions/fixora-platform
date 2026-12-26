@@ -18,7 +18,7 @@ import { type Standing, standingOf } from './words';
  * together from the reads that exist: the open cases of each home (`listDiagnosticCases`), the
  * caller's own requests of each case (`listCaseServiceRequests`), and, while a technician is on a
  * request, its current visit and work. Every value is the server's, through the same allowlists as
- * the request page; a read the server refuses (403, 404) leaves its part out, any other failure
+ * the request page; a read the server refuses (403, 404) leaves its part out (`notRead` says so for a home or a case), any other failure
  * fails the whole load, so a row is never shown with a part silently missing.
  */
 export interface ServiceHome {
@@ -63,6 +63,8 @@ export interface ServicesView {
   readonly ended: readonly RequestRow[];
   /** True when a home's case list came back at the server's page size: older cases may be missing. */
   readonly mayHaveOlder: boolean;
+  /** True when the server refused the cases of a home or the requests of a case: a part is missing. */
+  readonly notRead: boolean;
 }
 
 /** The server's page of open cases for one home (no next page exists). */
@@ -220,10 +222,16 @@ export async function loadServices(
   };
 
   try {
+    let notRead = false;
+    const orNotRead = <T>(answer: LoadAnswer<T>): T | undefined => {
+      const data = dataOrRefused(answer);
+      if (data === undefined) notRead = true;
+      return data;
+    };
     const lists = await pooled(homes, async (home) => ({
       home,
       cases:
-        dataOrRefused(
+        orNotRead(
           await api.call('listDiagnosticCases', {
             query: { property_id: home.propertyId },
             ...extra,
@@ -241,17 +249,16 @@ export async function loadServices(
       ) {
         return { home, one, requests: [], rows: [] };
       }
-      const requests = readListedRequests(
-        dataOrRefused(
-          await api.call('listCaseServiceRequests', {
-            query: { property_id: home.propertyId, diagnostic_case_id: caseId },
-            ...extra,
-          }),
-        ),
+      const answer = orNotRead(
+        await api.call('listCaseServiceRequests', {
+          query: { property_id: home.propertyId, diagnostic_case_id: caseId },
+          ...extra,
+        }),
       );
+      const requests = readListedRequests(answer);
       const rows: RequestRow[] = [];
       for (const request of requests) rows.push(await requestRow({ home, caseId }, request));
-      if (requests.length === 0 && NOT_BOOKABLE.has(one.status)) {
+      if (answer !== undefined && requests.length === 0 && NOT_BOOKABLE.has(one.status)) {
         settled.set(caseId, { version: one.version, readAt: Date.now() });
       } else {
         settled.delete(caseId);
@@ -278,6 +285,7 @@ export async function loadServices(
         open: [...caseRows, ...requests.filter((row) => row.standing === 'open')].sort(newest),
         ended: requests.filter((row) => row.standing === 'ended').sort(newest),
         mayHaveOlder: lists.some(({ cases }) => cases.length >= CASE_PAGE),
+        notRead,
       }),
     };
   } catch (error) {

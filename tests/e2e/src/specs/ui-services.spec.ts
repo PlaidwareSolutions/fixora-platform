@@ -170,6 +170,66 @@ test.describe.serial('the Services page', () => {
     await expect(page.getByTestId('service-row')).toHaveCount(0);
   });
 
+  test('a home whose cases the server refuses is named as not read, here, at home and in the menu', async ({
+    page,
+  }) => {
+    const person = await mintPrincipal('homeowner');
+    await createPropertyFor(person, await createHouseholdFor(person));
+    await signIn(page, person);
+    await page.route('**/api/v1/diagnostics?*', (route) =>
+      route.fulfill({
+        status: 403,
+        json: { error: { code: 'AUTH_FORBIDDEN', message: 'x', retryable: false, details: {} } },
+      }),
+    );
+    const main = page.locator('main');
+    for (const path of ['/services', '/home']) {
+      await page.goto(path);
+      await expect(page.getByTestId('services-not-read')).toBeVisible();
+      await expect(main).not.toContainText('No open services');
+      await expect(page.getByRole('link', { name: 'Services', exact: true })).toBeVisible();
+    }
+    await page.unrouteAll();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('services-not-read')).toHaveCount(0);
+  });
+
+  test('a request of an archived home is on both pages, also when no other home is left', async ({
+    page,
+  }) => {
+    const person = await mintPrincipal('homeowner');
+    const home = await createPropertyFor(person, await createHouseholdFor(person));
+    data(await api(person, 'POST', '/diagnostics', { property_id: home }), 201, 'case');
+    await signIn(page, person);
+    // no screen archives a home: the server's own answer, with that one word changed
+    await page.route('**/api/v1/properties', async (route) => {
+      const answer = await route.fetch();
+      const body = (await answer.json()) as { data: { properties: { status: string }[] } };
+      for (const property of body.data.properties) property.status = 'ARCHIVED';
+      await route.fulfill({ response: answer, json: body });
+    });
+    for (const path of ['/services', '/home']) {
+      await page.goto(path);
+      await expect(page.getByTestId('service-row')).toHaveCount(1);
+    }
+    await expect(page.getByTestId('enroll-card')).toBeVisible();
+    await expect(page.getByTestId('passport-card')).toHaveCount(0);
+  });
+
+  test('on a wide window the whole menu is on one line', async ({ page }) => {
+    await signIn(page, owner);
+    for (const width of [1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/services');
+      await expect(page.getByRole('link', { name: 'Services 1 open' })).toBeVisible();
+      const lines = await page.locator('header.shell li > *').evaluateAll((all) => {
+        const shown = all.map((one) => one.getBoundingClientRect()).filter((at) => at.width > 1);
+        return [...new Set(shown.map((at) => Math.round(at.top + at.height / 2)))];
+      });
+      expect(lines, String(width)).toHaveLength(1);
+    }
+  });
+
   for (const colorScheme of ['light', 'dark'] as const) {
     test(`it is accessible on a small phone, ${colorScheme}, from the bottom bar`, async ({
       page,

@@ -27,6 +27,7 @@ export const openCount = Object.freeze({
 export const mayChangeCount = (path: string): boolean =>
   path.startsWith('/diagnose') || path.startsWith('/service/');
 
-/** The number to show for a whole answer; unknown when the server may hold older cases. */
-export const countOf = (view: Pick<ServicesView, 'open' | 'mayHaveOlder'>): number | undefined =>
-  view.mayHaveOlder ? undefined : view.open.length;
+/** The number to show for a whole answer; unknown when older cases may exist or a part was refused. */
+export const countOf = (
+  view: Pick<ServicesView, 'open' | 'mayHaveOlder' | 'notRead'>,
+): number | undefined => (view.mayHaveOlder || view.notRead ? undefined : view.open.length);

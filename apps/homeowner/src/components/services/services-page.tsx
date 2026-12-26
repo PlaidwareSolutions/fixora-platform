@@ -17,25 +17,29 @@ import { countOf, openCount } from '../../lib/services/open-count';
 import { Protected } from '../protected';
 import { type Part, StaleParts, isStale } from '../stale-parts';
 import { StateView } from '../state-view';
+import { ServicesNotRead } from './not-read';
 import { ServiceRows } from './service-rows';
 
 const HEADING = 'Open services';
 
-/** The Services tab of the founder's mobile design: what is open in every home, then what was cancelled. */
+/** The Services tab of the founder's mobile design: what is open in every home, then what is no longer open. */
 export function ServicesList({
   view,
   showHome,
   parts,
+  onRetry,
 }: {
   readonly view: ServicesView;
   readonly showHome: boolean;
   readonly parts: readonly Part[];
+  readonly onRetry?: () => void;
 }) {
   return (
     <>
       <h1>{HEADING}</h1>
       <StaleParts parts={parts} />
-      {view.open.length === 0 ? (
+      {view.notRead ? <ServicesNotRead onRetry={onRetry} /> : null}
+      {view.open.length === 0 && view.notRead ? null : view.open.length === 0 ? (
         <section className="state empty-card" data-state="empty" role="status">
           <svg className="row-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M4.500 6h15v14h-15zM4.500 10.500h15M8.500 3.500V7M15.500 3.500V7" />
@@ -52,7 +56,7 @@ export function ServicesList({
       )}
       {view.ended.length === 0 ? null : (
         <section aria-labelledby="ended" data-testid="ended-services">
-          <h2 id="ended">Cancelled and closed</h2>
+          <h2 id="ended">No longer open</h2>
           <ServiceRows rows={view.ended} showHome={showHome} />
         </section>
       )}
@@ -102,6 +106,7 @@ function OfHomes({
       view={state.data}
       showHome={homes.length > 1}
       parts={[list, { stale: isStale(state), retry }]}
+      onRetry={retry}
     />
   );
 }

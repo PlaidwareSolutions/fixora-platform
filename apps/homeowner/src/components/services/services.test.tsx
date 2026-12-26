@@ -28,7 +28,7 @@ const show = (view: Partial<ServicesView>, showHome = false): string =>
   render(
     testServices().services,
     <ServicesList
-      view={{ open: [], ended: [], mayHaveOlder: false, ...view }}
+      view={{ open: [], ended: [], mayHaveOlder: false, notRead: false, ...view }}
       showHome={showHome}
       parts={[]}
     />,
@@ -57,6 +57,16 @@ describe('the Services page', () => {
   });
 });
 
+describe('a part the server refused', () => {
+  it('is said on the page, which then never claims that nothing is open', () => {
+    const html = show({ notRead: true });
+    expect(html).toContain('data-testid="services-not-read"');
+    expect(html).not.toContain('No open services');
+    expect(show({ open: [ROW], notRead: true })).toContain('services-not-read');
+    expect(show({ open: [ROW] })).not.toContain('services-not-read');
+  });
+});
+
 describe('the number beside Services', () => {
   const link = (count: number | undefined): string =>
     render(testServices().services, <ServicesLinkView count={count} here={false} />);
@@ -68,9 +78,11 @@ describe('the number beside Services', () => {
     expect(link(120)).toContain('99+');
   });
 
-  it('is not known while the server may hold older cases', () => {
-    expect(countOf({ open: [ROW], mayHaveOlder: false })).toBe(1);
-    expect(countOf({ open: [ROW], mayHaveOlder: true })).toBeUndefined();
+  it('is not known while the server may hold older cases, or refused a part', () => {
+    const whole = { open: [ROW], mayHaveOlder: false, notRead: false };
+    expect(countOf(whole)).toBe(1);
+    expect(countOf({ ...whole, mayHaveOlder: true })).toBeUndefined();
+    expect(countOf({ ...whole, notRead: true })).toBeUndefined();
   });
 
   it('tells its readers of a change once, and is dropped where a request can change', () => {

@@ -135,6 +135,7 @@ describe('loadServices', () => {
     expect(answer.data.ended.map((row) => row.key)).toEqual([id(20)]);
     expect(answer.data.open[1]?.home).toBe(OTHER);
     expect(answer.data.mayHaveOlder).toBe(false);
+    expect(answer.data.notRead).toBe(false);
     // no technician on it: neither the visit nor the work is asked for
     expect(table.calls).not.toContain('getServiceRequest');
   });
@@ -182,10 +183,27 @@ describe('loadServices', () => {
     const partly = await load(cases(failure(403, 'AUTH_FORBIDDEN')), [HOME, OTHER]);
     if (partly === 'pending' || !partly.ok) throw new Error('expected data');
     expect(partly.data.open.map((row) => row.key)).toEqual([id(12)]);
+    expect(partly.data.notRead).toBe(true);
     expect(await load(cases(failure(503, 'DATABASE_UNAVAILABLE')), [HOME, OTHER])).toMatchObject({
       ok: false,
       failure: { status: 503 },
     });
+  });
+
+  it('says so when the requests of a case are refused, and asks for them again', async () => {
+    const table = api({
+      listDiagnosticCases: () => ({
+        cases: [{ ...oneCase(12, '2026-01-04T00:00:00Z'), status: 'DRAFT' }],
+      }),
+      listCaseServiceRequests: () => failure(403, 'AUTH_FORBIDDEN'),
+    });
+    const settled: SettledCases = new Map();
+    for (let n = 0; n < 2; n += 1) {
+      const answer = await loadServices(table as never, [HOME], id(9), undefined, settled);
+      if (answer === 'pending' || !answer.ok) throw new Error('expected data');
+      expect(answer.data.notRead).toBe(true);
+    }
+    expect(table.calls.filter((one) => one === 'listCaseServiceRequests')).toHaveLength(2);
   });
 
   it('says older cases may be missing at the server page size, and runs few reads at a time', async () => {
