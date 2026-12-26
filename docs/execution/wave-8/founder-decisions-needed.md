@@ -1079,15 +1079,16 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Gap.** Staff record an incident, for example an injury during a job. Nobody was told and no queue showed it.
 - **Remedy (built, `docs/implementation/G-OPS-004-9-plan.md`; HIGH review pending).** Each incident opens one case in the existing `SAFETY` queue. The case holds the incident's id and nothing else about it. It sets no severity, no response time and no consequence.
 - **The options were.** (A) A case in the existing `SAFETY` queue. (B) A case in a queue of its own. (C) No case: an incident stays a record.
-- **Only half of the answer is met.** Nobody is paged and the case is not marked urgent: G-OPS-004-10.
+- **On the screens the answer is met** (`docs/implementation/G-OPS-004-10-plan.md`; HIGH review pending): an open incident case is first in its queue, says "Urgent: safety incident", and is named at the top of the staff home until somebody takes it.
+- **Away from the screens it is not:** nobody is paged (G-OPS-004-10).
 - **Older incidents** get no case by themselves (plan section 4).
 
-### G-OPS-004-10 Nobody is paged for an incident, and no case is marked urgent (founder; safety; possible spend; links OD-W8-05, OD-W11-09, FD-15)
+### G-OPS-004-10 Nobody is paged for an incident (founder; safety; possible spend; links OD-W8-05, OD-W11-09, FD-15)
 
-- **Gap.** The answer of 2026-12-26 asks for staff to be alerted right away and for an urgent case. Today staff see a new incident only when they open the staff screens. It is counted on the staff home, and it stands at the end of the Safety queue, because a queue shows the oldest case first and a case has no priority.
-- **What is missing.** (1) A way to reach a person who is not looking at the screens: email, text message or an on-call page. None is approved or built for staff. (2) An approved order or mark for urgent cases.
+- **Gap.** The answer of 2026-12-26 asks for staff to be alerted right away. The staff screens now put an open incident first (`docs/implementation/G-OPS-004-10-plan.md`), but they only reach a person who looks at them. No email, text message or on-call page for staff is approved or built.
+- **An open home page can also lag.** The worker opens the case, and live notices do not cross from the worker to the API (G-OPSW-014-1). The page shows the incident when its stream reconnects, when the person returns to the tab, or on Refresh. Where streams are not switched on, there is no live refresh at all.
 - **Needed from the owner.** Who is told, at which hours and by which channel. A paid paging service is a cost. A severity scale is OD-RISK-007-02.
-- **Until then.** During any real job, a named person has to check the Safety queue, and whoever records an incident has to tell that person directly.
+- **Until then.** During any real job, a named person has to check the staff home, and whoever records an incident has to tell that person directly.
 
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
@@ -1181,6 +1182,7 @@ Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices
 
 - **Gap.** The notifier is process-local (FIX-API-006 D7). A case the worker's intake opens or links, or a command another API replica served, sends no notice to this process's streams.
 - **What would close it.** The Redis fan-out behind the same port, with the API's Redis connection, in its own change.
+- **Weighs more since 2026-12-26.** The incident notice on the staff home (G-OPS-004-10) depends on it: the worker opens every incident case.
 - **Placeholder (as built).** Such a change is seen at the next `sync` (every reconnect, at the latest when the stream's lifetime ends), on Refresh, on focus and on `online`.
 
 ### G-OPSW-014-2 Live refresh is off until an environment sets its three stream values (owner; plan D-2)
