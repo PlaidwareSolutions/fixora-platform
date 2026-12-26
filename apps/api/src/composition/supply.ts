@@ -9,7 +9,6 @@ import {
   type StepGatePort,
   type SupplyApplication,
   type SupplyApplicationOptions,
-  type TechnicianServiceArea,
   createSupplyApplication,
   refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
