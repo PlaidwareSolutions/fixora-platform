@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import type { DataState } from '../../lib/property-dashboard/revalidating-load';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
 import {
@@ -16,8 +15,8 @@ import {
   serviceHomes,
 } from '../../lib/services/load';
 import { passportProgress } from '../../lib/services/passport';
-import { StaleNotice } from '../property/property-views';
 import { ServiceRows } from '../services/service-rows';
+import { type Part, StaleParts, isStale } from '../stale-parts';
 import { EnrollCard, FixingHero, HomeAddress, PassportCard, TradeTiles } from './home-views';
 
 /** How many open services the home page shows before it points to the full list. */
@@ -82,27 +81,6 @@ export function OpenServices({
   );
 }
 
-/** What the server last answered about a home that is on the page; `stale` when a newer read failed. */
-interface Part {
-  readonly stale: boolean;
-  readonly retry: () => void;
-}
-
-/** One notice for the whole page while anything on it is kept from before a failed read. */
-function Stale({ parts }: { readonly parts: readonly Part[] }) {
-  const kept = parts.filter(({ stale }) => stale);
-  if (kept.length === 0) return null;
-  return (
-    <StaleNotice
-      onRetry={() => {
-        for (const { retry } of kept) retry();
-      }}
-    />
-  );
-}
-
-const isStale = (state: DataState<unknown>): boolean => state.phase === 'success' && state.stale;
-
 function WithHome({
   homes,
   selected,
@@ -126,7 +104,7 @@ function WithHome({
   );
   return (
     <>
-      <Stale
+      <StaleParts
         parts={[
           list,
           { stale: isStale(services.state), retry: services.retry },
@@ -171,7 +149,7 @@ function OfHomes({
   if (selected === undefined) {
     return (
       <>
-        <Stale parts={[list]} />
+        <StaleParts parts={[list]} />
         <EnrollCard />
         <FixingHero />
         <TradeTiles propertyId={undefined} />
