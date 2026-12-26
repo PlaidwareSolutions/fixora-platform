@@ -32,7 +32,7 @@ export default function AuthCallbackPage() {
   if (failed === undefined) return <StateView state="loading" />;
   return (
     <>
-      <StateView state={failed} />
+      <StateView state={failed} pageHeading="Sign in" />
       <p>
         <Link href={ROUTES.signIn}>Back to sign in</Link>
       </p>

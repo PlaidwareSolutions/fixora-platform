@@ -607,10 +607,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         ]) {
           if (consumer.eventType !== event.event_type) continue;
           if (!consumer.versions.includes(event.event_version)) continue;
-          await database.transaction((tx) =>
-            consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
-              consumer.handle(handlerTx, event),
-            ),
+          // as the worker's runner: the consumer works under the event's correlation, caused by the
+          // event, so what follows from a request is told apart from what the request itself wrote
+          await runWithContext(
+            { correlation_id: event.correlation_id, causation_id: event.event_id },
+            () =>
+              database.transaction((tx) =>
+                consumeOnce(tx, { consumer: consumer.name, event }, (handlerTx) =>
+                  consumer.handle(handlerTx, event),
+                ),
+              ),
           );
         }
         await homeLearning.deliver(event);
@@ -1200,7 +1206,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         },
       ),
     ),
-    logger,
+    // FIX-HO-020 AC-2: the request lines, as production writes them, so a browser test can find a
+    // client report's correlation id in the server's own telemetry (the rest of the server stays quiet)
+    logger: createLogger({ identity: IDENTITY, sink: createStdoutSink(), level: 'info' }),
     telemetry: NOOP_TELEMETRY,
     database,
     provider,
@@ -1358,7 +1366,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               [correlation],
             );
             const outbox = await tx.query(
-              `SELECT id, event_type, correlation_id, market_id, (published_at IS NOT NULL) AS published
+              `SELECT id, event_type, correlation_id, causation_id, market_id, (published_at IS NOT NULL) AS published
                  FROM platform.outbox_events WHERE correlation_id = $1 ORDER BY recorded_at`,
               [correlation],
             );

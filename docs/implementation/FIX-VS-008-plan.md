@@ -185,3 +185,42 @@ Run on `req/FIX-VS-008` against a private PostgreSQL 16 cluster (port 5448, data
 ### 11.6 What is left (Part 2b, Staging)
 
 Section 9 as written: a completed job on Staging (FIX-VS-005 Part 2b), Staging identities (a homeowner, a technician, a platform administrator with the second factor), the policy versions, an approved and reversible way to make one projection fail there, H-1 answered or the outcome leg dropped, the real worker over Redis, the evidence and the completion record. Until then the requirement is not DONE.
+
+## 12. Repository proof completed (2026-12-25)
+
+**Scope:** what can be proven of the acceptance criteria without Staging, read again against the code. Tests and documents only: no product file changes. Status stays `IN PROGRESS`.
+
+### 12.1 What was missing in Part 1, and is now in the suite
+
+The suite is `apps/api/src/vs-008-twin-learning.integration.test.ts`, now 7 tests. Tests 2 and 3 are extended, 5 and 6 are new, and the evidence test is number 7 (it was 5 in the sections above).
+
+| Gap found | Now |
+| --- | --- |
+| Duplicate delivery ran through the whole chain for three of the six consumers | Test 2: all six, for every event of job A (nine deliveries), as a new job and with the processed markers lost |
+| No duplicate **after** a correction | Test 3: the first finding, part and outcome of job B are delivered again after their corrections, with the markers lost; nothing goes back to the earlier value |
+| Only the history consumer had been made to fail to the end | Test 5: the equipment facts. No fault is planted: a corrected part's first part arrives after the retries (O-1). The work order and the visit stand, eight attempts are recorded for a person, a redelivery asked too early is `FAILED` and leaves the record open, and after the first part arrives the redelivery is `DELIVERED`, audited with the person and the reason, and the record resolved. The technician, not that person, is the fact's actor |
+| Provenance was asserted for job A only, in part by type and not by value | Test 6: every record the four jobs wrote (22 records, 7 equipment facts) carries the actor of its event, the observed time its own domain recorded, its source and its recorder; the homeowner's read gives each a status. A new `home` table that can hold a job's record fails the test until it is covered |
+
+### 12.2 Hand-breaks (once each, then restored)
+
+| Break | Rule changed | Tests red |
+| --- | --- | --- |
+| B8 | A projected finding's observed time is the recording instant (`service-history-projection.ts`) | 2, 3 and 6 (`expected ... to deeply equal`: the observed time) |
+| B9 | A repeated record is reported as newly inserted (the same file) | 2 and 3 (`expected 'applied' to be 'skipped'`) |
+| B10 | A failed redelivery resolves the failure record (`apps/worker/src/redelivery.ts`) | 5 (`expected 'resolved' to be 'open'`), and 6 because job D never finished. A first attempt at this break sat on a path a consumer failure does not take and turned nothing red; it was moved to the path that is used |
+
+### 12.3 Acceptance criteria, read again
+
+| Criterion | State | Evidence |
+| --- | --- | --- |
+| Full chain in CI, duplicate and out-of-order delivery | proven | tests 1, 2, 3 |
+| Source, actor, observed time and status on every fact | proven | test 6 (and 1) |
+| Staging run | waits for Staging (11.6) | |
+| Forced failure and recorded manual resolution | proven in CI (tests 4, 5) and in the browser (11.2 test 5); section 4 also asks for it on Staging, so the box stays open | |
+| Completion record | waits for the Staging run; the W7-C9 items are listed in section 7 | |
+
+An outcome has no `source_type` (review m-4): its source is its event and its staff actor. No route records one yet (H-1), so in CI it comes from the in-process command.
+
+### 12.4 Evidence
+
+Private PostgreSQL 16 and Redis 7: 7 of 7 passed in about 85 seconds (52 before), 150 recorded steps.

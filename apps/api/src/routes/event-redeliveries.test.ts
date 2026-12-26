@@ -60,11 +60,12 @@ describe('G-PLAT-EVT-REDELIVER-1 the redelivery request body', () => {
   });
 });
 
-describe('the two routes', () => {
+describe('the routes', () => {
   const routes = eventRedeliveryRoutes({
     redeliveries: {
       request: () => Promise.reject(new Error('unused')),
       read: () => Promise.reject(new Error('unused')),
+      restartParked: () => Promise.reject(new Error('unused')),
     },
   });
 
@@ -89,6 +90,16 @@ describe('the two routes', () => {
     });
     expect(get?.access?.permission.key).toBe('job-failure.read');
     expect(get?.access?.recentAuthentication ?? false).toBe(false);
+    // G-PROD-006-2: the restart is held to exactly the rule of the redelivery request
+    const restart = routes[2];
+    expect(restart).toMatchObject({
+      method: 'POST',
+      path: '/api/v1/manage/event-restarts',
+      operationId: 'restartParkedEvent',
+      idempotency: 'required',
+      body: 'json',
+    });
+    expect(restart?.access).toEqual(post?.access);
     expect(EVENT_REDELIVERY_PERMISSIONS).toEqual([
       { permission: EVENT_REDELIVER, resourceType: null },
     ]);
