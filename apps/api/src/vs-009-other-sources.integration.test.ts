@@ -115,8 +115,12 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
   let approver: Person;
   let technicianId = '';
   let credential = { id: '', version: 0 };
-  /** The sources this suite took from their producer to a resolved case. */
-  const proved: string[] = [];
+  /** The legs each source completed: a source counts as proved only with all of them. */
+  const LEGS = ['one case', 'duplicates', 'refused action', 'resolved'] as const;
+  const completed = new Map<Kind, Set<(typeof LEGS)[number]>>();
+  const complete = (kind: Kind, leg: (typeof LEGS)[number]): void => {
+    completed.set(kind, (completed.get(kind) ?? new Set()).add(leg));
+  };
 
   const sql = <R extends Record<string, unknown>>(
     text: string,
@@ -272,6 +276,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
         [found.id],
       ),
     ).toEqual([{ actor_id: systemActorId(source.consumer), correlation_id: event.correlation_id }]);
+    complete(kind, 'one case');
     return { eventId: event.id, found };
   }
 
@@ -282,6 +287,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
     // the marker lost: the handler runs again and the case's own signal key holds
     expect(await redeliver(kind, eventId, true)).toBe('skipped');
     expect(await operationsRows(subjectId)).toBe(before);
+    complete(kind, 'duplicates');
   }
 
   async function take(found: CaseView): Promise<void> {
@@ -297,6 +303,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
 
   /** No kind is declared for this subject: the proposal is refused; neither side is written. */
   async function undeclaredKindRefused(
+    kind: Kind,
     found: CaseView,
     actionKind: string,
     owningRecord: () => Promise<string>,
@@ -321,6 +328,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
     ]);
     expect(await owningRecord()).toBe(owning);
     expect(await operationsRows(found.subject_id)).toBe(operations);
+    complete(kind, 'refused action');
   }
 
   /** The person writes what was done and resolves the case; the owning record does not move. */
@@ -343,7 +351,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
     ).data.case as CaseView;
     expect(resolved.state).toBe('RESOLVED');
     expect(await owningRecord()).toBe(owning);
-    proved.push(SOURCES[kind].consumer);
+    complete(kind, 'resolved');
   }
 
   /** The rows of one record and what it published and left in the audit trail. */
@@ -408,7 +416,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
         ['diagnosis.diagnostic_cases', 'diagnosis.human_reviews'],
         [escalated.caseId, escalated.reviewId],
       );
-    await undeclaredKindRefused(found, 'SAFETY_ESCALATION_CLEAR', record);
+    await undeclaredKindRefused('SAFETY', found, 'SAFETY_ESCALATION_CLEAR', record);
     await resolve('SAFETY', found, record);
   }, 180_000);
 
@@ -533,7 +541,7 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
     await take(found);
     const record = () =>
       recordRows(['growth.campaigns', 'growth.campaign_runs'], [campaign.id, runId]);
-    await undeclaredKindRefused(found, 'CAMPAIGN_RUN_RESUME', record);
+    await undeclaredKindRefused('CAMPAIGN', found, 'CAMPAIGN_RUN_RESUME', record);
     await resolve('CAMPAIGN', found, record);
   }, 180_000);
 
@@ -608,10 +616,14 @@ describe('FIX-VS-009: safety, campaign and expired-credential failures reach a p
       }),
     ]);
     expect(await record()).toBe(before);
+    complete('CREDENTIAL', 'refused action');
     await resolve('CREDENTIAL', found, record);
   }, 240_000);
 
-  test('the sources proved here are the ones the table names for this suite', () => {
-    expect([...proved].sort()).toEqual(sourcesProvedBy(VS_009_SUITES.others));
+  test('the sources taken through every leg here are the ones the table names for this suite', () => {
+    const proved = [...completed]
+      .filter(([, legs]) => LEGS.every((leg) => legs.has(leg)))
+      .map(([kind]) => SOURCES[kind].consumer);
+    expect(proved.sort()).toEqual(sourcesProvedBy(VS_009_SUITES.others));
   });
 });

@@ -124,3 +124,7 @@ Review: HIGH, three lenses (authorization and duty, exactly-once and failure sem
 - `NOTIFICATION_FAILED` had no refused action until the review of this change: test 11 now proposes a re-send, which Operations refuses (`OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN`) with the notice and the case unchanged. Test 12 compares the legs its tests completed with the shared table, not a constant.
 - Broken by hand and restored, each caught by the named check: a source removed from the table (`vs-009-sources.test.ts`); a refused credential decision that still writes (the expired-credential test); a refused takeover that still moves the request's version, and a refusal reported as success (the browser test); the notice's refused action left out (test 12); a refused re-send that writes the notice, or the case, and a re-send kind declared with a port (test 11). The review of this change broke nine more, each caught: a new `CASE_SIGNALS` entry; the recorded-signal check ignored; a campaign case about the campaign instead of its run; Supply's and Fulfillment's state tables loosened; `OPS_CASE_CREATED` published twice; the wrong suite named; the screen wording a refusal as done; the three-part token removed.
 - No product change.
+
+Second look, MINOR A: `vs-009-other-sources` recorded a source only when its case was resolved. It now records
+the same four legs as the first suite. Broken by hand: without the safety case's duplicate deliveries and
+refused action, its last test fails.
