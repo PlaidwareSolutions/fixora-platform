@@ -3,7 +3,9 @@
  * producer (the case, the duplicate deliveries, a refused action), or which requirement the source
  * was handed on to. The keys must be exactly the consumers of the code's own list, `CASE_SIGNALS`
  * (`vs-009-sources.test.ts`), so a source added there without a proof here fails a test; each suite
- * checks at its end that the sources it proved are the ones named for it here. Test-only.
+ * checks at its end that the sources it took through every leg are the ones named for it here. A
+ * notice, a safety case and a campaign run have no manual-action kind: their refused action is
+ * Operations' own refusal of an undeclared kind. Test-only.
  */
 export const VS_009_SUITES = Object.freeze({
   first: 'vs-009-operations-exceptions.integration.test.ts',

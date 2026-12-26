@@ -72,7 +72,7 @@ Set by the plan following the FIX-VS-003 and FIX-VS-004 records.
 ## Acceptance Criteria
 
 - [x] CI run of every confirmed source passes, including duplicate delivery and a refused action.
-  Six sources from their real producers through the real worker: `apps/api/src/vs-009-operations-exceptions.integration.test.ts` and `apps/api/src/vs-009-other-sources.integration.test.ts`; the table `apps/api/src/test-support/vs-009-sources.ts` must name a proof for every source of the code's list (`vs-009-sources.test.ts`). A safety case and a campaign run have no manual-action kind, so the refusal proved there is Operations' own (an undeclared kind).
+  Six sources from their real producers through the real worker: `apps/api/src/vs-009-operations-exceptions.integration.test.ts` and `apps/api/src/vs-009-other-sources.integration.test.ts`; the table `apps/api/src/test-support/vs-009-sources.ts` must name a proof for every source of the code's list (`vs-009-sources.test.ts`). A failed notice, a safety case and a campaign run have no manual-action kind, so the refusal proved there is Operations' own (an undeclared kind); for the dispatch request and the two credential sources it is the owning domain's.
 - [ ] Staging run passes through the Operations screens with real sign-in behind Cloudflare Access.
 - [x] A forced failure of the owning command leaves the business record unchanged and the action `FAILED` or `REJECTED`, visible to the person.
   The owning record and the action: the two suites above. The person's screen: `tests/e2e/src/specs/vs-009-operations-exceptions.spec.ts`, the real Operations app over the real API (only the identity provider is a stand-in).
