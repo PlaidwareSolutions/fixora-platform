@@ -2463,6 +2463,26 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         },
       );
 
+      test('G-COM-005-19: declined at its only attempt, and a failure report that names no payout: staff may retry, as before', async () => {
+        const s = await held();
+        const first = followUpOf(await release(s.payout.id));
+        fake.scripts.createPayout.script(released('DECLINED', 8_700n));
+        await app.payoutCalls.advance(first);
+        await deliver({
+          subject: 'PAYOUT_PAID',
+          outcome: 'DECLINED',
+          providerReference: null,
+          operationId: first.operationId,
+          amountMinor: null,
+        });
+        await closeItems(s);
+        const before = calls();
+        const again = followUpOf(await retry(s.payout.id, STAFF));
+        fake.scripts.createPayout.script(taken());
+        expect((await app.payoutCalls.advance(again)).kind).toBe('APPLIED');
+        expect(calls()).toBe(before + 1);
+      });
+
       test('G-COM-005-19: too busy once, a repeat asked for, and "failed" arrives before it goes out: nothing is sent and no command moves the payout (a limit)', async () => {
         const { s, operationId } = await notTaken();
         const asked = followUpOf(await repeat(s.payout.id));
