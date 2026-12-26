@@ -601,6 +601,13 @@ Of the first 36, two were not caught at first: another dispute's reports compare
 
 **Joined with the later payout commands (2026-12-25).** No rule of the check changed. Three things follow from the join. E-26 also holds for "send again" (`RepeatPayoutRelease`), for the person who released and the one who repeats, and for "start again" (`StartPayoutAgain`). A payout withheld because of a contradicting report can now start again once a check found every dispute won. The provider port suite covers `listDisputes`: an open dispute is never left out and never shown as won. Tests: "a payout withheld for a contradicting report starts again after a check ..."; ""send again" after a check that ... asked for" (two forms).
 
+**Joined with the refund withdrawal, the recorded charge, the ended hold and the payout reports that name a request (2026-12-25, later).** No rule changed. Each meeting point has a test in `dispute-facts.integration.test.ts`:
+
+- A check never outranks what the provider reported about a payout (G-COM-002-20). A report that names our request only in the payout's own data still stops a start again and "send again" after a check found every dispute won.
+- Withdrawing a refund (G-COM-005-13) ends the refund alone. The dispute stays as doubtful as it was, its items stay open, and whoever withdrew the refund has judged no dispute. A payment that ever had a refund still releases no payout (`REFUND_RECORDED`), also when that refund was withdrawn. That rule is older than both and is unchanged.
+- A dispute reported before a charge that a person records from the provider's record (G-COM-005-12) joins that charge, and the check asks about it.
+- A dispute about a wrong hold that was ended (G-COM-005-15) belongs to no charge of ours. The check is refused (`NOT_DISPUTED`), and the item for an unmatched dispute tells a person.
+
 ## A declined refund may be sent again (OD-COM-003-03, 2026-12-24, its own pull request)
 
 Tier HIGH. Lead-adopted (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`); the rule is the Commerce amendment of that date. One migration, one route, one optional response field; no event and no permission.
