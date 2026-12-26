@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
+import { holdStrayTaps } from '../lib/second-tap';
 import { AppInfo, PwaNotices } from './pwa/pwa-notices';
 import { SyncNavLink } from './sync-center';
 
@@ -20,6 +21,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const here = (route: string) => (path === route ? { 'aria-current': 'page' as const } : {});
+  useEffect(() => holdStrayTaps(window), []);
   const signedIn = status === 'signed_in' || status === 'session_expired';
   return (
     <div className={signedIn ? 'has-dock workspace' : 'welcome'}>
