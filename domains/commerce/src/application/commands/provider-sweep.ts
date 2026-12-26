@@ -339,6 +339,7 @@ function restoreKept(tx: Transaction, kept: SweepFact): Promise<PaymentProviderF
     amount: kept.fact.amount,
     occurredAt: kept.event.occurredAt,
     echoedOperationId: echoedOperationIdOf(kept),
+    namedRequest: kept.fact.namedRequest,
     dispute: kept.fact.dispute,
   });
 }
@@ -468,6 +469,7 @@ async function decide(
     const joined = await applyDisputeFact(runtime, tx, paymentId, fact, {
       source,
       providerEventId: kept.event.id,
+      receivedAt: kept.event.createdAt,
       actor: RUN.actor,
     });
     // a report that closes nothing about a dispute already recorded: the payment shows it, no item
@@ -518,7 +520,7 @@ async function decide(
 
 /**
  * G-COM-002-20: a payout report that names no request, about a provider payout that a request's own
- * answer or another report named. It moves nothing (PC-7); a person gets one conflict item that names
+ * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets one conflict item that names
  * the payout, instead of one that names nothing. `undefined`: no request is known for it.
  */
 async function itemOfKnownPayout(
@@ -623,11 +625,6 @@ async function itemOfDispute(
   const paymentId = await runtime.payments.lockPaymentOfCapture(tx, kept.event.provider, disputed);
   if (paymentId === undefined) return null;
   return handDisputeToPerson(runtime, tx, paymentId, {
-    source: {
-      kind: 'PROVIDER_EVENT',
-      providerEventId: kept.event.id,
-      eventId: kept.event.providerEventId,
-    },
     providerEventId: kept.event.id,
     actor: RUN.actor,
   });

@@ -1330,6 +1330,50 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
     });
   });
 
+  test('another onboarding link for an account that exists: one request, no Fixora key, no new account', async () => {
+    const p = ports([ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
+    expect(await p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)).toEqual({
+      url: 'https://connect.stripe.com/setup/e/acct_Fx0000000001/Fx0000000001',
+      expiresAt: new Date(1764583500 * 1000),
+    });
+    expect(only(p.sent)).toMatchObject({
+      method: 'POST',
+      path: '/v1/account_links',
+      account: null,
+      form: {
+        account: ACCOUNT,
+        type: 'account_onboarding',
+        refresh_url: ONBOARDING.refreshUrl,
+        return_url: ONBOARDING.returnUrl,
+      },
+    });
+    expect(p.sent[0]?.idempotencyKey ?? '').not.toContain('fixora');
+  });
+
+  test('another onboarding link is refused before any send while onboarding is withheld, or for no account', async () => {
+    const withheld = ports([ok(object('account_link'))]);
+    const decided = ports([ok(object('account_link'))], { payeeOnboarding: ONBOARDING });
+    for (const [p, payeeReference] of [
+      [withheld, ACCOUNT],
+      [decided, 'cus_Fx0000000001'],
+      [decided, `${ACCOUNT}/cus_Fx0000000001`],
+    ] as const) {
+      expect(
+        await failureCode(p.payouts.createOnboardingAddress({ payeeReference }, CONTEXT)),
+      ).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
+  });
+
+  test('a link without an address or a time is no answer', async () => {
+    for (const changes of [{ url: 7 }, { expires_at: null }, { expires_at: 1.5 }]) {
+      const p = ports([ok(object('account_link', changes))], { payeeOnboarding: ONBOARDING });
+      expect(
+        await failureCode(p.payouts.createOnboardingAddress({ payeeReference: ACCOUNT }, CONTEXT)),
+      ).toBe('PROVIDER_INVALID_RESPONSE');
+    }
+  });
+
   test('payee status: active, pending with requirements due, restricted when disabled', async () => {
     const cases: readonly [Record<string, unknown>, string][] = [
       [{}, 'ACTIVE'],
@@ -1395,6 +1439,153 @@ describe('payees and payouts (SC-7; P2-D10; G-COM-002-8)', () => {
       amount: null,
       occurredAt: NOW,
     });
+  });
+});
+
+describe('G-COM-005-5: every dispute of one charge (SC-7, addition of 2026-12-24)', () => {
+  const QUERY = { disputedReference: `${ACCOUNT}/pi_Fx0000000001` };
+  const dispute = (n: number, status: unknown = 'won') => ({
+    id: `dp_Fx${String(n).padStart(10, '0')}`,
+    object: 'dispute',
+    status,
+  });
+  const page = (hasMore: unknown, ...data: unknown[]) =>
+    ok({ object: 'list', data, has_more: hasMore });
+  const item = (n: number, standing = 'WON') => ({
+    providerReference: `${ACCOUNT}/dp_Fx${String(n).padStart(10, '0')}`,
+    standing,
+  });
+  const read = (replies: Reply[], query = QUERY) => {
+    const p = ports(replies);
+    return { ...p, answer: p.gateway.listDisputes(query, CONTEXT) };
+  };
+
+  test('one page: one read of the charge on its account, with no key and nothing written', async () => {
+    const p = read([
+      page(
+        false,
+        dispute(1),
+        dispute(2, 'lost'),
+        dispute(3, 'warning_closed'),
+        dispute(4, 'under_review'),
+        dispute(5, 'needs_response'),
+        dispute(6, 'a_new_status'),
+        dispute(7, null),
+        // an inquiry the bank has not closed: only `warning_closed` has ended
+        dispute(8, 'warning_needs_response'),
+        dispute(9, 'warning_under_review'),
+      ),
+    ]);
+    expect(await p.answer).toEqual({
+      complete: true,
+      disputes: [
+        item(1),
+        item(2, 'LOST'),
+        item(3, 'OTHER'),
+        item(4, 'OPEN'),
+        item(5, 'OPEN'),
+        item(6, 'OPEN'),
+        item(7, 'OPEN'),
+        item(8, 'OPEN'),
+        item(9, 'OPEN'),
+      ],
+    });
+    expect(only(p.sent)).toMatchObject({
+      method: 'GET',
+      path: '/v1/disputes',
+      account: ACCOUNT,
+      idempotencyKey: null,
+      query: { payment_intent: 'pi_Fx0000000001', limit: '100' },
+      form: {},
+    });
+  });
+
+  test('a capture held under a charge reference is asked by its charge; none found is an empty list', async () => {
+    const p = read([page(false)], { disputedReference: `${ACCOUNT}/ch_Fx0000000001` });
+    expect(await p.answer).toEqual({ complete: true, disputes: [] });
+    expect(only(p.sent).query).toEqual({ charge: 'ch_Fx0000000001', limit: '100' });
+  });
+
+  test('more than one page: read to the end, twice, and whole only when both reads agree', async () => {
+    const p = read([
+      page(true, dispute(3), dispute(2)),
+      page(false, dispute(1)),
+      page(true, dispute(3), dispute(2)),
+      page(false, dispute(1)),
+    ]);
+    expect(await p.answer).toEqual({ complete: true, disputes: [item(3), item(2), item(1)] });
+    expect(p.sent.map((s) => s.query.starting_after)).toEqual([
+      undefined,
+      'dp_Fx0000000002',
+      undefined,
+      'dp_Fx0000000002',
+    ]);
+  });
+
+  test.each<readonly [string, Reply[]]>([
+    [
+      'a dispute made between the two pages, seen only by the second read',
+      [
+        page(true, dispute(3), dispute(2)),
+        page(false, dispute(1)),
+        page(true, dispute(4, 'needs_response'), dispute(3)),
+        page(false, dispute(2), dispute(1)),
+      ],
+    ],
+    [
+      'a dispute whose standing changed between the reads',
+      [
+        page(true, dispute(2)),
+        page(false, dispute(1)),
+        page(true, dispute(2)),
+        page(false, dispute(1, 'lost')),
+      ],
+    ],
+    [
+      'the same dispute on both pages, both times',
+      [
+        page(true, dispute(1)),
+        page(false, dispute(1)),
+        page(true, dispute(1)),
+        page(false, dispute(1)),
+      ],
+    ],
+    ['a list that never ends', Array.from({ length: 10 }, (_, n) => page(true, dispute(n + 1)))],
+  ])('%s: not whole', async (_name, replies) => {
+    const p = read(replies);
+    expect(await p.answer).toEqual({ complete: false });
+    expect(p.pending()).toBe(0);
+  });
+
+  test.each<readonly [string, Reply[], string]>([
+    [
+      'the second page fails',
+      [page(true, dispute(2)), error('server_error')],
+      'PROVIDER_OUTCOME_UNKNOWN',
+    ],
+    [
+      'the second read fails',
+      [page(true, dispute(2)), page(false, dispute(1)), error('server_error')],
+      'PROVIDER_OUTCOME_UNKNOWN',
+    ],
+    ['no word on whether more follow', [page(undefined, dispute(1))], 'PROVIDER_INVALID_RESPONSE'],
+    ['more announced after an empty page', [page(true)], 'PROVIDER_INVALID_RESPONSE'],
+    ['no list', [ok({ object: 'list', has_more: false })], 'PROVIDER_INVALID_RESPONSE'],
+    [
+      'an object that is no dispute',
+      [page(false, { ...dispute(1), id: 're_Fx0000000001' })],
+      'PROVIDER_INVALID_RESPONSE',
+    ],
+  ])('%s: a failure, never a list', async (_name, replies, code) => {
+    expect(await failureCode(read(replies).answer)).toBe(code);
+  });
+
+  test('a reference that is no charge of a connected account is refused before any send', async () => {
+    for (const disputedReference of ['pi_Fx0000000001', `${ACCOUNT}/dp_Fx0000000001`, '']) {
+      const p = read([], { disputedReference });
+      expect(await failureCode(p.answer)).toBe('PROVIDER_REJECTED');
+      expect(p.sent).toHaveLength(0);
+    }
   });
 });
 

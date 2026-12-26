@@ -104,7 +104,12 @@ export function OnboardFlow() {
 
   if (result.phase === 'error')
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Add your home"
+      />
     );
   if (context === undefined || route !== undefined || householdId === undefined)
     return <StateView state="loading" />;
@@ -138,7 +143,7 @@ export function OnboardFlow() {
     setCreated(outcome.data);
     setPhase('created');
     // FIX-HO-020 (OD-W7-21 A): no market id travels in an event any more
-    report(FIRST_TASK_EVENTS.propertyCreated);
+    report(FIRST_TASK_EVENTS.propertyCreated, { correlationId: outcome.intent.correlationId });
   };
 
   const submit = async (): Promise<void> => {

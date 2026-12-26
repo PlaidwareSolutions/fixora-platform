@@ -50,6 +50,7 @@ describe('FIX-COM-001: the record repositories', () => {
       outcome: 'CONFIRMED' as const,
       amount: usd(12_550n),
       echoedOperationId: newId(),
+      namedRequest: null,
       ask: { kind: 'HELD' as const },
       dispute: null,
       needsConfirmation: false,
@@ -224,6 +225,40 @@ describe('FIX-COM-001: the record repositories', () => {
       }
     });
 
+    test('G-COM-002-20 (migration 0160): a payout report keeps the request its own data names, and only a payout may', async () => {
+      const kept = async (namedRequest: string | null, subject = 'PAYOUT_PAID') => {
+        const event = await eventOf(`evt_${newId()}`);
+        return inTx((tx) =>
+          events.recordProviderEventFact(tx, { ...held(event.id), subject, namedRequest }),
+        );
+      };
+      for (const named of [newId(), 'UNCLEAR', null]) {
+        const fact = await kept(named);
+        expect(fact.namedRequest).toBe(named);
+        const again = await inTx((tx) => events.loadProviderEventFact(tx, fact.providerEventId));
+        expect(again).toEqual(fact);
+      }
+      await expect(kept('unclear')).rejects.toThrow(TypeError);
+      await expect(kept(newId(), 'REFUND')).rejects.toThrow(TypeError);
+      for (const [subject, named, constraint] of [
+        ['PAYOUT_PAID', 'x', 'provider_event_facts_named_request_check'],
+        ['REFUND', 'UNCLEAR', 'provider_event_facts_named_request_payout_check'],
+      ] as const) {
+        expect(
+          constraintOf(
+            await rejection(
+              raw(
+                `INSERT INTO commerce.provider_event_facts (provider_event_id, subject, outcome,
+                   ask_kind, needs_confirmation, disposition, recorded_at, named_request)
+                 VALUES ($1, $2, 'DECLINED', 'HELD', false, 'HELD', now(), $3)`,
+                [(await eventOf(`evt_${newId()}`)).id, subject, named],
+              ),
+            ),
+          ),
+        ).toBe(constraint);
+      }
+    });
+
     describe('the provider sweep records (FIX-COM-004 Part 3, P3-D8; migration 0113)', () => {
       const keptFact = async (): Promise<string> => {
         const event = await inTx((tx) =>
@@ -242,6 +277,7 @@ describe('FIX-COM-001: the record repositories', () => {
             outcome: 'CONFIRMED',
             amount: usd(100n),
             echoedOperationId: null,
+            namedRequest: null,
             ask: { kind: 'NONE' },
             dispute: null,
             needsConfirmation: false,

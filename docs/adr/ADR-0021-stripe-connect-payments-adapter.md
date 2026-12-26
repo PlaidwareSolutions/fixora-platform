@@ -120,7 +120,7 @@ The scripted fake and its port suite change with the port, so the fake and the a
   - An event with `livemode: true` is refused as `WEBHOOK_PAYLOAD_INVALID` in every environment until live keys are allowed (SC-10).
   - The provider event id is `event.id` (deduplicated by `receiveOnce`).
   - The provider's time is `event.created`.
-- **Echo.** The operation id comes from `event.request.idempotency_key` when its prefix is `fixora.v1.`. For an event that no API request caused (a dispute, a payout paid, an automatic cancellation), or a request made on the Dashboard, the field is absent or null. Such a webhook carries no operation id and is joined by reference only where PC-7 allows it, or else held.
+- **Echo.** The operation id comes from `event.request.idempotency_key` when its prefix is `fixora.v1.`. For an event that no API request caused (a dispute, a payout paid, an automatic cancellation), or a request made on the Dashboard, the field is absent or null. Such a webhook carries no operation id and is joined by reference only where PC-7 allows it, or else held. (Payouts: see the amendment of 2026-12-25.)
 
 ### SC-6 Event mapping into the port's facts
 
@@ -141,6 +141,8 @@ The verifier normalises a snapshot event into the payload of `readPaymentWebhook
 - `payment_intent.canceled`, a hold released or expired (**mapped since: see the note of 2026-12-24 and the amendment of 2026-12-25 below**). A hold that lapses (7 days, card-not-present) is still a fact Commerce has no rule for. The Part 2 plan raises it as a lead item.
 - `account.updated`, payee status. It is read by `getPayeeStatus` (SC-7), not consumed as a fact (G-COM-002-7).
 
+**Note, 2026-12-24 (G-COM-005-8, test money).** A `charge.dispute.updated` whose status is `won`, `lost` or `warning_closed` is read as the matching closing stage (`CLOSED_WON`, `CLOSED_LOST`, `CLOSED_OTHER`). Any other status stays `UPDATED`. Which events follow a win, in what order and with what status, is not yet checked in the Stripe sandbox. That run must come before live keys.
+
 The endpoint is not subscribed to unmapped types. If one arrives anyway, it is answered `WEBHOOK_PAYLOAD_INVALID` and is visible in the logs by type, never by content.
 
 **Note, 2026-12-24 (ADR-0023 RH-9, RH-10; G-COM-004-1 step 2): a hold that ended.** To verify in the sandbox run: each answer named here.
@@ -159,6 +161,7 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - **Amendment 2026-12-24 (G-COM-005-12; recorded under the engineering lead's delegated authority; the recommended options, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a charge is read through its hold.** A capture creates no object that carries Fixora's id, so a search for one finds nothing, however often it is repeated. When a person asks about a charge, the PaymentIntent it was asked on is read by its reference. `succeeded` with exactly the held amount received shows the charge; `canceled` shows that the hold is gone and nothing was charged; any other status shows nothing. One PaymentIntent can be captured only once, so this answers for every attempt on it. Rules: ADR-0019 PC-5, third amendment. Not yet seen in the sandbox (G-COM-005-11).
   - A read by operation id needs the connected account. Commerce has it (the payee of the payment) and passes it through `StatusQuery`. This is the one further port addition, and the plan decides its shape.
 - **`onboardPayee`** creates a connected account for a contractor company, with metadata of Fixora's operation id only (corrected 2026-12-24; it said "organization id", which the adapter never wrote), and returns a Stripe-hosted onboarding link (an Account Link, `account_onboarding`). That is OD-W6-21 option A: a person opens it. The link is short-lived and CONFIDENTIAL, so the call record never stores it (PC-8). Stripe collects identity, business and bank details; Fixora stores the account reference only (OD-W6-11).
+- **`createOnboardingAddress`** (added 2026-12-25; G-COM-002-11 a) asks for another Account Link (`account_onboarding`) for an account that exists. One request, without a Fixora key (ADR-0019 PC-1, note of the same date). It is withheld together with `onboardPayee`. To check in the sandbox: whether Stripe ends the earlier link.
 - **`getPayeeStatus`** maps the account to:
   - `ACTIVE` when charges and payouts are enabled and nothing is currently due;
   - `RESTRICTED` when Stripe gives a disabled reason;
@@ -169,6 +172,8 @@ The endpoint is not subscribed to unmapped types. If one arrives anyway, it is a
   - The answer is `PENDING` with the payout's reference. `payout.paid` or `payout.failed` then settles it, or a person's confirmed read does (ADR-0019 PC-5, amendment 2026-12-24).
   - G-COM-002-8 stays a precondition: nothing composes the payout provider until Commerce applies a later payout fact.
 - **Rate limits (G-COM-002-5, G-COM-004-10).** A `429` is `PROVIDER_UNAVAILABLE` (SC-8). The sweep's three reads an hour apart are far below Stripe's published rate limits (verify the figure in the sandbox run and record it in the plan).
+
+**Note, 2026-12-24 (G-COM-005-5, G-COM-005-8, test money): `listDisputes`.** One read is added for a person's use only: every dispute of one charge, from Stripe's dispute list on the connected account. It is complete only when read to its end. A list of more than one page is read twice, and both readings must match. A dispute listed twice, more than ten pages, or a change between the readings makes it not complete; a page that fails is a failure (SC-8). `won` is `WON`, `lost` is `LOST`, `warning_closed` is `OTHER`, and every other status, also one unknown to the adapter, is `OPEN`.
 
 ### SC-8 Failure mapping to the port's outcome kinds
 
@@ -198,7 +203,7 @@ No mapping reads a free-text message. Error messages and Stripe request ids are 
 
 - **The configuration section is `payments`.** Its fields:
   - `PAYMENT_PROVIDER`: `unselected` or `stripe`, default `unselected`, under which nothing is composed;
-  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list);
+  - `PAYMENT_PROVIDER_SECRET`, `.secret()`: a Stripe restricted key with only the permissions the adapter uses (verify the list; since 2026-12-24 it includes reading disputes, for `listDisputes`);
   - `PAYMENT_WEBHOOK_SECRET`, `.secret()`: the endpoint's signing secret;
   - the publishable key for FIX-HO-013's entry, which is not a secret.
 
@@ -293,3 +298,19 @@ Recorded under the delegated authority of the engineering lead. It makes SC-8 st
 - **Limit: the item does not say "taken back" or "cancelled".** The person finds that at Stripe. A subject and an item kind of their own need a migration and a new event kind; that belongs to G-COM-006-1.
 - **Limit: Fixora's own fee.** A fee given back by hand, without a refund, is an event of the platform's account and does not reach this endpoint. The homeowner's and the contractor's payment do not change by it.
 - **To verify in the sandbox run:** that a reversal made on the dashboard sends these events with no idempotency key of ours, and which `cancellation_reason` a dashboard cancellation and a lapsed hold carry. An unknown or missing reason tells a person. So do Stripe's invoice reasons (`failed_invoice`, `void_invoice`), because Fixora uses no invoices.
+
+## Amendment 2026-12-25: the request a payout names in its own data (SC-5 "Echo", SC-6; G-COM-002-20, part 2)
+
+**Status: in force for test money with the independent approval of the pull request that adds it.** Recorded under the delegated authority of the engineering lead, who took the recommended option under a part-owner's standing instruction of 2026-12-24; not a separate answer. It adds to SC-5 for payout events only. Every other event is read as before.
+
+- **Why.** SC-5 reads Fixora's operation id from the request key of the event. A payout that is paid or fails later is not caused by a request, so the key is absent. SC-4 already writes the same id into `metadata.fixora_operation_id` of every payout.
+- **What is read.** For `payout.created`, `payout.paid`, `payout.failed` and `payout.canceled` the verifier also passes on the id in the payout's metadata and the event's account, apart from the echoed key. A `payout.created` without a key and without that metadata stays acknowledged only. One that takes money back (the amendment above) still carries no amount.
+- **What it may do.** Stop a retry of the request it names, name that request in the item a person gets, and be shown to staff. **It never applies a report, settles a call or moves a payout.** That stays so until a sandbox run has shown that the events carry it, and a new decision.
+- **When it is not believed.** The value is not a Fixora operation id; it is not the echoed key's; the recorded call that holds the payout's reference is another request's; or the request it names is unknown or belongs to a company with another provider account. The first three also stop the ordinary join by key or reference. Each goes to a person.
+- **Evidence** (Stripe's public documentation, read 2026-12-25):
+  - An event "includes the corresponding object and any metadata the object contains" (<https://docs.stripe.com/metadata>, "Events and webhook endpoints").
+  - `payout.paid`, `payout.failed`, `payout.canceled` and `payout.created` carry the payout (<https://docs.stripe.com/api/events/types>).
+  - A null `request.id` means that "the event was automatic" (<https://docs.stripe.com/api/events/object>).
+  - Updating a payout "only accepts the metadata as arguments" (<https://docs.stripe.com/api/payouts/update>). So metadata can be changed after the payout was made, and is weaker than the key.
+- **Not found in the documentation:** who else can change a payout's metadata on a connected account, for example in Stripe's dashboard. The limits above assume that somebody can.
+- **To verify in the sandbox run:** that the three later events carry the metadata, and whether a payout Stripe makes by its own schedule ever does.

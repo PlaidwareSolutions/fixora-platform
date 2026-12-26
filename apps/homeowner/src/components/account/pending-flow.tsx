@@ -73,7 +73,12 @@ export function PendingFlow() {
   }
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Your account is almost ready"
+      />
     );
   }
   return (

@@ -36,6 +36,7 @@ capturePaymentV2
 changeOrganizationMemberRoles
 checkCaptureAgain
 checkCaseSafety
+checkPaymentDisputes
 checkServiceability
 closeClaim
 closeComplaint
@@ -335,6 +336,7 @@ releaseRetentionHold
 removeOrganizationMember
 renameCommunity
 renameServiceRegion
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestAccountDeletion
 requestCompletionEvidenceUpload
@@ -352,6 +354,7 @@ resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
 resolveUnmatchedReconciliationItem
+restartParkedEvent
 retirePolicyVersion
 retireSkill
 retireTrade
