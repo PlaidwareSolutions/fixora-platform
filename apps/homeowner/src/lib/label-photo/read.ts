@@ -10,10 +10,14 @@ export interface Suggestion {
   readonly unsure: boolean;
 }
 
+/** The numbers the form still needs; another one on the label is not shown. */
+export type LabelNumber = 'model' | 'serial';
+export type Suggestions = Readonly<Partial<Record<LabelNumber, Suggestion | null>>>;
+
 /** Why there is nothing to suggest. Each has its own words in the panel. */
 export type LabelProblem =
   | 'unreadable'
-  /** The label was read, but shows neither number: often the wrong label or another picture. */
+  /** The label was read, but shows no number the form needs: often the wrong label or another picture. */
   | 'no_numbers'
   | 'refused_picture'
   | 'offline'
@@ -21,11 +25,8 @@ export type LabelProblem =
   | 'failed';
 
 export type LabelOutcome =
-  | {
-      readonly kind: 'read';
-      readonly model: Suggestion | null;
-      readonly serial: Suggestion | null;
-    }
+  /** `null`: wanted, and not on the photo. */
+  | { readonly kind: 'read'; readonly found: Suggestions }
   | {
       readonly kind: 'problem';
       readonly problem: LabelProblem;
@@ -49,14 +50,19 @@ const problem = (name: LabelProblem, retryAfterMs?: number): LabelOutcome => ({
 const waitOf = (failure: ApiFailure): number | undefined =>
   failure.kind === 'api' ? failure.retryAfterMs : undefined;
 
-export function labelOutcome(outcome: CommandOutcome<EquipmentLabelReadResponse>): LabelOutcome {
+export function labelOutcome(
+  outcome: CommandOutcome<EquipmentLabelReadResponse>,
+  wanted: readonly LabelNumber[],
+): LabelOutcome {
   if (outcome.ok) {
     if (outcome.data.outcome !== 'READ') return problem('unreadable');
-    const model = suggestion(outcome.data.model);
-    const serial = suggestion(outcome.data.serial_number);
-    return model === null && serial === null
+    const { model, serial_number: serial } = outcome.data;
+    const found: Suggestions = Object.fromEntries(
+      wanted.map((name) => [name, suggestion(name === 'model' ? model : serial)]),
+    );
+    return Object.values(found).every((value) => value === null)
       ? problem('no_numbers')
-      : { kind: 'read', model, serial };
+      : { kind: 'read', found };
   }
   const { failure, state } = outcome;
   switch (failure.kind === 'api' ? failure.code : undefined) {

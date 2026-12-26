@@ -33,6 +33,7 @@ export function EquipmentStepView({
   onFinish,
   systemNotice,
   equipmentNotice,
+  labelPhoto,
 }: {
   readonly twin: PropertyTwinResponse;
   readonly values: EquipmentValues;
@@ -44,6 +45,8 @@ export function EquipmentStepView({
   readonly onFinish: () => void;
   readonly systemNotice?: ReactNode;
   readonly equipmentNotice?: ReactNode;
+  /** FIX-HO-023: the label photo, above the two numbers it can fill in; nothing where it is off. */
+  readonly labelPhoto?: ReactNode;
 }) {
   const added = twin.systems.length > 0 || twin.equipment.length > 0;
   return (
@@ -136,6 +139,9 @@ export function EquipmentStepView({
                 ))}
               </select>
             </p>
+          </div>
+          {labelPhoto}
+          <div className="fields pairs">
             <p>
               <label htmlFor="equipment-model">Model number (optional)</label>
               <input

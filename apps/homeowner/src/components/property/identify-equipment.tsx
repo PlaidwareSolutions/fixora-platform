@@ -1,0 +1,163 @@
+'use client';
+
+import type { EquipmentResponse } from '@fixora/api-client';
+import { useState } from 'react';
+
+import { useServices } from '../../lib/app-context';
+import { identifierError, identifierPayload } from '../../lib/onboarding-property/equipment';
+import { useAlive } from '../../lib/onboarding-property/use-alive';
+import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
+import { StateView, type ViewState } from '../state-view';
+import { LabelPhoto } from '../label-photo/label-photo';
+
+const FIELDS = [
+  { type: 'model', label: 'Model number' },
+  { type: 'serial', label: 'Serial number' },
+] as const;
+
+interface Notice {
+  readonly state: ViewState;
+  readonly reference: string;
+  readonly retryAfterMs?: number | undefined;
+}
+
+/**
+ * Adds the model or serial number an item does not have yet, typed or from a photo of its label
+ * (FIX-HO-023 D-2). It offers only what is missing, saves what the person sees in the fields when they
+ * press save, and records it as their statement, as the "Add equipment" step does.
+ */
+export function IdentifyEquipment({
+  propertyId,
+  equipment,
+  version,
+  onSaved,
+}: {
+  readonly propertyId: string;
+  readonly equipment: EquipmentResponse;
+  /** The property's version, as read with the item. */
+  readonly version: number;
+  /** Reads the item again. */
+  readonly onSaved: () => void;
+}) {
+  const { api } = useServices();
+  const alive = useAlive();
+  const commands = useCommandBook(onSaved);
+  const [values, setValues] = useState({ model: '', serial: '' });
+  const [asked, setAsked] = useState(false);
+  const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  const missing = FIELDS.filter(({ type }) => equipment.identifiers[type] === null);
+  if (missing.length === 0) return null;
+
+  const typed = missing.filter(({ type }) => values[type].trim() !== '');
+  const errors = {
+    model: identifierError(values.model),
+    serial: identifierError(values.serial),
+  };
+  const nothing = asked && typed.length === 0;
+
+  const save = async (): Promise<void> => {
+    setAsked(true);
+    setNotice(undefined);
+    if (typed.length === 0 || typed.some(({ type }) => errors[type] !== undefined)) return;
+    let expected = version;
+    for (const { type } of typed) {
+      const value = values[type].trim();
+      const outcome = await commands.run(type, `${String(expected)}|${value}`, (intent) =>
+        api.call('identifyEquipment', {
+          params: { propertyId, equipmentId: equipment.equipment_id },
+          body: identifierPayload(expected, type, value),
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      );
+      if (!alive()) return;
+      if (!outcome.ok) {
+        setNotice({
+          state: outcome.state,
+          reference: outcome.failure.correlationId,
+          retryAfterMs: outcome.retryAfterMs,
+        });
+        // what was saved before this one is shown as saved; the rest stays in its field
+        if (expected !== version && outcome.state !== 'conflict') onSaved();
+        return;
+      }
+      expected = outcome.data.version;
+      setValues((current) => ({ ...current, [type]: '' }));
+    }
+    setAsked(false);
+    onSaved();
+  };
+
+  const names = missing.map(({ label }) => label.toLowerCase()).join(' and ');
+  const focusFirst = (): void => {
+    document.getElementById(`identify-${missing[0]?.type ?? 'model'}`)?.focus();
+  };
+  return (
+    <form
+      className="card"
+      aria-labelledby="identify-heading"
+      data-testid="identify-equipment"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <h2 id="identify-heading">Add the {names}</h2>
+      <p>It helps a technician bring the right parts.</p>
+      <LabelPhoto
+        propertyId={propertyId}
+        wanted={missing.map(({ type }) => type)}
+        onUse={(numbers) => {
+          setValues((current) => ({ ...current, ...numbers }));
+        }}
+        onType={focusFirst}
+      />
+      <div className="fields pairs">
+        {missing.map(({ type, label }) => {
+          const error = errors[type];
+          return (
+            <p key={type}>
+              <label htmlFor={`identify-${type}`}>{label}</label>
+              <input
+                id={`identify-${type}`}
+                type="text"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                value={values[type]}
+                aria-invalid={error === undefined ? undefined : true}
+                aria-describedby={error === undefined ? undefined : `identify-${type}-error`}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  setValues((current) => ({ ...current, [type]: value }));
+                }}
+              />
+              {error === undefined ? null : (
+                <span id={`identify-${type}-error`} role="alert" className="field-error">
+                  {error}
+                </span>
+              )}
+            </p>
+          );
+        })}
+      </div>
+      {nothing ? (
+        <p role="alert" className="field-error">
+          Type a number first, or leave this for later.
+        </p>
+      ) : null}
+      {notice === undefined ? null : (
+        <StateView
+          state={notice.state}
+          reference={notice.reference}
+          retryAfterMs={notice.retryAfterMs}
+          alwaysRetry
+          onRetry={() => void save()}
+        />
+      )}
+      <button type="submit" disabled={commands.pending !== undefined}>
+        Save
+      </button>
+    </form>
+  );
+}

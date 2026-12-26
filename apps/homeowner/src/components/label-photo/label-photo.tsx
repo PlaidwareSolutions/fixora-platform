@@ -1,0 +1,230 @@
+'use client';
+
+import { runCommand } from '@fixora/api-client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { useServices } from '../../lib/app-context';
+import { consentGranted } from '../../lib/capture/steps';
+import { isExpiredAnswer, submitCommand } from '../../lib/commands';
+import { type LabelPicture, labelPicture } from '../../lib/label-photo/picture';
+import { type LabelNumber, labelOutcome } from '../../lib/label-photo/read';
+import { useAlive } from '../../lib/onboarding-property/use-alive';
+import { type LabelPhase, LabelPhotoView } from './label-photo-view';
+
+/** What the person took over from the photo; a number it did not show is absent. */
+export type LabelNumbers = Readonly<Partial<Record<LabelNumber, string>>>;
+const NAMES: Readonly<Record<LabelNumber, string>> = {
+  model: 'model number',
+  serial: 'serial number',
+};
+
+/**
+ * Reads the model and serial number from a photo of the label (FIX-HO-023). It fills nothing in by
+ * itself and saves nothing: `onUse` is called from the person's press, and the form they are in saves.
+ * The photo is held here only while the panel is open. Renders nothing where the setting is off (D-1).
+ */
+export function LabelPhoto({
+  propertyId,
+  wanted,
+  onUse,
+  onType,
+}: {
+  readonly propertyId: string;
+  /** The numbers the form has a field for. */
+  readonly wanted: readonly LabelNumber[];
+  readonly onUse: (numbers: LabelNumbers) => void;
+  /** The person would rather type: the form puts them in its first number. */
+  readonly onType: () => void;
+}) {
+  const { api, session, settings } = useServices();
+  const offered = settings.labelPhoto;
+  const alive = useAlive();
+  // every request of this panel goes out for the person it was opened for (G-CMD-RETRY-PERSON-1)
+  const [owner] = useState(() => session.bind());
+  const [phase, setPhase] = useState<LabelPhase>({ kind: 'ready' });
+  const [allowed, setAllowed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const running = useRef<AbortController | undefined>(undefined);
+  const camera = useRef<HTMLInputElement>(null);
+  const library = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+
+  const readConsent = useCallback(async (): Promise<boolean | undefined> => {
+    const answer = await owner.withRenewal(
+      () => api.call('getEffectiveConsent', {}),
+      isExpiredAnswer,
+    );
+    return answer.ok ? consentGranted(answer.data.consents, 'media_capture') : undefined;
+  }, [api, owner]);
+
+  // asked when the panel opens, because a browser opens the camera only from the press itself
+  useEffect(() => {
+    if (!offered) return;
+    void readConsent().then((granted) => {
+      if (alive() && granted === true) setAllowed(true);
+    });
+  }, [offered, readConsent, alive]);
+  // leaving the page ends a read that is still running
+  useEffect(() => () => running.current?.abort(), []);
+  // the pressed button is gone with its state: the focus goes to what replaced it
+  useEffect(() => {
+    if (moved.current) heading.current?.focus();
+    moved.current = false;
+  }, [phase]);
+
+  if (!offered) return null;
+
+  const show = (next: LabelPhase): void => {
+    moved.current = true;
+    setPhase(next);
+  };
+  const open = (input: HTMLInputElement | null): void => {
+    if (allowed) input?.click();
+    else show({ kind: 'consent' });
+  };
+
+  const allow = async (): Promise<void> => {
+    setBusy(true);
+    // granted elsewhere since the panel opened, or its first read failed: nothing to record again
+    let granted = await readConsent();
+    if (granted === false && alive()) {
+      const outcome = await submitCommand({
+        session: owner,
+        send: (intent) =>
+          api.call('grantConsent', {
+            params: { consentType: 'media_capture' },
+            body: {},
+            idempotencyKey: intent.idempotencyKey,
+            correlationId: intent.correlationId,
+          }),
+      });
+      granted = outcome.ok;
+    }
+    if (!alive()) return;
+    setBusy(false);
+    setAllowed(granted === true);
+    show(granted === true ? { kind: 'ready' } : { kind: 'consent', failed: true });
+  };
+
+  const read = async (picture: LabelPicture, controller: AbortController): Promise<void> => {
+    if (!navigator.onLine) {
+      show({ kind: 'problem', problem: 'offline', picture });
+      return;
+    }
+    show({ kind: 'reading', picture });
+    // each press is one paid read: a new key, and never a second attempt by itself (D-8)
+    const outcome = labelOutcome(
+      await runCommand(
+        (intent) =>
+          owner.withRenewal(
+            () =>
+              api.call('readEquipmentLabel', {
+                params: { propertyId },
+                body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: picture.base64 },
+                idempotencyKey: intent.idempotencyKey,
+                correlationId: intent.correlationId,
+                signal: controller.signal,
+              }),
+            isExpiredAnswer,
+          ),
+        { attempts: 1, stillCurrent: owner.current },
+      ),
+      wanted,
+    );
+    if (!alive() || controller.signal.aborted) return;
+    switch (outcome.kind) {
+      case 'read':
+        show({ kind: 'read', picture, found: outcome.found });
+        return;
+      case 'problem':
+        show({ ...outcome, picture });
+        return;
+      case 'consent':
+        setAllowed(false);
+        show({ kind: 'consent' });
+        return;
+      case 'not_available':
+        show({ kind: 'not_available' });
+        return;
+      case 'cancelled':
+        show({ kind: 'ready' });
+    }
+  };
+
+  const picked = async (input: HTMLInputElement): Promise<void> => {
+    const file = input.files?.[0];
+    if (file === undefined) return;
+    const controller = new AbortController();
+    running.current?.abort();
+    running.current = controller;
+    show({ kind: 'reading' });
+    const picture = await labelPicture(file);
+    input.value = ''; // the same file may be chosen again, and the page holds no original
+    if (!alive() || controller.signal.aborted) return;
+    if (picture === undefined) show({ kind: 'problem', problem: 'refused_picture' });
+    else await read(picture, controller);
+  };
+
+  const use = (): void => {
+    if (phase.kind !== 'read') return;
+    const { found, picture } = phase;
+    const numbers: Partial<Record<LabelNumber, string>> = {};
+    const unsure: string[] = [];
+    for (const name of wanted) {
+      const value = found[name];
+      if (value === null || value === undefined) continue;
+      numbers[name] = value.value;
+      if (value.unsure) unsure.push(NAMES[name]);
+    }
+    show({ kind: 'used', picture, unsure });
+    onUse(numbers);
+  };
+
+  const field = (ref: typeof camera, testId: string, capture: boolean) => (
+    <input
+      ref={ref}
+      type="file"
+      accept="image/*"
+      hidden
+      data-testid={testId}
+      {...(capture ? { capture: 'environment' as const } : {})}
+      onChange={(event) => void picked(event.currentTarget)}
+    />
+  );
+  return (
+    <>
+      {field(camera, 'label-camera', true)}
+      {field(library, 'label-library', false)}
+      <LabelPhotoView
+        phase={phase}
+        busy={busy}
+        headingRef={heading}
+        actions={{
+          onTake: () => {
+            open(camera.current);
+          },
+          onChoose: () => {
+            open(library.current);
+          },
+          onAllow: () => void allow(),
+          onCancel: () => {
+            running.current?.abort();
+            show({ kind: 'ready' });
+          },
+          onUse: use,
+          onAgain: () => {
+            if (phase.kind !== 'problem' || phase.picture === undefined) return;
+            const controller = new AbortController();
+            running.current = controller;
+            void read(phase.picture, controller);
+          },
+          onType: () => {
+            setPhase({ kind: 'ready' });
+            onType();
+          },
+        }}
+      />
+    </>
+  );
+}

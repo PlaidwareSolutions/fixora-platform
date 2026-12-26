@@ -46,6 +46,7 @@ export const OTHER_MUTATIONS: Readonly<Partial<Record<OperationId, string>>> = O
   identifyEquipment: 'onboarding record',
   createDiagnosticCase: 'a draft case, no decision',
   recordIntakeAnswer: 'a draft answer, no decision',
+  readEquipmentLabel: 'a suggestion for a form; it commits nothing (FIX-HO-023)',
   requestMediaUpload: 'upload step (FIX-HO-005 resumes it)',
   confirmMediaUpload: 'upload step (FIX-HO-005 resumes it)',
   abandonMediaUpload: 'upload step',

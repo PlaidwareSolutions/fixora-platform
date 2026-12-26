@@ -15,6 +15,7 @@ import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
+import { LabelPhoto } from '../label-photo/label-photo';
 import { StateView, type ViewState } from '../state-view';
 import { EquipmentStepView, type EquipmentValues } from './equipment-step-view';
 
@@ -53,6 +54,8 @@ export function EquipmentFlow() {
   const [addedAny, setAddedAny] = useState(false);
   const [lastVersion, setLastVersion] = useState(0);
   const [progress, setProgress] = useState<Progress | undefined>(undefined);
+  // the label photo of one item: a new one after each item that was added
+  const [round, setRound] = useState(0);
 
   if (propertyId === undefined)
     return <StateView state="not_found" pageHeading="Tell us about your equipment" />;
@@ -187,6 +190,7 @@ export function EquipmentFlow() {
     }
     setProgress(undefined);
     setValues((current) => ({ ...current, model: '', serial: '' }));
+    setRound((current) => current + 1);
     recheck();
   };
 
@@ -232,6 +236,19 @@ export function EquipmentFlow() {
       onFinish={finish}
       systemNotice={notice(systemNotice, () => void addSystem())}
       equipmentNotice={notice(equipmentNotice, () => void addEquipment())}
+      labelPhoto={
+        <LabelPhoto
+          key={round}
+          propertyId={propertyId}
+          wanted={['model', 'serial']}
+          onUse={(numbers) => {
+            setValues((current) => ({ ...current, ...numbers }));
+          }}
+          onType={() => {
+            document.getElementById('equipment-model')?.focus();
+          }}
+        />
+      }
     />
   );
 }
