@@ -31,6 +31,7 @@ import {
   testDatabaseUrl,
 } from './test-support/identity-api.js';
 import { type Company, SupplyWorld } from './test-support/supply-world.js';
+import { VS_009_SUITES, sourcesProvedBy } from './test-support/vs-009-sources.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 
 /**
@@ -482,6 +483,20 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       ),
     });
   }
+  /** A notice as Engagement holds it: its row, its delivery attempts, its events and audit rows. */
+  async function noticeFingerprint(noticeId: string): Promise<string> {
+    const q = (text: string) => sql(text, [noticeId]);
+    return JSON.stringify({
+      notice: await q('SELECT n::text AS row FROM engagement.notifications n WHERE id = $1'),
+      attempts: await q(
+        'SELECT d::text AS row FROM engagement.delivery_attempts d WHERE notification_id = $1 ORDER BY d::text',
+      ),
+      events: await q('SELECT id FROM platform.outbox_events WHERE aggregate_id = $1 ORDER BY id'),
+      audit: await q(
+        'SELECT audit_id::text FROM platform.audit_events WHERE resource_id = $1::text ORDER BY audit_id',
+      ),
+    });
+  }
   /** Everything Operations holds about the slice's cases: case rows, signals, actions, their audit and events. */
   async function operationsFingerprint(): Promise<string> {
     const ids = [...cases.values()].map((c) => c.id);
@@ -713,6 +728,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     expect(new Set(trail.map((r) => r.actor_id))).toEqual(new Set([systemActorId(CONSUMER[kind])]));
     expect(new Set(trail.map((r) => r.correlation_id))).toEqual(new Set([source.correlationId]));
     cases.set(kind, { id: caseId, queueId, version: view.version });
+    complete(kind, 'one case');
   }
   const kindEvent = (kind: Kind): keyof typeof EVENT =>
     kind === 'DISPATCH'
@@ -720,6 +736,15 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       : kind === 'CREDENTIAL'
         ? 'CREDENTIAL_REJECTED'
         : 'NOTIFICATION_FAILED';
+  /**
+   * Box 1, recorded as each kind's tests complete it, so test 12 compares what was done (not what
+   * this file declares) with the shared table.
+   */
+  const LEGS = ['one case', 'duplicates', 'refused action', 'resolved'] as const;
+  const completed = new Map<Kind, Set<(typeof LEGS)[number]>>();
+  const complete = (kind: Kind, leg: (typeof LEGS)[number]): void => {
+    completed.set(kind, (completed.get(kind) ?? new Set()).add(leg));
+  };
   const caseOf = (kind: Kind) => {
     const found = cases.get(kind);
     if (found === undefined) throw new Error(`no ${kind} case`);
@@ -898,6 +923,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     const view = resolved.data.case as CaseView;
     expect(view.state).toBe('RESOLVED');
     found.version = view.version;
+    complete(kind, 'resolved');
     const audit = (await caseTrail(found.id)).filter(
       (r) => r.action === 'operations.case.resolved',
     );
@@ -1302,6 +1328,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       const found = caseOf(kind);
       expect(await signalsOf(found.id)).toHaveLength(1);
       expect(await caseCreatedEvents(found.id)).toHaveLength(1);
+      complete(kind, 'duplicates');
     }
     // a second failure of the same subject: the technician's second credential rejected
     const credentialCase = caseOf('CREDENTIAL');
@@ -1451,6 +1478,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
         outcome_code: 'FULFILLMENT_INVALID_STATE_TRANSITION',
       }),
     ]);
+    complete('DISPATCH', 'refused action');
   }, 120_000);
 
   // =================================================================================================
@@ -1867,6 +1895,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
       'operations.manual-action.execution-started',
       'operations.manual-action.rejected',
     ]);
+    complete('CREDENTIAL', 'refused action');
     // D-9: the decision at the version the credential holds now, proposed and authorized by a staff
     // member who holds the three manual-action keys but not credential.verify (D-10, D-26)
     const action = await proposeAndAuthorize(
@@ -1954,7 +1983,7 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
   }, 180_000);
 
   // =================================================================================================
-  test('11. D-9 notification failure: no re-send kind exists (G-OPS-006-1); the person records what was done and resolves the case with no action; the notice stays FAILED_FINAL', async () => {
+  test('11. D-9 notification failure: no re-send kind exists (G-OPS-006-1), so a proposed re-send is refused and writes nothing; the person records what was done and resolves the case with no action; the notice stays FAILED_FINAL', async () => {
     scenario = '11 notification resolution';
     const found = caseOf('NOTIFICATION_FAILURE');
     const read = await act(
@@ -1966,6 +1995,31 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
     );
     ok(read);
     found.version = (read.data.case as CaseView).version;
+    // the refused action of this source: no kind is declared for a notice, so Operations refuses the
+    // proposal itself; neither the case nor the notice is written
+    const notice = await noticeFingerprint(failedNoticeId);
+    const operations = await operationsFingerprint();
+    refused(
+      await act(
+        'ops agent proposes to send the notice again',
+        opsAgent,
+        'proposeOpsManualAction',
+        'POST',
+        `${M}/cases/${found.id}/manual-actions`,
+        {
+          action_kind: 'NOTIFICATION_RESEND',
+          target_type: 'NOTIFICATION',
+          target_id: failedNoticeId,
+          reason_code: 'VS009_FIXTURE',
+          expected_version: found.version,
+        },
+      ),
+      400,
+      'OPERATIONS_MANUAL_ACTION_KIND_UNKNOWN',
+    );
+    expect(await noticeFingerprint(failedNoticeId)).toBe(notice);
+    expect(await operationsFingerprint()).toBe(operations);
+    complete('NOTIFICATION_FAILURE', 'refused action');
     const noted = await act(
       'ops agent records what was done',
       opsAgent,
@@ -2011,6 +2065,13 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
   // =================================================================================================
   test('12. evidence: every step has a correlation id in the API request log; each case audit trail matches its commands; the record is written', async () => {
     scenario = '12 evidence';
+    // box 1: the sources whose every leg was completed above are the ones the shared table names
+    expect(
+      [...completed]
+        .filter(([, legs]) => LEGS.every((leg) => legs.has(leg)))
+        .map(([kind]) => CONSUMER[kind])
+        .sort(),
+    ).toEqual(sourcesProvedBy(VS_009_SUITES.first));
     const lines = requestLines(a().sink);
     const calls = evidence.filter((e) => e.status !== null);
     expect(calls.length).toBeGreaterThan(40);
