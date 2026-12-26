@@ -4,6 +4,7 @@ import type { Money } from '@fixora/money';
 import {
   NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
+  PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
 } from '@fixora/platform-adapters';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
@@ -580,6 +581,14 @@ describe('FIX-COM-004 Part 3: the provider sweep (ReconcileProviderFacts)', () =
       RECONCILE_PROVIDER_FACTS_SETTINGS.readAttempts,
     );
     expect(await intentOf(operationId)).toMatchObject({ resolution: null });
+  });
+
+  test('G-COM-002-31: a read the provider refuses is recorded as a failed read and counted apart from silence', async () => {
+    const job = seedJob(world);
+    const { operationId } = await lostCapture(job);
+    fake.scripts.getPaymentStatus.script(scriptedFailure(PROVIDER_REJECTED, 'getPaymentStatus'));
+    expect((await sweepLater(11)).outcomes).toEqual({ read_read_refused: 1 });
+    expect(await attemptsOf(operationId)).toMatchObject([{ attempt: 1, outcome: 'READ_FAILED' }]);
   });
 
   test('without a provider composed the unknown calls are left alone', async () => {

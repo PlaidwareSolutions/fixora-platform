@@ -15,28 +15,34 @@ import { isStuck, payoutFailureConfirmed } from './payout-stuck.js';
  */
 
 /**
- * Whether this closed request provably moved nothing that still stands. Its own advance never sends a
- * request that is closed (`intentStillOpen`). Any command that would send a closed request again under
- * its old id must itself refuse one that a later request replaced:
- *
- * - closed without an answer that moved the payout: never sent (no call record exists), or refused by
- *   the provider at its only attempt (a second attempt says nothing about the first);
- * - applied, with a later request after it: the payout the provider made ended as failed, which is the
- *   only way a later request exists. The call must also have answered for itself, and a decline counts
- *   only at its only attempt.
+ * Whether this request, which ended without moving the payout, provably moved nothing: it was never
+ * sent (no call record exists), or the provider refused it at its only attempt (a second attempt says
+ * nothing about the first). One the provider was too busy for may have arrived, and nothing reported
+ * its failure. Its own advance never sends a request that is closed (`intentStillOpen`). Any command
+ * that would send a closed request again under its old id must itself refuse one that a later request
+ * replaced.
  */
-async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
+async function movedNothing(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, request.operationId);
-  if (request.resolution === 'RECONCILIATION') {
-    if (call === undefined) return true;
-    const answer = await readPaymentCall(tx, request.operationId);
-    return (
-      call.attempts === 1 && answer?.status === 'NOT_APPLIED' && answer.code === 'PROVIDER_REJECTED'
-    );
-  }
-  if (request.resolution !== 'APPLIED' || call === undefined) return false;
-  if (call.ownAnswer === 'DECLINED') return call.attempts === 1;
-  return call.ownAnswer === 'PENDING' || call.ownAnswer === 'SUCCEEDED';
+  if (call === undefined) return true;
+  const answer = await readPaymentCall(tx, request.operationId);
+  return (
+    call.attempts === 1 && answer?.status === 'NOT_APPLIED' && answer.code === 'PROVIDER_REJECTED'
+  );
+}
+
+/**
+ * Whether the call of this request, whose payout ended as failed, ever answered for itself. A reported
+ * failure does not stand in for an answer that never came, as it does for the ordinary retry: the
+ * part-owner's answer of 2026-12-25 covers only calls that answered (G-COM-005-26). It looks at the last
+ * attempt only, and a call that a report settled while that attempt was out counts as one without an
+ * answer, also when its own answer is kept (a limit, G-COM-005-19). `earlierPayoutInTheWay` checks what
+ * was reported, and after a last "no" also that EVERY attempt answered; after "pending" or "succeeded"
+ * it does not (G-COM-002-30).
+ */
+async function answeredForItself(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
+  const call = await readPaymentCallStanding(tx, request.operationId);
+  return call !== undefined && call.ownAnswer !== null;
 }
 
 /**
@@ -45,10 +51,11 @@ async function isSettled(tx: Transaction, request: PayoutReleaseIntent): Promise
  * request about to be sent; `userId` the person who asked for it, or undefined when the staff view asks.
  *
  * `earlierPayoutInTheWay` has the rules of every new request: what was reported, the calls' own
- * answers, and who closed a conflict. It also lets a request pass that the provider was too busy to
- * take, which is enough only when the payout was reported failed. So once an earlier request ended
- * without moving the payout, every one of them must meet the stricter `isSettled` too, or be one whose
- * failure a person confirmed (`payoutFailureConfirmed`).
+ * answers, and who closed a conflict. They let two requests pass that are enough only for the ordinary
+ * retry: one the provider was too busy to take, and one that never answered but was reported failed. So
+ * once an earlier request ended without moving the payout, every one of them must meet a stricter rule
+ * too: `movedNothing` for one that ended that way, `answeredForItself` for one that was applied. Or a
+ * person confirmed its failure (`payoutFailureConfirmed`). One still open may yet be sent.
  *
  * An open item about two answers that disagree is refused before this, by `earlierAnswerInConflict`.
  */
@@ -64,12 +71,15 @@ export async function earlierRequestsRefuse(
   const requests = (await runtime.releaseIntents.listReleaseIntents(tx, input.payoutId)).filter(
     (request) => request.operationId !== input.except,
   );
-  if (requests.some((request) => request.resolution === 'RECONCILIATION')) {
-    for (const request of requests) {
-      if (await isSettled(tx, request)) continue;
-      // way 1: a person read every payout named for it at the provider, all had failed, nothing since
-      if (!(await payoutFailureConfirmed(runtime, tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
-    }
+  const strict = requests.some((request) => request.resolution === 'RECONCILIATION');
+  for (const request of strict ? requests : []) {
+    // a second line that no test reaches: a payout has one open request at most (migration 0144), a new
+    // one is only asked for once the last is closed, and only the last can be opened again
+    if (request.resolution === null) return 'EARLIER_REQUEST_UNDECIDED';
+    const settled = request.resolution === 'APPLIED' ? answeredForItself : movedNothing;
+    if (await settled(tx, request)) continue;
+    // way 1: a person read every payout named for it at the provider, all had failed, nothing since
+    if (!(await payoutFailureConfirmed(runtime, tx, request))) return 'EARLIER_REQUEST_UNDECIDED';
   }
   return earlierPayoutInTheWay(runtime, tx, input);
 }
