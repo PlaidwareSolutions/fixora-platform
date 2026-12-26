@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
@@ -18,9 +18,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const status = useSessionStatus();
   const { session } = useServices();
   const router = useRouter();
+  const path = usePathname();
+  const here = (route: string) => (path === route ? { 'aria-current': 'page' as const } : {});
   const signedIn = status === 'signed_in' || status === 'session_expired';
   return (
-    <>
+    <div className={signedIn ? 'has-dock' : undefined}>
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -31,23 +33,31 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <nav aria-label="Main">
           <ul>
             {signedIn ? (
-              <li>
-                <Link href={ROUTES.home}>My profile</Link>
+              <li className="dock" data-slot="1" data-icon="account">
+                <Link href={ROUTES.home} {...here(ROUTES.home)}>
+                  My profile
+                </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li>
-                <Link href={ROUTES.offers}>Job offers</Link>
+              <li className="dock" data-slot="2" data-icon="inbox">
+                <Link href={ROUTES.offers} {...here(ROUTES.offers)}>
+                  Job offers
+                </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li>
-                <Link href={ROUTES.jobs}>My jobs</Link>
+              <li className="dock" data-slot="4" data-icon="tools">
+                <Link href={ROUTES.jobs} {...here(ROUTES.jobs)}>
+                  My jobs
+                </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li>
-                <Link href={ROUTES.schedule}>Schedule</Link>
+              <li className="dock" data-slot="3" data-icon="calendar">
+                <Link href={ROUTES.schedule} {...here(ROUTES.schedule)}>
+                  Schedule
+                </Link>
               </li>
             ) : null}
             {signedIn ? (
@@ -61,8 +71,10 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
             {signedIn ? (
-              <li>
-                <Link href={ROUTES.earnings}>Earnings</Link>
+              <li className="dock" data-slot="5" data-icon="wallet">
+                <Link href={ROUTES.earnings} {...here(ROUTES.earnings)}>
+                  Earnings
+                </Link>
               </li>
             ) : null}
             {signedIn ? (
@@ -95,6 +107,6 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       <footer className="shell-footer">
         <AppInfo />
       </footer>
-    </>
+    </div>
   );
 }
