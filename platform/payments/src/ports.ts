@@ -268,6 +268,26 @@ export type StatusAnswer =
     };
 
 /**
+ * What the provider's own record shows of one dispute now (ADR-0021 SC-7, addition of 2026-12-24).
+ * Anything the adapter cannot place is `OPEN`, so an unknown status never counts as an ending.
+ */
+export const PAYMENT_DISPUTE_STANDINGS = Object.freeze(['OPEN', 'WON', 'LOST', 'OTHER'] as const);
+export type PaymentDisputeStanding = (typeof PAYMENT_DISPUTE_STANDINGS)[number];
+
+export interface DisputeListItem {
+  readonly providerReference: ProviderReference;
+  readonly standing: PaymentDisputeStanding;
+}
+
+/**
+ * Every dispute of one charge. `complete` is `true` only when the adapter read the list to its end
+ * and the list did not change while it was read; otherwise the list proves nothing.
+ */
+export type DisputeListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly disputes: readonly DisputeListItem[] };
+
+/**
  * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a
  * kind created since `notBefore` that carry this operation id. The provider's lists have no filter for
  * it, so the adapter reads the whole time range and fails when it could not read to the end. An empty
@@ -308,6 +328,11 @@ export interface PaymentGateway {
   capture(input: CaptureInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   refund(input: RefundInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   getPaymentStatus(input: PaymentStatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+  /** Reads every dispute of one captured charge. It never writes to a dispute (ADR-0021 SC-11). */
+  listDisputes(
+    input: { readonly disputedReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<DisputeListAnswer>;
   /** The customers on this payee's account that carry the operation id. */
   findCustomerReferences(
     input: CreatedRecordQuery & { readonly payeeReference: ProviderReference },
@@ -392,6 +417,7 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'capture',
   'refund',
   'getPaymentStatus',
+  'listDisputes',
   'findCustomerReferences',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([

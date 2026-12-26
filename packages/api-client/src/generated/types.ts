@@ -3013,6 +3013,12 @@ export type ReconcilePayoutRequest = {
   readonly provider_read_id?: string;
 };
 
+/** A staff check of a payment's disputes at the provider (G-COM-005-5): the payment's version and a reason recorded in the audit. */
+export type CheckPaymentDisputesRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
 /** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
 export type CheckCaptureAgainRequest = {
   readonly expected_version: number;
@@ -3337,6 +3343,11 @@ export type StaffPaymentResponse = {
     readonly opened_at: string;
     readonly resolved_at: string | null;
   }>;
+  readonly dispute_check: {
+    readonly finding: "ALL_WON" | "OPEN" | "LOST" | "OTHER" | "UNKNOWN_DISPUTE" | "MISSING_DISPUTE" | "NOT_READ";
+    readonly allows_payout: boolean;
+    readonly checked_at: string;
+  } | null;
   readonly payouts: ReadonlyArray<{
     readonly id: string;
     readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
@@ -6007,6 +6018,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
     readonly body: CapturePaymentRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly checkPaymentDisputes: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckPaymentDisputesRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly reconcilePayment: {
