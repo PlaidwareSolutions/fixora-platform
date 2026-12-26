@@ -7,7 +7,6 @@ import {
   ACTION_WORDS,
   type CompletionAction,
   PROBLEM_WORDS,
-  SIGNOFF_INTERIM_LABEL,
   SIGNOFF_WORDS,
   STATEMENT_MAX,
   actionPayload,
@@ -193,11 +192,10 @@ describe('FIX-HO-014 H-6, H-8: the completion page commands', () => {
     expect(keepsAttempt({ kind: 'recorded', action: 'signoff' })).toBe(false);
   });
 
-  it('OD-W7-13: the interim sign-off wording is shown in test environments only, labelled with the founder round 16 label', () => {
+  it('OD-W7-13: the interim sign-off wording is shown in test environments only', () => {
     expect(signoffWordingShown('development')).toBe(true);
     expect(signoffWordingShown('staging')).toBe(true);
     expect(signoffWordingShown('production')).toBe(false);
-    expect(SIGNOFF_INTERIM_LABEL).toBe('INTERIM — pending counsel review');
     // OD-W7-07 A: the statement is the founder meaning, nothing about money
     expect(SIGNOFF_WORDS.statement).toBe('The work was completed as described.');
   });

@@ -100,6 +100,31 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+describe('the unfinished wording of the homeowner app, in this repository', () => {
+  const report = () => {
+    const out = [];
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => {} });
+    return { code, ...JSON.parse(out.join('\n')) };
+  };
+  const WORDING = ['RG-17', 'RG-18', 'RG-19', 'RG-20', 'RG-23'];
+
+  it('still blocks release under the quiet "(Placeholder)" mark, every mark registered', () => {
+    const { code, open, unregistered, stale } = report();
+    assert.equal(code, 1);
+    for (const id of WORDING) {
+      const gate = open.find((entry) => entry.id === id);
+      assert.ok(gate, id);
+      assert.ok(
+        gate.found.some(({ file }) => /^apps\/homeowner\/src\/(?:app|components)\//.test(file)),
+        `${id} is found where a person reads the wording`,
+      );
+    }
+    const ours = ({ file }) => file?.startsWith('apps/homeowner/');
+    const wording = unregistered.filter((x) => ours(x) && x.rules.includes('placeholder'));
+    assert.deepEqual([wording, stale.filter(ours)], [[], []]);
+  });
+});
+
 describe('release gate check', () => {
   it('lists every open gate, exits 1, and keeps the permanent refusal apart', () => {
     const result = runJson();

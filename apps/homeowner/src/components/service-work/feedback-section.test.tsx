@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FEEDBACK_QUESTIONS, FEEDBACK_WORDS } from '../../lib/service-work/feedback';
 import { FeedbackView, type FeedbackViewProps, feedbackNotice } from './feedback-section';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const REVIEW = '66666666-6666-4666-8666-666666666666';
@@ -38,7 +39,7 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     expect(markup).not.toMatch(/<textarea|type="text"|type="range"|type="number"|\bstars?\b/i);
     expect(markup.match(/<button/g)).toHaveLength(1);
     expect(markup).toContain(FEEDBACK_WORDS.send);
-    expect(markup).toContain(FEEDBACK_WORDS.notForRelease);
+    expect(markup).toContain(PLACEHOLDER);
   });
 
   it('a chosen answer is checked; while sending every control is disabled', () => {
@@ -58,7 +59,7 @@ describe('FIX-HO-014 Part 4 (P4-9): the feedback section', () => {
     expect(markup).toMatch(
       /type="button"[^>]*data-testid="completion-feedback-problem_fixed-clear"/,
     );
-    expect(markup).toContain(FEEDBACK_WORDS.notForRelease);
+    expect(markup).toContain(PLACEHOLDER);
   });
 
   it('already sent: one line, the answers not repeated and nothing to send', () => {

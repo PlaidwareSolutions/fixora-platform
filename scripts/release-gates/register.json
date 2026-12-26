@@ -340,32 +340,6 @@
           "text": "release: deps.environment === 'production',"
         },
         {
-          "file": "apps/homeowner/src/components/capture/capture-views.tsx",
-          "text": "if (status !== 'NOT_FOR_RELEASE') return null;",
-          "support": true
-        },
-        {
-          "file": "apps/homeowner/src/components/capture/capture-views.tsx",
-          "text": "<p data-testid=\"not-for-release\" className=\"state\" role=\"note\">"
-        },
-        {
-          "file": "apps/homeowner/src/components/capture/capture-views.tsx",
-          "text": "The consent, people and guidance wording on this page is placeholder text and is not for"
-        },
-        {
-          "file": "apps/homeowner/src/components/diagnose/diagnose-views.tsx",
-          "text": "if (status !== 'NOT_FOR_RELEASE') return null;",
-          "support": true
-        },
-        {
-          "file": "apps/homeowner/src/components/diagnose/diagnose-views.tsx",
-          "text": "<p data-testid=\"not-for-release\" className=\"state\" role=\"note\">"
-        },
-        {
-          "file": "apps/homeowner/src/components/diagnose/diagnose-views.tsx",
-          "text": "The questions and sentences on this page are placeholders and are not for release. The real"
-        },
-        {
           "file": "domains/diagnosis-ai/src/application/queries/dto.ts",
           "text": "readonly release_status: 'NOT_FOR_RELEASE' | 'GOVERNED';",
           "count": 2,
@@ -815,14 +789,6 @@
           "text": "return appEnv === 'development' || appEnv === 'staging';"
         },
         {
-          "file": "apps/homeowner/src/lib/service-work/completion-actions.ts",
-          "text": "notForRelease: 'Placeholder text, not for release.',"
-        },
-        {
-          "file": "apps/homeowner/src/lib/service-work/feedback.ts",
-          "text": "notForRelease: 'Placeholder text, not for release.',"
-        },
-        {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
           "text": "\"OD-W7-13: the homeowner's sign-off statement is interim wording pending counsel review; a composition that serves no statement version refuses every homeowner sign-off. The person path of OD-W5-09 is unchanged.\","
         },
@@ -830,6 +796,20 @@
           "file": "domains/service-execution/src/application/commands/homeowner-commands.ts",
           "text": "if (statementVersion === null) throw new AppError(SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED);",
           "support": true
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/completion-controls.tsx",
+          "text": "<Placeholder status=\"not-for-release\" testId=\"completion-signoff-interim\" />",
+          "count": 2
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/completion-controls.tsx",
+          "text": "<Placeholder status=\"not-for-release\" testId=\"completion-problem-placeholder\" />",
+          "count": 2
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/feedback-section.tsx",
+          "text": "<Placeholder status=\"not-for-release\" testId=\"completion-feedback-placeholder\" />"
         }
       ]
     },
@@ -846,12 +826,8 @@
           "text": "return appEnv === 'development' || appEnv === 'staging';"
         },
         {
-          "file": "apps/homeowner/src/lib/records/words.ts",
-          "text": "export const INTERIM_LABEL = 'INTERIM — pending counsel review';"
-        },
-        {
-          "file": "apps/homeowner/src/lib/records/words.ts",
-          "text": "'The words on this page are interim and are shown in test environments only. They are not for release.',"
+          "file": "apps/homeowner/src/components/records/records-view.tsx",
+          "text": "{RECORD_WORDS.interimNote} <Placeholder status=\"not-for-release\" testId=\"records-interim\" />"
         }
       ]
     },
@@ -864,58 +840,62 @@
       "why": "H-22; OD-ID-001-01, FD-14 F-1.",
       "code": [
         {
-          "file": "apps/homeowner/src/app/onboarding/terms/page.tsx",
-          "text": "<strong>Placeholder — not for release.</strong> The terms of service are being prepared."
-        },
-        {
-          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
-          "text": "NOT_FOR_RELEASE,",
-          "support": true
-        },
-        {
-          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
-          "text": "<p>{NOT_FOR_RELEASE}</p>",
-          "count": 4
-        },
-        {
-          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
-          "text": "<p data-testid=\"not-for-release\">{NOT_FOR_RELEASE}</p>"
-        },
-        {
           "file": "apps/homeowner/src/lib/onboarding-property/waitlist-copy.ts",
           "text": "export const WAITLIST_CONSENT_VERSION = 'waitlist-consent-placeholder-0-not-for-release';"
-        },
-        {
-          "file": "apps/homeowner/src/lib/onboarding-property/waitlist-copy.ts",
-          "text": "'Placeholder wording, not for release; for counsel review under FD-14 F-1.';"
         },
         {
           "file": "apps/homeowner/src/lib/onboarding.ts",
           "text": "version: 'placeholder-0-not-for-release',"
         },
         {
-          "file": "apps/homeowner/src/lib/privacy/copy.ts",
-          "text": "export const NOT_FOR_RELEASE = 'Placeholder text, not for release.';"
+          "file": "apps/homeowner/src/app/onboarding/terms/page.tsx",
+          "text": "final agreement. <Placeholder status=\"not-for-release\" />"
         },
         {
-          "file": "apps/homeowner/src/lib/privacy/copy.ts",
-          "text": "purpose: 'Placeholder purpose for photos and video. The approved wording replaces it.',"
+          "file": "apps/homeowner/src/app/page.tsx",
+          "text": "This is what Fixora does today. <Placeholder status=\"not-for-release\" />"
         },
         {
-          "file": "apps/homeowner/src/lib/privacy/copy.ts",
-          "text": "purpose: 'Placeholder purpose for audio narration. The approved wording replaces it.',"
+          "file": "apps/homeowner/src/components/onboarding/outcome-views.tsx",
+          "text": "{WAITLIST_COPY.joinedPromise} <Placeholder status=\"not-for-release\" />"
         },
         {
-          "file": "apps/homeowner/src/lib/privacy/copy.ts",
-          "text": "'Placeholder purpose for AI training and evaluation. The approved wording replaces it.',"
+          "file": "apps/homeowner/src/components/onboarding/outcome-views.tsx",
+          "text": "{WAITLIST_COPY.beingPrepared} <Placeholder status=\"not-for-release\" />"
         },
         {
-          "file": "apps/homeowner/src/lib/privacy/copy.ts",
-          "text": "purpose: 'Placeholder purpose for marketing messages. The approved wording replaces it.',"
+          "file": "apps/homeowner/src/components/onboarding/waitlist-view.tsx",
+          "text": "{WAITLIST_COPY.leaveExplainer} <Placeholder status=\"not-for-release\" />"
         },
         {
-          "file": "apps/homeowner/src/lib/privacy/copy.ts",
-          "text": "purpose: 'Placeholder purpose for the waitlist. The approved wording replaces it.',"
+          "file": "apps/homeowner/src/components/placeholder.tsx",
+          "text": "testId = 'not-for-release',",
+          "support": true
+        },
+        {
+          "file": "apps/homeowner/src/components/placeholder.tsx",
+          "text": "readonly status: 'not-for-release';",
+          "support": true
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "{EXPORT_COPY.body} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "{CONSENTS_BEING_PREPARED} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "{CLOSE_COPY.closed} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "{DELETION_COPY.body} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
+          "text": "{CLOSE_COPY.body} <Placeholder status=\"not-for-release\" />"
         }
       ]
     },
@@ -929,7 +909,7 @@
       "code": [
         {
           "file": "apps/homeowner/src/app/support/page.tsx",
-          "text": "<strong>Placeholder — not for release.</strong> Support contact details are being set up. If"
+          "text": "<Placeholder status=\"not-for-release\" />"
         }
       ]
     },
@@ -992,37 +972,6 @@
       "why": "OD-W6-12.",
       "code": [
         {
-          "file": "apps/homeowner/src/components/payment/payment-view.tsx",
-          "text": "import { NOT_FOR_RELEASE, type Offer, STATUS_COPY, copyKey } from '../../lib/payment/status';",
-          "support": true
-        },
-        {
-          "file": "apps/homeowner/src/components/payment/payment-view.tsx",
-          "text": "<p role=\"note\" data-testid=\"payment-not-for-release\">"
-        },
-        {
-          "file": "apps/homeowner/src/components/payment/payment-view.tsx",
-          "text": "{NOT_FOR_RELEASE}"
-        },
-        {
-          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
-          "text": "export const DECISION_NOT_FOR_RELEASE = 'Placeholder text, not for release.';"
-        },
-        {
-          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
-          "text": "<p data-testid=\"not-for-release\" role=\"note\">",
-          "count": 2
-        },
-        {
-          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
-          "text": "{DECISION_NOT_FOR_RELEASE}",
-          "count": 2
-        },
-        {
-          "file": "apps/homeowner/src/lib/payment/status.ts",
-          "text": "export const NOT_FOR_RELEASE = 'Placeholder payment wording, not for release (OD-W6-12).';"
-        },
-        {
           "file": "apps/homeowner/src/lib/payment/status.ts",
           "text": "return appEnv === 'development' || appEnv === 'staging';"
         },
@@ -1062,6 +1011,18 @@
         {
           "file": "apps/technician/src/lib/price-entry.ts",
           "text": "export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';"
+        },
+        {
+          "file": "apps/homeowner/src/components/payment/payment-view.tsx",
+          "text": "{BEING_PREPARED} <Placeholder status=\"not-for-release\" testId=\"payment-not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
+          "text": "{copy.text} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/service-work/scope-change-view.tsx",
+          "text": "{DECISION_WORDS.explain} <Placeholder status=\"not-for-release\" />"
         }
       ]
     },
@@ -1511,10 +1472,6 @@
         {
           "file": "apps/homeowner/src/lib/sign-in-provider.ts",
           "text": "if (settings.appEnv !== 'development') return undefined;"
-        },
-        {
-          "file": "apps/homeowner/src/lib/sign-in-provider.ts",
-          "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
         },
         {
           "file": "apps/management/src/lib/sign-in-provider.ts",

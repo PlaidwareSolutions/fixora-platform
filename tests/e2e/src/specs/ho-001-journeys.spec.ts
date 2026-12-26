@@ -50,7 +50,7 @@ test('AC-03, AC-06, AC-15: first sign-in registers, accepts the placeholder term
   await checkAccessibility();
   await signInThroughScreen(page, principal.token);
   await expect(page.getByRole('heading', { name: 'Terms of service' })).toBeVisible();
-  await expect(page.getByText('not for release')).toBeVisible();
+  await expect(page.getByText('draft, not the final agreement. (Placeholder)')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0); // no consent control (AC-06)
   await checkAccessibility();
   await page.getByRole('button', { name: 'Accept and continue' }).click();

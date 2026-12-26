@@ -250,9 +250,7 @@ test('FIX-HO-022 D-4, D-5 (gap G-P2a-2): a priced change shows both prices and t
   await expect(page.getByTestId('change-price-change')).toHaveText(
     'Approving this change raises the total by $35.50.',
   );
-  await expect(page.getByTestId('not-for-release')).toHaveText(
-    'Placeholder text, not for release.',
-  );
+  await expect(page.getByTestId('not-for-release')).toHaveText('(Placeholder)');
   await checkAccessibility();
   // a decline says no amount again; an approval repeats the change before anything is sent
   await page.getByTestId('change-reject').click();

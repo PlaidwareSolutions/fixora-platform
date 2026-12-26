@@ -5,10 +5,11 @@ import { EQ, P, W2, warrantyPage, wireWarranty } from '../../lib/records/fixture
 import { HOME_SUBJECT, emptyMaintenanceDraft, emptyWarrantyDraft } from '../../lib/records/form';
 import { chains, parsePage } from '../../lib/records/read';
 import { FORBIDDEN, NOT_OWN } from '../../lib/records/wording-scan.test-support';
-import { INTERIM_LABEL, RECORD_WORDS } from '../../lib/records/words';
+import { RECORD_WORDS } from '../../lib/records/words';
 import { render, testServices } from '../../lib/test-services';
 import { EquipmentWarranties, RecordsLink, subjectOptions } from './records-screen';
 import { ChainView, ConfirmView, EntryView, OutcomeRegion, RecordForm } from './records-view';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const first = <T,>(items: readonly T[]): T => {
@@ -46,7 +47,7 @@ describe('FIX-HO-016 D-2: the release refusal (AC-3)', () => {
   it('a test environment shows the section under the interim label', () => {
     for (const env of ['development', 'staging'] as const) {
       const html = section(env);
-      expect(html).toContain(INTERIM_LABEL);
+      expect(html).toContain(PLACEHOLDER);
       expect(html).toContain(RECORD_WORDS.itemWarrantyHeading);
       expect(html).toContain(`/maintenance?property=${P}`);
     }

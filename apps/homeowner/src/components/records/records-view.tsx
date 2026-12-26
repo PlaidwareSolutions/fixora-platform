@@ -19,9 +19,9 @@ import {
   sourceLabel,
   statusLabel,
 } from '../../lib/records/read';
-import { INTERIM_LABEL, RECORD_WORDS } from '../../lib/records/words';
+import { RECORD_WORDS } from '../../lib/records/words';
 import { StateView } from '../state-view';
-import { TestMark } from '../test-mark';
+import { Placeholder } from '../placeholder';
 
 /**
  * The presentational pieces of the record screens (FIX-HO-016 plan D-4 to D-10, D-14): props in,
@@ -43,12 +43,12 @@ export function subjectName(subject: SubjectChoice, options: readonly SubjectOpt
   return known?.name ?? RECORD_WORDS.subjectUnlisted;
 }
 
-/** The interim label every record screen carries (D-2). */
+/** The interim mark every record screen carries (D-2). */
 export function InterimMarker() {
   return (
-    <TestMark testId="records-interim">
-      <strong>{INTERIM_LABEL}</strong> {RECORD_WORDS.interimNote}
-    </TestMark>
+    <p className="lead">
+      {RECORD_WORDS.interimNote} <Placeholder status="not-for-release" testId="records-interim" />
+    </p>
   );
 }
 

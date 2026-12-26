@@ -8,6 +8,7 @@ import { DoneView } from './done-view';
 import { EquipmentStepView } from './equipment-step-view';
 import { CreatedView, OutOfAreaView } from './outcome-views';
 import { WaitlistView } from './waitlist-view';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 
@@ -101,9 +102,7 @@ describe('the out-of-area view (AC-02, AC-03)', () => {
     const markup = view(false);
     expect(markup).not.toContain('checked=""');
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Join the waitlist/);
-    expect(markup).toContain(
-      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
-    );
+    expect(markup).toContain(PLACEHOLDER);
     expect(markup).toContain('does not serve your area yet');
     expect(markup).not.toContain('Your home is saved');
   });
@@ -221,9 +220,7 @@ describe('the waitlist view (AC-04, AC-12)', () => {
     );
     expect(markup).toContain('Leave the waitlist');
     expect(markup).toContain('Withdraw my consent');
-    expect(markup).toContain(
-      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
-    );
+    expect(markup).toContain(PLACEHOLDER);
   });
   it('says so when there are no entries and offers no withdraw without consent', () => {
     const markup = html(
@@ -263,7 +260,7 @@ describe('review copy and paths', () => {
     const markup = view(false);
     expect(markup).toContain('we do not add you to the waitlist');
     expect(markup).not.toContain('keep nothing');
-    expect(markup).toContain('counsel review under FD-14 F-1');
+    expect(markup).toContain(PLACEHOLDER);
   });
   it('marks the joined promise a placeholder too', () => {
     const markup = html(
@@ -278,6 +275,6 @@ describe('review copy and paths', () => {
       />,
     );
     expect(markup).toContain('We will tell you when Fixora serves your area.');
-    expect(markup).toContain('counsel review under FD-14 F-1');
+    expect(markup).toContain(PLACEHOLDER);
   });
 });

@@ -9,6 +9,7 @@ import { type Answer, DECISION_COPY } from '../../lib/service-work/decision';
 import type { ChangeView, PendingChangeView } from '../../lib/service-work/read';
 import { SENTENCE_ID, ChangePriceStatement, VersionPrice } from '../payment/change-price';
 import { WorkStatusCard } from './work-status';
+import { Placeholder } from '../placeholder';
 
 /**
  * The change page's views (FIX-HO-012 D-3, D-4, D-7). The change is shown as the two versions in
@@ -24,8 +25,6 @@ import { WorkStatusCard } from './work-status';
  */
 
 /** OD-W5-03, OD-W5-04: counsel confirms the approval wording before release to real homeowners. */
-export const DECISION_NOT_FOR_RELEASE = 'Placeholder text, not for release.';
-
 export const DECISION_WORDS = Object.freeze({
   explain:
     'Approving lets your technician do the work in the proposed scope. Declining keeps the scope approved now; your technician records what happens next, and a person at Fixora confirms it.',
@@ -131,10 +130,9 @@ function ConfirmAnswer({
       <h2 id="change-confirm-heading" ref={confirmHeading} tabIndex={-1}>
         {copy.heading}
       </h2>
-      <p data-testid="not-for-release" role="note">
-        {DECISION_NOT_FOR_RELEASE}
+      <p>
+        {copy.text} <Placeholder status="not-for-release" />
       </p>
-      <p>{copy.text}</p>
       {answer === 'approve' ? (
         <ChangePriceStatement change={changePrices.change} where="confirm" />
       ) : null}
@@ -213,10 +211,9 @@ export function DecisionControls({
   return (
     <section data-testid="change-decision" aria-labelledby="change-decision-heading">
       <h2 id="change-decision-heading">Your answer to this change</h2>
-      <p data-testid="not-for-release" role="note">
-        {DECISION_NOT_FOR_RELEASE}
+      <p>
+        {DECISION_WORDS.explain} <Placeholder status="not-for-release" />
       </p>
-      <p>{DECISION_WORDS.explain}</p>
       <p className="actions">
         {canApprove ? (
           <button

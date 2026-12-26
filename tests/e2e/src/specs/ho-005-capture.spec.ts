@@ -133,7 +133,8 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   const notice = page.getByTestId('safety-notice');
   await expect(notice).toHaveAttribute('data-outcome', 'review');
   await expect(notice.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
-  await expect(page.getByTestId('not-for-release')).toBeVisible();
+  // the server's texts say so themselves; the app adds no second mark
+  await expect(page.getByTestId('not-for-release')).toHaveCount(0);
   // consent comes first, with the server's purpose text, and the camera is not offered yet
   await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
   await expect(page.getByTestId('consent-media-purpose')).toContainText('PLACEHOLDER');

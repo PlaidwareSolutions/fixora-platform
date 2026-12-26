@@ -453,9 +453,7 @@ test('AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202
   await expect(page.getByTestId('payment-scope-text')).toHaveText('Clear the condensate line');
   await expect(page.getByTestId('payment-price-total')).toHaveText('$185.50');
   await expect(page.getByTestId('payment-price-labor')).toHaveText('$125.00');
-  await expect(page.getByTestId('payment-not-for-release')).toHaveText(
-    'Placeholder payment wording, not for release (OD-W6-12).',
-  );
+  await expect(page.getByTestId('payment-not-for-release')).toHaveText('(Placeholder)');
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
   await checkAccessibility();
 

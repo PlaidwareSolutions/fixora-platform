@@ -13,10 +13,11 @@ vi.mock('next/navigation', () => ({
 }));
 
 import type { AppServices } from '../../lib/app-context';
-import { INTERIM_LABEL, RECORD_WORDS } from '../../lib/records/words';
+import { RECORD_WORDS } from '../../lib/records/words';
 import { render, testServices } from '../../lib/test-services';
 import { AppShell } from '../app-shell';
 import { MaintenancePage } from './records-screen';
+import { PLACEHOLDER } from '../placeholder';
 
 type Env = 'development' | 'staging' | 'production';
 
@@ -42,7 +43,7 @@ describe('FIX-HO-016 D-2, review M-1: the production refusal of the center page'
     const html = render(services, <MaintenancePage />);
     expect(html).toContain(RECORD_WORDS.notAvailable);
     expect(html).toContain('data-testid="records-not-available"');
-    expect(html).not.toContain(INTERIM_LABEL);
+    expect(html).not.toContain(PLACEHOLDER);
     expect(html).not.toContain(RECORD_WORDS.pageHeading);
     expect(html).not.toContain('data-state="loading"');
     expect(calls).toEqual([]);
@@ -52,7 +53,7 @@ describe('FIX-HO-016 D-2, review M-1: the production refusal of the center page'
     for (const env of ['development', 'staging'] as const) {
       const { services } = servicesFor(env);
       const html = render(services, <MaintenancePage />);
-      expect(html).toContain(INTERIM_LABEL);
+      expect(html).toContain(PLACEHOLDER);
       expect(html).toContain(RECORD_WORDS.pageHeading);
       expect(html).not.toContain(RECORD_WORDS.notAvailable);
     }

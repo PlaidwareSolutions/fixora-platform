@@ -9,6 +9,7 @@ import { useServices } from '../../../lib/app-context';
 import { TERMS_PLACEHOLDER } from '../../../lib/onboarding';
 import { ROUTES } from '../../../lib/routes';
 import { useCommand, useLoad } from '../../../lib/use-server';
+import { Placeholder } from '../../../components/placeholder';
 
 function Terms() {
   const { api, reporter } = useServices();
@@ -79,8 +80,8 @@ function Terms() {
       <h1>Terms of service</h1>
       <article aria-label="Terms of service" className="notice">
         <p>
-          <strong>Placeholder — not for release.</strong> The terms of service are being prepared.
-          Version <code>{TERMS_PLACEHOLDER.version}</code>.
+          The final terms of service are being prepared. What you accept here is a draft, not the
+          final agreement. <Placeholder status="not-for-release" />
         </p>
       </article>
       {acceptance.outcome !== undefined && !acceptance.outcome.ok ? (

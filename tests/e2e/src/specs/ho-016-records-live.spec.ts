@@ -117,9 +117,7 @@ test('AC-2: a recorded entry, confirmed in place and sent once, reads as the hou
   await signIn(page, owner);
   await page.goto(`/maintenance?property=${propertyId}`);
   const maintenance = section(page, 'maintenance-home');
-  await expect(page.getByTestId('records-interim').first()).toContainText(
-    'INTERIM — pending counsel review',
-  );
+  await expect(page.getByTestId('records-interim').first()).toHaveText('(Placeholder)');
   await expect(maintenance.getByTestId('records-empty')).toHaveText(
     'No maintenance is recorded for this home yet.',
   );

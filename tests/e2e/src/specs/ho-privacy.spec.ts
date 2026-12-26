@@ -28,7 +28,7 @@ test('AC-01, AC-02, AC-03, AC-10, AC-11: consents, a deletion request with step-
 
   await page.getByRole('link', { name: 'Privacy' }).click();
   await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
-  await expect(page.getByTestId('not-for-release').first()).toBeVisible();
+  await expect(page.getByTestId('not-for-release').first()).toHaveText('(Placeholder)');
   for (const type of [
     'media_capture',
     'audio_narration',

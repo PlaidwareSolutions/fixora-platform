@@ -425,7 +425,7 @@ test('H-6: the creator signs off: the interim statement is labelled; Sign off op
   const stub = await install(page, { canSignOff: true, canReport: true });
   await open(page);
   const section = page.getByTestId('completion-signoff');
-  await expect(section.getByRole('note')).toHaveText('INTERIM — pending counsel review');
+  await expect(section.getByTestId('completion-signoff-interim')).toHaveText('(Placeholder)');
   await expect(page.getByTestId('completion-signoff-statement')).toHaveText(
     'The work was completed as described.',
   );

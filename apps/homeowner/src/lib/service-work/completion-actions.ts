@@ -1,7 +1,6 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
 import type { ViewState } from '../../components/state-view';
-import { INTERIM_LABEL } from '../records/words';
 import type { ClientSettings } from '../settings';
 import { codePoints } from '../text-bound';
 
@@ -169,13 +168,10 @@ export async function attemptAction(
 export const keepsAttempt = (result: ActionResult): boolean =>
   result.kind === 'step_up' || result.kind === 'offline' || result.kind === 'failed';
 
-/** The interim label of the sign-off statement (OD-W7-13; founder round 16). */
-export const SIGNOFF_INTERIM_LABEL = INTERIM_LABEL;
-
 /**
  * The sign-off wording. The statement is OD-W7-07 option A's meaning ("the work was completed as
  * described", founder round 19) as INTERIM wording pending counsel (OD-W7-13): test environments
- * only, labelled. The rest is presentation, marked not for release with the statement.
+ * only, marked "(Placeholder)". The rest is presentation, a draft as the statement is.
  */
 export const SIGNOFF_WORDS = Object.freeze({
   heading: 'Sign-off',
@@ -190,10 +186,9 @@ export const SIGNOFF_WORDS = Object.freeze({
   support: 'Fixora support can help',
 });
 
-/** "Report a problem" (OD-W7-07 A: recorded, reaches a person). Placeholder wording, not for release. */
+/** "Report a problem" (OD-W7-07 A: recorded, reaches a person). Draft wording. */
 export const PROBLEM_WORDS = Object.freeze({
   heading: 'Report a problem',
-  notForRelease: 'Placeholder text, not for release.',
   explain:
     'Tell Fixora what is wrong with the completed work. A person at Fixora reads what you send.',
   open: 'Report a problem',

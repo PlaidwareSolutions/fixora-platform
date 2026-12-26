@@ -331,9 +331,7 @@ test.describe.serial('FIX-HO-014 Part 1: the completion page on the real server'
     await signIn(page, v.owner);
     const sent = writes(page);
     await page.goto(completePage(v));
-    await expect(page.getByTestId('completion-signoff-interim')).toHaveText(
-      'INTERIM — pending counsel review',
-    );
+    await expect(page.getByTestId('completion-signoff-interim')).toHaveText('(Placeholder)');
     await page.getByTestId('completion-signoff-choose').click();
     await expect(page.getByRole('heading', { name: 'You are about to sign off' })).toBeFocused();
     // the work order moves on after the page read it: the creator's own statement through the API

@@ -7,9 +7,9 @@ import { useEffect } from 'react';
 import { HousePicture } from '../components/house-picture';
 import { SessionNotice } from '../components/session-notice';
 import { StateView } from '../components/state-view';
-import { TestMark } from '../components/test-mark';
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
+import { Placeholder } from '../components/placeholder';
 
 /** What the app does today, in the order a person meets it. */
 const STEPS = [
@@ -72,7 +72,9 @@ export default function EntryPage() {
             </li>
           ))}
         </ul>
-        <TestMark>Placeholder — not for release.</TestMark>
+        <p className="help">
+          This is what Fixora does today. <Placeholder status="not-for-release" />
+        </p>
       </section>
     </>
   );

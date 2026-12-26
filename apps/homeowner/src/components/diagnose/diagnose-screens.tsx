@@ -29,13 +29,7 @@ import { useLoad } from '../../lib/use-server';
 import { Protected } from '../protected';
 import { ResumeCases } from '../status/resume-cases';
 import { StateView, type ViewState } from '../state-view';
-import {
-  OutcomeScreen,
-  PlaceholderMarker,
-  QuestionsView,
-  SentView,
-  StartView,
-} from './diagnose-views';
+import { OutcomeScreen, QuestionsView, SentView, StartView } from './diagnose-views';
 import { CaseState } from './case-state';
 
 /** The diagnostic intake screens (FIX-HO-004 D5 to D9): thin glue over the flow and the views. */
@@ -285,7 +279,6 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
   if (outcome !== undefined) {
     return (
       <>
-        <PlaceholderMarker status={set.release_status} />
         <OutcomeScreen
           view={outcome}
           captureHref={outcome.kind === 'stop' ? undefined : ROUTES.diagnoseCapture(caseId)}
@@ -354,7 +347,6 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
 
   return (
     <>
-      <PlaceholderMarker status={set.release_status} />
       <QuestionsView
         heading={shown === 'intake' ? 'Tell us about the problem' : 'Safety questions'}
         step={index + 1}

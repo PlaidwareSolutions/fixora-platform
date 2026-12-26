@@ -281,15 +281,10 @@ a.button.secondary {
 }
 
 /* a mark a rule keeps on the page */
-.test-mark > details.more {
-  margin: 0.75rem 0;
+.placeholder {
   color: var(--muted);
   font-size: 0.8125rem;
-}
-.test-mark summary {
-  width: fit-content;
-  color: var(--muted);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 /* forms and choices */
@@ -758,11 +753,6 @@ details.more > summary::after {
 }
 .stat-value {
   text-wrap: balance;
-}
-main:has(.form-page) .test-mark {
-  max-width: 44rem;
-  margin-inline: auto;
-  box-sizing: border-box;
 }
 .workspace main .narrow > h1 {
   margin-bottom: 0.5rem;

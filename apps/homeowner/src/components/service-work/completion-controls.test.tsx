@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTION_WORDS,
   PROBLEM_WORDS,
-  SIGNOFF_INTERIM_LABEL,
   SIGNOFF_WORDS,
 } from '../../lib/service-work/completion-actions';
 import {
@@ -18,6 +17,7 @@ import {
   type SignoffSectionProps,
   noticeWords,
 } from './completion-controls';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const signoff = (over: Partial<SignoffSectionProps> = {}): SignoffSectionProps => ({
@@ -67,12 +67,12 @@ describe('FIX-HO-014 H-6: the sign-off control', () => {
     const off = renderToStaticMarkup(<SignoffSection {...signoff({ offered: false })} />);
     expect(off).toContain(SIGNOFF_WORDS.notOffered);
     expect(off).toContain('data-testid="completion-support"');
-    expect(off).not.toMatch(/<button|completion-signoff-statement|INTERIM/);
+    expect(off).not.toMatch(/<button|completion-signoff-statement|Placeholder/);
     const on = renderToStaticMarkup(<SignoffSection {...signoff()} />);
     expect(on).toContain('data-testid="completion-signoff-choose"');
-    expect(on).toContain(SIGNOFF_INTERIM_LABEL);
+    expect(on).toContain(PLACEHOLDER);
     expect(on).toContain(SIGNOFF_WORDS.statement);
-    expect(on).toContain('role="note"');
+    expect(on).toContain('data-testid="completion-signoff-interim"');
   });
 
   it('the first tap opens the in-place confirm state and sends nothing; the confirm sends; Go back sends nothing', () => {
@@ -101,7 +101,7 @@ describe('FIX-HO-014 H-6: the sign-off control', () => {
     expect(html).toContain(`id="${IDS.signoffConfirm}"`);
     expect(html).toContain('tabindex="-1"');
     expect(html).toContain(SIGNOFF_WORDS.confirmText);
-    expect(html).toContain(SIGNOFF_INTERIM_LABEL);
+    expect(html).toContain(PLACEHOLDER);
   });
 
   it('every control is disabled while a send is in flight', () => {
@@ -120,7 +120,7 @@ describe('FIX-HO-014 H-8: the report-a-problem control', () => {
     expect(off).not.toMatch(/<button|<textarea/);
     const on = renderToStaticMarkup(<ProblemSection {...problem()} />);
     expect(on).toContain('data-testid="completion-problem-open"');
-    expect(on).toContain(PROBLEM_WORDS.notForRelease);
+    expect(on).toContain(PLACEHOLDER);
     expect(on).not.toContain('<textarea');
   });
 
