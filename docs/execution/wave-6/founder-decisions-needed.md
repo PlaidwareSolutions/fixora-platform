@@ -710,6 +710,23 @@ Not a founder decision. It never sends money twice; it only stops a retry until 
 - **What happened.** Stripe reports that a payout failed, without our request number, before its answer to our request arrives, so the report waits. The answer then says "pending" about the same payout. The sweep applies the report, and staff retry at once. Fixora compared the answer only with reports applied on arrival, found none, and opened an item saying that the answers disagree.
 - **Built 2026-12-25** (FIX-COM-002 plan, Part 14, P14-D6). Reports that the sweep applied are compared too. No money rule changes: another payout, or a report that names none, still opens the item.
 
+### G-COM-002-29 A refund that was tried and not paid cannot be given up (raised by the reviews of #900 and #905; proven by test). **Blocks live keys.**
+
+Not a founder decision. No staff command ends a refund that was tried, not even when everybody knows it must not be paid.
+
+- **A real dispute of a partly refunded payment.** Example: Maria got $5 back, and a refund of $6 more could not reach the provider. Then she disputes the charge at her bank, and wins. Such a payment never reads `DISPUTED`, so the $6 request stays open. Its item cannot be closed (`INTENT_OPEN`) and the refund cannot be withdrawn (`REFUND_SENT`). **Harm:** if staff close the dispute's items, a `READ` sends the $6 as well, and Maria may have the same money twice.
+- **Until it is built:** staff keep the dispute's item open and never use `READ` on that refund (`docs/runbooks/payment-dispute-item.md`). The contractor's payout waits as long.
+- **Proposed, not built (it needs a review of its own):** a staff command that gives up such a refund, by a second person, after a read at the provider that shows nothing was paid. How sure such a read is depends on the sandbox run (checklist Z-63). The time limit of G-COM-005-25 has to come together with it: a limit alone would leave a refund that can be neither sent nor ended.
+
+### G-COM-002-32 A refund that was sent again and paid can go out with no item that says so (raised by the second review of #900; proven by test; older than #900). **Blocks live keys.**
+
+Not a founder decision. Example: Maria's refund could not reach the provider. Staff send it again, and this time the provider pays. While it does, her bank reports a dispute.
+
+- **What happens:** the payment now reads `DISPUTED`, and no refund leaves a disputed payment, so Fixora cannot record it. The request has an item from the first try, "the provider did not take it" (`PROVIDER_NOT_APPLIED`), and a request has one item only (`openReconciliation` in `advance.ts`). No other item is opened.
+- **Harm:** the item says the opposite of what happened. Once it is closed, no item says that the money went out, and the refund still reads as asked for. The bank may then give the same money back as well.
+- **A refund that was never tried before** gets the right item (`PROVIDER_FACT_REFUSED`).
+- **Remedy, not built:** when the answer to a request contradicts the item it already has, open one more item that says so, as for a request that had ended (`openUnlinkedItem`). Owner: the lead.
+
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
 Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePaymentEntry`) ends unknown, answers invalidly, outlives its lease or conflicts with its call record, its ask in `commerce.customer_reference_intents` stays open. Every later request for that payer, provider and payee is refused `COMMERCE_PAYMENT_ENTRY_HELD` and sends nothing (ADR-0019 PC-5: a non-money call is never settled by a read). Nothing shows the held ask to a person: `RECONCILIATION_EXCEPTION_CREATED` version 1 and the reconciliation item require a payment and a money call, and no staff command can close the ask. **Now:** the payer cannot enter a card for that payee until an engineer acts; with a scripted provider only, nothing real is held. **Remedy (owed before any live provider key is composed):** (1) a reconciliation item kind for a held customer-reference ask, published as a new version of `RECONCILIATION_EXCEPTION_CREATED`; (2) a staff command that closes the ask, either recording the customer reference a person confirmed at the provider (`RECORDED`) or resolving it `NOT_APPLIED` so the payer asks anew, audited with a reason.

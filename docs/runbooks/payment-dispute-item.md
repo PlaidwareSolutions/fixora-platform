@@ -22,14 +22,16 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## A refund that waits for the dispute
 
-While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first. If the dispute is real, do not refund: the bank may give the same money back.
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first.
+
+**If the dispute is real, do not refund:** the bank may give the same money back. **Keep the dispute's item open, also after the dispute has ended, and never use `READ` ("Send again what the provider did not take") on the refund.** The open item is all that holds the refund back: once it is closed, `READ` sends the refund, and the homeowner can get the money twice. Fixora has no way yet to give up a refund that was tried (G-COM-002-29). Tell the commerce lead.
 
 If there is no dispute, close the item about it. What comes next depends on the other open item, the one about the refund:
 
 | The refund's item | What it means | What you do |
 | --- | --- | --- |
 | It can be closed (`PROVIDER_CALL_NOT_SENT`) | The refund was never sent, and never will be | Close it and ask for the refund again |
-| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one |
+| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one. Afterwards, if a dispute came in while it was being sent, look at the provider whether the refund was paid: the item can still say that it was not taken (G-COM-002-32) |
 
 Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item and use `READ` on the refund. Maria gets her $120 once.
 

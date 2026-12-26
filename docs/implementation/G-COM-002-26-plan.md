@@ -48,8 +48,10 @@ The claim locks the request, then the payment. A report about a recorded charge 
 
 ## 5. Limits
 
-- **A tried refund that waits for a dispute may be sent again days later.** It goes out under the same id, but the provider promises to remember an id for only 24 hours. That is safe as long as "the provider did not take it" is true, which the adapter must prove. A `READ` could already send a refund again that late; only a payout has a time limit (G-COM-005-9). So the runbook tells staff to look at the provider first.
-- **Another reason to stop a tried refund still closes it:** an earlier refund was reported paid. That request may never be sent (G-COM-002-29).
+- **A tried refund that waits for a dispute may be sent again days later.** It goes out under the same id, but the provider promises to remember an id for only 24 hours. That is safe as long as "the provider did not take it" is true, which the adapter must prove. A `READ` could already send a refund again that late; only a payout has a time limit (G-COM-005-9). So the runbook tells staff to look at the provider first. The missing time limit is G-COM-005-25.
+- **A waiting refund cannot be given up,** also when the dispute is real. A partly refunded payment never reads `DISPUTED`, so only the dispute's open item holds the refund back (G-COM-002-29, blocks live keys). Before the review of #905 the request was closed here, and was then stuck when the report was a mistake.
+- **Sent again and paid while a dispute is being recorded:** the item still says that the provider did not take it (G-COM-002-32, blocks live keys; older than this change).
+- **Another reason to stop a tried refund still closes it:** an earlier refund was reported paid. That request may never be sent (G-COM-002-25 plan, section 5).
 - **A dispute reported after the send** cannot be stopped.
 - **A dispute that names no charge, or a charge Fixora does not know,** stops nothing: Fixora cannot tell whose it is (G-COM-005-7).
 - **A dispute report that arrives while its charge is being recorded** locks no payment, because none has the charge yet. It is seen once it is saved. A refund asked for and sent in that moment could be missed.
