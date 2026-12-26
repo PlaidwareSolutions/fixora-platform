@@ -84,7 +84,7 @@ export async function renewPayeeOnboardingAddressCommand(
       correlationId: getContext()?.correlation_id ?? runtime.newId(),
       cancellation: input.cancellation ?? NEVER_CANCELLED,
     });
-    /** The last request was refused for good, or is withheld: sending it again cannot help. */
+    /** The last request was refused for good, or is withheld: sending it again now does not help. */
     let refused = false;
     /** One request; a provider failure is answered as `undefined` and logged by its code only. */
     const ask = async <T>(request: () => Promise<T>): Promise<T | undefined> => {

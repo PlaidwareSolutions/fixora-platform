@@ -5,7 +5,7 @@ import { COMMERCE_ERRORS } from './commerce-errors.js';
 import { COMMERCE_RULE_ERRORS } from './commerce-rule-errors.js';
 
 describe('the stable application errors (FIX-COM-002 D-19)', () => {
-  test('nineteen codes, owned, fixed text, unique across the three Commerce lists', () => {
+  test('twenty codes, owned, fixed text, unique across the three Commerce lists', () => {
     const codes = [...COMMERCE_ERRORS, ...COMMERCE_RULE_ERRORS, ...COMMERCE_APPLICATION_ERRORS].map(
       (error) => error.code,
     );

@@ -1013,6 +1013,16 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
         'platform.payment_call_answers',
         'The payment provider own answer to each attempt of a money call, whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarification 2026-12-24; G-COM-002-13).',
       ],
+      [
+        'payment-call-answer-amount',
+        'platform.payment_call_answer_amounts',
+        'The amount the payment provider own answer to one attempt of a money call named (G-COM-005-13).',
+      ],
+      [
+        'payment-closed-call-read',
+        'platform.payment_closed_call_reads',
+        'What the payment provider showed when a staff member asked about a refund whose request was closed without a result (ADR-0019 PC-5, second amendment 2026-12-24; G-COM-005-13).',
+      ],
     ] as const
   ).map(([id, table, description]) =>
     Object.freeze({

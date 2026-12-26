@@ -109,7 +109,7 @@ export const COMMERCE_RECONCILIATION_NOT_APPLICABLE = defineError({
   message: 'The provider call is not in a state this reconciliation action applies to.',
   owner: OWNER,
   description:
-    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear), INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment), NOT_RECOVERABLE (an item RecoverCustomerRecord or RecoverPayeeAccount does not settle), PAYOUT_STUCK (an item about the last release of a payout still RELEASE_PENDING), AMOUNT_DIFFERS (an item that shows another captured amount than Fixora recorded, while no payout is set up), NOTHING_TO_CHECK (no such difference is left to check again) or NOT_UNMATCHED (an item of a payment, or of another kind, closed through its own command).',
+    'details.reason is RESOLVED, NOTHING_TO_CONFIRM, NOT_CONFIRMABLE, EVENT_NOT_RECORDED, OPEN (the call is still unclear), INTENT_OPEN (an item whose call is still open, settled through ReconcilePayment), NOT_RECOVERABLE (an item RecoverCustomerRecord or RecoverPayeeAccount does not settle), PAYOUT_STUCK (an item about the last release of a payout still RELEASE_PENDING), AMOUNT_DIFFERS (an item that shows another captured amount than Fixora recorded, while no payout is set up), NOTHING_TO_CHECK (no such difference is left to check again) CONFIRMATION_WAITING (the last item that tells of a refund the provider shows as paid, until it is confirmed), READ_REPLACED, REPORT_DISAGREES, FEES_DIFFER (a charge that was sent more than once with different platform fees), SECOND_PERSON_NEEDED (a confirmation of what the provider was seen to show) or NOT_UNMATCHED (an item of a payment, or of another kind, closed through its own command).',
 });
 
 /**
@@ -220,7 +220,7 @@ export const COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE = defineError({
 
 /**
  * G-COM-002-11 (a): the provider refused the request for good, or setup is withheld in this environment.
- * The same request cannot succeed later.
+ * Asking again does not help while nothing else has changed: the account at the provider, or the setting.
  */
 export const COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED = defineError({
   code: 'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',

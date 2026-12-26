@@ -5,7 +5,12 @@ import {
   createStaffSessionLayer,
 } from '@fixora/platform-auth/staff-session';
 import { defineSection, field, loadServerConfig } from '@fixora/platform-config';
-import { createLogger, createStdoutSink } from '@fixora/platform-observability';
+import {
+  createLogExporter,
+  createLogger,
+  createStdoutSink,
+  createTelemetry,
+} from '@fixora/platform-observability';
 import {
   type RedisConfig,
   createRedisStore,
@@ -33,7 +38,7 @@ import { createStytchServerSignInProvider } from './sign-in.js';
  * rule that keeps the provider-host override off every deployed service, the check of the provider's
  * keys, the composition of this vendor's server adapter with the vendor-neutral layer of
  * `@fixora/platform-auth/staff-session`, and the process-wide holder per application. Server-only;
- * logs nothing; a misconfiguration throws naming keys, never values.
+ * logs only failed provider calls and session-store faults, by code; a misconfiguration throws naming keys, never values.
  */
 
 const OWNER = 'FIX-SEC-005';
@@ -180,7 +185,15 @@ export interface StaffAppLayerInput {
 /** The vendor's server adapter composed with the vendor-neutral layer. */
 export function createStaffAppLayer(input: StaffAppLayerInput): StaffSessionLayer {
   const { settings } = input;
+  const identity = {
+    service_name: input.appName,
+    service_version: '0.0.0',
+    environment: settings.appEnv,
+  };
+  const logger = createLogger({ identity, sink: createStdoutSink() });
   const provider = createStytchServerSignInProvider({
+    logger,
+    telemetry: createTelemetry({ identity, exporter: createLogExporter(logger) }),
     config: settings.stytch,
     appEnv: settings.appEnv,
     ...(settings.providerApiOrigin === undefined ? {} : { apiOrigin: settings.providerApiOrigin }),
@@ -193,14 +206,7 @@ export function createStaffAppLayer(input: StaffAppLayerInput): StaffSessionLaye
           kv: createRedisStore({
             config: settings.redis,
             // the connection's failures are logged by code and description only, never the URL
-            logger: createLogger({
-              identity: {
-                service_name: input.appName,
-                service_version: '0.0.0',
-                environment: settings.appEnv,
-              },
-              sink: createStdoutSink(),
-            }),
+            logger,
             commandTimeoutMs: REDIS_COMMAND_TIMEOUT_MS,
           }),
           keyFor: (id) =>
