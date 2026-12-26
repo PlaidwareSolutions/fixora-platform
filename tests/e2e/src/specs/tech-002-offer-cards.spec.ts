@@ -88,6 +88,19 @@ test.describe('offer cards', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId('accept')).toBeVisible();
+    // the focus goes back to the button that opened it, by Escape and by the "keep" button
+    await expect(page.getByTestId('decline')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Keep the offer' }).click();
+    await expect(page.getByTestId('decline')).toBeFocused();
+    // a tap beside the dialog moves the focus out of it: Tab comes back in and Escape still closes
+    await page.getByTestId('decline').click();
+    await page.mouse.click(4, 4);
+    await page.keyboard.press('Tab');
+    expect(await focusIsIn(page, '[role="dialog"]')).toBe(true);
+    await page.mouse.click(4, 4);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
     expect((await fulfillmentRows(requestId)).offers.find((o) => o.id === offerId)?.state).toBe(
       'OFFERED',
     );

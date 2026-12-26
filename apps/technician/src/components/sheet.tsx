@@ -1,6 +1,6 @@
 'use client';
 
-import type { KeyboardEvent, ReactNode, Ref } from 'react';
+import { type ReactNode, type Ref, useEffect, useRef } from 'react';
 
 const STOPS =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
@@ -27,25 +27,37 @@ export function Sheet({
   readonly focusRef?: Ref<HTMLElement> | undefined;
   readonly children: ReactNode;
 }) {
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onDismiss();
-      return;
-    }
-    if (event.key !== 'Tab') return;
-    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(STOPS)];
-    const first = stops[0];
-    const last = stops.at(-1);
-    const at = document.activeElement;
-    if (event.shiftKey && (at === first || at === event.currentTarget)) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && at === last) {
-      event.preventDefault();
-      first?.focus();
-    }
-  };
+  const box = useRef<HTMLDivElement>(null);
+  const dismiss = useRef(onDismiss);
+  useEffect(() => {
+    dismiss.current = onDismiss;
+  });
+  // on the document, so the keys still work after a tap beside the dialog moved the focus out of it
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const dialog = box.current?.parentElement;
+      if (dialog === null || dialog === undefined) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dismiss.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const stops = [...dialog.querySelectorAll<HTMLElement>(STOPS)];
+      const first = stops[0];
+      const last = stops.at(-1);
+      const at = document.activeElement;
+      const outside = at === null || at === dialog || !dialog.contains(at);
+      if (event.shiftKey ? outside || at === first : outside || at === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
   return (
     <section
       className="state sheet"
@@ -54,10 +66,11 @@ export function Sheet({
       aria-labelledby={titleId}
       tabIndex={-1}
       ref={focusRef}
-      onKeyDown={onKeyDown}
     >
-      <h2 id={titleId}>{title}</h2>
-      {children}
+      <div ref={box}>
+        <h2 id={titleId}>{title}</h2>
+        {children}
+      </div>
     </section>
   );
 }
