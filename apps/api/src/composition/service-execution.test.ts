@@ -11,6 +11,7 @@ import {
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
   INTERIM_SIGNOFF_STATEMENT_VERSION,
+  acceptPlaceholderValues,
   interimSignoffStatementVersion,
 } from './service-execution.js';
 
@@ -163,5 +164,14 @@ describe('the Service Execution composition', () => {
     const list = await PROVISIONAL_CLOSE_REASONS.current();
     expect(list?.codes).toHaveLength(5);
     expect(list?.listVersion).toContain('provisional');
+  });
+
+  test('G-SVC-006-1: a placeholder minimum price is accepted everywhere but in production, and the API passes the answer of its own environment', () => {
+    expect(acceptPlaceholderValues('production')).toBe(false);
+    expect(acceptPlaceholderValues('development')).toBe(true);
+    expect(acceptPlaceholderValues('staging')).toBe(true);
+    expect(readFileSync(new URL('../bootstrap.ts', import.meta.url), 'utf8')).toMatch(
+      /acceptPlaceholderValues: acceptPlaceholderValues\(config\.runtime\.APP_ENV\),/,
+    );
   });
 });
