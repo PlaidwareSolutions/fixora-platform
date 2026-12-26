@@ -28,6 +28,8 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   CAMPAIGN_RUN_FAILED: 'fixora.growth.campaign_run_failed',
   // G-OPS-004-8 (plan D-1): a complaint staff recorded
   COMPLAINT_OPENED: 'fixora.trust_risk.complaint_opened',
+  // G-OPS-004-9 (plan D-1): an incident staff recorded
+  INCIDENT_OPENED: 'fixora.trust_risk.incident_opened',
 } as const);
 
 /** The identity of a registered event: its catalog constant, type and payload version. */

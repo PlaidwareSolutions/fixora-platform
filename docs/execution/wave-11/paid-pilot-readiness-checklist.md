@@ -209,10 +209,10 @@ The register in `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`; the timing in
 | FD-09 | Quality suspension thresholds (before scaled supply) | Owner | blocking | Open; whether the pilot needs it is OD-W11-13 |
 | FD-10 | Review window and payout release (before payments) | Owner | blocking | Open. A testing rule is in use (OD-W6-07 A); B is due before the paid pilot |
 | FD-11 | Who is the merchant (before payment design) | Owner; CPA; counsel | blocking | Decided as an option (round 18); follow-ups F-1 to F-6 are due before real money, including who carries a lost dispute |
-| FD-12 | Fee, minimum price, cancellation, refund (before paid pilot) | Owner | blocking | The 15% fee, its proportional refund and blocking a quote below the minimum are decided; the minimum and cancellation rules are open |
+| FD-12 | Fee, minimum price, cancellation, refund (before paid pilot) | Owner | blocking | The 15% fee, its proportional refund and blocking a quote below the minimum are decided; cancelling free until the technician is on the way is decided (2026-12-26); the minimum price is a placeholder only, and the later cancellation fee is open |
 | FD-13 | Warranty and insurance wording (before launch) | Counsel | blocking | Rule decided (round 19); wording and the guarantee question are open. RG-18 |
 | FD-14 | Retention, deletion, consent (before beta) | Counsel | blocking | Rules decided; F-1, counsel's review, is due before the beta, and F-3 before the paid pilot |
-| FD-15 | Support hours and incident people (before pilot) | Owner | blocking | Open. RG-20 |
+| FD-15 | Support hours and incident people (before pilot) | Owner | blocking | Open. An incident opens a staff case (2026-12-26); hours, names and paging are open. RG-20 |
 | FD-16 | Day 100, 200 and 300 targets (before launch) | Owner | blocking | Open; whether the pilot is "launch" is OD-W11-13 |
 | FD-17 | Funding after Day 300 (later) | Owner | not checked | Not due before the pilot; nothing to read |
 
@@ -439,7 +439,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-89 | G-COM-002-32: a refund that was sent again and paid while a dispute was recorded has no item that says so | Engineering | blocking | "Blocks live keys". Proven by test. The homeowner may get the money from the bank as well. Not built |
 | Z-90 | G-COM-005-27: a wrong hold can be ended and a new card held when only a dispute says the old one was charged | Engineering | blocking | "Blocks live keys". Reproduced in review. It needs a provider that contradicts itself. Not built |
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
-| Z-96 | G-OPS-004-9: a recorded incident, such as an injury, reaches no person | Owner | blocking | Recording one tells nobody and opens no case. What follows an incident is the founder's to decide (OD-RISK-007-02). Not built |
+| Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case in the Safety queue (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built, and no case is marked urgent |
 
 ## 14. Refusals that stay
 

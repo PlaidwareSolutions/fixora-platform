@@ -1073,15 +1073,21 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Recommended option taken under the part-owner's standing instruction;** the owner may reopen.
 - **Older complaints** get no case by themselves (plan section 4).
 
-### G-OPS-004-9 A recorded incident reaches no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
+### G-OPS-004-9 A recorded incident reached no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
 
-- **Gap.** Staff record an incident, for example an injury during a job. Nobody is told and no queue shows it. It is found only by its work order or its own id.
-- **Why it is not built.** OD-RISK-007-02 ("What follows an open incident", founder) is open and blocks "an incident queue". No approved queue or case kind takes an incident.
-- **What does not decide it.** OD-W5-14 (founder, round 17) says "no consequence, eligibility effect or notification follows". The complaint placeholder OD-W6-15 uses the same words, and there a staff case is read as none of the three (G-OPS-004-8).
-- **Question.** Should recording an incident open a case for staff?
-- **Options.** (A) Yes, in the existing `SAFETY` queue. (B) Yes, in a queue of its own. (C) No: an incident stays a record, and a claim or a complaint carries the follow-up (today's rule, and the recommendation of OD-RISK-007-02 for the alpha).
-- **Engineering recommendation.** A, before real customers. It changes the earlier recommendation, so it is not taken without the founder. A case would still set no severity, no response time and no consequence. A needs no migration; B needs one for its queue.
-- **Until then.** A person who must act on an incident has to be told by hand. Staff can open a `SAFETY` case about the work order (`createOpsCase`). A claim that names the incident also opens a case, but it holds the payout.
+- **Decided 2026-12-26 (a part-owner): a case, yes.** The queue was not named; option A, the engineering recommendation, is used. An injury or safety incident alerts staff and opens a case (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2).
+- **Gap.** Staff record an incident, for example an injury during a job. Nobody was told and no queue showed it.
+- **Remedy (built, `docs/implementation/G-OPS-004-9-plan.md`; HIGH review pending).** Each incident opens one case in the existing `SAFETY` queue. The case holds the incident's id and nothing else about it. It sets no severity, no response time and no consequence.
+- **The options were.** (A) A case in the existing `SAFETY` queue. (B) A case in a queue of its own. (C) No case: an incident stays a record.
+- **Only half of the answer is met.** Nobody is paged and the case is not marked urgent: G-OPS-004-10.
+- **Older incidents** get no case by themselves (plan section 4).
+
+### G-OPS-004-10 Nobody is paged for an incident, and no case is marked urgent (founder; safety; possible spend; links OD-W8-05, OD-W11-09, FD-15)
+
+- **Gap.** The answer of 2026-12-26 asks for staff to be alerted right away and for an urgent case. Today staff see a new incident only when they open the staff screens. It is counted on the staff home, and it stands at the end of the Safety queue, because a queue shows the oldest case first and a case has no priority.
+- **What is missing.** (1) A way to reach a person who is not looking at the screens: email, text message or an on-call page. None is approved or built for staff. (2) An approved order or mark for urgent cases.
+- **Needed from the owner.** Who is told, at which hours and by which channel. A paid paging service is a cost. A severity scale is OD-RISK-007-02.
+- **Until then.** During any real job, a named person has to check the Safety queue, and whoever records an incident has to tell that person directly.
 
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
