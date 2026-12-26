@@ -23,10 +23,13 @@ export const VS_009_SOURCES: Readonly<Record<string, SourceProof>> = Object.free
   'operations.notification-failed': { provedBy: VS_009_SUITES.first },
   'operations.credential-expired': { provedBy: VS_009_SUITES.others },
   'operations.safety-escalated': { provedBy: VS_009_SUITES.others },
+  // G-OPS-004-9: a SAFETY case, so it is proved here and never handed on
+  'operations.incident-opened': { provedBy: VS_009_SUITES.others },
   'operations.campaign-run-failed': { provedBy: VS_009_SUITES.others },
   'operations.payment-capture-failed': { handedOnTo: 'FIX-OPSW-008' },
   'operations.payout-failed': { handedOnTo: 'FIX-OPSW-008' },
   'operations.claim-opened': { handedOnTo: 'FIX-OPSW-009' },
+  'operations.complaint-opened': { handedOnTo: 'FIX-OPSW-009' },
 });
 
 /** The consumers the named suite must prove, in order. */
