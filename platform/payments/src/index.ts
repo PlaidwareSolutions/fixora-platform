@@ -33,6 +33,8 @@ export type {
   CreatedRecord,
   CreatedRecordQuery,
   CustomerReferenceAnswer,
+  DisputeListAnswer,
+  DisputeListItem,
   MarketplacePayoutProvider,
   MoneyCallAnswer,
   MoneyCallStatus,
@@ -48,6 +50,7 @@ export type {
   PaymentEntry,
   PaymentDisputeDetail,
   PaymentDisputeStage,
+  PaymentDisputeStanding,
   PaymentFactSubject,
   PaymentGateway,
   PaymentGatewayMethod,
@@ -111,6 +114,7 @@ export type {
 export {
   observeProviderFact,
   readCaptureProcessingFee,
+  readChargeDisputes,
   readPayeeStatus,
   rejoinPaymentFact,
 } from './reads.js';
