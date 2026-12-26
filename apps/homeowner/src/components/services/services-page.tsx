@@ -2,14 +2,20 @@
 
 import type { PropertyResponse } from '@fixora/api-client';
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { ROUTES } from '../../lib/routes';
-import { type ServicesView, loadServices, serviceHomes } from '../../lib/services/load';
-import { openCount } from '../../lib/services/open-count';
+import {
+  type ServicesView,
+  type SettledCases,
+  loadServices,
+  serviceHomes,
+} from '../../lib/services/load';
+import { countOf, openCount } from '../../lib/services/open-count';
 import { Protected } from '../protected';
+import { type Part, StaleParts, isStale } from '../stale-parts';
 import { StateView } from '../state-view';
 import { ServiceRows } from './service-rows';
 
@@ -19,25 +25,16 @@ const HEADING = 'Open services';
 export function ServicesList({
   view,
   showHome,
-  stale,
-  onRetry,
+  parts,
 }: {
   readonly view: ServicesView;
   readonly showHome: boolean;
-  readonly stale: boolean;
-  readonly onRetry: () => void;
+  readonly parts: readonly Part[];
 }) {
   return (
     <>
       <h1>{HEADING}</h1>
-      {stale ? (
-        <p role="status">
-          This may be out of date.{' '}
-          <button type="button" className="secondary" onClick={onRetry}>
-            Try again
-          </button>
-        </p>
-      ) : null}
+      <StaleParts parts={parts} />
       {view.open.length === 0 ? (
         <section className="state empty-card" data-state="empty" role="status">
           <svg className="row-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -71,17 +68,24 @@ export function ServicesList({
   );
 }
 
-function OfHomes({ properties }: { readonly properties: readonly PropertyResponse[] }) {
+function OfHomes({
+  properties,
+  list,
+}: {
+  readonly properties: readonly PropertyResponse[];
+  readonly list: Part;
+}) {
   const { api } = useServices();
   const homes = serviceHomes(properties);
+  const [settled] = useState<SettledCases>(() => new Map());
   const { state, retry } = useRevalidatingLoad(
-    (correlationId, signal) => loadServices(api, homes, correlationId, signal),
+    (correlationId, signal) => loadServices(api, homes, correlationId, signal, settled),
     `services:${homes.map((home) => home.propertyId).join(',')}`,
   );
-  const open = state.phase === 'success' ? state.data.open.length : undefined;
+  const read = state.phase === 'success' ? state.data : undefined;
   useEffect(() => {
-    if (open !== undefined) openCount.set(open);
-  }, [open]);
+    if (read !== undefined) openCount.set(countOf(read));
+  }, [read]);
   if (state.phase === 'error') {
     return (
       <StateView
@@ -97,8 +101,7 @@ function OfHomes({ properties }: { readonly properties: readonly PropertyRespons
     <ServicesList
       view={state.data}
       showHome={homes.length > 1}
-      stale={state.stale}
-      onRetry={retry}
+      parts={[list, { stale: isStale(state), retry }]}
     />
   );
 }
@@ -121,7 +124,7 @@ function Services() {
   }
   if (state.phase !== 'success') return <StateView state="loading" />;
   // an archived home's request is still the person's: every home is read here
-  return <OfHomes properties={state.data.properties} />;
+  return <OfHomes properties={state.data.properties} list={{ stale: state.stale, retry }} />;
 }
 
 export function ServicesPage() {

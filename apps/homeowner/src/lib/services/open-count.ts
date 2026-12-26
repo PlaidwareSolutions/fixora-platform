@@ -1,3 +1,5 @@
+import type { ServicesView } from './load';
+
 /**
  * How many services are open, as the last full read of this page load counted them: the number beside
  * "Services" in the menu. In memory only. It is unknown until the home or Services page has read it,
@@ -24,3 +26,7 @@ export const openCount = Object.freeze({
 /** Pages where the number can change under the person: a case or a request is being acted on. */
 export const mayChangeCount = (path: string): boolean =>
   path.startsWith('/diagnose') || path.startsWith('/service/');
+
+/** The number to show for a whole answer; unknown when the server may hold older cases. */
+export const countOf = (view: Pick<ServicesView, 'open' | 'mayHaveOlder'>): number | undefined =>
+  view.mayHaveOlder ? undefined : view.open.length;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/services' }));
 
-import { mayChangeCount, openCount } from '../../lib/services/open-count';
+import { countOf, mayChangeCount, openCount } from '../../lib/services/open-count';
 import type { RequestRow, ServicesView } from '../../lib/services/load';
 import { render, testServices } from '../../lib/test-services';
 import { ServicesLinkView } from './services-link';
@@ -30,8 +30,7 @@ const show = (view: Partial<ServicesView>, showHome = false): string =>
     <ServicesList
       view={{ open: [], ended: [], mayHaveOlder: false, ...view }}
       showHome={showHome}
-      stale={false}
-      onRetry={() => undefined}
+      parts={[]}
     />,
   );
 
@@ -67,6 +66,11 @@ describe('the number beside Services', () => {
     expect(link(0)).not.toContain('badge');
     expect(link(3)).toContain('3<span class="unseen"> open</span>');
     expect(link(120)).toContain('99+');
+  });
+
+  it('is not known while the server may hold older cases', () => {
+    expect(countOf({ open: [ROW], mayHaveOlder: false })).toBe(1);
+    expect(countOf({ open: [ROW], mayHaveOlder: true })).toBeUndefined();
   });
 
   it('tells its readers of a change once, and is dropped where a request can change', () => {
