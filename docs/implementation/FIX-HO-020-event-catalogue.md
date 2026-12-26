@@ -45,10 +45,10 @@ Kind: `funnel` (a step of a journey) or `error` (a failure the app observed). Op
 | `passkey_registered` | funnel | - | Fixora registered a passkey | the credential id, its name or the authenticator |
 | `passkey_removed` | funnel | - | Fixora removed a passkey | the credential id, its name or the authenticator |
 | `terms_accepted_viewed` | funnel | - | Fixora recorded the terms acceptance | the terms version or text |
-| `household_created_viewed` | funnel | - | Fixora created the household | the household id or name |
+| `household_created_viewed` | funnel | `correlationId` | Fixora created the household | the household id or name; only the id of the command Fixora answered |
 | `property_onboarding_started` | funnel | - | the property onboarding began | the address, ZIP or property id |
 | `zone_check_completed` | funnel | `state` | the service-area check answered | the ZIP, the address, the market or region id or name |
-| `property_created_viewed` | funnel | - | Fixora created the property | the address, the property id or the market id (removed by FIX-HO-020) |
+| `property_created_viewed` | funnel | `correlationId` | Fixora created the property | the address, the property id or the market id (removed by FIX-HO-020); only the id of the command Fixora answered |
 | `equipment_step_completed` | funnel | - | the equipment step ended with equipment added | the equipment kind, make, model or serial |
 | `equipment_step_skipped` | funnel | - | the equipment step ended with nothing added | the equipment kind, make, model or serial |
 | `waitlist_offer_viewed` | funnel | - | the waitlist was offered (out of area) | the ZIP, the address or the market id (removed by FIX-HO-020) |
@@ -57,7 +57,7 @@ Kind: `funnel` (a step of a journey) or `error` (a failure the app observed). Op
 | `equipment_list_viewed` | funnel | - | the equipment list loaded | the property or equipment ids or any equipment detail |
 | `fact_provenance_viewed` | funnel | - | a fact's provenance was opened | the fact, its value, source or id |
 | `provenance_unknown` | error | `state` | a fact carried a provenance value the app does not know | the fact, its value or id (only the closed drift token) |
-| `diagnostic_started` | funnel | - | Fixora created a diagnostic case | the case id or the issue chosen |
+| `diagnostic_started` | funnel | `correlationId` | Fixora created a diagnostic case | the case id or the issue chosen; only the id of the command Fixora answered |
 | `diagnostic_question_answered` | funnel | - | Fixora saved an intake answer | the question key or the answer |
 | `diagnostic_safety_shown` | funnel | `state` | the safety outcome was shown | the answers or the notice words (only `allow`, `review` or `deny`) |
 | `capture_consent_granted` | funnel | `state` | Fixora recorded a media consent | the consent text or version |
@@ -66,14 +66,14 @@ Kind: `funnel` (a step of a journey) or `error` (a failure the app observed). Op
 | `upload_retried` | funnel | - | an upload was tried again | the file name, size, type, upload link, storage key or case id |
 | `upload_confirmed` | funnel | - | Fixora confirmed an upload | the file name, size, type, upload link, storage key or case id |
 | `upload_failed` | funnel | `state` | an upload did not complete (media failure) | the file name, size, type, upload link, storage key or case id |
-| `capture_submitted` | funnel | - | Fixora accepted the case for analysis | the case id or any answer |
+| `capture_submitted` | funnel | `correlationId` | Fixora accepted the case for analysis | the case id or any answer; only the id of the command Fixora answered |
 | `diagnostic_status_viewed` | funnel | `state` | the analysis step was shown | the case id, the wording or a time (only the closed step) |
 | `diagnostic_status_recovered` | funnel | `state` | the status read recovered after a failure | the case id, the wording or a time (only the closed step) |
 | `diagnostic_result_viewed` | funnel | `state` | the result screen was shown | the case id, the result wording, a code or a time |
 | `diagnostic_result_safety_shown` | funnel | `state` | the safety text of the result was shown | the case id, the result wording, a code or a time |
 | `diagnostic_result_next_step` | funnel | `state` | a next step was chosen on the result | the case id, the result wording, a code or a time |
 | `booking_offer_viewed` | funnel | `state` | the booking offer was shown | the windows, the trade, the request id |
-| `booking_request_sent` | funnel | `state` | Fixora created the service request | the request id, the window or the trade |
+| `booking_request_sent` | funnel | `state`, `correlationId` | Fixora created the service request | the request id, the window or the trade; only the id of the command Fixora answered |
 | `booking_outcome_viewed` | funnel | `state` | the request's outcome was shown | the request id or the appointment id or time |
 | `appointment_rescheduled` | funnel | `correlationId` | Fixora recorded a reschedule | the appointment or request id, the old or new window; only the id of the command Fixora answered |
 | `appointment_cancelled` | funnel | `correlationId` | Fixora recorded a cancellation | the appointment or request id, the window, any reason; only the id of the command Fixora answered |
@@ -129,7 +129,7 @@ The FIX-HO-004 to FIX-HO-008 names were defined and documented by their requirem
 | Route/screen | `route` (template) |
 | Runtime errors | `runtime_error` |
 | API failures | `api_failed`, `load_failed` |
-| Correlation IDs | `correlationId` on `api_failed`, `load_failed` and the four server-confirmed service events |
+| Correlation IDs | `correlationId` on `api_failed`, `load_failed`, the five events of a thing Fixora created (household, property, diagnostic case, case sent for analysis, service request), a reschedule or cancellation, and the four server-confirmed service events |
 | Network state where relevant | `network_offline`, `network_online` (FIX-HO-019) |
 | Media failures | `upload_failed` |
 | Permission failures | `capture_permission_denied` |
