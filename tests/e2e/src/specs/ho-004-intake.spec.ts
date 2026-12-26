@@ -37,7 +37,7 @@ async function setup(signInAs: (profile: 'homeowner') => Promise<TestPrincipal>)
   return { principal, householdId, propertyId };
 }
 
-/** The server's draft prompts (`placeholderIntakeQuestionSet`), by words only they hold. */
+/** The server's draft prompts, by words only they hold. */
 const PROBLEM = /What is the problem\?/;
 const SAFETY = [/If there is danger right now/, /Your answers here are saved with your case/];
 

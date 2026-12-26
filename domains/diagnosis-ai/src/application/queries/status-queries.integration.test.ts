@@ -308,7 +308,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       review_status: 'IN_PROGRESS',
       safety_notice: review,
     });
-    expect(withPerson.notice.text).toMatch(/a person is reviewing/);
+    expect(withPerson.notice.text).toMatch(/A person on our team is reviewing/);
 
     // the named reviewer closes it with guidance: the stop, with the server's stop wording
     await inTx((tx) =>

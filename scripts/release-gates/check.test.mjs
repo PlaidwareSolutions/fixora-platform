@@ -116,7 +116,7 @@ describe('release gate check', () => {
   // owner decision 2026-12-26: drafts read as the finished product, and their gates stay shut
   it('the real repository still blocks on its draft wording', () => {
     const out = [];
-    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => {} });
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
     assert.equal(code, 1);
     const { open } = JSON.parse(out.join('\n'));
     const where = (id) =>
