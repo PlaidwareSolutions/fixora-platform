@@ -208,13 +208,14 @@ export function exitSpecViolations(base) {
 }
 
 describe('exit-journey browser specs never mock the API (FIX-VS-004 Part 2a, round 20 D-12)', () => {
-  test('the exit-journey specs exist, FIX-VS-004, FIX-VS-005/006, FIX-VS-008 and FIX-VS-010 Part 2a among them', () => {
+  test('the exit-journey specs exist, FIX-VS-004, FIX-VS-005/006, FIX-VS-008, FIX-VS-009 and FIX-VS-010 Part 2a among them', () => {
     const names = readdirSync(join(root, SPECS)).filter((n) => EXIT_SPEC.test(n));
     assert.ok(names.includes('vs-004-book-match-dispatch.spec.ts'), names.join(', '));
     assert.ok(names.includes('vs-005-006-service-execution.spec.ts'), names.join(', '));
     assert.ok(names.includes('vs-008-twin-learning.spec.ts'), names.join(', '));
+    assert.ok(names.includes('vs-009-operations-exceptions.spec.ts'), names.join(', '));
     assert.ok(names.includes('vs-010-notifications.spec.ts'), names.join(', '));
-    assert.ok(names.length >= 4, names.join(', '));
+    assert.ok(names.length >= 5, names.join(', '));
   });
 
   test('no vs-* spec, and no harness module one reaches, intercepts, fulfils or stubs a request', () => {

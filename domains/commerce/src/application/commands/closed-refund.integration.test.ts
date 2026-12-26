@@ -1008,6 +1008,8 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
   });
 
   describe('two at once', () => {
+    const BOTH_OPEN = ['CONFIRMATION_REQUIRED:OPEN', 'PROVIDER_DECLINED:OPEN'];
+
     test('two confirmations of one read: one records the refund, the other is refused', async () => {
       for (let round = 0; round < ROUNDS; round += 1) {
         const of = await declined();
@@ -1062,10 +1064,26 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         ]);
         const paid = (await refundOf(of))?.status === 'COMPLETED';
         expect(paid).toBe(confirmed.status === 'fulfilled');
-        // confirmed first: the report opened an alert; reported first: the confirmation was refused
+        // confirmed first: the report opened an alert; reported first: the confirmation was refused,
+        // and what the read had shown stays open for a person beside the decline
         if (paid) expect(await kindsOf(of)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
-        else expect(await kindsOf(of)).toEqual(['PROVIDER_DECLINED:OPEN']);
+        else expect(await kindsOf(of)).toEqual(BOTH_OPEN);
       }
+    });
+
+    test('the report first: the confirmation is refused, nothing is recorded as paid, both items stay open', async () => {
+      const of = await declined();
+      const readId = await seenPaid(of);
+      const version = await versionOf(of.paymentId);
+      appended.length = 0;
+      expect(await report(of, 'DECLINED')).toMatchObject({ disposition: 'KEPT' });
+      const error = await appRejection(confirm(of, readId, { version }));
+      expect({ code: error.code, details: error.details }).toEqual(
+        notApplicable('REPORT_DISAGREES'),
+      );
+      expect((await refundOf(of))?.status).toBe('REQUESTED');
+      expect(completions()).toEqual([]);
+      expect(await kindsOf(of)).toEqual(BOTH_OPEN);
     });
   });
 
