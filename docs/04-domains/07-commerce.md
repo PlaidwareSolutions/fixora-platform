@@ -1055,3 +1055,14 @@ No state, arrow, event or permission changes.
 - **`commerce.check_failures`** counts how often in a row a scheduled check failed: the check of payment requests, of provider reports, of the provider's answers, and the check of one payout. It holds a check name, a payout id, a number, a code and instants. No row is deleted (OD-W6-14).
 - **Five counted failures in a row, at least 30 minutes apart,** are told to staff once: one payout by its own item, as before; a whole check by one record on the list of failed jobs (`platform.job_failures`), which the first run that works closes.
 - **It only tells.** No money moves, nothing is sent again, and no payment, payout or request changes.
+
+# Amendment 2026-12-25: a second, different customer record or company account is found again (G-COM-002-28; section 7)
+
+**Status: in force for test money.** Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementation/G-COM-002-28-plan.md`. No state, arrow, event, permission or kind of item changes. It extends the amendment "an answer nobody compared is found again" to the two requests that move no money.
+
+- **`ReconcilePayments`** also looks for a second, different customer record or company account that the provider named for one request, when nobody was told because a server stopped. It opens one `PROVIDER_ANSWER_CONFLICT` item, whether the request has ended or not. An item a person closed is not opened again for it.
+- **`RecoverCustomerRecord` and `RecoverPayeeAccount`** answer `CONFLICT` and store nothing while such a difference is saved, also when no item is open yet. A first answer that arrives while the repeat is on its way counts too.
+- **`CONFIRM` with the time that was shown** also works when the request was answered, and stored, since. The provider's list is then read again. Another record there gives `CONFLICT`; the same one closes the item. When the list cannot be read the answer is `UNREADABLE` and nothing changes. `CONFIRM` without a time stores the answer that arrived and reads no list, as before.
+- **A late refusal** after a record was confirmed opens no item: it names no second record.
+- **`RenewPayeeOnboardingAddress`** is refused (`COMMERCE_PAYEE_ONBOARDING_HELD`) while a second account is kept, also before its item is open.
+- **Nothing is chosen.** A record that was stored before the second one was answered stays. Nothing is sent, and nothing is removed at the provider.

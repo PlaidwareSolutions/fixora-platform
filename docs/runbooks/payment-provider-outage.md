@@ -107,6 +107,16 @@ and that its log still shows new runs.
 and shows 11:00 as "First failed". The lead mends the fault at 12:00, the record closes at the next good run
 (about 5 minutes; longer when more than 100 payouts wait, or when the worker restarts often), and Ali's payout is checked again.
 
+**An item `PROVIDER_ANSWER_CONFLICT` about a customer record or a company's account** means that the
+provider named two different ones for one request, or one that another request already holds. No money moved. It can appear up to about fifteen
+minutes after a restart: the job finds what a stopped server did not report.
+
+1. Look at the provider for the records that carry the request's id. **Delete neither**, and create no third.
+2. Close the item only when Fixora accepts it (`ResolveReconciliationItem`, or
+   `ResolveUnmatchedReconciliationItem` for a company). Fixora then goes on with the one it had stored.
+3. If the answer is `INTENT_OPEN`, neither is stored, and the homeowner or the company stays on hold. No
+   command says which one is right yet: tell the commerce lead (G-COM-002-9).
+
 ## Verification
 
 New card forms open and new requests finish; no new `PROVIDER_NOT_APPLIED` or `PROVIDER_OUTCOME_UNKNOWN`

@@ -27,7 +27,7 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function checkTransaction(tx: unknown, where: string): void {
+export function checkTransaction(tx: unknown, where: string): void {
   if (
     typeof tx !== 'object' ||
     tx === null ||
@@ -38,7 +38,7 @@ function checkTransaction(tx: unknown, where: string): void {
   }
 }
 
-function checkOperationId(operationId: unknown, where: string): void {
+export function checkOperationId(operationId: unknown, where: string): void {
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError(`${where}: operationId must be a lower-case uuid`);
   }
@@ -236,15 +236,29 @@ export async function listUncomparedAnswers(
   if (input.operations.length === 0 || !input.operations.every((o) => isMoneyOperation(o))) {
     throw new TypeError(`${where}: operations must name money calls`);
   }
+  return readAnswersPage(tx, LIST_UNCOMPARED_ANSWERS_SQL, input.operations, input, where);
+}
+
+/** Internal: one page of a list statement, for `listUncomparedAnswers` and `listUncomparedRecords`. */
+export async function readAnswersPage(
+  tx: Transaction,
+  sql: string,
+  operations: readonly string[],
+  input: { readonly savedBefore: Date; readonly limit: number; readonly after?: string | null },
+  where: string,
+): Promise<UncomparedAnswersPage> {
   if (!Number.isInteger(input.limit) || input.limit < 1) {
     throw new TypeError(`${where}: limit must be a positive integer`);
   }
   // the cursor keeps the database's own text of the instant: a Date would drop its microseconds
   const [savedAt = null, operationId = null] = input.after?.split('|') ?? [];
-  const { rows } = await tx.query<AnswerRow & { readonly cursor: string }>(
-    LIST_UNCOMPARED_ANSWERS_SQL,
-    [input.operations, input.savedBefore, savedAt, operationId, input.limit],
-  );
+  const { rows } = await tx.query<AnswerRow & { readonly cursor: string }>(sql, [
+    operations,
+    input.savedBefore,
+    savedAt,
+    operationId,
+    input.limit,
+  ]);
   return Object.freeze({
     answers: rows.map(uncompared),
     next: rows.length < input.limit ? null : (rows.at(-1)?.cursor ?? null),
