@@ -448,10 +448,16 @@ function ScopeForm({
       <label htmlFor="scope-input">The work you will do</label>
       <p id="scope-input-help" className="notice">
         Write the scope as you confirm it on site, from your own findings; revise it here until it
-        is right. Confirming records it with Fixora as a scope version that cannot be edited
-        afterwards, and Fixora checks it live: it is never kept to send later. Text that is not
-        confirmed is lost if you leave this page. Up to {String(MAX_WORK_DESCRIPTION)} characters.
+        is right.
       </p>
+      <details className="more">
+        <summary>What confirming means</summary>
+        <p>
+          Confirming records it with Fixora as a scope version that cannot be edited afterwards, and
+          Fixora checks it live: it is never kept to send later. Text that is not confirmed is lost
+          if you leave this page. Up to {String(MAX_WORK_DESCRIPTION)} characters.
+        </p>
+      </details>
       <textarea
         id="scope-input"
         data-testid="scope-input"

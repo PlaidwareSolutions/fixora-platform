@@ -974,3 +974,22 @@ ul.plain.quoted {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+.profile > :is(form, section) > :is(h2, h3):first-child,
+.workspace .card section > h3:first-child {
+  margin-top: 0;
+}
+.workspace form.card > section {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.workspace fieldset .fields > p {
+  margin: 0.25rem 0 0.75rem;
+}
+.workspace p > span.notice {
+  font-size: 0.875rem;
+}
+.job-links:empty {
+  display: none;
+}

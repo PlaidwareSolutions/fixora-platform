@@ -191,7 +191,7 @@ function NoticeState({
   readonly children: React.ReactNode;
 }) {
   return (
-    <section className="state" data-state={kind} role="status" aria-live="polite">
+    <section className="state" data-state={kind} data-icon="file" role="status" aria-live="polite">
       <h2>{title}</h2>
       {children}
     </section>
