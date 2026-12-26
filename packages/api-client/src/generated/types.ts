@@ -4119,7 +4119,7 @@ export type OpsQueueListResponse = {
   }>;
 };
 
-/** One queue's cases that are not CLOSED, oldest first; open incident cases before all others (G-OPS-004-10). */
+/** One queue's cases that are not CLOSED, oldest first; open incident cases before all others, the untaken ones first (G-OPS-004-10). */
 export type OpsQueueCasePageResponse = {
   readonly queue: {
     readonly id: string;
