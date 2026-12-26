@@ -3,7 +3,7 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { useServices } from '../../lib/app-context';
-import type { PaymentIntent } from '../../lib/payments/offer';
+import type { PaymentIntent, ProviderRequest } from '../../lib/payments/offer';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
 import type { ProviderRead } from '../../lib/payments/read-offer';
 import { when } from '../review/labels';
@@ -103,14 +103,14 @@ export const READ_ASKED =
  * timer (OD-W8-20): Refresh brings the new one. Kept in memory only, like what is typed.
  */
 const NO_READ = 'none';
-const askedScope = (payment: StaffPaymentResponse, request: PaymentIntent): string =>
+const askedScope = (payment: StaffPaymentResponse, request: ProviderRequest): string =>
   `${paymentScope(payment.id)}:read-asked:${request.operation_id}`;
-const shownRead = (request: PaymentIntent): string => request.provider_read?.id ?? NO_READ;
+const shownRead = (request: ProviderRequest): string => request.provider_read?.id ?? NO_READ;
 
 /** `waits`: this person asked, and the read that is shown is still the one from before. */
 export function useAskedRead(
   payment: StaffPaymentResponse,
-  request: PaymentIntent,
+  request: ProviderRequest,
 ): { readonly waits: boolean; readonly asked: () => void } {
   const { drafts } = useServices();
   const scope = askedScope(payment, request);

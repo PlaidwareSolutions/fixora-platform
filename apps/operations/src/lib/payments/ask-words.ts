@@ -1,6 +1,6 @@
 import { COMMAND_LABEL } from './labels';
 import { amountText } from './money';
-import type { PaymentIntent } from './offer';
+import type { ProviderRequest } from './offer';
 
 /**
  * What asking about a request that is still open does (FIX-OPSW-008; `ReconcilePayment READ`). On the
@@ -22,7 +22,7 @@ export interface AskWords {
   readonly movesMoney: boolean;
 }
 
-function effectOf({ command, amount }: PaymentIntent): string {
+function effectOf({ command, amount }: ProviderRequest): string {
   const shown = amountText(amount);
   switch (command) {
     case 'CapturePayment':
@@ -41,7 +41,7 @@ const REPEATED =
   'The provider treats it as the same request only for 24 hours after the first try. Fixora does not stop a later one, which could then be carried out twice if the first try did arrive: if the first try is older, look at the provider first.';
 const CONFIRMED_NEXT = 'If the provider settles it, a person confirms the answer next.';
 
-export function askInWords(intent: PaymentIntent, at: (instant: string) => string): AskWords {
+export function askInWords(intent: ProviderRequest, at: (instant: string) => string): AskWords {
   const request = `the request of ${at(intent.asked_at)}`;
   const what = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
   const question = `Ask the provider what happened: ${what}`;

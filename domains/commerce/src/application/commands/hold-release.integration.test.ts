@@ -16,6 +16,7 @@ import {
   createScriptedPaymentProvider,
   paymentWebhookData,
   scriptedFailure,
+  setTestPaymentCall,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
@@ -1131,16 +1132,11 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       await inTx(async (tx) => {
         // the report was read while the answer was still unknown, and is recorded after the refusal
-        const become = (state: string) =>
-          tx.query(
-            'UPDATE platform.payment_provider_calls SET state = $2 WHERE operation_id = $1',
-            [operationId, state],
-          );
         await tx.query("SET LOCAL session_replication_role = 'replica'");
-        await become('UNKNOWN');
+        await setTestPaymentCall(tx, operationId, 'UNDECIDED');
         const early = await readPaymentWebhook(tx, verified, fake.providers.provider);
         expect(early.fact.needsConfirmation).toBe(true);
-        await become('NOT_APPLIED');
+        await setTestPaymentCall(tx, operationId, 'REFUSED');
         await tx.query("SET LOCAL session_replication_role = 'origin'");
         await app.providerWebhooks.record(tx, early);
       });
