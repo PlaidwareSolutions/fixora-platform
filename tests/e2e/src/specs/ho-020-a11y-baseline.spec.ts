@@ -274,6 +274,13 @@ const SCREENS: readonly Screen[] = [
     announces: true,
   },
   {
+    page: '/account',
+    state: 'homes, household, appearance, sign out',
+    persona: 'owner',
+    path: () => '/account',
+    marker: '[data-testid="account-passport"]',
+  },
+  {
     page: '/account/preferences',
     state: 'the choices the server states',
     persona: 'owner',

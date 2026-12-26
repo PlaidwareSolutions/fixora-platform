@@ -12,6 +12,8 @@ export const ROUTES = Object.freeze({
   forgotPassword: '/forgot-password',
   /** FIX-HO-021: the page the reset message links to; carries a token in its address (read once, removed at once). */
   resetPassword: '/reset-password',
+  /** The Account page: homes, household, choices of this person and device, sign out. */
+  account: '/account',
   /** FIX-HO-021: list, add and remove passkeys. */
   accountPasskeys: '/account/passkeys',
   /** FIX-ID-006: consents, closing the account and asking for deletion. */

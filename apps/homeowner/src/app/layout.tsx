@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from 'next';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import type { ReactNode } from 'react';
 
 import { AppShell } from '../components/app-shell';
 import { AppProviders } from '../lib/app-context';
+import { APPEARANCE_COOKIE, parseAppearance } from '../lib/appearance';
 import { THEME_COLOR } from '../lib/pwa/manifest';
 import { loadClientSettings } from '../lib/server-settings';
 import './globals.css';
@@ -35,8 +36,11 @@ export const dynamic = 'force-dynamic';
 export default async function RootLayout({ children }: { readonly children: ReactNode }) {
   await headers();
   const settings = loadClientSettings();
+  // the appearance chosen on this device, in the first frame: no script, so nothing to allow in the
+  // content security policy and no flash of the other colours
+  const appearance = parseAppearance((await cookies()).get(APPEARANCE_COOKIE)?.value);
   return (
-    <html lang="en">
+    <html lang="en" data-theme={appearance === 'system' ? undefined : appearance}>
       <body>
         <AppProviders settings={settings}>
           <AppShell>{children}</AppShell>

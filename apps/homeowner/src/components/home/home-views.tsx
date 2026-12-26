@@ -45,7 +45,7 @@ export function HomeAddress({
   );
 }
 
-function Ring({ progress }: { readonly progress: PassportProgress | undefined }) {
+export function Ring({ progress }: { readonly progress: PassportProgress | undefined }) {
   const share = progress === undefined ? 0 : progress.done / progress.steps;
   return (
     <svg className="ring" viewBox="0 0 40 40" aria-hidden="true" focusable="false">

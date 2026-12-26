@@ -14,6 +14,14 @@ contracts `@fixora/api-client` (generated from the contract), `@fixora/auth-clie
 and session controller) and the browser E2E harness `tests/e2e`. Record:
 `docs/implementation/FIX-HO-001-plan.md`.
 
+## The founder's mobile design
+
+`/home`, `/account` and the phone's header follow the founder's mobile app (`src/app/phone.css` over the
+shared theme). On a phone the header keeps the logo, the notifications and the person; every other link of
+the menu is a row of `/account`. The appearance (system, light, dark) is a cookie of this device
+(`src/lib/appearance.ts`): the server draws the first frame in it, so nothing flashes and no script has to
+be allowed in the content security policy.
+
 ## Routes (FIX-HO-001 D9)
 
 | Route                   | What it shows                                                                                                                       |

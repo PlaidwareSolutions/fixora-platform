@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
@@ -11,6 +11,7 @@ import { RECORD_WORDS } from '../lib/records/words';
 import { ROUTES } from '../lib/routes';
 import { NotificationsLink } from './notifications/notifications-link';
 import { PwaNotices } from './pwa/pwa-notices';
+import { SignOutButton } from './sign-out-button';
 
 /**
  * The app frame: a skip link, the header with the navigation and the sign-out action, and the main
@@ -18,8 +19,7 @@ import { PwaNotices } from './pwa/pwa-notices';
  */
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const status = useSessionStatus();
-  const { session, settings } = useServices();
-  const router = useRouter();
+  const { settings } = useServices();
   const path = usePathname();
   const here = (route: string) => (path === route ? { 'aria-current': 'page' as const } : {});
   const signedIn = status === 'signed_in' || status === 'session_expired';
@@ -50,7 +50,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             ) : null}
             {signedIn && recordScreensShown(settings.appEnv) ? (
               // FIX-HO-016 D-17: not in a production build (D-2)
-              <li>
+              <li className="menu-only">
                 <Link href={ROUTES.maintenance}>{RECORD_WORDS.navLabel}</Link>
               </li>
             ) : null}
@@ -71,31 +71,36 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
             ) : null}
             {signedIn ? (
               <li className="dock" data-slot="5" data-icon="account">
+                <Link href={ROUTES.account} {...here(ROUTES.account)}>
+                  Account
+                </Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              <li className="menu-only">
                 <Link href={ROUTES.accountPrivacy} {...here(ROUTES.accountPrivacy)}>
                   Privacy
                 </Link>
               </li>
             ) : null}
             {status === 'signed_in' ? (
-              <li>
+              <li className="bell">
                 <NotificationsLink />
               </li>
             ) : null}
-            <li>
+            {signedIn && path !== ROUTES.account ? (
+              // the design's portrait at the top right of a phone; no name is stored, so no initials
+              <li className="to-account">
+                <Link href={ROUTES.account}>Open account</Link>
+              </li>
+            ) : null}
+            <li className={signedIn ? 'menu-only' : undefined}>
               <Link href={ROUTES.support}>Support</Link>
             </li>
-            {signedIn ? (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void session.signOut().then(() => {
-                      router.replace(ROUTES.entry);
-                    });
-                  }}
-                >
-                  Sign out
-                </button>
+            {signedIn && path !== ROUTES.account ? (
+              // the Account page has its own, in the design's place
+              <li className="menu-only">
+                <SignOutButton />
               </li>
             ) : null}
           </ul>
