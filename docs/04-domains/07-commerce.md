@@ -930,6 +930,14 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 - **A report that a withdrawn refund was paid** means that something impossible happened: Fixora never sent it. The report joins no call, so the refund does not count again. The next check hands the report to a person as one that matches no payment (G-COM-004-9).
 - **Section 7: no further refund.** `RefundPayment` and `RetryDeclinedRefund` are refused (`EARLIER_REQUEST_UNDECIDED`), when staff ask and just before the call, while a refund of the payment that does not count is reported as paid and that report joined no call: the money may be gone.
 
+# Amendment 2026-12-25: a refund that took nothing no longer stops the payout (G-COM-005-31; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`, section "The payout after a refund that took nothing". No state, arrow, event, permission or migration changes. It widens the amendment above.
+
+- **The release rule (`REFUND_RECORDED`)** leaves out a refund that a person ended (`FAILED`: withdrawn, or replaced by another) and that provably gave no money back: its request is closed; it was never sent, or was sent once and the provider's own answer declined or refused it; no report says otherwise, and the provider's own record never showed it paid. The rule is asked at the evaluation, the release, the retry, "send again", "start again" and just before the send. A later report that such a refund was paid refuses the payout again.
+- **Every other refund still refuses.** One that was paid, in part or in full, because the contractor's share after it is undecided (OD-W6-06). One that waits, is unclear or was sent more than once. And one that nobody withdrew: staff still mean the homeowner to get that money.
+- **`WithdrawUnsentRefund`** also accepts a refund that was sent exactly once and that the provider itself declined, or refused to take for another reason. `REFUND_SENT` now means that nothing proves it paid nothing. For such a refund the last two conditions of `RetryDeclinedRefund` hold as well: another open item of the payment refuses (`RECONCILIATION_ITEM_OPEN`), and so does having closed an item about two answers of it that disagree (`SECOND_PERSON_NEEDED`).
+
 # Amendment 2026-12-24: a refund the provider refused to take may be sent again (G-COM-005-17; section 7)
 
 **Status: in force for test money only; looked at again before live keys.** The recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer (`docs/01-business/founder-decisions/owner-decision-2026-12-24-declined-refund-retry.md`). It widens condition b of `RetryDeclinedRefund`; everything else in that amendment stays.

@@ -737,3 +737,20 @@ The first breaking found two gaps (the answer's amount under an older alert, the
 Broken by hand, eleven, each caught by `wrong-hold.integration`: no item for the unclear read; an older read opens one; the confirmation not refused; the new card not refused; the item closable; nobody told at receipt; the sweep not looking at the hold; the sweep opening a second item; a declined charge counting; the holds that answers and reports named not looked at; the hold's reference not looked at. Two of them were first not caught, and their tests were made sharper.
 
 **After the second review (2026-12-25).** Approved. One order is not covered and was not built here: the hold confirmed gone, a new card held, and only then the old hold reported as charged. The new payment can still be charged. It is registered as G-COM-005-24 and blocks live keys.
+
+# The payout after a refund that took nothing (G-COM-005-31, 2026-12-25, its own pull request; tier HIGH)
+
+**The case.** Staff ask for a refund, it never gives money back, and staff withdraw it. The payout of that payment stayed refused for good.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| PR-1 | The release rule leaves out a refund only when a person ended it and it provably paid nothing (`refundsThatCount`) | Leaving out every refund that took nothing (`refundsThatTookNothing`): one that nobody withdrew may be sent again, and that list also counts a request the provider was too busy to take, which may have arrived |
+| PR-2 | One place, `eligibilityFactsOf`, which every check of the rule already reads | A filter at each of the checks |
+| PR-3 | `WithdrawUnsentRefund` accepts a proven "no": declined, or refused for another reason, at the only attempt (`tookNothing`), under the conditions of `RetryDeclinedRefund` about open items and people | A new command; accepting a decline that only a report or a read told of |
+| PR-4 | A later report that the refund was paid refuses again, also just before the send | Trusting the state `FAILED` |
+
+**Tests:** `payouts.integration` "G-COM-005-31: the payout after a refund that took nothing" (10), `refund-retry.integration` "G-COM-005-31: ..." (5). The old test "a refund that was sent is never withdrawn, whatever came of it" is now "a refund that was sent, and that nothing proves unpaid, is never withdrawn": its declined and rejected cases moved to the new tests, and "too busy" and "sent twice" were added.
+
+**Broken by hand, eight, each restored.** Caught: a refund nobody withdrew left out; a reported one left out; a sent one without proof left out (only after a test was added for it); a withdrawal without proof; the provider's record not asked at the withdrawal; open items ignored; the same person after a conflict. Not caught: the record not asked by the release rule. A read that shows the refund as paid also makes it count again (`countFailedRefundAgain`), so that line is a second guard; a test covers the case itself.
+
+**Not covered:** the page's button for a declined refund, and a report that comes after the payout was sent (register G-COM-005-31).

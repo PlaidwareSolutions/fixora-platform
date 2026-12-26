@@ -8159,6 +8159,59 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       },
     );
 
+    test('withdrawn, and then the provider shows it as paid when a person asks: refused again', async () => {
+      const s = await charged();
+      const refund = await tookNothing(s, 'declined');
+      await withdraw(s, refund);
+      expect(await reasonsNow(s)).toEqual([]);
+      const expectedVersion = await paymentVersion(s);
+      await inTx((tx) =>
+        app.commands.reconcilePayment(tx, {
+          actor: person(STAFF),
+          paymentId: s.payout.paymentId,
+          operationId: refund.operationId,
+          action: 'READ',
+          reason: 'was it paid after all',
+          expectedVersion,
+        }),
+      );
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true as const,
+          subject: 'REFUND' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: `re_${randomUUID().slice(0, 8)}`,
+          amount: usd(500n),
+          occurredAt: PROVIDER_TIME,
+        }),
+      );
+      await app.providerCalls.advance(
+        { operationId: refund.operationId, read: true },
+        { resolverUserId: STAFF },
+      );
+      await expect(release(s.payout.id)).rejects.toMatchObject({
+        details: { reasons: ['REFUND_RECORDED'] },
+      });
+    });
+
+    test('marked as ended although its answer never came: the state alone is no proof, so it refuses', async () => {
+      const s = await charged();
+      const refund = await askRefund(s);
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'refund'));
+      await app.providerCalls.advance({ operationId: refund.operationId, read: false });
+      // past every command, which refuse it
+      await rows(
+        `UPDATE commerce.provider_call_intents SET resolution = 'RECONCILIATION', resolved_at = $2
+          WHERE operation_id = $1`,
+        [refund.operationId, world.now],
+      );
+      await rows("UPDATE commerce.refunds SET status = 'FAILED', failed_at = $2 WHERE id = $1", [
+        refund.refundId,
+        world.now,
+      ]);
+      expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+    });
+
     test('a refund that waits, is unclear or was paid still refuses, also beside a withdrawn one', async () => {
       for (const what of ['waits', 'PENDING', 'SUCCEEDED'] as const) {
         const s = await charged();

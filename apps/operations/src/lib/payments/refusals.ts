@@ -230,7 +230,7 @@ const BY_DETAIL: Readonly<
       REFUND_SENT: entry(
         'refetch',
         'This refund was sent to the provider',
-        `Only a refund that was never sent can be withdrawn. The customer may have the money. ${NOTHING}`,
+        `A refund that was sent can be withdrawn only when the provider itself said no to its only request. The customer may have the money. ${NOTHING}`,
       ),
       REFUND_REQUEST_OPEN: entry(
         'refetch',

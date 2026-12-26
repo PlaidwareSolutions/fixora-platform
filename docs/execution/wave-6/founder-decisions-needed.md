@@ -1296,6 +1296,20 @@ Example: staff refund $50, and Stripe answers that it did not take the request. 
 
 **Today:** only a person's `READ` (`ReconcilePayment`) sends such a request again; the background job and a repeated key do not. The checks before a send (the job, reports, earlier requests, what may still be refunded) apply, but none looks at the time. The page tells staff to look at the provider first when the first try is older than 24 hours. A payout, a customer record and a company account have a limit: 23 hours from the first claim, checked in the claim by the database's clock. **Remedy, not built:** the same limit for these three requests, and a rule for what ends such a request after it. Owner: the lead.
 
+### G-COM-005-31 A payout was refused for good after a refund that took nothing (lead item; found by the join of #826, 2026-12-25). **Built 2026-12-25 for test money.**
+
+Example: staff refund $50 by mistake, Fixora never sends it, and staff withdraw it. No money went back. Until now the contractor's payout could never be released (`REFUND_RECORDED`).
+
+**Now:** the release rule leaves out a refund that a person ended and that provably paid nothing, and a refund the provider itself declined or refused at its only attempt can be withdrawn. A later report that it was paid refuses the payout again. Recommended option taken under the part-owner's standing instruction; for test money only, looked at again before live keys.
+
+**Still open, before live keys:**
+
+- The payment page offers "withdraw" only for a refund that was never sent. A declined one is withdrawn through the API until the page has that button.
+- A refund the provider was too busy to take, or that was sent more than once, cannot be withdrawn: the first request may have arrived. Its payout stays refused.
+- A report that the refund was paid, received after the payout was sent, stops nothing. A person gets an item about it.
+
+Owner: the lead.
+
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
 Not a founder decision by itself. Under OD-W6-03 the card is held at on-site scope confirmation and a named staff member captures later; Stripe's card-not-present holds are valid for 7 days (evidence table criterion 2), after which Stripe cancels the PaymentIntent (`payment_intent.canceled`). The port has no subject for a released or lapsed hold, and Commerce has no rule for it (ADR-0021 SC-6, "not mapped yet"). **Placeholder (fails closed):** a hold that lapses creates no fact; a capture attempted on a lapsed hold is refused by Stripe and answered as the port maps it (ADR-0021 SC-8), never as success; every such refusal reaches a person through a reconciliation item (OD-W6-25 A); nothing re-authorizes on its own. **Remedy:** a port subject or outcome for a released hold, a Commerce rule for what follows (re-authorize with the homeowner present, or a person), and the event mapped, decided with Commerce before any environment composes the provider. Owner: the lead.
