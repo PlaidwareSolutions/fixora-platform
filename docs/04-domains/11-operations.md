@@ -476,4 +476,10 @@ Recorded with `docs/implementation/G-OPS-004-9-plan.md` and the owner's answer o
 
 - **Consumed events (section 10).** The case intake also consumes `INCIDENT_OPENED`: a `SAFETY` case about the incident, with the linking rule of Part A1. The case holds the incident's id, never its reason code or its job, and sets no severity.
 - **Subject types.** A `SAFETY` case may also be about an `INCIDENT`. Its timeline shows the incident's own event and a claim that names the incident.
-- **Not included.** Nobody is paged, and no case is marked urgent (G-OPS-004-10).
+- **Not included.** Nobody is paged (G-OPS-004-10).
+
+# Amendment 2026-12-26: G-OPS-004-10 (an open incident case comes first)
+
+Recorded with `docs/implementation/G-OPS-004-10-plan.md` and the owner's answer of 2026-12-26. The text above is unchanged and reads together with this note. It adds no severity, stored priority, route, permission, event, job or migration.
+
+- **Section 8, ListOpsQueues.** A queue's page lists the cases about an incident that are neither resolved nor closed before all others, the oldest first, whichever order was asked. Each queue also answers how many of those cases nobody has taken, and when the newest of them was opened.

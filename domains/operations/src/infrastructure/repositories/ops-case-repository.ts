@@ -28,6 +28,7 @@ import {
   isUuid,
   isVersionNumber,
 } from '../../domain/value-objects/checks.js';
+import { INCIDENT_SUBJECT } from '../../domain/value-objects/catalogue.js';
 import { type OpsCaseState, isOpsCaseState } from '../../domain/value-objects/vocabulary.js';
 import { assertTransaction, bumpCase, saveVersioned, writeOne } from './sql.js';
 
@@ -174,11 +175,20 @@ interface CountRow extends QueryRow {
   readonly open_case_count: number;
   readonly oldest_opened_at: Date;
   readonly my_case_count: number;
+  readonly untaken_incident_count: number;
+  readonly newest_untaken_incident_opened_at: Date | null;
 }
 
 /** FIX-OPSW-002 D-1, D-2: the current assignment of case `c` (alias `a`), for EXISTS. */
 const HAS_CURRENT_ASSIGNMENT_SQL = `SELECT 1 FROM operations.ops_assignments a
   WHERE a.ops_case_id = c.id AND a.ended_at IS NULL`;
+
+/** G-OPS-004-10 D-1: case `c` is about an incident and still open (neither resolved nor closed). */
+const IS_OPEN_INCIDENT_SQL = `(c.subject_type = '${INCIDENT_SUBJECT}'
+  AND c.state NOT IN ('RESOLVED', 'CLOSED'))`;
+/** Of them, the ones nobody holds (D-5). */
+const IS_UNTAKEN_INCIDENT_SQL = `${IS_OPEN_INCIDENT_SQL}
+  AND NOT EXISTS (${HAS_CURRENT_ASSIGNMENT_SQL})`;
 
 const SELECT_CASE_SQL = `SELECT ${CASE_COLUMNS} FROM operations.ops_cases WHERE id = $1`;
 const SAVE_CASE_SQL = `UPDATE operations.ops_cases SET
@@ -595,8 +605,13 @@ export function createOpsCaseRepository(): OpsCaseRepository {
           `EXISTS (${HAS_CURRENT_ASSIGNMENT_SQL} AND a.assignee_user_id = $${String(params.length)})`,
         );
       }
+      // G-OPS-004-10 D-2, D-3: open incident cases first and oldest first among them, whatever the
+      // order asked of the others; before LIMIT, so none waits behind a full page
       const order =
-        filter.newestFirst === true ? 'c.opened_at DESC, c.id DESC' : 'c.opened_at, c.id';
+        filter.newestFirst === true
+          ? `${IS_OPEN_INCIDENT_SQL} DESC, CASE WHEN ${IS_OPEN_INCIDENT_SQL} THEN c.opened_at END,
+             CASE WHEN ${IS_OPEN_INCIDENT_SQL} THEN c.id END, c.opened_at DESC, c.id DESC`
+          : `${IS_OPEN_INCIDENT_SQL} DESC, c.opened_at, c.id`;
       const { rows } = await tx.query<CaseRow>(
         `SELECT ${CASE_COLUMNS_OF_C} FROM operations.ops_cases c
          WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $2`,
@@ -613,7 +628,11 @@ export function createOpsCaseRepository(): OpsCaseRepository {
         `SELECT c.ops_queue_id, count(*)::integer AS open_case_count,
                 min(c.opened_at) AS oldest_opened_at,
                 (count(*) FILTER (WHERE EXISTS (${HAS_CURRENT_ASSIGNMENT_SQL}
-                  AND a.assignee_user_id = $1::uuid)))::integer AS my_case_count
+                  AND a.assignee_user_id = $1::uuid)))::integer AS my_case_count,
+                (count(*) FILTER (WHERE ${IS_UNTAKEN_INCIDENT_SQL}))::integer
+                  AS untaken_incident_count,
+                max(c.opened_at) FILTER (WHERE ${IS_UNTAKEN_INCIDENT_SQL})
+                  AS newest_untaken_incident_opened_at
          FROM operations.ops_cases c WHERE c.ops_queue_id IS NOT NULL AND c.state <> 'CLOSED'
          GROUP BY c.ops_queue_id ORDER BY c.ops_queue_id`,
         [userId ?? null],
@@ -625,6 +644,8 @@ export function createOpsCaseRepository(): OpsCaseRepository {
             openCaseCount: row.open_case_count,
             oldestOpenedAt: row.oldest_opened_at,
             myCaseCount: row.my_case_count,
+            untakenIncidentCount: row.untaken_incident_count,
+            newestUntakenIncidentOpenedAt: row.newest_untaken_incident_opened_at,
           }),
         ),
       );

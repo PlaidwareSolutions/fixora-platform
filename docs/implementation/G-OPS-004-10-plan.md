@@ -38,7 +38,7 @@ Each is the recommended option taken under the part-owner's standing instruction
 | Rule | Test |
 | --- | --- |
 | Incidents first across a full page, for both orders and with filters; the oldest incident on top; a resolved one is back in its place | `case-commands.integration.test.ts` |
-| Taken, resolved and closed cases leave the count; a released one returns; the newest time is of an untaken case | `case-commands.integration.test.ts` |
+| Taken, resolved and closed cases leave the count; the newest time is of an untaken case | `case-commands.integration.test.ts` |
 | Over HTTP: the order and the two facts; a person without the key is refused and learns nothing | `operations-routes.integration.test.ts` |
 | The mark is text; an ended incident case has none | `queues.test.tsx`, `cases.test.tsx` |
 | When it is spoken and when it is not | `urgent.test.ts` |

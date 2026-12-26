@@ -668,6 +668,136 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     );
   });
 
+  describe('G-OPS-004-10: open incident cases come first', () => {
+    const at = (minutes: number) => {
+      clockAt = new Date(clockAt.getTime() + minutes * 60_000);
+    };
+    const safety = async (subjectType: string) => {
+      at(1);
+      const result = await run((tx) =>
+        app.commands.createOpsCase(tx, {
+          actor: user(),
+          caseId: newId(),
+          caseKind: 'SAFETY',
+          subjectType,
+          subjectId: newId(),
+        }),
+      );
+      return result.data.case;
+    };
+    const take = async (caseId: string, who = user()) => {
+      const current = await run((tx) => opsCaseRepository.loadCase(tx, caseId));
+      await run((tx) =>
+        app.commands.assignOpsCase(tx, {
+          actor: who,
+          caseId,
+          expectedVersion: current?.version,
+          assignmentId: newId(),
+          assigneeUserId: who.userId,
+        }),
+      );
+      return who;
+    };
+    const end = async (caseId: string, step: 'resolveOpsCase' | 'closeOpsCase') => {
+      const current = await run((tx) => opsCaseRepository.loadCase(tx, caseId));
+      await run((tx) =>
+        app.commands[step](tx, { actor: user(), caseId, expectedVersion: current?.version }),
+      );
+    };
+    const page = async (
+      queueId: string,
+      limit: number,
+      filters: { state?: string; assignee?: string; order?: string } = {},
+      viewer = user(),
+    ) => {
+      const answer = await reads.listOpsQueueCases(queueId, limit, filters, viewer);
+      return { ids: answer.cases.map((c) => c.id), more: answer.has_more };
+    };
+    const factsOf = async (queueId: string) => {
+      const found = (await reads.listOpsQueues()).queues.find((q) => q.id === queueId);
+      return [found?.untaken_incident_count, found?.newest_untaken_incident_opened_at];
+    };
+
+    test('an incident behind a full page of older cases, and one behind newer ones, both reach the first page; oldest incident on top in both orders and under filters', async () => {
+      // both other subjects of the kind, so the order is the incident's and not the queue's
+      const older = [await safety('DIAGNOSTIC_CASE'), await safety('WORK_ORDER')];
+      const first = await safety('INCIDENT');
+      const between = await safety('WORK_ORDER');
+      const second = await safety('INCIDENT');
+      const newer = await safety('DIAGNOSTIC_CASE');
+      const queueId = first.ops_queue_id ?? '';
+      const others = [...older, between, newer].map((c) => c.id);
+      const incidents = [first.id, second.id];
+
+      expect(await page(queueId, 2)).toEqual({ ids: incidents, more: true });
+      expect(await page(queueId, 2, { order: 'newest' })).toEqual({ ids: incidents, more: true });
+      expect((await page(queueId, 1, { order: 'newest' })).ids).toEqual([first.id]);
+      const oldest = (await page(queueId, 100)).ids;
+      const newest = (await page(queueId, 100, { order: 'newest' })).ids;
+      expect(oldest.slice(0, 2)).toEqual(incidents);
+      expect(oldest.filter((id) => others.includes(id))).toEqual(others);
+      expect(newest.filter((id) => others.includes(id))).toEqual([...others].reverse());
+      expect(newest).toHaveLength(oldest.length);
+      expect((await page(queueId, 2, { state: 'OPEN' })).ids).toEqual(incidents);
+      expect((await page(queueId, 2, { assignee: 'unassigned' })).ids).toEqual(incidents);
+
+      // a taken incident is still open: it keeps its place, in "my cases" too
+      const who = await take(first.id);
+      await take(older[0]?.id ?? '', who);
+      expect((await page(queueId, 2)).ids).toEqual(incidents);
+      expect((await page(queueId, 1, { assignee: 'me' }, who)).ids).toEqual([first.id]);
+
+      // resolved: back among the others by its opened time; closed: gone
+      await end(first.id, 'resolveOpsCase');
+      const after = (await page(queueId, 100)).ids;
+      expect(after[0]).toBe(second.id);
+      expect(after.filter((id) => [...others, first.id].includes(id))).toEqual([
+        ...older.map((c) => c.id),
+        first.id,
+        between.id,
+        newer.id,
+      ]);
+      await end(first.id, 'closeOpsCase');
+      expect((await page(queueId, 100)).ids).not.toContain(first.id);
+      await take(second.id);
+      await end(second.id, 'resolveOpsCase');
+    });
+
+    test('the queue list counts the incident cases nobody has taken and names the newest; taken, resolved and closed ones leave', async () => {
+      const other = await safety('WORK_ORDER');
+      const queueId = other.ops_queue_id ?? '';
+      expect(await factsOf(queueId)).toEqual([0, null]);
+      const a = await safety('INCIDENT');
+      const b = await safety('INCIDENT');
+      expect(await factsOf(queueId)).toEqual([2, b.opened_at]);
+      // one taken while another arrives: the count is the same, the newest time is not
+      await take(a.id);
+      const c = await safety('INCIDENT');
+      expect(await factsOf(queueId)).toEqual([2, c.opened_at]);
+      await take(c.id);
+      expect(await factsOf(queueId)).toEqual([1, b.opened_at]);
+      // its assignment ended with nobody after it: it waits again
+      await run(async (tx) => {
+        const held = await opsCaseRepository.currentAssignment(tx, c.id);
+        const row = await opsCaseRepository.loadCase(tx, c.id);
+        await opsCaseRepository.endAssignment(tx, c.id, row?.version ?? 0, {
+          assignmentId: held?.id ?? '',
+          endedAt: clockAt,
+        });
+      });
+      expect(await factsOf(queueId)).toEqual([2, c.opened_at]);
+      for (const id of [b.id, c.id]) await take(id);
+      expect(await factsOf(queueId)).toEqual([0, null]);
+      await end(a.id, 'resolveOpsCase');
+      await end(a.id, 'closeOpsCase');
+      expect(await factsOf(queueId)).toEqual([0, null]);
+      // every other queue says none
+      for (const q of (await reads.listOpsQueues()).queues.filter((x) => x.id !== queueId)) {
+        expect([q.untaken_incident_count, q.newest_untaken_incident_opened_at]).toEqual([0, null]);
+      }
+    });
+  });
+
   test('FIX-OPSW-002 D-1, D-2: the queue page filters by state, by the viewer’s own assignment or none, and orders newest first; my_case_count counts the viewer’s', async () => {
     const agent = user();
     const other = user();

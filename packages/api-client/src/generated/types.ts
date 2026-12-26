@@ -4114,10 +4114,12 @@ export type OpsQueueListResponse = {
     readonly open_case_count: number;
     readonly oldest_opened_at: string | null;
     readonly my_case_count: number;
+    readonly untaken_incident_count: number;
+    readonly newest_untaken_incident_opened_at: string | null;
   }>;
 };
 
-/** One queue's cases that are not CLOSED, oldest first. */
+/** One queue's cases that are not CLOSED, oldest first; open incident cases before all others (G-OPS-004-10). */
 export type OpsQueueCasePageResponse = {
   readonly queue: {
     readonly id: string;

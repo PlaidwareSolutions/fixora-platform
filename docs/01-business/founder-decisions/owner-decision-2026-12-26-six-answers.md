@@ -33,7 +33,7 @@ This section is engineering's reading, not the part-owner's words.
 
 - **Nothing is built by this record.**
 - **Answer 1.** The question meant the Wave 5 Staging run, where one person may sign in with both staff test logins in turn. **The server's rule does not change:** a step that needs two staff identities still needs two, on Staging and in Production. ADR-0010 is not amended and nothing is built. (Corrected the same day; the first text read the answer as a change to that rule.)
-- **Answer 2.** It is built as G-OPS-004-9 (`docs/implementation/G-OPS-004-9-plan.md`). "Right away" means a case in the staff queues and a count on the staff home. Fixora has no approved email, text message or on-call page for staff (G-OPS-004-10), and no urgent mark on a case.
+- **Answer 2.** It is built as G-OPS-004-9 (`docs/implementation/G-OPS-004-9-plan.md`). "Right away" means on the staff screens: a case, first in its queue and marked urgent, and a notice on the staff home (`docs/implementation/G-OPS-004-10-plan.md`). Fixora has no approved email, text message or on-call page for staff (G-OPS-004-10).
 - **Answers 3, 4 and 6.** A placeholder is marked as one wherever it is shown. It works outside Production only, is refused in Production, and never becomes an approved value. For the lowest price this is stricter than the note of 2026-12-24, which said that without an approved amount no minimum applies: in Production a missing amount must refuse, not let through.
 - **Answer 5.** It fits the decision of 2026-12-24: the card is held, and a cancelled job frees the whole hold with nothing charged. What follows once the technician is on the way stays as it is today, without a fee.
 
