@@ -3,8 +3,10 @@ import type { Page } from '@playwright/test';
 import { PHONE } from '../harness/a11y-baseline.js';
 import {
   FIXTURE_SESSION_KEY,
+  api,
   createHouseholdFor,
   createPropertyFor,
+  data,
   ensureFixtureZone,
   expect,
   mintPrincipal,
@@ -16,7 +18,14 @@ const wide = (page: Page): Promise<string[]> =>
   page.evaluate(() => {
     document.documentElement.style.fontSize = '200%';
     const found: string[] = [];
-    if (document.documentElement.scrollWidth > window.innerWidth) found.push('the page scrolls');
+    if (document.documentElement.scrollWidth > window.innerWidth) {
+      const widest = [...document.querySelectorAll('main *')].filter(
+        (one) => one.getBoundingClientRect().right > window.innerWidth + 0.5,
+      );
+      found.push(
+        `the page scrolls: ${widest.map((one) => `${one.tagName}.${one.className}`).join(' ')}`,
+      );
+    }
     const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (texts.nextNode() !== null) {
       const text = texts.currentNode;
@@ -55,7 +64,12 @@ test('text at 200%: the pages before signing in', async ({ page }) => {
 test('text at 200%: the signed-in pages', async ({ page }) => {
   await ensureFixtureZone();
   const person = await mintPrincipal('homeowner');
-  await createPropertyFor(person, await createHouseholdFor(person));
+  const propertyId = await createPropertyFor(person, await createHouseholdFor(person));
+  const { diagnostic_case_id: draft } = data<{ diagnostic_case_id: string }>(
+    await api(person, 'POST', '/diagnostics', { property_id: propertyId }),
+    201,
+    'case',
+  );
   await page.setViewportSize(PHONE);
   await page.goto('/health');
   await page.evaluate(
@@ -64,7 +78,19 @@ test('text at 200%: the signed-in pages', async ({ page }) => {
     },
     [FIXTURE_SESSION_KEY, person.token] as const,
   );
-  for (const path of ['/home', '/services', '/account', '/support', '/no-such-page']) {
+  for (const path of [
+    '/home',
+    '/services',
+    '/account',
+    '/support',
+    '/no-such-page',
+    '/diagnose',
+    `/diagnose/intake?case=${draft}`,
+    `/diagnose/capture?case=${draft}`,
+    `/diagnose/status?case=${draft}`,
+    `/diagnose/result?case=${draft}`,
+    `/diagnose/book?case=${draft}`,
+  ]) {
     await page.goto(path);
     await expect(page.locator('main h1').first(), path).toBeAttached();
     await page.waitForLoadState('networkidle');
