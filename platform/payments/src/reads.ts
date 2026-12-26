@@ -47,7 +47,8 @@ const PAYOUT_SUBJECTS: readonly PaymentFactSubject[] = Object.freeze([
   'PAYOUT_PAID',
 ]);
 
-async function guarded<T>(
+/** One request to a port method whose answer is only validated. */
+export async function guarded<T>(
   provider: string,
   operation: string,
   run: () => Promise<unknown>,

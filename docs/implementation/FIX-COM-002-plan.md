@@ -661,7 +661,7 @@ Commerce `payouts.integration.test.ts`, "Part 7": the created report ahead of it
 ## P11-4. Still open
 
 - **Stripe is not switched on for onboarding.** The adapter withholds `onboardPayee` until the connected-account configuration is decided (asked of the owner on 2026-12-02). Until then the route answers `COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE` in a Stripe deployment.
-- **A new hosted address for a company that already has its account** (the first one lapsed, or the company did not finish): the port has no operation for it. Register G-COM-002-11.
+- **A new hosted address for a company that already has its account** (the first one lapsed, or the company did not finish): the port had no operation for it. Built 2026-12-25 for test money: G-COM-002-11 (a).
 - **An unclear onboarding call has no staff close** (the company stays held): register G-COM-002-11, as G-COM-002-9 for the payer's customer reference.
 - **The payee's status at the provider is not read at evaluation** (`getPayeeStatus`; the second half of G-COM-002-7's remedy): a company that has its account and has not finished onboarding counts as active until the provider declines.
 - No contractor screen (the owner's statement 3). FIX-COM-002 stays IN PROGRESS.
@@ -895,7 +895,7 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A refund is still sent when the payment becomes disputed after staff asked for it | G-COM-002-26; blocks live keys | Nobody |
 | A payout whose reports and reads never agree can drop out of sight | G-COM-002-12; blocks live keys | Nobody; needs an owner's answer |
 | An unclear customer record or onboarding stays blocked with its item; no staff command ends it | G-COM-002-9, G-COM-002-11 (b); block live keys | #827 (part 1); the two staff commands follow it |
-| A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Nobody |
+| A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Built for test money, 2026-12-25 (`G-COM-002-9-plan.md`, section 7). The Stripe adapter still withholds it |
 | A stuck payout stays visible (#778). Only one the provider was too busy for, or that could not be reached, has a command: a second person sends it again within 23 hours (#814). No command moves the others | G-COM-005-9, G-COM-005-19; blocks live keys | #811 (refused or withheld) |
 | A payout withheld because Trust & Risk gave no answer: only the person who released can repeat it, with the same key | G-COM-005-9, item 3; blocks live keys | Nobody |
 | A payout that was not set up is read again when the card fee could not be read (#794, on `main`). A fee that is never readable leaves the contractor unpaid | G-COM-005-9, rule E; blocks live keys | Nobody for the rest |
