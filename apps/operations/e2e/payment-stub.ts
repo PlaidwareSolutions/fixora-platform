@@ -94,6 +94,7 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   intents: [],
   reconciliation_items: [],
   disputes: [],
+  dispute_check: null,
   payouts: [],
   payouts_truncated: false,
   ...overrides,

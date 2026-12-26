@@ -188,6 +188,8 @@ describe('payment refusals (D-8)', () => {
     expect(paymentCopy(refusal.id).body).toMatch(
       /payout, charge the card again, or send the refund again/,
     );
+    expect(paymentCopy(refusal.id).body).toContain('a check of this payment’s disputes');
+    expect(paymentCopy(refusal.id).body).toContain('did none of these');
     expect(paymentCopy(refusal.id).body).toContain(
       'you confirmed that a stuck earlier try of this payout failed',
     );

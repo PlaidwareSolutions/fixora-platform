@@ -12,7 +12,12 @@ import { isAppError } from '@fixora/platform-errors';
 import { describe, expect, test } from 'vitest';
 
 import { PAYMENT_GATEWAY_METHODS, PAYOUT_PROVIDER_METHODS } from './ports.js';
-import { readBoundStatus, readCaptureProcessingFee, readPayeeStatus } from './reads.js';
+import {
+  readBoundStatus,
+  readCaptureProcessingFee,
+  readChargeDisputes,
+  readPayeeStatus,
+} from './reads.js';
 import {
   PAYMENT_PORT_METHODS,
   SCRIPTED_PROVIDER,
@@ -201,5 +206,41 @@ describe('status reads through registered ports, bound to an operation (ADR-0019
     expect(
       (await readPayeeStatus(fake.providers, { payeeReference: 'acct_1' }, CONTEXT)).status,
     ).toBe('ACTIVE');
+  });
+
+  test('G-COM-005-5: a list of disputes is taken only whole, well formed and with each dispute once', async () => {
+    const fake = createScriptedPaymentProvider();
+    const query = { disputedReference: 'acct_1/pi_1' };
+    const won = { providerReference: 'acct_1/dp_1', standing: 'WON' };
+    fake.scripts.listDisputes.script(
+      succeed({ complete: true, disputes: [{ ...won, extra: 'dropped' }] }),
+      succeed({ complete: false, disputes: [won] }),
+    );
+    expect(await readChargeDisputes(fake.providers, query, CONTEXT)).toEqual({
+      complete: true,
+      disputes: [won],
+    });
+    expect(await readChargeDisputes(fake.providers, query, CONTEXT)).toEqual({ complete: false });
+    expect(fake.sentInputs('listDisputes')).toEqual([query, query]);
+    for (const answer of [
+      {},
+      { complete: true },
+      { complete: 'yes', disputes: [won] },
+      { complete: true, disputes: [won, won] },
+      { complete: true, disputes: [{ ...won, standing: 'won' }] },
+      { complete: true, disputes: [{ standing: 'WON' }] },
+    ]) {
+      fake.scripts.listDisputes.script(succeed(answer));
+      await expect(readChargeDisputes(fake.providers, query, CONTEXT)).rejects.toMatchObject({
+        code: 'PROVIDER_INVALID_RESPONSE',
+      });
+    }
+    fake.scripts.listDisputes.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'listDisputes'));
+    await expect(readChargeDisputes(fake.providers, query, CONTEXT)).rejects.toMatchObject({
+      code: 'PROVIDER_UNAVAILABLE',
+    });
+    await expect(readChargeDisputes(fake.providers, {} as never, CONTEXT)).rejects.toBeInstanceOf(
+      TypeError,
+    );
   });
 });
