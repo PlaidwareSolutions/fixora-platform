@@ -292,6 +292,7 @@ button.plain-button {
 }
 .week .week-foot {
   margin: 0;
+  padding-inline: 12px;
   text-align: right;
 }
 .stacked > a.button {
@@ -386,14 +387,16 @@ button.choice[aria-pressed='true'] {
     flex-basis: 100%;
   }
   .workspace header.shell ul {
-    padding: 0.25rem;
+    justify-content: space-between;
+    gap: 0;
+    padding: 0.25rem 0.5rem;
     border: 1px solid var(--card-line);
     border-radius: 26px;
     background: var(--card);
     box-shadow: var(--card-shadow);
   }
   .workspace header.shell li > a {
-    padding: 0 0.6875rem;
+    padding: 0 0.5rem;
     border-color: transparent;
     background: none;
     font-size: 0.8125rem;
@@ -813,4 +816,12 @@ details.more > summary::after {
   font: inherit;
   font-size: 0.875rem;
   font-weight: 700;
+}
+ul.plain.quoted {
+  padding-left: 1rem;
+}
+@media (min-width: 64rem) {
+  .grid.not-phone {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
