@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 286 lines below, **23 are met, 248 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 287 lines below, **23 are met, 249 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -432,6 +432,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-82 | G-COM-005-21: a charge tried twice with different fees, and made after all, cannot be recorded | Engineering | blocking | "Blocks live keys". The contractor is not paid until the fee Stripe really took is read. No wrong amount is recorded |
 | Z-84 | G-COM-005-24: a new card can be charged although the old, wrong hold is reported as charged afterwards | Engineering | blocking | "Blocks live keys". Reproduced in review. The homeowner could pay twice, if the provider contradicts itself. Staff see it on the first payment only. Not built |
 | Z-85 | G-COM-005-25: a raise, a charge or a refund the provider did not take can be sent again without a time limit | Engineering | blocking | "Blocks live keys". Reproduced in review. After 24 hours the provider may treat it as a new request, so money can move twice if the first one did arrive. The page warns staff; nothing stops it. Not built |
+| Z-96 | G-OPS-004-9: a recorded incident, such as an injury, reaches no person | Owner | blocking | Recording one tells nobody and opens no case. What follows an incident is the founder's to decide (OD-RISK-007-02). Not built |
 
 ## 14. Refusals that stay
 

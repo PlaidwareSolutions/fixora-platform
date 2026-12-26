@@ -1066,6 +1066,22 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Limits.** While AI processing is off, its half still files a failure record after about 28 days. If the AI worker stops between a provider's answer and saving the result, the next try pays for one more answer. No provider is switched on today.
 - **No owner decision is needed.**
 
+### G-OPS-004-8 A recorded complaint reached no queue (engineering; found while the staff screens were redesigned, 2026-12-26)
+
+- **Gap.** `COMPLAINT_OPENED` was read by the case timeline only. A claim opened a case; a complaint did not, although OD-W8-15 A names the complaint/claim queue.
+- **Remedy (built, `docs/implementation/G-OPS-004-8-plan.md`; HIGH review pending).** Each complaint opens one case in the `COMPLAINT_CLAIM` queue. The case holds the complaint's id and nothing else about it. No message is sent and nothing follows for the technician, the contractor or a payout, so the OD-W6-15 placeholder stands.
+- **Recommended option taken under the part-owner's standing instruction;** the owner may reopen.
+- **Older complaints** get no case by themselves (plan section 4).
+
+### G-OPS-004-9 A recorded incident reaches no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
+
+- **Gap.** Staff record an incident, for example an injury during a job. Nobody is told and no queue shows it. It is found only by its work order or its own id.
+- **Why it is not built.** OD-W5-14 (founder, round 17): "no consequence, eligibility effect or notification follows". OD-RISK-007-02 ("What follows an open incident") is open and blocks "an incident queue". No approved document names a queue for incidents.
+- **Question.** Should recording an incident open a case for staff?
+- **Options.** (A) Yes, in the existing `SAFETY` queue. (B) Yes, in a queue of its own. (C) No: an incident stays a record, and a claim or a complaint carries the follow-up (today's rule, and the recommendation of OD-RISK-007-02 for the alpha).
+- **Engineering recommendation.** A, before real customers. It changes the earlier recommendation, so it is not taken without the founder. A case would still set no severity, no response time and no consequence. A needs no migration; B needs one for its queue.
+- **Until then.** A person who must act on an incident has to be told by hand. Staff can open a `SAFETY` case about the work order (`createOpsCase`). A claim that names the incident also opens a case, but it holds the payout.
+
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
 ### G-OPSW-009-1 No approved claim outcome list (owner list; raised by `docs/implementation/FIX-OPSW-009-plan.md`, F4, D-7)

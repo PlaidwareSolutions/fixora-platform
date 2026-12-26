@@ -288,6 +288,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 - **Blocks.** Any incident transition, an incident queue or workbench (Wave 8), and the incident reference on a claim (FIX-RISK-009 may add it as an optional link without this answer).
 - **Options.** (A) Incidents stay OPEN records with no lifecycle; claims and complaints carry the follow-up. (B) A short founder-approved lifecycle (for example OPEN, REVIEWED, CLOSED) with closed reasons, staff only. (C) Defer to Wave 8 with the workbench.
 - **Recommendation.** A for the alpha, revisited with the workbench. No severity, state or reason list is proposed.
+- **Raised again 2026-12-26 (safety).** Nobody is told when an incident is recorded, and no queue shows it. Whether it opens a case for staff is asked as G-OPS-004-9 (`docs/execution/wave-8/founder-decisions-needed.md`).
 - **Placeholder until decided (fails closed).** The only status is `OPEN`; no command changes an incident and the table refuses every update; no severity is stored.
 
 ### OD-W5-15 Contractor job and performance report (founder (product mechanic; privacy))
