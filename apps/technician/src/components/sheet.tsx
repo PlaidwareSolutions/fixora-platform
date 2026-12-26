@@ -5,6 +5,20 @@ import { type ReactNode, type Ref, useEffect, useRef } from 'react';
 const STOPS =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
 
+const isRadio = (el: Element | null | undefined): el is HTMLInputElement =>
+  el instanceof HTMLInputElement && el.type === 'radio' && el.name !== '';
+
+/** Whether two controls are one Tab stop: the same control, or radio buttons of one group. */
+const oneStop = (a: Element | null | undefined, b: Element | null | undefined): boolean =>
+  a === b || (isRadio(a) && isRadio(b) && a.name === b.name);
+
+/** The control of a stop that takes the focus: the chosen radio button of a group, else itself. */
+const entryOf = (
+  stops: readonly HTMLElement[],
+  stop: HTMLElement | undefined,
+): HTMLElement | undefined =>
+  stops.find((el) => oneStop(el, stop) && isRadio(el) && el.checked) ?? stop;
+
 /**
  * The phone design's dialog: a step asked in place, above the screen it belongs to. The screen moves
  * the focus to it; Tab stays inside it and Escape is the same answer as its "keep" button. It is not
@@ -48,9 +62,9 @@ export function Sheet({
       const last = stops.at(-1);
       const at = document.activeElement;
       const outside = at === null || at === dialog || !dialog.contains(at);
-      if (event.shiftKey ? outside || at === first : outside || at === last) {
+      if (event.shiftKey ? outside || oneStop(at, first) : outside || oneStop(at, last)) {
         event.preventDefault();
-        (event.shiftKey ? last : first)?.focus();
+        entryOf(stops, event.shiftKey ? last : first)?.focus();
       }
     };
     document.addEventListener('keydown', onKeyDown);

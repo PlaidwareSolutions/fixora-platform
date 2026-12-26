@@ -188,6 +188,12 @@ test.describe('times chosen by tapping', () => {
     await expect(page.getByRole('dialog', { name: 'Cancel this appointment?' })).toBeFocused();
     await page.getByTestId('send-cancel').click();
     await expect(page.getByTestId('cancel-problem')).toBeVisible();
+    // the reasons are one stop of the keyboard: backwards from the chosen one stays in the dialog
+    await page.getByRole('radio').last().check();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('dialog').locator('button:focus')).toHaveCount(1);
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('radio').last()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTestId('cancel')).toBeFocused();

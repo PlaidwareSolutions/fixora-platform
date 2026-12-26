@@ -151,7 +151,10 @@ export function offerStarts(
   const length = arrivalMinutes * 60_000;
   const fitting = new Set<number>();
   for (const range of ranges) {
-    const from = Math.max(ms(range.startsAt), nowMs);
+    // a window already open starts at the next mark: "now" is past by the time it is sent, and its
+    // seconds would not be on the button
+    const from =
+      ms(range.startsAt) > nowMs ? ms(range.startsAt) : (Math.floor(nowMs / STEP_MS) + 1) * STEP_MS;
     const last = ms(range.endsAt) - length;
     if (last < from) continue;
     fitting.add(from);
@@ -386,6 +389,13 @@ const WINDOW_REASONS: Readonly<Record<string, ScheduleSettled['kind']>> = Object
   TOO_FAR: 'window_rules_later',
 });
 
+/** The refusal a closed window reason stands for; `window_invalid` when the server gave none we know. */
+export function windowRefusalOf(reason: unknown): string {
+  return typeof reason === 'string' && Object.hasOwn(WINDOW_REASONS, reason)
+    ? (WINDOW_REASONS[reason] ?? 'window_invalid')
+    : 'window_invalid';
+}
+
 export function settleSchedule(
   outcome: CommandOutcome<AppointmentCommandResponse>,
 ): ScheduleSettled {
@@ -393,12 +403,7 @@ export function settleSchedule(
   const { failure, state } = outcome;
   const code = failure.kind === 'api' ? failure.code : '';
   if (code === 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID' && failure.kind === 'api') {
-    const reason = failure.details.reason;
-    const kind =
-      typeof reason === 'string' && Object.hasOwn(WINDOW_REASONS, reason)
-        ? WINDOW_REASONS[reason]
-        : undefined;
-    return { kind: kind ?? 'window_invalid' } as ScheduleSettled;
+    return { kind: windowRefusalOf(failure.details.reason) } as ScheduleSettled;
   }
   if (code === 'FULFILLMENT_APPOINTMENT_OVERLAP') return { kind: 'overlap' };
   if (code === 'FULFILLMENT_NOT_ELIGIBLE') return { kind: 'not_eligible' };
