@@ -233,7 +233,7 @@ export function ComplaintList() {
       ) : null}
       <p className="notice" data-testid="cannot-list">
         This page cannot list every open complaint. Look them up by work order. Recording one here
-        does not alert anyone or open a case.
+        opens a case in the Complaints and claims queue. No message is sent to anyone.
       </p>
       <WorkOrderField
         id="complaint-lookup"

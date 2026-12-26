@@ -102,6 +102,18 @@ export function CaseFacts({ view, userId }: DetailsProps) {
               </Link>
             </>
           ) : null}
+          {c.subject_type === 'INCIDENT' ? (
+            // G-OPS-004-9: a route, no call; the incident page checks its own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/incidents/${encodeURIComponent(c.subject_id)}`}
+                data-testid="incident-link"
+              >
+                Open the incident
+              </Link>
+            </>
+          ) : null}
           {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
             // FIX-OPSW-008 D-1: a route, no call; the payment pages check their own key
             <>

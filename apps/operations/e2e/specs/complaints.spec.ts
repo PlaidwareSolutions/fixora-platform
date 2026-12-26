@@ -97,7 +97,7 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
   );
   await expect(
     page.getByText(
-      'This page cannot list every open complaint. Look them up by work order. Recording one here does not alert anyone or open a case.',
+      'This page cannot list every open complaint. Look them up by work order. Recording one here opens a case in the Complaints and claims queue. No message is sent to anyone.',
     ),
   ).toBeVisible();
   await axe(page);
@@ -322,7 +322,7 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   // an incident nobody looked up must not read as one that needs nothing
   await expect(
     page.getByText(
-      'This page cannot list incidents that need attention. Look them up by work order. Recording one here does not alert anyone or open a case.',
+      'This page cannot list incidents that need attention. Look them up by work order. Recording one here opens a case in the Safety queue. No message is sent to anyone, so tell the person who must act.',
     ),
   ).toBeVisible();
   await page.locator('#incident-lookup').fill(workOrderId(1));
