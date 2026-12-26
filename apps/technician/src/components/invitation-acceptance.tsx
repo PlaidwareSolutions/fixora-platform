@@ -200,7 +200,12 @@ function Body({
       return <StateView state="loading" />;
     case 'no_link':
       return (
-        <section className="state" data-state="invitation_no_link" aria-labelledby="inv-h">
+        <section
+          className="state"
+          data-state="invitation_no_link"
+          data-icon="message"
+          aria-labelledby="inv-h"
+        >
           <h2 id="inv-h">Open your invitation link</h2>
           <p>
             This page works from the link your company emailed you. Open that link again from your
@@ -211,7 +216,12 @@ function Body({
       );
     case 'malformed_link':
       return (
-        <section className="state" data-state="invitation_malformed" aria-labelledby="inv-h">
+        <section
+          className="state"
+          data-state="invitation_malformed"
+          data-icon="link"
+          aria-labelledby="inv-h"
+        >
           <h2 id="inv-h">That link looks incomplete</h2>
           <p>
             The link may have been cut short when it was copied. Open it again from your email, or
@@ -221,7 +231,12 @@ function Body({
       );
     case 'sign_in':
       return (
-        <section className="state" data-state="invitation_sign_in" aria-labelledby="inv-h">
+        <section
+          className="state"
+          data-state="invitation_sign_in"
+          data-icon="key"
+          aria-labelledby="inv-h"
+        >
           <h2 id="inv-h">Sign in to accept</h2>
           <p>
             Sign in with the email address your company invited. Stay on this page: your invitation
@@ -238,7 +253,12 @@ function Body({
     case 'ready':
     case 'accepting':
       return (
-        <section className="state" data-state="invitation_ready" aria-labelledby="inv-h">
+        <section
+          className="state"
+          data-state="invitation_ready"
+          data-icon="team"
+          aria-labelledby="inv-h"
+        >
           <h2 id="inv-h">Join your company on Fixora</h2>
           {expired ? (
             <>
@@ -263,7 +283,7 @@ function Body({
           )}
           {retry === undefined ||
           (retry.state === 'session_expired' && !expired) ? null : retry.state === 'key_reused' ? (
-            <section className="state" data-state="key_reused" role="alert">
+            <section className="state" data-state="key_reused" data-icon="alert" role="alert">
               <h3>Something went wrong</h3>
               <p>
                 This invitation is already being processed. If it does not complete, open the link
@@ -285,6 +305,7 @@ function Body({
         <section
           className="state"
           data-state="invitation_joined"
+          data-icon="check"
           role="status"
           aria-labelledby="inv-h"
         >
@@ -300,6 +321,7 @@ function Body({
         <section
           className="state"
           data-state="invitation_already_member"
+          data-icon="check"
           role="status"
           aria-labelledby="inv-h"
         >
@@ -315,6 +337,7 @@ function Body({
         <section
           className="state"
           data-state="invitation_not_valid"
+          data-icon="alert"
           role="alert"
           aria-labelledby="inv-h"
         >

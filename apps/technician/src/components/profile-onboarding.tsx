@@ -96,7 +96,7 @@ function NoticeView({
   switch (notice.kind) {
     case 'unconfirmed':
       return (
-        <section className="state" data-state="profile_unconfirmed">
+        <section className="state" data-state="profile_unconfirmed" data-icon="alert">
           <h3>We could not confirm this with Fixora</h3>
           <p>
             It is not final: Fixora may or may not have received it. Try again; it cannot be done
@@ -113,7 +113,7 @@ function NoticeView({
       return <StateView state="offline" onRetry={onAgain} alwaysRetry />;
     case 'forbidden':
       return (
-        <section className="state" data-state="profile_forbidden">
+        <section className="state" data-state="profile_forbidden" data-icon="lock">
           <h3>This is not available to you</h3>
           <p>The server did not allow this. Nothing was changed.</p>
         </section>
@@ -164,6 +164,7 @@ export function FlowBody({
         <section
           className="state"
           data-state="profile_submitted"
+          data-icon="check"
           aria-labelledby="profile-submitted-heading"
           tabIndex={-1}
           ref={focusRef}
@@ -182,6 +183,7 @@ export function FlowBody({
         <section
           className="state"
           data-state="profile_claimable"
+          data-icon="flag"
           aria-labelledby={`profile-start-${base.slot.id}`}
         >
           <h2 id={`profile-start-${base.slot.id}`}>Start your technician profile</h2>

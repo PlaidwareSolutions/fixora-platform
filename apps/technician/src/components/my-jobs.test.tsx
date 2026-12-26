@@ -27,7 +27,8 @@ describe('a job (FIX-TECH-020 D-4)', () => {
     expect(out).toContain('PLUMBING');
     expect(out).toContain('77406');
     expect(out).toContain('data-testid="job-zone">UTC</span>');
-    expect(out).toContain('Sat, Jan 5, 2:00 PM UTC');
+    expect(out).toContain('Sat, Jan 5, 2:00 PM</time> to ');
+    expect(out).toContain('6:00 PM UTC</time>');
     expect(out).toContain('dateTime="2030-01-05T14:00:00Z"');
     expect(out.replace(/href="[^"]*"/g, '')).not.toContain('99999999');
   });
@@ -74,7 +75,8 @@ describe('a job (FIX-TECH-020 D-4)', () => {
   it('FIX-TECH-020: with a zone stated, the windows are in that zone and the zone is named', () => {
     const out = card(job({ timeZone: 'America/Chicago' }));
     expect(out).toContain('Central Time (America/Chicago)');
-    expect(out).toContain('Sat, Jan 5, 8:00 AM CST');
+    expect(out).toContain('Sat, Jan 5, 8:00 AM</time> to ');
+    expect(out).toContain('12:00 PM CST</time>');
     expect(out).not.toContain('2:00 PM UTC');
   });
 

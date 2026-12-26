@@ -191,13 +191,19 @@ describe('settled states by code only (D8)', () => {
       await settle(failure(422, 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID', { reason: 'TOO_SOON' })),
     ).toEqual({
       kind: 'window_invalid',
+      cause: 'window_rules_sooner',
     });
   });
-  it('a window refusal never claims a reason the code does not prove', async () => {
-    const settled = await settle(
-      failure(422, 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID', { reason: 'TOO_SOON' }),
-    );
-    expect(JSON.stringify(settled)).not.toMatch(/TOO_SOON|SOON|lead/i);
+  it('a window refusal carries only a cause from the closed list, never the text of an unknown one', async () => {
+    const refused = (details: Record<string, unknown>) =>
+      settle(failure(422, 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID', details));
+    expect(await refused({ reason: 'IN_THE_PAST' })).toEqual({
+      kind: 'window_invalid',
+      cause: 'window_past',
+    });
+    for (const reason of ['SOMETHING_NEW', '__proto__', 7, undefined]) {
+      expect(await refused({ reason }), String(reason)).toEqual({ kind: 'window_invalid' });
+    }
   });
   it('a conflict, whatever its code, is read again and never guessed (the state is reread; its title claims no cause)', async () => {
     for (const code of [

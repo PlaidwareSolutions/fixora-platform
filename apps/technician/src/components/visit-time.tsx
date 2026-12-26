@@ -14,6 +14,7 @@ import { isExpiredAnswer } from '../lib/use-load';
 import {
   type Offer,
   type ScheduleSettled,
+  busyWindows,
   isWindowRefusal,
   loadOwnAvailability,
   offerStarts,
@@ -22,13 +23,15 @@ import {
   sentMinutesOf,
   sendSchedule,
   settleSchedule,
+  startsByDay,
   windowFor,
 } from '../lib/visit-time';
-import { type Zone, UTC_ZONE, clockIn, dayIn, localDateKey, zoneOf } from '../lib/zoned-time';
+import { type Zone, UTC_ZONE, clockIn, dayIn, zoneOf } from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { TimeChoices } from './time-choices';
 
 export interface SentWindow {
   readonly startsAt: string;
@@ -155,6 +158,9 @@ const WINDOW_BODY: Readonly<Record<string, string>> = Object.freeze({
   window_invalid: 'Fixora did not accept that window. It does not say why here.',
   overlap: 'That window overlaps another appointment of yours.',
 });
+
+/** The words for a refused window: the known cause, else that none is stated. */
+export const windowRefusalText = (cause = 'window_invalid'): string => WINDOW_BODY[cause] ?? '';
 
 const TWO_COMPANIES =
   'You work for more than one company. These times combine your availability for each of them; Fixora checks the availability of the company this job came through.';
@@ -430,15 +436,21 @@ function Notice({
 }
 
 /** Why no start can be offered, naming the empty side in neutral words (no number restated). */
-function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }> }) {
+export function NoOffer({
+  offer,
+}: {
+  readonly offer: Exclude<Offer, { kind: 'starts' }> | { readonly kind: 'only_current' };
+}) {
   const body =
-    offer.kind === 'no_homeowner_time'
-      ? "None of the homeowner's times for this job is still ahead, so there is no time to offer."
-      : offer.kind === 'no_overlap'
-        ? "Your availability does not overlap the homeowner's times for this job."
-        : offer.kind === 'all_busy'
-          ? 'Every time that fits overlaps another appointment of yours.'
-          : "Your availability and the homeowner's times overlap, but not for long enough to fit an arrival window.";
+    offer.kind === 'only_current'
+      ? 'The time this visit already has is the only one that fits.'
+      : offer.kind === 'no_homeowner_time'
+        ? "None of the homeowner's times for this job is still ahead, so there is no time to offer."
+        : offer.kind === 'no_overlap'
+          ? "Your availability does not overlap the homeowner's times for this job."
+          : offer.kind === 'all_busy'
+            ? 'Every time that fits overlaps another appointment of yours.'
+            : "Your availability and the homeowner's times overlap, but not for long enough to fit an arrival window.";
   return (
     <section className="state" data-state={`visit_${offer.kind}`} aria-labelledby="no-offer">
       <h2 id="no-offer">No time to offer</h2>
@@ -451,23 +463,11 @@ function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }>
             See your schedule
           </Link>
         </p>
-      ) : (
+      ) : offer.kind === 'only_current' ? null : (
         <p>{TO_AVAILABILITY}</p>
       )}
     </section>
   );
-}
-
-/** Starts grouped by their local date in the zone (DST-safe: built from instants). */
-function byDate(starts: readonly number[], zone: Zone): ReadonlyMap<string, readonly number[]> {
-  const groups = new Map<string, number[]>();
-  for (const at of starts) {
-    const key = localDateKey(at, zone.id);
-    const list = groups.get(key);
-    if (list === undefined) groups.set(key, [at]);
-    else list.push(at);
-  }
-  return groups;
 }
 
 /**
@@ -539,14 +539,24 @@ function VisitForm({
       </>
     );
   }
-  const groups = byDate(offer.starts, zone);
+  const groups = startsByDay(offer.starts, zone);
   const dayStarts = groups.get(date) ?? [];
   const chosen = dayStarts.find((at) => new Date(at).toISOString() === start);
   const window = chosen === undefined ? undefined : windowFor(chosen, arrival);
+  // a new day clears the time chosen for the old one (review 5e)
+  const chooseDay = (next: string): void => {
+    setDate(next);
+    setStart('');
+    setProblem(undefined);
+  };
+  const chooseStart = (next: string): void => {
+    setStart(next);
+    setProblem(undefined);
+  };
   return (
     <>
       {notice}
-      <section aria-labelledby="visit-form-heading" data-testid="visit-form">
+      <section className="card" aria-labelledby="visit-form-heading" data-testid="visit-form">
         <h2 id="visit-form-heading">Choose when you will arrive</h2>
         <p>
           Choose a day and a start time. The arrival window then runs for the length Fixora sets for
@@ -573,58 +583,64 @@ function VisitForm({
             onSubmit(window);
           }}
         >
-          <p>
-            <label htmlFor="visit-date">Day</label>
-            <select
-              id="visit-date"
-              ref={dateRef}
-              value={date}
-              data-testid="visit-date"
-              aria-invalid={problem === 'date' ? true : undefined}
-              aria-describedby={problem === 'date' ? 'visit-problem' : undefined}
-              onChange={(e) => {
-                // a new day clears the time chosen for the old one (review 5e)
-                setDate(e.target.value);
-                setStart('');
-                setProblem(undefined);
-              }}
-            >
-              <option value="">Choose a day</option>
-              {[...groups.entries()].map(([key, starts]) => (
-                <option key={key} value={key}>
-                  {dayIn(new Date(starts[0] ?? 0).toISOString(), zone)}
-                </option>
-              ))}
-            </select>
-          </p>
-          <p>
-            <label htmlFor="visit-start">Start of the arrival window</label>
-            <select
-              id="visit-start"
-              ref={timeRef}
-              value={start}
-              data-testid="visit-start"
-              disabled={dayStarts.length === 0}
-              aria-invalid={problem === 'time' ? true : undefined}
-              aria-describedby={problem === 'time' ? 'visit-problem' : undefined}
-              onChange={(e) => {
-                setStart(e.target.value);
-                setProblem(undefined);
-              }}
-            >
-              <option value="">
-                {dayStarts.length === 0 ? 'Choose a day first' : 'Choose a time'}
-              </option>
-              {dayStarts.map((at) => {
-                const iso = new Date(at).toISOString();
-                return (
-                  <option key={iso} value={iso}>
-                    {clockIn(iso, zone)}
+          <TimeChoices
+            starts={offer.starts}
+            zone={zone}
+            day={date}
+            start={start}
+            onDay={chooseDay}
+            onStart={chooseStart}
+          />
+          <div className="fields">
+            <p>
+              <label htmlFor="visit-date">Day</label>
+              <select
+                id="visit-date"
+                ref={dateRef}
+                value={date}
+                data-testid="visit-date"
+                aria-invalid={problem === 'date' ? true : undefined}
+                aria-describedby={problem === 'date' ? 'visit-problem' : undefined}
+                onChange={(e) => {
+                  chooseDay(e.target.value);
+                }}
+              >
+                <option value="">Choose a day</option>
+                {[...groups.entries()].map(([key, starts]) => (
+                  <option key={key} value={key}>
+                    {dayIn(new Date(starts[0] ?? 0).toISOString(), zone)}
                   </option>
-                );
-              })}
-            </select>
-          </p>
+                ))}
+              </select>
+            </p>
+            <p>
+              <label htmlFor="visit-start">Start of the arrival window</label>
+              <select
+                id="visit-start"
+                ref={timeRef}
+                value={start}
+                data-testid="visit-start"
+                disabled={dayStarts.length === 0}
+                aria-invalid={problem === 'time' ? true : undefined}
+                aria-describedby={problem === 'time' ? 'visit-problem' : undefined}
+                onChange={(e) => {
+                  chooseStart(e.target.value);
+                }}
+              >
+                <option value="">
+                  {dayStarts.length === 0 ? 'Choose a day first' : 'Choose a time'}
+                </option>
+                {dayStarts.map((at) => {
+                  const iso = new Date(at).toISOString();
+                  return (
+                    <option key={iso} value={iso}>
+                      {clockIn(iso, zone)}
+                    </option>
+                  );
+                })}
+              </select>
+            </p>
+          </div>
           <p data-testid="visit-preview" aria-live="polite">
             {window === undefined ? (
               'Choose a day and a time to see the arrival window.'
@@ -644,11 +660,11 @@ function VisitForm({
               {problem === 'date' ? 'Choose a day.' : 'Choose a start time.'}
             </p>
           )}
-          <p>
+          <div className="stacked">
             <button type="submit" data-testid="send-visit-time">
               Send this visit time
             </button>
-          </p>
+          </div>
         </form>
       </section>
     </>
@@ -786,8 +802,12 @@ function VisitContent({
       return (
         <>
           {BACK}
-          <JobCard job={visit.job} onVisitPage />
-          <VisitForm visit={visit} onSubmit={handlers.submit} focusRef={focusRef} />
+          <div className="split facts-first">
+            <JobCard job={visit.job} onVisitPage />
+            <div>
+              <VisitForm visit={visit} onSubmit={handlers.submit} focusRef={focusRef} />
+            </div>
+          </div>
         </>
       );
     case 'sending':
@@ -849,9 +869,6 @@ function VisitContent({
       return null;
   }
 }
-
-/** The appointment states the server's calendar check counts as occupying (a display hint, review m5). */
-const LIVE_STATES: ReadonlySet<string> = new Set(['SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED']);
 
 const sentOf = (payload: Readonly<Record<string, unknown>>): SentWindow => ({
   startsAt: String(payload.starts_at),
@@ -1041,13 +1058,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       const mine = await loadAppointments(api, correlationId);
       if (!isLive()) return;
       const busy =
-        mine.ok && mine.data.kind === 'appointments'
-          ? mine.data.appointments.flatMap((a) =>
-              LIVE_STATES.has(a.state) && a.startsAt !== null && a.endsAt !== null
-                ? [{ startsAt: a.startsAt, endsAt: a.endsAt }]
-                : [],
-            )
-          : [];
+        mine.ok && mine.data.kind === 'appointments' ? busyWindows(mine.data.appointments) : [];
       const form: Extract<Visit, { phase: 'form' }> = {
         phase: 'form',
         job,

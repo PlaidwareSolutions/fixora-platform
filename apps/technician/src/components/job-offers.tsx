@@ -7,7 +7,7 @@ import {
   createCorrelation,
 } from '@fixora/api-client';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import { type TechnicianContext, loadTechnicianContext } from '../lib/context';
@@ -28,6 +28,7 @@ import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
 import { isExpiredAnswer } from '../lib/use-load';
+import { tradeText } from '../lib/visits';
 import { StateView } from './state-view';
 
 const WHEN = new Intl.DateTimeFormat('en-US', {
@@ -42,11 +43,35 @@ export const when = (iso: string): string => {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : WHEN.format(at);
 };
-/** "ELECTRICAL_GENERAL" reads "Electrical general": the server's trade code, humanised, never reinterpreted. */
-const tradeText = (code: string): string => {
-  const text = code.replace(/[_-]+/g, ' ').toLowerCase();
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
+
+const DAY_AND_CLOCK = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+const CLOCK_AND_ZONE = new Intl.DateTimeFormat('en-US', {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+const zoneName = (at: Date): string | undefined =>
+  WHEN.formatToParts(at).find((part) => part.type === 'timeZoneName')?.value;
+
+/** An offered window: its day once when both ends are on it (and no clock change lies between). */
+export function windowText(startsAt: string, endsAt: string): string {
+  const from = new Date(startsAt);
+  const to = new Date(endsAt);
+  const oneDay =
+    !Number.isNaN(from.getTime()) &&
+    !Number.isNaN(to.getTime()) &&
+    from.toDateString() === to.toDateString() &&
+    zoneName(from) === zoneName(to);
+  return oneDay
+    ? `${DAY_AND_CLOCK.format(from)} to ${CLOCK_AND_ZONE.format(to)}`
+    : `${when(startsAt)} to ${when(endsAt)}`;
+}
 
 /** A technician status banner: the server's status, in TECH-001's words, never a computed verdict. */
 function StatusNotice({ context }: { readonly context: TechnicianContext | undefined }) {
@@ -83,21 +108,46 @@ export function OfferCard({
   readonly closedState?: string;
 }) {
   const phase = closedState === undefined ? phaseOf(offer, nowMs) : 'closed';
+  // alone on the offer page the card is the first heading under the page's own
+  const Heading = openHref === undefined && closedState === undefined ? 'h2' : 'h3';
   const left = phase === 'open' ? remainingText(offer.expiresAt, nowMs) : '';
   return (
-    <article className="profile offer" data-phase={phase} aria-labelledby={`offer-${offer.id}`}>
-      <h3 id={`offer-${offer.id}`}>{tradeText(offer.tradeCode)}</h3>
-      <dl>
-        <dt>Area</dt>
-        <dd data-testid="offer-area">{offer.postalCode ?? 'Area not stated'}</dd>
-        <dt>Status</dt>
-        <dd>
-          <span className="badge" data-testid="offer-phase">
-            {phase === 'open' ? 'Open' : phase === 'expired' ? 'Expired' : 'No longer open'}
-          </span>
-        </dd>
+    <article
+      className="profile offer job-card"
+      data-phase={phase}
+      aria-labelledby={`offer-${offer.id}`}
+    >
+      <Heading id={`offer-${offer.id}`}>{tradeText(offer.tradeCode)}</Heading>
+      <p className="job-status">
+        {phase === 'open' ? 'New request ' : null}
+        <span className="badge" data-testid="offer-phase">
+          {phase === 'open' ? 'Open' : phase === 'expired' ? 'Expired' : 'No longer open'}
+        </span>
+      </p>
+      <dl className="facts">
+        {offer.windows.length > 0 ? (
+          <div className="fact" data-icon="calendar">
+            <dt>Homeowner is available</dt>
+            <dd>
+              <ul className="plain">
+                {offer.windows.map((w) => (
+                  <li key={`${w.startsAt}|${w.endsAt}`} data-testid="offer-window">
+                    {windowText(w.startsAt, w.endsAt)}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        ) : null}
+        <div className="fact" data-icon="pin">
+          <dt>Area</dt>
+          <dd>
+            {offer.postalCode === null ? null : 'ZIP '}
+            <span data-testid="offer-area">{offer.postalCode ?? 'Area not stated'}</span>
+          </dd>
+        </div>
         {hasExpiry(offer.expiresAt) ? (
-          <>
+          <div className="fact" data-icon="clock">
             <dt>{phase === 'open' ? 'Open until' : 'Was open until'}</dt>
             <dd>
               <time dateTime={offer.expiresAt} data-testid="offer-expiry">
@@ -105,32 +155,18 @@ export function OfferCard({
               </time>
               {left === '' ? null : <span data-testid="offer-remaining"> ({left})</span>}
             </dd>
-          </>
+          </div>
         ) : phase === 'open' ? (
-          <>
+          <div className="fact" data-icon="clock">
             <dt>Open until</dt>
             <dd data-testid="offer-expiry-unknown">Expiry unknown</dd>
-          </>
-        ) : null}
-        {offer.windows.length > 0 ? (
-          <>
-            <dt>Homeowner is available</dt>
-            <dd>
-              <ul className="plain">
-                {offer.windows.map((w) => (
-                  <li key={`${w.startsAt}|${w.endsAt}`} data-testid="offer-window">
-                    {when(w.startsAt)} to {when(w.endsAt)}
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </>
+          </div>
         ) : null}
       </dl>
       {phase === 'open' && openHref !== undefined ? (
-        <p>
+        <p className="card-link">
           <Link href={openHref} data-testid="open-offer">
-            Open this offer
+            <span className="hidden-words">Open this offer</span>
           </Link>
         </p>
       ) : null}
@@ -171,23 +207,26 @@ interface Polled {
 
 const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 
-/** When the screen last had a good answer, and a visible notice when the latest poll failed. */
+/** When the screen last had a good answer, the refresh, and a visible notice when the latest poll failed. */
 function Freshness({
   updatedAt,
   failedAt,
+  refresh,
 }: {
+  readonly refresh: ReactNode;
   readonly updatedAt: number;
   readonly failedAt: number | null;
 }) {
   return (
-    <>
+    <div className="freshness">
       <p data-testid="last-updated">Last updated {CLOCK.format(updatedAt)}</p>
+      {refresh}
       {failedAt === null ? null : (
         <p className="notice" role="status" data-testid="refresh-failed">
           Could not refresh at {CLOCK.format(failedAt)}. Showing the last answer.
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -335,7 +374,7 @@ export function JobOffersScreen() {
   }
   const { inbox, context } = view;
   const refreshButton = (
-    <button type="button" onClick={refresh} disabled={refreshing}>
+    <button type="button" className="quiet" onClick={refresh} disabled={refreshing}>
       {refreshing ? 'Refreshing' : 'Refresh'}
     </button>
   );
@@ -347,6 +386,7 @@ export function JobOffersScreen() {
           <section
             className="state"
             data-state="offers_blocked"
+            data-icon="lock"
             role="status"
             aria-labelledby="blocked"
           >
@@ -363,13 +403,22 @@ export function JobOffersScreen() {
               </p>
             ) : null}
           </section>
-          {refreshButton}
-          <Freshness updatedAt={updatedAt} failedAt={failedAt} />
+          <p>
+            <Link href={ROUTES.credentials} data-testid="offers-to-credentials">
+              Check your credentials
+            </Link>
+          </p>
+          <Freshness updatedAt={updatedAt} failedAt={failedAt} refresh={refreshButton} />
         </>
       );
     }
     return (
-      <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
+      <section
+        className="state"
+        data-state="no_technician_profile"
+        data-icon="account"
+        aria-labelledby="no-profile"
+      >
         <h2 id="no-profile">No technician profile</h2>
         <p>
           You are signed in, but there is no technician profile for your account, so there are no
@@ -382,14 +431,15 @@ export function JobOffersScreen() {
   return (
     <>
       <StatusNotice context={context} />
-      <p className="notice" data-testid="pull-note">
-        Offers appear here while this page is open and it checks again every{' '}
-        {String(POLL_INTERVAL_MS / 1000)} seconds. Fixora does not send offer notifications yet.
-      </p>
-      <p>{refreshButton}</p>
-      <Freshness updatedAt={updatedAt} failedAt={failedAt} />
+      <Freshness updatedAt={updatedAt} failedAt={failedAt} refresh={refreshButton} />
       {offers.length === 0 ? (
-        <section className="state" data-state="empty" role="status" aria-labelledby="empty">
+        <section
+          className="state"
+          data-state="empty"
+          data-icon="inbox"
+          role="status"
+          aria-labelledby="empty"
+        >
           <h2 id="empty">No offers right now</h2>
           <p>
             You have no open job offers. This is normal while matching is not switched on or no job
@@ -399,7 +449,7 @@ export function JobOffersScreen() {
       ) : (
         <section aria-labelledby="open-offers">
           <h2 id="open-offers">Open offers ({offers.length})</h2>
-          <ul className="plain" data-testid="offer-list">
+          <ul className="grid wide-cards" data-testid="offer-list">
             {offers.map((offer) => (
               <li key={offer.id}>
                 <OfferCard offer={offer} nowMs={nowMs} openHref={`${ROUTES.offers}/${offer.id}`} />
@@ -411,7 +461,7 @@ export function JobOffersScreen() {
       {gone.length > 0 ? (
         <section aria-labelledby="gone-offers">
           <h2 id="gone-offers">No longer open</h2>
-          <ul className="plain" data-testid="gone-list">
+          <ul className="grid wide-cards" data-testid="gone-list">
             {gone.map(({ offer, state }) => (
               <li key={offer.id}>
                 <OfferCard offer={offer} nowMs={nowMs} closedState={state} />
@@ -420,6 +470,10 @@ export function JobOffersScreen() {
           </ul>
         </section>
       ) : null}
+      <p className="footnote" data-testid="pull-note">
+        Offers appear here while this page is open and it checks again every{' '}
+        {String(POLL_INTERVAL_MS / 1000)} seconds. Fixora does not send offer notifications yet.
+      </p>
     </>
   );
 }

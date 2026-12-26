@@ -175,7 +175,7 @@ test.describe('Credential alerts (mocked states)', () => {
       const alert = page.getByTestId('credential-alert');
       await expect(alert).toHaveCount(1);
       await expect(alert).toHaveAttribute('data-alert', 'expired');
-      await expect(alert).toContainText('Your licence FIXTURE_CODE has expired.');
+      await expect(alert).toContainText('Your licence Fixture code has expired.');
       await expect(page.getByTestId('eligibility-answer')).toHaveAttribute(
         'data-eligible',
         'false',

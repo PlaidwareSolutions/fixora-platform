@@ -34,9 +34,10 @@ import {
 } from '../lib/pending-intents';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
-import { OfferCard, when } from './job-offers';
+import { OfferCard, when, windowText } from './job-offers';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
+import { Sheet } from './sheet';
 import { StateView } from './state-view';
 
 /** The detail screen's whole state: a function of what the server said, plus what is in flight. */
@@ -90,30 +91,40 @@ const BACK = (
 
 function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
   return (
-    <section className="profile" aria-labelledby="assignment-heading" data-testid="assignment">
+    <section
+      className="profile job-card"
+      aria-labelledby="assignment-heading"
+      data-testid="assignment"
+    >
       <h3 id="assignment-heading">Your assignment</h3>
-      <dl>
-        <dt>Assigned at</dt>
-        <dd>
-          <time dateTime={assignment.assignedAt}>{when(assignment.assignedAt)}</time>
-        </dd>
-        <dt>Trade</dt>
-        <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
-        <dt>Area</dt>
-        <dd data-testid="assignment-area">{assignment.postalCode ?? 'Area not stated'}</dd>
+      <dl className="facts">
+        <div className="fact" data-icon="clock">
+          <dt>Assigned at</dt>
+          <dd>
+            <time dateTime={assignment.assignedAt}>{when(assignment.assignedAt)}</time>
+          </dd>
+        </div>
+        <div className="fact" data-icon="tools">
+          <dt>Trade</dt>
+          <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
+        </div>
+        <div className="fact" data-icon="pin">
+          <dt>Area</dt>
+          <dd data-testid="assignment-area">{assignment.postalCode ?? 'Area not stated'}</dd>
+        </div>
         {assignment.windows.length > 0 ? (
-          <>
+          <div className="fact" data-icon="calendar">
             <dt>Homeowner is available</dt>
             <dd>
               <ul className="plain">
                 {assignment.windows.map((w) => (
                   <li key={`${w.startsAt}|${w.endsAt}`} data-testid="assignment-window">
-                    {when(w.startsAt)} to {when(w.endsAt)}
+                    {windowText(w.startsAt, w.endsAt)}
                   </li>
                 ))}
               </ul>
             </dd>
-          </>
+          </div>
         ) : null}
       </dl>
       <p className="notice" data-testid="assignment-note">
@@ -437,87 +448,103 @@ function DetailContent({
   return (
     <>
       {BACK}
-      <OfferCard offer={offer} nowMs={nowMs} />
-      {sending ? (
-        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
-          <h2>{detail.action === 'accept' ? 'Sending your acceptance' : 'Sending your decline'}</h2>
-          <p>It is not confirmed yet. Wait for Fixora to answer.</p>
-        </section>
-      ) : null}
-      {detail.phase === 'unconfirmed' ? (
-        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
-          <h2>
-            {detail.action === 'accept'
-              ? 'We could not confirm your acceptance'
-              : 'We could not confirm your decline'}
-          </h2>
-          <p>
-            It is not final. Fixora may or may not have received it. Check with Fixora to find out;
-            this cannot create a second {detail.action === 'accept' ? 'assignment' : 'response'}.
-          </p>
-          <p>
-            <button type="button" onClick={handlers.check}>
-              Check with Fixora
-            </button>
-          </p>
-        </section>
-      ) : null}
-      {detail.phase === 'ready' && detail.offline === true ? (
-        <section
-          className="state"
-          data-state="accept_offline"
-          tabIndex={-1}
-          ref={focusRef}
-          data-testid="offline-refusal"
-        >
-          <h2>{OFFLINE_TITLE}</h2>
-          <p>{OFFLINE_BODY}</p>
-        </section>
-      ) : null}
-      {detail.phase === 'ready' && detail.blocked === true ? (
-        <p className="notice" data-testid="intent-blocked">
-          Another response to this offer has not been confirmed yet on this device. Reload the page
-          to check it.
-        </p>
-      ) : null}
-      {detail.phase === 'ready' && open ? (
-        detail.confirmingDecline ? (
-          <section
-            className="state"
-            data-state="confirm_decline"
-            role="group"
-            aria-labelledby="confirm-heading"
-            tabIndex={-1}
-            ref={focusRef}
-          >
-            <h2 id="confirm-heading">Decline this offer?</h2>
-            <p>Declining is final for this offer. No reason is asked for.</p>
-            <p>
-              <button type="button" onClick={handlers.confirmDecline}>
-                Confirm decline
-              </button>{' '}
-              <button type="button" onClick={handlers.keepOffer}>
-                Keep the offer
-              </button>
+      <div className="split">
+        <OfferCard offer={offer} nowMs={nowMs} />
+        <div>
+          {sending ? (
+            <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+              <h2>
+                {detail.action === 'accept' ? 'Sending your acceptance' : 'Sending your decline'}
+              </h2>
+              <p>It is not confirmed yet. Wait for Fixora to answer.</p>
+            </section>
+          ) : null}
+          {detail.phase === 'unconfirmed' ? (
+            <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+              <h2>
+                {detail.action === 'accept'
+                  ? 'We could not confirm your acceptance'
+                  : 'We could not confirm your decline'}
+              </h2>
+              <p>
+                It is not final. Fixora may or may not have received it. Check with Fixora to find
+                out; this cannot create a second{' '}
+                {detail.action === 'accept' ? 'assignment' : 'response'}.
+              </p>
+              <p>
+                <button type="button" onClick={handlers.check}>
+                  Check with Fixora
+                </button>
+              </p>
+            </section>
+          ) : null}
+          {detail.phase === 'ready' && detail.offline === true ? (
+            <section
+              className="state"
+              data-state="accept_offline"
+              tabIndex={-1}
+              ref={focusRef}
+              data-testid="offline-refusal"
+            >
+              <h2>{OFFLINE_TITLE}</h2>
+              <p>{OFFLINE_BODY}</p>
+            </section>
+          ) : null}
+          {detail.phase === 'ready' && detail.blocked === true ? (
+            <p className="notice" data-testid="intent-blocked">
+              Another response to this offer has not been confirmed yet on this device. Reload the
+              page to check it.
             </p>
-          </section>
-        ) : (
-          <p data-testid="offer-actions">
-            <button type="button" onClick={handlers.accept} data-testid="accept">
-              Accept this job
-            </button>{' '}
-            <button type="button" onClick={handlers.decline} data-testid="decline">
-              Decline
-            </button>
-          </p>
-        )
-      ) : null}
-      {detail.phase === 'ready' && !open ? (
-        <p className="notice" data-testid="not-open">
-          This offer is not open any more, so it cannot be accepted or declined. Fixora will confirm
-          its state when you reload.
-        </p>
-      ) : null}
+          ) : null}
+          {detail.phase === 'ready' && open ? (
+            detail.confirmingDecline ? (
+              <Sheet
+                state="confirm_decline"
+                titleId="confirm-heading"
+                title="Decline this offer?"
+                onDismiss={handlers.keepOffer}
+                focusRef={focusRef}
+              >
+                <p>Declining is final for this offer. No reason is asked for.</p>
+                <p className="stacked">
+                  <button type="button" onClick={handlers.confirmDecline}>
+                    Confirm decline
+                  </button>
+                  <button type="button" className="quiet" onClick={handlers.keepOffer}>
+                    Keep the offer
+                  </button>
+                </p>
+              </Sheet>
+            ) : (
+              <>
+                <p className="footnote">
+                  The job is yours once Fixora confirms your answer. You then set your arrival time
+                  from My jobs, inside the homeowner's times.
+                </p>
+                <p className="stacked" data-testid="offer-actions">
+                  <button type="button" onClick={handlers.accept} data-testid="accept">
+                    Accept this job
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={handlers.decline}
+                    data-testid="decline"
+                  >
+                    Decline
+                  </button>
+                </p>
+              </>
+            )
+          ) : null}
+          {detail.phase === 'ready' && !open ? (
+            <p className="notice" data-testid="not-open">
+              This offer is not open any more, so it cannot be accepted or declined. Fixora will
+              confirm its state when you reload.
+            </p>
+          ) : null}
+        </div>
+      </div>
     </>
   );
 }
@@ -716,6 +743,16 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
+
+  // the dialog closed without an answer: the focus goes back to the button that opened it
+  const asking = detail.phase === 'ready' && detail.confirmingDecline;
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking) {
+      document.querySelector<HTMLElement>('[data-testid="decline"]')?.focus();
+    }
+    wasAsking.current = asking;
+  }, [asking]);
 
   const start = useCallback(
     (action: OfferAction) => {

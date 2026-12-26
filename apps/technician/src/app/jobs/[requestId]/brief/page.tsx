@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 
 import { BriefScreen } from '../../../../components/brief';
+import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 
 /** `/jobs/[requestId]/brief`: the diagnostic brief of an assigned request, read-only, protected. */
@@ -10,7 +11,10 @@ export default function BriefPage() {
   const params = useParams<{ requestId: string }>();
   return (
     <Protected>
-      <h1>Diagnostic brief</h1>
+      <PageHead
+        title="Diagnostic brief"
+        lead="What Fixora knows about the problem before you arrive."
+      />
       <BriefScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );

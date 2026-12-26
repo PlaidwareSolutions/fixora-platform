@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { AppointmentView } from './appointments';
+import { loadNewTime, newTimeOf } from './visit-time';
+import { UTC_ZONE } from './zoned-time';
+
+const at = (time: string): string => `2030-01-05T${time}:00.000Z`;
+const visit = (id: string, start: string, end: string, state = 'CONFIRMED'): AppointmentView => ({
+  id,
+  state,
+  startsAt: at(start),
+  endsAt: at(end),
+  version: 1,
+  requestId: 'r1',
+  allowed: ['RESCHEDULE'],
+  disclosure: null,
+  timeZone: null,
+});
+const NOW = Date.parse('2030-01-01T00:00:00Z');
+const day = { startsAt: at('08:00'), endsAt: at('20:00') };
+const mine = visit('mine', '09:00', '11:00');
+const times = (answer: ReturnType<typeof newTimeOf>): string[] =>
+  answer.kind === 'choices'
+    ? answer.starts.map((s) => new Date(s).toISOString().slice(11, 16))
+    : [answer.kind];
+
+describe('the times a visit can move to', () => {
+  it("stay inside the homeowner's window, leave the current time out and let the visit's own time be reused", () => {
+    const home = [{ startsAt: at('09:00'), endsAt: at('12:00') }];
+    expect(times(newTimeOf(mine, home, [day], 120, UTC_ZONE, [mine], NOW))).toEqual([
+      '09:30',
+      '10:00',
+    ]);
+  });
+
+  it('another live appointment hides the times that overlap it; an ended one does not', () => {
+    const home = [{ startsAt: at('09:00'), endsAt: at('15:00') }];
+    const other = visit('other', '11:00', '13:00');
+    expect(times(newTimeOf(mine, home, [day], 120, UTC_ZONE, [mine, other], NOW))).toEqual([
+      '13:00',
+    ]);
+    const ended = visit('other', '11:00', '13:00', 'CANCELLED');
+    expect(times(newTimeOf(mine, home, [day], 120, UTC_ZONE, [mine, ended], NOW))).toContain(
+      '11:00',
+    );
+  });
+
+  it('each way of having no other time is named', () => {
+    const exact = [{ startsAt: at('09:00'), endsAt: at('11:00') }];
+    const none = (...args: Parameters<typeof newTimeOf>) => newTimeOf(...args);
+    expect(none(mine, exact, [day], 120, UTC_ZONE, [mine], NOW)).toEqual({
+      kind: 'none',
+      reason: 'only_current',
+    });
+    expect(none(mine, exact, [], 120, UTC_ZONE, [mine], NOW)).toEqual({
+      kind: 'none',
+      reason: 'no_overlap',
+    });
+    expect(none(mine, exact, [day], 120, UTC_ZONE, [], Date.parse(at('23:00')))).toEqual({
+      kind: 'none',
+      reason: 'no_homeowner_time',
+    });
+  });
+
+  it('a failed read is unknown, never "no time"', async () => {
+    const call = vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        failure: { kind: 'network', correlationId: 'c', message: '' },
+      }),
+    );
+    await expect(
+      loadNewTime(
+        { call } as never,
+        (read) => read(),
+        mine,
+        'c',
+        () => NOW,
+      ),
+    ).resolves.toEqual({ kind: 'unknown' });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+});

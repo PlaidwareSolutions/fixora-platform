@@ -85,7 +85,7 @@ Optional fields per event (`c` correlationId, `s` state, `k` code, `o` operation
 | `technician_profile_step_failed` | error | a profile step failed | s, c |
 | `job_offers_viewed`, `job_offer_opened` | funnel | the offer list, one offer, loaded | - |
 | `job_offer_accept_confirmed`, `job_offer_decline_confirmed` | funnel | an offer response was confirmed by Fixora | - |
-| `jobs_viewed`, `schedule_viewed`, `appointment_opened` | funnel | my jobs, the schedule, one appointment loaded | - |
+| `jobs_viewed`, `schedule_viewed`, `calendar_viewed`, `appointment_opened` | funnel | my jobs, the schedule, the week calendar, one appointment loaded | - |
 | `appointment_reschedule_confirmed`, `appointment_cancel_confirmed` | funnel | Fixora confirmed a reschedule, a cancellation | - |
 | `availability_saved` | funnel | Fixora saved the technician's availability | - |
 | `visit_time_opened`, `visit_time_confirmed` | funnel | the visit-time screen loaded; Fixora confirmed the time | - |

@@ -532,6 +532,72 @@ test.describe('Findings (mocked states)', () => {
     expect(reads).toBe(2);
   });
 
+  test('phone: the second tap of a double tap on Save never follows a link that moved under the finger; the confirmation is read, then the link works', async ({
+    page,
+    signInAs,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInAs('homeowner');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const posts = findingPosts(page);
+    await mock(page, {
+      record: async (route) => {
+        await held;
+        await answer(route, 200, recorded);
+      },
+    });
+    await openAndWrite(page);
+    const save = page.getByTestId('save-finding');
+    await save.scrollIntoViewIfNeeded();
+    const box = await save.boundingBox();
+    if (box === null) throw new Error('the Save button has no box');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    // the form is replaced at the first tap and the page moves up; whatever the layout, the link
+    // is put exactly where the finger is
+    await page.evaluate(
+      ([left, top]) => {
+        document.addEventListener(
+          'submit',
+          () => {
+            const link = document.querySelector<HTMLElement>('main a[href="/jobs"]');
+            link?.setAttribute(
+              'style',
+              `position:fixed;z-index:99;left:${String(left - 40)}px;top:${String(top - 22)}px;width:80px;height:44px`,
+            );
+          },
+          { once: true },
+        );
+      },
+      [x, y] as const,
+    );
+    await page.mouse.click(x, y);
+    await page.mouse.click(x, y);
+    await page.mouse.click(x, y); // and an impatient third
+    await expect(page.getByTestId('finding-result')).toContainText('Saving your finding');
+    expect(
+      await page.evaluate(
+        ([left, top]) =>
+          document.elementFromPoint(left, top)?.closest('a')?.getAttribute('href') ?? null,
+        [x, y] as const,
+      ),
+    ).toBe('/jobs');
+    // the message keeps the focus: pressing the link took nothing from it
+    await expect(page.getByTestId('finding-result')).toBeFocused();
+    release();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Finding saved. Fixora confirmed it.',
+    );
+    await expect(page).toHaveURL(new RegExp(`/jobs/${REQUEST}/findings$`));
+    expect(posts).toHaveLength(1);
+    await page.waitForTimeout(600); // a later tap is a new one
+    await page.mouse.click(x, y);
+    await expect(page).toHaveURL(/\/jobs$/);
+  });
+
   test('while a save is in flight no re-read is offered; the answer, not a stale "may or may not", is shown', async ({
     page,
     signInAs,

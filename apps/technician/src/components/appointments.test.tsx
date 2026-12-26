@@ -20,9 +20,9 @@ const row = (over: Partial<AppointmentView> = {}): AppointmentView => ({
 describe('the schedule row (FIX-TECH-004)', () => {
   it('shows the server window in UTC, the state in words and a link; never the address, contact or request id', () => {
     const html = renderToStaticMarkup(<AppointmentCard appointment={row()} />);
-    expect(html).toContain('Sat, Jan 5, 3:00 PM UTC');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 3:00 PM to 5:00 PM UTC');
     expect(html).toContain('dateTime="2030-01-05T15:00:00Z"');
-    expect(html).toContain('Scheduled.');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('Scheduled.');
     expect(html).toContain('href="/schedule/a1"');
     expect(html).not.toMatch(/Elm St|Pat|555-0100|REQUEST-ID|<button/);
   });

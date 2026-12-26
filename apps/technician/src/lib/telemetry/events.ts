@@ -69,6 +69,7 @@ export const TELEMETRY_EVENTS = Object.freeze({
   // FIX-TECH-004, 005, 020: jobs, schedule, appointment, availability, visit time
   jobs_viewed: funnel('my jobs loaded'),
   schedule_viewed: funnel('the schedule loaded'),
+  calendar_viewed: funnel('the week calendar loaded'),
   appointment_opened: funnel('one appointment loaded'),
   appointment_reschedule_confirmed: funnel('Fixora confirmed a reschedule'),
   appointment_cancel_confirmed: funnel('Fixora confirmed a cancellation'),

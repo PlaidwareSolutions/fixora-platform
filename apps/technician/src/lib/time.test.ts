@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { parseUtcInput, toUtcInput, whenUtc } from './time';
+import { dayOf, parseUtcInput, toUtcInput, whenHere, whenUtc } from './time';
 
 describe('times are UTC and say so (FIX-TECH-004 A1)', () => {
   it('formats an instant in UTC with the label, whatever the device zone', () => {
@@ -28,5 +28,31 @@ describe('times are UTC and say so (FIX-TECH-004 A1)', () => {
   it('round-trips an instant to its input text', () => {
     expect(toUtcInput('2030-01-05T15:00:00Z')).toBe('2030-01-05T15:00');
     expect(toUtcInput('nope')).toBe('');
+  });
+});
+
+describe('when something was recorded, and a day that is a day', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  it('names the zone of the clock it uses', async () => {
+    for (const [zone, text] of [
+      ['America/Chicago', 'Sat, Jan 5, 9:00 AM CST'],
+      ['UTC', 'Sat, Jan 5, 3:00 PM UTC'],
+    ] as const) {
+      vi.stubEnv('TZ', zone);
+      vi.resetModules();
+      const time = await import('./time');
+      expect(time.whenHere('2030-01-05T15:00:00Z')).toBe(text);
+    }
+    expect(whenHere('soon')).toBe('Time unavailable');
+  });
+  it('an expiry day never slips to the day before', async () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    vi.resetModules();
+    const time = await import('./time');
+    expect(time.dayOf('2030-01-05T00:00:00Z')).toBe('Jan 5, 2030');
+    expect(dayOf('')).toBe('Date unavailable');
   });
 });

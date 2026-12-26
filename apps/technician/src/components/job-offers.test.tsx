@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OfferView } from '../lib/offers';
 import { OfferCard } from './job-offers';
@@ -58,5 +58,28 @@ describe('OfferCard (FIX-TECH-002)', () => {
   it('renders no address, price, distance or earnings label', () => {
     const html = renderToStaticMarkup(<OfferCard offer={row()} nowMs={NOW} />);
     expect(html).not.toMatch(/street|address|\$|price|earn|distance|miles/i);
+  });
+});
+
+describe('an offered window in words', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  it('names its day once only when both ends are on it, under one zone name', async () => {
+    vi.stubEnv('TZ', 'America/Chicago');
+    vi.resetModules();
+    const { windowText } = await import('./job-offers');
+    expect(windowText('2030-01-05T15:00:00Z', '2030-01-05T17:00:00Z')).toBe(
+      'Sat, Jan 5, 9:00 AM to 11:00 AM CST',
+    );
+    // overnight: both days
+    expect(windowText('2030-01-06T04:00:00Z', '2030-01-06T07:00:00Z')).toBe(
+      'Sat, Jan 5, 10:00 PM CST to Sun, Jan 6, 1:00 AM CST',
+    );
+    // the clocks change inside it: both zone names
+    expect(windowText('2030-03-10T07:30:00Z', '2030-03-10T08:30:00Z')).toBe(
+      'Sun, Mar 10, 1:30 AM CST to Sun, Mar 10, 3:30 AM CDT',
+    );
   });
 });

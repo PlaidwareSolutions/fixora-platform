@@ -66,7 +66,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
     <>
       {failure === undefined ? null : <StateView state={failure} />}
       {offers.has('fixture') ? (
-        <form onSubmit={submit(() => ({ method: 'fixture', token }))}>
+        <form className="sign-in" onSubmit={submit(() => ({ method: 'fixture', token }))}>
           <label htmlFor={`${idPrefix}-fixture-token`}>Test sign-in token (development only)</label>
           <input
             id={`${idPrefix}-fixture-token`}
@@ -85,7 +85,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
       ) : null}
       {offers.has('email_code') ? (
         codeSent ? (
-          <form onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}>
+          <form
+            className="sign-in"
+            onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}
+          >
             <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
             <input
               id={`${idPrefix}-code`}
@@ -102,17 +105,20 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
               Continue
             </button>
             {resent ? <p role="status">We sent a new code to {email}.</p> : null}
-            <p>
-              <button type="button" disabled={busy} onClick={resend}>
+            <p className="actions">
+              <button type="button" className="quiet" disabled={busy} onClick={resend}>
                 Send a new code
               </button>{' '}
-              <button type="button" disabled={busy} onClick={changeEmail}>
+              <button type="button" className="quiet" disabled={busy} onClick={changeEmail}>
                 Use a different email
               </button>
             </p>
           </form>
         ) : (
-          <form onSubmit={submit(() => ({ method: 'email_code', step: 'send', email }))}>
+          <form
+            className="sign-in"
+            onSubmit={submit(() => ({ method: 'email_code', step: 'send', email }))}
+          >
             <label htmlFor={`${idPrefix}-email`}>Email</label>
             <input
               id={`${idPrefix}-email`}

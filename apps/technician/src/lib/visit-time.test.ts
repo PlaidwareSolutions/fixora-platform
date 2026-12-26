@@ -169,13 +169,24 @@ describe('the offered starts (lead ruling items 1 and 3)', () => {
       120,
       at('2030-01-05T14:45:00Z'),
     );
-    // review m4: the meeting's own (clipped) start and its latest fitting start are offered too
+    // review m4: its latest fitting start is offered too; "now" itself never is (next test)
     expect(offer.kind === 'starts' && offer.starts.map((s) => new Date(s).toISOString())).toEqual([
-      '2030-01-05T14:45:00.000Z',
       '2030-01-05T15:00:00.000Z',
       '2030-01-05T15:30:00.000Z',
       '2030-01-05T16:00:00.000Z',
     ]);
+  });
+
+  it('a window already open starts at the next half-hour mark, never at the present moment', () => {
+    const first = (now: string) => {
+      const offer = offerStarts(home, open, 120, at(now));
+      return offer.kind === 'starts' ? new Date(offer.starts[0] ?? 0).toISOString() : offer.kind;
+    };
+    expect(first('2030-01-05T14:43:29.829Z')).toBe('2030-01-05T15:00:00.000Z');
+    // exactly on a mark: that start is past by the time it is sent
+    expect(first('2030-01-05T14:30:00.000Z')).toBe('2030-01-05T15:00:00.000Z');
+    // no later start fits any more
+    expect(first('2030-01-05T16:00:00.001Z')).toBe('no_fit');
   });
 
   it('review m4: a meeting off the step marks that holds exactly one window offers it, never no_fit', () => {

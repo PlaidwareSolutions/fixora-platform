@@ -52,7 +52,7 @@ export function zoneOf(stated: string | null | undefined): Zone {
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
-function format(zone: Zone, kind: 'when' | 'day' | 'clock'): Intl.DateTimeFormat {
+function format(zone: Zone, kind: 'when' | 'day' | 'clock' | 'plain'): Intl.DateTimeFormat {
   const key = `${zone.id}|${kind}`;
   let found = formats.get(key);
   if (found === undefined) {
@@ -68,7 +68,7 @@ function format(zone: Zone, kind: 'when' | 'day' | 'clock'): Intl.DateTimeFormat
               hour: 'numeric',
               minute: '2-digit',
               timeZone: zone.id,
-              timeZoneName: 'short',
+              ...(kind === 'plain' ? {} : { timeZoneName: 'short' as const }),
             };
     found = new Intl.DateTimeFormat('en-US', options);
     formats.set(key, found);
@@ -97,6 +97,36 @@ export function dayIn(iso: string, zone: Zone): string {
 export function clockIn(iso: string, zone: Zone): string {
   const at = parse(iso);
   return at === undefined ? 'Time unavailable' : format(zone, 'clock').format(at);
+}
+
+/**
+ * A window in words: "Sat, Jan 5, 9:00 AM" and "11:00 AM CST" when both ends are on one local day and
+ * under one zone abbreviation; else each end in full, so a window over midnight or a clock change
+ * still reads truthfully.
+ */
+export function rangeIn(startsAt: string, endsAt: string, zone: Zone): readonly [string, string] {
+  const from = parse(startsAt);
+  const to = parse(endsAt);
+  const short = (at: Date): string | undefined =>
+    format(zone, 'clock')
+      .formatToParts(at)
+      .find((part) => part.type === 'timeZoneName')?.value;
+  if (
+    from !== undefined &&
+    to !== undefined &&
+    localDateKey(from.getTime(), zone.id) === localDateKey(to.getTime(), zone.id) &&
+    short(from) === short(to)
+  ) {
+    return [format(zone, 'plain').format(from), clockIn(endsAt, zone)];
+  }
+  return [whenIn(startsAt, zone), whenIn(endsAt, zone)];
+}
+
+/** The same window without its day, for a page that already names it: "9:00 AM to 11:00 AM CST". */
+export function clockRangeIn(startsAt: string, endsAt: string, zone: Zone): string {
+  const [from, to] = rangeIn(startsAt, endsAt, zone);
+  const day = `${dayIn(startsAt, zone)}, `;
+  return `${from.startsWith(day) ? from.slice(day.length) : from} to ${to}`;
 }
 
 export interface LocalTime {

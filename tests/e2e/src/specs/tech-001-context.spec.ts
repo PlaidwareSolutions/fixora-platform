@@ -244,6 +244,39 @@ test('an outage on the self read is a retryable error, never "no technician prof
   await expect(page.getByTestId('service-profile')).toHaveText('Approved');
 });
 
+test('phone: a failed or waiting read of the profile still leads to the sections that are not in the bottom bar', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await mockContext(page, {
+    self: async (route) => {
+      await held;
+      await answer(route, 503, error('DATABASE_UNAVAILABLE'));
+    },
+  });
+  const ways = async () => {
+    for (const name of ['Availability', 'Credentials', 'Earnings', 'Sync']) {
+      await expect(page.locator('main').getByRole('link', { name, exact: true })).toBeVisible();
+    }
+  };
+  await page.goto('/home');
+  await expect(page.locator('main [data-state="loading"]')).toBeVisible();
+  await ways();
+  release();
+  await expect(page.locator('main [data-state="unavailable"]')).toBeVisible();
+  await ways();
+  await checkAccessibility();
+  await page.locator('main').getByRole('link', { name: 'Earnings', exact: true }).click();
+  await expect(page).toHaveURL(/\/earnings$/);
+});
+
 test('a technician not found (unclaimed slot) in an organization is the "no profile" state', async ({
   page,
   signInAs,

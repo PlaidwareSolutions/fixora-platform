@@ -49,7 +49,7 @@ describe('the alerts (FIX-TECH-014 AC-1, D-4, D-9)', () => {
     expect(out).toContain('data-alert="expired"');
     expect(out).toContain('Your profile is suspended');
     expect(out).toContain('Fixora has placed a block on your profile');
-    expect(out).toContain('Your licence <code>FIXTURE_CODE</code> has');
+    expect(out).toContain('Your licence <strong>Fixture code</strong> has');
     expect(out).not.toContain('role="alert"');
   });
 
@@ -67,6 +67,7 @@ describe('the eligibility answer (D-6)', () => {
   it('Yes only when the server says eligible', () => {
     const out = answer(view());
     expect(out).toContain('data-eligible="true"');
+    expect(out).toContain('data-yes="true"');
     expect(out).toContain('Yes, Fixora says you can.');
     expect(out).not.toContain('eligibility-reasons');
   });
@@ -76,6 +77,7 @@ describe('the eligibility answer (D-6)', () => {
       view({ eligible: false, reasons: ['CREDENTIAL_NOT_CURRENT', 'SOMETHING_NEW'] }),
     );
     expect(out).toContain('data-eligible="false"');
+    expect(out).toContain('data-yes="false"');
     expect(out).toContain('No, Fixora says not now.');
     expect(out).toContain('aria-label="Why not"');
     expect(out.indexOf('data-reason="CREDENTIAL_NOT_CURRENT"')).toBeLessThan(
@@ -96,7 +98,7 @@ describe('the eligibility answer (D-6)', () => {
 });
 
 describe('the credential list', () => {
-  it('each credential with its kind, code, status words and the expiry date in UTC; no document', () => {
+  it('each credential with its kind, code, status words and the expiry day; no document', () => {
     const out = list(
       view({
         credentials: [
@@ -108,7 +110,7 @@ describe('the credential list', () => {
     expect(out.match(/data-testid="credential-row"/g)).toHaveLength(2);
     expect(out).toContain('Licence');
     expect(out).toContain('>Not accepted<');
-    expect(out).toContain('expiry date Sat, Jan 5, 12:00 AM UTC');
+    expect(out).toContain('expiry date Jan 5, 2030');
     expect(out.match(/credential-expiry/g)).toHaveLength(1);
     expect(out).not.toMatch(/href|<a |<img/);
   });

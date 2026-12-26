@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
+import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 import { VisitTimeScreen } from '../../../../components/visit-time';
 
@@ -10,7 +11,7 @@ export default function VisitTimePage() {
   const params = useParams<{ requestId: string }>();
   return (
     <Protected>
-      <h1>Set the visit time</h1>
+      <PageHead title="Set the visit time" lead="A time the homeowner and you both have free." />
       <VisitTimeScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );

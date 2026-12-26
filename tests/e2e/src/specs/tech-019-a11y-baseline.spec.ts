@@ -254,7 +254,7 @@ const SCREENS: readonly Screen[] = [
     path: (j) => `/schedule/${j.appointmentId ?? ''}`,
     ready: 'main h1',
     marker:
-      '[data-testid="appointment"] [data-testid="appointment-state"]:text-is("Marked arrived.")',
+      '[data-testid="appointment"] [data-testid="appointment-state"]:has-text("Marked arrived.")',
   },
   {
     page: '/credentials',

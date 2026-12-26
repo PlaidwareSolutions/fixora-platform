@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { AvailabilityView } from '../lib/availability';
+import { whenHere } from '../lib/time';
 import { type Editor, EditorBody, announcementOf, takesFocus } from './availability';
 
 const view: AvailabilityView = {
@@ -26,8 +27,17 @@ describe('the availability editor (FIX-TECH-004, OD-W4-11)', () => {
   it('shows what the server holds, in UTC, and an editor labelled UTC', () => {
     const out = html({ phase: 'ready' });
     expect(out).toContain('What Fixora holds for you now');
-    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
+    expect(out.replace(/<[^>]+>/g, '')).toMatch(/Sat, Jan 5, 3:00 PM to \d+:00 PM UTC/);
     expect(out).toContain('Window 1 starts (UTC)');
+    // once under what Fixora holds and once under what is typed, on the reader's own clock
+    const clock = `On your clock: ${whenHere('2030-01-05T15:00:00Z')} to ${whenHere('2030-01-05T19:00:00Z')}`;
+    expect(out.replace(/<[^>]+>/g, '').split(clock)).toHaveLength(3);
+  });
+  it('a half-typed window has no time on the clock yet', () => {
+    const out = html({ phase: 'ready' }, { ...view, windows: [] }, [
+      { start: '2030-01-05T15:00', end: '' },
+    ]);
+    expect(out).not.toContain('On your clock');
     expect(out).toContain('Saving replaces');
   });
   it('an empty server list says only that none is held, never a policy', () => {

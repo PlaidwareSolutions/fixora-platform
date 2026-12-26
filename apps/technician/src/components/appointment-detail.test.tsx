@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { Settled } from '../lib/appointment-actions';
 import type { AppointmentView } from '../lib/appointments';
 import { createActionIntentStore } from '../lib/action-intents';
+import type { NewTime } from '../lib/visit-time';
+import { UTC_ZONE } from '../lib/zoned-time';
 import {
   type Detail,
   DetailBody,
@@ -44,8 +46,8 @@ describe('the appointment detail (FIX-TECH-004)', () => {
   it('shows window, state and area; with no server section there is no address, contact or action', () => {
     const out = html(ready());
     expect(out).toContain('Arrival window (<span data-testid="appointment-zone">UTC</span>)');
-    expect(out).toContain('Sat, Jan 5, 3:00 PM UTC');
-    expect(out).toContain('Scheduled.');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 3:00 PM to 5:00 PM UTC');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Scheduled.');
     expect(out).toContain('77406');
     expect(out).toContain('No address or contact is shown here.');
     expect(out).not.toMatch(/has not sent/);
@@ -58,7 +60,7 @@ describe('the appointment detail (FIX-TECH-004)', () => {
   it('FIX-TECH-020: with the zone the single read states, the window is shown in it and named', () => {
     const out = html(ready(appt({ timeZone: 'America/Chicago' })));
     expect(out).toContain('Central Time (America/Chicago)');
-    expect(out).toContain('Sat, Jan 5, 9:00 AM CST');
+    expect(out.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(out).not.toContain('Times are in UTC');
   });
   it('draws no brief link, and does not crash, when the request id is not a UUID', () => {
@@ -137,14 +139,22 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const invalid = settled({ kind: 'window_invalid' });
     expect(invalid).toContain('did not accept that window');
     expect(invalid).not.toMatch(/too soon|too far|short|lead/i);
+    // a known cause, in the words of the visit-time form; without one nothing is claimed
+    expect(settled({ kind: 'window_invalid', cause: 'window_past' })).toContain(
+      'had already passed when Fixora checked it. Nothing was changed.',
+    );
+    expect(settled({ kind: 'window_invalid', cause: 'window_outside_availability' })).toContain(
+      'inside your availability as Fixora holds it',
+    );
+    expect(invalid).toContain('It does not say why here. Nothing was changed.');
     const changed = settled({ kind: 'changed', appointment: appt({ state: 'CANCELLED' }) });
     expect(changed).toContain('Fixora did not accept that request');
     expect(changed).not.toContain('This appointment changed');
-    expect(changed).toContain('Cancelled.');
+    expect(changed.replace(/<[^>]+>/g, '')).toContain('Cancelled.');
     expect(changed).not.toMatch(/because (you|the homeowner)|homeowner cancelled/i);
     const done = settled({ kind: 'cancelled', appointment: appt({ state: 'CANCELLED' }) });
     expect(done).toContain('Cancelled. Fixora confirmed it.');
-    expect(done).toContain('Cancelled.');
+    expect(done).toContain('data-testid="appointment-state">Cancelled<');
   });
   it('announces states through a mounted live region and moves focus when controls are replaced', () => {
     expect(html({ phase: 'loading' })).toContain('data-testid="live-region"');
@@ -152,6 +162,19 @@ describe('the appointment detail (FIX-TECH-004)', () => {
       'not confirmed',
     );
     expect(announcementOf(ready())).toBe('');
+    const moving = (newTime?: NewTime) =>
+      announcementOf({
+        phase: 'ready',
+        appointment: appt(),
+        form: 'reschedule',
+        ...(newTime === undefined ? {} : { newTime }),
+      });
+    expect(moving({ kind: 'loading' })).toContain('Reading the times you can choose.');
+    expect(moving({ kind: 'choices', starts: [1], arrival: 120, zone: UTC_ZONE })).toContain(
+      'The times you can choose are on the page.',
+    );
+    expect(moving({ kind: 'none', reason: 'all_busy' })).toContain('no other time to choose');
+    expect(moving()).toContain('Type the new time in UTC.');
     expect(takesFocus(ready())).toBe(false);
     expect(takesFocus({ phase: 'sending', appointment: appt(), action: 'cancel' })).toBe(true);
     // in-session unconfirmed takes focus; the same state shown from a stored intent on first load does not

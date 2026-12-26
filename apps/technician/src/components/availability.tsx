@@ -21,11 +21,13 @@ import {
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
-import { toUtcInput, whenUtc } from '../lib/time';
+import { parseUtcInput, toUtcInput, whenHere } from '../lib/time';
+import { UTC_ZONE } from '../lib/zoned-time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { TimeRange } from './time-range';
 
 /** What the last save attempt came to; the screen never claims more than the code proves. */
 export type Notice =
@@ -136,6 +138,22 @@ function NoticeView({
   );
 }
 
+/** A window that is held and typed in UTC, said once more on the reader's own clock, as help only. */
+function OnThisClock({
+  startsAt,
+  endsAt,
+}: {
+  readonly startsAt: string | undefined;
+  readonly endsAt: string | undefined;
+}) {
+  if (startsAt === undefined || endsAt === undefined) return null;
+  return (
+    <p className="row-note" data-testid="on-this-clock">
+      On your clock: {whenHere(startsAt)} to {whenHere(endsAt)}
+    </p>
+  );
+}
+
 /** The presentational body of one editor (static-markup testable). */
 export function EditorBody(props: {
   readonly editor: Editor;
@@ -184,26 +202,46 @@ export function EditorBody(props: {
       <section aria-labelledby="held-heading" data-testid="held">
         <h3 id="held-heading">What Fixora holds for you now</h3>
         {view.windows.length === 0 ? (
-          <p data-testid="held-empty">Fixora holds no availability windows for you.</p>
+          <div className="empty">
+            <span className="icon-chip" data-icon="history" aria-hidden="true" />
+            <p data-testid="held-empty">Fixora holds no availability windows for you.</p>
+          </div>
         ) : (
-          <ul className="plain" data-testid="held-list">
+          <ul className="rows" data-testid="held-list">
             {view.windows.map((w) => (
               <li key={`${w.startsAt}|${w.endsAt}`} data-testid="held-window">
-                <time dateTime={w.startsAt}>{whenUtc(w.startsAt)}</time> to{' '}
-                <time dateTime={w.endsAt}>{whenUtc(w.endsAt)}</time>
+                <span className="icon-chip" data-icon="history" aria-hidden="true" />
+                <div className="row-text">
+                  <p className="row-title">
+                    <TimeRange startsAt={w.startsAt} endsAt={w.endsAt} zone={UTC_ZONE} />
+                  </p>
+                  <OnThisClock startsAt={w.startsAt} endsAt={w.endsAt} />
+                </div>
               </li>
             ))}
           </ul>
         )}
       </section>
       {editor.phase === 'sending' ? (
-        <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
+        <section
+          className="state"
+          data-state="sending"
+          data-icon="sync"
+          tabIndex={-1}
+          ref={focusRef}
+        >
           <h3>Saving your availability</h3>
           <p>It is not confirmed yet. Wait for Fixora to answer.</p>
         </section>
       ) : null}
       {editor.phase === 'unconfirmed' ? (
-        <section className="state" data-state="unconfirmed" tabIndex={-1} ref={focusRef}>
+        <section
+          className="state"
+          data-state="unconfirmed"
+          data-icon="alert"
+          tabIndex={-1}
+          ref={focusRef}
+        >
           <h3>We could not confirm your availability</h3>
           <p>
             It is not final. Fixora may or may not have received it. Check with Fixora to find out;
@@ -229,36 +267,42 @@ export function EditorBody(props: {
           }}
         >
           <h3 id="edit-heading">Your windows</h3>
-          <p>
+          <p className="help">
             Enter times in UTC: Fixora does not send your market's time zone yet. Saving replaces
             the whole list.
           </p>
-          <ul className="plain" data-testid="draft-list">
+          <ul className="plain windows" data-testid="draft-list">
             {draft.map((row, index) => (
               <li key={index} data-testid="draft-row">
-                <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts (UTC)</label>
-                <input
-                  id={`start-${String(index)}`}
-                  type="datetime-local"
-                  value={row.start}
-                  disabled={busy}
-                  onChange={(e) => {
-                    handlers.edit(index, 'start', e.target.value);
-                  }}
-                />
-                <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends (UTC)</label>
-                <input
-                  id={`end-${String(index)}`}
-                  type="datetime-local"
-                  value={row.end}
-                  disabled={busy}
-                  onChange={(e) => {
-                    handlers.edit(index, 'end', e.target.value);
-                  }}
-                />
+                <div>
+                  <label htmlFor={`start-${String(index)}`}>Window {index + 1} starts (UTC)</label>
+                  <input
+                    id={`start-${String(index)}`}
+                    type="datetime-local"
+                    value={row.start}
+                    disabled={busy}
+                    onChange={(e) => {
+                      handlers.edit(index, 'start', e.target.value);
+                    }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`end-${String(index)}`}>Window {index + 1} ends (UTC)</label>
+                  <input
+                    id={`end-${String(index)}`}
+                    type="datetime-local"
+                    value={row.end}
+                    disabled={busy}
+                    onChange={(e) => {
+                      handlers.edit(index, 'end', e.target.value);
+                    }}
+                  />
+                </div>
+                <OnThisClock startsAt={parseUtcInput(row.start)} endsAt={parseUtcInput(row.end)} />
                 <p>
                   <button
                     type="button"
+                    className="quiet"
                     disabled={busy}
                     onClick={() => {
                       handlers.remove(index);
@@ -273,6 +317,7 @@ export function EditorBody(props: {
           <p>
             <button
               type="button"
+              className="quiet"
               onClick={handlers.add}
               disabled={busy || draft.length >= MAX_WINDOWS}
               data-testid="add-window"
@@ -280,11 +325,16 @@ export function EditorBody(props: {
               Add a window
             </button>
           </p>
-          <p>
+          <p className="actions">
             <button type="submit" disabled={busy || !dirty} data-testid="save">
               Save availability
             </button>{' '}
-            <button type="button" onClick={handlers.discard} disabled={busy || !dirty}>
+            <button
+              type="button"
+              className="quiet"
+              onClick={handlers.discard}
+              disabled={busy || !dirty}
+            >
               Discard changes
             </button>
           </p>
@@ -543,7 +593,12 @@ export function AvailabilityScreen() {
   }
   if (result.data.kind === 'none') {
     return (
-      <section className="state" data-state="no_technician_profile" aria-labelledby="no-profile">
+      <section
+        className="state"
+        data-state="no_technician_profile"
+        data-icon="account"
+        aria-labelledby="no-profile"
+      >
         <h2 id="no-profile">No technician profile</h2>
         <p>There is no technician profile for your account, so there is no availability to set.</p>
       </section>
