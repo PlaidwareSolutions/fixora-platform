@@ -21,7 +21,7 @@ import {
 } from '../lib/availability';
 import { type TechnicianProfile, loadTechnicianContext } from '../lib/context';
 import { type OwnerRefusal, ownerAllows } from '../lib/owner';
-import { toUtcInput } from '../lib/time';
+import { parseUtcInput, toUtcInput, whenHere } from '../lib/time';
 import { UTC_ZONE } from '../lib/zoned-time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
@@ -138,6 +138,22 @@ function NoticeView({
   );
 }
 
+/** A window that is held and typed in UTC, said once more on the reader's own clock, as help only. */
+function OnThisClock({
+  startsAt,
+  endsAt,
+}: {
+  readonly startsAt: string | undefined;
+  readonly endsAt: string | undefined;
+}) {
+  if (startsAt === undefined || endsAt === undefined) return null;
+  return (
+    <p className="row-note" data-testid="on-this-clock">
+      On your clock: {whenHere(startsAt)} to {whenHere(endsAt)}
+    </p>
+  );
+}
+
 /** The presentational body of one editor (static-markup testable). */
 export function EditorBody(props: {
   readonly editor: Editor;
@@ -199,6 +215,7 @@ export function EditorBody(props: {
                   <p className="row-title">
                     <TimeRange startsAt={w.startsAt} endsAt={w.endsAt} zone={UTC_ZONE} />
                   </p>
+                  <OnThisClock startsAt={w.startsAt} endsAt={w.endsAt} />
                 </div>
               </li>
             ))}
@@ -281,6 +298,7 @@ export function EditorBody(props: {
                     }}
                   />
                 </div>
+                <OnThisClock startsAt={parseUtcInput(row.start)} endsAt={parseUtcInput(row.end)} />
                 <p>
                   <button
                     type="button"

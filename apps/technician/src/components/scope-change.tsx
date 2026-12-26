@@ -48,7 +48,7 @@ import {
   deviceScopeChangeIntentStore,
 } from '../lib/scope-change-intents';
 import { type TextProblem, textProblem } from '../lib/text-bound';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
@@ -379,7 +379,7 @@ function OutcomeView({
 }
 
 function When({ at }: { readonly at: string }) {
-  return <time dateTime={at}>{whenUtc(at)}</time>;
+  return <time dateTime={at}>{whenHere(at)}</time>;
 }
 
 /** The current authorised scope as Fixora holds it. */

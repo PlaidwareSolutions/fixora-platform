@@ -48,7 +48,7 @@ import {
   deviceScopeIntentStore,
 } from '../lib/scope-intents';
 import { type TextProblem, textProblem } from '../lib/text-bound';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
@@ -367,7 +367,7 @@ function VersionText({ version }: { readonly version: ScopeVersionView }) {
       </p>
       <VersionPrice price={version.price} testId="scope-version-price" />
       <p className="notice">
-        Recorded <time dateTime={version.recordedAt}>{whenUtc(version.recordedAt)}</time>
+        Recorded <time dateTime={version.recordedAt}>{whenHere(version.recordedAt)}</time>
       </p>
     </>
   );

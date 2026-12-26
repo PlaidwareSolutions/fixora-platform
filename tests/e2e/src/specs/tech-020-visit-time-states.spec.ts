@@ -278,7 +278,9 @@ test.describe('My jobs (mocked states)', () => {
     await expect(cards.nth(2).getByTestId('job-visit')).toHaveText(
       'No visit time can be set from here right now.',
     );
-    await expect(cards.nth(0).getByTestId('job-window')).toContainText('Sat, Jan 5, 2:00 PM to 6:00 PM UTC');
+    await expect(cards.nth(0).getByTestId('job-window')).toContainText(
+      'Sat, Jan 5, 2:00 PM to 6:00 PM UTC',
+    );
     expect(await page.locator('main').innerText()).not.toMatch(/99999999|bbbbbbbb|88888888/);
     await checkAccessibility();
   });

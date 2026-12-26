@@ -39,7 +39,7 @@ import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
-import { whenUtc } from '../lib/time';
+import { whenHere } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -403,7 +403,7 @@ function QueuedView({
         </p>
       )}
       <p>
-        Kept since <time dateTime={operation.created_at}>{whenUtc(operation.created_at)}</time>{' '}
+        Kept since <time dateTime={operation.created_at}>{whenHere(operation.created_at)}</time>{' '}
         (this device’s clock)
       </p>
       {blocked === true ? (
@@ -459,8 +459,8 @@ function FindingItem({
         {finding.text}
       </p>
       <p className="notice">
-        Observed <time dateTime={finding.observedAt}>{whenUtc(finding.observedAt)}</time>; recorded{' '}
-        <time dateTime={finding.recordedAt}>{whenUtc(finding.recordedAt)}</time>
+        Observed <time dateTime={finding.observedAt}>{whenHere(finding.observedAt)}</time>; recorded{' '}
+        <time dateTime={finding.recordedAt}>{whenHere(finding.recordedAt)}</time>
       </p>
       {finding.corrects === null ? null : (
         <p className="notice" data-testid="finding-corrects">
@@ -513,8 +513,8 @@ function FindingForm({
       </h3>
       {correcting === undefined ? null : (
         <p data-testid="finding-correcting">
-          You are correcting your finding observed {whenUtc(correcting.observedAt)}. The earlier one
-          stays in the history, marked as corrected.{' '}
+          You are correcting your finding observed {whenHere(correcting.observedAt)}. The earlier
+          one stays in the history, marked as corrected.{' '}
           <button
             type="button"
             className="quiet"

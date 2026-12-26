@@ -122,7 +122,7 @@ test.describe.serial('FIX-TECH-014: credential alerts against the real server', 
     const full = page.getByTestId('credential-status');
     await expect(full.getByTestId('eligibility-answer')).toHaveAttribute('data-eligible', 'true');
     await expect(full.getByTestId('credential-row')).toHaveCount(1);
-    await expect(full.getByTestId('credential-row')).toContainText(FULFILLMENT_CREDENTIAL);
+    await expect(full.getByTestId('credential-row')).toContainText('Fixture trade licence');
     await expect(full.getByTestId('credential-state')).toHaveText('Verified');
     await expect(full.getByTestId('credential-alerts')).toHaveCount(0);
     await checkAccessibility();

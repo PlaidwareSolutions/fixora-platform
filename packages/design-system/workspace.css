@@ -109,9 +109,10 @@
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round' d='M12 5v14M5 12h14'/%3E%3C/svg%3E");
 }
 
-/* the menu: one list, its entries with their picture */
-.workspace header.shell li[data-icon] > a::before,
-.workspace header.shell li[data-icon] > button::before {
+/* the menu: one list, its entries with their picture. A `dock` link is drawn by theme.css: it has
+   its own look in the bottom bar of a phone */
+.workspace header.shell li[data-icon]:not(.dock) > a::before,
+.workspace header.shell li[data-icon]:not(.dock) > button::before {
   content: '';
   flex: none;
   width: 1.25rem;
@@ -119,14 +120,21 @@
   background: currentcolor;
   mask: var(--icon) center / contain no-repeat;
 }
-.workspace header.shell li > a[aria-current] {
+.workspace header.shell li:not(.dock) > a[aria-current] {
   background: var(--accent);
   color: var(--on-accent);
 }
 /* the current entry is filled with the accent, so its ring is the colour of its words, drawn inside */
-.workspace header.shell li > a[aria-current]:focus-visible {
+.workspace header.shell li:not(.dock) > a[aria-current]:focus-visible {
   outline-color: var(--on-accent);
   outline-offset: -5px;
+}
+/* a `dock` link is filled the same way wherever it is not in the bottom bar (18rem to 48rem) */
+@media (max-width: 17.99rem), (min-width: 48rem) {
+  .workspace header.shell li.dock > a[aria-current]:focus-visible {
+    outline-color: var(--on-accent);
+    outline-offset: -5px;
+  }
 }
 /* narrow window: the bottom bar where there is one; else a button opens the menu as a card */
 .menu-button {
@@ -142,11 +150,14 @@
     align-items: center;
     padding: 0.25rem 1rem;
   }
+  /* where the longest word and the button do not fit side by side (enlarged text), the button takes
+     the next line: a word is broken only when it is wider than the window itself */
   .workspace .brand:has(+ .menu-button) {
-    flex: 1;
+    flex: 1 1 min-content;
+    max-width: 100%;
     min-width: 0;
     font-size: 1.25rem;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     white-space: normal;
     line-height: 1.15;
   }
@@ -288,6 +299,10 @@
   max-width: 44rem;
   margin: 0.375rem 0 0;
   color: var(--muted);
+}
+/* a button that follows a field stands clear of it; `.actions` and any class of a screen still win */
+:where(main) :where(input, select, textarea, fieldset, table, .fields, .card) + :where(button) {
+  margin-top: 1rem;
 }
 .actions {
   display: flex;
