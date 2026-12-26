@@ -173,6 +173,7 @@ import { SUPPLY_POLICY_DEFINITIONS } from '../supply-policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 import { assertLocalTestRun } from './e2e-guard.js';
+import { E2E_ENTRY_CLIENT_KEY, createE2ePayments } from './e2e-payments.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -999,6 +1000,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     retry: engagementWorker.retryDeliveryJob,
   } as const;
   const operationsIntake = createOperationsCaseIntake({ outbox, logger });
+  const payments = createE2ePayments();
   const server = createApiServer({
     router: createRouter(
       apiRoutes(
@@ -1068,9 +1070,10 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             }),
           },
           // FIX-TECH-013: the Commerce routes as the bootstrap composes them: Commerce itself on the
-          // request pool, its ports on the decision pool. No payment provider is composed (OD-W6-17) and no Commerce policy version is
-          // declared here, so every payment command fails closed exactly as in the bootstrap; the
-          // technician's earnings read (getMyEarnings) is the route the browser journey exercises
+          // request pool, its ports on the decision pool. FIX-HO-013 H-3: the payment provider is the
+          // scripted fake (`e2e-payments.ts`), which answers only what a spec set beforehand. No
+          // Commerce policy version is declared here, so a charge, a refund and a payout release
+          // still fail closed exactly as in the bootstrap
           commerce: {
             application: composeCommerceApplication({
               database,
@@ -1093,6 +1096,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               workOrderClaims: createWorkOrderClaimsAdapter(
                 createOpenClaimStateReader({ database: decisionDatabase, logger }),
               ),
+              providers: payments.providers,
+              entryClientKey: E2E_ENTRY_CLIENT_KEY,
               payeeCompanies: createPayeeCompanyAdapter(fulfillmentSupply),
               technicianWork: createTechnicianWorkAdapter({
                 supply: fulfillmentSupply,
@@ -1839,6 +1844,16 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           }
           serviceConsumers = body.on ? [...serviceWorker.consumers] : [];
           send(response, 204, {});
+          return;
+        }
+        // FIX-HO-013 H-3: the scripted payment provider's next answer, and what it was asked to hold
+        if (request.method === 'POST' && url.pathname === '/payments/answer') {
+          const set = payments.answerNext(await readJson(request));
+          send(response, set === undefined ? 400 : 201, set ?? {});
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/payments/holds') {
+          send(response, 200, { holds: payments.holdsAsked(), raises: payments.raisesAsked() });
           return;
         }
         // FIX-VS-008 Part 2a: the worker's Home learning consumers on or off (off by default), with

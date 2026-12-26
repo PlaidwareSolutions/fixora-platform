@@ -8,6 +8,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { isCaptureAttempt, isChargeReported, itemsAbout, tookNothing } from './capture-attempts.js';
+import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -73,6 +74,7 @@ async function isLastSignOfReportedCharge(
  * Whether `item` is the last thing that shows this request to a person. Read under the request's lock:
  *
  * - a hold or a charge that the provider made for another amount than asked;
+ * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
  * - a charge that was sent more than once and whose last answer is that it took nothing: the answer
  *   says nothing about the earlier send, and no command tries it again;
  * - a charge the provider rejected at its only send: `RetryDeclinedCapture` tries it again and closes
@@ -92,6 +94,11 @@ export async function isLastSignOfStuckRequest(
   item: ReconciliationItem,
 ): Promise<boolean> {
   if (intent.resolution !== 'RECONCILIATION' || item.status !== 'OPEN') return false;
+  // also after the payment ended: no new card is held while the charge stands (G-COM-005-15)
+  if (await isHoldReportedCharged(runtime, tx, intent)) {
+    const all = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+    return !all.some((other) => other.status === 'OPEN' && other.id !== item.id);
+  }
   if (!stillWaits(payment, intent)) return false;
   if (isCaptureAttempt(intent) && (await isLastSignOfReportedCharge(runtime, tx, payment, item))) {
     return true;
