@@ -59,7 +59,11 @@ export function SignInForm() {
   if (offers.size === 0) return null;
   return (
     <>
-      {failure === undefined ? null : <p role="alert">{FAILURE_COPY[failure]}</p>}
+      {failure === undefined ? null : (
+        <p role="alert" className="error">
+          {FAILURE_COPY[failure]}
+        </p>
+      )}
       {offers.has('fixture') ? (
         <form onSubmit={submit(() => ({ method: 'fixture', token }))}>
           <label htmlFor={`${idPrefix}-fixture-token`}>Test sign-in token (development only)</label>
@@ -99,6 +103,7 @@ export function SignInForm() {
             <p>
               <button
                 type="button"
+                className="secondary"
                 disabled={busy}
                 onClick={() => {
                   setCodeSent(false);

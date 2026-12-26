@@ -8,6 +8,8 @@ import { StateView } from '../state-view';
 import { useServices } from '../../lib/app-context';
 import { takeResetToken } from '../../lib/account/token-page';
 import { ROUTES } from '../../lib/routes';
+import { Front } from '../front';
+import { PasswordField } from '../password-field';
 import { FailureNotice, PasswordProblem, useStep } from './auth-parts';
 
 /**
@@ -50,25 +52,26 @@ export function ResetPasswordFlow() {
   if (token === null) return <StateView state="loading" />;
   if (token === undefined) {
     return (
-      <section data-state="reset_link_expired" aria-labelledby="reset-heading">
-        <h1 id="reset-heading">This link no longer works</h1>
-        <StateView state="code_expired" />
-        <p>
-          <Link href={ROUTES.forgotPassword}>Ask for a new link</Link>
-        </p>
-      </section>
+      <Front words="Welcome back.">
+        <section data-state="reset_link_expired" aria-labelledby="reset-heading">
+          <h1 id="reset-heading">This link no longer works</h1>
+          <StateView state="code_expired" />
+          <p>
+            <Link href={ROUTES.forgotPassword}>Ask for a new link</Link>
+          </p>
+        </section>
+      </Front>
     );
   }
   return (
-    <>
+    <Front words="Welcome back.">
       <h1>Choose a new password</h1>
       <FailureNotice failure={step.failure} onRetry={step.clear} />
       <form onSubmit={submit}>
         <label htmlFor="reset-password">New password</label>
-        <input
+        <PasswordField
           id="reset-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           value={password}
           aria-invalid={step.failure?.reason === 'weak_password' ? true : undefined}
@@ -85,6 +88,6 @@ export function ResetPasswordFlow() {
           Set password
         </button>
       </form>
-    </>
+    </Front>
   );
 }

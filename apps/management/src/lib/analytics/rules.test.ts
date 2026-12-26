@@ -124,7 +124,7 @@ describe('the analytics words and rules (FIX-MGMT-011 D-4 to D-8)', () => {
     expect(metricWords('SOME_NEW_METRIC')).toBe('Some new metric');
     expect(metricWords('constructor')).toBe('Constructor');
     expect(kindWords('COUNT')).not.toBe(kindWords('RATIO'));
-    expect(at('2026-12-02T07:15:00.000Z')).toBe('2026-12-02 07:15 UTC');
+    expect(at('2026-12-02T07:15:00.000Z')).toBe('2 Dec 2026, 07:15 UTC');
     expect(at(null)).toBe('not yet');
   });
 
