@@ -76,7 +76,7 @@ describe('the campaign and audience refusals (FIX-MGMT-010 D-12)', () => {
     expect(drafter).toMatchObject({ id: 'approver_is_drafter', effect: 'keep' });
     expect(campaignCopy(drafter.id).body).toContain('Another administrator must approve it');
     expect(campaignRefusalOf(api('GROWTH_DRAFTER_UNKNOWN')).effect).toBe('keep');
-    expect(campaignCopy('attribute_gated').body).toContain('until counsel answers');
+    expect(campaignCopy('attribute_gated').body).toContain('until the legal review is done');
   });
 
   it('a campaign that moved since it was read is read again', () => {

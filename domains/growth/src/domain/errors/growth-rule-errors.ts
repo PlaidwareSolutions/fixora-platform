@@ -63,7 +63,7 @@ export const GROWTH_SEGMENT_ATTRIBUTE_GATED = defineError({
   category: 'POLICY',
   status: 422,
   retryable: false,
-  message: 'The segment uses an attribute that is not permitted until counsel answers.',
+  message: 'The segment uses an attribute that is not permitted until the legal review is done.',
   owner: OWNER,
 });
 

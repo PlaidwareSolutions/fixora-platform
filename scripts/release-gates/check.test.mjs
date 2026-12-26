@@ -113,6 +113,27 @@ describe('release gate check', () => {
     assert.equal(result.open[0].found[0].line, 2);
   });
 
+  // owner decision 2026-12-26: drafts read as the finished product, and their gates stay shut
+  it('the real repository still blocks on its draft wording', () => {
+    const out = [];
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => {} });
+    assert.equal(code, 1);
+    const { open } = JSON.parse(out.join('\n'));
+    const where = (id) =>
+      (open.find((gate) => gate.id === id)?.found ?? []).map(({ file }) => file.split('/').at(-1));
+    for (const file of [
+      'intake-questions.ts',
+      'capture-requirements.ts',
+      'result-wording.ts',
+      'status-wording.ts',
+      'placeholder-mark.ts',
+    ]) {
+      assert.ok(where('RG-11').includes(file), `RG-11 no longer finds ${file}`);
+    }
+    assert.ok(where('RG-10').includes('about-this-app.tsx'));
+    assert.ok(where('RG-26').includes('promotional-switch.ts'));
+  });
+
   it('exits 0 only when nothing blocks, with the permanent refusal still in the code', () => {
     put(GATE_FILE, 'export const a = 1;\n');
     const open = railway();
@@ -130,6 +151,8 @@ describe('release gate check', () => {
     ['a new production refusal', "if (environment === 'production') return refuse();"],
     ['a refusal of everything but Staging', "if (appEnv !== 'staging') return refuse();"],
     ['a new empty switch', 'export const PAYOUT_LIMIT: number | null = null;'],
+    ['a draft sentence of the finished-looking screens', '<p>Contact us here. (Placeholder)</p>'],
+    ['a line that says it is a test version', "const LINE = 'Test version: made-up data only.';"],
     ['a new switch that is off', 'export const REFUNDS_APPROVED = false as boolean;'],
     ['a new undecided value', "export const WINDOW = unresolved('OD-X-01');"],
     ['a new refusing stand-in', 'port: refusingTaxPort,'],

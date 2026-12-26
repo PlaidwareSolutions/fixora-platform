@@ -25,10 +25,12 @@ describe('the markets page (FIX-MGMT-002)', () => {
     }
   });
 
-  it('with geography.read mounts the screen with the OD-W8-09 and OD-W8-11 notices (the controls themselves: browser AC-3)', () => {
+  it('with geography.read mounts the screen with the two notices of what is not here (the controls themselves: browser AC-3)', () => {
     const html = page(['policy-version.read', 'geography.read']);
     expect(html).toContain('<h1>Markets</h1>');
     expect(html).toContain('data-testid="no-create"');
     expect(html).toContain('data-testid="no-demand"');
+    // the decision numbers stay in the code (OD-W8-09, OD-W8-11), never in the sentence
+    expect(html).not.toMatch(/OD-W/);
   });
 });

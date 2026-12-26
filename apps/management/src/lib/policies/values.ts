@@ -49,7 +49,7 @@ export function valueOf(kind: ParameterKind, field: FieldText): Parsed {
   if (field.mode === 'unresolved') {
     if (field.decision === '') return bad('Name the decision this value waits for.');
     if (field.decision.length > MAX_DECISION || !DECISION_REFERENCE.test(field.decision)) {
-      return bad('A decision is capital letters and digits joined by hyphens, for example FD-09.');
+      return bad('A decision is capital letters and digits joined by hyphens.');
     }
     return { ok: true, value: Object.freeze({ kind: 'unresolved', decision: field.decision }) };
   }

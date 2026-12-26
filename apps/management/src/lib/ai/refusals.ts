@@ -150,7 +150,7 @@ const OWN_COPY: Readonly<Record<AiRefusalId, RefusalCopy>> = Object.freeze({
   },
   provider_change: {
     title: 'A provider change is not a rollout',
-    body: 'Changing the AI provider is a founder decision with its own architecture record, and is not made here. Nothing was changed.',
+    body: 'The owner decides the AI provider separately; that change is not made here. Nothing was changed.',
   },
   model_switch: {
     title: 'A model change needs the owner’s approval',

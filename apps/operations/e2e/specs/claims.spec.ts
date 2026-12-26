@@ -87,7 +87,6 @@ test('the claims in one state: what the server listed, the navigation entry and 
   await enter(page, cs, '/ops/claims');
   await expect(page.getByRole('heading', { name: 'Claims', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Claims');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
   const rows = page.locator('[data-section="claim-list"] tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(page.getByTestId('claim-list-truncated')).toBeVisible();

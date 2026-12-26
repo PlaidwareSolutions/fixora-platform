@@ -1,12 +1,14 @@
 import { isRecord, isText, isToken } from './checks.js';
+import { draft } from './placeholder-mark.js';
 
 /**
  * The governed capture wording (FIX-HO-005; specification amendment A-23). The purpose text of the
  * two media consents, the people-in-frame statement, the capture guidance prompts and the sentence
  * shown when a homeowner declines media capture are counsel's and the founder's content (FD-14
- * statements 1 and 4, OD-W2-07). None of it is invented here: the placeholder below is NOT FOR
- * RELEASE, says so in every text, and is refused by `assertReleaseCaptureWording`. The media limits
- * are not part of this set: they stay the separate governed value (OD-W2-02).
+ * statements 1 and 4, OD-W2-07). The set below is a draft (owner decision 2026-12-26): it reads as
+ * the finished product, ends each card with "(Placeholder)", says that the final consent wording is
+ * being prepared, is NOT FOR RELEASE and is refused by `assertReleaseCaptureWording`. The media
+ * limits are not part of this set: they stay the separate governed value (OD-W2-02).
  */
 export type CaptureConsentType = 'media_capture' | 'audio_narration';
 export type CaptureReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';
@@ -36,37 +38,49 @@ export interface CaptureWording {
 const CONSENT_TYPES: readonly CaptureConsentType[] = ['media_capture', 'audio_narration'];
 const PLACEHOLDER_SET_ID = 'capture-placeholder-not-for-release';
 
-const mark = (what: string): string =>
-  `PLACEHOLDER (not for release): ${what}. The real wording is supplied by counsel (OD-W2-07).`;
+/** How to film, in the order shown; the last one carries the mark of the list. */
+const GUIDANCE = Object.freeze({
+  framing: 'Start with the whole item in the picture, then move closer to the problem.',
+  steady_hold: 'Hold the camera still on each part.',
+  slow_pan: 'Move slowly from one side to the other.',
+  context: draft(
+    'Show what is around it. Keep a safe distance, and do not open or touch anything to film it.',
+  ),
+});
 
 /** A function, so that no other source file names the placeholder (the release-gate test). */
 export function placeholderCaptureWording(): CaptureWording {
   return Object.freeze({
     wording_set_id: PLACEHOLDER_SET_ID,
-    version: 0,
+    version: 1,
     release_status: 'NOT_FOR_RELEASE' as const,
     consents: Object.freeze([
       Object.freeze({
         consent_type: 'media_capture' as const,
-        purpose_text: mark('the purpose of the media capture consent'),
+        purpose_text:
+          'We use your photos and video to look into this problem and prepare your result. A person and automated analysis may look at them.',
       }),
       Object.freeze({
         consent_type: 'audio_narration' as const,
-        purpose_text: mark('the purpose of the audio narration consent'),
+        purpose_text: draft(
+          'We use your recording to write down what you say, so that it can be read with your photos and video. The final wording of both choices is being prepared.',
+        ),
       }),
     ]),
     people_in_frame: Object.freeze({
       confirmation_key: 'people_in_frame_confirmed',
-      text: mark('the people-in-frame guidance and the permission confirmation'),
+      text: draft(
+        'I will film the problem and not people. If somebody can be seen or heard, I have asked them and they agree.',
+      ),
     }),
-    declined_notice: mark('what a homeowner who declines media capture is told'),
-    no_evidence_notice: mark(
-      'what a homeowner confirms before sending a case with no photos or video',
+    declined_notice: draft(
+      'That is fine. No photos or video will be taken. You can change your mind below.',
+    ),
+    no_evidence_notice: draft(
+      'You are sending this case with no photos or video. There is less for us to look at, and we may ask you for more.',
     ),
     guidance: Object.freeze(
-      ['framing', 'steady_hold', 'slow_pan', 'context'].map((key) =>
-        Object.freeze({ key, text: mark(`capture guidance prompt ${key}`) }),
-      ),
+      Object.entries(GUIDANCE).map(([key, text]) => Object.freeze({ key, text })),
     ),
   });
 }

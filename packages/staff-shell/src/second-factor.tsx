@@ -190,8 +190,8 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
         }}
       />
       <p className="help" data-testid="second-factor-support">
-        Lost your authenticator app? Your administrator can reset it after checking who you are
-        (support path). Who to contact: a placeholder, not for release.
+        Lost your authenticator app? Your administrator can reset it after checking who you are.
+        (Placeholder)
       </p>
     </section>
   );

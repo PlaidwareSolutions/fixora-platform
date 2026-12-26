@@ -355,14 +355,14 @@ describe('the evidence read (review round item 1)', () => {
   });
 });
 
-describe('rule R-1 on the workbench (review round item 4)', () => {
-  it('the technician workbench shows the not-for-real-data notice', () => {
+describe('the page reads as the finished product (owner decision 2026-12-26)', () => {
+  it('the technician workbench carries no test mark: the shell says it at its foot (rule R-1)', () => {
     const markup = render(
       testServices().services,
       <TechnicianWorkbench technicianId="00000501-0000-4000-8000-000000000000" />,
     );
-    expect(markup).toContain('data-testid="r1-notice"');
-    expect(markup).toContain('do not use this with real data');
+    expect(markup).toContain('<h1>');
+    expect(markup).not.toMatch(/r1-notice|test version|real data/i);
   });
 });
 
@@ -504,8 +504,9 @@ describe('the onboarding legs around the review (Part 2)', () => {
     for (const markup of [whole, alone]) expect(markup).not.toContain('href');
   });
 
-  it('the company page shows the not-for-real-data notice', () => {
+  it('the company page carries no test mark', () => {
     const markup = render(testServices().services, <CompanyPage contractorId={CONTRACTOR_ID} />);
-    expect(markup).toContain('data-testid="r1-notice"');
+    expect(markup).toContain('<h1>');
+    expect(markup).not.toMatch(/r1-notice|test version|real data/i);
   });
 });

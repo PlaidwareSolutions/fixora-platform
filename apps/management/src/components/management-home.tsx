@@ -123,7 +123,9 @@ export function ManagementHome() {
         </div>
       </div>
       {groups.length === 0 ? (
-        <p>No management screens are available yet. (Placeholder text, not for release.)</p>
+        <p>
+          There is nothing here for your role yet. Ask another administrator if you should see more.
+        </p>
       ) : (
         groups.map((group) => (
           <section key={group.title} aria-label={group.title}>

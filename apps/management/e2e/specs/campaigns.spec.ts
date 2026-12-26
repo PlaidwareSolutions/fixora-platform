@@ -161,7 +161,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await expect(audience).toHaveAttribute('data-in-use', 'no');
     await expect(page.getByTestId('governed')).toContainText('it carries no offer and no discount');
     await expect(page.getByTestId('marketing-off')).toContainText(
-      'Nothing promotional is delivered to anyone until counsel answers and the owner switches marketing on',
+      'Nothing promotional is delivered to anyone until the legal review is done and the owner switches marketing on',
     );
 
     // AC-4: every control of the screen, by id
@@ -176,7 +176,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     ]);
     // the type is stated, not chosen; the gated attributes are named, not offered
     await expect(page.getByTestId('create-campaign-type')).toContainText(
-      'Kind: Seasonal maintenance reminder. It is the only kind the founder has decided',
+      'Kind: Seasonal maintenance reminder. It is the only kind there is today',
     );
     expect(
       await page
@@ -184,7 +184,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
         .evaluateAll((els) => els.map((el) => (el as HTMLOptionElement).value)),
     ).toEqual(['OPEN_SERVICE_REGION', 'MARKETING_CONSENT', 'COMMUNICATION_PREFERENCE']);
     await expect(page.getByTestId('add-criterion-gated')).toHaveText(
-      'Equipment type and Past service are on the founder’s list but wait for legal advice, so they are not offered.',
+      'Equipment type and Past service wait for legal advice, so they are not offered.',
     );
     for (const label of await page.locator('main label').allTextContents()) {
       expect(label).not.toMatch(/offer|discount|email|phone|address|recipient|person|kind|type/i);

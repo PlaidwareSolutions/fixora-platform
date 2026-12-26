@@ -147,20 +147,20 @@ const OWN_COPY: Readonly<Record<CampaignRefusalId, RefusalCopy>> = Object.freeze
     body: 'Something this step needs is missing or has changed: for example a version needs an audience with at least one criterion before it is validated, only the validated version can be approved, and a run can be started once. The campaign was read again. Nothing was changed.',
   },
   type_undecided: {
-    title: 'That kind of campaign is not decided',
-    body: 'The seasonal maintenance reminder is the only kind of campaign the founder has decided. Nothing was changed.',
+    title: 'That kind of campaign is not available',
+    body: 'The seasonal maintenance reminder is the only kind of campaign today. Nothing was changed.',
   },
   capacity_not_permitted: {
     title: 'Capacity campaigns are not permitted',
-    body: 'A campaign that fills spare capacity is not decided. Nothing was changed.',
+    body: 'A campaign that fills spare capacity is not available. Nothing was changed.',
   },
   attribute_not_allowed: {
     title: 'That criterion is not on the allowed list',
-    body: 'An audience is built only from the criteria the founder allowed. Nothing was changed. What you typed is kept.',
+    body: 'An audience is built only from the criteria on the allowed list. Nothing was changed. What you typed is kept.',
   },
   attribute_gated: {
     title: 'That criterion waits for legal advice',
-    body: 'Equipment type and past service cannot be used to choose an audience until counsel answers. Nothing was changed.',
+    body: 'Equipment type and past service cannot be used to choose an audience until the legal review is done. Nothing was changed.',
   },
   approver_is_drafter: {
     title: 'A second person is required',

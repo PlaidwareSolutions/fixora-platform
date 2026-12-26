@@ -102,7 +102,6 @@ test('the open exceptions: what the server listed, with the navigation entry and
     page.getByRole('heading', { name: 'Dispatch exceptions', exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Dispatch exceptions');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
   const rows = page.locator('[data-section="dispatch-list"] tbody tr');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Waiting for a person (manual dispatch)');
@@ -141,7 +140,6 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   await enter(page, ds, workbench(1));
   await expect(page.getByTestId('request-state')).toHaveText('Created, matching not started');
   await expect(page.getByTestId('work-orders')).toContainText('CANCELLED');
-  await expect(page.getByTestId('r1-notice')).toBeVisible();
   await axe(page);
 
   await confirm(page, 'start-matching');

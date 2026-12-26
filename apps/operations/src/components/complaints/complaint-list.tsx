@@ -112,7 +112,7 @@ function OpenComplaintForm({
         id="complaint-open"
         reportAs="open_complaint"
         title="Open a complaint on a work order"
-        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; Fixora refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule)."
+        statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; Fixora refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows."
         valid={isUuid(wo) && kind !== undefined && CODE_PATTERN.test(code)}
         send={() =>
           kind === undefined

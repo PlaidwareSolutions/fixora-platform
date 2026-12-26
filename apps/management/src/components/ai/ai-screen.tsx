@@ -303,10 +303,10 @@ export function AiScreen() {
               applied only when another approves it.
             </p>
             <p data-testid="not-here">
-              Three things are not changed here. The AI provider: that is a founder decision with
-              its own architecture record. The model that runs: the owner approves each model
-              change, and that approval cannot be recorded yet, so the server refuses a model
-              switch. Switching the analysis off: that is the service&rsquo;s own configuration.
+              Three things are not changed here. The AI provider: the owner decides that separately.
+              The model that runs: the owner approves each model change, and that approval cannot be
+              recorded yet, so the server refuses a model switch. Switching the analysis off: that
+              is the service&rsquo;s own configuration.
             </p>
             <p data-testid="evidence-note">{EVIDENCE_STANDING_TEXT}</p>
           </>

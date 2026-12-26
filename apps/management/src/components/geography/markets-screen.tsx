@@ -237,13 +237,13 @@ export function MarketsScreen() {
         about={
           <>
             <p data-testid="no-create">
-              Markets and regions cannot be created or activated here: that is not built yet, and
-              which markets open is the founder&apos;s decision (OD-W8-09).
+              Markets and regions cannot be created or activated here: that is not available yet,
+              and the owner decides which markets open.
             </p>
             {WAITLIST_DEMAND.available ? null : (
               <p data-testid="no-demand">
                 Waitlist demand is not shown until a minimum count is decided, because a small count
-                can point at a person (OD-W8-11).
+                can point at a person.
               </p>
             )}
           </>

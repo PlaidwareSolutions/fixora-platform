@@ -200,12 +200,10 @@ for (const row of SCREENS) {
     }) => {
       const seen = record(page);
       const stubs = await openReady(page, row);
-      // the mark of the test version: once, and read without opening anything (rule R-1)
-      const mark = page.getByTestId('r1-notice');
-      await expect(mark).toHaveCount(row.page === '/ops' ? 0 : 1);
-      if (row.page !== '/ops') {
-        await expect(mark.getByText('Test version: do not use with real data')).toBeVisible();
-      }
+      // the test version is said under "About this app" at the foot, never on the page (rule R-1)
+      await expect(page.locator('main').getByText('Test version')).toHaveCount(0);
+      await expect(page.getByRole('contentinfo').getByTestId('r1-notice')).toHaveCount(1);
+      await expect(page.getByTestId('r1-notice')).toBeHidden();
       await expectAccessible(page, 'ready');
       await expectKeyboard(page);
       await expectReflow(page);

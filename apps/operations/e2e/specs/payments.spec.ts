@@ -115,7 +115,6 @@ test('the exceptions: open items, cases and a payment by its identifier', async 
   await enter(page, ps, '/ops/payments');
   await expect(page.getByRole('heading', { name: 'Payments', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Payments');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
   const rows = page.locator('[data-section="open-items"] tbody tr');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('A dispute was reported that Fixora could not record');

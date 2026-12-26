@@ -24,12 +24,12 @@ export const PROMOTIONAL_SWITCH_ON: PromotionalSwitchOn | null = null;
  * The fixed footer line of a promotional email, placed before its unsubscribe link (plan section 6
  * step 3). Its wording is counsel's (OD-W9-22) and is recorded HERE with the switch-on, by the same
  * reviewed change: `null` until then, so in `LIVE` no promotional email is handed off
- * (`UNSUBSCRIBE_LINK_UNCONFIGURED`). Outside `LIVE` the interim line below is used; it says what it
- * is, and reaches only simulator addresses (FIX-ENG-006 D-13).
+ * (`UNSUBSCRIBE_LINK_UNCONFIGURED`). Outside `LIVE` the interim line below is used: a draft
+ * (owner decision 2026-12-26) that reaches only simulator addresses (FIX-ENG-006 D-13).
  */
 export const UNSUBSCRIBE_FOOTER_WORDING: string | null = null;
 export const INTERIM_UNSUBSCRIBE_FOOTER =
-  'Interim wording, not for production (OD-W9-22). To stop marketing messages, open this link:';
+  'To stop marketing messages, open the link below. (Placeholder)';
 
 /** The footer line for the mode, or `null` when none may be used. */
 export function unsubscribeFooterFor(

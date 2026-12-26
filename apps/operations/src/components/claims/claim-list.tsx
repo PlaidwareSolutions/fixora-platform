@@ -99,7 +99,7 @@ function OpenClaimForm({
         id="claim-open"
         reportAs="open_claim"
         title="Open a claim on a work order"
-        statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order is held (the placeholder rule: any open claim holds the payout); no block, suspension or notification follows."
+        statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order is held (any open claim holds the payout); no block, suspension or notification follows."
         valid={isUuid(wo) && (inc === '' || isUuid(inc))}
         send={() => openClaim(deps, wo, inc)}
         done={(data) => {

@@ -8,13 +8,13 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 290 lines below, **23 are met, 252 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 291 lines below, **23 are met, 253 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
 1. There is no live system. The place, the monthly budget, the backups and the web address are not decided.
 2. There are no terms of service and no privacy notice, so nobody real can sign up.
-3. The AI's safety advice, questions and wording are placeholders that counsel has not replaced. By reading the code, the live system would refuse to start with them.
+3. The AI's safety advice, questions and wording are placeholders that counsel has not replaced. By reading the code, the live system would refuse to start with them. An answer to a safety question also has no effect yet: nobody is alerted, and the reviewer does not see it.
 4. The live sign-in service, AI key and file storage do not exist. Photo and video processing is still locked, and so is choosing any AI model: the approval step for it is decided but not built.
 5. Staff may not look at real customer data until the staff sign-in is proven live.
 6. Nobody is named to answer support or an incident.
@@ -65,7 +65,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-07 | The audited staff script and staff sign-in tool have no Production target (Beta and pilot) | Engineering, after RG-01 | blocking | `scripts/staff/`; every staff action in Production would need it |
 | RG-08 | No approved Production release (Beta and pilot) | Owner | blocking | `deploy/railway/promotions/production/` holds no approval |
 | RG-09 | No live sign-in service (Beta and pilot) | Owner (live environment, terms, keys) | blocking | `platform/auth-stytch/src/config.ts` refuses the provider's test environment; no provider is selected in Production |
-| RG-10 | The staff applications are not open for real data (Beta and pilot) | Owner (staff addresses, access list, support contact); engineering (live proof) | blocking | The staff hosts, access settings and session store are absent from Production; both consoles still say "not for real data" |
+| RG-10 | The staff applications are not open for real data (Beta and pilot) | Owner (staff addresses, access list, support contact); engineering (live proof) | blocking | The staff hosts, access settings and session store are absent from Production; both consoles still say "do not use with real data", on the sign-in page and under "About this app" |
 | RG-11 | Diagnosis safety values, questions and wording are placeholders (Beta and pilot) | Counsel and the owner; engineering records them | blocking | `assertReleaseSettings` and its five siblings refuse the placeholders. By reading the code, `fixora-api` cannot start as Production today; not run |
 | RG-12 | The real AI provider is refused in Production (Beta and pilot) | Engineering (reviewed change citing the accepted terms, after RG-34); owner (Production key, spending limit) | blocking | `PRODUCTION_PROVIDER_TERMS_SIGNED` is false. The terms were accepted on 2026-11-14 (`anthropic-terms-acceptance-2026-11-14.md`). Lifting this is not enough: RG-34 must be built first, or the provider sends nothing even when selected. Counsel's review stays the beta gate for customer media (OD-W2-09) |
 | RG-13 | Photo and video processing is refused in Production (Beta and pilot) | Owner; engineering (confinement of the media tool) | blocking | `apps/ai-worker/src/media/processing-config.ts`; the media tool is not confined yet (TM-I-04) |
@@ -350,7 +350,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 72 blocking, 5 not checked.
+3 met, 73 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -436,6 +436,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-85 | G-COM-005-25: a raise, a charge or a refund the provider did not take can be sent again without a time limit | Engineering | blocking | "Blocks live keys". Reproduced in review. After 24 hours the provider may treat it as a new request, so money can move twice if the first one did arrive. The page warns staff; nothing stops it. Not built |
 | Z-90 | G-COM-005-27: a wrong hold can be ended and a new card held when only a dispute says the old one was charged | Engineering | blocking | "Blocks live keys". Reproduced in review. It needs a provider that contradicts itself. Not built |
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
+| Z-97 | G-HO-004-1: a "yes" to a safety question changes nothing, alerts nobody, and the reviewer does not see it | Engineering; owner and counsel (which answers stop a case, OD-W2-04) | blocking | Blocks the beta. The safety check reads only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts` line 201), and the staff review reads carry no answer (`domains/diagnosis-ai/src/application/queries/dto.ts` lines 179 to 207). The draft wording says so. Not built |
 
 ## 14. Refusals that stay
 

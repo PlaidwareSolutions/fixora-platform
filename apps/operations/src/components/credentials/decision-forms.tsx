@@ -351,7 +351,7 @@ export function BackgroundCheckDecision({
       id="background-check"
       reportAs="background_check"
       title="Record a background check"
-      statement="This asks the background-check provider you named for the outcome of the check with the reference you typed, and records the outcome code it returns. No provider is chosen yet (OD-W3-04), so Fixora refuses it today."
+      statement="This asks the background-check provider you named for the outcome of the check with the reference you typed, and records the outcome code it returns. No provider is chosen yet, so Fixora refuses it today."
       valid={PROVIDER_KEY_PATTERN.test(providerKey) && providerReferenceValid(reference)}
       send={() => recordBackgroundCheck(deps, scope, technicianId, providerKey, reference)}
       done={(data) => `The background check is recorded (outcome ${data.outcome_code}).`}

@@ -1,11 +1,13 @@
 import { isRecord, isText } from './checks.js';
+import { draft } from './placeholder-mark.js';
 
 /**
  * The governed status wording (FIX-HO-006; specification amendment A-32). What the household reads
  * on the progress screen for each step, the sentence for a case that waits too long and the
- * turnaround sentence are the founder's and counsel's content (OD-W2-05, OD-W2-07). None of it is
- * invented here: the placeholder below is NOT FOR RELEASE, says so in every text, claims only what
- * the step name states, and is refused by `assertReleaseStatusWording`. A turnaround is `null`
+ * turnaround sentence are the founder's and counsel's content (OD-W2-05, OD-W2-07). The set below is
+ * a draft (owner decision 2026-12-26): it reads as the finished product, ends each step's sentence
+ * with "(Placeholder)", is NOT FOR RELEASE, claims only what the step name states, and is refused by
+ * `assertReleaseStatusWording`. A turnaround is `null`
  * until the founder sets one (OD-W2-05); no time is written anywhere.
  */
 export const STATUS_STEPS = Object.freeze([
@@ -44,40 +46,49 @@ export interface StatusWording {
 
 const PLACEHOLDER_SET_ID = 'status-placeholder-not-for-release';
 
-const mark = (what: string): string =>
-  `PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-05, OD-W2-07).`;
-
-/** What each step may claim, and no more; the sentence is a stand-in, never the real wording. */
-const CLAIMS: Readonly<Record<StatusStep, string>> = Object.freeze({
-  NOT_SENT: 'this case has not been sent yet',
-  MORE_EVIDENCE: 'more evidence was asked for on this case',
-  RECEIVED: 'this case was received',
-  PROCESSING: 'the files of this case are being prepared',
-  ANALYSING: 'this case is being analysed',
-  WAITING_FOR_PERSON: 'this case is waiting for a person to review it',
-  WITH_A_PERSON: 'a person is reviewing this case',
-  PREPARING_RESULT: 'a result for this case is being prepared',
-  READY: 'a result for this case is ready',
-  STOPPED: 'this case was stopped',
-  CANCELLED: 'this case was cancelled',
+/** What each step may claim, and no more: the title, and the sentence that carries the card's mark. */
+const CLAIMS: Readonly<Record<StatusStep, readonly [title: string, text: string]>> = Object.freeze({
+  NOT_SENT: ['Not sent yet', 'You have not sent this case yet. Send it when you are ready.'],
+  MORE_EVIDENCE: [
+    'We need a little more',
+    'Please add more photos or video, then send your case again.',
+  ],
+  RECEIVED: ['We have your case', 'Your case has arrived. You can follow its progress here.'],
+  PROCESSING: ['Preparing your files', 'The files you sent are being prepared.'],
+  ANALYSING: ['Looking into your case', 'Your case is being analysed.'],
+  WAITING_FOR_PERSON: [
+    'Waiting for a person',
+    'Your case is waiting for a person on our team to review it.',
+  ],
+  WITH_A_PERSON: [
+    'A person is looking at your case',
+    'A person on our team is reviewing what you sent.',
+  ],
+  PREPARING_RESULT: ['Preparing your result', 'Your result is being prepared.'],
+  READY: ['Your result is ready', 'You can open your result now.'],
+  STOPPED: [
+    'This case was stopped',
+    'This case will not continue online. You can contact support from this page.',
+  ],
+  CANCELLED: ['This case was cancelled', 'Nothing more will happen with this case.'],
 });
 
 /** A function, so that no other source file names the placeholder (the release-gate test). */
 export function placeholderStatusWording(): StatusWording {
   return Object.freeze({
     wording_set_id: PLACEHOLDER_SET_ID,
-    version: 0,
+    version: 1,
     release_status: 'NOT_FOR_RELEASE' as const,
     steps: Object.freeze(
       STATUS_STEPS.map((step) =>
         Object.freeze({
           step,
-          title: mark(`the title of the step ${step}`),
-          text: mark(CLAIMS[step]),
+          title: CLAIMS[step][0],
+          text: draft(CLAIMS[step][1]),
         }),
       ),
     ),
-    stuck_notice: mark('this case has waited longer than expected and can be sent to support'),
+    stuck_notice: 'This is taking longer than we expected. You can ask support about it.',
     turnaround_notice: null,
   });
 }

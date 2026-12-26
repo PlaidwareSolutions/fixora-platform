@@ -8,8 +8,8 @@ import {
 } from './status-wording.js';
 
 /**
- * FIX-HO-006, amendment A-32: the governed status wording. The placeholder invents no content and
- * no time: every text says it is not for release, and a release composition refuses it.
+ * FIX-HO-006, amendment A-32 and the owner decision of 2026-12-26: the draft status
+ * wording reads as the finished product, holds no time, and a release composition refuses it.
  */
 describe('the placeholder status wording', () => {
   const set = placeholderStatusWording();
@@ -24,25 +24,33 @@ describe('the placeholder status wording', () => {
     expect(set.steps.map((e) => e.step)).toEqual([...STATUS_STEPS]);
   });
 
-  test('every text says it is a placeholder that is not for release', () => {
+  test('each step carries the one mark, in its sentence, and no text describes itself', () => {
     const texts = [...set.steps.flatMap((e) => [e.title, e.text]), set.stuck_notice];
     expect(texts.length).toBeGreaterThan(20);
-    for (const text of texts) expect(text).toMatch(/^PLACEHOLDER \(not for release\):/);
+    for (const entry of set.steps) {
+      expect(entry.text).toMatch(/ \(Placeholder\)$/);
+      expect(entry.title).not.toContain('(Placeholder)');
+    }
+    // shown on the same card as the step's sentence
+    expect(set.stuck_notice).not.toContain('(Placeholder)');
+    for (const text of texts) {
+      expect(text.replace(/ \(Placeholder\)$/, '')).not.toMatch(
+        /placeholder|for release|counsel|supplied by|\bOD-/i,
+      );
+    }
   });
 
   test('promises no time and no figure, and has no turnaround (OD-W2-05)', () => {
     expect(set.turnaround_notice).toBeNull();
     for (const text of [...set.steps.flatMap((e) => [e.title, e.text]), set.stuck_notice]) {
-      // the decision ids in the closing sentence are references, not figures
-      const sentence = text.replace(/\(OD-[A-Z0-9, -]*\)/, '');
-      expect(sentence).not.toMatch(/\d/);
-      expect(sentence).not.toMatch(/\b(minute|hour|day|week|second)s?\b/i);
+      expect(text).not.toMatch(/\d/);
+      expect(text).not.toMatch(/\b(minute|hour|day|week|second)s?\b/i);
     }
   });
 
   test('claims no analysis, review or result outside its own step', () => {
     const claims = (word: RegExp): string[] =>
-      set.steps.filter((e) => word.test(e.text.split(':')[1] ?? '')).map((e) => e.step);
+      set.steps.filter((e) => word.test(`${e.title} ${e.text}`)).map((e) => e.step);
     expect(claims(/analys/)).toEqual(['ANALYSING']);
     expect(claims(/review/)).toEqual(['WAITING_FOR_PERSON', 'WITH_A_PERSON']);
     expect(claims(/result/)).toEqual(['PREPARING_RESULT', 'READY']);

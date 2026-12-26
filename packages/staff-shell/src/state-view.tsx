@@ -83,7 +83,7 @@ const ICON: Readonly<Partial<Record<ScreenState, string>>> = {
   second_factor_required: 'shield',
 };
 
-/** States whose copy points the person to an administrator: the path is a placeholder, not for release. */
+/** States whose copy points the person to an administrator: how to reach one is a draft (owner decision 2026-12-26). */
 const CONTACT_STATES: ReadonlySet<ScreenState> = new Set([
   'forbidden',
   'not_registered',
@@ -121,7 +121,10 @@ export function StateView({
         </button>
       )}
       {CONTACT_STATES.has(state) ? (
-        <p className="help">Who to contact: a placeholder, not for release.</p>
+        <p className="help">
+          If you do not know who your administrator is, ask the person who invited you.
+          (Placeholder)
+        </p>
       ) : null}
       {reference === undefined || loading ? null : (
         <p className="help">

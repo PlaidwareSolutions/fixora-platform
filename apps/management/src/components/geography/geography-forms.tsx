@@ -246,8 +246,7 @@ export function RegionStateForm({
           <p>
             This opens &quot;{region.display_name}&quot;: from the next serviceability check its{' '}
             {String(region.postal_codes.length)} ZIP codes are served. Opening a real region is the
-            founder&apos;s launch decision (FD-01). It is recorded with your account in the audit
-            log.
+            owner&apos;s launch decision. It is recorded with your account in the audit log.
           </p>
         ) : (
           <p>

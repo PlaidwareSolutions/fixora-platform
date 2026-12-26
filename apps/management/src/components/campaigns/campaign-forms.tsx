@@ -70,7 +70,7 @@ export const CAMPAIGN_REPORTS: ActionReportNames = Object.freeze({
 export type CampaignFormContext = CommonFormContext<CampaignRefusal>;
 
 export const MARKETING_OFF_TEXT =
-  'Nothing promotional is delivered to anyone until counsel answers and the owner switches marketing on; that switch is not on this screen.';
+  'Nothing promotional is delivered to anyone until the legal review is done and the owner switches marketing on; that switch is not on this screen.';
 export const SECOND_PERSON_TEXT =
   'A second administrator, who wrote no part of it, must approve it before anything is scheduled.';
 
@@ -251,8 +251,8 @@ export function CreateCampaignForm({ context }: { readonly context: CampaignForm
       })}
     >
       <p className="help" data-testid={`${id}-type`}>
-        Kind: {typeWords(CAMPAIGN_TYPE)}. It is the only kind the founder has decided, so it is not
-        chosen here. A campaign gives information only: it carries no offer and no discount.
+        Kind: {typeWords(CAMPAIGN_TYPE)}. It is the only kind there is today, so it is not chosen
+        here. A campaign gives information only: it carries no offer and no discount.
       </p>
       <TextField
         id={`${id}-name`}
@@ -402,8 +402,8 @@ export function CriterionForm({
         ))}
       </select>
       <p className="help" id={`${id}-gated`} data-testid={`${id}-gated`}>
-        {GATED_ATTRIBUTES.map(attributeWords).join(' and ')} are on the founder&rsquo;s list but
-        wait for legal advice, so they are not offered.
+        {GATED_ATTRIBUTES.map(attributeWords).join(' and ')} wait for legal advice, so they are not
+        offered.
       </p>
       {valued ? (
         <TextField

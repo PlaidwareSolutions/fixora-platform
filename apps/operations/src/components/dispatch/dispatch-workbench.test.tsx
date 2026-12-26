@@ -381,10 +381,10 @@ describe('fail closed (D-3, D-11, D-12)', () => {
 });
 
 describe('the workbench page (AC-4: no data outside the gate)', () => {
-  it('rule R-1 is stated, and without the server nothing but the reading state is rendered', () => {
+  it('without the server nothing but the reading state is rendered', () => {
     const { services } = testServices(scriptedProvider(), CONFIGURED);
     const markup = render(services, <DispatchWorkbench requestId={REQUEST_ID} />);
-    expect(markup).toContain('data-testid="r1-notice"');
+    expect(markup).not.toMatch(/r1-notice|test version/i);
     for (const action of ACTIONS) expect(has(markup, action), action).toBe(false);
     expect(markup).not.toContain('data-section="request"');
   });

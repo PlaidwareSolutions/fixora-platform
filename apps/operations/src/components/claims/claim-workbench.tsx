@@ -39,9 +39,9 @@ export function PayoutHold({
   }
   return (
     <p className="notice" data-testid="payout-hold" data-holds="true">
-      While this claim is open, the payout of its work order is held (the placeholder rule: any open
-      claim holds the payout). This screen shows no payout and moves no money, and no remediation
-      (rework, refund, credit or insurance) can be started from it.
+      While this claim is open, the payout of its work order is held (any open claim holds the
+      payout). This screen shows no payout and moves no money, and no remediation (rework, refund,
+      credit or insurance) can be started from it.
     </p>
   );
 }

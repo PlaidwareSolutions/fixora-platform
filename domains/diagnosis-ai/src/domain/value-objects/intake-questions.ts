@@ -1,12 +1,18 @@
 import { isRecord, isText, isToken } from './checks.js';
+import { draft } from './placeholder-mark.js';
 
 /**
  * The governed intake question set (FIX-HO-004 decisions D1 to D3; specification amendment A-17).
  * The questions, the safety questions and the wording shown for each outcome of the submit-time
- * safety check are the founder's and counsel's content (OD-W2-03, OD-W2-04, OD-W2-07). None of it
- * is invented here: the placeholder set below is NOT FOR RELEASE, says so in every prompt, and is
- * refused by `assertReleaseIntakeQuestions`. The set arrives as governed data (like the media
- * limits), so real content needs no client release.
+ * safety check are the founder's and counsel's content (OD-W2-03, OD-W2-04, OD-W2-07). The set below
+ * is a draft (owner decision 2026-12-26): it reads as the finished product, ends each card with
+ * "(Placeholder)", is NOT FOR RELEASE and is refused by `assertReleaseIntakeQuestions`. The set
+ * arrives as governed data (like the media limits), so real content needs no client release.
+ *
+ * The two safety prompts are sentences to read, not hazard questions, because today no answer has an
+ * effect (gap G-HO-004-1): the safety policy sees how many answers there are, never what they say,
+ * nobody is alerted, and the staff review screen does not show them. A prompt such as "Do you smell
+ * gas?" may only come with a change that acts on the answer.
  */
 export type IntakeSection = 'intake' | 'safety';
 export type IntakeAnswerType = 'text' | 'yes_no';
@@ -41,9 +47,6 @@ const ANSWER_TYPES: readonly IntakeAnswerType[] = ['text', 'yes_no'];
 
 const PLACEHOLDER_SET_ID = 'intake-placeholder-not-for-release';
 
-const mark = (what: string, decision: string): string =>
-  `PLACEHOLDER (not for release): ${what}. The real wording is supplied by ${decision}.`;
-
 /** A function, so that no other source file names the placeholder (the release-gate test). */
 export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
   const q = (
@@ -55,41 +58,37 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
   ): IntakeQuestion => Object.freeze({ question_key, section, prompt, answer_type, required });
   return Object.freeze({
     question_set_id: PLACEHOLDER_SET_ID,
-    version: 0,
+    version: 1,
     release_status: 'NOT_FOR_RELEASE' as const,
     questions: Object.freeze([
       q(
         'placeholder_issue_description',
         'intake',
-        mark('placeholder question 1, describe the issue', 'OD-W2-03'),
+        'What is the problem? Tell us what you see, hear or smell, and when it started.',
         'text',
         true,
       ),
-      q(
-        'placeholder_intake_2',
-        'intake',
-        mark('placeholder question 2, a yes or no question', 'OD-W2-03'),
-        'yes_no',
-        false,
-      ),
+      q('placeholder_intake_2', 'intake', 'Has this happened before?', 'yes_no', false),
       q(
         'placeholder_intake_3',
         'intake',
-        mark('placeholder question 3, an optional note', 'OD-W2-03'),
+        draft('Is there anything else we should know, such as the make or age of the equipment?'),
         'text',
         false,
       ),
       q(
         'placeholder_safety_1',
         'safety',
-        mark('placeholder safety question 1', 'OD-W2-04'),
+        'If there is danger right now, leave the home first, then call 911 or the gas company. Fixora is not an emergency service. Have you read and understood this?',
         'yes_no',
         true,
       ),
       q(
         'placeholder_safety_2',
         'safety',
-        mark('placeholder safety question 2', 'OD-W2-04'),
+        draft(
+          'Your answers here are saved with your case. Nobody is alerted by them, and they do not tell you that your home is safe. Have you read and understood this?',
+        ),
         'yes_no',
         true,
       ),
@@ -97,18 +96,21 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
     outcome_notices: Object.freeze([
       Object.freeze({
         outcome: 'allow' as const,
-        text: mark('the safety check allowed this case to continue', 'OD-W2-04 and counsel'),
+        text: draft(
+          'You can go on with your case. This does not mean that your home is safe. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
+        ),
       }),
       Object.freeze({
         outcome: 'review' as const,
-        text: mark(
-          'the safety check asked for a person to review this case',
-          'OD-W2-04 and counsel',
+        text: draft(
+          'A person needs to review your case before any result is shown. Nobody has been sent to your home. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
         ),
       }),
       Object.freeze({
         outcome: 'deny' as const,
-        text: mark('the safety check did not allow this case to continue', 'OD-W2-04 and counsel'),
+        text: draft(
+          'We cannot continue an online assessment for this problem. If there is danger, leave the home and call 911 or the gas company. Fixora has not called anyone for you.',
+        ),
       }),
     ]),
   });

@@ -199,8 +199,7 @@ export function ZoneAdder({
       </select>
       {options.trades.length === 0 ? (
         <p className="help" data-testid="no-trades" data-register={TRADE_LIST_REGISTER}>
-          The trade list has not been set up yet (reference {TRADE_LIST_REGISTER}), so an area
-          applies to every trade.
+          The trade list has not been set up yet, so an area applies to every trade.
         </p>
       ) : (
         <>

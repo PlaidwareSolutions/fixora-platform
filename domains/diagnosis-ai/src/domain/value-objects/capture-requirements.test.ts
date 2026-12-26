@@ -7,8 +7,8 @@ import {
 } from './capture-requirements.js';
 
 /**
- * FIX-HO-005, amendment A-23: the governed capture wording. The placeholder invents no content:
- * every text says it is not for release, and a release composition refuses it.
+ * FIX-HO-005, amendment A-23 and the owner decision of 2026-12-26: the draft capture
+ * wording reads as the finished product, and a release composition refuses it.
  */
 describe('the placeholder capture wording', () => {
   const set = placeholderCaptureWording();
@@ -23,7 +23,7 @@ describe('the placeholder capture wording', () => {
     expect(Object.isFrozen(set.guidance)).toBe(true);
   });
 
-  test('every text says it is a placeholder that is not for release', () => {
+  test('each card ends with the one mark, and no text describes itself', () => {
     const texts = [
       ...set.consents.map((c) => c.purpose_text),
       set.people_in_frame.text,
@@ -32,7 +32,27 @@ describe('the placeholder capture wording', () => {
       ...set.guidance.map((g) => g.text),
     ];
     expect(texts.length).toBeGreaterThan(4);
-    for (const text of texts) expect(text).toMatch(/^PLACEHOLDER \(not for release\):/);
+    // the two consents are one card, and the filming tips are one list
+    expect(texts.map((text) => text.endsWith(' (Placeholder)'))).toEqual([
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    for (const text of texts) {
+      expect(text.replace(/ \(Placeholder\)$/, '')).not.toMatch(
+        /placeholder|for release|counsel|supplied by|\bOD-/i,
+      );
+    }
+    // nobody is told that this consent wording is final
+    expect(set.consents.map((c) => c.purpose_text).join(' ')).toMatch(
+      /final wording of both choices is being prepared/,
+    );
   });
 
   test('has both consent types and a confirmation key the answer command accepts', () => {
@@ -76,7 +96,7 @@ describe('assertCaptureWording', () => {
     try {
       assertCaptureWording({ ...placeholderCaptureWording(), consents: [] }, 't');
     } catch (error) {
-      expect((error as Error).message).not.toMatch(/PLACEHOLDER/);
+      expect((error as Error).message).not.toMatch(/placeholder|photos/i);
     }
   });
 });

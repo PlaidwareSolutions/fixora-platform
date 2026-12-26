@@ -140,11 +140,13 @@ describe('FIX-HO-007: the result and the stop over HTTP', () => {
     });
     const presentation = owner.data.presentation as Record<string, unknown>;
     expect(presentation.release_status).toBe('NOT_FOR_RELEASE');
-    expect(String(presentation.safety_instruction)).toMatch(/^PLACEHOLDER \(not for release\)/);
-    expect(String(presentation.reviewed_notice)).toMatch(/^PLACEHOLDER \(not for release\)/);
+    expect(String(presentation.safety_instruction)).toMatch(
+      /^If something feels unsafe.* \(Placeholder\)$/,
+    );
+    expect(presentation.reviewed_notice).toBe('A person on our team reviewed this result.');
     // the raw code is not the words the household reads
     const recs = owner.data.recommendations as { text: string; recommendation_code: string }[];
-    expect(recs[0]?.text).toMatch(/^PLACEHOLDER \(not for release\)/);
+    expect(recs[0]?.text).toMatch(/^We have a result for this case\./);
 
     const stranger = await result(c.caseId, who('stranger'));
     const otherHousehold = await result(c.caseId, other.principal);
@@ -163,9 +165,11 @@ describe('FIX-HO-007: the result and the stop over HTTP', () => {
     expect([read.status, read.code]).toEqual([409, 'DIAGNOSIS_RESULT_NOT_READY']);
     const state = await status(c.caseId, who('owner'));
     expect(state.data).toMatchObject({ step: 'STOPPED', status: 'CLOSED' });
-    expect(String(state.data.safety_notice)).toMatch(/^PLACEHOLDER \(not for release\)/);
+    expect(String(state.data.safety_notice)).toMatch(
+      /^We cannot continue an online assessment for this problem\./,
+    );
     // the refusal carries no wording of a result
-    expect(JSON.stringify(read.data)).not.toMatch(/PLACEHOLDER|presentation/);
+    expect(JSON.stringify(read.data)).not.toMatch(/placeholder|unsafe|presentation/i);
   });
 
   test('A-46: a result whose case later holds a stop is refused, and the status agrees', async () => {

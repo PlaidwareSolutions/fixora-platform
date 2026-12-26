@@ -68,10 +68,10 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
     expect(set.release_status).toBe('NOT_FOR_RELEASE');
     expect(set.questions.length).toBeGreaterThan(0);
     expect(set.questions.some((q) => q.section === 'safety')).toBe(true);
-    // every prompt and every notice says it is a placeholder: no real content was invented
-    for (const q of set.questions) expect(q.prompt).toMatch(/^PLACEHOLDER \(not for release\)/);
+    // draft wording: each card ends with the one mark (owner decision 2026-12-26)
+    expect(set.questions.at(-1)?.prompt).toMatch(/ \(Placeholder\)$/);
     expect(set.outcome_notices.map((n) => n.outcome).sort()).toEqual(['allow', 'deny', 'review']);
-    for (const n of set.outcome_notices) expect(n.text).toMatch(/^PLACEHOLDER \(not for release\)/);
+    for (const n of set.outcome_notices) expect(n.text).toMatch(/ \(Placeholder\)$/);
 
     const first = set.questions[0];
     expect(first).toBeDefined();

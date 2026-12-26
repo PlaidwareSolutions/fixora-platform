@@ -27,7 +27,8 @@ Record: `docs/implementation/FIX-OPSW-009-plan.md`.
 
 > **Rule R-1: this application must not go live and no staff member may use real data in it until
 > FIX-SEC-005 is complete (it took over FIX-SEC-004 Part 4, W8-C3), the live proof (AC-14) is recorded
-> and the host is behind Cloudflare Access with origin lock (ADR-0015).** FIX-SEC-004 Parts 1 (server
+> and the host is behind Cloudflare Access with origin lock (ADR-0015).** The app says it small on the
+> sign-in page and under "About this app" (owner decision 2026-12-26). FIX-SEC-004 Parts 1 (server
 > enforcement) and 3 (the screens below) are built; its Part 2, the authenticator setting in the identity
 > provider, was applied by the owner in both of the provider's test environments on 2026-11-08 (progress
 > report, FIX-SEC-004 row). FIX-SEC-005 Part 1, the backend-for-frontend below, is built on its branch;

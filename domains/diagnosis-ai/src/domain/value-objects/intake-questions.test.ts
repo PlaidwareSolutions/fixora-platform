@@ -8,11 +8,12 @@ import {
 } from './intake-questions.js';
 
 /**
- * FIX-HO-004 D1 to D3, amendment A-17: the governed question set. The placeholder invents no
- * content: every prompt and notice says it is not for release, and a release composition refuses it.
+ * FIX-HO-004 D1 to D3, amendment A-17 and the owner decision of 2026-12-26: the
+ * draft question set reads as the finished product, and a release composition refuses it.
  */
 describe('the placeholder intake question set', () => {
   const set = placeholderIntakeQuestionSet();
+  const texts = [...set.questions.map((q) => q.prompt), ...set.outcome_notices.map((n) => n.text)];
 
   test('is valid, frozen, and marked not for release', () => {
     expect(() => {
@@ -24,10 +25,35 @@ describe('the placeholder intake question set', () => {
     expect(Object.isFrozen(set.outcome_notices)).toBe(true);
   });
 
-  test('every prompt and every notice says it is a placeholder that is not for release', () => {
-    for (const q of set.questions) expect(q.prompt).toMatch(/^PLACEHOLDER \(not for release\):/);
-    for (const n of set.outcome_notices)
-      expect(n.text).toMatch(/^PLACEHOLDER \(not for release\):/);
+  test('each section and each notice ends with the one mark, and no text describes itself', () => {
+    for (const section of ['intake', 'safety']) {
+      const prompts = set.questions.filter((q) => q.section === section).map((q) => q.prompt);
+      expect(prompts.map((p) => p.endsWith(' (Placeholder)'))).toEqual(
+        prompts.map((_, index) => index === prompts.length - 1),
+      );
+    }
+    for (const n of set.outcome_notices) expect(n.text).toMatch(/ \(Placeholder\)$/);
+    for (const text of texts) {
+      expect(text.replace(/ \(Placeholder\)$/, '')).not.toMatch(
+        /placeholder|for release|counsel|supplied by|\bOD-/i,
+      );
+    }
+  });
+
+  test('no safety text reads as if an answer had an effect, because none has (G-HO-004-1)', () => {
+    const safety = set.questions.filter((q) => q.section === 'safety').map((q) => q.prompt);
+    // sentences to read and understand, not hazard questions
+    for (const prompt of safety) expect(prompt).toMatch(/Have you read and understood this\?/);
+    expect(safety.join(' ')).toMatch(/Nobody is alerted by them/);
+    // the general emergency advice, on the safety page and with every outcome
+    for (const text of [safety[0] ?? '', ...set.outcome_notices.map((n) => n.text)]) {
+      expect(text).toMatch(/leave the home/);
+      expect(text).toMatch(/call 911 or the gas company/);
+    }
+    for (const text of texts) {
+      expect(text).not.toMatch(/we (have|will|are) (alert|call|send|notif|tell)/i);
+      expect(text).not.toMatch(/you are safe|all clear|no risk|(?<!that your )home is safe/i);
+    }
   });
 
   test('has intake and safety questions, one notice per outcome, a required description', () => {

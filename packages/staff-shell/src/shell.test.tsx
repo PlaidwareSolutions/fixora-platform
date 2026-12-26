@@ -8,6 +8,7 @@ import {
   navigationFor,
   nextAccess,
 } from './access.js';
+import { AboutThisApp, TEST_VERSION_TEXT } from './about-this-app.js';
 import { GateView } from './access-gate.js';
 import { buildStaffServices } from './services.js';
 import { StateView } from './state-view.js';
@@ -214,5 +215,33 @@ describe('the shared services', () => {
     services.drafts.set('scope:note', 'typed');
     await services.session.signOut();
     expect(services.drafts.get('scope:note')).toBeUndefined();
+  });
+});
+
+describe('the test version is said small, on the sign-in page and at the foot (rule R-1)', () => {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  const gate = (signIn: boolean) =>
+    render(
+      services,
+      <GateView
+        outcome={{ kind: 'screen', state: signIn ? 'sign_in_required' : 'forbidden', signIn }}
+        onRetry={() => undefined}
+      >
+        <p>page</p>
+      </GateView>,
+    );
+
+  it('once, after the sign-in form, and on no other screen of the gate', () => {
+    const markup = gate(true);
+    expect(markup.match(/Test version: do not use with real data\./g)).toHaveLength(1);
+    expect(markup.indexOf('Test version')).toBeGreaterThan(markup.lastIndexOf('</form>'));
+    expect(gate(false)).not.toContain('Test version');
+  });
+
+  it('under "About this app", closed until somebody asks', () => {
+    const markup = render(services, <AboutThisApp brand="Fixora test" />);
+    expect(markup).toContain('<summary>About this app</summary>');
+    expect(markup).not.toContain('<details open');
+    expect(markup).toContain(TEST_VERSION_TEXT);
   });
 });

@@ -39,6 +39,7 @@ export {
 export type { AppServices, BuildStaffServicesInput, StaffClientSettings } from './services.js';
 export { afterAccessAnswer, nextStored, useAccess } from './use-access.js';
 export type { StoredAccess } from './use-access.js';
+export { AboutThisApp, TEST_VERSION_TEXT, TestVersionLine } from './about-this-app.js';
 export { AccessGate, GateView } from './access-gate.js';
 export { SecondFactor } from './second-factor.js';
 export { SignInForm } from './sign-in-form.js';

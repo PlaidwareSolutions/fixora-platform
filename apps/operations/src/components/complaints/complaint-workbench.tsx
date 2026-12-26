@@ -31,7 +31,7 @@ import { PageHead, RefreshButton } from '../page-head';
  */
 
 const NO_EFFECT =
-  'Nothing else changes: no finding, outcome, block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule).';
+  'Nothing else changes: no finding, outcome, block, suspension, eligibility effect, payout hold or notification follows.';
 
 export const COMPLAINT_STEP_STATEMENT: Readonly<Record<ComplaintStep, string>> = Object.freeze({
   triage: `This records that the complaint is triaged. ${NO_EFFECT}`,
@@ -100,7 +100,7 @@ export function ComplaintBody({
             </dl>
             <p className="hint">
               A complaint holds no text, severity or party: only what it is about and its category.
-              Nothing follows from it on this screen (the placeholder rule).
+              Nothing follows from it on this screen.
             </p>
           </section>
         </div>

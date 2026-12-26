@@ -111,7 +111,12 @@ describe('FIX-HO-006: the status and the open cases over HTTP', () => {
       ].sort(),
     );
     expect(answer.data).toMatchObject({ step: 'STOPPED', stuck: false, turnaround_notice: null });
-    expect(String(answer.data.safety_notice)).toMatch(/^PLACEHOLDER \(not for release\)/);
+    // the step's sentence carries the draft mark, so the notice beside it does not repeat it
+    expect(String(answer.data.safety_notice)).toMatch(
+      /^We cannot continue an online assessment for this problem\./,
+    );
+    expect(String(answer.data.safety_notice)).not.toContain('(Placeholder)');
+    expect((answer.data.notice as { text: string }).text).toMatch(/ \(Placeholder\)$/);
     // the household's own answers, the policy name and the reasons are not in it
     expect(JSON.stringify(answer.data)).not.toMatch(/diagnosis\.safety-check|TEST_REASON|reason/);
   });

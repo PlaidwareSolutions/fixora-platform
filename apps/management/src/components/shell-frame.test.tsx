@@ -35,12 +35,13 @@ describe('ShellView', () => {
     expect(markup).toContain('href="/manage"');
   });
 
-  it('every screen says it is a test version (rule R-1), in the menu and above the page', () => {
+  it('the test version is said once, under "About this app" at the foot, and never on the page (rule R-1)', () => {
     const markup = view(false);
-    // one of the two is shown, by the width of the window (browser: shell.spec.ts)
-    expect(markup.match(/data-testid="r1-notice"/g)).toHaveLength(2);
-    expect(markup).toContain('<summary>Test version: not for real data</summary>');
-    expect(markup).toContain('Not released: do not use this with real data.');
+    expect(markup.match(/data-testid="r1-notice"/g)).toHaveLength(1);
+    expect(markup.match(/Test version/g)).toHaveLength(1);
+    const foot = markup.slice(markup.indexOf('</main>'));
+    expect(foot).toContain('<summary>About this app</summary>');
+    expect(foot).toContain('Test version: do not use with real data.');
   });
 
   it('offline: the notice shows and every screen is told actions are off', () => {

@@ -21,7 +21,7 @@ import type { TestPrincipal } from '../harness/index.js';
  * FIX-HO-006 against the real API composition, PostgreSQL and the real commands. The server states
  * come from the scripted pipeline (`advanceCase`: the real application commands as the AI worker,
  * because nothing else moves a case past "submitted" yet) and from the reviewer's own public routes
- * with a platform admin. Every text on the screen is the server's governed placeholder. The screen
+ * with a platform admin. Every text on the screen is the server's governed draft. The screen
  * is reached the way a person reaches it: from the start screen's open cases, from the capture
  * screen's send, and from the progress screen onward to capture.
  */
@@ -141,10 +141,13 @@ test('AC-01, AC-07: the steps of a case with no active policy, from the start sc
   const caseId = await sentCase(principal);
 
   await openFromStartScreen(page);
-  // received: the server's placeholder text; the stored `review` as the server's wording, no stop
+  // received: the server's draft text; the stored `review` as the server's wording, no stop
   await step(page, 'RECEIVED');
-  await expect(page.getByTestId('status-title')).toContainText('PLACEHOLDER (not for release)');
-  await expect(page.getByTestId('safety-notice')).toContainText('PLACEHOLDER (not for release)');
+  await expect(page.getByTestId('status-title')).toHaveText('We have your case');
+  // one mark on the card: the step's sentence carries it, the notice beside it does not
+  await expect(page.getByTestId('status-text')).toContainText('(Placeholder)');
+  await expect(page.getByTestId('safety-notice')).toContainText('A person needs to review');
+  await expect(page.getByTestId('safety-notice')).not.toContainText('(Placeholder)');
   await expect(page.getByTestId('status-page').getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('status-turnaround')).toHaveCount(0);
   await checkAccessibility();
@@ -158,7 +161,7 @@ test('AC-01, AC-07: the steps of a case with no active policy, from the start sc
 
   const review = await startReview(reviewer, caseId);
   await reaches(page, 'WITH_A_PERSON');
-  await expect(page.getByTestId('status-text')).toContainText('a person is reviewing');
+  await expect(page.getByTestId('status-text')).toContainText('A person on our team is reviewing');
   // no time is promised and no estimate shown while a person has it (OD-W2-05)
   await expect(page.getByTestId('status-turnaround')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(/\$|minutes?\b|hours?\b|within/);
@@ -169,7 +172,7 @@ test('AC-01, AC-07: the steps of a case with no active policy, from the start sc
   await expect(stop).toBeVisible();
   await expect(stop).toHaveAttribute('role', 'alert');
   await expect(stop).toBeFocused();
-  await expect(stop.getByTestId('safety-notice')).toContainText('PLACEHOLDER (not for release)');
+  await expect(stop.getByTestId('safety-notice')).toContainText('We cannot continue');
   await expect(page.getByTestId('status-live')).toHaveCount(0);
   await expect(page.getByTestId('status-refresh')).toHaveCount(0);
   await checkAccessibility();
@@ -365,7 +368,7 @@ test("the waiting age is the server's: stuck shows the governed sentence and the
     await refresh(page);
     await expect(page.getByTestId('status-stuck')).toBeVisible();
   }).toPass({ timeout: 15_000 });
-  await expect(page.getByTestId('status-stuck')).toContainText('PLACEHOLDER (not for release)');
+  await expect(page.getByTestId('status-stuck')).toContainText('longer than we expected');
   await expect(
     page.getByTestId('status-stuck').getByRole('link', { name: 'Get help' }),
   ).toHaveAttribute('href', '/support');

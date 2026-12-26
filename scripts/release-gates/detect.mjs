@@ -157,7 +157,8 @@ const SOURCE_RULES = Object.freeze([
   ['release', /\brelease\s*[!=]==?\s*(?:true|false)/g],
   [
     'placeholder',
-    /not[ _-]for[ _-]release|pending counsel|interim wording|placeholder[ _-]?(?:text|wording|purpose|governance)/gi,
+    // "(Placeholder)" ends every draft sentence a person sees (owner decision 2026-12-26)
+    /not[ _-]for[ _-]release|pending counsel|interim wording|\btest version\b|\(placeholder\)|placeholder[ _-]?(?:text|wording|purpose|governance)/gi,
   ],
   // the refusal itself, where it is thrown: something has no approval yet
   ['approval', /\bAppError\(\s*[A-Z][A-Z0-9_]*_(?:NOT_APPROVED|OWNER_APPROVAL_REQUIRED)\b/g],

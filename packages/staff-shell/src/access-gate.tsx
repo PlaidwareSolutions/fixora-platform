@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 
+import { TestVersionLine } from './about-this-app.js';
 import { useServices, useSessionState } from './services.js';
 import { type GateOutcome, gate } from './gate.js';
 import { useAccess } from './use-access.js';
@@ -85,6 +86,7 @@ export function GateView({
             <>
               <SessionNotice />
               <SignInForm />
+              <TestVersionLine />
             </>
           ) : null}
           {outcome.signOut === true ? <SignOutButton className="secondary" /> : null}

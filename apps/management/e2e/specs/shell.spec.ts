@@ -71,30 +71,28 @@ test('email, code, the two admission reads, then the shell with the bearer only'
   await axe(page);
 });
 
-test('rule R-1 is said once on every screen: under the brand, or above the page on a phone, in view with nothing scrolled', async ({
+test('rule R-1 is said small on the sign-in page and under "About this app", and nowhere on a page', async ({
   page,
 }) => {
   await stub(page, STAFF_ME);
   await page.goto('/manage');
+  await expect(page.getByLabel('Work email')).toBeVisible();
+  await expect(page.getByTestId('r1-notice')).toHaveText(
+    'Test version: do not use with real data.',
+  );
+  await axe(page);
   await signInWithEmailCode(page);
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  const said = page.getByTestId('r1-notice').filter({ visible: true });
-  const inMenu = page.getByRole('banner').getByTestId('r1-notice');
-  const above = page.getByRole('complementary', { name: 'Test version' }).getByTestId('r1-notice');
-  await page.setViewportSize({ width: 1280, height: 600 });
-  await expect(said).toHaveCount(1);
-  await expect(inMenu).toBeInViewport({ ratio: 1 });
-  await inMenu.getByText('Test version: not for real data').click();
-  await expect(inMenu).toContainText('do not use this with real data');
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(said).toHaveCount(1);
-  await expect(above).toBeInViewport({ ratio: 1 });
-  const notice = await above.boundingBox();
-  const title = await page.getByRole('heading', { level: 1 }).boundingBox();
-  expect((notice?.y ?? 0) + (notice?.height ?? 0)).toBeLessThanOrEqual(title?.y ?? 0);
-  await above.getByText('Test version: not for real data').click();
-  await expect(above).toContainText('do not use this with real data');
-  await axe(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByTestId('r1-notice')).toHaveCount(1);
+    await expect(page.getByTestId('r1-notice')).toBeHidden();
+    const about = page.getByRole('contentinfo').getByText('About this app');
+    await about.click();
+    await expect(page.getByTestId('r1-notice')).toBeVisible();
+    await axe(page);
+    await about.click();
+  }
 });
 
 test('a deep link is kept through sign-in: the address never changes', async ({ page }) => {

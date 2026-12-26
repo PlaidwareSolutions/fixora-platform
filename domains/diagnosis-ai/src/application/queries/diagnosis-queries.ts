@@ -13,6 +13,7 @@ import type { DiagnosisSettings } from '../../domain/state-machines/settings.js'
 import { isStopRecorded, isStuck, statusStep } from '../../domain/state-machines/status-step.js';
 import type { CaptureWording } from '../../domain/value-objects/capture-requirements.js';
 import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
+import { PLACEHOLDER_MARK, withoutMark } from '../../domain/value-objects/placeholder-mark.js';
 import {
   escalationRecorded,
   evidenceReturns,
@@ -200,9 +201,13 @@ export const getAnalysisStatus = (
     const wording = deps.statusWording;
     const entry = wording.steps.find((candidate) => candidate.step === step);
     if (entry === undefined) throw new TypeError('getAnalysisStatus: the wording lacks a step');
-    const noticeFor = (outcome: string): string | null =>
-      deps.intakeQuestions.outcome_notices.find((notice) => notice.outcome === outcome)?.text ??
-      null;
+    // the step's own sentence carries the draft mark, so the notice beside it does not repeat it
+    const marked = entry.text.endsWith(PLACEHOLDER_MARK);
+    const noticeFor = (outcome: string): string | null => {
+      const text = deps.intakeQuestions.outcome_notices.find((n) => n.outcome === outcome)?.text;
+      if (text === undefined) return null;
+      return marked ? withoutMark(text) : text;
+    };
     let safetyNotice: string | null = null;
     if (step === 'STOPPED') safetyNotice = noticeFor('deny');
     else if (check?.outcome === 'review' && SAFETY_NOTICE_STEPS.has(step)) {

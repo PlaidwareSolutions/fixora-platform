@@ -37,6 +37,10 @@ async function setup(signInAs: (profile: 'homeowner') => Promise<TestPrincipal>)
   return { principal, householdId, propertyId };
 }
 
+/** The server's draft prompts (`placeholderIntakeQuestionSet`), by words only they hold. */
+const PROBLEM = /What is the problem\?/;
+const SAFETY = [/If there is danger right now/, /Your answers here are saved with your case/];
+
 async function startCase(page: Page): Promise<void> {
   await page.goto('/diagnose');
   await expect(page.getByRole('heading', { name: 'Start a diagnosis' })).toBeVisible();
@@ -46,17 +50,14 @@ async function startCase(page: Page): Promise<void> {
 
 /** Answers the first (intake) step and moves to the safety step. */
 async function answerIntake(page: Page): Promise<void> {
-  await page.getByLabel(/placeholder question 1, describe the issue/i).fill(ANSWER);
+  await page.getByLabel(PROBLEM).fill(ANSWER);
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
 }
 
 async function answerSafety(page: Page): Promise<void> {
-  for (const n of ['1', '2']) {
-    await page
-      .getByRole('group', { name: new RegExp(`placeholder safety question ${n}`, 'i') })
-      .getByLabel('No')
-      .check();
+  for (const n of SAFETY) {
+    await page.getByRole('group', { name: n }).getByLabel('No').check();
   }
 }
 
@@ -77,9 +78,11 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page).toHaveURL(/\/diagnose\/intake\?case=[0-9a-f-]{36}$/);
 
-  // the server's placeholder questions, marked not for release
-  await expect(page.getByTestId('not-for-release')).toBeVisible();
-  await expect(page.getByText(/placeholder question 1, describe the issue/i)).toBeVisible();
+  // the server's draft questions; the last of the card carries the mark
+  await expect(
+    page.getByText(/such as the make or age of the equipment\? \(Placeholder\)/),
+  ).toBeVisible();
+  await expect(page.getByText(PROBLEM)).toBeVisible();
   await checkAccessibility();
   await answerIntake(page);
 
@@ -88,7 +91,7 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
   await page.getByRole('button', { name: 'Back to the previous step' }).click();
-  await expect(page.getByLabel(/placeholder question 1, describe the issue/i)).toHaveValue(ANSWER);
+  await expect(page.getByLabel(PROBLEM)).toHaveValue(ANSWER);
 
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
@@ -104,7 +107,9 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   const outcome = page.getByTestId('outcome-held');
   await expect(outcome).toBeVisible();
   await expect(page.getByTestId('outcome-held')).toHaveAttribute('data-outcome', 'review');
-  await expect(page.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
+  await expect(page.getByTestId('outcome-notice')).toContainText(
+    /A person needs to review your case.*call 911 or the gas company.*\(Placeholder\)$/,
+  );
   await expect(outcome).not.toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('outcome-stop')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Continue to add photos or video' })).toBeVisible();
@@ -131,11 +136,8 @@ test('AC-04: a stop appears only when the server returns deny, and it replaces t
   await startCase(page);
   await answerIntake(page);
   // every safety answer is "yes": the client does not read them, so nothing stops until the server says so
-  for (const n of ['1', '2']) {
-    await page
-      .getByRole('group', { name: new RegExp(`placeholder safety question ${n}`, 'i') })
-      .getByLabel('Yes')
-      .check();
+  for (const n of SAFETY) {
+    await page.getByRole('group', { name: n }).getByLabel('Yes').check();
   }
   await page.getByRole('button', { name: 'Save and continue' }).click();
   const stop = page.getByTestId('outcome-stop');
@@ -143,7 +145,9 @@ test('AC-04: a stop appears only when the server returns deny, and it replaces t
   await expect(stop).toHaveAttribute('role', 'alert');
   await expect(stop).toHaveAttribute('data-outcome', 'deny');
   await expect(page.getByText('Safety check result')).toHaveCount(0);
-  await expect(page.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
+  await expect(page.getByTestId('outcome-notice')).toContainText(
+    /We cannot continue.*call 911 or the gas company.*\(Placeholder\)$/,
+  );
   await expect(page.getByRole('button', { name: /Save/ })).toHaveCount(0);
   await expect(page.locator('a[href^="/diagnose/capture"]')).toHaveCount(0);
   await checkAccessibility();
@@ -161,11 +165,8 @@ test('AC-04: all-yes safety answers with an allow from the server offer capture,
   await scriptSafety('allow');
   await startCase(page);
   await answerIntake(page);
-  for (const n of ['1', '2']) {
-    await page
-      .getByRole('group', { name: new RegExp(`placeholder safety question ${n}`, 'i') })
-      .getByLabel('Yes')
-      .check();
+  for (const n of SAFETY) {
+    await page.getByRole('group', { name: n }).getByLabel('Yes').check();
   }
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByTestId('outcome-proceed')).toBeVisible();
@@ -237,7 +238,7 @@ test('AC-02: session expiry keeps what was typed; signing in again in place save
 }) => {
   const { principal } = await setup(signInAs);
   await startCase(page);
-  const field = page.getByLabel(/placeholder question 1, describe the issue/i);
+  const field = page.getByLabel(PROBLEM);
   await field.fill(ANSWER);
   await expirePrincipal(principal);
   await page.getByRole('button', { name: 'Save and continue' }).click();
@@ -290,7 +291,7 @@ test('Failure Flows: a stale version shows the conflict state and keeps what was
 }) => {
   await setup(signInAs);
   await startCase(page);
-  const field = page.getByLabel(/placeholder question 1, describe the issue/i);
+  const field = page.getByLabel(PROBLEM);
   await field.fill(ANSWER);
   await page.route(`${API_ORIGIN}/api/v1/diagnostics/*/intake-answers`, (route) =>
     route.fulfill({
@@ -377,7 +378,7 @@ test('AC-07: every focused control of the flow is operated from the keyboard (st
   await expect(page).toHaveURL(/\/diagnose\/intake\?case=/);
 
   // questions: type, tab through the optional controls to the button
-  const first = page.getByLabel(/placeholder question 1, describe the issue/i);
+  const first = page.getByLabel(PROBLEM);
   await first.focus();
   await page.keyboard.type(ANSWER);
   await key('Tab'); // the optional yes/no group

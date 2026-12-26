@@ -20,7 +20,7 @@
 
 - **FIX-OPSW-007 is read in the same way.** The credential screens have the same `live: FIX-SEC-005` entry and the same rule R-1.
 - **DONE still needs every acceptance box proven by a test.** This decision ticks none.
-- **Rule R-1 is unchanged.** The notice "do not use this with real data" stays on the screens, and the staff script stays the current path for every leg (OD-W8-27 A).
+- **Rule R-1 is unchanged.** The notice "do not use this with real data" stays on the screens (amended 2026-12-26: on the sign-in page and under "About this app" only, `owner-decision-2026-12-26-placeholder-wording.md`), and the staff script stays the current path for every leg (OD-W8-27 A).
 - **Still to do before staff use the screens:** the live proof of FIX-SEC-005, the screens' part of FIX-VS-009 on Staging, and one recorded screen-reader pass per screen (OD-W8-26 A).
 
 ## Counsel status

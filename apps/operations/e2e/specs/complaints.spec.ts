@@ -128,7 +128,6 @@ test('the complaints of a work order: what the server listed, the entries and ru
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav).toContainText('Complaints');
   await expect(nav).toContainText('Incidents');
-  await expect(page.getByTestId('r1-notice')).toContainText('do not use this with real data');
   // nothing is read until a work order identifier is typed
   expect(cs.requestsTo(/^GET \/api\/v1\/manage\/complaints$/)).toHaveLength(0);
   await page.locator('#complaint-lookup').fill(workOrderId(1));

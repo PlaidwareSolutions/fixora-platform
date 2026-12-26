@@ -276,24 +276,16 @@
       "why": "R-14, H-16, ADR-0015 rule R-1, OD-W8-13.",
       "code": [
         {
-          "file": "apps/management/src/components/common/not-for-real-data.tsx",
-          "text": "not done yet (rule R-1). Placeholder text, not for release."
-        },
-        {
-          "file": "apps/management/src/components/management-home.tsx",
-          "text": "<p>No management screens are available yet. (Placeholder text, not for release.)</p>"
-        },
-        {
-          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "routes and the staff session transport is not decided (rule R-1). Placeholder text, not for"
+          "file": "packages/staff-shell/src/about-this-app.tsx",
+          "text": "export const TEST_VERSION_TEXT = 'Test version: do not use with real data.';"
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
-          "text": "(support path). Who to contact: a placeholder, not for release."
+          "text": "(Placeholder)"
         },
         {
           "file": "packages/staff-shell/src/state-view.tsx",
-          "text": "<p className=\"notice\">Who to contact: a placeholder, not for release.</p>"
+          "text": "(Placeholder)"
         }
       ],
       "settings": [
@@ -477,10 +469,6 @@
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by counsel (OD-W2-07).`;"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
           "text": "release_status: 'NOT_FOR_RELEASE' as const,"
         },
         {
@@ -512,10 +500,6 @@
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by ${decision}.`;"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
           "text": "release_status: 'NOT_FOR_RELEASE' as const,"
         },
         {
@@ -537,6 +521,10 @@
           "text": "'assertReleaseIntakeQuestions: the intake question set is marked not for release (OD-W2-03, OD-W2-04)',"
         },
         {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/placeholder-mark.ts",
+          "text": "export const PLACEHOLDER_MARK = '(Placeholder)';"
+        },
+        {
           "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
           "text": "export type ResultReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';",
           "support": true
@@ -544,10 +532,6 @@
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
           "text": "const PLACEHOLDER_SET_ID = 'result-placeholder-not-for-release';"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-04, OD-W2-07).`;"
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
@@ -579,10 +563,6 @@
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
           "text": "const PLACEHOLDER_SET_ID = 'status-placeholder-not-for-release';"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-05, OD-W2-07).`;"
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
@@ -993,7 +973,7 @@
       "code": [
         {
           "file": "apps/homeowner/src/components/payment/payment-view.tsx",
-          "text": "import { NOT_FOR_RELEASE, type Offer, STATUS_COPY, copyKey } from '../../lib/payment/status';",
+          "text": "NOT_FOR_RELEASE,",
           "support": true
         },
         {
@@ -1137,7 +1117,7 @@
         },
         {
           "file": "domains/engagement/src/domain/value-objects/promotional-switch.ts",
-          "text": "'Interim wording, not for production (OD-W9-22). To stop marketing messages, open this link:';"
+          "text": "'To stop marketing messages, open the link below. (Placeholder)';"
         }
       ]
     },
@@ -1222,7 +1202,7 @@
         {
           "file": "platform/retention/src/registry.ts",
           "text": "status: 'deferred',",
-          "count": 19
+          "count": 20
         },
         {
           "file": "platform/retention/src/registry.ts",
@@ -1766,11 +1746,11 @@
         },
         {
           "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production the server refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
+          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
         },
         {
           "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; the server refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
+          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
         },
         {
           "file": "apps/operations/src/components/review/action-forms.tsx",

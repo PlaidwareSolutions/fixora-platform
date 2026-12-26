@@ -16,6 +16,7 @@ the 8-hour staff session, and the shell every later Management screen sits insid
 > **Rule R-1: no administrator may use real data in this application, and its sign-in variables must
 > not be set on any deployed service, until FIX-SEC-005 is complete (its Part 3: the edge binding and
 > the live proof, AC-14) and the owner actions of OD-W8-13 (hostname, Cloudflare Access) are done.**
+> The apps say it small on the sign-in page and under "About this app" (owner decision 2026-12-26).
 > The shell is built and proven on stubs only. Since FIX-SEC-005 Part 2 the session transport is the
 > staff backend-for-frontend (ADR-0013 option C): see "The backend-for-frontend" below.
 

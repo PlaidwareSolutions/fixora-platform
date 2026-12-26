@@ -20,7 +20,7 @@ import type { TestPrincipal } from '../harness/index.js';
  * FIX-HO-005 against the real API composition: the real Authorizer, PostgreSQL, the real consent
  * ledger behind the upload gate, a loopback object store a browser can reach (it refuses and
  * expires links like R2), and a fake camera and microphone stream. Every consent, people-in-frame
- * and guidance text on the screens is the server's placeholder; the media limits are E2E test data.
+ * and guidance text on the screens is the server's draft; the media limits are E2E test data.
  */
 const FILE_NAME = 'zq-private-name.webm';
 const PEOPLE_KEY = 'people_in_frame_confirmed';
@@ -132,11 +132,14 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   // the server check ran before anything opened; no active policy is a review: its wording, no all-clear
   const notice = page.getByTestId('safety-notice');
   await expect(notice).toHaveAttribute('data-outcome', 'review');
-  await expect(notice.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
-  await expect(page.getByTestId('not-for-release')).toBeVisible();
+  await expect(notice.getByTestId('outcome-notice')).toContainText(
+    /A person needs to review your case.*\(Placeholder\)$/,
+  );
   // consent comes first, with the server's purpose text, and the camera is not offered yet
   await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
-  await expect(page.getByTestId('consent-media-purpose')).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('consent-audio-purpose')).toContainText(
+    'The final wording of both choices is being prepared. (Placeholder)',
+  );
   await expect(page.getByRole('button', { name: 'Open the camera' })).toHaveCount(0);
   await checkAccessibility();
   await page.getByLabel(/Allow Fixora to take in photos and video/).check();
@@ -153,7 +156,7 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   const before = await readCase(principal, caseId);
   expect(before.intake_answers).toContainEqual({ question_key: PEOPLE_KEY, answer: true });
   expect(before.media).toEqual([]);
-  await expect(page.getByTestId('guidance').locator('li').first()).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('guidance').locator('li').last()).toContainText('(Placeholder)');
   await expect(page.getByRole('button', { name: 'Record spoken narration' })).toHaveCount(0);
   await checkAccessibility();
 
@@ -233,7 +236,7 @@ test('AC-01: declining stops with the server sentence and grants nothing; withdr
   const caseId = await newCase(principal);
   await page.goto(`/diagnose/capture?case=${caseId}`);
   await page.getByRole('button', { name: 'No thanks' }).click();
-  await expect(page.getByTestId('declined-notice')).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('declined-notice')).toContainText('(Placeholder)');
   const consents = await api<{ consents: { consent_type: string; status: string }[] }>(
     principal,
     'GET',
@@ -572,7 +575,7 @@ test('M-4: a case with no verified file needs an explicit confirmation before it
   const { principal, caseId } = await ready(signInAs);
   await page.goto(`/diagnose/capture?case=${caseId}`);
   await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
-  await expect(page.getByTestId('no-evidence-text')).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('no-evidence-text')).toContainText('(Placeholder)');
   const send = page.getByRole('button', { name: 'Send my case' });
   await expect(send).toBeDisabled();
   await checkAccessibility();

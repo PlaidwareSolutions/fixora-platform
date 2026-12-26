@@ -29,7 +29,7 @@ All questions in the intake are `answer_type: yes_no`. The wire answer is `true`
 | `placeholder_safety_1` | safety | yes_no | proceed (no meaning; NOT FOR RELEASE) | proceed |
 | `placeholder_safety_2` | safety | yes_no | proceed (no meaning; NOT FOR RELEASE) | proceed |
 
-The two placeholder keys carry no hazard meaning, so no stop is assigned to them. Flag: **FIX-HO-004 built no real safety questions.**
+The two placeholder keys carry no hazard meaning, so no stop is assigned to them. Flag: **FIX-HO-004 built no real safety questions.** Since 2026-12-26 their prompts are two sentences to read and understand, still with no effect (gap G-HO-004-1, `docs/execution/wave-2/founder-decisions-needed.md`, OD-W2-04).
 
 **A2. PROPOSED new keys (not in the repo; the owner must approve before they enter the governed question set)**
 

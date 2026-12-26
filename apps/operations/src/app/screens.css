@@ -31,23 +31,17 @@
   align-items: center;
   gap: 0.375rem 0.875rem;
 }
-details.test-version {
-  margin: 0.625rem 0 0;
+/* the foot of every page: "About this app", closed until somebody asks */
+.workspace > footer {
+  padding: 0 1rem 1rem;
 }
-details.test-version > summary {
-  min-height: 1.75rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 600;
+.workspace > footer .about-app {
+  margin: 0;
 }
-details.test-version > summary::after {
-  flex: none;
-}
-details.test-version[open] {
-  max-width: 44rem;
+@media (min-width: 64rem) {
+  .workspace > footer {
+    padding: 0 2.25rem 1.5rem;
+  }
 }
 
 /* reading, done, live */
