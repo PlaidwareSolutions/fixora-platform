@@ -21,6 +21,7 @@ import {
 } from '../../lib/records/read';
 import { INTERIM_LABEL, RECORD_WORDS } from '../../lib/records/words';
 import { StateView } from '../state-view';
+import { TestMark } from '../test-mark';
 
 /**
  * The presentational pieces of the record screens (FIX-HO-016 plan D-4 to D-10, D-14): props in,
@@ -45,9 +46,9 @@ export function subjectName(subject: SubjectChoice, options: readonly SubjectOpt
 /** The interim label every record screen carries (D-2). */
 export function InterimMarker() {
   return (
-    <p className="quiet-mark" data-testid="records-interim">
+    <TestMark testId="records-interim">
       <strong>{INTERIM_LABEL}</strong> {RECORD_WORDS.interimNote}
-    </p>
+    </TestMark>
   );
 }
 

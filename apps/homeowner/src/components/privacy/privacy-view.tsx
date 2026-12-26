@@ -11,6 +11,7 @@ import {
   STEP_UP_COPY,
 } from '../../lib/privacy/copy';
 import { ROUTES } from '../../lib/routes';
+import { TestMark } from '../test-mark';
 
 /** The day a choice was recorded, as the server's clock (UTC) has it. */
 const day = new Intl.DateTimeFormat('en-US', {
@@ -78,7 +79,7 @@ function ExportSection(props: PrivacyViewProps) {
     <section aria-labelledby="export-heading" data-testid="export">
       <h2 id="export-heading">{EXPORT_COPY.heading}</h2>
       <p>{EXPORT_COPY.body}</p>
-      <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
+      <TestMark>{NOT_FOR_RELEASE}</TestMark>
       {open ? <p data-testid="export-state">{EXPORT_COPY.preparing}</p> : null}
       {state === 'READY' ? (
         <>
@@ -111,9 +112,7 @@ function ConsentSection(props: PrivacyViewProps) {
   return (
     <section aria-labelledby="consents-heading" data-testid="consents">
       <h2 id="consents-heading">Your consents</h2>
-      <p className="quiet-mark" data-testid="not-for-release">
-        {NOT_FOR_RELEASE}
-      </p>
+      <TestMark>{NOT_FOR_RELEASE}</TestMark>
       <ul className="entries">
         {CONSENT_TYPES.map((type) => {
           const status = statusOf(props.consents, type);
@@ -209,7 +208,7 @@ export function PrivacyView(props: PrivacyViewProps) {
       {closed ? (
         <section aria-labelledby="closed-heading" data-state="closed">
           <h2 id="closed-heading">Your account is closed</h2>
-          <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
+          <TestMark>{NOT_FOR_RELEASE}</TestMark>
           {props.deletion?.state === 'REQUESTED' ? (
             <>
               <p data-testid="deletion-state">{DELETION_COPY.closedPending}</p>
@@ -248,7 +247,7 @@ export function PrivacyView(props: PrivacyViewProps) {
           <section aria-labelledby="deletion-heading" data-testid="deletion">
             <h2 id="deletion-heading">{DELETION_COPY.heading}</h2>
             <p>{DELETION_COPY.body}</p>
-            <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
+            <TestMark>{NOT_FOR_RELEASE}</TestMark>
             {props.deletion === null || props.deletion.state === 'CANCELLED' ? (
               <button
                 className="secondary"
@@ -283,7 +282,7 @@ export function PrivacyView(props: PrivacyViewProps) {
           <section aria-labelledby="close-heading" data-testid="close">
             <h2 id="close-heading">{CLOSE_COPY.heading}</h2>
             <p>{CLOSE_COPY.body}</p>
-            <p className="quiet-mark">{NOT_FOR_RELEASE}</p>
+            <TestMark>{NOT_FOR_RELEASE}</TestMark>
             <button
               className="secondary"
               type="button"

@@ -182,7 +182,7 @@ export function ChoiceView({
           {PREFERENCE_WORDS.notNow}
         </p>
       ) : (
-        <p>
+        <p className="choice-switch">
           <button
             className="secondary"
             type="button"

@@ -6,6 +6,7 @@ import type { PropertyResponse } from '@fixora/api-client';
 import { statusLabel } from '../../lib/onboarding-property/status';
 import { WAITLIST_COPY } from '../../lib/onboarding-property/waitlist-copy';
 import { ROUTES } from '../../lib/routes';
+import { TestMark } from '../test-mark';
 
 /** The out-of-area outcome (FIX-HO-002 D6): the waitlist offer with its own consent, or save the address. */
 export function OutOfAreaView({
@@ -40,7 +41,7 @@ export function OutOfAreaView({
           You are on the waitlist
         </h1>
         <p>{WAITLIST_COPY.joinedPromise}</p>
-        <p className="muted">{WAITLIST_COPY.promiseNote}</p>
+        <TestMark>{WAITLIST_COPY.promiseNote}</TestMark>
         <p>
           <Link href={ROUTES.waitlist}>See or change your waitlist entries</Link>
         </p>
@@ -73,13 +74,8 @@ export function OutOfAreaView({
           />{' '}
           <label htmlFor="waitlist-consent">{WAITLIST_COPY.consentLabel}</label>
         </p>
-        <p className="muted">{WAITLIST_COPY.consentNote}</p>
-        {consentChecked ? null : (
-          <>
-            <p>{WAITLIST_COPY.nothingKept}</p>
-            <p className="muted">{WAITLIST_COPY.promiseNote}</p>
-          </>
-        )}
+        {consentChecked ? null : <p>{WAITLIST_COPY.nothingKept}</p>}
+        <TestMark>{WAITLIST_COPY.consentNote}</TestMark>
         {consentOnRecord ? (
           <p role="status" data-testid="consent-on-record">
             Your consent is on record but you are not on the waitlist. You can withdraw it on{' '}
