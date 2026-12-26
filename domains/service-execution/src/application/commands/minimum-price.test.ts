@@ -1,6 +1,6 @@
 import { money } from '@fixora/money';
 import { AppError } from '@fixora/platform-errors';
-import { POLICY_UNRESOLVED } from '@fixora/platform-policy';
+import { POLICY_UNRESOLVED, noActiveVersionError } from '@fixora/platform-policy';
 import { describe, expect, test } from 'vitest';
 
 import type { ServicePolicyPort } from '../ports/policy.js';
@@ -8,7 +8,7 @@ import { requireMinimumPrice } from './minimum-price.js';
 import type { ServiceRuntime } from './runtime.js';
 
 /**
- * G-SVC-006-1: whatever the policy source answers, only a usable minimum lets a price through. The
+ * G-SVC-006-1: whatever the policy source answers, a price passes only a usable minimum or none at all. The
  * amounts are test data.
  */
 const ID = '00000000-0000-4000-8000-000000000001';
@@ -64,15 +64,29 @@ describe('requireMinimumPrice', () => {
     );
   });
 
-  test('no port, a version that waits for a decision, and any outcome but allow are "not set"', async () => {
-    expect(await refusal(judge(undefined))).toBe('SERVICE_MINIMUM_PRICE_NOT_SET');
+  test.each([true, false])(
+    'no active version means that no minimum applies, whether or not placeholders are accepted (%s)',
+    async (accepts) => {
+      const none = port({ evaluate: () => Promise.reject(noActiveVersionError()) });
+      await expect(judge(none, money(1n, 'USD'), accepts)).resolves.toEqual({
+        policy_name: 'service.minimum-job-price',
+        policy_version: null,
+        policy_decision_id: null,
+      });
+    },
+  );
+
+  test('no port, a version that waits for a decision, and any outcome but allow are "not usable"', async () => {
+    expect(await refusal(judge(undefined))).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
     const waits = () => Promise.reject(new AppError(POLICY_UNRESOLVED));
-    expect(await refusal(judge(port({ evaluate: waits })))).toBe('SERVICE_MINIMUM_PRICE_NOT_SET');
+    expect(await refusal(judge(port({ evaluate: waits })))).toBe(
+      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+    );
     for (const outcome of ['deny', 'review'] as const) {
       expect(
         await refusal(judge(port({ evaluate: () => Promise.resolve({ ...decision, outcome }) }))),
         outcome,
-      ).toBe('SERVICE_MINIMUM_PRICE_NOT_SET');
+      ).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
     }
   });
 
@@ -83,10 +97,10 @@ describe('requireMinimumPrice', () => {
     ['text for the amount', { ...good, minimumAmountMinor: '4321' }],
     ['an unknown currency', { ...good, currency: 'XXX' }],
   ])(
-    'an allow whose values hold %s is "not set" where placeholders are not accepted',
+    'an allow whose values hold %s is "not usable" where placeholders are not accepted',
     async (_name, values) => {
       expect(await refusal(judge(port({ valuesOf: () => Promise.resolve(values as never) })))).toBe(
-        'SERVICE_MINIMUM_PRICE_NOT_SET',
+        'SERVICE_MINIMUM_PRICE_NOT_USABLE',
       );
     },
   );

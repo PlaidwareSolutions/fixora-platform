@@ -1,8 +1,9 @@
 import { type Money, compare, isSupportedCurrency, money, toWire } from '@fixora/money';
 import { AppError, isAppError } from '@fixora/platform-errors';
+import { isNoActiveVersion } from '@fixora/platform-policy';
 
 import {
-  SERVICE_MINIMUM_PRICE_NOT_SET,
+  SERVICE_MINIMUM_PRICE_NOT_USABLE,
   SERVICE_PRICE_BELOW_MINIMUM,
 } from '../../domain/errors/service-application-errors.js';
 import { MINIMUM_JOB_PRICE_POLICY_NAME } from '../../policies/minimum-job-price.js';
@@ -14,9 +15,12 @@ import { type ServiceRuntime, portUnavailable } from './runtime.js';
  * run this before they append the scope version, so a refused price leaves nothing behind. The
  * minimum is the active version of `service.minimum-job-price`, never a value of the code:
  *
- * - no active version, a version that waits for a decision, a placeholder where the composition does
- *   not accept one (Production), an invalid version or another currency:
- *   `SERVICE_MINIMUM_PRICE_NOT_SET`. A missing minimum refuses; it never lets a price through;
+ * - no active version: nobody has approved an amount, so no minimum applies and the price is accepted
+ *   (the same decision). The audit row says that none was in force;
+ * - a version is active but unusable: it waits for a decision, is a placeholder where the composition
+ *   does not accept one (Production), is invalid or in another currency:
+ *   `SERVICE_MINIMUM_PRICE_NOT_USABLE`. A placeholder never stands in for an approved amount, and a
+ *   fault is never read as "no minimum";
  * - a total below the minimum: `SERVICE_PRICE_BELOW_MINIMUM` with the minimum. Exactly the minimum
  *   is accepted. Whole minor units of one currency are compared, so nothing is rounded;
  * - any other failure of the policy port: the retryable port error (ADR-0011 S6), never a pass.
@@ -25,12 +29,19 @@ import { type ServiceRuntime, portUnavailable } from './runtime.js';
  */
 export interface MinimumPriceApplied {
   readonly policy_name: string;
-  readonly policy_version: number;
-  readonly policy_decision_id: string;
+  /** Both `null` when no minimum was in force. */
+  readonly policy_version: number | null;
+  readonly policy_decision_id: string | null;
 }
 
-const notSet = (): AppError =>
-  new AppError(SERVICE_MINIMUM_PRICE_NOT_SET, { details: { ops_review: true } });
+const NO_MINIMUM: MinimumPriceApplied = Object.freeze({
+  policy_name: MINIMUM_JOB_PRICE_POLICY_NAME,
+  policy_version: null,
+  policy_decision_id: null,
+});
+
+const notUsable = (): AppError =>
+  new AppError(SERVICE_MINIMUM_PRICE_NOT_USABLE, { details: { ops_review: true } });
 
 /** The decided minimum as `Money`, or `undefined` for values no version may carry. */
 function minimumOf(values: Readonly<Record<string, unknown>>): Money | undefined {
@@ -51,7 +62,7 @@ export async function requireMinimumPrice(
   context: { readonly workOrderId: string; readonly actorUserId: string },
   total: Money,
 ): Promise<MinimumPriceApplied> {
-  if (runtime.policy === undefined) throw notSet();
+  if (runtime.policy === undefined) throw notUsable();
   let decision;
   try {
     decision = await runtime.policy.evaluate({
@@ -66,12 +77,13 @@ export async function requireMinimumPrice(
       actor: { type: 'user', id: context.actorUserId },
     });
   } catch (error) {
-    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED') throw notSet();
+    if (isNoActiveVersion(error)) return NO_MINIMUM;
+    if (isAppError(error) && error.code === 'POLICY_UNRESOLVED') throw notUsable();
     throw portUnavailable();
   }
   // an answer about another policy is no answer about this one (FIX-SVC-005 F-3)
   if (decision.policyName !== MINIMUM_JOB_PRICE_POLICY_NAME) throw portUnavailable();
-  if (decision.outcome !== 'allow') throw notSet();
+  if (decision.outcome !== 'allow') throw notUsable();
   const version = versionNumberOf(decision.policyVersion);
   if (version === undefined) throw portUnavailable();
   let values;
@@ -89,7 +101,7 @@ export async function requireMinimumPrice(
     (placeholder && !runtime.acceptPlaceholderValues) ||
     minimum.currency !== total.currency
   ) {
-    throw notSet();
+    throw notUsable();
   }
   if (compare(total, minimum) < 0) {
     throw new AppError(SERVICE_PRICE_BELOW_MINIMUM, {

@@ -1578,7 +1578,7 @@
       "id": "PR-11",
       "class": "protection",
       "title": "A sample minimum job price is refused in Production",
-      "why": "G-SVC-006-1; OD-W6-05. Production accepts an approved amount only (OUT-01), never a version marked as a placeholder.",
+      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount. With no active version no minimum applies (OUT-01).",
       "code": [
         {
           "file": "apps/api/src/composition/service-execution.ts",
@@ -1598,7 +1598,7 @@
         },
         {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
-          "text": "'details.ops_review is true: a person activates a version of service.minimum-job-price. A placeholder version answers the same code in Production.',"
+          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values, another currency, or a placeholder in Production). With no active version no minimum applies.',"
         }
       ]
     },

@@ -293,8 +293,8 @@ export type ConfirmSettled =
   | { readonly kind: 'confirm_key_reused' }
   /** G-SVC-006-1: the total is below the lowest price for a job. Nothing was saved. */
   | ({ readonly kind: 'confirm_below_minimum' } & MinimumPriceRefusal)
-  /** G-SVC-006-1: no lowest price is in force, so Fixora takes no price now. Nothing was saved. */
-  | { readonly kind: 'confirm_no_minimum' }
+  /** G-SVC-006-1: the lowest price in force cannot be used, so Fixora takes no price now. Nothing was saved. */
+  | { readonly kind: 'confirm_minimum_unusable' }
   /** Fixora answered that it could not take the request now (503, rate limited, signed out): NOT saved, the key is kept. */
   | { readonly kind: 'confirm_not_delivered' }
   /** No answer could be had: it may or may not have been confirmed, the key is kept. */
@@ -395,7 +395,7 @@ export function settleConfirm(outcome: CommandOutcome<WorkOrderCommandResponse>)
   if (code === 'SERVICE_PRICE_BELOW_MINIMUM' && failure.kind === 'api') {
     return { kind: 'confirm_below_minimum', ...readMinimumRefusal(failure.details) };
   }
-  if (code === 'SERVICE_MINIMUM_PRICE_NOT_SET') return { kind: 'confirm_no_minimum' };
+  if (code === 'SERVICE_MINIMUM_PRICE_NOT_USABLE') return { kind: 'confirm_minimum_unusable' };
   if (state === 'forbidden' || state === 'not_found') return { kind: 'confirm_forbidden' };
   if (state === 'key_reused' || code === 'SERVICE_IDEMPOTENCY_MISMATCH') {
     return { kind: 'confirm_key_reused' };

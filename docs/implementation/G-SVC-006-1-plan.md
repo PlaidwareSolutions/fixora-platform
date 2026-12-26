@@ -19,10 +19,10 @@
 | --- | --- | --- |
 | D-1 | Service Execution owns the rule: policy `service.minimum-job-price`, parameters `minimumAmountMinor` (integer), `currency` (string), `placeholder` (boolean) | It owns the price and the two commands. Commerce would see a price only after the homeowner approved it |
 | D-2 | The policy says whether a usable minimum is in force; the domain compares the exact total with it (`compare` of `@fixora/money` on minor units, the total only). The price is **not** in the policy context | The `commerce.platform-fee` model. A recorded decision is readable by staff, who may not read the price |
-| D-3 | **No active version: every price is refused**, in every environment (`SERVICE_MINIMUM_PRICE_NOT_SET`, `ops_review`) | The existing pattern (fee, refund, payout release, completion evidence), and the record of 2026-12-26: a missing amount must refuse. One rule in all environments, so Staging proves what Production does. This supersedes the reading of 2026-12-24 that no minimum applies without an amount |
-| D-4 | A version with `placeholder: true` is refused in Production: the composition passes `acceptPlaceholderValues` only outside Production, absent means refused, and the policy denies with `PLACEHOLDER_NOT_FOR_RELEASE` | A sample value can never act as an approved one |
+| D-3 | **No active version: no minimum applies and the price is accepted**, in every environment. The audit row says that none was in force | The decision of 2026-12-24 ("with no approved amount no minimum applies"); the answers of 2026-12-26 did not change it. The first build of this branch refused instead; it was corrected on 2026-12-26 before review |
+| D-4 | A version with `placeholder: true` acts outside Production only: the composition passes `acceptPlaceholderValues` everywhere else, absent means refused, and the policy denies with `PLACEHOLDER_NOT_FOR_RELEASE`. Active in Production, it refuses every price (`SERVICE_MINIMUM_PRICE_NOT_USABLE`) until a person corrects or retires it | A sample value can never act as an approved one. It needs two people to activate it, so it is a mistake to be seen, not a missing amount |
 | D-5 | Below the minimum: `SERVICE_PRICE_BELOW_MINIMUM` with the minimum and whether it is a placeholder; nothing is written | The contractor's technician has to see why |
-| D-6 | Zero, a negative or fractional minimum, a bad currency code or a currency other than the price's: "not set", never "allowed" | Fail closed |
+| D-6 | An active version with zero, a negative or fractional minimum, a bad currency code, an undecided value, or a currency other than the price's: `SERVICE_MINIMUM_PRICE_NOT_USABLE`. A policy source that fails: the retryable port error | A fault is never read as "no minimum" (`isNoActiveVersion` tells the two apart) |
 | D-7 | The check runs after the actor, version, repeat and scope rules and before the first write of the scope version. A repeat of an accepted request answers as before and is not judged again | An accepted price stays accepted when the minimum later rises. The homeowner's approval of a pending change is not judged again either: the price was valid when it was made |
 | D-8 | "Too small to cover the card fee" is the same block. No card fee is invented or computed | Answer 4 names no rule; the minimum has to be chosen high enough |
 
@@ -36,4 +36,4 @@ Policy values; exact amount, one cent below, one cent above, two lines that reac
 
 ## Before live money (open)
 
-The amount, and whether it differs by trade or market (owner). Until a version is active in an environment, no technician there can send a price: activating one is a step of the Staging run.
+The amount, and whether it differs by trade or market (owner). Until an approved version is active, no minimum applies, so a job too small to cover the card fee is not blocked in Production.

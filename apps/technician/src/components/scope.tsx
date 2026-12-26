@@ -150,7 +150,7 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   confirm_invalid: 'Fixora did not accept this scope as written',
   confirm_key_reused: 'This request saved nothing',
   confirm_below_minimum: 'This price is too low for a job',
-  confirm_no_minimum: 'Fixora cannot take a price right now',
+  confirm_minimum_unusable: 'Fixora cannot take a price right now',
   confirm_not_delivered: 'Fixora could not take your scope right now',
   confirm_unconfirmed: 'We could not confirm whether your scope was confirmed',
   confirm_refused: 'Fixora did not take this confirmation',
@@ -179,8 +179,8 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
     'Nothing was saved by this request. What Fixora holds now is shown below beside your words.',
   // said with the amount, by `belowMinimumWords`
   confirm_below_minimum: '',
-  confirm_no_minimum:
-    'The lowest price for a job is not set, so nothing was saved. Your words and amounts are kept below. Tell your company or Fixora; sending it again now gives the same answer.',
+  confirm_minimum_unusable:
+    'The lowest price for a job needs a correction by Fixora, so nothing was saved. Your words and amounts are kept below. Tell your company or Fixora; sending it again now gives the same answer.',
   confirm_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   confirm_unconfirmed:
     'It may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',

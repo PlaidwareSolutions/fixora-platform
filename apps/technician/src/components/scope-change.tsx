@@ -169,7 +169,7 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   request_invalid: 'Fixora did not accept this change as written',
   request_key_reused: 'This request saved nothing',
   request_below_minimum: 'This price is too low for a job',
-  request_no_minimum: 'Fixora cannot take a price right now',
+  request_minimum_unusable: 'Fixora cannot take a price right now',
   request_not_delivered: 'Fixora could not take your change right now',
   request_unconfirmed: 'We could not confirm whether your change was saved',
   request_refused: 'Fixora did not take this request',
@@ -201,8 +201,8 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
     'Nothing was saved by this request. What Fixora holds now is shown below beside your words.',
   // said with the amount, by `belowMinimumWords`
   request_below_minimum: '',
-  request_no_minimum:
-    'The lowest price for a job is not set, so nothing was saved. Your words and amounts are kept below. Tell your company or Fixora; sending it again now gives the same answer.',
+  request_minimum_unusable:
+    'The lowest price for a job needs a correction by Fixora, so nothing was saved. Your words and amounts are kept below. Tell your company or Fixora; sending it again now gives the same answer.',
   request_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   request_unconfirmed:
     'It may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',

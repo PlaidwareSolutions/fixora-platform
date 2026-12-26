@@ -522,7 +522,7 @@ describe('FIX-TECH-021: the price of a change', () => {
     expect(below).toContain('value="49.99"');
     const none = render(ready(view()), {
       draft,
-      outcome: { kind: 'settled', settled: { kind: 'request_no_minimum' } },
+      outcome: { kind: 'settled', settled: { kind: 'request_minimum_unusable' } },
     });
     expect(none).toContain('The lowest price for a job is not set, so nothing was saved.');
   });

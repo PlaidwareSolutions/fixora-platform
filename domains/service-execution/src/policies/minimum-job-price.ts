@@ -5,8 +5,8 @@ import { definePolicy } from '@fixora/platform-policy';
  * minimum is blocked; ADR-0010 PE-17, PE-22, PE-25). Structure only: the amount in minor units, its
  * currency and whether it is only a placeholder are parameters of a version that is entered,
  * approved by a second person and activated per environment; **no amount is decided and no version
- * exists**, so every price is refused (`SERVICE_MINIMUM_PRICE_NOT_SET`). The policy says whether a
- * usable minimum is in force; the command compares the price with it. The price is never part of
+ * exists**, and until one is active no minimum applies. The policy says whether the version in force
+ * is usable; the command compares the price with it. The price is never part of
  * the context, because a recorded decision is readable by staff and a price is not
  * (OD-SVC-006-03 option C). A placeholder version is refused where the composition does not accept
  * placeholders (Production).

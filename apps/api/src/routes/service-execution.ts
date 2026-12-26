@@ -105,7 +105,7 @@ const SCOPE_ERRORS: readonly ErrorDefinition[] = Object.freeze([
 ]);
 /** G-SVC-006-1: the two operations that take a price, in both published versions. */
 const PRICE_ERRORS: readonly ErrorDefinition[] = Object.freeze([
-  error('SERVICE_MINIMUM_PRICE_NOT_SET'),
+  error('SERVICE_MINIMUM_PRICE_NOT_USABLE'),
   error('SERVICE_PRICE_BELOW_MINIMUM'),
 ]);
 const EVIDENCE_ERRORS: readonly ErrorDefinition[] = Object.freeze([

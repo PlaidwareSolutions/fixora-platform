@@ -191,7 +191,7 @@ describe('serviceExecutionRoutes', () => {
     expect(lines.map((line) => line.trim())).toEqual([
       '/** G-SVC-006-1: the two operations that take a price, in both published versions. */',
       'const PRICE_ERRORS: readonly ErrorDefinition[] = Object.freeze([',
-      "error('SERVICE_MINIMUM_PRICE_NOT_SET'),",
+      "error('SERVICE_MINIMUM_PRICE_NOT_USABLE'),",
       "error('SERVICE_PRICE_BELOW_MINIMUM'),",
       listed,
       "// FIX-SVC-006: the technician's price, checked by the command (D-3, D-4)",

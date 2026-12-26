@@ -59,7 +59,7 @@ and reads and writes no `service` row; the erasure half stays open.
 
 **G-SVC-006-1: the minimum job price** (plan `docs/implementation/G-SVC-006-1-plan.md`). Both scope
 commands refuse a total below the active version of `service.minimum-job-price`
-(`minimum-price.ts`). With no active version every price is refused; a version marked `placeholder`
+(`minimum-price.ts`). With no active version no minimum applies; an unusable one refuses every price; a version marked `placeholder`
 acts only where the composition passes `acceptPlaceholderValues`, which `fixora-api` does everywhere
 except Production.
 

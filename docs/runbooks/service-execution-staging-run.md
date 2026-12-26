@@ -29,7 +29,7 @@ No session, code, secret or one-time link goes into chat, a ticket or the run re
 | P6 | **No** version of `service.completion-evidence` is ACTIVE | Staff A: `listPolicies` |
 | P7 | Gap G-VS-005-2b-1 (below) is answered | answered 2026-12-24: option A |
 | P8 | The local rehearsal passed on the commit Staging runs | the CI run of that commit |
-| P9 | A version of `service.minimum-job-price` is ACTIVE; without one Fixora takes no price (G-SVC-006-1) | Staff A: `listPolicies`. If none: Staff A creates and validates it with body `{"scope": {}, "values": {"minimumAmountMinor": 5000, "currency": "USD", "placeholder": true}}`, Staff B approves and activates it with the reason "Placeholder: a sample minimum, not an approved amount (OD-W6-05)" |
+| P9 | A version of `service.minimum-job-price` is ACTIVE, to see the block work; without one no minimum applies (G-SVC-006-1) | Staff A: `listPolicies`. If none: Staff A creates and validates it with body `{"scope": {}, "values": {"minimumAmountMinor": 5000, "currency": "USD", "placeholder": true}}`, Staff B approves and activates it with the reason "Placeholder: a sample minimum, not an approved amount (OD-W6-05)" |
 
 ### Two steps no screen offers
 

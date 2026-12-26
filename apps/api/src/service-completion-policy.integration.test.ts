@@ -182,8 +182,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       return response;
     };
     await step('acceptWorkOrder', '/accept');
-    // G-SVC-006-1 (OD-W6-05) through the real Trust & Risk: with no minimum in force no price is
-    // accepted; one cent below a sample minimum is refused with the reason; nothing was written
+    // G-SVC-006-1 (OD-W6-05) through the real Trust & Risk: with no approved amount no minimum
+    // applies; under a sample minimum a change one cent below is refused with the reason
     const price = (minor: number) => ({
       work_description: 'Clear the line.',
       price: {
@@ -191,23 +191,16 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
         total: { amount_minor: minor, currency: 'USD' },
       },
     });
-    const confirmAt = (minor: number) =>
-      call(
-        'confirmScopeV2',
-        `/technician/work-orders/${id}/scope/confirm/v2`,
-        technician.principal,
-        {
-          expected_version: version,
-          ...price(minor),
-        },
-      );
-    const unset = await confirmAt(12_550);
-    expect([unset.status, unset.body]).toMatchObject([
-      422,
-      { error: { code: 'SERVICE_MINIMUM_PRICE_NOT_SET', details: { ops_review: true } } },
-    ]);
+    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
+    await step('confirmScopeV2', '/scope/confirm/v2', price(1));
+    await step('startWork', '/start');
     await activate({ ...SAMPLE_MINIMUM_PRICE }, 'service.minimum-job-price');
-    const below = await confirmAt(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1);
+    const below = await call(
+      'requestScopeChangeV2',
+      `/technician/work-orders/${id}/scope-changes/v2`,
+      technician.principal,
+      { expected_version: version, ...price(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1) },
+    );
     expect([below.status, below.body]).toMatchObject([
       422,
       {
@@ -225,14 +218,10 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       'SELECT d.* FROM risk.policy_decisions d WHERE d.subject_id = $1',
       [id],
     );
+    expect(decided).toHaveLength(1);
     expect(JSON.stringify(decided)).not.toContain(
       String(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1),
     );
-    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA); exactly the minimum is accepted
-    await step('confirmScopeV2', '/scope/confirm/v2', {
-      ...price(SAMPLE_MINIMUM_PRICE.minimumAmountMinor),
-    });
-    await step('startWork', '/start');
     // FIX-HO-014 D-2: a finding and a part, read by the creator once the work is completed
     // review MINOR-1: a first finding the technician then corrects; the household reads the correction only
     const loose = await step('recordTechnicianFinding', '/findings', {

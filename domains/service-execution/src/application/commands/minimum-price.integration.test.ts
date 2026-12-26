@@ -37,7 +37,7 @@ const minimum = (fields: Partial<MinimumPriceValues> = {}): MinimumPriceValues =
   placeholder: false,
   ...fields,
 });
-const NOT_SET = { code: 'SERVICE_MINIMUM_PRICE_NOT_SET', details: { ops_review: true } };
+const NOT_USABLE = { code: 'SERVICE_MINIMUM_PRICE_NOT_USABLE', details: { ops_review: true } };
 const below = (amount = MINIMUM, placeholder = false) => ({
   code: 'SERVICE_PRICE_BELOW_MINIMUM',
   details: { minimum: usd(amount), placeholder },
@@ -142,11 +142,21 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
     expect(await outcomeOf(confirm(two(1_667)))).toEqual({ code: 'ACCEPTED' });
   });
 
-  test('no active version refuses every price', async () => {
-    world.minimumPrice = null;
-    expect(await outcomeOf(confirm(labor(Number.MAX_SAFE_INTEGER)))).toEqual(NOT_SET);
-    expect(await versions()).toBe(0);
-  });
+  test.each([true, false, 'absent'] as const)(
+    'with no approved amount no minimum applies, in Production too, and the audit says so (placeholders accepted: %s)',
+    async (acceptPlaceholderValues) => {
+      world.minimumPrice = null;
+      compose({ acceptPlaceholderValues });
+      expect(await outcomeOf(confirm(labor(1)))).toEqual({ code: 'ACCEPTED' });
+      expect(await versions()).toBe(1);
+      const rows = await readAuditEvents(db(), { actorId: party.technicianUserId });
+      expect(JSON.stringify(rows.find((r) => r.action === 'work-order.scope.confirm'))).toMatch(
+        /"policy_version":null/,
+      );
+      await inTx((tx) => app.commands.startWork(tx, input()));
+      expect(await outcomeOf(change(labor(1)))).toEqual({ code: 'ACCEPTED' });
+    },
+  );
 
   test.each([
     ['zero', { minimumAmountMinor: 0 }],
@@ -154,7 +164,7 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
     ['another currency than the price', { currency: 'EUR' }],
   ])('%s is no usable minimum and refuses', async (_name, fields) => {
     world.minimumPrice = minimum(fields);
-    expect(await outcomeOf(confirm(labor(MINIMUM)))).toEqual(NOT_SET);
+    expect(await outcomeOf(confirm(labor(MINIMUM)))).toEqual(NOT_USABLE);
   });
 
   test('a placeholder acts outside Production, says that it is one, and is refused in Production or when the composition says nothing', async () => {
@@ -162,7 +172,7 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
     expect(await outcomeOf(confirm(labor(MINIMUM - 1)))).toEqual(below(MINIMUM, true));
     for (const acceptPlaceholderValues of [false, 'absent'] as const) {
       compose({ acceptPlaceholderValues });
-      expect(await outcomeOf(confirm(labor(MINIMUM)))).toEqual(NOT_SET);
+      expect(await outcomeOf(confirm(labor(MINIMUM)))).toEqual(NOT_USABLE);
     }
     // an approved amount acts there
     world.minimumPrice = minimum();

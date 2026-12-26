@@ -419,9 +419,9 @@ describe('the confirm settle table (plan section 3)', () => {
       settleConfirm(answerOf('validation', 'SERVICE_PRICE_BELOW_MINIMUM', { minimum: '50.00' })),
     ).toEqual({ kind: 'confirm_below_minimum', minimum: null, placeholder: false });
     const none = settleConfirm(
-      answerOf('validation', 'SERVICE_MINIMUM_PRICE_NOT_SET', { ops_review: true }),
+      answerOf('validation', 'SERVICE_MINIMUM_PRICE_NOT_USABLE', { ops_review: true }),
     );
-    expect(none).toEqual({ kind: 'confirm_no_minimum' });
+    expect(none).toEqual({ kind: 'confirm_minimum_unusable' });
     expect([isConfirmRefusal(below), isConfirmRefusal(none)]).toEqual([true, true]);
   });
 

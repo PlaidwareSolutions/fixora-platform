@@ -436,9 +436,9 @@ describe('the request settle table (plan section 3)', () => {
       settleRequest(answerOf('validation', 'SERVICE_PRICE_BELOW_MINIMUM', { minimum: '50.00' })),
     ).toEqual({ kind: 'request_below_minimum', minimum: null, placeholder: false });
     const none = settleRequest(
-      answerOf('validation', 'SERVICE_MINIMUM_PRICE_NOT_SET', { ops_review: true }),
+      answerOf('validation', 'SERVICE_MINIMUM_PRICE_NOT_USABLE', { ops_review: true }),
     );
-    expect(none).toEqual({ kind: 'request_no_minimum' });
+    expect(none).toEqual({ kind: 'request_minimum_unusable' });
     expect([isRequestRefusal(below), isRequestRefusal(none)]).toEqual([true, true]);
   });
 

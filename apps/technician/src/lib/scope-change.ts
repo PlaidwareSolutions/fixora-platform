@@ -329,8 +329,8 @@ export type RequestSettled =
   | { readonly kind: 'request_key_reused' }
   /** G-SVC-006-1: the total is below the lowest price for a job. Nothing was saved. */
   | ({ readonly kind: 'request_below_minimum' } & MinimumPriceRefusal)
-  /** G-SVC-006-1: no lowest price is in force, so Fixora takes no price now. Nothing was saved. */
-  | { readonly kind: 'request_no_minimum' }
+  /** G-SVC-006-1: the lowest price in force cannot be used, so Fixora takes no price now. Nothing was saved. */
+  | { readonly kind: 'request_minimum_unusable' }
   /** Fixora answered that it could not take the request now: NOT saved, the key is kept. */
   | { readonly kind: 'request_not_delivered' }
   /** No answer could be had: it may or may not have been saved, the key is kept. */
@@ -394,7 +394,7 @@ export function settleRequest(outcome: CommandOutcome<WorkOrderCommandResponse>)
   if (code === 'SERVICE_PRICE_BELOW_MINIMUM' && failure.kind === 'api') {
     return { kind: 'request_below_minimum', ...readMinimumRefusal(failure.details) };
   }
-  if (code === 'SERVICE_MINIMUM_PRICE_NOT_SET') return { kind: 'request_no_minimum' };
+  if (code === 'SERVICE_MINIMUM_PRICE_NOT_USABLE') return { kind: 'request_minimum_unusable' };
   if (state === 'forbidden' || state === 'not_found') return { kind: 'request_forbidden' };
   if (state === 'key_reused' || code === 'SERVICE_IDEMPOTENCY_MISMATCH') {
     return { kind: 'request_key_reused' };
