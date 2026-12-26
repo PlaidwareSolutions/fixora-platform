@@ -8,7 +8,7 @@
 
 **Fixora is not ready for real people, paid or unpaid.** 233 of 271 planned pieces are finished, and they run on test systems only. What is missing is mainly decisions, wording and accounts that only the owner and the advisers can give, and then the tests that need them.
 
-Of the 290 lines below, **25 are met, 250 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
+Of the 292 lines below, **25 are met, 252 are blocking and 7 were not checked**. Another 8 are working rules the lead adopted and the owner has not decided. Nothing has been waived. One problem often appears in several lists, so these are lines, not separate problems.
 
 **What blocks an unpaid beta** (a few invited homeowners, no money)
 
@@ -435,7 +435,9 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-82 | G-COM-005-21: a charge tried twice with different fees, and made after all, cannot be recorded | Engineering | blocking | "Blocks live keys". The contractor is not paid until the fee Stripe really took is read. No wrong amount is recorded |
 | Z-84 | G-COM-005-24: a new card can be charged although the old, wrong hold is reported as charged afterwards | Engineering | blocking | "Blocks live keys". Reproduced in review. The homeowner could pay twice, if the provider contradicts itself. Staff see it on the first payment only. Not built |
 | Z-85 | G-COM-005-25: a raise, a charge or a refund the provider did not take can be sent again without a time limit | Engineering | blocking | "Blocks live keys". Reproduced in review. After 24 hours the provider may treat it as a new request, so money can move twice if the first one did arrive. The page warns staff; nothing stops it. Not built |
-| Z-88 | G-COM-005-27: a hold whose answer and report disagree, or whose request number was already used, has no way out | Engineering | blocking | "Blocks live keys". Reproduced. No money moves; the homeowner cannot enter another card, and the alert stays open. Not built |
+| Z-90 | G-COM-005-27: a hold whose answer and report disagree, or whose request number was already used, has no way out | Engineering | blocking | "Blocks live keys". Reproduced. No money moves; the homeowner cannot enter another card, and the alert stays open. Not built |
+| Z-91 | G-COM-005-28: a new card can be held although a dispute shows that the wrong hold was charged | Engineering | blocking | "Blocks live keys". Reproduced. The homeowner could pay twice, if the provider contradicts itself. Not built |
+| Z-92 | G-COM-005-29: a payout is refused for good after a refund that took nothing | Engineering | blocking | "Blocks live keys". No money is lost; the contractor is not paid. Not built |
 
 ## 14. Refusals that stay
 

@@ -646,12 +646,17 @@ describe('G-COM-002-14: no second request while the first may still succeed', ()
       expect(await again(call)).toBe(1);
     });
 
-    test(`${kind}: its own "succeeded" is saved and the process stops, then a decline is reported: one item, and none after a person closed it`, async () => {
+    test(`${kind}: its own "succeeded" is saved and the process stops, then a decline is reported: one item, and none after a person looked at it`, async () => {
       const { call, finish } = await savedNotCompared(kind, true, 'NO');
       expect(await finish()).toBe('stopped');
       expect(await report(call, 'DECLINED', true)).toBe('RECONCILIATION');
       expect(await openKinds(call.paymentId)).toEqual(['PROVIDER_ANSWER_CONFLICT']);
-      await closeItems(call.paymentId);
+      // G-COM-005-27: the payment still waits for that hold, so its last alert stays in sight
+      if (kind === 'authorize') {
+        await expect(closeItems(call.paymentId)).rejects.toMatchObject({
+          details: { reason: 'REQUEST_STUCK' },
+        });
+      } else await closeItems(call.paymentId);
       const before = (await itemsOf(call.paymentId)).map((item) => item.id);
       await anHourLater(call.operationId);
       await sweep();
