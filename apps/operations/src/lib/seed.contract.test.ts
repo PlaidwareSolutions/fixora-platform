@@ -693,6 +693,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['retryDeclinedRefund', 'post', PAYMENT_ACTION_KEY.refundAgain],
     ['withdrawUnsentRefund', 'post', PAYMENT_ACTION_KEY.withdraw],
     ['reconcilePayment', 'post', PAYMENT_ACTION_KEY.ask],
+    ['checkPaymentDisputes', 'post', PAYMENT_ACTION_KEY.ask],
     ['resolveReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
     ['resolveUnmatchedReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
     ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],

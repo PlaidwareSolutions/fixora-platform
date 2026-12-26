@@ -14,6 +14,7 @@ authorizeOpsManualAction
 capturePayment
 capturePaymentV2
 checkCaptureAgain
+checkPaymentDisputes
 closeClaim
 closeComplaint
 closeOpsCase
