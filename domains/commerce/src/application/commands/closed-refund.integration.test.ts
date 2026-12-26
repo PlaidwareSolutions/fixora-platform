@@ -1040,6 +1040,9 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         const readId = await seenPaid(of);
         const version = await versionOf(of.paymentId);
         const rest = of.job.price.amountMinor - FIFTY.amountMinor;
+        expect((await appRejection(newRefund(rest, version))).details).toEqual({
+          precondition: 'EARLIER_REQUEST_UNDECIDED',
+        });
         const [confirmed, asked] = await Promise.allSettled([
           confirm(of, readId, { version }),
           newRefund(rest, version),
