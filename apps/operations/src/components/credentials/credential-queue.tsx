@@ -1,7 +1,6 @@
 'use client';
 
 import type { TechnicianActivationReviewResponse } from '@fixora/api-client';
-import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -15,13 +14,14 @@ import {
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { useCredentialDeps, useQueue } from '../../lib/credentials/use-credential-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { shortRef, when } from '../review/labels';
+import { shortRef } from '../review/labels';
 import { OfflineNotice } from '../offline-notice';
-import { NotForRealData } from '../review/not-for-real-data';
 import { CreateCompany, OpenCompany } from './company-create';
 import { CredentialNotice } from './credential-notice';
 import type { DecisionContext } from './decision-forms';
 import { TECHNICIAN_STATUS } from './labels';
+import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * The credential and technician review queue (FIX-OPSW-007 D-1, D-3): the technicians a staff step is
@@ -38,31 +38,37 @@ function Row({ item }: { readonly item: Item }) {
     (c) => c.status === 'SUBMITTED' || c.status === 'VERIFYING',
   ).length;
   return (
-    <tr>
-      <th scope="row">
+    <tr role="row">
+      <RowHead>
         <Link
           href={`/ops/credentials/${item.technician_id}`}
           aria-label={`Open technician ${shortRef(item.technician_id)}`}
         >
-          {shortRef(item.technician_id)}
+          Technician {shortRef(item.technician_id)}
         </Link>
-      </th>
-      <td>
+      </RowHead>
+      <Cell label="Company">
         <Link
           href={`/ops/credentials/companies/${item.contractor_id}`}
           aria-label={`Open company ${shortRef(item.contractor_id)}`}
         >
           {shortRef(item.contractor_id)}
         </Link>
-      </td>
-      <td>{TECHNICIAN_STATUS[item.status]}</td>
-      <td>{when(item.status_changed_at)}</td>
-      <td>{item.service_profile_approved ? 'Yes' : 'No'}</td>
-      <td>{item.background_check_recorded ? 'Yes' : 'No'}</td>
-      <td>
+      </Cell>
+      <Cell label="Status">
+        <span className="chip">{TECHNICIAN_STATUS[item.status]}</span>
+        <span className="row-note">
+          since <When iso={item.status_changed_at} />
+        </span>
+      </Cell>
+      <Cell label="Service profile approved">{item.service_profile_approved ? 'Yes' : 'No'}</Cell>
+      <Cell label="Background check recorded">{item.background_check_recorded ? 'Yes' : 'No'}</Cell>
+      <Cell label="Own credentials under review">
         {open} of {item.credentials.length}
-      </td>
-      <td>{item.contractor_credentials_under_review}</td>
+      </Cell>
+      <Cell label="Company credentials under review">
+        {item.contractor_credentials_under_review}
+      </Cell>
     </tr>
   );
 }
@@ -78,25 +84,31 @@ function OpenById() {
         event.preventDefault();
       }}
     >
-      <label htmlFor="open-technician">
-        Technician identifier (for a technician not in this queue, for example an active one)
-      </label>
-      <input
-        id="open-technician"
-        value={value}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={value !== '' && !valid}
-        aria-describedby="open-technician-hint"
-        onChange={(event) => {
-          setValue(event.target.value);
-        }}
-      />
-      <p id="open-technician-hint" className="hint">
-        The full identifier, as the technician or company screen shows it.
-      </p>
+      <div className="field">
+        <label htmlFor="open-technician">
+          Technician identifier (for a technician not in this queue, for example an active one)
+        </label>
+        <input
+          id="open-technician"
+          value={value}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={value !== '' && !valid}
+          aria-describedby="open-technician-hint"
+          onChange={(event) => {
+            setValue(event.target.value);
+          }}
+        />
+        <p id="open-technician-hint" className="hint">
+          The full identifier, as the technician or company screen shows it.
+        </p>
+      </div>
       {valid ? (
-        <Link href={`/ops/credentials/${trimmed}`} data-testid="open-by-id">
+        <Link
+          href={`/ops/credentials/${trimmed}`}
+          className="button secondary"
+          data-testid="open-by-id"
+        >
           Open technician {shortRef(trimmed)}
         </Link>
       ) : null}
@@ -133,81 +145,77 @@ export function CredentialQueue() {
   const secondFactor =
     blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={secondFactor.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
+    return <SecondFactorNeeded reference={secondFactor.reference} />;
   }
 
   return (
     <>
-      <h1>Credential review</h1>
-      <NotForRealData />
-      <p>
-        <button type="button" onClick={refresh} disabled={busy}>
-          Refresh
-        </button>
-      </p>
+      <PageHead
+        title="Credential review"
+        lead="Technicians a staff step is open for, oldest record first."
+      >
+        <RefreshButton busy={busy} onRefresh={refresh} />
+      </PageHead>
       {offline ? (
         <OfflineNotice>The queue is read again when you are back online.</OfflineNotice>
       ) : null}
-      <label htmlFor="queue-status">Show technicians in</label>
-      <select
-        id="queue-status"
-        value={status ?? ''}
-        onChange={(event) => {
-          const next = event.target.value;
-          setStatus(
-            next === '' ? undefined : QUEUE_STATUSES.find((candidate) => candidate === next),
-          );
-        }}
-      >
-        <option value="">Every status with an open staff step</option>
-        {QUEUE_STATUSES.map((value) => (
-          <option key={value} value={value}>
-            {TECHNICIAN_STATUS[value]}
-          </option>
-        ))}
-      </select>
-      {state.phase === 'loading' ? <p role="status">Reading the queue.</p> : null}
+      <div className="field pick">
+        <label htmlFor="queue-status">Show technicians in</label>
+        <select
+          id="queue-status"
+          value={status ?? ''}
+          onChange={(event) => {
+            const next = event.target.value;
+            setStatus(
+              next === '' ? undefined : QUEUE_STATUSES.find((candidate) => candidate === next),
+            );
+          }}
+        >
+          <option value="">Every status with an open staff step</option>
+          {QUEUE_STATUSES.map((value) => (
+            <option key={value} value={value}>
+              {TECHNICIAN_STATUS[value]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
       {state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="credential-queue-title" data-section="credential-queue">
           {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
           <h2 id="credential-queue-title">Technicians waiting for a staff step</h2>
           {state.data.items.length === 0 ? (
-            <p data-testid="credential-queue-empty">No technician is waiting.</p>
+            <Empty icon="badge" testId="credential-queue-empty">
+              No technician is waiting.
+            </Empty>
           ) : (
-            <table>
-              <caption>Oldest record first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Technician</th>
-                  <th scope="col">Company</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">In this status since</th>
-                  <th scope="col">Service profile approved</th>
-                  <th scope="col">Background check recorded</th>
-                  <th scope="col">Own credentials under review</th>
-                  <th scope="col">Company credentials under review</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.data.items.map((item) => (
-                  <Row key={item.technician_id} item={item} />
-                ))}
-              </tbody>
-            </table>
+            <Records
+              label="Technicians waiting (list)"
+              caption="Oldest record first"
+              columns={[
+                'Technician',
+                'Company',
+                'Status',
+                'Service profile approved',
+                'Background check recorded',
+                'Own credentials under review',
+                'Company credentials under review',
+              ]}
+            >
+              {state.data.items.map((item) => (
+                <Row key={item.technician_id} item={item} />
+              ))}
+            </Records>
           )}
           {state.data.nextAfter === null ? null : (
             <p>
-              <button type="button" onClick={more} disabled={moreBusy || busy || offline}>
+              <button
+                type="button"
+                className="secondary"
+                onClick={more}
+                disabled={moreBusy || busy || offline}
+              >
                 Show more
               </button>
             </p>
@@ -215,14 +223,16 @@ export function CredentialQueue() {
           {moreRefusal === undefined ? null : <CredentialNotice refusal={moreRefusal} />}
         </section>
       ) : null}
-      <section aria-labelledby="open-by-id-title">
-        <h2 id="open-by-id-title">Open a technician</h2>
-        <OpenById />
-      </section>
-      <section aria-labelledby="open-company-title">
-        <h2 id="open-company-title">Open a company</h2>
-        <OpenCompany />
-      </section>
+      <div className="desk even">
+        <section className="card" aria-labelledby="open-by-id-title">
+          <h2 id="open-by-id-title">Open a technician</h2>
+          <OpenById />
+        </section>
+        <section className="card" aria-labelledby="open-company-title">
+          <h2 id="open-company-title">Open a company</h2>
+          <OpenCompany />
+        </section>
+      </div>
       {notice === undefined ? null : <CredentialNotice refusal={notice} />}
       {context === undefined ? null : (
         <ShellContext.Provider value={{ ...shell, staleLists: offline }}>

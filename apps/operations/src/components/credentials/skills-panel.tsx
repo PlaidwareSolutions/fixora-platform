@@ -20,6 +20,7 @@ import { ShellContext, useShell } from '../../lib/shell-context';
 import { CheckedField } from '../checked-field';
 import { CredentialNotice } from './credential-notice';
 import { Decision, type DecisionContext } from './decision-forms';
+import { Loading } from '../blocks';
 
 /**
  * The skills of a technician in review or later (`reviseTechnicianSkills`, FIX-SUP-006; Part 2,
@@ -49,7 +50,7 @@ function ReviseSkills({
   const tooMany = plan.next.length > MAX_SKILLS;
   if (choices.length === 0) {
     return (
-      <p data-testid="skills-none">
+      <p className="nothing-yet" data-testid="skills-none">
         There is no skill to choose from. Trades and skills are entered in the Management app.
       </p>
     );
@@ -70,7 +71,7 @@ function ReviseSkills({
         return 'The technician’s skills are changed.';
       }}
     >
-      <ul className="credentials" aria-label="Skills">
+      <ul className="picks wide" aria-label="Skills">
         {choices.map((choice) => (
           <li key={choice.id}>
             <label>
@@ -114,7 +115,7 @@ function Skills({
 }) {
   const { state, refresh, busy } = useSkills(technicianId, version);
   const shell = useShell();
-  if (state.phase === 'loading') return <p role="status">Reading the skills.</p>;
+  if (state.phase === 'loading') return <Loading>Reading the skills.</Loading>;
   if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} />;
   // a set older than the technician just read is on its way out: no change may start from it
   const behind = busy || state.data.version < version;
@@ -155,7 +156,7 @@ export function SkillsPanel(props: {
     return null;
   }
   return (
-    <section aria-labelledby="skills-section-title" data-section="skills">
+    <section className="card single" aria-labelledby="skills-section-title" data-section="skills">
       <h2 id="skills-section-title">Skills</h2>
       <Skills {...props} />
     </section>

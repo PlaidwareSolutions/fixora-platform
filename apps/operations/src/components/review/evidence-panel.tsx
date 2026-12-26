@@ -8,6 +8,7 @@ import type { Refusal } from '../../lib/review/refusals';
 import { type ReviewDeps, readEvidence } from '../../lib/review/review-api';
 import { useShell } from '../../lib/shell-context';
 import { ReviewNotice } from './review-notice';
+import { Loading } from '../blocks';
 
 /**
  * The evidence of one case (FIX-OPSW-005 D9). Read on a click only: every read is audited by the
@@ -86,7 +87,7 @@ export function EvidenceList({
             : 'Some links do not point at the configured evidence origin, so they were not shown. The types are listed below.'}
         </p>
       ) : null}
-      <ul>
+      <ul className="media-list">
         {assets.map((asset, index) => (
           <li key={asset.asset_id}>
             {inline(asset) ? (
@@ -143,14 +144,15 @@ export function EvidencePanel({
   };
 
   return (
-    <section aria-labelledby="evidence-title" data-section="evidence">
+    <section className="card" aria-labelledby="evidence-title" data-section="evidence">
       <h2 id="evidence-title">Evidence</h2>
-      <p>
+      <p className="help">
         Reading the evidence is audited and issues short-lived links. Do not copy a link, a file or
         a transcript out of this application.
       </p>
       <button
         type="button"
+        className="secondary"
         disabled={degraded !== undefined || state.phase === 'loading'}
         onClick={show}
       >
@@ -158,7 +160,7 @@ export function EvidencePanel({
           ? 'Show evidence again'
           : 'Show evidence'}
       </button>
-      {state.phase === 'loading' ? <p role="status">Reading the evidence.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the evidence.</Loading> : null}
       {state.phase === 'expired' ? (
         <p role="status">The links expired and were dropped. Show the evidence again.</p>
       ) : null}

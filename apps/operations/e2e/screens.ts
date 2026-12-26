@@ -263,7 +263,7 @@ export const SCREENS: readonly ScreenRow[] = [
     page: '/ops/cases/[caseId]',
     opened: 'case_opened',
     path: `/ops/cases/${CASE_ID}`,
-    heading: 'Case',
+    heading: /^Case /,
     me: CASE_ADMIN_ME,
     refusedMe: DIAGNOSIS_ONLY,
     handler: opsCase,
@@ -306,7 +306,7 @@ export const SCREENS: readonly ScreenRow[] = [
     },
     otherReads: [{ match: /\/diagnostics\/held$/, report: 'review_load_failed' }],
     empty: { handler: reviews(false), marker: '[data-testid="queue-empty"]' },
-    recordText: ['00000209', '2026-11-20'],
+    recordText: ['00000209', { sent: '2026-11-20', shown: '20 Nov 2026' }],
   },
   {
     page: '/ops/ai-review/[reviewId]',
@@ -323,7 +323,7 @@ export const SCREENS: readonly ScreenRow[] = [
       admission: 1,
     },
     empty: { handler: reviews(false), marker: '[data-testid="not-in-queue"]' },
-    recordText: ['00000201', '2026-11-01'],
+    recordText: ['00000201', { sent: '2026-11-01', shown: '1 Nov 2026' }],
   },
   {
     page: '/ops/credentials',
@@ -341,7 +341,7 @@ export const SCREENS: readonly ScreenRow[] = [
     },
     checkedFields: ['open-technician', 'open-company'],
     fill: [{ field: '#company-name', text: 'FIXTURE NEW COMPANY' }],
-    recordText: ['00000601', '2026-11-12'],
+    recordText: ['00000601', { sent: '2026-11-12', shown: '12 Nov 2026' }],
     recordLink: { text: '00000601', path: `/ops/credentials/companies/${contractorId(1)}` },
   },
   {
@@ -374,7 +374,7 @@ export const SCREENS: readonly ScreenRow[] = [
       'FIXTURE_LICENCE_1',
       'FIXTURE_BLOCKED',
       'FIXTURE_SKILL_ONE',
-      '2026-12-28 15:00 UTC',
+      { sent: '2026-12-28', shown: '28 Dec 2026' },
     ],
   },
   {
@@ -396,7 +396,7 @@ export const SCREENS: readonly ScreenRow[] = [
       { match: /\/eligibility-blocks$/, report: 'credential_load_failed' },
       { match: /\/manual-overrides$/, report: 'credential_load_failed' },
     ],
-    recordText: ['FIXTURE COMPANY ONE', '2026-11-11'],
+    recordText: ['FIXTURE COMPANY ONE', { sent: '2026-11-11', shown: '11 Nov 2026' }],
   },
   {
     page: '/ops/dispatch',

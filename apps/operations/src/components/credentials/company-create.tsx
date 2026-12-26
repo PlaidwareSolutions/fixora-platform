@@ -33,10 +33,10 @@ export function CreateCompany({ context }: { readonly context: DecisionContext }
   if (!permissions.includes(COMPANY_CREATE_PERMISSION)) return null;
   const valid = companyNameValid(name);
   return (
-    <section aria-labelledby="new-company-title" data-section="new-company">
+    <section className="card single" aria-labelledby="new-company-title" data-section="new-company">
       <h2 id="new-company-title">Create a company</h2>
       {created === undefined ? null : (
-        <p role="status" data-testid="company-created">
+        <p className="done" role="status" data-testid="company-created">
           The company was created. Its identifier is <code>{created}</code>; keep it, no screen
           finds a company by its name.{' '}
           <Link href={`/ops/credentials/companies/${created}`}>
@@ -106,7 +106,11 @@ export function OpenCompany() {
         onChange={setValue}
       />
       {valid ? (
-        <Link href={`/ops/credentials/companies/${id}`} data-testid="open-company-by-id">
+        <Link
+          href={`/ops/credentials/companies/${id}`}
+          className="button secondary"
+          data-testid="open-company-by-id"
+        >
           Open company {shortRef(id)}
         </Link>
       ) : null}

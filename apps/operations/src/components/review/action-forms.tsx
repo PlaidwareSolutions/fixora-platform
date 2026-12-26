@@ -197,40 +197,48 @@ export function ConcludeAction(props: ActionProps) {
         the server and cannot be read here; a code that is not approved is refused for invited
         users.
       </p>
-      <label htmlFor="rec-code">Recommendation code (capital letters, digits, underscore)</label>
-      <input
-        id="rec-code"
-        value={code}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={code !== '' && !CODE_PATTERN.test(code)}
-        onChange={(event) => {
-          setCode(event.target.value);
-        }}
-      />
+      <div className="field">
+        <label htmlFor="rec-code">Recommendation code (capital letters, digits, underscore)</label>
+        <input
+          id="rec-code"
+          value={code}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={code !== '' && !CODE_PATTERN.test(code)}
+          onChange={(event) => {
+            setCode(event.target.value);
+          }}
+        />
+      </div>
       {showScope ? (
         <>
-          <label htmlFor="scope-summary">Scope note for the household (optional)</label>
-          <textarea
-            id="scope-summary"
-            value={summary}
-            rows={3}
-            onChange={(event) => {
-              setSummary(event.target.value);
-            }}
-          />
+          <div className="field wide">
+            <label htmlFor="scope-summary">Scope note for the household (optional)</label>
+            <textarea
+              id="scope-summary"
+              value={summary}
+              rows={3}
+              onChange={(event) => {
+                setSummary(event.target.value);
+              }}
+            />
+          </div>
         </>
       ) : null}
-      <label htmlFor="conclude-notes">Private note (optional, never shown to the household)</label>
-      <textarea
-        id="conclude-notes"
-        value={notes}
-        rows={3}
-        maxLength={MAX_NOTE_LENGTH}
-        onChange={(event) => {
-          setNotes(event.target.value);
-        }}
-      />
+      <div className="field wide">
+        <label htmlFor="conclude-notes">
+          Private note (optional, never shown to the household)
+        </label>
+        <textarea
+          id="conclude-notes"
+          value={notes}
+          rows={3}
+          maxLength={MAX_NOTE_LENGTH}
+          onChange={(event) => {
+            setNotes(event.target.value);
+          }}
+        />
+      </div>
     </ActionPanel>
   );
 }
@@ -270,16 +278,20 @@ export function SendBackAction(props: ActionProps) {
         Sent back {entry.evidence_returns_used} time(s) already. The limit is the server&apos;s and
         is not shown here.
       </p>
-      <label htmlFor="send-back-notes">Private note (optional, never shown to the household)</label>
-      <textarea
-        id="send-back-notes"
-        value={notes}
-        rows={3}
-        maxLength={MAX_NOTE_LENGTH}
-        onChange={(event) => {
-          setNotes(event.target.value);
-        }}
-      />
+      <div className="field wide">
+        <label htmlFor="send-back-notes">
+          Private note (optional, never shown to the household)
+        </label>
+        <textarea
+          id="send-back-notes"
+          value={notes}
+          rows={3}
+          maxLength={MAX_NOTE_LENGTH}
+          onChange={(event) => {
+            setNotes(event.target.value);
+          }}
+        />
+      </div>
     </ActionPanel>
   );
 }
@@ -315,16 +327,20 @@ export function CompleteAction(props: ActionProps) {
         );
       }}
     >
-      <label htmlFor="complete-notes">Private note (optional, never shown to the household)</label>
-      <textarea
-        id="complete-notes"
-        value={notes}
-        rows={3}
-        maxLength={MAX_NOTE_LENGTH}
-        onChange={(event) => {
-          setNotes(event.target.value);
-        }}
-      />
+      <div className="field wide">
+        <label htmlFor="complete-notes">
+          Private note (optional, never shown to the household)
+        </label>
+        <textarea
+          id="complete-notes"
+          value={notes}
+          rows={3}
+          maxLength={MAX_NOTE_LENGTH}
+          onChange={(event) => {
+            setNotes(event.target.value);
+          }}
+        />
+      </div>
     </ActionPanel>
   );
 }

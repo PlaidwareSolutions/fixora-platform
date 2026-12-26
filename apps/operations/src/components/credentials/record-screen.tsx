@@ -1,16 +1,16 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
-import Link from 'next/link';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { type ReadState, useCredentialDeps } from '../../lib/credentials/use-credential-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { NotForRealData } from '../review/not-for-real-data';
 import { CredentialNotice } from './credential-notice';
 import type { DecisionContext } from './decision-forms';
+import { Done, Empty, SecondFactorNeeded, Loading } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead, RefreshButton } from '../page-head';
 
 /** What a record's page hands its body. */
 export interface RecordBody<T> {
@@ -29,6 +29,8 @@ export interface RecordBody<T> {
  */
 export function RecordScreen<T>({
   title,
+  lead,
+  chip,
   noun,
   scope,
   valid,
@@ -36,6 +38,10 @@ export function RecordScreen<T>({
   children,
 }: {
   readonly title: string;
+  /** One sentence about the page. */
+  readonly lead: string;
+  /** The record's state in the head, once it is read. */
+  readonly chip?: (data: T) => string;
   /** What the page is about, in its own sentences: "technician" or "company". */
   readonly noun: string;
   readonly scope: string;
@@ -61,16 +67,7 @@ export function RecordScreen<T>({
   const secondFactor =
     blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={secondFactor.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
+    return <SecondFactorNeeded reference={secondFactor.reference} />;
   }
 
   const context: DecisionContext | undefined =
@@ -95,40 +92,33 @@ export function RecordScreen<T>({
 
   return (
     <>
-      <h1>{title}</h1>
-      <NotForRealData />
-      <p>
-        <Link href="/ops/credentials">Back to the queue</Link>
-      </p>
-      <p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
+      <PageHead
+        title={title}
+        lead={lead}
+        state={state.phase === 'ready' ? chip?.(state.data) : undefined}
+        back={{ href: '/ops/credentials', label: 'Back to the queue' }}
+      >
+        <RefreshButton
+          busy={busy}
+          onRefresh={() => {
             shell.retryAccess?.();
             refresh();
           }}
-        >
-          Refresh
-        </button>
-      </p>
+        />
+      </PageHead>
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Actions are switched off; the record is read again when you are back
-          online. What you typed is kept.
-        </p>
+        <OfflineNotice>
+          Actions are switched off; the record is read again when you are back online. What you
+          typed is kept.
+        </OfflineNotice>
       ) : null}
-      {done === undefined ? null : (
-        <p role="status" data-testid="done">
-          {done}
-        </p>
-      )}
+      {done === undefined ? null : <Done>{done}</Done>}
       {!valid ? (
-        <p role="status" data-testid="not-found">
+        <Empty icon="search" testId="not-found" announced>
           That is not a {noun} identifier.
-        </p>
+        </Empty>
       ) : null}
-      {valid && state.phase === 'loading' ? <p role="status">Reading the {noun}.</p> : null}
+      {valid && state.phase === 'loading' ? <Loading>Reading the {noun}.</Loading> : null}
       {valid && state.phase === 'failed' ? <CredentialNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <CredentialNotice refusal={state.stale} />

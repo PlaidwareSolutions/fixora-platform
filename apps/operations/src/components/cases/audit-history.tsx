@@ -19,8 +19,10 @@ import {
 } from '../../lib/cases/audit-history';
 import type { CaseDeps } from '../../lib/cases/case-api';
 import type { CaseRefusal } from '../../lib/cases/refusals';
+import { readableCode, whenText } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { CaseNotice } from './case-notice';
+import { Cell, Loading, Records } from '../blocks';
 
 /**
  * The audit trails of the case workspace (FIX-OPSW-012 D-1 to D-5; OD-W8-08 A): the case's own
@@ -45,13 +47,8 @@ type TrailState =
       readonly readAt: string;
     };
 
-/** UTC to the second: rows of the same minute stay apart and their order can be checked (review L-9). */
-function whenExact(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? 'Unknown'
-    : `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
-}
+/** An audit time to the second, as a person writes it. */
+const whenExact = (iso: string): string => whenText(iso, true);
 
 /** A read that threw instead of answering: shown as the service being unavailable. */
 const THREW: CaseRefusal = Object.freeze({ id: 'unavailable', effect: 'retry', reference: '' });
@@ -73,33 +70,26 @@ export function AuditRows({
   readonly caption: string;
 }) {
   return (
-    <table data-testid="audit-rows">
-      <caption>{caption}</caption>
-      <thead>
-        <tr>
-          <th scope="col">When</th>
-          <th scope="col">Action</th>
-          <th scope="col">By</th>
-          <th scope="col">Also recorded</th>
-          <th scope="col">Reference</th>
+    <Records
+      label="Records of the audit trail"
+      caption={caption}
+      columns={['When', 'Action', 'By', 'Also recorded', 'Reference']}
+      testId="audit-rows"
+    >
+      {rows.map((row) => (
+        <tr role="row" key={row.audit_id} data-audit={row.audit_id}>
+          <Cell label="When">{whenExact(row.occurred_at)}</Cell>
+          <Cell label="Action">
+            <code>{shownField(row, 'action')}</code>
+          </Cell>
+          <Cell label="By">{actorText(row, userId)}</Cell>
+          <Cell label="Also recorded">{recordedParts(row)}</Cell>
+          <Cell label="Reference">
+            <code title={row.audit_id}>{shortRef(row.audit_id)}</code>
+          </Cell>
         </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.audit_id} data-audit={row.audit_id}>
-            <td>{whenExact(row.occurred_at)}</td>
-            <td>
-              <code>{shownField(row, 'action')}</code>
-            </td>
-            <td>{actorText(row, userId)}</td>
-            <td>{recordedParts(row)}</td>
-            <td>
-              <code title={row.audit_id}>{shortRef(row.audit_id)}</code>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      ))}
+    </Records>
   );
 }
 
@@ -200,20 +190,20 @@ export function AuditTrail({
       className="audit-trail"
     >
       <p>
-        <button type="button" disabled={busy || offline} onClick={readFirst}>
+        <button type="button" className="secondary" disabled={busy || offline} onClick={readFirst}>
           {state.phase === 'idle' || state.phase === 'reading'
             ? `Show the audit trail of ${label}`
             : `Read the audit trail of ${label} again`}
         </button>
       </p>
-      {state.phase === 'reading' ? <p role="status">Reading the audit trail.</p> : null}
+      {state.phase === 'reading' ? <Loading>Reading the audit trail.</Loading> : null}
       {state.phase === 'failed' ? (
         <CaseNotice refusal={state.refusal} withAction={state.refusal.effect === 'second_factor'} />
       ) : null}
       {state.phase === 'shown' ? (
         <>
           {state.rows.length === 0 ? (
-            <p role="status" data-testid="audit-empty">
+            <p className="help" role="status" data-testid="audit-empty">
               No audit record is held under {label}&apos;s own type and identifier.
             </p>
           ) : (
@@ -223,7 +213,7 @@ export function AuditTrail({
                 userId={userId}
                 caption={`The audit trail of ${label}, newest first, as the server holds it`}
               />
-              <p role="status" data-testid="audit-count">
+              <p className="help" role="status" data-testid="audit-count">
                 {state.rows.length === 1
                   ? '1 record shown'
                   : `${String(state.rows.length)} records shown`}
@@ -239,7 +229,12 @@ export function AuditTrail({
             />
           )}
           {state.nextAfter === null ? null : (
-            <button type="button" disabled={busy || offline} onClick={readOlder}>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || offline}
+              onClick={readOlder}
+            >
               {state.reading
                 ? `Reading older records of ${label}`
                 : `Show older records of ${label}`}
@@ -278,7 +273,7 @@ export function AuditHistorySection({
   const c = view.case;
   const subjectType = subjectAuditType(c.subject_type);
   return (
-    <section aria-labelledby="audit-title" data-section="audit">
+    <section className="card" aria-labelledby="audit-title" data-section="audit">
       <h2 id="audit-title">Audit history</h2>
       <p className="hint">
         Administrators only. Each trail is read when you ask for it, and every read is itself
@@ -297,7 +292,7 @@ export function AuditHistorySection({
         onRefusal={onRefusal}
       />
       <h3>
-        The record the case is about (<code>{c.subject_type}</code>{' '}
+        The record the case is about ({readableCode(c.subject_type)}{' '}
         <code>{shortRef(c.subject_id)}</code>)
       </h3>
       {subjectType === null ? (
@@ -318,7 +313,7 @@ export function AuditHistorySection({
       {actions === undefined || actions.manual_actions.length === 0 ? null : (
         <>
           <h3>Manual actions</h3>
-          <ul>
+          <ul className="plain-rows">
             {actions.manual_actions.map((a) => (
               <li key={a.id}>
                 <AuditTrail

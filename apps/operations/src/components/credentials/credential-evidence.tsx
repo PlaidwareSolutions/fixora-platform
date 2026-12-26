@@ -13,6 +13,7 @@ import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { useShell } from '../../lib/shell-context';
 import { pointsAt } from '../review/evidence-panel';
 import { CredentialNotice } from './credential-notice';
+import { Fact, Loading } from '../blocks';
 
 /**
  * The documents and the typed licence or policy detail of one credential under review (FIX-OPSW-007
@@ -58,12 +59,11 @@ export function TypedDetail({ detail }: { readonly detail: Answer['typed_detail'
     );
   }
   return (
-    <dl data-testid="typed-detail">
+    <dl className="facts" data-testid="typed-detail">
       {shown.map(([field, label]) => (
-        <div key={field}>
-          <dt>{label}</dt>
-          <dd>{detail[field]}</dd>
-        </div>
+        <Fact key={field} label={label}>
+          {detail[field]}
+        </Fact>
       ))}
     </dl>
   );
@@ -91,7 +91,7 @@ export function DocumentList({
             : 'Some links do not point at the configured evidence origin, so they are not offered. Their types are listed below.'}
         </p>
       )}
-      <ul data-testid="documents">
+      <ul className="plain-rows" data-testid="documents">
         {evidence.map((item, index) => {
           const label = `Document ${String(index + 1)} (${item.content_type}, ${kilobytes(item.size_bytes)})`;
           return (
@@ -181,6 +181,7 @@ export function CredentialEvidence({
     <div className="evidence" data-evidence={credentialId}>
       <button
         type="button"
+        className="secondary"
         disabled={degraded !== undefined || state.phase === 'loading'}
         onClick={show}
       >
@@ -194,7 +195,7 @@ export function CredentialEvidence({
           document or a number out of this application.
         </p>
       ) : null}
-      {state.phase === 'loading' ? <p role="status">Reading the documents.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the documents.</Loading> : null}
       {state.phase === 'expired' ? (
         <p role="status">The links expired and were dropped. Show the documents again.</p>
       ) : null}

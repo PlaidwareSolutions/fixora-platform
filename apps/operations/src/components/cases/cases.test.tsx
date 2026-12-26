@@ -18,7 +18,7 @@ import { ShellContext, type ShellState } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CasesOnly } from '../require-permission';
 import { type CaseContext, staffLabel } from './case-forms';
-import { CaseActions, CaseDetails } from './case-workspace';
+import { CaseActions, CaseFacts, CaseHistory, CaseNotes } from './case-workspace';
 
 /**
  * The case workspace (FIX-OPSW-010 D-1 to D-7), rendered to static markup: it shows exactly the
@@ -171,6 +171,15 @@ function actionsMarkup(
 
 const offered = (markup: string): string[] =>
   [...markup.matchAll(/data-action="([a-z]+)"/g)].map((m) => m[1] ?? '');
+
+/** What the workspace shows of the case itself, in its columns. */
+const CaseDetails = (props: Parameters<typeof CaseFacts>[0]) => (
+  <>
+    <CaseFacts {...props} />
+    <CaseNotes {...props} />
+    <CaseHistory {...props} />
+  </>
+);
 
 describe('which commands are offered (D-2): the key and the state the server answered', () => {
   it.each(STATES)('in %s, with every key, held by another person', (state) => {
@@ -335,7 +344,7 @@ describe('the case as answered (D-1, D-7)', () => {
     const { markup } = markupOf(<CaseDetails view={view} userId={ME} />);
     expect(markup).toContain('data-testid="case-state">Escalated<');
     expect(markup).toContain('data-testid="case-assignee">11111111 (you)<');
-    expect(markup.match(/<tr><td>/g)).toHaveLength(2);
+    expect(markup.match(/<tr role="row"><td/g)).toHaveLength(2);
     expect(markup).toContain('Safety concern (<code>SAFETY_CONCERN</code>)');
     expect(markup).toContain('&lt;img src=x onerror=alert(1)&gt; called the customer');
     expect(markup).not.toContain('<img');
