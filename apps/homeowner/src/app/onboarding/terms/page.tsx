@@ -74,7 +74,8 @@ function Terms() {
   }
   if (!context?.registered) return <StateView state="loading" />;
   return (
-    <>
+    <div className="narrow card">
+      <span className="icon-chip" data-icon="file" aria-hidden="true" />
       <h1>Terms of service</h1>
       <article aria-label="Terms of service" className="notice">
         <p>
@@ -114,7 +115,7 @@ function Terms() {
       >
         Accept and continue
       </button>
-    </>
+    </div>
   );
 }
 

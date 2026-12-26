@@ -14,24 +14,39 @@ contracts `@fixora/api-client` (generated from the contract), `@fixora/auth-clie
 and session controller) and the browser E2E harness `tests/e2e`. Record:
 `docs/implementation/FIX-HO-001-plan.md`.
 
+## The founder's mobile design
+
+`/home`, `/account` and the phone's header follow the founder's mobile app (`src/app/phone.css` over the
+shared theme). On a phone the header keeps the logo, the notifications and the person; every other link of
+the menu is a row of `/account`. The appearance (system, light, dark) is a cookie of this device
+(`src/lib/appearance.ts`): the server draws the first frame in it, so nothing flashes and no script has to
+be allowed in the content security policy.
+
+`/services` lists the open and the cancelled requests of all the person's homes, put together from existing
+reads (`src/lib/services/load.ts`: the cases of each home, the caller's requests of each case, then the
+visit and the work). Finished work is in `/history`. The case list answers the 20 newest of a home and has
+no next page, so the page says when older ones may be missing.
+
 ## Routes (FIX-HO-001 D9)
 
-| Route                   | What it shows                                                                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                     | the public entry screen; a signed-in person goes to `/home`                                                                         |
-| `/sign-in`              | the methods the composed provider offers; keeps the deep link asked for before sign-in                                              |
-| `/auth/callback`        | completes an OAuth return; the query string is removed from the address bar at once                                                 |
-| `/onboarding/terms`     | registers the principal if needed, then the placeholder terms ("not for release"); no consent control (AC-06)                       |
-| `/onboarding/household` | creates the first household; the creator is its `owner` (ADR-0012 R20)                                                              |
-| `/home`                 | the authenticated home: the household and the role label the server returns, and "Add your home" (FIX-HO-002's `/property/onboard`) |
-| `/households/[id]`      | the household read; denied and missing states show no data                                                                          |
-| `/account/pending`      | an account whose email is not verified yet (OD-ID-002-02); resend a code, enter it, sign out (FIX-HO-021)                           |
-| `/sign-up`              | create an account with a password; always ends at "Check your email" (FIX-HO-021)                                                   |
-| `/forgot-password`      | ask for a reset message; the same answer for any address (FIX-HO-021)                                                               |
-| `/reset-password`       | the page the reset message links to; token read once and removed from the address; `no-referrer` (FIX-HO-021)                       |
-| `/account/passkeys`     | list, add and remove passkeys; the server's recent sign-in check first (FIX-HO-021)                                                 |
-| `/account/restricted`   | a suspended or closed account, with the support path                                                                                |
-| `/support`              | the support path (placeholder, not for release)                                                                                     |
+| Route                   | What it shows                                                                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                     | the public entry screen; a signed-in person goes to `/home`                                                                                                                                                 |
+| `/sign-in`              | the methods the composed provider offers; keeps the deep link asked for before sign-in                                                                                                                      |
+| `/auth/callback`        | completes an OAuth return; the query string is removed from the address bar at once                                                                                                                         |
+| `/onboarding/terms`     | registers the principal if needed, then the placeholder terms ("not for release"); no consent control (AC-06)                                                                                               |
+| `/onboarding/household` | creates the first household; the creator is its `owner` (ADR-0012 R20)                                                                                                                                      |
+| `/home`                 | the authenticated home: the address, open services and requests, the home passport, the trades, the household and the role label the server returns, and "Add your home" (FIX-HO-002's `/property/onboard`) |
+| `/account`              | homes, household, appearance of this device, notification choices, passkeys, privacy, support and sign out                                                                                                  |
+| `/services`             | the open and the cancelled requests and cases of all the person's homes                                                                                                                                     |
+| `/households/[id]`      | the household read; denied and missing states show no data                                                                                                                                                  |
+| `/account/pending`      | an account whose email is not verified yet (OD-ID-002-02); resend a code, enter it, sign out (FIX-HO-021)                                                                                                   |
+| `/sign-up`              | create an account with a password; always ends at "Check your email" (FIX-HO-021)                                                                                                                           |
+| `/forgot-password`      | ask for a reset message; the same answer for any address (FIX-HO-021)                                                                                                                                       |
+| `/reset-password`       | the page the reset message links to; token read once and removed from the address; `no-referrer` (FIX-HO-021)                                                                                               |
+| `/account/passkeys`     | list, add and remove passkeys; the server's recent sign-in check first (FIX-HO-021)                                                                                                                         |
+| `/account/restricted`   | a suspended or closed account, with the support path                                                                                                                                                        |
+| `/support`              | the support path (placeholder, not for release)                                                                                                                                                             |
 
 Where `GET /me` sends the person is `src/lib/onboarding.ts` (server data only). The terms step is
 the interim rule of plan D13 (shown while the person belongs to no household) until change request

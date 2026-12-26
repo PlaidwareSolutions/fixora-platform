@@ -6,6 +6,9 @@ import { type SyntheticEvent, useEffect, useState } from 'react';
 
 import { useServices, useSessionStatus } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
+import { Front } from '../front';
+import { PasswordField } from '../password-field';
+import { StepsBar } from '../steps-bar';
 import { FailureNotice, PasswordProblem, useStep } from './auth-parts';
 import { VerificationCode } from './verification-code';
 
@@ -17,6 +20,15 @@ import { VerificationCode } from './verification-code';
  * (OD-HO-021-03): the field carries no length or pattern, and the provider's own reason is shown.
  */
 type Stage = 'email' | 'code' | 'password';
+
+function Step({ now }: { readonly now: 1 | 2 | 3 }) {
+  return (
+    <>
+      <p className="step-words">Step {now} of 3</p>
+      <StepsBar now={now} of={3} />
+    </>
+  );
+}
 
 export function SignUpFlow() {
   const { session, reporter, destinations } = useServices();
@@ -60,89 +72,97 @@ export function SignUpFlow() {
 
   if (stage === 'code') {
     return (
-      <section aria-labelledby="sign-up-heading" data-state="check_email">
-        <h1 id="sign-up-heading">Check your email</h1>
-        <p>
-          We sent a code to <span data-testid="sent-to">{email}</span>. Enter it to continue; you
-          will choose your password next.
-        </p>
-        <VerificationCode
-          idPrefix="sign-up"
-          email={email}
-          attach={false}
-          onVerified={() => {
-            setStage('password');
-          }}
-        >
+      <Front words="Welcome to Fixora.">
+        <section aria-labelledby="sign-up-heading" data-state="check_email">
+          <Step now={2} />
+          <h1 id="sign-up-heading">Check your email</h1>
           <p>
-            <button
-              type="button"
-              onClick={() => {
-                setStage('email');
-              }}
-            >
-              Use a different email
-            </button>
+            We sent a code to <span data-testid="sent-to">{email}</span>. Enter it to continue; you
+            will choose your password next.
           </p>
-        </VerificationCode>
-        <p>
-          Already have an account? <Link href={ROUTES.signIn}>Sign in</Link> or{' '}
-          <Link href={ROUTES.forgotPassword}>reset your password</Link>.
-        </p>
-      </section>
+          <VerificationCode
+            idPrefix="sign-up"
+            email={email}
+            attach={false}
+            onVerified={() => {
+              setStage('password');
+            }}
+          >
+            <p>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setStage('email');
+                }}
+              >
+                Use a different email
+              </button>
+            </p>
+          </VerificationCode>
+          <p className="front-foot">
+            Already have an account? <Link href={ROUTES.signIn}>Sign in</Link> or{' '}
+            <Link href={ROUTES.forgotPassword}>reset your password</Link>.
+          </p>
+        </section>
+      </Front>
     );
   }
   if (stage === 'password') {
     return (
-      <section aria-labelledby="choose-heading" data-state="choose_password">
-        <h1 id="choose-heading">Choose a password</h1>
-        <p>Your email address is confirmed. Choose a password for your account.</p>
-        <FailureNotice
-          failure={choose.failure}
-          onRetry={choose.clear}
-          extra={
-            choose.failure?.reason === 'expired' ? (
-              <p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStage('email');
-                    choose.clear();
-                  }}
-                >
-                  Start again
-                </button>
-              </p>
-            ) : null
-          }
-        />
-        <form onSubmit={submitPassword}>
-          <label htmlFor="sign-up-password">Password</label>
-          <input
-            id="sign-up-password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            aria-invalid={choose.failure?.reason === 'weak_password' ? true : undefined}
-            aria-describedby={
-              choose.failure?.reason === 'weak_password' ? 'sign-up-password-error' : undefined
+      <Front words="Welcome to Fixora.">
+        <section aria-labelledby="choose-heading" data-state="choose_password">
+          <Step now={3} />
+          <h1 id="choose-heading">Choose a password</h1>
+          <p>Your email address is confirmed. Choose a password for your account.</p>
+          <FailureNotice
+            failure={choose.failure}
+            onRetry={choose.clear}
+            extra={
+              choose.failure?.reason === 'expired' ? (
+                <p>
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => {
+                      setStage('email');
+                      choose.clear();
+                    }}
+                  >
+                    Start again
+                  </button>
+                </p>
+              ) : null
             }
-            onChange={(e) => {
-              setPassword(e.target.value);
-            }}
-            required
           />
-          <PasswordProblem id="sign-up-password-error" failure={choose.failure} />
-          <button type="submit" disabled={choose.busy}>
-            Create account
-          </button>
-        </form>
-      </section>
+          <form onSubmit={submitPassword}>
+            <label htmlFor="sign-up-password">Password</label>
+            <PasswordField
+              id="sign-up-password"
+              name="password"
+              autoComplete="new-password"
+              value={password}
+              aria-invalid={choose.failure?.reason === 'weak_password' ? true : undefined}
+              aria-describedby={
+                choose.failure?.reason === 'weak_password' ? 'sign-up-password-error' : undefined
+              }
+              onChange={(e) => {
+                setPassword(e.target.value);
+              }}
+              required
+            />
+            <PasswordProblem id="sign-up-password-error" failure={choose.failure} />
+            <button type="submit" disabled={choose.busy}>
+              Create account
+            </button>
+          </form>
+        </section>
+      </Front>
     );
   }
   return (
-    <>
+    <Front words="Welcome to Fixora.">
+      <Step now={1} />
       <h1>Create an account</h1>
       <FailureNotice failure={ask.failure} onRetry={ask.clear} />
       <form onSubmit={submitEmail}>
@@ -162,9 +182,9 @@ export function SignUpFlow() {
           Email me a code
         </button>
       </form>
-      <p>
+      <p className="front-foot">
         Already have an account? <Link href={ROUTES.signIn}>Sign in</Link>
       </p>
-    </>
+    </Front>
   );
 }

@@ -158,6 +158,13 @@ const SCREENS: readonly Screen[] = [
     marker: '[data-testid="household-role"]',
   },
   {
+    page: '/services',
+    state: 'an open case',
+    persona: 'owner',
+    path: () => '/services',
+    marker: '[data-testid="service-row"]',
+  },
+  {
     page: '/households/[householdId]',
     state: 'household members',
     persona: 'owner',
@@ -291,6 +298,13 @@ const SCREENS: readonly Screen[] = [
     path: () => '/notifications',
     marker: '[data-testid="inbox-empty"]',
     announces: true,
+  },
+  {
+    page: '/account',
+    state: 'homes, household, appearance, sign out',
+    persona: 'owner',
+    path: () => '/account',
+    marker: '[data-testid="account-passport"]',
   },
   {
     page: '/account/preferences',
