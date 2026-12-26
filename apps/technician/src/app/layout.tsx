@@ -7,6 +7,7 @@ import { AppProviders } from '../lib/app-context';
 import { THEME_COLOR } from '../lib/pwa/manifest';
 import { loadClientSettings } from '../lib/server-settings';
 import './globals.css';
+import '@fixora/design-system/theme.css';
 
 export const metadata: Metadata = {
   title: 'Fixora Technician',

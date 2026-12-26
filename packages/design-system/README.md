@@ -8,6 +8,15 @@ Skeleton created by FIX-REPO-003. This package proves structure and build mechan
 compiles, typechecks and lints, and its public entry point is intentionally empty. Its
 substantive API is owned by the client application requirements, guided by the Client & Experience Architecture Standard section 24 (typography, spacing, radius, elevation, semantic colours, status states). Do not add contracts here ahead of that requirement.
 
+## The glass theme
+
+`theme.css` is the shared look of the five clients (Client Standard section 24), carried over from the
+founder's mobile design: colours for light and dark, the Manrope font (SIL Open Font License 1.1,
+`fonts/OFL.txt`), buttons, cards, fields, menus and the phone's bottom bar. Each client imports
+`@fixora/design-system/theme.css` after its own `globals.css`. It restyles existing markup only: no
+wording, route, permission or request depends on it. The bottom bar is the same Main navigation,
+placed by the `dock` class, so every link exists once.
+
 ## Boundaries
 
 - Browser-safe by default: compiled with `@fixora/tsconfig/library.json`, which excludes Node.js

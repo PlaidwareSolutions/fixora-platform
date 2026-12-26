@@ -317,7 +317,7 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       const fake = createScriptedPaymentProvider();
       const call = await lost(fake);
       await age(call, 30 * 24 * HOUR);
-      fake.scripts[find].script(found(rec(1)), found(rec(1)));
+      fake.scripts[find].script(found(rec(1)), found(rec(1)), found(rec(1)));
       expect(await findCreatedRecord(db(), fake.providers, call, CONTEXT)).toEqual({
         kind: 'FOUND',
         reference: rec(1),
@@ -337,8 +337,8 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
       // a recorded reference is never replaced
       expect(
         await confirmCreatedRecord(db(), fake.providers, call, PROVIDER_TIME, CONTEXT),
-      ).toMatchObject({ kind: 'NOT_CONFIRMED', search: { kind: 'NOT_OPEN' } });
-      expect(fake.scripts[find].callCount).toBe(2);
+      ).toMatchObject({ kind: 'NOT_CONFIRMED', search: { kind: 'NOT_OPEN', conflict: false } });
+      expect(fake.scripts[find].callCount).toBe(3);
     });
 
     test.each([

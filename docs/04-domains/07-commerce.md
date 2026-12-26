@@ -1032,6 +1032,17 @@ No state, arrow, event, permission or table changes.
 - **The address is never stored, logged or audited.** Section 15: `payee.onboarding.address` (with the reason, written before the request goes out) and `payee.onboarding.address-answer` (whether an address came).
 - **Not decided.** Whether one person may receive an address and later release the company's payouts (OD-COM-002-06).
 
+# Amendment 2026-12-25: a second, different customer record or company account is found again (G-COM-002-28; section 7)
+
+**Status: in force for test money.** Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementation/G-COM-002-28-plan.md`. No state, arrow, event, permission or kind of item changes. It extends the amendment "an answer nobody compared is found again" to the two requests that move no money.
+
+- **`ReconcilePayments`** also looks for a second, different customer record or company account that the provider named for one request, when nobody was told because a server stopped. It opens one `PROVIDER_ANSWER_CONFLICT` item, whether the request has ended or not. An item a person closed is not opened again for it.
+- **`RecoverCustomerRecord` and `RecoverPayeeAccount`** answer `CONFLICT` and store nothing while such a difference is saved, also when no item is open yet. A first answer that arrives while the repeat is on its way counts too.
+- **`CONFIRM` with the time that was shown** also works when the request was answered, and stored, since. The provider's list is then read again. Another record there gives `CONFLICT`; the same one closes the item. When the list cannot be read the answer is `UNREADABLE` and nothing changes. `CONFIRM` without a time stores the answer that arrived and reads no list, as before.
+- **A late refusal** after a record was confirmed opens no item: it names no second record.
+- **`RenewPayeeOnboardingAddress`** is refused (`COMMERCE_PAYEE_ONBOARDING_HELD`) while a second account is kept, also before its item is open.
+- **Nothing is chosen.** A record that was stored before the second one was answered stays. Nothing is sent, and nothing is removed at the provider.
+
 # Amendment 2026-12-25: no refund while the charge may be disputed (G-COM-002-26; sections 7 and 16)
 
 No state, arrow, event, permission or table changes.

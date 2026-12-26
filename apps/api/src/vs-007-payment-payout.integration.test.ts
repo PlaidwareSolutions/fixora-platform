@@ -47,13 +47,14 @@ import {
   startIdentityApi,
   testDatabaseUrl,
 } from './test-support/identity-api.js';
+import { LEAKING_VALUES, keptKeyShapes } from './test-support/kept-secrets.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 
 /**
  * FIX-VS-007 Part 1 (plan `docs/implementation/FIX-VS-007-plan.md`): the server-side proof of the
  * Phase H journey and its six scenarios (transaction, refund, scope change, failed payment, failed
- * payout, reconciliation) and of the payment-adjustment half of the Phase G gate (W5-C6). Four jobs
+ * payout, reconciliation) and of the payment-adjustment half of the Phase G gate (W5-C6). Six jobs
  * go from a homeowner's booking to their end over the real HTTP pipeline, PostgreSQL, the real
  * Customer & Identity `Authorizer` and the REAL Fulfillment, Service Execution, Supply, Trust & Risk
  * and Commerce compositions. Each actor acts only through its own session.
@@ -68,7 +69,8 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  * provider: FIX-COM-004's worker suites and the Staging run (Part 2) do. The worker may run its own
  * five-minute sweeps meanwhile, so the tests assert end states and provider calls, never "nothing ran".
  *
- * Every step of the journey is a real route or command, and this file only reads with SQL. The shared
+ * Every step of the journey is a real route or command, and this file only reads with SQL: its
+ * transactions are read only, so a failure can end through commands alone (test 8c). The shared
  * set-up helpers (`SupplyWorld`, `setUpDiagnosisActors`, `publishedCase`) write what comes before a
  * booking with SQL: staff and company memberships, the household and the published diagnosis.
  * Fixture data only: every policy VERSION is a test value authored through Trust & Risk's own
@@ -133,7 +135,7 @@ interface PaymentView {
   readonly state: string;
   readonly version: number;
   readonly authorizations: readonly { sequence_number: number; amount: unknown }[];
-  readonly refunds: readonly { state: string; amount: unknown }[];
+  readonly refunds: readonly { id: string; state: string; amount: unknown }[];
   readonly fee_splits: readonly Record<string, unknown>[];
   readonly intents: readonly { operation_id: string; command: string; resolution: string | null }[];
   readonly reconciliation_items: readonly {
@@ -149,6 +151,10 @@ interface PayoutView {
   readonly state: string;
   readonly version: number;
   readonly amount: unknown;
+  readonly release_requests: readonly {
+    operation_id: string;
+    provider_read: { id: string; found: string } | null;
+  }[];
 }
 
 describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripted provider)', () => {
@@ -189,10 +195,15 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
       a().database.transaction(work),
     );
+  /** The only SQL of this file: PostgreSQL itself refuses a write, so no step is a database change. */
   const sql = <R extends Record<string, unknown>>(
     text: string,
     params: readonly (string | null)[] = [],
-  ) => world.sql<R>(text, params);
+  ) =>
+    inTx(async (tx) => {
+      await tx.query('SET TRANSACTION READ ONLY');
+      return (await tx.query<R>(text, params)).rows;
+    });
   const iso = (offsetMs: number, base = Date.now()): string =>
     new Date(base + offsetMs).toISOString();
   const until = async (
@@ -721,6 +732,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     amount: money(BigInt(minor), 'USD'),
     occurredAt: new Date(),
   });
+  /** No answer in time. The error carries what may never be kept; test 12 looks for it. */
+  const lost = () =>
+    fail(new Error(['the provider did not answer in time', ...LEAKING_VALUES].join(' ')));
   const declined = (providerReference: string) => ({
     status: 'DECLINED' as const,
     providerReference,
@@ -1068,6 +1082,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
   let B: Job;
   let C: Job;
   let D: Job;
+  let E: Job;
+  let F: Job;
 
   test('0. fixtures: every policy version through Trust & Risk by two people, four technicians of two companies through the real onboarding, and both companies set up to be paid', async () => {
     scenario = '0 fixtures';
@@ -1589,12 +1605,24 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     expect(fake.scripts.createPayout.callCount).toBe(calls + 2);
   });
 
-  // ---- job D: reconciliation -------------------------------------------------------------------------
+  // ---- jobs E and F: the forced failures (box 3, the half of CI) --------------------------------------
+  const recordRead = (operationId: string) =>
+    until(
+      'the provider record to be read',
+      async () =>
+        (
+          await sql(
+            'SELECT 1 FROM platform.payment_provider_calls WHERE operation_id = $1 AND state = $2',
+            [operationId, 'SUCCEEDED'],
+          )
+        ).length === 1,
+    );
   /** A lost answer: a person reads the provider's own record, then confirms what it shows. */
   async function reconciled(
     job: Job,
-    subject: 'AUTHORIZATION' | 'CAPTURE',
+    subject: 'AUTHORIZATION' | 'CAPTURE' | 'REFUND',
     found: string,
+    minor = FIRST,
   ): Promise<void> {
     const operationId = only(
       (await paymentOf(job)).intents.filter((one) => one.resolution === null),
@@ -1605,7 +1633,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         subject,
         status: 'SUCCEEDED',
         providerReference: found,
-        amount: money(BigInt(FIRST), 'USD'),
+        amount: money(BigInt(minor), 'USD'),
         occurredAt: new Date(),
       }),
     );
@@ -1616,18 +1644,11 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       }),
       202,
     );
-    await until(
-      'the provider record to be read',
-      async () =>
-        (
-          await sql(
-            'SELECT 1 FROM platform.payment_provider_calls WHERE operation_id = $1 AND state = $2',
-            [operationId, 'SUCCEEDED'],
-          )
-        ).length === 1,
-    );
+    await recordRead(operationId);
     // read is not recorded: a person confirms (ADR-0019 PC-5a option B)
-    expect((await paymentOf(job)).state).toMatch(/_PENDING$/);
+    expect((await paymentOf(job)).intents).toContainEqual(
+      expect.objectContaining({ operation_id: operationId, resolution: null }),
+    );
     ok(
       await onPayment(job, 'reconcilePayment', '/reconcile', {
         operation_id: operationId,
@@ -1636,12 +1657,257 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
   }
 
+  /** The one open item of the job, closed by a person who looked at the provider's record. */
+  async function closeOpenItem(job: Job): Promise<void> {
+    const item = only(
+      (await paymentOf(job)).reconciliation_items.filter((one) => one.status === 'OPEN'),
+    );
+    ok(
+      await act(
+        `${job.name}: staff close the item after looking at the provider`,
+        engineer(),
+        'resolveReconciliationItem',
+        'POST',
+        `/manage/payments/${job.paymentId}/reconciliation-items/${item.id}/resolve`,
+        { expected_version: item.version, reason: REASON },
+      ),
+    );
+  }
+  test('8a. forced failure: a charge whose answer is lost, a sent payout the provider reports failed and a second payout whose answer is lost; staff find each and end it, the card is charged once and the contractor is paid once', async () => {
+    scenario = '8a forced failure: timeouts, payout reported failed';
+    E = await confirmedJob('E', 10);
+    await held(E);
+    await onWorkOrder(E, 'startWork', '/start');
+    await completed(E);
+    const charges = fake.scripts.capture.callCount;
+    fake.scripts.capture.script(lost());
+    ok(await onPayment(E, 'capturePaymentV2', '/capture/v2'), 202);
+    await expect
+      .poll(() => items(E), { timeout: 20_000 })
+      .toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
+    const seen = await act(
+      'E: homeowner reads the payment whose charge is unclear',
+      homeowner1(),
+      'getPayment',
+      'GET',
+      `/payments/${E.paymentId}`,
+    );
+    expect(seen.data.state).toBe('CAPTURE_PENDING');
+    await onStaffList(E, 'PROVIDER_OUTCOME_UNKNOWN');
+    const charge = reference('ch');
+    await reconciled(E, 'CAPTURE', charge);
+    await paymentIn(E, 'CAPTURED');
+    expect(await items(E)).toEqual(['PROVIDER_OUTCOME_UNKNOWN:RESOLVED']);
+    expect(fake.scripts.capture.callCount).toBe(charges + 1);
+
+    // the payout is sent, and later the provider reports that it did not arrive
+    await payoutCreated(E, charge);
+    await evaluated();
+    expect((await payoutOf(E)).state).toBe('HOLD');
+    const payouts = fake.scripts.createPayout.callCount;
+    const amount = money(BigInt(payoutAmount(FIRST)), 'USD');
+    const first = reference('po');
+    fake.scripts.createPayout.script(succeed(taken(first, payoutAmount(FIRST))));
+    ok(await onPayout(E, 'releasePayout', '/release'), 202);
+    await payoutIn(E, 'RELEASED');
+    const asked = only(fake.sentOperationIds('createPayout').slice(-1));
+    const failed = {
+      subject: 'PAYOUT_PAID',
+      outcome: 'DECLINED',
+      provider_reference: first,
+      amount: usd(payoutAmount(FIRST)),
+      operation_id: asked,
+    };
+    expect(await report('evt_e_failed', failed)).toEqual([202, false]);
+    await payoutIn(E, 'FAILED');
+    const settled = await fingerprint(E);
+    expect(await report('evt_e_failed', failed)).toEqual([202, true]);
+    expect(await fingerprint(E)).toBe(settled);
+    // nothing sends it again by itself
+    await evaluated();
+    expect((await payoutOf(E)).state).toBe('FAILED');
+    expect(fake.scripts.createPayout.callCount).toBe(payouts + 1);
+
+    // a person takes the case and sends it again, and this time the answer is lost
+    const openItems = async () => (await items(E)).filter((one) => one.endsWith(':OPEN'));
+    fake.scripts.createPayout.script(lost());
+    await workedAsCase('PAYOUT', E.payoutId, async () => {
+      ok(await onPayout(E, 'retryFailedPayout', '/retry'), 202);
+      await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
+    });
+    expect((await payoutOf(E)).state).toBe('RELEASE_PENDING');
+    await onStaffList(E, 'PROVIDER_OUTCOME_UNKNOWN');
+    const again = only(fake.sentOperationIds('createPayout').slice(-1));
+    expect(again).not.toBe(asked);
+    const second = reference('po');
+    /** The provider's own record of the second payout, read by a person. */
+    const askProvider = async () => {
+      const reads = fake.scripts.getPayoutStatus.callCount;
+      fake.scripts.getPayoutStatus.script(
+        succeed({
+          found: true,
+          subject: 'PAYOUT_RELEASE',
+          status: 'SUCCEEDED',
+          providerReference: second,
+          amount,
+          occurredAt: new Date(),
+        }),
+      );
+      ok(
+        await onPayout(E, 'reconcilePayout', '/reconcile', {
+          operation_id: again,
+          action: 'READ',
+          reason: REASON,
+        }),
+        202,
+      );
+      await expect.poll(() => fake.scripts.getPayoutStatus.callCount).toBe(reads + 1);
+    };
+    const confirm = (providerReadId?: string) =>
+      onPayout(E, 'reconcilePayout', '/reconcile', {
+        operation_id: again,
+        action: 'CONFIRM',
+        reason: REASON,
+        ...(providerReadId === undefined ? {} : { provider_read_id: providerReadId }),
+      });
+    await askProvider();
+    await recordRead(again);
+    // read is not recorded: a person confirms
+    expect((await payoutOf(E)).state).toBe('RELEASE_PENDING');
+    ok(await confirm());
+    await payoutIn(E, 'RELEASED');
+    expect(await openItems()).toEqual([]);
+
+    // a payout a person settled is moved by a person only: the paid report goes to the list, and
+    // staff compare it with the provider's record
+    expect(
+      await report('evt_e_paid', {
+        subject: 'PAYOUT_PAID',
+        provider_reference: second,
+        amount: usd(payoutAmount(FIRST)),
+        operation_id: again,
+      }),
+    ).toEqual([202, false]);
+    expect((await payoutOf(E)).state).toBe('RELEASED');
+    expect(await openItems()).toEqual(['PROVIDER_ANSWER_CONFLICT:OPEN']);
+    await onStaffList(E, 'PROVIDER_ANSWER_CONFLICT');
+    await askProvider();
+    const shown = async () =>
+      (await payoutOf(E)).release_requests.find((one) => one.operation_id === again)?.provider_read;
+    await expect.poll(async () => (await shown())?.found).toBe('PAID');
+    ok(await confirm((await shown())?.id));
+    await payoutIn(E, 'PAID');
+    await closeOpenItem(E);
+    expect(await openItems()).toEqual([]);
+    expect(fake.scripts.createPayout.callCount).toBe(payouts + 2);
+  });
+
+  test('8b. forced failure: a refund whose answer is lost and a refund the provider declines; staff find both, and the homeowner gets the whole charge back once', async () => {
+    scenario = '8b forced failure: refunds';
+    F = await confirmedJob('F', 12);
+    await held(F);
+    await onWorkOrder(F, 'startWork', '/start');
+    await completed(F);
+    fake.scripts.capture.script(succeed(taken(reference('ch'), FIRST)));
+    ok(await onPayment(F, 'capturePaymentV2', '/capture/v2'), 202);
+    await paymentIn(F, 'CAPTURED');
+    const refunds = fake.scripts.refund.callCount;
+    const refund = (minor: number) =>
+      onPayment(F, 'refundPayment', '/refunds', { amount: usd(minor) });
+    const openItems = async () => (await items(F)).filter((one) => one.endsWith(':OPEN'));
+
+    fake.scripts.refund.script(lost());
+    ok(await refund(2_000), 202);
+    await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_OUTCOME_UNKNOWN:OPEN']);
+    expect((await paymentOf(F)).state).toBe('CAPTURED');
+    await onStaffList(F, 'PROVIDER_OUTCOME_UNKNOWN');
+    await reconciled(F, 'REFUND', reference('re'), 2_000);
+    await paymentIn(F, 'PARTIALLY_REFUNDED');
+    expect(await openItems()).toEqual([]);
+
+    const rest = FIRST - 2_000;
+    fake.scripts.refund.script(succeed(declined(reference('re'))));
+    ok(await refund(rest), 202);
+    await expect.poll(openItems, { timeout: 20_000 }).toEqual(['PROVIDER_DECLINED:OPEN']);
+    // never shown as refunded
+    const seen = await act(
+      'F: homeowner reads the payment whose refund was declined',
+      homeowner1(),
+      'getPayment',
+      'GET',
+      `/payments/${F.paymentId}`,
+    );
+    expect(seen.data.state).toBe('PARTIALLY_REFUNDED');
+    await onStaffList(F, 'PROVIDER_DECLINED');
+    const refused = only(
+      (await paymentOf(F)).refunds.filter(
+        (one) => JSON.stringify(one.amount) === JSON.stringify(usd(rest)),
+      ),
+    );
+    fake.scripts.refund.script(succeed(taken(reference('re'), rest)));
+    ok(await onPayment(F, 'retryDeclinedRefund', `/refunds/${refused.id}/retry`), 202);
+    await paymentIn(F, 'REFUNDED');
+    expect(await openItems()).toEqual([]);
+    expect(fake.scripts.refund.callCount).toBe(refunds + 3);
+    const [, second, third] = fake.sentOperationIds('refund').slice(-3);
+    expect(third).not.toBe(second);
+    // what counts as given back is the charge, once
+    expect(
+      await sql(
+        "SELECT sum(amount_minor)::int AS given FROM commerce.refunds WHERE payment_id = $1 AND status = 'COMPLETED'",
+        [F.paymentId],
+      ),
+    ).toEqual([{ given: FIRST }]);
+  });
+
+  test('8c. every forced failure ended through a staff command: each item was closed by a named person whose own audited step it was, no request is left open, and a write from this file is refused by the database', async () => {
+    scenario = '8c ended by commands';
+    for (const job of [C, E, F]) {
+      const closed = await sql<{ id: string; kind: string; by: string | null; steps: number }>(
+        `SELECT i.id::text AS id, i.kind, i.resolved_by_user_id::text AS by,
+                (SELECT count(*)::int FROM platform.audit_events e
+                  WHERE e.actor_type = 'user' AND e.actor_id = i.resolved_by_user_id::text
+                    AND e.resource_id IN (i.payment_id::text, i.payout_id::text)
+                    AND e.occurred_at = i.updated_at) AS steps
+           FROM commerce.reconciliation_items i WHERE i.payment_id = $1`,
+        [job.paymentId],
+      );
+      expect(closed.length, job.name).toBeGreaterThan(0);
+      for (const one of closed) {
+        expect(one.by, `${job.name} ${one.kind}`).toBe(staff.userId);
+        expect(one.steps, `${job.name} ${one.kind}`).toBeGreaterThan(0);
+      }
+      const now = JSON.parse(await fingerprint(job)) as {
+        intents: { resolution: string | null }[];
+        releases: { resolution: string | null }[];
+      };
+      expect(
+        [...now.intents, ...now.releases].filter((one) => one.resolution === null),
+        job.name,
+      ).toEqual([]);
+      // and no Operations case about the payment or its payout still waits
+      expect(
+        await sql(
+          `SELECT subject_type, state FROM operations.ops_cases WHERE state <> 'CLOSED'
+              AND (subject_id = $1 OR subject_id IN (SELECT id FROM commerce.payouts WHERE payment_id = $1))`,
+          [job.paymentId],
+        ),
+        job.name,
+      ).toEqual([]);
+    }
+    // the database refuses a write from this file, so every end above is a command's
+    await expect(
+      sql("UPDATE commerce.reconciliation_items SET status = 'RESOLVED'"),
+    ).rejects.toMatchObject({ cause: { sqlstate: '25006' } });
+  });
+
+  // ---- job D: reconciliation -------------------------------------------------------------------------
   test('9. reconciliation: a timeout is never shown as success and is settled by a person from the provider record; a report of another amount moves nothing and reaches a person', async () => {
     scenario = '9 reconciliation';
     D = await confirmedJob('D', 9);
     await payment(D);
     const authorizations = fake.scripts.authorize.callCount;
-    fake.scripts.authorize.script(fail(new Error('the provider did not answer in time')));
+    fake.scripts.authorize.script(lost());
     ok(await authorize(D), 202);
     await expect
       .poll(() => items(D), { timeout: 20_000 })
@@ -1705,7 +1971,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     expect(await money0()).toBe(before);
     expect(fake.scripts.capture.callCount).toBe(charges + 1);
     // the reconciliation ends with nothing open anywhere
-    for (const job of [A, B, C, D]) {
+    for (const job of [A, B, C, D, E, F]) {
       expect(
         (await items(job)).filter((one) => one.endsWith(':OPEN')),
         job.name,
@@ -1716,7 +1982,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
   // ---- all jobs ------------------------------------------------------------------------------------------
   test('10. authorization: a household member, another homeowner, another company and a colleague technician are refused with the same bytes on nine money routes, and nothing is written', async () => {
     scenario = '10 authorization';
-    const before = await Promise.all([A, B, C, D].map(fingerprint));
+    const before = await Promise.all([A, B, C, D, E, F].map(fingerprint));
     const colleague = techActor(colleagueOf(A.technicianId));
     const paymentRoutes = [
       ['getPayment', 'GET', `/payments/${D.paymentId}`, undefined],
@@ -1799,7 +2065,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     );
     ok(own);
     expect(JSON.stringify(own.body)).not.toContain(A.workOrderId);
-    expect(await Promise.all([A, B, C, D].map(fingerprint))).toEqual(before);
+    expect(await Promise.all([A, B, C, D, E, F].map(fingerprint))).toEqual(before);
   });
 
   const MONEY_STEPS: Readonly<Record<string, string>> = {
@@ -1811,6 +2077,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
     refundPayment: 'payment.refund',
     releasePayout: 'payout.release',
     retryFailedPayout: 'payout.release.retry',
+    retryDeclinedRefund: 'payment.refund.retry',
     resolveReconciliationItem: 'payment.reconciliation-item.resolve',
   };
   test('11. the audit trail and the events: every money step left exactly one audit row naming who did it and why; a refused one left none; every event was published by the worker', async () => {
@@ -1822,9 +2089,12 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       );
     const checked = new Set<string>();
     for (const step of evidence.slice()) {
+      const reconciling = { reconcilePayment: 'payment', reconcilePayout: 'payout' }[
+        step.operation
+      ];
       const action =
-        step.operation === 'reconcilePayment' && step.status !== null && step.status < 300
-          ? `payment.reconcile.${step.status === 202 ? 'read' : 'confirm'}`
+        reconciling !== undefined && step.status !== null && step.status < 300
+          ? `${reconciling}.reconcile.${step.status === 202 ? 'read' : 'confirm'}`
           : MONEY_STEPS[step.operation];
       if (action === undefined || step.status === null) continue;
       const found = await rowsOf(step.correlation_id, action);
@@ -1841,7 +2111,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         expect(found[0]?.reason, step.step).toBe(REASON);
       }
     }
-    expect([...checked].sort()).toEqual([...Object.keys(MONEY_STEPS), 'reconcilePayment'].sort());
+    expect([...checked].sort()).toEqual(
+      [...Object.keys(MONEY_STEPS), 'reconcilePayment', 'reconcilePayout'].sort(),
+    );
 
     // `recorded_at` has whole milliseconds and `id` is random, so two events of one change can tie:
     // a tie is read in the order the change appends them. Events of different instants keep theirs.
@@ -1871,7 +2143,9 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         )
       ).map((one) => one.name.replace(COM, ''));
     const seen = Object.fromEntries(
-      await Promise.all([A, B, C, D].map(async (job) => [job.name, await eventsOf(job)] as const)),
+      await Promise.all(
+        [A, B, C, D, E, F].map(async (job) => [job.name, await eventsOf(job)] as const),
+      ),
     );
     note('the Commerce events of each job', 'outbox', 'read', JSON.stringify(seen));
     const HELD_PAYOUT = ['payout_eligible@1', 'payout_held@1'];
@@ -1916,6 +2190,35 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
         'payment_captured@1',
         'reconciliation_exception_created@2',
       ],
+      // the lost charge; the payout reported failed; the second payout, lost, reported paid,
+      // and confirmed by a person (the item that records the confirmation)
+      E: [
+        'payment_created@1',
+        'payment_authorized@1',
+        'reconciliation_exception_created@2',
+        'payment_captured@1',
+        ...HELD_PAYOUT,
+        'payout_released@1',
+        'payout_failed@1',
+        'reconciliation_exception_created@2',
+        'payout_released@1',
+        'reconciliation_exception_created@2',
+        'reconciliation_exception_created@2',
+        'payout_paid@1',
+      ],
+      // the lost refund, then the declined one and its second try
+      F: [
+        'payment_created@1',
+        'payment_authorized@1',
+        'payment_captured@1',
+        'refund_requested@1',
+        'reconciliation_exception_created@2',
+        'refund_completed@1',
+        'refund_requested@1',
+        'reconciliation_exception_created@2',
+        'refund_requested@1',
+        'refund_completed@1',
+      ],
     });
 
     await until(
@@ -1945,7 +2248,7 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       ...[...references, WEBHOOK_SECRET, 'pm_vs007_refused', ADDRESS.line1].filter((one) =>
         text.includes(one),
       ),
-      ...(/(?:sk|rk|pk)_(?:test|live)_|whsec_/.exec(text) ?? []),
+      ...keptKeyShapes(text),
       // a card number: 13 to 19 digits on their own, passing the card check sum
       ...[...text.matchAll(/(?<![\w-])\d{13,19}(?![\w-])/g)]
         .map((m) => m[0])
@@ -1955,7 +2258,8 @@ describe('FIX-VS-007 part 1: payment and payout end to end (server side, scripte
       expect(text.length, name).toBeGreaterThan(100);
       expect(findings(text), name).toEqual([]);
     }
-    for (const planted of [only([...references]), '4242424242424242', 'sk_test_fixture']) {
+    // the provider errors of the forced failures carried these; each would be found
+    for (const planted of [only([...references]), ...LEAKING_VALUES]) {
       expect(findings(`${kept.audit} "${planted}"`), planted).not.toEqual([]);
     }
   });
