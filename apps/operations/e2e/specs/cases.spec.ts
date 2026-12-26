@@ -274,6 +274,22 @@ test('a queue row links to its case workspace', async ({ page }) => {
   );
 });
 
+test('a case about a safety incident says so under its title until it is resolved (G-OPS-004-10)', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  cs.caseKind = 'SAFETY';
+  cs.subjectType = 'INCIDENT';
+  await enter(page, cs);
+  await expect(page.getByTestId('urgent-mark')).toHaveText('Urgent: safety incident');
+  await expectAccessible(page, 'a case about an incident');
+  cs.state = 'RESOLVED';
+  await page.reload();
+  await signInWithEmailCode(page);
+  await expect(page.getByTestId('case-state')).toHaveText('Resolved');
+  await expect(page.getByTestId('urgent-mark')).toHaveCount(0);
+});
+
 test('a confirmation started before a re-read that changed the case is dropped, never sent (review M-1)', async ({
   page,
 }) => {

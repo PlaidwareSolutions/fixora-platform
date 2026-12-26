@@ -24,6 +24,7 @@ import {
   CaseAssignments,
   CaseEscalations,
   CaseNotes,
+  CaseUrgency,
 } from './case-workspace';
 
 /**
@@ -407,6 +408,19 @@ describe('the case as answered (D-1, D-7)', () => {
       `<a data-testid="incident-link" href="/ops/incidents/${incidentId}">Open the incident</a>`,
     );
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('incident-link');
+  });
+
+  it('marks a case about an open incident in words, and no other case (G-OPS-004-10 D-1)', () => {
+    const about = (subject_type: string, state: CaseState): string => {
+      const base = viewOf(state);
+      return markupOf(<CaseUrgency view={{ ...base, case: { ...base.case, subject_type } }} />)
+        .markup;
+    };
+    for (const state of STATES) {
+      const ended = state === 'RESOLVED' || state === 'CLOSED';
+      expect(about('INCIDENT', state).includes('Urgent: safety incident'), state).toBe(!ended);
+      expect(about('WORK_ORDER', state), state).toBe('');
+    }
   });
 
   it('links a PAYMENT and a PAYOUT case to its own page, a route and no call (FIX-OPSW-008 D-1)', () => {

@@ -269,6 +269,15 @@ export function CaseActions({
   );
 }
 
+/** Under the page head: the case is about an open safety incident (G-OPS-004-10 D-1). */
+export function CaseUrgency({ view }: { readonly view: OpsCaseViewResponse }) {
+  return isUrgent(view.case) ? (
+    <p className="urgent-line">
+      <UrgentMark />
+    </p>
+  ) : null;
+}
+
 export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const { state, refresh: refreshCase, busy: caseBusy, offline } = useCase(caseId);
   // FIX-OPSW-011 D-1: the case's manual actions, read with the case and again with it
@@ -371,11 +380,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           }}
         />
       </PageHead>
-      {view !== undefined && isUrgent(view.case) ? (
-        <p className="urgent-line">
-          <UrgentMark />
-        </p>
-      ) : null}
+      {view === undefined ? null : <CaseUrgency view={view} />}
       {offline ? (
         <OfflineNotice>
           Every action is switched off; the case is read again when you are back online. What you
