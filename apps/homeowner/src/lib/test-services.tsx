@@ -39,6 +39,7 @@ export function testServices(provider: SignInProvider = scriptedProvider()) {
       appEnv: 'development',
       apiBaseUrl: 'http://127.0.0.1:1',
       authProvider: 'none',
+      labelPhoto: false,
       client: { app: 'homeowner-web', version: 't', buildId: 't' },
       release: { deployedAt: 'unknown', apiContractRange: '>=1.0.0 <2.0.0' },
       serviceWorkerRuntime: false,
