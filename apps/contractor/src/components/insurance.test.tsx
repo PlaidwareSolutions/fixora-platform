@@ -97,4 +97,18 @@ describe('the insurance views (FIX-CON-006)', () => {
     expect(markup).not.toMatch(/<datalist| list=/);
     expect(markup).not.toMatch(/minimum|coverage|limit/i);
   });
+
+  it('a renewal repeats the code of its own record, as words, and does not ask for it', () => {
+    const markup = renderToStaticMarkup(
+      <RecordInsuranceForm
+        pending={false}
+        renewalCode="GENERAL_LIABILITY"
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(markup).toContain('<h2>Renew General liability insurance</h2>');
+    expect(markup).not.toContain('name="code"');
+    expect(markup).toContain('Cancel');
+  });
 });

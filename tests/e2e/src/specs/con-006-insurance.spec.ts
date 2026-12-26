@@ -203,6 +203,40 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await checkAccessibility();
 });
 
+test('a policy is renewed with its own code sent unchanged; Cancel gives the focus back', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const rows: unknown[] = [credential(C1, { status: 'EXPIRING' })];
+  const posted: unknown[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url() === RECORD)
+      posted.push(request.postDataJSON());
+  });
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await mockRecord(page, rows);
+  await signIn(page);
+  await page.goto('/insurance');
+  const renew = page.getByRole('button', { name: 'Renew Fixture policy' });
+  await renew.press('Enter');
+  const form = page.getByRole('form', { name: 'Renew Fixture policy' });
+  await expect(form.getByLabel('Insurance company')).toBeFocused();
+  await expect(form.getByLabel('Insurance code')).toHaveCount(0);
+  await checkAccessibility();
+  await form.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(renew).toBeFocused();
+
+  await renew.click();
+  await form.getByLabel('Insurance company').fill('Fixture Mutual');
+  await form.getByLabel('Policy number').fill('FX-2');
+  await form.getByLabel('Policy starts on').fill('2027-01-01');
+  await form.getByRole('button', { name: 'Record insurance' }).click();
+  await expect(page.getByTestId('insurance-row')).toHaveCount(2);
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({ credential_code: 'FIXTURE_POLICY', policy_number: 'FX-2' });
+});
+
 test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({
   page,
 }) => {

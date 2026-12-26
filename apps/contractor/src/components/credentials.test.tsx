@@ -115,4 +115,35 @@ describe('the credential views (FIX-CON-005)', () => {
     expect(markup).not.toContain('<option value="INSURANCE"');
     expect(markup).toContain('A renewal is a new credential');
   });
+
+  it('a renewal repeats the kind and the code of its own record, as words, and asks for neither', () => {
+    const markup = renderToStaticMarkup(
+      <AddCredentialForm
+        pending={false}
+        renewal={{ kind: 'LICENSE', code: 'TRADE_LICENSE' }}
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(markup).toContain('<h2>Renew Trade licence</h2>');
+    expect(markup).not.toMatch(/name="(code|kind)"/);
+    expect(markup).toContain('The list of required credentials has not been published yet');
+    expect(markup).toContain('Cancel');
+  });
+
+  it('offers a renewal of a licence or another credential, not of insurance or an unknown kind', () => {
+    const offered = (kind: string) =>
+      renderToStaticMarkup(
+        <CredentialRows
+          credentials={[{ ...base, kind: kind as typeof base.kind }]}
+          onRenew={() => undefined}
+        />,
+      ).includes('>Renew<');
+    expect(['LICENSE', 'OTHER', 'INSURANCE', 'LATER_KIND'].map(offered)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
 });

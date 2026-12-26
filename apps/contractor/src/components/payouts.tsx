@@ -71,38 +71,49 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
     );
   }
   return (
-    // a narrow screen scrolls the table, never the page; the region is focusable for keyboard users
-    <div className="table-wrap" role="region" aria-label="Payouts table" tabIndex={0}>
-      <table className="payouts" data-testid="payouts-table">
+    // where the columns do not fit, each payout is laid out as a row of a list, its values under one
+    // another: nothing scrolls sideways. The roles keep it a table for assistive technology then too
+    <div className="table-wrap payouts-wrap">
+      <table className="payouts" role="table" data-testid="payouts-table">
         <caption>Payouts to your company</caption>
-        <thead>
-          <tr>
-            <th scope="col">Status</th>
-            <th scope="col">Amount</th>
-            <th scope="col">Recorded</th>
-            <th scope="col">Status changed</th>
-            <th scope="col">Work order</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">
+              Status
+            </th>
+            <th role="columnheader" scope="col">
+              Amount
+            </th>
+            <th role="columnheader" scope="col">
+              Recorded
+            </th>
+            <th role="columnheader" scope="col">
+              Status changed
+            </th>
+            <th role="columnheader" scope="col">
+              Work order
+            </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {report.rows.map((row) => (
-            <tr key={row.payoutId} data-testid="payout-row" data-status={row.status}>
-              <td data-testid="payout-words">
+            <tr key={row.payoutId} role="row" data-testid="payout-row" data-status={row.status}>
+              <td role="cell" data-testid="payout-words">
                 <span className="mark" data-tone={toneOfPayout(row.status)}>
                   {row.words}
                   {row.words === UNKNOWN_STATUS_WORDS ? `: ${codeWords(row.status)}` : null}
                 </span>
               </td>
-              <td className="amount" data-testid="payout-amount">
+              <td role="cell" className="amount" data-testid="payout-amount">
                 {row.amount} {row.currency}
               </td>
-              <td>
+              <td role="cell" data-label="Recorded">
                 <time dateTime={row.recordedAt}>{row.recordedText}</time>
               </td>
-              <td>
+              <td role="cell" data-label="Status changed">
                 <time dateTime={row.statusChangedAt}>{row.statusChangedText}</time>
               </td>
-              <td>
+              <td role="cell" data-label="Work order">
                 <details className="more reference" data-testid="work-order-reference">
                   <summary>
                     <code>{shortId(row.workOrderId)}</code>

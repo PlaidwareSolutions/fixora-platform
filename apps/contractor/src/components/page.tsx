@@ -91,6 +91,53 @@ export function AddPanel({
   );
 }
 
+/** The form of one renewal, in the place of the closed "Add" panel while it is open. */
+export function RenewPanel({
+  title,
+  headingLevel = 2,
+  children,
+}: {
+  readonly title: string;
+  readonly headingLevel?: 2 | 3;
+  readonly children: ReactNode;
+}) {
+  const Heading = headingLevel === 3 ? 'h3' : 'h2';
+  return (
+    <div className="card" data-testid="renew-panel">
+      <Heading>{title}</Heading>
+      {children}
+    </div>
+  );
+}
+
+/** The action of a row that opens its renewal. Its id lets Cancel put the focus back on it. */
+export function RenewButton({
+  recordId,
+  name,
+  onRenew,
+}: {
+  readonly recordId: string;
+  readonly name: string;
+  readonly onRenew: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="secondary"
+      id={renewButtonId(recordId)}
+      aria-label={`Renew ${name}`}
+      onClick={onRenew}
+    >
+      Renew
+    </button>
+  );
+}
+const renewButtonId = (recordId: string): string => `renew-${recordId}`;
+/** Puts the focus back on the button that opened a renewal. */
+export function focusRenewButton(recordId: string): void {
+  document.getElementById(renewButtonId(recordId))?.focus();
+}
+
 /**
  * Puts the focus on an element when it appears. For a step that takes the place of the button that
  * opened it: without this the focus falls to the page and nothing is announced. Used as a `ref`, so it

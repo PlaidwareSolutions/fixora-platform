@@ -199,6 +199,51 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await checkAccessibility();
 });
 
+test('a row is renewed with its own kind and code sent unchanged; Cancel gives the focus back; an open draft is kept', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const rows: unknown[] = [
+    credential(C1, { status: 'EXPIRING', credential_code: 'FIXTURE_TRADE_LICENSE_9' }),
+  ];
+  const posted: unknown[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url() === LIST) posted.push(request.postDataJSON());
+  });
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await signIn(page);
+  await page.goto('/credentials');
+  await openForm(page);
+  await page.getByLabel('Credential code').fill('FIXTURE_DRAFT');
+
+  const renew = page.getByRole('button', { name: 'Renew Fixture trade licence 9' });
+  await renew.press('Enter');
+  const form = page.getByRole('form', { name: 'Renew Fixture trade licence 9' });
+  await expect(form.getByLabel('Licence number')).toBeFocused();
+  await expect(page.getByTestId('add-panel')).toBeHidden();
+  await expect(form.getByLabel('Credential code')).toHaveCount(0);
+  await checkAccessibility();
+
+  await form.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(renew).toBeFocused();
+  await expect(page.getByLabel('Credential code')).toHaveValue('FIXTURE_DRAFT');
+  expect(posted).toEqual([]);
+
+  await renew.click();
+  await form.getByLabel('Licence number').fill('N-2');
+  await form.getByLabel('Issued by').fill('Fixture board');
+  await form.getByLabel(/Jurisdiction/).fill('XX-YY');
+  await form.getByRole('button', { name: 'Submit credential' }).click();
+  // a new credential beside the earlier one, which stays as it was
+  await expect(page.getByTestId('credential-row')).toHaveCount(2);
+  await expect(page.getByTestId('credential-status')).toHaveText(['Expiring', 'Submitted']);
+  await expect(form).toHaveCount(0);
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({ kind: 'LICENSE', credential_code: 'FIXTURE_TRADE_LICENSE_9' });
+});
+
 test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({
   page,
 }) => {

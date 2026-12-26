@@ -663,7 +663,7 @@ main a.row-link {
   letter-spacing: -0.03em;
   line-height: 1.1;
 }
-/* payouts: the state and the amount first, so a phone shows both before it scrolls */
+/* payouts: the state and the amount first */
 .payouts {
   width: 100%;
 }
@@ -818,7 +818,67 @@ main a.row-link {
   display: block;
   margin-top: 0.5rem;
   color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
   user-select: all;
+}
+/* payouts where the columns do not fit: a list, its values under one another */
+.payouts-wrap {
+  container-type: inline-size;
+}
+@container (max-width: 56rem) {
+  .workspace main table.payouts,
+  .payouts :is(tbody, caption) {
+    display: block;
+  }
+  .payouts thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .payouts tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem 1rem;
+    padding: 0.875rem 1rem;
+    border-top: 1px solid var(--card-line);
+  }
+  .payouts tbody td {
+    padding: 0;
+    border: 0;
+  }
+  .payouts tbody td:first-child {
+    min-width: 0;
+    font-weight: 700;
+  }
+  .payouts tbody td[data-label] {
+    grid-column: 1 / -1;
+    color: var(--muted);
+    font-size: 0.875rem;
+    white-space: normal;
+  }
+  .payouts tbody td[data-label]::before {
+    content: attr(data-label) ' ';
+    content: attr(data-label) ' ' / '';
+  }
+  .payouts tbody td:has(> details.reference) {
+    display: flex;
+    gap: 0.25rem;
+  }
+  .payouts tbody td:has(> details.reference)::before {
+    flex: none;
+  }
+}
+/* with large text the amount goes under the words */
+@container (max-width: 18rem) {
+  .payouts tbody tr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .payouts tbody td:has(> details.reference) {
+    display: block;
+  }
 }
 /* the rows at zero open on request */
 .show-all {

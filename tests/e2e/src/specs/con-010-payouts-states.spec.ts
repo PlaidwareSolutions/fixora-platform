@@ -301,7 +301,10 @@ test('AC: a technician-role member has no Payouts entry, sees the report is not 
   expect(seen).toEqual([]);
 });
 
-test('AC: at 360 px the report fits without page scroll', async ({ page }) => {
+test('AC: at 360 px each payout is a row that fits: neither the page nor the table scrolls sideways', async ({
+  page,
+  checkAccessibility,
+}) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await mock(page, 'contractor_admin', (route) => answer(route, 200, EVERY));
   await signIn(page);
@@ -311,4 +314,14 @@ test('AC: at 360 px the report fits without page scroll', async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+  // the longest value open too, and still a table with its headers for assistive technology
+  await page.getByTestId('work-order-reference').first().locator('summary').click();
+  const table = await page
+    .locator('.table-wrap')
+    .evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth);
+  expect(table).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('table', { name: 'Payouts to your company' })).toBeVisible();
+  await expect(page.getByRole('columnheader')).toHaveCount(5);
+  await expect(page.getByRole('row')).toHaveCount(8);
+  await checkAccessibility();
 });
