@@ -25,7 +25,12 @@ function Home() {
   if (result.phase === 'loading' || route !== undefined) return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Your home"
+      />
     );
   }
   const households = result.data.households ?? [];
