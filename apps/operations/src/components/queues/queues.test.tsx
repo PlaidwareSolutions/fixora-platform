@@ -250,6 +250,19 @@ describe('the queue page (D-4 to D-7)', () => {
     expect(order).toEqual(shuffled.map((c) => c.id));
   });
 
+  it('marks the open incident cases in words, each in its own row, and no other (G-OPS-004-10 D-1)', () => {
+    const cases = CASES.map((c, index) =>
+      index === 1 ? c : { ...c, subject_type: 'INCIDENT' as const },
+    );
+    const markup = markupOf(<QueuePageBody page={{ ...PAGE, cases }} now={NOW} take={undefined} />);
+    const marked = markup
+      .split('data-case="')
+      .slice(1)
+      .map((row) => row.includes('Urgent: safety incident'));
+    // the second is about a job and the last one is resolved
+    expect(marked).toEqual([true, false, true, false]);
+  });
+
   it('switches Take off while the list is stale or offline (D-6)', () => {
     const { services: s } = testServices(scriptedProvider(), CONFIGURED);
     const markup = render(
