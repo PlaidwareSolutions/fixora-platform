@@ -129,6 +129,13 @@
   outline-color: var(--on-accent);
   outline-offset: -5px;
 }
+/* a `dock` link is filled the same way wherever it is not in the bottom bar (18rem to 48rem) */
+@media (max-width: 17.99rem), (min-width: 48rem) {
+  .workspace header.shell li.dock > a[aria-current]:focus-visible {
+    outline-color: var(--on-accent);
+    outline-offset: -5px;
+  }
+}
 /* narrow window: the bottom bar where there is one; else a button opens the menu as a card */
 .menu-button {
   display: none;
