@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Money } from '@fixora/money';
 import {
+  NEVER_CANCELLED,
   PROVIDER_OUTCOME_UNKNOWN,
   PROVIDER_REJECTED,
   PROVIDER_UNAVAILABLE,
@@ -12,6 +13,7 @@ import * as testing from '@fixora/platform-database/testing';
 import { runWithContext } from '@fixora/platform-observability';
 import {
   type RegisteredPaymentProviders,
+  callPaymentProvider,
   readPaymentCall,
   readPaymentWebhook,
   registerPaymentProviders,
@@ -1010,6 +1012,49 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       // no command moves it yet; the end is written by hand
       await rows("UPDATE commerce.payments SET state = 'CAPTURED' WHERE id = $1", [p.paymentId]);
       expect(await closeAll(p.paymentId)).toBe(1);
+    });
+  });
+
+  describe('G-COM-005-27: the id of the charge already carries another request (a defect)', () => {
+    async function mismatched(otherAnswer: ReturnType<typeof answer> | null): Promise<Held> {
+      const p = await held();
+      const ask = await captureAsked(p);
+      fake.scripts.capture.script(
+        otherAnswer ?? scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'),
+      );
+      await callPaymentProvider(
+        db(),
+        fake.providers,
+        {
+          operation: 'capture',
+          input: {
+            operationId: ask.operationId,
+            authorizationReference: p.hold,
+            payeeReference: 'acct_other',
+            amount: usd(1n),
+            platformFee: usd(0n),
+          },
+        },
+        { correlationId: 'defect', cancellation: NEVER_CANCELLED },
+      );
+      expect(await app.providerCalls.advance(ask)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_MISMATCH',
+        resolved: true,
+      });
+      return p;
+    }
+
+    test('nothing proves what it did: no second try, and its last alert cannot be closed', async () => {
+      const p = await mismatched(null);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+      expect(await refused(p.paymentId)).toEqual(precondition('DECLINE_NOT_PROVEN'));
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_CALL_MISMATCH:OPEN']);
+    });
+
+    test('the only send was declined: its alert can be closed, as the retry asks for', async () => {
+      const p = await mismatched(answer('DECLINED', null, null));
+      await closeItems(p.paymentId);
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_CALL_MISMATCH:RESOLVED']);
     });
   });
 

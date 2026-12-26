@@ -74,6 +74,9 @@ async function isLastSignOfReportedCharge(
  * Whether `item` is the last thing that shows this request to a person. Read under the request's lock:
  *
  * - a hold or a charge that the provider made for another amount than asked;
+ * - a hold or a charge whose id already carried another request, or whose answer and report disagree
+ *   (G-COM-005-27): no command moves it. Not a charge proven to have taken nothing: its retry asks for
+ *   this doubt to be closed first;
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
  * - a charge that was sent more than once and whose last answer is that it took nothing: the answer
  *   says nothing about the earlier send, and no command tries it again;
@@ -106,6 +109,11 @@ export async function isLastSignOfStuckRequest(
   const about = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
   if (about.some((other) => other.status === 'OPEN' && other.id !== item.id)) return false;
   if (await doneForAnotherAmount(tx, intent, about)) return true;
+  if (
+    about.some((i) => i.kind === 'PROVIDER_CALL_MISMATCH' || i.kind === 'PROVIDER_ANSWER_CONFLICT')
+  ) {
+    if (!isCaptureAttempt(intent) || (await tookNothing(tx, intent)) === null) return true;
+  }
   if (!isCaptureAttempt(intent)) return false;
   if ((await tookNothing(tx, intent)) === 'REJECTED') return item.kind === 'PROVIDER_NOT_APPLIED';
   const call = await readPaymentCallStanding(tx, intent.operationId);
