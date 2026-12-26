@@ -151,7 +151,7 @@ test.describe('manifest and build identity (AC-1)', () => {
       'href',
       '/icons/apple-touch-icon.png',
     );
-    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0b5cad');
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#086450');
     const manifest = await request.get('/manifest.webmanifest');
     expect(manifest.ok()).toBe(true);
     const body = (await manifest.json()) as {
