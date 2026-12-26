@@ -355,6 +355,37 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       },
     );
 
+    test.each([
+      ['a closed attempt', declined],
+      ['an attempt whose answer was lost', unknown],
+    ])(
+      '%s, and the job was taken back meanwhile (G-COM-002-27): the confirmation closes the old alerts, not the new item about the job',
+      async (_name, attempt) => {
+        const of = await attempt();
+        world.assignmentEnds.set(of.job.serviceRequestId, 'STAFF_TAKEOVER');
+        await confirm(of, await seenCharged(of));
+        expect((await paymentOf(of.paymentId)).state).toBe('CAPTURED');
+        expect(await capturesOf(of)).toBe(1);
+        expect((await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'))).toEqual([
+          'CHARGED_JOB_TAKEN_BACK:OPEN',
+        ]);
+        // it says nothing about a charge that still waits, so a person can close it
+        const item = (await paymentOf(of.paymentId)).reconciliation_items.find(
+          (i) => i.kind === 'CHARGED_JOB_TAKEN_BACK',
+        );
+        await inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId: of.paymentId,
+            reconciliationItemId: item?.id,
+            reason: 'the money was given back',
+            expectedVersion: item?.version,
+          }),
+        );
+        await chargedOnce(of, 1);
+      },
+    );
+
     test('an attempt whose answer was lost: its open request is applied, and CONFIRM must name the read', async () => {
       const of = await unknown();
       const readId = await seenCharged(of);
@@ -791,12 +822,12 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
     for (const attempt of [declined, unknown]) {
       const of = await attempt();
       const readId = await seenCharged(of);
-      const item = (await paymentOf(of.paymentId)).reconciliation_items.find(
-        (i) => i.kind === 'CONFIRMATION_REQUIRED',
-      );
-      if (item === undefined) throw new Error('no item says so');
-      const close = () =>
-        inTx((tx) =>
+      const close = async (kind: string) => {
+        const item = (await paymentOf(of.paymentId)).reconciliation_items.find(
+          (i) => i.kind === kind,
+        );
+        if (item === undefined) throw new Error(`no ${kind} item`);
+        return inTx((tx) =>
           app.commands.resolveReconciliationItem(tx, {
             actor: person(OTHER_STAFF),
             paymentId: of.paymentId,
@@ -805,8 +836,19 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
             expectedVersion: item.version,
           }),
         );
+      };
+      const waiting = () => close('CONFIRMATION_REQUIRED');
       const reason = attempt === declined ? 'CONFIRMATION_WAITING' : 'INTENT_OPEN';
-      expect(await refused(of, close)).toEqual(notApplicable(reason));
+      expect(await refused(of, waiting)).toEqual(notApplicable(reason));
+      if (attempt === declined) {
+        // as the last alert of all it also shows a stuck request: the answer that names the way out wins
+        await close('PROVIDER_DECLINED');
+        expect(await kindsOf(of)).toEqual([
+          'CONFIRMATION_REQUIRED:OPEN',
+          'PROVIDER_DECLINED:RESOLVED',
+        ]);
+        expect(await refused(of, waiting)).toEqual(notApplicable(reason));
+      }
       await confirm(of, readId);
       appended.length = 0;
     }

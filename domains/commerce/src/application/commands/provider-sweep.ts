@@ -41,6 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
+  tellOfChargedHold,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 import { tellPersonOfUnmatched } from './unmatched-items.js';
@@ -338,6 +339,7 @@ function restoreKept(tx: Transaction, kept: SweepFact): Promise<PaymentProviderF
     amount: kept.fact.amount,
     occurredAt: kept.event.occurredAt,
     echoedOperationId: echoedOperationIdOf(kept),
+    namedRequest: kept.fact.namedRequest,
     dispute: kept.fact.dispute,
   });
 }
@@ -478,7 +480,11 @@ async function decide(
     if (kept.fact.recordedAt.getTime() >= decision.now.getTime() - decision.margin) {
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
-    const itemId = await itemOfKnownPayout(runtime, payouts, tx, kept, fact);
+    const itemId =
+      (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
+      // told when it was received, or now that the hold is known
+      kept.fact.reconciliationItemId ??
+      (await tellOfChargedHold(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     return awaiting('STILL_HELD');
   }
@@ -513,7 +519,7 @@ async function decide(
 
 /**
  * G-COM-002-20: a payout report that names no request, about a provider payout that a request's own
- * answer or another report named. It moves nothing (PC-7); a person gets one conflict item that names
+ * answer or another report named, or whose own data names one. It moves nothing (PC-7); a person gets one conflict item that names
  * the payout, instead of one that names nothing. `undefined`: no request is known for it.
  */
 async function itemOfKnownPayout(
