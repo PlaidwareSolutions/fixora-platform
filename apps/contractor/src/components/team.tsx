@@ -29,7 +29,7 @@ import {
 } from '../lib/team';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { RefusedPage } from './page';
+import { Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -69,6 +69,7 @@ export function RoleEditor({
   const before = heldRoles(member.role_keys).known;
   return (
     <form
+      className="row-more confirm"
       aria-label={`Change the roles of member ${memberRef(member.user_id)}`}
       noValidate
       onSubmit={(event) => {
@@ -79,7 +80,7 @@ export function RoleEditor({
       <fieldset>
         <legend>Roles of member {memberRef(member.user_id)}</legend>
         {ROLE_CHOICES.map((role) => (
-          <p key={role}>
+          <p key={role} className="choice">
             <input
               id={`${id}-${role}`}
               type="checkbox"
@@ -95,17 +96,19 @@ export function RoleEditor({
         ))}
       </fieldset>
       {selection.length === 0 ? (
-        <p className="notice" data-testid="role-needed">
+        <p className="help" data-testid="role-needed">
           Choose at least one role. To take a person out of the company, remove them from the
           members list instead.
         </p>
       ) : null}
-      <button type="submit" disabled={pending || !canReview(before, selection)}>
-        Review change
-      </button>{' '}
-      <button type="button" disabled={pending} onClick={onCancel}>
-        Cancel
-      </button>
+      <div className="actions">
+        <button type="submit" disabled={pending || !canReview(before, selection)}>
+          Review change
+        </button>
+        <button type="button" className="secondary" disabled={pending} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }
@@ -130,8 +133,12 @@ export function ReviewChange({
 }) {
   const before = heldRoles(member.role_keys).known;
   return (
-    <div role="group" aria-label={`Confirm the roles of member ${memberRef(member.user_id)}`}>
-      <p data-testid="change-summary">
+    <div
+      className="row-more confirm"
+      role="group"
+      aria-label={`Confirm the roles of member ${memberRef(member.user_id)}`}
+    >
+      <p className="row-title" data-testid="change-summary">
         Roles of member {memberRef(member.user_id)}: {wordsOf(before)} to {wordsOf(after)}.
       </p>
       <ul data-testid="change-consequences">
@@ -140,16 +147,18 @@ export function ReviewChange({
         ))}
       </ul>
       {refusal === undefined ? null : (
-        <p role="alert" data-testid="member-refusal">
+        <p className="problem" role="alert" data-testid="member-refusal">
           {refusal}
         </p>
       )}
-      <button type="button" disabled={pending} onClick={onConfirm}>
-        Yes, change roles
-      </button>{' '}
-      <button type="button" disabled={pending} onClick={onBack}>
-        Back
-      </button>
+      <div className="actions">
+        <button type="button" disabled={pending} onClick={onConfirm}>
+          Yes, change roles
+        </button>
+        <button type="button" className="secondary" disabled={pending} onClick={onBack}>
+          Back
+        </button>
+      </div>
     </div>
   );
 }
@@ -159,25 +168,40 @@ export function MemberLine({
   member,
   identity,
   editable,
+  editing = false,
   onEdit,
 }: {
   readonly member: Member;
   readonly identity: Identity;
   readonly editable: boolean;
+  /** The editor or the review is open under the line, so the button that opens it is not offered twice. */
+  readonly editing?: boolean;
   readonly onEdit: () => void;
 }) {
   return (
     <>
-      Member {memberRef(member.user_id)}
-      {identity === 'self' ? <strong data-testid="member-self"> (you)</strong> : null}:{' '}
-      <span data-testid="member-roles">{wordsOf(member.role_keys)}</span>
-      <span className="notice"> since {dateOf(member.started_at)}</span>{' '}
-      {editable ? (
-        <button type="button" onClick={onEdit}>
-          Change roles of member {memberRef(member.user_id)}
+      <span className="icon-chip" data-icon="account" aria-hidden="true" />
+      <div className="row-text">
+        <span className="row-title">
+          Member {memberRef(member.user_id)}
+          {identity === 'self' ? <strong data-testid="member-self"> (you)</strong> : null}
+        </span>
+        <span className="row-note">
+          <span data-testid="member-roles">{wordsOf(member.role_keys)}</span>, since{' '}
+          {dateOf(member.started_at)}
+        </span>
+      </div>
+      {editing ? null : editable ? (
+        <button
+          type="button"
+          className="secondary"
+          aria-label={`Change roles of member ${memberRef(member.user_id)}`}
+          onClick={onEdit}
+        >
+          Change roles
         </button>
       ) : (
-        <span className="notice" data-testid="not-editable">
+        <span className="row-note" data-testid="not-editable">
           This member holds a role this app cannot change.
         </span>
       )}
@@ -268,6 +292,7 @@ function Row({
         member={member}
         identity={identity}
         editable={isEditable(member.role_keys)}
+        editing={step.kind !== 'view'}
         onEdit={() => {
           setSelection(held);
           setStep({ kind: 'edit' });
@@ -333,14 +358,13 @@ function TeamList({ organizationId }: { readonly organizationId: string }) {
   const { members: list } = members.result.data;
   if (list.length === 0) {
     return (
-      <section className="state" data-state="empty" role="status" aria-live="polite">
-        <h2>No members</h2>
+      <Empty icon="team" title="No members">
         <p>The company has no active members.</p>
-      </section>
+      </Empty>
     );
   }
   return (
-    <ul className="roster" aria-label="Company members">
+    <ul className="rows roster" aria-label="Company members">
       {list.map((member) => (
         <Row
           // keyed by the roles too: a reload that changed them starts the row afresh
@@ -367,13 +391,16 @@ export function TeamScreen() {
   if (!allowed) return <RefusedPage />;
   return (
     <>
-      <h1>Team and roles</h1>
-      <p className="notice">
-        A person can be an administrator, a technician or both. A change applies on their next
-        request, and the company always keeps at least one administrator. Fixora shows each member
-        by a short reference, their roles and when they joined.
-      </p>
+      <PageHead
+        title="Team and roles"
+        lead="A person can be an administrator, a technician or both."
+      />
       <TeamList organizationId={view.organizationId} />
+      <p className="help">
+        A change applies on their next request, and the company always keeps at least one
+        administrator. Fixora shows each member by a short reference, their roles and when they
+        joined.
+      </p>
     </>
   );
 }

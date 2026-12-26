@@ -21,11 +21,12 @@ import {
   dateOf,
   labelOf,
   shortId,
+  toneOf,
 } from '../lib/technician-status';
 import { type LoadState, useLoad } from '../lib/use-server';
 import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
-import { RefusedPage } from './page';
+import { BackLink, Empty, More, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -39,7 +40,12 @@ const ROSTER_LABEL = 'Technician roster';
 
 function Status({ status }: { readonly status: string }) {
   return (
-    <strong data-testid="technician-status" data-status={status}>
+    <strong
+      className="chip"
+      data-tone={toneOf(status)}
+      data-testid="technician-status"
+      data-status={status}
+    >
       {labelOf(TECHNICIAN_STATUS_LABEL, status)}
     </strong>
   );
@@ -51,18 +57,20 @@ export function RosterList({
   readonly technicians: readonly TechnicianResponse[];
 }) {
   return (
-    <ul className="roster" aria-label={ROSTER_LABEL}>
+    <ul className="rows roster" aria-label={ROSTER_LABEL}>
       {technicians.map((technician) => (
-        <li key={technician.id} data-testid="roster-row">
-          <Link href={`${ROUTES.technicians}/${technician.id}`}>
-            Technician {shortId(technician.id)}
-          </Link>{' '}
+        <li key={technician.id} className="open-row" data-testid="roster-row">
+          <span className="icon-chip" data-icon="account" aria-hidden="true" />
+          <div className="row-text">
+            <Link className="row-title" href={`${ROUTES.technicians}/${technician.id}`}>
+              Technician {shortId(technician.id)}
+            </Link>
+            <span className="row-note">
+              since {dateOf(technician.status_changed_at)}
+              {technician.service_profile_approved ? ', service profile approved' : ''}
+            </span>
+          </div>
           <Status status={technician.status} />
-          <span className="notice">
-            {' '}
-            since {dateOf(technician.status_changed_at)}
-            {technician.service_profile_approved ? ', service profile approved' : ''}
-          </span>
         </li>
       ))}
     </ul>
@@ -99,10 +107,9 @@ function RosterPage({
   const { technicians, next_after: next } = result.data;
   if (technicians.length === 0 && first) {
     return (
-      <section className="state" data-state="empty" role="status" aria-live="polite">
-        <h2>No technicians yet</h2>
+      <Empty icon="team" title="No technicians yet">
         <p>Technicians your company adds will appear here with their onboarding status.</p>
-      </section>
+      </Empty>
     );
   }
   return (
@@ -113,6 +120,7 @@ function RosterPage({
       ) : (
         <button
           type="button"
+          className="secondary"
           onClick={() => {
             setMore(true);
           }}
@@ -143,17 +151,14 @@ export function RosterScreen() {
   if (!allowed) return <RefusedPage />;
   return (
     <>
-      <h1>Technicians</h1>
-      <p className="notice">Statuses are as Fixora reports them.</p>
-      <p>
-        <Link href={ROUTES.technicianInvite} className="action-link">
-          Invite a technician
-        </Link>
-        {' | '}
-        <Link href={ROUTES.members} className="action-link">
+      <PageHead title="Technicians" lead="Statuses are as Fixora reports them.">
+        <Link href={ROUTES.members} className="button secondary">
           Company members
         </Link>
-      </p>
+        <Link href={ROUTES.technicianInvite} className="button">
+          Invite a technician
+        </Link>
+      </PageHead>
       <RosterPage contractorId={view.organizationId} first />
     </>
   );
@@ -187,20 +192,24 @@ export function EligibilityBlock({
   return (
     <div data-testid="eligibility" data-eligible={String(eligibility.eligible)}>
       <p>
-        <strong>{eligibility.eligible ? 'Eligible' : 'Not eligible'}</strong> as of now, as Fixora
-        reports it.
+        <strong className="chip" data-tone={eligibility.eligible ? 'good' : 'wait'}>
+          {eligibility.eligible ? 'Eligible' : 'Not eligible'}
+        </strong>{' '}
+        <span className="row-note">as of now, as Fixora reports it.</span>
       </p>
       {eligibility.reason_codes.length === 0 ? null : (
-        <ul aria-label="Reasons">
-          {eligibility.reason_codes.map((code) => (
-            <li key={code}>
-              <code>{code}</code>
-            </li>
-          ))}
-        </ul>
+        <More summary="The reasons, as codes Fixora support can look up">
+          <ul className="codes" aria-label="Reasons">
+            {eligibility.reason_codes.map((code) => (
+              <li key={code}>
+                <code>{code}</code>
+              </li>
+            ))}
+          </ul>
+        </More>
       )}
       {eligibility.policy_name === null ? null : (
-        <p className="notice">
+        <p className="help">
           Requirement set <code>{eligibility.policy_name}</code>
           {eligibility.policy_version === null
             ? ''
@@ -224,7 +233,7 @@ function SectionFrame({
   readonly children: ReactNode;
 }) {
   return (
-    <section aria-label={title}>
+    <section className="card" aria-label={title}>
       <h2>{title}</h2>
       {result.phase === 'loading' ? <StateView state="loading" /> : null}
       {result.phase === 'error' ? (
@@ -266,22 +275,43 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <>
+        <BackLink href={ROUTES.technicians} label="Back to technicians" />
+        <StateView
+          state={result.state}
+          reference={result.failure.correlationId}
+          onRetry={retry}
+          headingLevel={1}
+        />
+      </>
     );
   }
   const technician = result.data;
   return (
     <>
-      <h1>Technician {shortId(technician.id)}</h1>
-      <p>
-        Status: <Status status={technician.status} />, since {dateOf(technician.status_changed_at)}.
-        Service profile {technician.service_profile_approved ? 'approved' : 'not approved'}.
-      </p>
-      <SectionFrame title="Eligibility" result={eligibility.result} retry={eligibility.retry}>
-        {eligibility.result.phase === 'success' ? (
-          <EligibilityBlock eligibility={eligibility.result.data} />
-        ) : null}
-      </SectionFrame>
+      <PageHead
+        back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
+        title={<>Technician {shortId(technician.id)}</>}
+        lead={
+          <>
+            Status: <Status status={technician.status} />, since{' '}
+            {dateOf(technician.status_changed_at)}. Service profile{' '}
+            {technician.service_profile_approved ? 'approved' : 'not approved'}.
+          </>
+        }
+      />
+      <div className="pair">
+        <SectionFrame title="Eligibility" result={eligibility.result} retry={eligibility.retry}>
+          {eligibility.result.phase === 'success' ? (
+            <EligibilityBlock eligibility={eligibility.result.data} />
+          ) : null}
+        </SectionFrame>
+        <SectionFrame title="Skills" result={skills.result} retry={skills.retry}>
+          {skills.result.phase === 'success' ? (
+            <p>{skillsLine(skills.result.data.skill_ids.length)}</p>
+          ) : null}
+        </SectionFrame>
+      </div>
       <section aria-label="Credentials">
         <h2>Credentials</h2>
         <CredentialsPanel
@@ -290,16 +320,6 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
           headingLevel={3}
         />
       </section>
-      <SectionFrame title="Skills" result={skills.result} retry={skills.retry}>
-        {skills.result.phase === 'success' ? (
-          <p>{skillsLine(skills.result.data.skill_ids.length)}</p>
-        ) : null}
-      </SectionFrame>
-      <p>
-        <Link href={ROUTES.technicians} className="action-link">
-          Back to technicians
-        </Link>
-      </p>
     </>
   );
 }

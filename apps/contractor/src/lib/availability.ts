@@ -1,3 +1,5 @@
+import { dayText, timeText } from './dates';
+
 /**
  * Availability as the contractor app shows it (FIX-CON-008). The windows are supply intent that a
  * technician (or the company) has told Fixora about; they are not an assignment, a booking or a
@@ -15,12 +17,6 @@ function instantOf(value: string): number | undefined {
   return Number.isNaN(ms) ? undefined : ms;
 }
 
-/** The UTC date and minute of an instant. */
-function utcParts(ms: number): { readonly date: string; readonly time: string } {
-  const iso = new Date(ms).toISOString();
-  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
-}
-
 /**
  * One window as text in UTC, or undefined when either end is not a real instant (shown as
  * unreadable). The value is parsed and re-expressed in UTC, so an offset time is converted, never
@@ -30,11 +26,9 @@ export function windowText(startsAt: string, endsAt: string): string | undefined
   const a = instantOf(startsAt);
   const b = instantOf(endsAt);
   if (a === undefined || b === undefined) return undefined;
-  const start = utcParts(a);
-  const end = utcParts(b);
-  return start.date === end.date
-    ? `${start.date}, ${start.time} to ${end.time} UTC`
-    : `${start.date} ${start.time} to ${end.date} ${end.time} UTC`;
+  return dayText(a) === dayText(b)
+    ? `${dayText(a)}, ${timeText(a)} to ${timeText(b)} UTC`
+    : `${dayText(a)}, ${timeText(a)} to ${dayText(b)}, ${timeText(b)} UTC`;
 }
 
 /** The windows in start order by instant (presentation only); unreadable values sort last. */

@@ -6,7 +6,6 @@ import type {
   OrganizationInvitationResponse,
   TechnicianResponse,
 } from '@fixora/api-client';
-import Link from 'next/link';
 import { useReducer, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -26,7 +25,7 @@ import { ROUTES } from '../lib/routes';
 import { dateOf } from '../lib/technician-status';
 import { useCommand } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { RefusedPage } from './page';
+import { PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -57,9 +56,13 @@ export function LinkPanel({
   readonly onDone: () => void;
 }) {
   return (
-    <section aria-labelledby="link-heading" data-testid="invitation-link-panel">
+    <section
+      className="card narrow"
+      aria-labelledby="link-heading"
+      data-testid="invitation-link-panel"
+    >
       <h2 id="link-heading">Your one-time invitation link</h2>
-      <p role="alert" data-testid="acceptance-unavailable">
+      <p className="caution" role="alert" data-testid="acceptance-unavailable">
         Technician sign-in is not open in the live environments yet, so do not send this link to
         anyone yet.
       </p>
@@ -68,27 +71,33 @@ export function LinkPanel({
         has it can join your company as a technician until it expires on {dateOf(expiresAt)}.
       </p>
       <label htmlFor="invitation-link">Invitation link</label>
-      <input
-        id="invitation-link"
-        type="text"
-        readOnly
-        value={link}
-        data-testid="invitation-link"
-        onFocus={(event) => {
-          event.currentTarget.select();
-        }}
-      />
-      <p>
+      <div className="copy-field">
+        <input
+          id="invitation-link"
+          type="text"
+          readOnly
+          value={link}
+          data-testid="invitation-link"
+          onFocus={(event) => {
+            event.currentTarget.select();
+          }}
+        />
         <button type="button" onClick={onCopy}>
           Copy link
-        </button>{' '}
-        {copied ? <span role="status">Copied.</span> : null}
-        {copyFailed ? (
-          <span role="status">Copying was not possible here: select the link and copy it.</span>
-        ) : null}
-      </p>
-      <p>
-        <button type="button" onClick={onDone}>
+        </button>
+      </div>
+      {copied ? (
+        <p className="help" role="status">
+          Copied.
+        </p>
+      ) : null}
+      {copyFailed ? (
+        <p className="help" role="status">
+          Copying was not possible here: select the link and copy it.
+        </p>
+      ) : null}
+      <p className="actions">
+        <button type="button" className="secondary" onClick={onDone}>
           Done, I have copied the link
         </button>
       </p>
@@ -105,7 +114,13 @@ export function LinkLostPanel({
   readonly onRecreate: () => void;
 }) {
   return (
-    <section aria-labelledby="lost-heading" data-testid="invitation-link-lost" role="alert">
+    <section
+      className="state"
+      aria-labelledby="lost-heading"
+      data-testid="invitation-link-lost"
+      role="alert"
+    >
+      <span className="icon-chip" data-icon="link" aria-hidden="true" />
       <h2 id="lost-heading">The link cannot be shown again</h2>
       <p>
         The invitation was created, but its link is shown only once and this screen did not receive
@@ -133,7 +148,7 @@ function FailureView({
         onRetry={onRetry}
       />
       {failure.step === 'invite' ? (
-        <p className="notice">
+        <p className="help">
           The technician slot is already created; trying again does not create another.
         </p>
       ) : null}
@@ -263,18 +278,25 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
 
   return (
     <>
-      <h1>Invite a technician</h1>
+      <PageHead
+        back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
+        title="Invite a technician"
+        lead="This adds a technician to your company in the invited state and gives you a one-time link."
+      />
       {view.kind === 'idle' || view.kind === 'working' ? (
-        <>
-          <p>
-            This adds a technician to your company in the invited state and gives you a one-time
-            link. Fixora does not email the link. Technician sign-in is not open in the live
-            environments yet, so do not send this link to anyone yet.
+        <div className="card narrow">
+          <h2>A link you share yourself</h2>
+          <p>Fixora does not email the link.</p>
+          <p className="caution">
+            Technician sign-in is not open in the live environments yet, so do not send this link to
+            anyone yet.
           </p>
-          <button type="button" disabled={view.kind === 'working'} onClick={() => void start()}>
-            Create invitation
-          </button>
-        </>
+          <p className="actions">
+            <button type="button" disabled={view.kind === 'working'} onClick={() => void start()}>
+              Create invitation
+            </button>
+          </p>
+        </div>
       ) : null}
       {view.kind === 'working' ? <StateView state="loading" /> : null}
       {view.kind === 'shown' ? (
@@ -302,17 +324,21 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         />
       ) : null}
       {view.kind === 'done' ? (
-        <section role="status" data-testid="invitation-done">
+        <section className="empty" role="status" data-testid="invitation-done">
+          <span className="icon-chip" data-icon="check" aria-hidden="true" />
           <h2>Invitation created</h2>
           <p>The link is no longer shown. The technician appears on the roster as invited.</p>
-          <button
-            type="button"
-            onClick={() => {
-              dispatch({ type: 'another' });
-            }}
-          >
-            Invite another technician
-          </button>
+          <p className="actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                dispatch({ type: 'another' });
+              }}
+            >
+              Invite another technician
+            </button>
+          </p>
         </section>
       ) : null}
       {view.kind === 'failed' ? (
@@ -326,11 +352,6 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
           }}
         />
       ) : null}
-      <p>
-        <Link href={ROUTES.technicians} className="action-link">
-          Back to technicians
-        </Link>
-      </p>
     </>
   );
 }

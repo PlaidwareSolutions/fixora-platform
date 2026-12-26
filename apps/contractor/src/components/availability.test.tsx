@@ -16,8 +16,8 @@ describe('the availability views (FIX-CON-008)', () => {
       />,
     );
     expect(markup.match(/data-testid="window"/g)).toHaveLength(2);
-    expect(markup.indexOf('2026-11-10, 08:00 to 17:00 UTC')).toBeLessThan(
-      markup.indexOf('2026-11-12, 08:00 to 12:00 UTC'),
+    expect(markup.indexOf('Nov 10, 2026, 8:00 AM to 5:00 PM UTC')).toBeLessThan(
+      markup.indexOf('Nov 12, 2026, 8:00 AM to 12:00 PM UTC'),
     );
   });
 

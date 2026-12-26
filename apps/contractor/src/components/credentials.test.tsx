@@ -20,7 +20,7 @@ describe('the credential views (FIX-CON-005)', () => {
     const markup = renderToStaticMarkup(<CredentialRows credentials={[base]} />);
     expect(markup).toContain('data-status="SUBMITTED"');
     expect(markup).toContain('Submitted');
-    expect(markup).toContain('expires 2031-02-03');
+    expect(markup).toContain('expires Feb 3, 2031');
     expect(markup).not.toMatch(/Verified|approve/i);
     expect(markup).not.toContain('<button');
   });

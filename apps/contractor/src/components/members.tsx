@@ -5,7 +5,6 @@ import type {
   OrganizationMembershipsResponse,
   RemovedOrganizationMemberResponse,
 } from '@fixora/api-client';
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -23,7 +22,7 @@ import { ROUTES } from '../lib/routes';
 import { dateOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { RefusedPage } from './page';
+import { Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -57,38 +56,55 @@ export function MemberRow({
 }) {
   return (
     <li data-testid="member-row">
-      Member {memberRef(member.user_id)}
-      {identity === 'self' ? <strong data-testid="member-self"> (you)</strong> : null}:{' '}
-      {member.role_keys.length === 0
-        ? 'No role'
-        : member.role_keys.map((key) => roleWords(key)).join(', ')}
-      <span className="notice"> since {dateOf(member.started_at)}</span>{' '}
+      <span className="icon-chip" data-icon="account" aria-hidden="true" />
+      <div className="row-text">
+        <span className="row-title">
+          Member {memberRef(member.user_id)}
+          {identity === 'self' ? <strong data-testid="member-self"> (you)</strong> : null}
+        </span>
+        <span className="row-note">
+          {member.role_keys.length === 0
+            ? 'No role'
+            : member.role_keys.map((key) => roleWords(key)).join(', ')}
+          , since {dateOf(member.started_at)}
+        </span>
+      </div>
       {confirming ? (
-        <span role="group" aria-label={`Confirm removal of member ${memberRef(member.user_id)}`}>
-          <span>
+        <div
+          className="row-more confirm"
+          role="group"
+          aria-label={`Confirm removal of member ${memberRef(member.user_id)}`}
+        >
+          <p>
             {identity === 'self'
               ? 'This ends your own access to the company on your next request.'
               : identity === 'unknown'
                 ? 'We could not confirm whether this is you. If it is, this ends your own access to the company on your next request; otherwise their access ends on their next request.'
                 : 'Their access to the company ends on their next request.'}
-          </span>{' '}
-          <button type="button" disabled={pending} onClick={onConfirm}>
-            Yes, remove
-          </button>{' '}
-          <button type="button" disabled={pending} onClick={onCancel}>
-            Keep
-          </button>
-        </span>
+          </p>
+          <div className="actions">
+            <button type="button" disabled={pending} onClick={onConfirm}>
+              Yes, remove
+            </button>
+            <button type="button" className="secondary" disabled={pending} onClick={onCancel}>
+              Keep
+            </button>
+          </div>
+        </div>
       ) : (
-        <button type="button" onClick={onAsk}>
-          Remove member {memberRef(member.user_id)}
+        <button
+          type="button"
+          className="secondary"
+          aria-label={`Remove member ${memberRef(member.user_id)}`}
+          onClick={onAsk}
+        >
+          Remove
         </button>
       )}
       {refusal === undefined ? null : (
-        <span role="alert" data-testid="member-refusal">
-          {' '}
+        <p className="row-more problem" role="alert" data-testid="member-refusal">
           {refusal}
-        </span>
+        </p>
       )}
     </li>
   );
@@ -179,14 +195,13 @@ function MembersList({ organizationId }: { readonly organizationId: string }) {
   const { members: list } = members.result.data;
   if (list.length === 0) {
     return (
-      <section className="state" data-state="empty" role="status" aria-live="polite">
-        <h2>No members</h2>
+      <Empty icon="team" title="No members">
         <p>The company has no active members.</p>
-      </section>
+      </Empty>
     );
   }
   return (
-    <ul className="roster" aria-label="Company members">
+    <ul className="rows roster" aria-label="Company members">
       {list.map((member) => (
         <Row
           key={member.organization_membership_id}
@@ -211,16 +226,14 @@ export function MembersScreen() {
   if (!allowed) return <RefusedPage />;
   return (
     <>
-      <h1>Company members</h1>
-      <p className="notice">
-        Removing a member ends their access to the company on their next request. Fixora shows each
-        member by a short reference, their role and when they joined.
-      </p>
+      <PageHead
+        back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
+        title="Company members"
+        lead="Removing a member ends their access to the company on their next request."
+      />
       <MembersList organizationId={view.organizationId} />
-      <p>
-        <Link href={ROUTES.technicians} className="action-link">
-          Back to technicians
-        </Link>
+      <p className="help">
+        Fixora shows each member by a short reference, their role and when they joined.
       </p>
     </>
   );

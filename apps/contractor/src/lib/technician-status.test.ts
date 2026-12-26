@@ -9,6 +9,7 @@ import {
   dateOf,
   labelOf,
   shortId,
+  toneOf,
 } from './technician-status';
 
 /** The contract the server publishes (generated from contracts/api/openapi.yaml). */
@@ -54,9 +55,17 @@ describe('status copy is pinned to the OpenAPI enums (FIX-CON-003)', () => {
     expect(labelOf(TECHNICIAN_STATUS_LABEL, 'constructor')).toBe('Unknown status');
   });
 
+  it('tints only a status it knows, and never one from the prototype', () => {
+    expect(toneOf('ACTIVE')).toBe('good');
+    expect(toneOf('SUBMITTED')).toBeUndefined();
+    expect(toneOf('SOMETHING_NEW')).toBeUndefined();
+    expect(toneOf('constructor')).toBeUndefined();
+  });
+
   it('formats an instant as its UTC date and a reference as eight characters', () => {
-    expect(dateOf('2026-11-01T23:59:00.000Z')).toBe('2026-11-01');
+    expect(dateOf('2026-11-01T23:59:00.000Z')).toBe('Nov 1, 2026');
     expect(dateOf('garbage')).toBe('');
+    expect(dateOf('2026-13-45T00:00:00Z')).toBe('');
     expect(shortId('0a1b2c3d-1111-4111-8111-111111111111')).toBe('0a1b2c3d');
   });
 });

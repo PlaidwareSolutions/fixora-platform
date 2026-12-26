@@ -1,5 +1,7 @@
 import type { SupplyCredentialResponse, TechnicianResponse } from '@fixora/api-client';
 
+import { dayText } from './dates';
+
 /**
  * The words for the server's closed vocabularies (FIX-CON-003). The roster shows what the server
  * reports and never derives, advances or predicts a status: each label is the name of the value
@@ -54,7 +56,28 @@ export function labelOf(table: Readonly<Record<string, string>>, value: string):
 
 /** The calendar date of an instant the server sent, in UTC, so the same text renders everywhere. */
 export function dateOf(instant: string): string {
-  return /^\d{4}-\d{2}-\d{2}/.test(instant) ? instant.slice(0, 10) : '';
+  const ms = /^\d{4}-\d{2}-\d{2}/.test(instant) ? Date.parse(instant) : Number.NaN;
+  return Number.isNaN(ms) ? '' : dayText(ms);
+}
+
+/**
+ * The tint beside a status word (`.chip` of the design system). The word always says it too; a value
+ * without an entry here is plain, never guessed.
+ */
+export type Tone = 'good' | 'wait' | 'stop';
+
+const STATUS_TONE: Readonly<Record<string, Tone>> = Object.freeze({
+  ACTIVE: 'good',
+  APPROVED: 'good',
+  VERIFIED: 'good',
+  EXPIRING: 'wait',
+  EXPIRED: 'stop',
+  REJECTED: 'stop',
+  SUSPENDED: 'stop',
+});
+
+export function toneOf(status: string): Tone | undefined {
+  return Object.hasOwn(STATUS_TONE, status) ? STATUS_TONE[status] : undefined;
 }
 
 /** A short reference for a technician (the server gives no name): the first eight characters of the id. */

@@ -241,7 +241,7 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
   const field = page.getByTestId('invitation-link');
   await expect(field).toHaveValue(`${TECHNICIAN_WEB_ORIGIN}${PATH}`);
   await expect(page.getByTestId('invitation-link-panel')).toContainText('only once');
-  await expect(page.getByTestId('invitation-link-panel')).toContainText('expires on 2026-11-16');
+  await expect(page.getByTestId('invitation-link-panel')).toContainText('expires on Nov 16, 2026');
   // the order and the contents of the two calls
   expect(world.slots).toHaveLength(1);
   expect(world.invitations).toHaveLength(1);

@@ -19,7 +19,7 @@ describe('the insurance views (FIX-CON-006)', () => {
   it('shows the status and the expiry exactly as the server sent them (AC-01)', () => {
     const markup = renderToStaticMarkup(<InsuranceRows records={[base]} />);
     expect(markup).toContain('data-status="SUBMITTED"');
-    expect(markup).toContain('expires 2031-02-03');
+    expect(markup).toContain('expires Feb 3, 2031');
     expect(markup).not.toMatch(/Verified|approve|<button/i);
   });
 
