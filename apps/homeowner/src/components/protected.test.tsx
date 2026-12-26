@@ -44,6 +44,9 @@ describe('Protected (AC-07, AC-08)', () => {
     held.state = session.getState();
     const markup = render(services, <Protected>SECRET-CONTENT</Protected>);
     expect(markup).toContain('data-state="provider_unavailable"');
+    // FIX-HO-020: the state takes the place of the page, so the page keeps its one heading
+    expect(markup.match(/<h1[ >]/g)).toHaveLength(1);
+    expect(markup).toContain('<h1>Sign in</h1>');
     expect(markup).toContain('Try again');
     expect(markup).not.toContain('SECRET-CONTENT');
   });
