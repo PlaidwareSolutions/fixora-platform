@@ -20,9 +20,8 @@ import {
 } from '../harness/index.js';
 
 /**
- * FIX-HO-013 against a STUBBED API origin (plan D-16): the E2E composition composes no Commerce and
- * no deployable composes a payment provider (plan F1 to F3), so no unmocked journey exists yet
- * (hand-off H-3). Every 2xx body is held to the published contract by the control server; nothing
+ * FIX-HO-013 against a STUBBED API origin (plan D-16), for the states a real server is hard to bring
+ * to; the journey on the real server is `ho-013-payment-live.spec.ts` (hand-off H-3). Every 2xx body is held to the published contract by the control server; nothing
  * is served off contract. The stub plays the server: it decides every payment state; the page only
  * reads it. The card entry is the development fixture (plan D-6) wherever the stub answers that no
  * provider is configured (its default, as in every deployment today), and the provider's own fields

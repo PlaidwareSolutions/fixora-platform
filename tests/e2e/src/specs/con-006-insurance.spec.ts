@@ -5,6 +5,7 @@ import {
   CONTRACTOR_ORIGIN,
   STORAGE_ORIGIN,
   expect,
+  expectPickerFocus,
   mintPrincipal,
   test,
 } from '../harness/index.js';
@@ -193,6 +194,16 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   ]);
   await expect(page.getByText(/\bapproved\b|minimum/i)).toHaveCount(0);
   await checkAccessibility();
+});
+
+test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({
+  page,
+}) => {
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, []);
+  await signIn(page);
+  await page.goto('/insurance');
+  await expectPickerFocus(page.getByLabel('Policy starts on'));
 });
 
 test('AC: a certificate upload ends at received, never approved; unset limits say not available yet', async ({
