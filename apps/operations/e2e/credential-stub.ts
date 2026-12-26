@@ -1,3 +1,4 @@
+import { TECHNICIAN_AVAILABILITY_REASONS, isListed } from '../src/lib/reason-codes';
 import type { ApiAnswer, ApiRequestView, MeAnswer } from './fixtures';
 import { STORAGE_ORIGIN } from './playwright.config';
 
@@ -211,7 +212,7 @@ const BODY_FIELDS: Record<string, readonly string[]> = {
   'cancel-invitation': [],
   'place-block': ['subject_type', 'subject_id', 'reason'],
   skills: ['expected_version', 'skill_ids', 'reason_code'],
-  availability: ['expected_version', 'windows'],
+  availability: ['expected_version', 'windows', 'reason_code'],
   'open-case': ['case_kind', 'subject_type', 'subject_id'],
 };
 const STEP_FROM: Record<string, [TechStatus, TechStatus]> = {
@@ -762,6 +763,10 @@ export class CredentialStub {
     const body = rawBody as Record<string, unknown>;
     const t = this.find(id);
     if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
+    // Supply takes only its own list (`TECHNICIAN_AVAILABILITY_REASONS`), and the reason first
+    if (!isListed(TECHNICIAN_AVAILABILITY_REASONS, String(body.reason_code))) {
+      return err(400, 'SUPPLY_REQUEST_INVALID', { fields: ['reason_code'] });
+    }
     const windows = body.windows as StubWindow[];
     const wrong = windows.some(
       (w) =>

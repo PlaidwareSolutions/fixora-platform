@@ -1,8 +1,12 @@
-import type { RecoverPayeeAccountResponse } from '@fixora/api-client';
+import type {
+  PayeeOnboardingAddressResponse,
+  RecoverPayeeAccountResponse,
+} from '@fixora/api-client';
 
 /**
  * The provider's hosted setup address of a contractor company (FIX-OPSW-008 L-6; ADR-0019 PC-8). The
- * server answers it once, with a stored repeat, and keeps it nowhere. This is the only module that takes
+ * server answers it once, with a stored repeat or when staff ask for a new one (G-COM-002-11 a), and
+ * keeps it nowhere. This is the only module that takes
  * it out of an answer, and `components/payments/setup-address.tsx` the only one that shows it.
  */
 export interface SetupAddress {
@@ -10,6 +14,9 @@ export interface SetupAddress {
   readonly address: string;
   readonly validUntil: string;
 }
+
+/** The two answers that may carry a setup address. */
+export type SetupAnswer = RecoverPayeeAccountResponse | PayeeOnboardingAddressResponse;
 
 /** Only a plain https address is shown: staff hand it over as it is. */
 function isHttps(text: string): boolean {
@@ -19,13 +26,11 @@ function isHttps(text: string): boolean {
 }
 
 /** `signedIn`: an answer that arrives after the session ended shows nothing. */
-export function setupAddressOf(
-  answer: RecoverPayeeAccountResponse,
-  signedIn: boolean,
-): SetupAddress | undefined {
+export function setupAddressOf(answer: SetupAnswer, signedIn: boolean): SetupAddress | undefined {
   if (!signedIn) return undefined;
-  const { onboarding, payee_organization_id: companyId, result } = answer;
-  if (result !== 'RECORDED' || onboarding === null || !isHttps(onboarding.url)) return undefined;
+  const { onboarding, payee_organization_id: companyId } = answer;
+  if ('result' in answer && answer.result !== 'RECORDED') return undefined;
+  if (onboarding === null || !isHttps(onboarding.url)) return undefined;
   return Object.freeze({
     companyId,
     address: onboarding.url,
