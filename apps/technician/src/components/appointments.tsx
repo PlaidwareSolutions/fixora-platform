@@ -12,12 +12,8 @@ import { tradeText } from '../lib/visits';
 import { type Zone, UTC_ZONE, whenIn } from '../lib/zoned-time';
 import { StateView } from './state-view';
 
-const CLOCK = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'UTC',
-  timeZoneName: 'short',
-});
+/** When this device read the visits: its own clock, as on the other pages. */
+const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /**
  * The server's window of an appointment, in the zone the server stated (FIX-TECH-020) or in UTC, or

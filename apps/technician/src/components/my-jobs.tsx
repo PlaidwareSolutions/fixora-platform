@@ -18,12 +18,8 @@ import { type Zone, whenIn, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
 
-const CLOCK = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'UTC',
-  timeZoneName: 'short',
-});
+/** When this device read the jobs: its own clock, as on the other pages. */
+const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /**
  * A window in the zone the server stated for the job, each end carrying its zone abbreviation (so a
@@ -62,13 +58,15 @@ export function JobCard({
   const findings = findingsPath(job.requestId);
   const heading = `job-${job.assignmentId}`;
   const zone = zoneOf(job.timeZone);
+  // alone on its page it follows the page title; in the list it follows the list's heading
+  const Heading = onVisitPage ? 'h2' : 'h3';
   return (
     <article className="profile offer" aria-labelledby={heading} data-testid="job">
-      <h3 id={heading}>
+      <Heading id={heading}>
         <span data-testid="job-trade">{job.tradeCode}</span>
         {' in '}
         <span data-testid="job-area">{job.postalCode ?? 'an area not stated'}</span>
-      </h3>
+      </Heading>
       <dl>
         <dt>
           Homeowner is available (<span data-testid="job-zone">{zone.label}</span>)

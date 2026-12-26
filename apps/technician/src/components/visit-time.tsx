@@ -14,6 +14,7 @@ import { isExpiredAnswer } from '../lib/use-load';
 import {
   type Offer,
   type ScheduleSettled,
+  busyWindows,
   isWindowRefusal,
   loadOwnAvailability,
   offerStarts,
@@ -22,13 +23,15 @@ import {
   sentMinutesOf,
   sendSchedule,
   settleSchedule,
+  startsByDay,
   windowFor,
 } from '../lib/visit-time';
-import { type Zone, UTC_ZONE, clockIn, dayIn, localDateKey, zoneOf } from '../lib/zoned-time';
+import { type Zone, UTC_ZONE, clockIn, dayIn, zoneOf } from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { TimeChoices } from './time-choices';
 
 export interface SentWindow {
   readonly startsAt: string;
@@ -430,15 +433,21 @@ function Notice({
 }
 
 /** Why no start can be offered, naming the empty side in neutral words (no number restated). */
-function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }> }) {
+export function NoOffer({
+  offer,
+}: {
+  readonly offer: Exclude<Offer, { kind: 'starts' }> | { readonly kind: 'only_current' };
+}) {
   const body =
-    offer.kind === 'no_homeowner_time'
-      ? "None of the homeowner's times for this job is still ahead, so there is no time to offer."
-      : offer.kind === 'no_overlap'
-        ? "Your availability does not overlap the homeowner's times for this job."
-        : offer.kind === 'all_busy'
-          ? 'Every time that fits overlaps another appointment of yours.'
-          : "Your availability and the homeowner's times overlap, but not for long enough to fit an arrival window.";
+    offer.kind === 'only_current'
+      ? 'The time this visit already has is the only one that fits.'
+      : offer.kind === 'no_homeowner_time'
+        ? "None of the homeowner's times for this job is still ahead, so there is no time to offer."
+        : offer.kind === 'no_overlap'
+          ? "Your availability does not overlap the homeowner's times for this job."
+          : offer.kind === 'all_busy'
+            ? 'Every time that fits overlaps another appointment of yours.'
+            : "Your availability and the homeowner's times overlap, but not for long enough to fit an arrival window.";
   return (
     <section className="state" data-state={`visit_${offer.kind}`} aria-labelledby="no-offer">
       <h2 id="no-offer">No time to offer</h2>
@@ -451,23 +460,11 @@ function NoOffer({ offer }: { readonly offer: Exclude<Offer, { kind: 'starts' }>
             See your schedule
           </Link>
         </p>
-      ) : (
+      ) : offer.kind === 'only_current' ? null : (
         <p>{TO_AVAILABILITY}</p>
       )}
     </section>
   );
-}
-
-/** Starts grouped by their local date in the zone (DST-safe: built from instants). */
-function byDate(starts: readonly number[], zone: Zone): ReadonlyMap<string, readonly number[]> {
-  const groups = new Map<string, number[]>();
-  for (const at of starts) {
-    const key = localDateKey(at, zone.id);
-    const list = groups.get(key);
-    if (list === undefined) groups.set(key, [at]);
-    else list.push(at);
-  }
-  return groups;
 }
 
 /**
@@ -539,10 +536,20 @@ function VisitForm({
       </>
     );
   }
-  const groups = byDate(offer.starts, zone);
+  const groups = startsByDay(offer.starts, zone);
   const dayStarts = groups.get(date) ?? [];
   const chosen = dayStarts.find((at) => new Date(at).toISOString() === start);
   const window = chosen === undefined ? undefined : windowFor(chosen, arrival);
+  // a new day clears the time chosen for the old one (review 5e)
+  const chooseDay = (next: string): void => {
+    setDate(next);
+    setStart('');
+    setProblem(undefined);
+  };
+  const chooseStart = (next: string): void => {
+    setStart(next);
+    setProblem(undefined);
+  };
   return (
     <>
       {notice}
@@ -573,6 +580,14 @@ function VisitForm({
             onSubmit(window);
           }}
         >
+          <TimeChoices
+            starts={offer.starts}
+            zone={zone}
+            day={date}
+            start={start}
+            onDay={chooseDay}
+            onStart={chooseStart}
+          />
           <p>
             <label htmlFor="visit-date">Day</label>
             <select
@@ -583,10 +598,7 @@ function VisitForm({
               aria-invalid={problem === 'date' ? true : undefined}
               aria-describedby={problem === 'date' ? 'visit-problem' : undefined}
               onChange={(e) => {
-                // a new day clears the time chosen for the old one (review 5e)
-                setDate(e.target.value);
-                setStart('');
-                setProblem(undefined);
+                chooseDay(e.target.value);
               }}
             >
               <option value="">Choose a day</option>
@@ -608,8 +620,7 @@ function VisitForm({
               aria-invalid={problem === 'time' ? true : undefined}
               aria-describedby={problem === 'time' ? 'visit-problem' : undefined}
               onChange={(e) => {
-                setStart(e.target.value);
-                setProblem(undefined);
+                chooseStart(e.target.value);
               }}
             >
               <option value="">
@@ -644,11 +655,11 @@ function VisitForm({
               {problem === 'date' ? 'Choose a day.' : 'Choose a start time.'}
             </p>
           )}
-          <p>
+          <div className="stacked">
             <button type="submit" data-testid="send-visit-time">
               Send this visit time
             </button>
-          </p>
+          </div>
         </form>
       </section>
     </>
@@ -850,9 +861,6 @@ function VisitContent({
   }
 }
 
-/** The appointment states the server's calendar check counts as occupying (a display hint, review m5). */
-const LIVE_STATES: ReadonlySet<string> = new Set(['SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED']);
-
 const sentOf = (payload: Readonly<Record<string, unknown>>): SentWindow => ({
   startsAt: String(payload.starts_at),
   endsAt: String(payload.ends_at),
@@ -1041,13 +1049,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       const mine = await loadAppointments(api, correlationId);
       if (!isLive()) return;
       const busy =
-        mine.ok && mine.data.kind === 'appointments'
-          ? mine.data.appointments.flatMap((a) =>
-              LIVE_STATES.has(a.state) && a.startsAt !== null && a.endsAt !== null
-                ? [{ startsAt: a.startsAt, endsAt: a.endsAt }]
-                : [],
-            )
-          : [];
+        mine.ok && mine.data.kind === 'appointments' ? busyWindows(mine.data.appointments) : [];
       const form: Extract<Visit, { phase: 'form' }> = {
         phase: 'form',
         job,

@@ -3,6 +3,7 @@
 :root {
   --i-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 21c4.500-5 6.500-8.300 6.500-11a6.500 6.500 0 0 0-13 0c0 2.700 2 6 6.500 11z'/%3E%3Ccircle cx='12' cy='10' r='2.200'/%3E%3C/g%3E%3C/svg%3E");
   --i-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.500'/%3E%3Cpath d='M12 7.500V12l3 2'/%3E%3C/g%3E%3C/svg%3E");
+  --i-phone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3.500h3l1.500 4.500-2 1.500c1 2.500 3 4.500 5.500 5.500l1.500-2 4.500 1.500v3c0 1.500-1 2.500-2.500 2.500C10 20 4 14 3.500 6 3.500 4.500 4.500 3.500 6 3.500z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 [data-icon='pin'] {
   --icon: var(--i-pin);
@@ -317,5 +318,44 @@ button.plain-button {
   color: var(--muted);
 }
 .week-days button[data-other='true'][aria-pressed='true'] {
+  color: var(--on-accent);
+}
+
+/* the visit: who to ask for, and the times as large buttons */
+[data-icon='person'] {
+  --icon: var(--i-account);
+}
+[data-icon='phone'] {
+  --icon: var(--i-phone);
+}
+.chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.625rem;
+  margin: 0 0 1rem;
+}
+.time-choices {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+button.chip {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 18px;
+  background: var(--quiet);
+  box-shadow: none;
+  color: var(--text);
+}
+button.chip small {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+button.chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
   color: var(--on-accent);
 }

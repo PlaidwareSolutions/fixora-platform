@@ -126,36 +126,38 @@ export function BriefContent({ brief }: { readonly brief: BriefView }) {
       {hasContext ? (
         <section className="profile" aria-labelledby="context-heading" data-testid="context">
           <h2 id="context-heading">Property context</h2>
-          <dl>
+          <dl className="facts">
             {equipment === null ? null : (
               <>
-                <dt>Equipment category</dt>
-                <dd data-testid="equipment-category">{equipment.category}</dd>
+                <div className="fact" data-icon="tools">
+                  <dt>Equipment category</dt>
+                  <dd data-testid="equipment-category">{equipment.category}</dd>
+                </div>
                 {equipment.model === null ? null : (
-                  <>
+                  <div className="fact" data-icon="tools">
                     <dt>Model</dt>
                     <dd data-testid="equipment-model">{equipment.model}</dd>
-                  </>
+                  </div>
                 )}
                 {equipment.serial === null ? null : (
-                  <>
+                  <div className="fact" data-icon="tools">
                     <dt>Serial</dt>
                     <dd data-testid="equipment-serial">{equipment.serial}</dd>
-                  </>
+                  </div>
                 )}
               </>
             )}
             {postalCode === null ? null : (
-              <>
+              <div className="fact" data-icon="pin">
                 <dt>Area</dt>
                 <dd data-testid="area">{postalCode}</dd>
-              </>
+              </div>
             )}
             {systems.length > 0 ? (
-              <>
+              <div className="fact" data-icon="tools">
                 <dt>Systems</dt>
                 <dd data-testid="systems">{systems.join(', ')}</dd>
-              </>
+              </div>
             ) : null}
           </dl>
           {facts.length > 0 ? (
@@ -233,7 +235,7 @@ export function BriefBody({
         <>
           <BriefContent brief={answer.brief} />
           <p>
-            <button type="button" onClick={onRetry} data-testid="refresh-brief">
+            <button type="button" className="quiet" onClick={onRetry} data-testid="refresh-brief">
               Check for an update
             </button>
           </p>

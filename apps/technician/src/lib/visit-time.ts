@@ -10,10 +10,11 @@ import {
 
 import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
-import { type AppointmentView, toView } from './appointments';
+import { type AppointmentView, loadAppointments, toView } from './appointments';
 import { loadAvailability } from './availability';
 import { loadTechnicianContext } from './context';
-import type { JobWindow } from './jobs';
+import { type JobWindow, findMyJob } from './jobs';
+import { type Zone, localDateKey, zoneOf } from './zoned-time';
 
 /**
  * "Set the visit time" (FIX-TECH-020 D-6 to D-9; OD-W4-04 A; lead ruling after review): the assigned
@@ -95,6 +96,36 @@ export type Offer =
 export interface BusyWindow {
   readonly startsAt: string;
   readonly endsAt: string;
+}
+
+/** The appointment states the server's calendar check counts as occupying (a display hint, review m5). */
+const LIVE_STATES: ReadonlySet<string> = new Set(['SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED']);
+
+/** The technician's own live windows; `exceptId` leaves out a visit that is itself being moved. */
+export function busyWindows(
+  mine: readonly AppointmentView[],
+  exceptId?: string,
+): readonly BusyWindow[] {
+  return mine.flatMap((a) =>
+    a.id !== exceptId && LIVE_STATES.has(a.state) && a.startsAt !== null && a.endsAt !== null
+      ? [{ startsAt: a.startsAt, endsAt: a.endsAt }]
+      : [],
+  );
+}
+
+/** Starts grouped by their local date in the zone (DST-safe: built from instants). */
+export function startsByDay(
+  starts: readonly number[],
+  zone: Zone,
+): ReadonlyMap<string, readonly number[]> {
+  const groups = new Map<string, number[]>();
+  for (const at of starts) {
+    const key = localDateKey(at, zone.id);
+    const list = groups.get(key);
+    if (list === undefined) groups.set(key, [at]);
+    else list.push(at);
+  }
+  return groups;
 }
 
 /**
@@ -192,6 +223,81 @@ export async function loadOwnAvailability(
     ...base,
     data: { kind: 'windows', windows: Object.freeze(windows), records, skipped },
   };
+}
+
+/**
+ * The times a technician may move a visit to, offered instead of typed. The server judges a
+ * technician's new window by the rules of a first visit time (inside ONE homeowner window and ONE
+ * availability window, the arrival length it states, no overlap with another appointment), so the
+ * starts are the same `offerStarts`; the visit being moved does not block itself, and the time it
+ * already has is not offered. The server's answer stays final.
+ */
+export type NewTime =
+  /** The reads are under way. */
+  | { readonly kind: 'loading' }
+  | {
+      readonly kind: 'choices';
+      readonly starts: readonly number[];
+      readonly arrival: number;
+      readonly zone: Zone;
+    }
+  /** The server's lists leave no other time; `reason` names the empty side. */
+  | {
+      readonly kind: 'none';
+      readonly reason: Exclude<Offer['kind'], 'starts'> | 'only_current';
+    }
+  /** A read failed or the server states no arrival length: the times are typed. */
+  | { readonly kind: 'unknown' };
+
+/** The choices, from what the server said. */
+export function newTimeOf(
+  appointment: Pick<AppointmentView, 'id' | 'startsAt'>,
+  homeowner: readonly JobWindow[],
+  own: readonly JobWindow[],
+  arrival: number,
+  zone: Zone,
+  mine: readonly AppointmentView[],
+  nowMs: number,
+): NewTime {
+  const offer = offerStarts(homeowner, own, arrival, nowMs, busyWindows(mine, appointment.id));
+  if (offer.kind !== 'starts') return { kind: 'none', reason: offer.kind };
+  const now = appointment.startsAt === null ? Number.NaN : Date.parse(appointment.startsAt);
+  const starts = offer.starts.filter((at) => at !== now);
+  return starts.length === 0
+    ? { kind: 'none', reason: 'only_current' }
+    : { kind: 'choices', starts, arrival, zone };
+}
+
+type Renewing = <T>(read: () => Promise<ApiResult<T>>) => Promise<ApiResult<T>>;
+
+/**
+ * Reads the job, the technician's own availability and their appointments. A failed appointment read
+ * hides nothing (the overlap is the server's to judge); any other missing answer is `unknown`.
+ */
+export async function loadNewTime(
+  api: Caller,
+  renewing: Renewing,
+  appointment: AppointmentView,
+  correlationId: string,
+  nowMs: () => number = Date.now,
+): Promise<NewTime> {
+  const found = await renewing(() => findMyJob(api, appointment.requestId, correlationId));
+  if (!found.ok || found.data.kind !== 'found' || found.data.job.arrivalMinutes === null) {
+    return { kind: 'unknown' };
+  }
+  const { job } = found.data;
+  const own = await renewing(() => loadOwnAvailability(api, correlationId));
+  if (!own.ok || own.data.kind === 'none') return { kind: 'unknown' };
+  const mine = await loadAppointments(api, correlationId);
+  return newTimeOf(
+    appointment,
+    job.windows,
+    own.data.windows,
+    found.data.job.arrivalMinutes,
+    zoneOf(job.timeZone ?? appointment.timeZone),
+    mine.ok && mine.data.kind === 'appointments' ? mine.data.appointments : [],
+    nowMs(),
+  );
 }
 
 /** The send of one stored intent: the stored body goes out unchanged, with the stored key, on every retry. */
