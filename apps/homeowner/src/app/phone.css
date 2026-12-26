@@ -196,9 +196,10 @@ main .service-rows {
 .rows > .row {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  /* the gaps give way before the words do when the text is enlarged on a small phone */
+  gap: min(1rem, 4vw);
   min-height: 56px;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem min(1rem, 5vw);
   box-sizing: border-box;
   color: var(--text);
   font-size: 0.9375rem;
@@ -239,7 +240,8 @@ main .service-rows {
   font-weight: 700;
 }
 .row-value {
-  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .portrait {
   display: inline-flex;
