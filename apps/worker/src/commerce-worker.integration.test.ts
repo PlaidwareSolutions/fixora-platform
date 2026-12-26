@@ -17,7 +17,7 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
-import { createOutbox } from '@fixora/platform-outbox';
+import { createOutbox, listJobFailurePage } from '@fixora/platform-outbox';
 import {
   EVENT_DISPATCH_JOB,
   type EventJob,
@@ -25,7 +25,7 @@ import {
   createQueueConnection,
 } from '@fixora/platform-queues';
 import { createTestQueueHarness } from '@fixora/platform-queues/testing';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
   PAYMENTS_QUEUE,
@@ -46,7 +46,16 @@ const composedWith = vi.hoisted(
     evaluated: unknown;
     /** The same for the request half of the run. */
     reconciled: unknown;
-  } => ({ commerce: [], evaluated: undefined, reconciled: undefined }),
+    /** And for the two halves of the provider job. */
+    reported: unknown;
+    created: unknown;
+  } => ({
+    commerce: [],
+    evaluated: undefined,
+    reconciled: undefined,
+    reported: undefined,
+    created: undefined,
+  }),
 );
 vi.mock('@fixora/domain-commerce/application', async (original) => {
   const real = await original<typeof CommerceApplicationModule>();
@@ -55,12 +64,23 @@ vi.mock('@fixora/domain-commerce/application', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       const app = real.composeCommerceApplication(deps);
-      const { evaluated, reconciled } = composedWith;
+      const { evaluated, reconciled, reported, created } = composedWith;
       const answers = <T>(value: unknown, job: T): T =>
         value === undefined ? job : ((() => Promise.resolve(value)) as T);
       const evaluatePayouts = answers(evaluated, app.jobs.evaluatePayouts);
       const reconcilePayments = answers(reconciled, app.jobs.reconcilePayments);
-      return { ...app, jobs: { ...app.jobs, evaluatePayouts, reconcilePayments } };
+      const reconcileProviderFacts = answers(reported, app.jobs.reconcileProviderFacts);
+      const createCapturePayouts = answers(created, app.jobs.createCapturePayouts);
+      return {
+        ...app,
+        jobs: {
+          ...app.jobs,
+          evaluatePayouts,
+          reconcilePayments,
+          reconcileProviderFacts,
+          createCapturePayouts,
+        },
+      };
     },
   };
 });
@@ -469,6 +489,243 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     test('not a run in which everything was done, with an item for a person', async () => {
       const done = { applied: 2, payout_item_sweep_advance_failed: 1 };
       expect((await runWith({}, done)).outcome).toBe('succeeded');
+    });
+  });
+
+  describe('G-COM-002-31: a check that keeps failing tells staff once', () => {
+    type Counts = Readonly<Record<string, number>>;
+    const START = Date.parse('2026-12-25T10:00:00.000Z');
+    const PAYMENTS = 'commerce-check-payment-requests';
+    const REPORTS = 'commerce-check-provider-reports';
+    const ANSWERS = 'commerce-check-provider-answers';
+
+    /** A database on which every statement that mentions `broken` fails. */
+    const failingOn = (broken: string): Database =>
+      Object.freeze({
+        ...db(),
+        transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+          db().transaction((tx) =>
+            work({
+              ...tx,
+              query: (sql: string, params?: readonly unknown[]) =>
+                sql.includes(broken)
+                  ? Promise.reject(new Error('the database failed'))
+                  : tx.query(sql, params as never),
+            } as Transaction),
+          ),
+      });
+    /** A worker as a restart leaves it: composed anew, `minutes` after the start. */
+    const at = (minutes: number, database: Database = db(), signal?: AbortSignal) =>
+      createCommerceWorker({
+        ...(signal === undefined ? {} : { signal }),
+        database,
+        logger,
+        telemetry: NOOP_TELEMETRY,
+        outbox,
+        clock: () => new Date(START + minutes * 60_000),
+      });
+    const context = (signal = new AbortController().signal, boundReached = false) => ({
+      signal,
+      correlationId: randomUUID(),
+      runBoundMs: 1_000,
+      boundReached: () => boundReached,
+    });
+    const providerJob: EventJob = {
+      id: 'x',
+      name: RECONCILE_PROVIDER_FACTS_JOB,
+      data: {},
+      attempt: 1,
+      final: true,
+    };
+    /** One run of the provider job whose sweep answers these counts. */
+    const providerRun = async (
+      minutes: number,
+      facts: Counts,
+      captures: Counts = {},
+      /** The run was cut short: by its time bound, or by the worker's stop once this has aborted. */
+      cut?: AbortSignal,
+    ) => {
+      const composed = { facts: 0, intents: 0, captures: 0, providerComposed: true };
+      composedWith.reported = { ...composed, outcomes: facts, interrupted: false };
+      composedWith.created = { ...composed, outcomes: captures, interrupted: cut !== undefined };
+      try {
+        await at(minutes, db(), cut).paymentsRunner.process(providerJob);
+      } finally {
+        composedWith.reported = undefined;
+        composedWith.created = undefined;
+      }
+    };
+    /** What staff read: the list the Operations app shows. */
+    const told = async () =>
+      (await db().transaction((tx) => listJobFailurePage(tx, {}))).rows
+        .filter((row) => row.jobType?.startsWith('commerce-check-'))
+        .map((row) => [row.jobType, row.status, row.attemptCount, row.lastErrorCode, row.withheld]);
+
+    beforeEach(async () => {
+      await ta().rows(
+        "UPDATE commerce.check_failures SET failures = 0, counted_at = NULL, last_error_code = NULL WHERE check_name <> 'PAYOUT_ELIGIBILITY'",
+      );
+      await ta().rows("DELETE FROM platform.job_failures WHERE job_type LIKE 'commerce-check-%'");
+    });
+
+    test('the payment check breaks on every run, with a restart before each: one record at the fifth, closed when it works', async () => {
+      const broken = failingOn('FROM commerce.provider_call_intents');
+      for (const minutes of [0, 30, 60, 90]) {
+        const ran = await at(minutes, broken).reconcilePaymentsJob.run(context());
+        expect(ran.outcome).toBe('failed');
+      }
+      expect(await told()).toEqual([]);
+      await at(120, broken).reconcilePaymentsJob.run(context());
+      expect(await told()).toEqual([[PAYMENTS, 'open', 5, 'INTERNAL', []]]);
+      // it still fails: the same record, not a second one
+      await at(125, broken).reconcilePaymentsJob.run(context());
+      await at(150, broken).reconcilePaymentsJob.run(context());
+      expect(await told()).toEqual([[PAYMENTS, 'open', 6, 'INTERNAL', []]]);
+      // it works again
+      expect((await at(155).reconcilePaymentsJob.run(context())).outcome).toBe('succeeded');
+      expect(await told()).toEqual([[PAYMENTS, 'resolved', 6, 'INTERNAL', []]]);
+      // and one later failure is one failure, not an alert
+      await at(185, broken).reconcilePaymentsJob.run(context());
+      expect(await told()).toEqual([[PAYMENTS, 'resolved', 6, 'INTERNAL', []]]);
+    });
+
+    test('an outage of minutes counts once, and a run that works in between starts the count again', async () => {
+      const broken = failingOn('FROM commerce.provider_call_intents');
+      for (let minutes = 0; minutes < 30; minutes += 5) {
+        await at(minutes, broken).reconcilePaymentsJob.run(context());
+      }
+      for (const minutes of [30, 60, 90]) {
+        await at(minutes, broken).reconcilePaymentsJob.run(context());
+      }
+      expect(await told()).toEqual([]);
+      await at(95).reconcilePaymentsJob.run(context());
+      for (const minutes of [120, 150, 180, 210]) {
+        await at(minutes, broken).reconcilePaymentsJob.run(context());
+      }
+      expect(await told()).toEqual([]);
+      await at(240, broken).reconcilePaymentsJob.run(context());
+      expect(await told()).toEqual([[PAYMENTS, 'open', 5, 'INTERNAL', []]]);
+    });
+
+    test('the provider job: it breaks, or the queue does not take it; both are the same check', async () => {
+      const failed = new Error('the job took too long');
+      await at(0).paymentsRunner.onExhausted(providerJob, failed);
+      await at(30).paymentsRunner.onExhausted(providerJob, failed);
+      const trigger = (minutes: number) =>
+        at(minutes)
+          .reconcileProviderFactsTrigger(() => Promise.reject(new Error('queue down')))
+          .run(context());
+      await trigger(60);
+      await trigger(90);
+      expect(await told()).toEqual([]);
+      await trigger(120);
+      expect(await told()).toEqual([[REPORTS, 'open', 5, 'INTERNAL', []]]);
+      // the queue takes the job again: that alone does not show that the check works
+      await at(125)
+        .reconcileProviderFactsTrigger(() => Promise.resolve())
+        .run(context());
+      expect(await told()).toEqual([[REPORTS, 'open', 5, 'INTERNAL', []]]);
+      await at(126).paymentsRunner.process(providerJob);
+      expect(await told()).toEqual([[REPORTS, 'resolved', 5, 'INTERNAL', []]]);
+    });
+
+    test('the provider answers nothing, over and over: one record; the reports are still handled', async () => {
+      const silent: Counts = { failed: 1, fee_read_failed: 1 };
+      for (const minutes of [0, 30, 60, 90]) await providerRun(minutes, {}, silent);
+      // a run with nothing to ask neither counts nor starts the count again
+      await providerRun(100, {});
+      expect(await told()).toEqual([]);
+      await providerRun(120, { read_read_failed: 1 }, silent);
+      expect(await told()).toEqual([[ANSWERS, 'open', 5, 'PROVIDER_NOT_ANSWERING', []]]);
+      await providerRun(125, {}, { created: 1 });
+      expect(await told()).toEqual([[ANSWERS, 'resolved', 5, 'PROVIDER_NOT_ANSWERING', []]]);
+    });
+
+    test('a report nobody could be told of counts; one that a person has does not', async () => {
+      for (const minutes of [0, 30, 60, 90, 120, 150]) {
+        await providerRun(minutes, { fact_failed: 1, fact_awaiting_sweep_failed: 1 });
+      }
+      expect(await told()).toEqual([]);
+      for (const minutes of [180, 210, 240, 270, 300]) {
+        await providerRun(minutes, { fact_failed: 1, fact_handoff_failed: 1 });
+      }
+      expect(await told()).toEqual([[REPORTS, 'open', 5, 'CHECK_STEP_FAILED', []]]);
+    });
+
+    /** One run of the payment check whose payout half answers this. */
+    const payoutRun = async (minutes: number, outcomes: Counts, walkedClean: boolean) => {
+      composedWith.evaluated = { examined: 1, outcomes, interrupted: false, walkedClean };
+      try {
+        return await at(minutes).reconcilePaymentsJob.run(context());
+      } finally {
+        composedWith.evaluated = undefined;
+      }
+    };
+
+    test('a payout nobody could be told of counts, and a good page of other payouts neither ends the count nor closes the record', async () => {
+      const lost: Counts = { evaluation_failed: 1, evaluation_handoff_failed: 1 };
+      for (const minutes of [0, 30, 60, 90]) {
+        await payoutRun(minutes, lost, false);
+        await payoutRun(minutes + 5, {}, false);
+      }
+      expect(await told()).toEqual([]);
+      await payoutRun(120, lost, false);
+      const open = [[PAYMENTS, 'open', 5, 'CHECK_STEP_FAILED', []]];
+      expect(await told()).toEqual(open);
+      await payoutRun(125, {}, false);
+      expect(await told()).toEqual(open);
+      await payoutRun(130, {}, true);
+      expect(await told()).toEqual([[PAYMENTS, 'resolved', 5, 'CHECK_STEP_FAILED', []]]);
+    });
+
+    test('a check that its time bound ends every time is told of; one the worker stops is not', async () => {
+      const stopped = AbortSignal.abort();
+      const running = new AbortController().signal;
+      for (const minutes of [0, 30, 60, 90, 120, 150]) {
+        const run = await at(minutes).reconcilePaymentsJob.run(context(stopped, true));
+        expect(run.outcome).toBe('interrupted');
+        await providerRun(minutes, {}, {}, stopped);
+      }
+      expect(await told()).toEqual([]);
+      for (const minutes of [180, 210, 240, 270, 300]) {
+        expect(await told()).toEqual([]);
+        const run = await at(minutes).reconcilePaymentsJob.run(context(running, true));
+        expect(run.outcome).toBe('interrupted');
+        await providerRun(minutes, {}, {}, running);
+      }
+      const all = await told();
+      expect(all).toHaveLength(2);
+      expect(all).toEqual(
+        expect.arrayContaining([
+          [PAYMENTS, 'open', 5, 'CHECK_OUT_OF_TIME', []],
+          [REPORTS, 'open', 5, 'CHECK_OUT_OF_TIME', []],
+        ]),
+      );
+    });
+
+    test('a record that cannot be written changes nothing about the run, and the next one writes it', async () => {
+      const broken = failingOn('FROM commerce.provider_call_intents');
+      for (const minutes of [0, 30, 60, 90]) {
+        await at(minutes, broken).reconcilePaymentsJob.run(context());
+      }
+      sink.clear();
+      // the check fails and its count cannot be written either
+      const worse = failingOn('commerce.');
+      expect((await at(120, worse).reconcilePaymentsJob.run(context())).outcome).toBe('failed');
+      expect(
+        sink.records.some((r) => r.message === 'commerce check: how it ended could not be noted'),
+      ).toBe(true);
+      // the list cannot be written: the count of this failure is not kept without its record
+      const noList = failingOn('platform.job_failures');
+      composedWith.reconciled = { examined: 1, outcomes: { failed: 1 }, interrupted: false };
+      try {
+        expect((await at(125, noList).reconcilePaymentsJob.run(context())).outcome).toBe('partial');
+      } finally {
+        composedWith.reconciled = undefined;
+      }
+      expect(await told()).toEqual([]);
+      await at(130, broken).reconcilePaymentsJob.run(context());
+      expect(await told()).toEqual([[PAYMENTS, 'open', 5, 'INTERNAL', []]]);
     });
   });
 

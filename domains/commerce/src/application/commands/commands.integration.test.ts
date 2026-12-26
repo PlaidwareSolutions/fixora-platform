@@ -12,13 +12,16 @@ import { runWithContext } from '@fixora/platform-observability';
 import {
   callPaymentProvider,
   readPaymentCall,
+  readPaymentWebhook,
   registerPaymentProviders,
 } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  paymentWebhookData,
   scriptedFailure,
   succeed,
+  verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
@@ -32,6 +35,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import {
   type Job,
   type World,
@@ -48,6 +52,7 @@ import {
   usd,
 } from './application.test-support.js';
 import { COMMERCE_AGGREGATE_OPERATION_RETENTION, RETENTION_EXPIRY_ACTOR_ID } from './retention.js';
+import { JOB_OF_CHARGE_LIMIT_MS } from './runtime.js';
 
 /**
  * FIX-COM-002 Part 1 on a real PostgreSQL with the scripted provider (plan section 6): the ask in
@@ -1496,6 +1501,262 @@ describe('FIX-COM-002 Part 1: the payment commands', () => {
           kind: 'APPLIED',
         });
         expect((await paymentOf(id)).state).toBe('PARTIALLY_REFUNDED');
+      });
+
+      describe('G-COM-002-27: a charge made although the job was taken back during the call', () => {
+        const TOLD = [{ kind: 'CHARGED_JOB_TAKEN_BACK', status: 'OPEN' }];
+        const shown = (id: string) =>
+          inTx(
+            async (tx) =>
+              (
+                await tx.query<{ kind: string; status: string }>(
+                  'SELECT kind, status FROM commerce.reconciliation_items WHERE payment_id = $1',
+                  [id],
+                )
+              ).rows,
+          );
+        /** A charge during whose call `during` runs; the provider then answers that it was made. */
+        async function chargedWhile(
+          during: (job: Job, id: string, operationId: string) => unknown,
+        ) {
+          const { job, id, asked } = await askOf('charge');
+          const { operationId } = followUpOf(asked);
+          const sender = composeFor(
+            db(),
+            world,
+            registerPaymentProviders({
+              gateway: {
+                ...fake.gateway,
+                capture: async (input, context) => {
+                  await during(job, id, operationId);
+                  return fake.gateway.capture(input, context);
+                },
+              },
+              payouts: fake.payouts,
+            }),
+          );
+          fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', job.price.amountMinor));
+          const outcome = await sender.providerCalls.advance(followUpOf(asked));
+          return { job, id, asked, outcome };
+        }
+        const workOrderIs = (job: Job, workOrderState: string): void => {
+          const scope = world.scopes.get(job.workOrderId);
+          if (scope === undefined) throw new Error('no scope');
+          world.scopes.set(job.workOrderId, { ...scope, workOrderState });
+        };
+
+        test.each([
+          [
+            'taken back',
+            (job: Job) => {
+              stands(job, 'TAKEN_BACK');
+            },
+          ],
+          [
+            'cancelled with its work order',
+            (job: Job) => {
+              workOrderIs(job, 'CANCELLED');
+            },
+          ],
+          [
+            'ended in a way Fixora does not know',
+            (job: Job) => {
+              stands(job, 'UNKNOWN');
+            },
+          ],
+          ['not readable', () => (world.failScope = true)],
+        ])(
+          'the job is %s: the charge stays recorded and a person is told once',
+          async (_, during) => {
+            const { id, asked, outcome } = await chargedWhile(during);
+            expect(outcome).toMatchObject({ kind: 'APPLIED' });
+            expect((await paymentOf(id)).state).toBe('CAPTURED');
+            expect(await shown(id)).toEqual(TOLD);
+            // the same request again tells nobody twice
+            await app.providerCalls.advance(followUpOf(asked));
+            expect(await shown(id)).toEqual(TOLD);
+            expect(fake.scripts.capture.callCount).toBe(1);
+          },
+        );
+
+        test.each([1, 2])(
+          'look %i at the job never answers: the charge is recorded all the same, and a person is told',
+          async (hangs) => {
+            const never = new Promise<never>(() => undefined);
+            const scopes = world.scopes;
+            const read = scopes.get.bind(scopes);
+            const { id, outcome } = await chargedWhile((job) => {
+              stands(job, 'TAKEN_BACK');
+              let looks = 0;
+              scopes.get = (workOrderId) => {
+                looks += 1;
+                return looks < hangs ? read(workOrderId) : (never as never);
+              };
+            }).finally(() => {
+              scopes.get = read;
+            });
+            expect(outcome).toMatchObject({ kind: 'APPLIED' });
+            expect((await paymentOf(id)).state).toBe('CAPTURED');
+            expect(await shown(id)).toEqual(TOLD);
+          },
+          JOB_OF_CHARGE_LIMIT_MS + 5_000,
+        );
+
+        test('the item is recorded as about the request of this charge', async () => {
+          const { id, asked } = await chargedWhile((job) => {
+            stands(job, 'TAKEN_BACK');
+          });
+          const { operationId } = followUpOf(asked);
+          const [item] = (await paymentOf(id)).reconciliation_items;
+          expect(
+            await inTx(async (tx) => [
+              await reconciliationRepository.operationOfItem(tx, String(item?.id)),
+              (await reconciliationRepository.listItemsOfOperation(tx, operationId)).map(
+                (about) => about.kind,
+              ),
+            ]),
+          ).toEqual([operationId, ['CHARGED_JOB_TAKEN_BACK']]);
+        });
+
+        test.each(['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'])(
+          'the work was done (%s) before the job was cancelled: nobody is told',
+          async (state) => {
+            const { id } = await chargedWhile((job) => {
+              workOrderIs(job, state);
+              world.assignmentEnds.set(job.serviceRequestId, 'REQUEST_CANCELLED');
+            });
+            expect((await paymentOf(id)).state).toBe('CAPTURED');
+            expect(await shown(id)).toEqual([]);
+          },
+        );
+
+        test('the work is completed and the job cancelled between the two reads after the charge: nobody is told', async () => {
+          const { id } = await chargedWhile((job) => {
+            let reads = 0;
+            world.afterScopeRead = () => {
+              reads += 1;
+              if (reads > 1) return;
+              workOrderIs(job, 'COMPLETED');
+              world.assignmentEnds.set(job.serviceRequestId, 'REQUEST_CANCELLED');
+            };
+          });
+          expect(await shown(id)).toEqual([]);
+        });
+
+        test("the provider's report is recorded before its answer: one item, not two", async () => {
+          const { id } = await chargedWhile(async (job, _id, operationId) => {
+            stands(job, 'TAKEN_BACK');
+            const verified = await verifiedPaymentWebhook(
+              'evt_early_charge',
+              paymentWebhookData({
+                subject: 'CAPTURE',
+                outcome: 'CONFIRMED',
+                providerReference: 'ch_1',
+                amount: job.price,
+                operationId,
+                occurredAt: PROVIDER_TIME,
+              }),
+            );
+            await inTx(async (tx) =>
+              app.providerWebhooks.record(
+                tx,
+                await readPaymentWebhook(tx, verified, fake.providers.provider),
+              ),
+            );
+          });
+          expect((await paymentOf(id)).state).toBe('CAPTURED');
+          expect(await shown(id)).toEqual(TOLD);
+        });
+
+        test('the answer is lost and a person confirms the charge later: that person is told', async () => {
+          const { job, id, asked } = await askOf('charge');
+          fake.scripts.capture.script(scriptedFailure(PROVIDER_OUTCOME_UNKNOWN, 'capture'));
+          await app.providerCalls.advance(followUpOf(asked));
+          stands(job, 'TAKEN_BACK');
+          const step = async (action: 'READ' | 'CONFIRM') =>
+            inTx(async (tx) =>
+              app.commands.reconcilePayment(tx, {
+                actor: person(STAFF),
+                paymentId: id,
+                operationId: followUpOf(asked).operationId,
+                action,
+                reason: 'the job was taken back',
+                expectedVersion: (await paymentOf(id)).version,
+              }),
+            );
+          fake.scripts.getPaymentStatus.script(
+            succeed({
+              found: true,
+              subject: 'CAPTURE',
+              status: 'SUCCEEDED',
+              providerReference: 'ch_1',
+              amount: job.price,
+              occurredAt: PROVIDER_TIME,
+            }),
+          );
+          await app.providerCalls.advance(followUpOf(await step('READ')), {
+            resolverUserId: STAFF,
+          });
+          await step('CONFIRM');
+          expect((await paymentOf(id)).state).toBe('CAPTURED');
+          expect((await shown(id)).filter((item) => item.status === 'OPEN')).toEqual(TOLD);
+        });
+
+        test('a declined charge took nothing, so nobody is told about the job', async () => {
+          const { job, id, asked } = await askOf('charge');
+          fake.scripts.capture.script(answer('DECLINED', 'ch_1', job.price.amountMinor));
+          await app.providerCalls.advance(followUpOf(asked));
+          expect((await shown(id)).map((item) => item.kind)).toEqual(['PROVIDER_DECLINED']);
+        });
+
+        test('while the item is open the money can be given back, also after a declined refund; then it is closed', async () => {
+          world.policies.set('commerce.refund', {
+            version: 1,
+            values: { staffRefundsAllowed: true },
+          });
+          const { id } = await chargedWhile((job) => {
+            stands(job, 'TAKEN_BACK');
+          });
+          const refund = async (minor: number) =>
+            inTx(async (tx) =>
+              app.commands.refundPayment(tx, {
+                actor: person(STAFF),
+                paymentId: id,
+                amount: { amount_minor: minor, currency: 'USD' },
+                reason: 'the job was taken back',
+                expectedVersion: (await paymentOf(id)).version,
+              }),
+            );
+          const first = await refund(100);
+          fake.scripts.refund.script(answer('DECLINED', 're_1', 100n));
+          await app.providerCalls.advance(followUpOf(first));
+          const again = await inTx(async (tx) =>
+            app.commands.retryDeclinedRefund(tx, {
+              actor: person(STAFF),
+              paymentId: id,
+              refundId: String(first.data.refund_id),
+              reason: 'the bank said try again',
+              expectedVersion: (await paymentOf(id)).version,
+            }),
+          );
+          fake.scripts.refund.script(answer('SUCCEEDED', 're_2', 100n));
+          expect(await app.providerCalls.advance(followUpOf(again))).toMatchObject({
+            kind: 'APPLIED',
+          });
+          const item = (await paymentOf(id)).reconciliation_items.find(
+            (i) => i.kind === 'CHARGED_JOB_TAKEN_BACK',
+          );
+          await inTx((tx) =>
+            app.commands.resolveReconciliationItem(tx, {
+              actor: person(STAFF),
+              paymentId: id,
+              reconciliationItemId: item?.id,
+              expectedVersion: item?.version,
+              reason: 'the money was given back',
+            }),
+          );
+          expect((await shown(id)).filter((i) => i.status === 'OPEN')).toEqual([]);
+        });
       });
 
       test('taken back while the provider gives no answer: a staff read of the call still settles it', async () => {

@@ -888,11 +888,11 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A contradicting answer from before #815 was never kept and cannot be found again. No alert fires when the sweep itself does not run: its limit is not set | G-COM-002-13, OD-DATA-007-01; the limit is owed before live keys | Nobody |
 | No payment could be created once the work was completed, and one on a work order whose job was taken over could name the next company | G-COM-002-21; blocks live keys until merged | Built 2026-12-25, its own pull request |
 | A payment made before a job was taken from the company could still be held and charged | G-COM-002-22; blocks live keys until merged | Built 2026-12-25 (`G-COM-002-22-plan.md`), its own pull request |
-| A charge can land on a job that was taken back during the call; nobody is told, and giving it all back takes two refunds | G-COM-002-27; blocks live keys | Nobody |
+| A charge can land on a job that was taken back during the call; nobody is told, and giving it all back takes two refunds | G-COM-002-27; blocks live keys | Part 1 built 2026-12-25 (`G-COM-002-27-plan.md`), its own pull request: a person is told. Parts 2 and 3: nobody |
 | Nobody is told when a report names a second payout of the same request. No box needs it: no rule refuses that report, it is kept | G-COM-002-20 (registered in #837); blocks live keys | Nobody |
 | A refund of a closed or cancelled job was recorded and never sent | G-COM-002-23; blocks live keys until merged | Built, its own pull request: a refund no longer asks about the job, and a second refund is not sent once a report says that the first may have been paid |
-| A refused refund that is later reported as declined can never be asked for again | G-COM-002-25; blocks live keys | Nobody; a fix is proposed |
-| A refund is still sent when the payment becomes disputed after staff asked for it | G-COM-002-26; blocks live keys | Nobody |
+| A refused refund that is later reported as declined can never be asked for again | G-COM-002-25; blocks live keys until merged | Built 2026-12-25 (`G-COM-002-25-plan.md`), its own pull request |
+| A refund is still sent when the payment becomes disputed after staff asked for it | G-COM-002-26; blocks live keys until merged | Built 2026-12-25 (`G-COM-002-26-plan.md`), its own pull request |
 | A payout whose reports and reads never agree can drop out of sight | G-COM-002-12; blocks live keys | Nobody; needs an owner's answer |
 | An unclear customer record or onboarding stays blocked with its item; no staff command ends it | G-COM-002-9, G-COM-002-11 (b); block live keys | #827 (part 1); the two staff commands follow it |
 | A contractor company whose hosted address has lapsed cannot get a new one | G-COM-002-11 (a) | Built for test money, 2026-12-25 (`G-COM-002-9-plan.md`, section 7). The Stripe adapter still withholds it |
@@ -901,7 +901,7 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A payout that was not set up is read again when the card fee could not be read (#794, on `main`). A fee that is never readable leaves the contractor unpaid | G-COM-005-9, rule E; blocks live keys | Nobody for the rest |
 | A declined refund cannot be sent again. It reaches a person | OD-COM-003-03 | #795 |
 | A refund recorded as declined, which the provider shows as paid, cannot be recorded as paid | G-COM-005-13 (registered in #795) | #821 |
-| A read that fails gives a warning and a count, but no alert | G-COM-002-5 | Nobody |
+| A read that fails gives a warning and a count, but no alert | G-COM-002-5 | G-COM-002-31 for the worker's own reads; nobody for a staff `READ` |
 | A payee the provider restricts later is not seen until its payout is declined | G-COM-002-7 | Nobody |
 | An onboarding item is not announced | G-COM-004-9 | On `main` (#772) |
 

@@ -34,9 +34,9 @@ Recommended options taken under the part-owner's standing instruction of 2026-12
 
 - **The takeover commits before the last check:** nothing is sent.
 - **It commits after the last check:** the charge is sent once and recorded as it happened. No second charge is possible. The company's payout never becomes payable, because the completion it needs can no longer come.
-  - **Nobody is told.** The charge succeeded, so no item is opened. Staff find it only if they look at the payment.
+  - **Nobody is told** before G-COM-002-27, part 1. The charge succeeded, so no item is opened. Staff find it only if they look at the payment.
   - **A full refund in one step is refused** (409, `FULL_REFUND_FROM_CAPTURED`, OD-COM-003-01). Staff need two partial refunds to give everything back.
-  - **Owed before live keys (G-COM-002-27):** an item must be opened when a charge lands on a job that was taken back.
+  - **Owed before live keys (G-COM-002-27):** an item must be opened when a charge lands on a job that was taken back. Built with `G-COM-002-27-plan.md`, part 1.
 - **The work is completed and the job cancelled during the last check.** The check reads the work order first and its assignment after. Read in between, completed work looked taken back, and its charge was closed for good. Before it concludes that, the whole question is now asked again. The check when a person asks is not repeated: it writes nothing, and the person can press again.
 
 The second case cannot be ruled out: Fulfillment and Commerce do not share a transaction, and the provider is a third party. It is normally a few milliseconds long. It is longer when the send has to wait for a lock. A cancelled or closed work order has had the same window since FIX-COM-004.

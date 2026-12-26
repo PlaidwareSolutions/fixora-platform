@@ -20,6 +20,21 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 **Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
 
+## A refund that waits for the dispute
+
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first.
+
+**If the dispute is real, do not refund:** the bank may give the same money back. **Keep the dispute's item open, also after the dispute has ended, and never use `READ` ("Send again what the provider did not take") on the refund.** The open item is all that holds the refund back: once it is closed, `READ` sends the refund, and the homeowner can get the money twice. Fixora has no way yet to give up a refund that was tried (G-COM-002-29). Tell the commerce lead.
+
+If there is no dispute, close the item about it. What comes next depends on the other open item, the one about the refund:
+
+| The refund's item | What it means | What you do |
+| --- | --- | --- |
+| It can be closed (`PROVIDER_CALL_NOT_SENT`) | The refund was never sent, and never will be | Close it and ask for the refund again |
+| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one. Afterwards, if a dispute came in while it was being sent, look at the provider whether the refund was paid: the item can still say that it was not taken (G-COM-002-32) |
+
+Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item and use `READ` on the refund. Maria gets her $120 once.
+
 ## A dispute that waits more than 30 days
 
 A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. The page of every payout warns about it at once, before that item exists. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.
@@ -58,7 +73,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 
 | `dispute_check` | What it means | What to do |
 | --- | --- | --- |
-| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout |
+| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout, unless a refund is recorded on the payment: then the release is refused (`REFUND_RECORDED`), also when that refund was never paid. Tell the engineering lead |
 | `OPEN` | A dispute is still open | Handle it at the provider. Check again when it has ended |
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |
@@ -107,6 +122,16 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 - **A payment can have several such items:** the first shows zero, and later ones show a difference. Close what is still open once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.
 
+## The card was charged for a job the company may no longer have (`CHARGED_JOB_TAKEN_BACK`)
+
+Example: you press charge for Ali's job. In the same moment a colleague takes the job back from Ali. The homeowner has paid, and Ali will not do the work.
+
+1. Look at the job: does this company still have it, or did it do the work? **Then nothing is wrong.** Close the item and write that in the reason. Fixora also opens this item when it could not read the job.
+2. **The job was taken back or cancelled before the work was done:** give the homeowner the money back on the payment's page. The whole charge cannot be refunded in one step, so make two refunds that add up to it.
+3. Close the item when both refunds are completed.
+
+If the job was taken back, the company's payout never becomes payable. Fixora gives nothing back by itself.
+
 ## Fixora could not finish something by itself (`SWEEP_ADVANCE_FAILED`)
 
 This kind of item (`SWEEP_ADVANCE_FAILED`) has three causes. Find out which one it is first:
@@ -145,6 +170,10 @@ A long reference number is sometimes refused by chance. Write only its last four
 
 1. **Look for open `PROVIDER_FACT_REFUSED` items about a dispute.** The version before this one (pull request #734) used that kind also for a dispute Fixora could not record. Their kind does not change. Treat each as `DISPUTE_NOT_RECORDED` above.
 2. **Replace all `fixora-worker` instances together.** An old worker does not know the new kind and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again, as [Redelivering one event to one consumer](event-redelivery.md) describes.
+
+## Before the version with `CHARGED_JOB_TAKEN_BACK` reaches Staging
+
+**Replace all `fixora-worker` instances together,** before the API. An old worker does not know this kind of item and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again, as [Redelivering one event to one consumer](event-redelivery.md) describes.
 
 ## The card was held for another amount than asked
 
