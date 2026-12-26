@@ -142,20 +142,30 @@ export function readListedRequests(data: unknown): readonly ListedRequest[] {
 }
 
 /**
- * What an earlier load of the same open page found settled: cases with no request, or with only
- * finished or ended ones. A return to the tab asks for them again only once `SETTLED_MS` have passed
- * or the case itself changed; everything still open is always asked for again. It lives with the
- * page, in memory: opening the page anew reads everything.
+ * The case statuses in which the server refuses a request (`BOOKABLE_CASE_STATUSES` of the booking
+ * route is `CUSTOMER_DECISION` alone, and every step to it moves the case's version). A request and
+ * its visit change without moving that version, so a case that has or may get one is never settled;
+ * neither is one in a status this app does not know.
  */
-export type SettledCases = Map<
-  string,
-  {
-    readonly version: number;
-    readonly readAt: number;
-    readonly requests: readonly ListedRequest[];
-    readonly rows: readonly RequestRow[];
-  }
->;
+const NOT_BOOKABLE: ReadonlySet<string> = new Set([
+  'DRAFT',
+  'SUBMITTED',
+  'MEDIA_PROCESSING',
+  'ANALYZING',
+  'REVIEW_REQUIRED',
+  'REVIEWING',
+  'PRELIMINARY_RESULT_READY',
+  'CLOSED',
+  'CANCELLED',
+]);
+
+/**
+ * What an earlier load of the same open page found settled: the version of each case that had no
+ * request and cannot get one in its status. A return to the tab asks for its requests again only once
+ * `SETTLED_MS` have passed or the case itself changed; every other case is always asked for again. It
+ * lives with the page, in memory: opening the page anew reads everything.
+ */
+export type SettledCases = Map<string, { readonly version: number; readonly readAt: number }>;
 export const SETTLED_MS = 5 * 60 * 1000;
 
 export async function loadServices(
@@ -224,8 +234,12 @@ export async function loadServices(
     const listed = await pooled(cases, async ({ home, one }) => {
       const caseId = one.diagnostic_case_id;
       const known = settled.get(caseId);
-      if (known?.version === one.version && Date.now() - known.readAt < SETTLED_MS) {
-        return { home, one, ...known };
+      if (
+        known?.version === one.version &&
+        NOT_BOOKABLE.has(one.status) &&
+        Date.now() - known.readAt < SETTLED_MS
+      ) {
+        return { home, one, requests: [], rows: [] };
       }
       const requests = readListedRequests(
         dataOrRefused(
@@ -237,8 +251,8 @@ export async function loadServices(
       );
       const rows: RequestRow[] = [];
       for (const request of requests) rows.push(await requestRow({ home, caseId }, request));
-      if (rows.every((row) => row.standing !== 'open')) {
-        settled.set(caseId, { version: one.version, readAt: Date.now(), requests, rows });
+      if (requests.length === 0 && NOT_BOOKABLE.has(one.status)) {
+        settled.set(caseId, { version: one.version, readAt: Date.now() });
       } else {
         settled.delete(caseId);
       }

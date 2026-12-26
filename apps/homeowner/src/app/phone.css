@@ -421,6 +421,9 @@ header .dock .badge {
 }
 /* high contrast: what is chosen and what an icon says keep a shape in the person's own colours */
 @media (forced-colors: active) {
+  .portrait svg {
+    stroke: CanvasText;
+  }
   .choices label:has(:checked) {
     background: Highlight;
     color: HighlightText;
