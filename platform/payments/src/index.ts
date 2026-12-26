@@ -117,6 +117,7 @@ export {
 export type { CaptureFeeReading } from './reads.js';
 export { askOnboardingAddress } from './onboarding-address.js';
 export {
+  NAMED_REQUEST_UNCLEAR,
   PAYMENT_WEBHOOK_OUTCOMES,
   heldOperationIdOf,
   readPaymentWebhook,
@@ -125,6 +126,7 @@ export {
   settleFromRecordedEvent,
 } from './webhook-facts.js';
 export type {
+  NamedPayoutRequest,
   PaymentWebhookFact,
   RecordedWebhookFact,
   WebhookSettlementOutcome,

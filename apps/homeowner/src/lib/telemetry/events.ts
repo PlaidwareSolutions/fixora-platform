@@ -48,11 +48,11 @@ export const TELEMETRY_EVENTS = Object.freeze({
   passkey_registered: funnel('Fixora registered a passkey'),
   passkey_removed: funnel('Fixora removed a passkey'),
   terms_accepted_viewed: funnel('Fixora recorded the terms acceptance'),
-  household_created_viewed: funnel('Fixora created the household'),
+  household_created_viewed: funnel('Fixora created the household', 'correlationId'),
   // FIX-HO-002: property onboarding
   property_onboarding_started: funnel('the property onboarding began'),
   zone_check_completed: funnel('the service-area check answered', 'state'),
-  property_created_viewed: funnel('Fixora created the property'),
+  property_created_viewed: funnel('Fixora created the property', 'correlationId'),
   equipment_step_completed: funnel('the equipment step ended with equipment added'),
   equipment_step_skipped: funnel('the equipment step ended with nothing added'),
   waitlist_offer_viewed: funnel('the waitlist was offered (out of area)'),
@@ -63,7 +63,7 @@ export const TELEMETRY_EVENTS = Object.freeze({
   fact_provenance_viewed: funnel("a fact's provenance was opened"),
   provenance_unknown: error('a fact carried a provenance value the app does not know', 'state'),
   // FIX-HO-004: diagnostic intake (spec section 15 `diagnosis_started`)
-  diagnostic_started: funnel('Fixora created a diagnostic case'),
+  diagnostic_started: funnel('Fixora created a diagnostic case', 'correlationId'),
   diagnostic_question_answered: funnel('Fixora saved an intake answer'),
   diagnostic_safety_shown: funnel('the safety outcome was shown', 'state'),
   // FIX-HO-005: capture and upload (spec `media_capture_started/completed`, `upload_failed`)
@@ -73,7 +73,7 @@ export const TELEMETRY_EVENTS = Object.freeze({
   upload_retried: funnel('an upload was tried again'),
   upload_confirmed: funnel('Fixora confirmed an upload'),
   upload_failed: funnel('an upload did not complete (media failure)', 'state'),
-  capture_submitted: funnel('Fixora accepted the case for analysis'),
+  capture_submitted: funnel('Fixora accepted the case for analysis', 'correlationId'),
   // FIX-HO-006: progress
   diagnostic_status_viewed: funnel('the analysis step was shown', 'state'),
   diagnostic_status_recovered: funnel('the status read recovered after a failure', 'state'),
@@ -83,7 +83,7 @@ export const TELEMETRY_EVENTS = Object.freeze({
   diagnostic_result_next_step: funnel('a next step was chosen on the result', 'state'),
   // FIX-HO-008, FIX-HO-009: service request (spec `service_request_started/completed`)
   booking_offer_viewed: funnel('the booking offer was shown', 'state'),
-  booking_request_sent: funnel('Fixora created the service request', 'state'),
+  booking_request_sent: funnel('Fixora created the service request', 'state', 'correlationId'),
   booking_outcome_viewed: funnel("the request's outcome was shown", 'state'),
   // FIX-HO-010: reschedule and cancel on the tracking page (the id of the command Fixora answered)
   appointment_rescheduled: funnel('Fixora recorded a reschedule', 'correlationId'),
