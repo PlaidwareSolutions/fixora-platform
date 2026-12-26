@@ -19,6 +19,8 @@ import {
   signOut,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
 
@@ -56,11 +58,13 @@ async function switchPerson(page: Page, fs: FlagsStub, stubs: Stubs, userId: str
 const ready = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Feature flags' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: NEW_FLOW })).toBeVisible();
+  await openAll(page);
 };
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
@@ -415,6 +419,7 @@ test.describe('the feature flag screen (FIX-MGMT-006)', () => {
     await confirm(page, `decline-${rolloutId}`, 'The proposal was declined');
     // nothing was typed in this session: the form starts from version 2's rules
     await expect(page.locator(`#${id}-rule-1-environment`)).toHaveValue('dev');
+    await openAll(page);
     await expect(page.getByTestId(`${id}-unchanged`)).toBeVisible();
     await axe(page);
     expect(fs.violations).toEqual([]);

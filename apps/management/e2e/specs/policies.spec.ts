@@ -1,7 +1,7 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
 import { MARKET_ID } from '../geography-stub';
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import { axe, expectConsoleErrors, signInWithEmailCode, stub, test, openAll } from '../fixtures';
 import {
   DECISION_ID,
   FLAGS,
@@ -36,6 +36,7 @@ const panel = (page: Page): Locator => page.locator(`[data-action="${ID}"]`);
 const posts = (ps: PoliciesStub) => ps.requests.filter((r) => r.method === 'POST');
 
 async function review(page: Page): Promise<Locator> {
+  await openAll(page);
   await panel(page).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${ID}-statement`);
   await expect(statement).toBeVisible();
@@ -49,8 +50,11 @@ async function confirm(page: Page): Promise<void> {
 }
 
 async function ready(page: Page, name: string): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1, name: `Policy ${name}` })).toBeVisible();
+  // the plain name is the heading; the policy's own name is under it, in full
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('.page-head code')).toHaveText(name);
   await expect(page.getByRole('heading', { level: 2, name: 'Versions' })).toBeVisible();
+  await openAll(page);
 }
 
 test.describe('the policy screens (FIX-MGMT-004)', () => {
@@ -68,6 +72,9 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await axe(page);
     await veto.getByRole('link', { name: VETO }).click();
     await ready(page, VETO);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Deletion veto window' }),
+    ).toBeVisible();
     expect(ps.violations).toEqual([]);
   });
 
@@ -80,7 +87,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     const row = page.locator('[data-version="v1"]');
     await expect(row.getByTestId('version-state')).toHaveText('Active');
     await expect(row).toContainText('Global (everywhere)');
-    await expect(row).toContainText('2026-11-20 10:00 UTC to no end');
+    await expect(row).toContainText('20 Nov 2026, 10:00 UTC to no end');
     await row.getByRole('button', { name: 'Show the values of v1' }).click();
     await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('vetoWindowHours');
     await expect(page.getByTestId(`values-${V1_ID}`)).toContainText('24');

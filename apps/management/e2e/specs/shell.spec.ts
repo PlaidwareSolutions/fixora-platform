@@ -45,7 +45,7 @@ test('AC-2: an unknown path, once admitted, is the not-found page inside the she
   await page.goto('/manage/nothing-here');
   await signInWithEmailCode(page);
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '404' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'There is no such page' })).toBeVisible();
 });
 
 test('email, code, the two admission reads, then the shell with the bearer only', async ({

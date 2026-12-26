@@ -22,6 +22,8 @@ import {
   signOut,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
 
@@ -55,6 +57,7 @@ const account = (id: string): string => `/manage/access/${id}`;
 async function openAccount(page: Page, id: string): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: `Account ${id}` })).toBeVisible();
   await expect(page.getByTestId('account-status')).toBeVisible();
+  await openAll(page);
 }
 
 /** Signs out and in again as another staff member (the stub's actor and the server's list). */
@@ -77,6 +80,7 @@ const commands = (as: AccessStub) =>
   as.requests.filter((r) => r.method === 'POST' && r.key !== undefined);
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);

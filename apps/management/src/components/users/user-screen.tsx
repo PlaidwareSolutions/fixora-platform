@@ -25,12 +25,16 @@ import {
   changePermission,
   offerableRoles,
   pathOf,
+  shortId,
 } from '../../lib/users/rules';
 import { readAssignments, readProposals, readRoles, readUser } from '../../lib/users/users-api';
+import { plainName } from '../../lib/plain';
+import { dayText, whenText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Empty, Reading, ScreenHead, TableWrap } from '../common/screen';
+import { STATUS_TONE } from './access-screen';
 import {
   AccountStepForm,
   AssignForm,
@@ -171,6 +175,10 @@ export function UserScreen({ userId }: { readonly userId: string }) {
   const user = data?.user;
   const self = user !== undefined && user.user_id === shell.userId;
   const open = user !== undefined && user.status !== 'CLOSED' && !user.erased;
+  const revocable =
+    user?.role_assignments.filter((assignment) =>
+      holds(permissions, changePermission(assignment.role_kind, 'revoke')),
+    ) ?? [];
   const steps =
     user === undefined
       ? []
@@ -184,20 +192,16 @@ export function UserScreen({ userId }: { readonly userId: string }) {
 
   return (
     <>
-      <p>
-        <Link href="/manage/access">All accounts</Link>
-      </p>
-      <h1>
-        Account <code>{userId}</code>
-      </h1>
-      <NotForRealData />
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the account again
-        </button>
-      </p>
+      <ScreenHead
+        back={{ href: '/manage/access', label: 'All accounts' }}
+        kind={self ? 'Your own account' : 'Account'}
+        title={`Account ${shortId(userId)}`}
+        code={userId}
+        lead="Its state, the roles it holds, and what can be changed on it."
+        again={{ label: 'Read the account again', onClick: refresh, disabled: reading }}
+      />
       {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
-      {state.phase === 'loading' ? <p role="status">Reading the account.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the account.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -217,16 +221,28 @@ export function UserScreen({ userId }: { readonly userId: string }) {
       ) : null}
       {user === undefined ? null : (
         <>
-          <dl>
-            <dt>Status</dt>
-            <dd data-testid="account-status">
-              {STATUS_TEXT[user.status]}
-              {user.erased ? ' (personal data erased)' : ''}
-            </dd>
-            <dt>Status since</dt>
-            <dd>{user.status_changed_at.slice(0, 16).replace('T', ' ')} UTC</dd>
-            <dt>Created</dt>
-            <dd>{user.created_at.slice(0, 10)}</dd>
+          <dl className="pairs">
+            <div>
+              <dt>Status</dt>
+              <dd>
+                <span
+                  className="chip"
+                  data-testid="account-status"
+                  data-tone={STATUS_TONE[user.status]}
+                >
+                  {STATUS_TEXT[user.status]}
+                  {user.erased ? ' (personal data erased)' : ''}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Status since</dt>
+              <dd>{whenText(user.status_changed_at)}</dd>
+            </div>
+            <div>
+              <dt>Created</dt>
+              <dd>{dayText(user.created_at)}</dd>
+            </div>
           </dl>
           {self ? (
             <p className="notice" data-testid="self-note">
@@ -235,88 +251,98 @@ export function UserScreen({ userId }: { readonly userId: string }) {
             </p>
           ) : null}
 
-          <h2>Roles held now</h2>
+          <div className="section-title">
+            <h2>Roles held now</h2>
+          </div>
           {user.role_assignments.length === 0 ? (
-            <p>No role.</p>
+            <Empty icon="key" title="No role." />
           ) : (
-            <table>
-              <caption>Active role assignments</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Role</th>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Scope</th>
-                  <th scope="col">Since</th>
-                </tr>
-              </thead>
-              <tbody>
-                {user.role_assignments.map((assignment) => (
-                  <tr key={assignment.role_assignment_id} data-assignment={assignment.role_key}>
-                    <th scope="row">{assignment.role_key}</th>
-                    <td>
-                      {assignment.role_kind}
-                      {pathOf(assignment.role_kind) === 'two_person' ? ' (two-person changes)' : ''}
-                    </td>
-                    <td>{assignmentScopeText(assignment.scope, names)}</td>
-                    <td>{assignment.assigned_at.slice(0, 10)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ul className="rows" aria-label="Active role assignments">
+              {user.role_assignments.map((assignment) => (
+                <li key={assignment.role_assignment_id} data-assignment={assignment.role_key}>
+                  <span className="icon-chip" data-icon="key" aria-hidden="true" />
+                  <div className="row-text">
+                    <span className="row-title">{plainName(assignment.role_key)}</span>
+                    <code className="raw">{assignment.role_key}</code>
+                    <span className="row-note">
+                      For {assignmentScopeText(assignment.scope, names)}, since{' '}
+                      {dayText(assignment.assigned_at)}.
+                    </span>
+                  </div>
+                  <span className="chip">
+                    {plainName(assignment.role_kind)}
+                    {pathOf(assignment.role_kind) === 'two_person' ? ' (two-person changes)' : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
 
           {data?.proposals === undefined || data.proposals.length === 0 ? null : (
             <section aria-labelledby="pending-heading" data-testid="pending">
-              <h2 id="pending-heading">Waiting for a second person</h2>
-              <ul>
+              <div className="section-title">
+                <h2 id="pending-heading">Waiting for a second person</h2>
+                <Link href="/manage/access">Approve or decline on the accounts page</Link>
+              </div>
+              <ul className="rows">
                 {data.proposals.map((request) => (
                   <li key={request.role_change_request_id}>
-                    {request.kind === 'assign' ? 'Give' : 'Take away'} {request.role_key}, proposed{' '}
-                    {request.proposed_at.slice(0, 10)}.
+                    <div className="row-text">
+                      <span className="row-title">
+                        {request.kind === 'assign' ? 'Give' : 'Take away'}{' '}
+                        {plainName(request.role_key)}
+                      </span>
+                      <code className="raw">{request.role_key}</code>
+                      <span className="row-note">Proposed {dayText(request.proposed_at)}.</span>
+                    </div>
+                    <span className="chip" data-tone="wait">
+                      Waiting
+                    </span>
                   </li>
                 ))}
               </ul>
-              <p>
-                Approve or decline these on <Link href="/manage/access">the accounts page</Link>.
-              </p>
             </section>
           )}
 
           {context === undefined || user.erased ? null : (
             <section aria-labelledby="change-heading" data-testid="changes">
-              <h2 id="change-heading">Change this account</h2>
+              <div className="section-title">
+                <h2 id="change-heading">Change this account</h2>
+              </div>
               {data?.proposalsCut === true ? (
                 <p className="notice" data-testid="proposals-cut">
                   More staff role changes are waiting than this page reads: one for this account may
                   not be listed above, and proposing it again is refused.
                 </p>
               ) : null}
-              {user.role_assignments
-                .filter((assignment) =>
-                  holds(permissions, changePermission(assignment.role_kind, 'revoke')),
-                )
-                .map((assignment) => (
-                  <RevokeForm
-                    key={assignment.role_assignment_id}
-                    context={context}
-                    assignment={assignment}
-                    markets={names}
-                  />
-                ))}
-              {data?.roles === undefined || !open ? null : offerable.length === 0 ? (
-                <p data-testid="no-offerable-role">
+              {(data?.roles !== undefined && open && offerable.length > 0) ||
+              revocable.length > 0 ? (
+                <Changes label="Roles">
+                  {data?.roles === undefined || !open || offerable.length === 0 ? null : (
+                    <AssignForm
+                      context={context}
+                      user={user}
+                      roles={offerable}
+                      markets={markets ?? []}
+                    />
+                  )}
+                  {revocable.map((assignment) => (
+                    <RevokeForm
+                      key={assignment.role_assignment_id}
+                      context={context}
+                      assignment={assignment}
+                      markets={names}
+                    />
+                  ))}
+                </Changes>
+              ) : null}
+              {data?.roles === undefined || !open || offerable.length > 0 ? null : (
+                <p className="help" data-testid="no-offerable-role">
                   No role from the catalog can be given here with your access.
                 </p>
-              ) : (
-                <AssignForm
-                  context={context}
-                  user={user}
-                  roles={offerable}
-                  markets={markets ?? []}
-                />
               )}
               {open && data?.roles?.roles.some((role) => role.scope_type === 'organization') ? (
-                <p className="notice">
+                <p className="help">
                   Organization roles are not given here: they come with a membership of the
                   organization.
                 </p>
@@ -326,10 +352,14 @@ export function UserScreen({ userId }: { readonly userId: string }) {
 
           {context === undefined || steps.length === 0 ? null : (
             <section aria-labelledby="state-heading" data-testid="account-steps">
-              <h2 id="state-heading">Account state</h2>
-              {steps.map((step) => (
-                <AccountStepForm key={step} context={context} user={user} step={step} />
-              ))}
+              <div className="section-title">
+                <h2 id="state-heading">Account state</h2>
+              </div>
+              <Changes label="Account state">
+                {steps.map((step) => (
+                  <AccountStepForm key={step} context={context} user={user} step={step} />
+                ))}
+              </Changes>
             </section>
           )}
 
@@ -337,38 +367,51 @@ export function UserScreen({ userId }: { readonly userId: string }) {
           user.erased ||
           !holds(permissions, USER_CONTACT_REVEAL_PERMISSION) ? null : (
             <section aria-labelledby="contact-heading">
-              <h2 id="contact-heading">Contact addresses</h2>
-              <RevealForm context={context} userId={user.user_id} />
+              <div className="section-title">
+                <h2 id="contact-heading">Contact addresses</h2>
+              </div>
+              <Changes label="Contact addresses">
+                <RevealForm context={context} userId={user.user_id} />
+              </Changes>
             </section>
           )}
 
           {data?.history === undefined ? null : (
             <section aria-labelledby="history-heading">
-              <h2 id="history-heading">Role history</h2>
-              <table data-testid="history">
-                <caption>
-                  Role assignments of this account, ended ones included
-                  {data.history.next_after === null ? '' : ' (the first page only)'}
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Role</th>
-                    <th scope="col">Scope</th>
-                    <th scope="col">From</th>
-                    <th scope="col">To</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.history.role_assignments.map((assignment) => (
-                    <tr key={assignment.role_assignment_id}>
-                      <th scope="row">{assignment.role_key}</th>
-                      <td>{assignmentScopeText(assignment.scope, names)}</td>
-                      <td>{assignment.assigned_at.slice(0, 10)}</td>
-                      <td>{assignment.revoked_at?.slice(0, 10) ?? 'now'}</td>
+              <div className="section-title">
+                <h2 id="history-heading">Role history</h2>
+              </div>
+              <TableWrap label="Role history">
+                <table data-testid="history">
+                  <caption>
+                    Role assignments of this account, ended ones included
+                    {data.history.next_after === null ? '' : ' (the first page only)'}
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Role</th>
+                      <th scope="col">Scope</th>
+                      <th scope="col">From</th>
+                      <th scope="col">To</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {data.history.role_assignments.map((assignment) => (
+                      <tr key={assignment.role_assignment_id}>
+                        <th scope="row">
+                          {plainName(assignment.role_key)}{' '}
+                          <code className="raw">{assignment.role_key}</code>
+                        </th>
+                        <td>{assignmentScopeText(assignment.scope, names)}</td>
+                        <td>{dayText(assignment.assigned_at)}</td>
+                        <td>
+                          {assignment.revoked_at === null ? 'now' : dayText(assignment.revoked_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
             </section>
           )}
         </>

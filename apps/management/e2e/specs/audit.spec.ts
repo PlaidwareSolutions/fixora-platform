@@ -23,6 +23,8 @@ import {
   signInWithEmailCode,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 
 /**
@@ -52,6 +54,7 @@ const lists = (as: AuditStub) => as.requestsTo(/^GET \/api\/v1\/manage\/audit$/)
 const reveals = (as: AuditStub) => as.requestsTo(/^POST \/api\/v1\/manage\/audit\/.+\/reveal$/);
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);

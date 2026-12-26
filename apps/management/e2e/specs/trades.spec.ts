@@ -1,6 +1,14 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  axe,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+  openAll,
+  openPanel,
+} from '../fixtures';
 import {
   NO_TRADES_ME,
   RETIRED_SKILL_ID,
@@ -32,6 +40,7 @@ const panel = (page: Page, id: string): Locator => page.locator(`[data-action="$
 const posts = (ts: TradesStub) => ts.requests.filter((r) => r.method === 'POST');
 
 async function review(page: Page, id: string): Promise<Locator> {
+  await openPanel(page, id);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
   await expect(statement).toBeVisible();
@@ -47,6 +56,7 @@ async function confirm(page: Page, id: string): Promise<void> {
 const ready = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Trades and skills' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Trade: PLUMBING' })).toBeVisible();
+  await openAll(page);
 };
 
 const trade = (page: Page, code: string): Locator => page.locator(`[data-trade="${code}"]`);

@@ -22,6 +22,7 @@ import {
   valueText,
   valuesOf,
 } from '../../lib/policies/values';
+import { plainName, plainParts } from '../../lib/plain';
 import { instantText, windowOf } from '../../lib/policies/window';
 import {
   Command,
@@ -248,9 +249,12 @@ function ParameterField({
   return (
     <fieldset className="parameter" data-parameter={name}>
       <legend>
-        <code>{name}</code> ({KIND_TEXT[kind]})
+        {plainName(name)}{' '}
+        <code className="raw">
+          {name}, {KIND_TEXT[kind]}
+        </code>
       </legend>
-      <div>
+      <div className="choices">
         <input
           type="radio"
           id={`${id}-mode-value`}
@@ -288,7 +292,7 @@ function ParameterField({
           />
         </>
       ) : kind === 'boolean' ? (
-        <div role="radiogroup" aria-label={`Value of ${name}`}>
+        <div className="choices" role="radiogroup" aria-label={`Value of ${name}`}>
           <input
             type="radio"
             id={`${id}-yes`}
@@ -470,21 +474,27 @@ export function VersionForm({
           its author (in Development a sole administrator may approve with a recorded reason) and
           activated. No existing version is changed.
         </p>
-        <dl>
-          <dt>Scope</dt>
-          <dd data-testid={`${id}-scope-text`}>{scopeText(scope.node, options.names)}</dd>
+        <dl className="pairs">
+          <div>
+            <dt>Scope</dt>
+            <dd data-testid={`${id}-scope-text`}>{scopeText(scope.node, options.names)}</dd>
+          </div>
           {names.map((name) => (
             <div key={name}>
               <dt>
-                <code>{name}</code>
+                {plainName(name)} <code className="raw">{name}</code>
               </dt>
               <dd data-testid={`${id}-value-text-${name}`}>{valueText(values[name])}</dd>
             </div>
           ))}
-          <dt>In force from</dt>
-          <dd>{instantText(window.from, 'when it is activated')}</dd>
-          <dt>Until</dt>
-          <dd>{instantText(window.to, 'no end')}</dd>
+          <div>
+            <dt>In force from</dt>
+            <dd>{instantText(window.from, 'when it is activated')}</dd>
+          </div>
+          <div>
+            <dt>Until</dt>
+            <dd>{instantText(window.to, 'no end')}</dd>
+          </div>
         </dl>
       </>
     ) : null;
@@ -497,7 +507,7 @@ export function VersionForm({
       reportAs="create_policy_version"
       operation="createPolicyVersion"
       reason={null}
-      title={`Create a draft version of ${policyName}`}
+      title={`Create a draft version of ${plainParts(policyName).name}`}
       level={2}
       statement={statement}
       valid={valid}
@@ -648,48 +658,54 @@ export function VersionForm({
       </fieldset>
       <fieldset>
         <legend>When it is in force (optional)</legend>
-        <p className="notice">
+        <p className="help">
           Times are in your browser&apos;s time zone and sent in UTC. Leave both empty to take
           effect when it is activated.
         </p>
-        <label htmlFor={`${id}-from`}>From</label>
-        <input
-          id={`${id}-from`}
-          type="datetime-local"
-          value={from}
-          aria-invalid={fromDescribedBy === undefined ? undefined : true}
-          aria-describedby={fromDescribedBy}
-          onChange={(event) => {
-            setFrom(event.target.value);
-          }}
-        />
-        {!window.ok && window.field === 'effective_from' ? (
-          <p className="field-error" id={`${id}-from-problem`}>
-            {window.problem}
-          </p>
-        ) : null}
-        {marked('effective_from') ? (
-          <ServerMark id={`${id}-from-server`} text="The server did not accept this start." />
-        ) : null}
-        <label htmlFor={`${id}-to`}>Until</label>
-        <input
-          id={`${id}-to`}
-          type="datetime-local"
-          value={to}
-          aria-invalid={toDescribedBy === undefined ? undefined : true}
-          aria-describedby={toDescribedBy}
-          onChange={(event) => {
-            setTo(event.target.value);
-          }}
-        />
-        {!window.ok && window.field === 'effective_to' ? (
-          <p className="field-error" id={`${id}-to-problem`}>
-            {window.problem}
-          </p>
-        ) : null}
-        {marked('effective_to') ? (
-          <ServerMark id={`${id}-to-server`} text="The server did not accept this end." />
-        ) : null}
+        <div className="fields">
+          <div>
+            <label htmlFor={`${id}-from`}>From</label>
+            <input
+              id={`${id}-from`}
+              type="datetime-local"
+              value={from}
+              aria-invalid={fromDescribedBy === undefined ? undefined : true}
+              aria-describedby={fromDescribedBy}
+              onChange={(event) => {
+                setFrom(event.target.value);
+              }}
+            />
+            {!window.ok && window.field === 'effective_from' ? (
+              <p className="field-error" id={`${id}-from-problem`}>
+                {window.problem}
+              </p>
+            ) : null}
+            {marked('effective_from') ? (
+              <ServerMark id={`${id}-from-server`} text="The server did not accept this start." />
+            ) : null}
+          </div>
+          <div>
+            <label htmlFor={`${id}-to`}>Until</label>
+            <input
+              id={`${id}-to`}
+              type="datetime-local"
+              value={to}
+              aria-invalid={toDescribedBy === undefined ? undefined : true}
+              aria-describedby={toDescribedBy}
+              onChange={(event) => {
+                setTo(event.target.value);
+              }}
+            />
+            {!window.ok && window.field === 'effective_to' ? (
+              <p className="field-error" id={`${id}-to-problem`}>
+                {window.problem}
+              </p>
+            ) : null}
+            {marked('effective_to') ? (
+              <ServerMark id={`${id}-to-server`} text="The server did not accept this end." />
+            ) : null}
+          </div>
+        </div>
       </fieldset>
     </Command>
   );

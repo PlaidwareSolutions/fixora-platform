@@ -1,6 +1,14 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  axe,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+  openAll,
+  openPanel,
+} from '../fixtures';
 import {
   ADMIN_ME,
   COMMUNITY_ID,
@@ -35,6 +43,7 @@ const listReads = (gs: GeographyStub): number =>
   gs.requestsTo(/^GET \/api\/v1\/manage\/markets$/).length;
 
 async function review(page: Page, id: string): Promise<Locator> {
+  await openPanel(page, id);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
   await expect(statement).toBeVisible();
@@ -50,6 +59,7 @@ async function confirm(page: Page, id: string): Promise<void> {
 const ready = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Markets' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Fixture market' })).toBeVisible();
+  await openAll(page);
 };
 
 test.describe('the markets screen (FIX-MGMT-002)', () => {

@@ -17,6 +17,8 @@ import {
   signOut,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 
 /**
@@ -61,12 +63,14 @@ const homeReady = async (page: Page, state: string): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
   await expect(page.getByTestId('counts')).toHaveAttribute('data-state', state);
   await settled(page, READ_ALL);
+  await openAll(page);
 };
 
 const metricReady = async (page: Page, name: string): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('versions')).toBeVisible();
   await settled(page, READ_ONE);
+  await openAll(page);
 };
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -74,6 +78,7 @@ const trigger = (page: Page, id: string): Locator =>
   panel(page, id).getByRole('button', { name: 'Review and confirm' });
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await trigger(page, id).click();
   const statement = page.getByTestId(`${id}-statement`);

@@ -28,6 +28,8 @@ import {
   signOut,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
 
@@ -63,6 +65,7 @@ async function enter(page: Page, ai: AiStub, me: MeAnswer = AI_ME): Promise<Stub
 const ready = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'AI versions' })).toBeVisible();
   await expect(page.getByTestId('environment')).toHaveText('staging');
+  await openAll(page);
 };
 
 /** Signs out and in again as another staff member (the stub's actor and the server's list). */
@@ -78,6 +81,7 @@ async function switchPerson(page: Page, ai: AiStub, stubs: Stubs, userId: string
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);

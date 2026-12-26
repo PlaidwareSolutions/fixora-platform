@@ -21,6 +21,8 @@ import {
   signOut,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
 
@@ -63,12 +65,14 @@ const listReady = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Campaigns' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Audiences' })).toBeVisible();
   await settled(page, READ_LIST);
+  await openAll(page);
 };
 
 const oneReady = async (page: Page, name: string, state: string): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(page.getByTestId('state')).toHaveAttribute('data-state', state);
   await settled(page, READ_ONE);
+  await openAll(page);
 };
 
 /**
@@ -97,6 +101,7 @@ const trigger = (page: Page, id: string): Locator =>
   panel(page, id).getByRole('button', { name: 'Review and confirm' });
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await trigger(page, id).click();
   const statement = page.getByTestId(`${id}-statement`);
@@ -570,6 +575,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await page.getByRole('button', { name: READ_ONE }).click();
     await expect(page.getByText('The campaign could not be read again')).toBeVisible();
     await expect(page.getByTestId('versions').locator('tbody tr')).toHaveCount(1);
+    await openPanel(page, 'validate');
     await page.locator('#validate-reason').fill('Checked');
     await expect(trigger(page, 'validate')).toBeDisabled();
     await axe(page);

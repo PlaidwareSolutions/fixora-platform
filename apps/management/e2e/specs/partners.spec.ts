@@ -11,7 +11,15 @@ import {
   PARTNER_ID,
   PARTNER_READER_ME,
 } from '../ecosystem-stub';
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  axe,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+  openAll,
+  openPanel,
+} from '../fixtures';
 
 /**
  * The partners screen in a real browser (FIX-MGMT-009 D-14): sign in, the partner with its
@@ -41,6 +49,7 @@ const posts = (es: EcosystemStub) => es.requests.filter((r) => r.method === 'POS
 const I = `/api/v1/manage/integrations/${INTEGRATION_ID}`;
 
 async function review(page: Page, id: string): Promise<Locator> {
+  await openPanel(page, id);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
   await expect(statement).toBeVisible();
@@ -62,6 +71,7 @@ const ready = async (page: Page): Promise<void> => {
   await expect(
     page.getByRole('heading', { level: 4, name: 'Integration: scripted-webhook' }),
   ).toBeVisible();
+  await openAll(page);
 };
 
 const state = (page: Page): Locator =>
@@ -131,9 +141,11 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await run(page, `activate-${INTEGRATION_ID}`, 'The integration was activated');
     await expect(state(page)).toHaveText('ACTIVE');
 
+    await openPanel(page, `degrade-${INTEGRATION_ID}`);
     await page.getByLabel('Reason code to degrade scripted-webhook').fill('SLOW_ANSWERS');
     await run(page, `degrade-${INTEGRATION_ID}`, 'Degrade: done');
     await expect(state(page)).toHaveText('DEGRADED');
+    await openPanel(page, `recover-${INTEGRATION_ID}`);
     await page.getByLabel('Reason code to recover scripted-webhook').fill('ANSWERS_NORMAL');
     await run(page, `recover-${INTEGRATION_ID}`, 'Recover: done');
     await expect(state(page)).toHaveText('ACTIVE');
@@ -148,6 +160,7 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await page.getByLabel('Reference to retire').selectOption(old);
     await run(page, rotate, 'credential references were changed');
 
+    await openPanel(page, `disable-${INTEGRATION_ID}`);
     await page.getByLabel('Reason code to disable scripted-webhook').fill('TEST_FINISHED');
     const disable = await review(page, `disable-${INTEGRATION_ID}`);
     await expect(disable).toContainText('core journeys');

@@ -76,7 +76,7 @@ const SCREENS: readonly Screen[] = [
   {
     name: 'policy',
     path: `/manage/policies/${encodeURIComponent(VETO)}`,
-    heading: `Policy ${VETO}`,
+    heading: 'Deletion veto window',
     me: POLICY_ADMIN_ME,
     // the policy pages need only the entry key: an account in the shell can always read them
     refusedMe: undefined,
