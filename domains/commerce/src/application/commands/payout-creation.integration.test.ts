@@ -430,10 +430,11 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
 
     test('G-COM-002-31: a capture the provider refuses is told apart from its silence, and apart again once a person has it', async () => {
       const seeded = await seedCapture(10_000n);
-      const refuse = () =>
+      const refuse = () => {
         fake.scripts.getPaymentStatus.script(
           scriptedFailure(PROVIDER_REJECTED, 'getPaymentStatus'),
         );
+      };
       refuse();
       expect((await run(SOON)).outcomes).toEqual({ failed: 1, fee_read_refused: 1 });
       refuse();
