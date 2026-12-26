@@ -125,6 +125,7 @@ No route, migration, contract, event, permission, system actor or ADR is needed.
 | **G-VS-011-7** | The deployed worker cannot deliver a campaign in any mode. **Its own HIGH row (L4)**: a non-production fixture composition of `fixora-worker`, refused in production at start, fixtures named `*.fixture-*` and listed in the run record. **Part 2 gate** | **gate** |
 | **G-VS-011-8** | No email reaches a sender (`QUIET_HOURS_UNCONFIGURED`, OD-W7-10; also OD-W7-15, OD-W9-23, H-9, OD-W9-22): the link in an email is not evidenced in Part 1, and in Part 2 unless email exists (C4). Taken: in-app token over a real notice | taken; not evidenced |
 | **G-VS-011-9** | Growth reads the reminded recipients of a home (`listSentRecipientsOfProperty`) without an index on `growth.campaign_recipients (property_id)`, once for every service request and completed job. Remedy: an expand migration adding it. **Deadline: before marketing is switched on for real people.** Registered in the wave register | open |
+| **G-VS-011-10** | The home's archived state and its region's state are read when the audience is evaluated, not again at the send (section 11.2). No rule is broken; whether a reminder should still go is a product question. Taken: as built; nobody real is reached while promotions are closed | open (owner) |
 
 ## 6. Test matrix (Part 1)
 
@@ -319,7 +320,7 @@ Read from the code of `main` `2a9f95abd`. Tests, this plan and the requirement c
 
 | Box | Proven before | Missing | Done here |
 | --- | --- | --- | --- |
-| 1. Each recheck broken once, the named test failing | B1 to B16 (section 9.1): 16 breaks | The rechecks B1 to B16 do not name; five had no test that failed | 82 breaks (11.2); nine tests for the five |
+| 1. Each recheck broken once, the named test failing | B1 to B16 (section 9.1): 16 breaks | The rechecks B1 to B16 do not name; five had no test that failed | 83 breaks (11.2); ten tests, nine of them for the five |
 | 2. Part 2 on Staging | Nothing | The Staging run (section 8) | Nothing; not claimed |
 | 3. No real person reached unless OD-W9-03 and OD-W9-22 allow it | Off by default, `test` refused in Production, `live` refused, each on its own; the deployed worker refuses (test 12) | One test over every environment and its real variables; a worker in `test` mode without the fixtures | 11.3. The run record is still to be written |
 | 4. The completion record lists the measures | A list from 2026-12-02, partly out of date | The completion record | A list prepared (11.4); the record is not claimed |
@@ -357,7 +358,8 @@ Each line was broken alone, the tests were run, and the line was put back. The f
 | The policy cannot be read (1) | **New**: "the promotional policy cannot be read: nothing is sent ..." |
 | One decision at a time per person (1) | **New**: "two campaigns for one person are decided one after the other ..." |
 | The contact read fails; an unknown consent word; a preference never set (3) | `application.test.ts` |
-| An email preference from before the switch-on (1) | `provider-outage-drill.integration.test.ts` |
+| An email preference from before the switch-on: the shared rule (1) | `email-channel.integration.test.ts`, "G-HO-017-2" |
+| The same rule left out of the promotional recheck only (1) | **New** (review of #934): `unsubscribe.integration.test.ts`, "a promotional email rechecks the switch-on" |
 | Request: erasure under way; already recorded (2) | `promotional.integration.test.ts`, D-14 and D-3 |
 | Request: a template not marked promotional (1) | **New**: "a template of the campaign that is not marked promotional is never used" |
 | An unsubscribe waits for a send in flight (1) | `unsubscribe.integration.test.ts`, "two links of one person used at the same moment" |
@@ -367,7 +369,7 @@ Each line was broken alone, the tests were run, and the line was put back. The f
 
 **No product fault was found.** With the retry branch broken, the domain rule `resendNotification` still refuses the send; the new test fails because the notice is then never ended. Without the second read, the send is refused as too old and nobody is contacted.
 
-**Two facts, not changed.** (a) The home's region and archived state are checked at the evaluation, not again at the send; Constitution section 24 names consent, preference, suppression and frequency. (b) Growth reads no suppression list, so its `SUPPRESSION_LISTED` answer is never reached; Engagement's recheck decides (L2, G-VS-011-2, still for the owner to ratify).
+**Two facts, not changed.** (a) The home's region and archived state are checked at the evaluation, not again at the send; Constitution section 24 names consent, preference, suppression and frequency. So a home archived, or a region closed, during a pause still gets its reminder (G-VS-011-10, a product question). (b) Growth reads no suppression list, so its `SUPPRESSION_LISTED` answer is never reached; Engagement's recheck decides (L2, G-VS-011-2, still for the owner to ratify).
 
 ### 11.3 Closed by default in every environment
 
