@@ -364,6 +364,46 @@ describe('the update controller', () => {
     expect(loads).toEqual(['reload', 'stop', 'reload']);
   });
 
+  it('a hold entered while the first reload hangs defers the reload asked again until it ends (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, timers, loads, reports } = await setup();
+    registration.newBuild();
+    updates.apply();
+    timers[0]?.();
+    updates.setHeld(true);
+    container.controllerChanged();
+    // nothing is cancelled either: that would fail a request the page is sending
+    expect(loads).toEqual(['reload']);
+    expect(reports).not.toContain('error:pwa_update_failed:reload_retried');
+    updates.setHeld(false);
+    expect(loads).toEqual(['reload', 'stop', 'reload']);
+    expect(reports).toContain('error:pwa_update_failed:reload_retried');
+    // once only
+    container.controllerChanged();
+    updates.setHeld(true);
+    updates.setHeld(false);
+    expect(loads).toHaveLength(3);
+  });
+
+  it('words held only in this tab defer the reload asked again until they are gone (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, timers, loads, reports } = await setup();
+    registration.newBuild();
+    updates.apply();
+    timers[0]?.();
+    updates.setWordsHeld(true);
+    container.controllerChanged();
+    // nothing is cancelled either: that would fail a request the page is sending
+    expect(loads).toEqual(['reload']);
+    expect(reports).not.toContain('error:pwa_update_failed:reload_retried');
+    updates.setWordsHeld(false);
+    expect(loads).toEqual(['reload', 'stop', 'reload']);
+    expect(reports).toContain('error:pwa_update_failed:reload_retried');
+    // once only
+    container.controllerChanged();
+    updates.setWordsHeld(true);
+    updates.setWordsHeld(false);
+    expect(loads).toHaveLength(3);
+  });
+
   it('an ordinary takeover reloads without cancelling anything (G-HO-018-FLAKE-2)', async () => {
     const { updates, registration, container, loads } = await setup();
     registration.newBuild();

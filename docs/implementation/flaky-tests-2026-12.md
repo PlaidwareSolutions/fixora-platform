@@ -99,9 +99,14 @@ stayed on "applying".
 
 **Fix:** the page cancels the pending load (`window.stop()`) before it asks again, in
 `update-controller.ts` and `start.ts` of the homeowner and the technician app.
+The reload asked again follows the hold like every other reload: when the person has moved to a
+critical page meanwhile (or, technician, the tab holds words the device does not), nothing is
+cancelled or reloaded until that ends. The page recovers when the new build takes control; if that
+never happens, or the second load hangs too, it stays on "applying".
 
 **Tests:** one unit case per app for the order (cancel, then reload) and one that an ordinary
-takeover cancels nothing; one browser case that makes the hang itself, so it does not depend on
-hitting the takeover moment. The test that failed in CI also now waits until the watching tab shows
+takeover cancels nothing; unit cases for each hold; two homeowner browser cases (the reload is
+replaced; it waits for a critical page). The browser cases simulate the hang and the takeover, so they
+do not depend on hitting that moment; that the real stall recovers rests on the local probe. The test that failed in CI also now waits until the watching tab shows
 the waiting build before the other tab applies it. No time limit was raised and nothing is retried or
 skipped.

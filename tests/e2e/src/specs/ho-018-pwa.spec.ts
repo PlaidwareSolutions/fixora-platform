@@ -98,6 +98,20 @@ const blockTakeover = (page: Page) =>
     ServiceWorker.prototype.postMessage = () => undefined;
   });
 
+/** The next load of `/support` is never answered; later ones are. */
+async function hangFirstReload(page: Page): Promise<{ asked: number }> {
+  // Playwright cannot hold a request the worker makes, so this tab's loads go past the worker
+  const session = await page.context().newCDPSession(page);
+  await session.send('Network.enable');
+  await session.send('Network.setBypassServiceWorker', { bypass: true });
+  const loads = { asked: 0 };
+  await page.route(/\/support$/, async (route) => {
+    loads.asked += 1;
+    if (loads.asked > 1) await route.continue();
+  });
+  return loads;
+}
+
 const updateNotice = (page: Page) => page.locator('[data-pwa="update"]');
 
 /** A case ready for capture: consent granted and the people question confirmed through the API. */
@@ -462,11 +476,10 @@ test.describe('the update flow (AC-2)', () => {
 
   // G-HO-018-FLAKE-2: a request from any open page in the takeover moment stalls the takeover; the
   // bounded wait then reloads, that load hangs on the stopped old worker, and the new worker takes
-  // control while it is pending. The hang is made here (the first reload is never answered), so the
-  // case does not depend on hitting that moment.
+  // control while it is pending. Both are simulated here (the first reload is never answered and the
+  // takeover is a dispatched event), so the cases do not depend on hitting that moment.
   test('a reload that hangs while the new build takes over is replaced, so the page still loads', async ({
     page,
-    context,
   }) => {
     await controlled(page, '/support');
     await deployNextBuild(page);
@@ -474,35 +487,60 @@ test.describe('the update flow (AC-2)', () => {
     await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
     await setMarker(page, 'before update');
     await blockTakeover(page);
-    // Playwright cannot hold a request the worker makes, so this tab's loads go past the worker
-    const session = await context.newCDPSession(page);
-    await session.send('Network.enable');
-    await session.send('Network.setBypassServiceWorker', { bypass: true });
-    let asked = 0;
-    await page.route(/\/support$/, async (route) => {
-      asked += 1;
-      if (asked > 1) await route.continue();
-    });
-    // the takeover arrives just after that reload was asked for (set up in the page beforehand:
-    // Playwright runs nothing in a tab whose load is pending)
+    const loads = await hangFirstReload(page);
+    // Playwright runs nothing in a tab whose load is pending: the page is told beforehand
     await page.evaluate(() => {
-      window.addEventListener(
-        'beforeunload',
-        () => {
-          setTimeout(
-            () => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')),
-            100,
-          );
-        },
-        { once: true },
-      );
+      const takeover = () => navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+      window.addEventListener('beforeunload', () => setTimeout(takeover, 100), { once: true });
     });
     await Promise.all([
       page.waitForEvent('load'),
       page.getByRole('button', { name: 'Update now' }).click(),
     ]);
     expect(await marker(page)).toBe('reloaded');
-    expect(asked).toBe(2);
+    expect(loads.asked).toBe(2);
+  });
+
+  test('the replacing reload waits while the person is on a critical page, and happens when they leave it', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await controlled(page, '/support');
+    await deployNextBuild(page);
+    await page.goto('/support');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
+    await setMarker(page, 'before update');
+    await blockTakeover(page);
+    await hangFirstReload(page);
+    // while the reload hangs: into a critical page, the takeover, a second there, and out again
+    await page.evaluate(() => {
+      const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const state = () =>
+        document.querySelector('[data-pwa="update"]')?.getAttribute('data-pwa-state') ?? 'gone';
+      const follow = (path: string) =>
+        document.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)?.click();
+      const steps = async () => {
+        follow('/account/privacy');
+        while (state() !== 'applying_held') await wait(20);
+        navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+        await wait(1_000);
+        const kept = (window as unknown as { marker?: string }).marker;
+        sessionStorage.setItem('e2e-held', `${location.pathname} ${state()} ${String(kept)}`);
+        follow('/support');
+      };
+      window.addEventListener('beforeunload', () => setTimeout(() => void steps(), 0), {
+        once: true,
+      });
+    });
+    await Promise.all([
+      page.waitForEvent('load'),
+      page.getByRole('button', { name: 'Update now' }).click(),
+    ]);
+    expect(await page.evaluate(() => sessionStorage.getItem('e2e-held'))).toBe(
+      '/account/privacy applying_held before update',
+    );
+    expect(await marker(page)).toBe('reloaded');
   });
 });
 
