@@ -1500,6 +1500,78 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         },
       );
 
+      /** G-COM-002-29, not solved: these two tests show the state as it is; whoever solves it changes them. */
+      test('a real dispute of a partly refunded payment: the waiting refund cannot be ended, only the open item of the dispute holds it back', async () => {
+        const job = seedJob(world);
+        const { charge, reference, evt } = refs();
+        const paymentId = await captured(job, charge);
+        await refund(paymentId, 500n);
+        const second = await askRefund(paymentId, 600n);
+        const asked = followUpOf(second);
+        fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+        await app.providerCalls.advance(asked);
+        await dispute(evt, { reference, charge, stage: 'CLOSED_LOST', amount: job.price });
+        expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('PARTIALLY_REFUNDED');
+        const before = fake.scripts.refund.callCount;
+        expect(await readAgain(paymentId, asked.operationId)).toMatchObject({ resolved: false });
+        expect(fake.scripts.refund.callCount).toBe(before);
+
+        const items = await openItems(paymentId);
+        const own = items.find((item) => item.kind === 'PROVIDER_NOT_APPLIED');
+        if (own === undefined) throw new Error('the refund has no item');
+        expect((await appRejection(close(paymentId, own))).details).toEqual({
+          reason: 'INTENT_OPEN',
+        });
+        const { version } = await app.queries.getPaymentAsStaff(paymentId);
+        const withdrawn = inTx((tx) =>
+          app.commands.withdrawUnsentRefund(tx, {
+            actor: person(STAFF),
+            paymentId,
+            refundId: String(second.data.refund_id),
+            expectedVersion: version,
+            reason: 'the bank gave the money back',
+          }),
+        );
+        expect((await appRejection(withdrawn)).details).toEqual({
+          precondition: 'REFUND_SENT',
+        });
+        expect(items.filter((item) => item.kind !== 'PROVIDER_NOT_APPLIED')).not.toEqual([]);
+        sentUnder.splice(0);
+      });
+
+      /** G-COM-002-32, not solved. */
+      test('sent again and paid while a dispute is being recorded: once the old item is closed, nothing says the money went out', async () => {
+        const job = seedJob(world);
+        const { charge, reference, evt } = refs();
+        const paymentId = await captured(job, charge);
+        const asked = followUpOf(await askRefund(paymentId, 500n));
+        fake.scripts.refund.script(
+          scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'),
+          answer('SUCCEEDED', `re_${evt}`, usd(500n)),
+        );
+        await app.providerCalls.advance(asked);
+        const { gateway, payouts } = fake.providers;
+        const providers = registerPaymentProviders({
+          gateway: Object.freeze({
+            ...gateway,
+            refund: async (...args: Parameters<typeof gateway.refund>) => {
+              await dispute(evt, { reference, charge, stage: 'OPENED', amount: job.price });
+              return gateway.refund(...args);
+            },
+          }),
+          payouts,
+        });
+        await composeFor(db(), world, providers).providerCalls.advance(asked);
+        expect(fake.scripts.refund.callCount).toBe(2);
+        expect(await kindsOf(paymentId)).toEqual(['DISPUTE_OPENED', 'PROVIDER_NOT_APPLIED']);
+        for (const item of await openItems(paymentId)) await close(paymentId, item);
+        expect(await openItems(paymentId)).toEqual([]);
+        expect(await app.queries.getPaymentAsStaff(paymentId)).toMatchObject({
+          state: 'DISPUTED',
+          refunds: [{ status: 'REQUESTED' }],
+        });
+      });
+
       test('the dispute is recorded after all: the open request is closed and never sent', async () => {
         const { job, charge, reference, evt, paymentId, asked } = await triedThenReported(1);
         await app.providerCalls.advance(asked);
@@ -1689,6 +1761,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       outcome: 'CONFIRMED',
       amount: usd(500n),
       echoedOperationId: null,
+      namedRequest: null,
       ask: { kind: 'NONE' },
       dispute: { stage: 'OPENED', disputedReference: input.charge },
       needsConfirmation: false,

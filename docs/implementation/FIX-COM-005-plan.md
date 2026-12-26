@@ -689,6 +689,51 @@ Tier HIGH. Test money only. No migration, state, event or permission. Rule: `doc
 
 The first breaking found two gaps (the answer's amount under an older alert, the payment's state); "also under an older alert ..." and "once the payment has moved on ..." were added for them.
 
-**Part 1 of 2.** A hold of another amount is only kept in sight by this change, not solved: box 4 stays open. This is register entry G-COM-005-15, which comes with the completion evidence (#781), like -16 and -17. Part 2 is a pull request of its own, on the reads that G-COM-005-13 keeps: Fixora reads at the provider that the wrong hold is gone, a named staff member confirms that read with a reason, the payment ends, and the homeowner may enter a card again. It needs an amendment to ADR-0019 PC-5.
+**Part 1 of 2.** A hold of another amount is only kept in sight by this change, not solved: box 4 stays open. This is register entry G-COM-005-15, which comes with the completion evidence (#781), like -16 and -17. Part 2 is the section after this one.
 
-**Limits.** A rejected charge can no longer be tried once its hold is 7 days old; its item then stays open (G-COM-005-14 covers a hold that is gone). Items closed before this change are not opened again. A raise of another amount is not covered. No command ends a charge or refund of another amount (G-COM-005-16). The staff list shows the 50 oldest open items, so items that cannot be closed may push newer ones out of sight; to settle with G-COM-005-16, before live keys. The button for `retryDeclinedCapture` on the Operations page is a pull request of its own (FIX-OPSW-008).
+**Limits.** A rejected charge can no longer be tried once its hold is 7 days old; its item then stays open (G-COM-005-14 covers a hold that is gone). Items closed before this change are not opened again. A raise of another amount is not covered. No command ends a charge or refund of another amount (G-COM-005-16). The staff list shows the 50 oldest open items, so items that cannot be closed may push newer ones out of sight; to settle with G-COM-005-16, before live keys. Also for G-COM-005-16: staff may close the alert of a charge declined once; when a report that it was charged arrives later and matches no attempt, the payment has no alert of its own, although every further try is refused. The report reaches a person in the list of unmatched reports, which does not name the payment (found by the review of part 1). The button for `retryDeclinedCapture` on the Operations page is a pull request of its own (FIX-OPSW-008).
+
+# Box 4, part 2: a hold of another amount than asked (G-COM-005-15, 2026-12-25, its own pull request)
+
+**The case.** Fixora asks for $300 and the provider holds $280. Part 1 only keeps that payment in sight. This part gives it an end: staff cancel the hold at the provider, `READ`, and `CONFIRM`; the payment ends and the homeowner enters a card again.
+
+| ID | Decision | Rejected |
+| --- | --- | --- |
+| H-1 | `ReconcilePayment` serves it, on the reads of G-COM-005-13 | A new command, or closing the item: both would rest on a person's word |
+| H-2 | Only "cancelled" counts. Still held, charged and failed reads are all nothing | Keeping "charged" as a finding: nobody may record a charge that was never asked for |
+| H-3 | The wrong hold must be exactly one, with a reference, by every kept answer (a pending one too) and every report together | Taking the newest report: a second hold would be left behind unseen |
+| H-4 | An open request counts only while its answer is lost. The confirmation closes it with a person | Closing it as applied: nothing was applied |
+| H-5 | The payment ends by the existing step for a hold that was never taken (`AUTH_FAILED`), with a reason of its own | A new state |
+| H-6 | A request whose hold a person confirmed as gone no longer stands in the way of a new card. That is read from the latest read (a newer one that shows the hold again counts) and the items | The item's time alone: request and item change in one transaction and get the same time |
+| H-7 | Fixora does not cancel the hold | An automatic cancel: it would be a new kind of call to the provider, not decided |
+| H-8 | A charge reported for this hold, before or after the read, refuses the confirmation (`CHARGE_REPORTED`) and every new card for the job. The payment gets an item at once, and the last one cannot be closed | A newer read, or a closed item, clears it: the read never shows a charge of another amount, so the card could be charged twice |
+| H-9 | A colleague's read that is newer than the confirmed one and shows nothing opens an item when the payment has ended | Not counting that read: a failed read would then pass as proof that the hold is gone |
+
+**Tests:** `wrong-hold.integration` (38) in Commerce, and in the payments package `calls.integration` ("a hold is read only for being gone").
+
+**Broken by hand, each caught and restored** (`wrong-hold.integration` unless named otherwise):
+
+| # | Broken | Test that failed |
+| --- | --- | --- |
+| H-1 | The finding not looked at; a report since the read ignored; whoever closed a conflict may confirm | "a person's word alone never ends it ..."; "a report of the hold since the read ..."; "whoever closed an alert ..." |
+| H-2 | "Charged" kept as a finding; the read gives a fact; the wrong question asked at the provider | `calls.integration`: "G-COM-005-15: a hold is read only for being gone ..." (all three) |
+| H-3 | The call's answer or the reports ignored; two holds accepted; the asked amount accepted | "two different holds, or one of the asked amount ..."; "a hold that only a report told of ..." |
+| H-4 | An open request counts always; it is left open | "a hold that only a report told of, its own answer lost ..." |
+| H-5 | A payment that no longer waits is read; the items stay open | "READ sees the hold gone and moves nothing ..." |
+| H-6 | The new card refused | "a hold that only a report told of, its own answer lost ..." |
+
+**After the first review of part 2 (2026-12-25).** One mistake: a report told of hold A while the request was out, and the request itself then answered "pending" about hold B. Only A was looked at, so the payment could end and a new card be held while B might still be made. Every kept answer now counts (H-3), and the test failed before the change ("the call's own answer is still pending ..."). The staff way of the runbook, a hold cancelled on the provider's dashboard, now has its own tests: reported before and after the read, with the request's own answer kept and lost. H-6 now looks at the latest read instead of the last one that found something. Not covered, before live keys: a second hold reported without the request or the first hold (G-COM-005-15). An answer that cannot be read ("pending" without a reference) counts as lost, as for every other call.
+
+**Joined with part 1.** The last item about a wrong hold cannot be closed by hand (`REQUEST_STUCK`); confirming the read closes it. For a charge that the provider's record shows as made, `CONFIRMATION_WAITING` is answered before `REQUEST_STUCK`, because it names the way out (`closed-charge.integration`).
+
+**Joined with the newer refund and charge steps, and with the rules of G-COM-002-22 and G-COM-002-23 (2026-12-25, later).** No rule of part 2 changed. Whether the provider's record showed a charge is asked in one place, `isChargeReported`; the second copy that the join brought is gone. Two tests are new. Another attempt of the same call answered the asked amount, or something nobody kept the amount of: nothing is read or ended. A job taken back while its payment waits on a wrong hold: the payment still ends, and no new card is held for that company. A cancellation at the provider still reaches this rule as a report about the hold, because only a release that Fixora itself asked for is reported as a release (G-COM-004-1). Broken by hand again after the join, seven rules, each caught: the finding, a report since the read, the amount and the hold another attempt named, the new card after a gone hold, whoever closed a conflict, and the charge the record shows. Later the same day the corrected charge step was joined (G-COM-005-21, `FEES_DIFFER`): a read and what it means are saved together, and the payer and members of the company may no longer ask either, also about a wrong hold (tested here).
+
+**After the independent review (2026-12-25).** Three findings, each reproduced by a test that failed first:
+
+- **A new card refused and nobody told (H-9).** Ana's read showed the hold gone. Bob asked again, Ana confirmed, and Bob's read then failed. The new card was refused, and every item was closed. The payment now gets an open item in the transaction that keeps Bob's read. A read asked before the confirmed one is older news and opens none.
+- **A reported charge was not looked at (H-8).** The provider reported the wrong hold as charged. The report names only the hold, so it joined no request: the payment could end and a new card be held. A charge reported without an amount counts too; a declined one does not. The sweep names the payment when the charge was reported before Fixora knew the hold, and opens no second item.
+- **A test was missing.** A report that names only the hold, when the request's own answer was lost.
+
+Broken by hand, eleven, each caught by `wrong-hold.integration`: no item for the unclear read; an older read opens one; the confirmation not refused; the new card not refused; the item closable; nobody told at receipt; the sweep not looking at the hold; the sweep opening a second item; a declined charge counting; the holds that answers and reports named not looked at; the hold's reference not looked at. Two of them were first not caught, and their tests were made sharper.
+
+**After the second review (2026-12-25).** Approved. One order is not covered and was not built here: the hold confirmed gone, a new card held, and only then the old hold reported as charged. The new payment can still be charged. It is registered as G-COM-005-24 and blocks live keys.

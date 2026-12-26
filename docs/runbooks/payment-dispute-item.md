@@ -22,14 +22,16 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 ## A refund that waits for the dispute
 
-While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first. If the dispute is real, do not refund: the bank may give the same money back.
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first.
+
+**If the dispute is real, do not refund:** the bank may give the same money back. **Keep the dispute's item open, also after the dispute has ended, and never use `READ` ("Send again what the provider did not take") on the refund.** The open item is all that holds the refund back: once it is closed, `READ` sends the refund, and the homeowner can get the money twice. Fixora has no way yet to give up a refund that was tried (G-COM-002-29). Tell the commerce lead.
 
 If there is no dispute, close the item about it. What comes next depends on the other open item, the one about the refund:
 
 | The refund's item | What it means | What you do |
 | --- | --- | --- |
 | It can be closed (`PROVIDER_CALL_NOT_SENT`) | The refund was never sent, and never will be | Close it and ask for the refund again |
-| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one |
+| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one. Afterwards, if a dispute came in while it was being sent, look at the provider whether the refund was paid: the item can still say that it was not taken (G-COM-002-32) |
 
 Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item and use `READ` on the refund. Maria gets her $120 once.
 
@@ -69,9 +71,9 @@ This is the rule while we use test money (Commerce specification, amendment of 2
 | What happened | What you can do |
 | --- | --- |
 | The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. If the payment's page shows no button for it, tell the commerce lead |
-| The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | Look at it at the provider and tell the commerce lead. No button ends it yet |
+| The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | A hold: see "The card was held for another amount than asked" below. A charge: look at it at the provider and tell the commerce lead |
 | The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
-| The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+| The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | It cannot be tried again. If the provider shows the card as charged, open the payment, press **Check with the provider**, then **Confirm that the card was charged**. That records the charge |
 
 **A refund made for another amount than asked** can be closed. While its item is open, nothing more of the payment can be refunded. Look at the provider first, tell the commerce lead what you saw, and close it. Fixora counts the amount that was asked, not the one that was paid.
 
@@ -133,6 +135,24 @@ A long reference number is sometimes refused by chance. Write only its last four
 
 1. **Look for open `PROVIDER_FACT_REFUSED` items about a dispute.** The version before this one (pull request #734) used that kind also for a dispute Fixora could not record. Their kind does not change. Treat each as `DISPUTE_NOT_RECORDED` above.
 2. **Replace all `fixora-worker` instances together.** An old worker does not know the new kind and refuses `RECONCILIATION_EXCEPTION_CREATED` events that carry it. Afterwards, look for failed deliveries of that event and send them again, as [Redelivering one event to one consumer](event-redelivery.md) describes.
+
+## The card was held for another amount than asked
+
+The payment waits for its hold (`AUTHORIZATION_PENDING`), and the provider shows a hold of another amount than the request. Fixora never uses that hold. Closing the item does not help.
+
+1. Open the hold at the provider. Cancel it there, or wait until it lapses. Fixora's page does not cancel it.
+2. On the payment's page, press **Check with the provider whether the hold is gone**. If the first answer about the hold was lost, the request is still open and that button is not there: press **Ask the provider what happened** instead. Then press **Refresh**. The page shows what the provider said, and when.
+3. When it says that the hold is gone, press **Confirm that the hold is gone**, with a reason. The payment ends, its items are closed, and the homeowner can enter a card again.
+
+If the page says no, it says why in words. The codes below are the server's:
+
+- **`NOTHING_TO_CONFIRM`:** the hold is still there, or Fixora could not see it. Go back to step 1.
+- **`CHARGE_REPORTED`:** the provider reported that this hold was charged, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
+- **`REPORT_DISAGREES`:** the provider reported the hold after you asked. Ask again and confirm the new read.
+- **`SECOND_PERSON_NEEDED`:** you closed an alert about conflicting answers on this request. Somebody else confirms.
+- **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.
+
+**The payment has ended, and an item "outcome not known" is open?** A colleague had asked the provider at about the same time, and that later answer did not show the hold gone. Until the item is closed, the homeowner cannot enter a card. Look at the hold at the provider. If it is gone, close the item. If it is still there, cancel it there first.
 
 ## An item that names no payment (`UNMATCHED_...`)
 

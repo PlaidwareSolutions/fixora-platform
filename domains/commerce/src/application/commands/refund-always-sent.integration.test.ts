@@ -9,7 +9,11 @@ import { readAuditEvents } from '@fixora/platform-audit/testing';
 import * as testing from '@fixora/platform-database/testing';
 import type { Transaction } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
+import {
+  latestClosedCallRead,
+  readPaymentWebhook,
+  registerPaymentProviders,
+} from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -34,10 +38,12 @@ import {
   followUpOf,
   newWorld,
   person,
+  runtimeFor,
   seedJob,
   seedProfile,
   usd,
 } from './application.test-support.js';
+import { requestInTheWay } from './earlier-requests.js';
 
 /**
  * G-COM-002-23: a refund gives money back, so it is sent whatever became of the work order. Before,
@@ -650,6 +656,43 @@ describe('G-COM-002-23: a refund is always sent', () => {
       );
       expect(fake.scripts.getPaymentStatus.callCount).toBe(reads + 1);
       expect(fake.scripts.refund.callCount).toBe(2);
+      expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
+    });
+
+    test('a read that shows a refund not paid is no proof, as it is for a hold that is gone (G-COM-005-15)', async () => {
+      const { id } = await captured();
+      const first = followUpOf(await refund(id, 12_000));
+      fake.scripts.refund.script(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'),
+        scriptedFailure(PROVIDER_REJECTED, 'refund'),
+      );
+      await app.providerCalls.advance(first);
+      await app.providerCalls.advance(first);
+      await closeItems(id);
+      fake.scripts.getPaymentStatus.script(
+        succeed({
+          found: true,
+          subject: 'REFUND',
+          status: 'DECLINED',
+          providerReference: 're_read',
+          amount: usd(12_000n),
+          occurredAt: world.now,
+        }),
+      );
+      await app.providerCalls.advance({ ...first, read: true }, { resolverUserId: STAFF });
+      const runtime = runtimeFor(handle.db(), world, fake.providers);
+      const [finding, inTheWay] = await inTx(async (tx) => {
+        const intent = await runtime.intents.loadIntent(tx, first.operationId);
+        if (intent === undefined) throw new Error('no request');
+        return [
+          (await latestClosedCallRead(tx, first.operationId))?.finding,
+          // as if the request had ended after its item was closed: nobody checked it since
+          await requestInTheWay(runtime, tx, { ...intent, updatedAt: new Date('2100-01-01') }),
+        ];
+      });
+      expect(finding).toBe('DECLINED');
+      expect(inTheWay).toBe('EARLIER_REQUEST_UNDECIDED');
+      // the provider may show the second try only: the amount still counts
       expect(await appRejection(refund(id, 12_000))).toMatchObject(exceeds);
     });
 

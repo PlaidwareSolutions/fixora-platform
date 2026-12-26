@@ -76,6 +76,10 @@ export async function isChargeReported(
   attempts: readonly ProviderCallIntent[],
   about: readonly ReconciliationItem[],
 ): Promise<boolean> {
+  // G-COM-005-12: the provider's own record showed the hold charged when a person asked
+  for (const attempt of attempts) {
+    if ((await closedCallLastShown(tx, attempt.operationId)) === 'SUCCEEDED') return true;
+  }
   return (
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
@@ -101,12 +105,9 @@ export async function readCaptureStanding(
   userId?: string,
 ): Promise<CaptureStanding> {
   let everyDeclineProven = attempts.length > 0;
-  // G-COM-005-12: the provider's own record showed the hold charged when a person asked
-  let shownCharged = false;
   /** The items that only say what is proven: the charge took nothing. */
   const settled = new Set<string>();
   for (const attempt of attempts) {
-    if ((await closedCallLastShown(tx, attempt.operationId)) === 'SUCCEEDED') shownCharged = true;
     const proven = await tookNothing(tx, attempt);
     if (proven === null) everyDeclineProven = false;
     if (proven === 'REJECTED' && attempt.reconciliationItemId !== null) {
@@ -117,8 +118,14 @@ export async function readCaptureStanding(
   const about = await itemsAbout(runtime, tx, attempts, items);
   const raisesNoDoubt = (i: ReconciliationItem): boolean =>
     i.kind === 'PROVIDER_DECLINED' || (i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id));
-  const chargeReported =
-    shownCharged || (await isChargeReported(runtime, tx, payment, authorizations, attempts, about));
+  const chargeReported = await isChargeReported(
+    runtime,
+    tx,
+    payment,
+    authorizations,
+    attempts,
+    about,
+  );
   return Object.freeze({
     everyDeclineProven,
     chargeReported,

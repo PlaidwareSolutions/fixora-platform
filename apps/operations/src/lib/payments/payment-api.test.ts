@@ -10,6 +10,7 @@ import {
   PAYOUT_ID,
   PERSON_ID,
   READ_ID,
+  REFUND_ID,
   payment,
   payout,
   usd,
@@ -35,6 +36,8 @@ import {
   refundPayment,
   releasePayout,
   retryDeclinedCapture,
+  sendRefundAgain,
+  withdrawRefund,
 } from './payment-api';
 import { createReleaseKeys } from './release-keys';
 
@@ -177,6 +180,24 @@ describe('the commands: one route, a closed body and a request code each; none n
     ]);
     expect(new Set(seen.map(keyOf)).size).toBe(11);
     expect(JSON.stringify(seen.map((s) => s.body))).not.toMatch(/"state"|"status"/);
+  });
+
+  it('a refund that did not go through: each step names the refund or the read, and no amount', async () => {
+    const { deps, seen } = await setup(Array.from({ length: 3 }, () => ok({}, 202)));
+    await sendRefundAgain(deps, PAYMENT_ID, REFUND_ID, 6, 'why');
+    await withdrawRefund(deps, PAYMENT_ID, REFUND_ID, 6, 'why');
+    await reconcilePayment(deps, PAYMENT_ID, 6, OPERATION_ID, 'CONFIRM', 'why', READ_ID);
+    const body = { expected_version: 6, reason: 'why' };
+    expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([
+      ['POST', `${PAYMENT}/refunds/${REFUND_ID}/retry`, body],
+      ['POST', `${PAYMENT}/refunds/${REFUND_ID}/withdraw`, body],
+      [
+        'POST',
+        `${PAYMENT}/reconcile`,
+        { ...body, operation_id: OPERATION_ID, action: 'CONFIRM', provider_read_id: READ_ID },
+      ],
+    ]);
+    expect(new Set(seen.map(keyOf)).size).toBe(3);
   });
 
   it('a lost answer is retried under the same code, and is a refusal, never a success', async () => {
