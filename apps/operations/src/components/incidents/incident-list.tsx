@@ -27,7 +27,8 @@ import { PageHead, RefreshButton } from '../page-head';
 /**
  * The incidents (FIX-OPSW-009 Part 2 D-13): the incidents of one work order, newest first (at most 50;
  * the server says when more exist), and the open form. An incident has one state and no step; a claim
- * may name it (the claims page). Nothing follows from an incident (OD-W5-14).
+ * may name it (the claims page). Recording one opens a staff case (G-OPS-004-9); nobody is paged
+ * (G-OPS-004-10) and nothing else follows (OD-W5-14).
  */
 
 function OpenIncidentForm({
@@ -170,7 +171,8 @@ export function IncidentList() {
       ) : null}
       <p className="notice" data-testid="cannot-list">
         This page cannot list incidents that need attention. Look them up by work order. Recording
-        one here does not alert anyone or open a case.
+        one here opens a case in the Safety queue. No message is sent to anyone, so tell the person
+        who must act.
       </p>
       <WorkOrderField
         id="incident-lookup"

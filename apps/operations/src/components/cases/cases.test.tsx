@@ -396,6 +396,19 @@ describe('the case as answered (D-1, D-7)', () => {
     );
   });
 
+  it('links an INCIDENT case to its incident, a route and no call (G-OPS-004-9)', () => {
+    const incidentId = '0c1d2e3f-4a5b-4c6d-8e7f-000000910201';
+    const base = viewOf('OPEN');
+    const view: OpsCaseViewResponse = {
+      ...base,
+      case: { ...base.case, case_kind: 'SAFETY', subject_type: 'INCIDENT', subject_id: incidentId },
+    };
+    expect(markupOf(<CaseDetails view={view} userId={ME} />).markup).toContain(
+      `<a data-testid="incident-link" href="/ops/incidents/${incidentId}">Open the incident</a>`,
+    );
+    expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain('incident-link');
+  });
+
   it('links a PAYMENT and a PAYOUT case to its own page, a route and no call (FIX-OPSW-008 D-1)', () => {
     const subject = '0c1d2e3f-4a5b-4c6d-8e7f-000000800101';
     const base = viewOf('OPEN');
