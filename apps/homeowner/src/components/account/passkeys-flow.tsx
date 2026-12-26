@@ -110,7 +110,7 @@ function PasskeysManager() {
       ) : null}
       {listing.phase === 'listed' ? (
         listing.passkeys.length === 0 ? (
-          <section className="empty">
+          <section className="empty" data-state="empty" role="status" aria-live="polite">
             <span aria-hidden="true" className="icon-chip" data-icon="key" />
             <p data-testid="no-passkeys">You have no passkeys yet.</p>
           </section>
