@@ -7,7 +7,7 @@ import type { MetadataRoute } from 'next';
  * The icons are generated placeholders (a white "F" on the app's accent colour) until the owner
  * supplies the brand artwork (OD-HO-018-02).
  */
-export const THEME_COLOR = '#0b5cad';
+export const THEME_COLOR = '#086450';
 export const BACKGROUND_COLOR = '#ffffff';
 
 export const MANIFEST: MetadataRoute.Manifest = Object.freeze({
