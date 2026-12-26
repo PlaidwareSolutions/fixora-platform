@@ -77,7 +77,8 @@ export function ProfileCard({ profile }: { readonly profile: TechnicianProfile }
           </details>
         </>
       ) : null}
-      <details className="more">
+      {/* a status this app has no words for: its code is needed when asking for help, so it is open */}
+      <details className="more" open={index < 0 && copy === copyFor('')}>
         <summary>Details for support</summary>
         <dl>
           <dt>Reference</dt>
@@ -318,10 +319,21 @@ export function TechnicianContextScreen() {
   useEffect(() => {
     if (viewed && refused !== undefined) noticeRef.current?.focus();
   }, [viewed, refused]);
-  if (result.phase === 'loading') return <StateView state="loading" />;
+  // on a phone these rows are the only way to four sections, so no state of the read hides them
+  if (result.phase === 'loading') {
+    return (
+      <>
+        <StateView state="loading" />
+        <Shortcuts />
+      </>
+    );
+  }
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <>
+        <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+        <Shortcuts />
+      </>
     );
   }
   const notice = refused === undefined ? undefined : refusalNotice(refused, result.data);

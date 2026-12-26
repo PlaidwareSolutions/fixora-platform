@@ -67,6 +67,7 @@ describe('the eligibility answer (D-6)', () => {
   it('Yes only when the server says eligible', () => {
     const out = answer(view());
     expect(out).toContain('data-eligible="true"');
+    expect(out).toContain('data-yes="true"');
     expect(out).toContain('Yes, Fixora says you can.');
     expect(out).not.toContain('eligibility-reasons');
   });
@@ -76,6 +77,7 @@ describe('the eligibility answer (D-6)', () => {
       view({ eligible: false, reasons: ['CREDENTIAL_NOT_CURRENT', 'SOMETHING_NEW'] }),
     );
     expect(out).toContain('data-eligible="false"');
+    expect(out).toContain('data-yes="false"');
     expect(out).toContain('No, Fixora says not now.');
     expect(out).toContain('aria-label="Why not"');
     expect(out.indexOf('data-reason="CREDENTIAL_NOT_CURRENT"')).toBeLessThan(
