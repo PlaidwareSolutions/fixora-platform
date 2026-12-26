@@ -831,3 +831,18 @@ main:has(.form-page) .test-mark {
   grid-area: 1 / 2;
   margin: 0;
 }
+/* a phone whose own text setting is very large: the header's links stand under each other and may wrap */
+@media (max-width: 17.99rem) {
+  .has-dock header.shell :is(nav, ul, li) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .has-dock header.shell li > :is(a, button) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+[data-testid='consents'] .notice-head {
+  justify-content: flex-start;
+}

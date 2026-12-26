@@ -45,10 +45,10 @@ function PasskeysManager() {
       setListing(
         outcome.kind === 'listed'
           ? { phase: 'listed', passkeys: outcome.passkeys }
-          : {
-              phase: 'error',
-              state: outcome.reason === 'not_supported' ? 'empty' : 'provider_unavailable',
-            },
+          : // a sign-in without passkeys holds none: the page says so, not that something failed
+            outcome.reason === 'not_supported'
+            ? { phase: 'listed', passkeys: [] }
+            : { phase: 'error', state: 'provider_unavailable' },
       );
     });
     return () => {

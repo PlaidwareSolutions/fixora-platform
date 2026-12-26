@@ -7,9 +7,13 @@ import {
   createHouseholdFor,
   createPropertyFor,
   data,
+  deliverNotice,
   ensureFixtureZone,
+  ensureNoticeTemplate,
   expect,
+  mintPlatformAdmin,
   mintPrincipal,
+  switchNoticesOn,
   test,
 } from '../harness/index.js';
 
@@ -166,7 +170,10 @@ test('between a phone and the side menu, a button opens every entry inside the w
   }
 });
 
-test('the closed Menu button says how many services are open', async ({ page, baseURL }) => {
+test('the closed Menu button says how many services are open and notices unread', async ({
+  page,
+  baseURL,
+}) => {
   await ensureFixtureZone();
   const person = await mintPrincipal('homeowner');
   const propertyId = await createPropertyFor(person, await createHouseholdFor(person));
@@ -177,6 +184,16 @@ test('the closed Menu button says how many services are open', async ({ page, ba
   await expect(button).toHaveAccessibleName('Menu , 1 open service');
   await expect(button.locator('.badge')).toHaveText('1');
   await expect(button.locator('.badge')).toBeVisible();
+
+  // two notices the server delivers and counts; a page change reads the number again
+  const staff = await mintPlatformAdmin();
+  await ensureNoticeTemplate(staff, 'WORK_COMPLETED');
+  await switchNoticesOn(person, 'service_updates');
+  await deliverNotice(person, 'WORK_COMPLETED');
+  await deliverNotice(person, 'WORK_COMPLETED');
+  await page.reload();
+  await expect(button).toHaveAccessibleName('Menu , 2 unread notifications, 1 open service');
+  await expect(button.locator('.badge')).toHaveText('3');
 });
 
 test('a page that fails while it is drawn is reported once, by its code only', async ({
