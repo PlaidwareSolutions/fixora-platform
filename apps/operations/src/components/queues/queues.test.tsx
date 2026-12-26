@@ -323,7 +323,11 @@ describe('no invented threshold (OD-W8-05 open)', () => {
 
   it('no colour, "overdue", "at risk", "SLA" or "target" in the queue screens', () => {
     for (const text of sources) {
-      const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      const code = text
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '')
+        // the one mark with a tone: a case about an open incident, always with its words (G-OPS-004-10)
+        .replace('<span className="chip" data-tone="stop" data-testid="urgent-mark">', '');
       expect(code).not.toMatch(/overdue|at risk|\bSLA\b|target/i);
       // only the named layout classes; a chip only for the count the server returned and a case's own state
       expect(code).not.toMatch(/className=\{|style=|data-tone/);
@@ -351,6 +355,10 @@ describe('no invented threshold (OD-W8-05 open)', () => {
           // what waits in one queue, and its button
           'button secondary',
           'card waiting',
+          // the open incident nobody has taken, its button and its spoken line (G-OPS-004-10)
+          'button',
+          'card urgent',
+          'heard-only',
         ]).toContain(name);
       }
       expect(code).not.toMatch(/\b(red|amber|green|yellow)\b/i);

@@ -456,9 +456,10 @@ describe('source scans', () => {
     expect(code).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|requestIdleCallback/);
     // the reader hands over the event's kind only; nothing here reads a version or a resource
     expect(code).not.toMatch(/\.version|\.resource|\.data\b/);
-    // the streams are opened in two places, each through the hook
+    // the streams are opened in three places, each through the hook
     expect(hits(/openStatusStream\(/).sort()).toEqual([
       'components/cases/case-workspace.tsx',
+      'components/queues/queue-overview.tsx',
       'components/queues/queue-page.tsx',
     ]);
   });
