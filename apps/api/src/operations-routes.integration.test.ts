@@ -512,11 +512,11 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
         subject_id: randomUUID(),
       });
     const queueId = caseOf((await open('WORK_ORDER')).data).ops_queue_id;
-    type Facts = {
+    interface Facts {
       id: string;
       untaken_incident_count: number;
       newest_untaken_incident_opened_at: string | null;
-    };
+    }
     const factsOf = async (who: Principal) => {
       const listed = await call(who, 'listOpsQueues', 'GET', '/queues');
       expect(listed.status, JSON.stringify(listed.body)).toBe(200);
