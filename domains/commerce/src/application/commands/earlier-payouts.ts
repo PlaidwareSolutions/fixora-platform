@@ -16,9 +16,10 @@ import { payoutFailureConfirmed } from './payout-stuck.js';
  * call itself answers, and the call may then answer that it paid. It is settled when
  *
  * - it was never sent; or
- * - it answered for itself. A refusal counts only at its only attempt: a second attempt says nothing
- *   about the first. "Pending" and "succeeded" name the payout that was reported failed afterwards;
- *   when they name another one, a `PROVIDER_ANSWER_CONFLICT` item is opened; or
+ * - it answered for itself. "Pending" and "succeeded" name the payout that was reported failed
+ *   afterwards; when they name another one, a `PROVIDER_ANSWER_CONFLICT` item is opened. A refusal says
+ *   nothing about another attempt, so a call sent more than once needs an own answer to EVERY attempt
+ *   (G-COM-005-19). An attempt that never answered, or whose answer was not kept, leaves it open; or
  * - no answer can come any more and it was sent once: the reported failure is then the provider's
  *   confirmation. Fixora's own lookup that finds nothing reports no failure, so it never gets here.
  */
@@ -26,7 +27,20 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
   const call = await readPaymentCallStanding(tx, operationId);
   if (call === undefined) return true;
   if (call.ownAnswer === 'PENDING' || call.ownAnswer === 'SUCCEEDED') return true;
-  return call.attempts === 1 && !call.answerExpected;
+  if (call.attempts === 1) return !call.answerExpected;
+  // one answer is kept for each attempt, never two
+  return (await listOwnAnswers(tx, operationId)).length === call.attempts;
+}
+
+/** Whether each payout these reports name failed at last and none was ever paid; none unnamed. */
+function everyPayoutFailed(reports: readonly PayoutRequestReport[]): boolean {
+  const last = new Map<string, PayoutRequestReport['outcome']>();
+  for (const { subject, outcome, providerReference } of reports) {
+    if (providerReference === null) return false;
+    if (subject === 'PAYOUT_PAID' && outcome !== 'DECLINED') return false;
+    last.set(providerReference, outcome);
+  }
+  return [...last.values()].every((outcome) => outcome === 'DECLINED');
 }
 
 /**
@@ -34,8 +48,13 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
  * it dates them, and the call's own answers. A person who closed the alert about a statement does not
  * make the statement go away:
  *
- * - a request that was never sent or was not taken: any report speaks against that;
- * - one its own call declined: only statements that also say declined;
+ * - a request that was never sent, or was sent once and not taken: any report speaks against that;
+ * - one its own call declined, or did not take at the last of several attempts: every payout that a
+ *   report names must have failed, by the last report about that payout, and none may ever have been
+ *   reported paid (G-COM-005-19). A report that names no payout speaks against that, and so does an
+ *   own answer to any attempt that a payout was made. After several attempts such a failure must have
+ *   been reported; one that was declined at its only attempt needs none. The same holds for a call
+ *   sent more than once that a report settled while an attempt was out, whose own answer is only kept;
  * - any other: a payout reported as paid counts as failed only by a later report about that same
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
@@ -47,13 +66,20 @@ async function statementsAllow(
   reports: readonly PayoutRequestReport[],
 ): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, operationId);
-  if (call === undefined || call.ownAnswer === 'NOT_APPLIED') return reports.length === 0;
+  if (call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1)) {
+    return reports.length === 0;
+  }
   const made = new Set<string | null>();
-  for (const { state, providerReference } of await listOwnAnswers(tx, operationId)) {
+  const answers = await listOwnAnswers(tx, operationId);
+  for (const { state, providerReference } of answers) {
     if (state === 'PENDING' || state === 'SUCCEEDED') made.add(providerReference);
   }
-  if (call.ownAnswer === 'DECLINED') {
-    return made.size === 0 && reports.every((report) => report.outcome === 'DECLINED');
+  // a report settled the call while a later attempt was out: its own answer is kept, not on the call
+  const answeredLate = call.attempts > 1 && call.ownAnswer === null && answers.length > 0;
+  if (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED' || answeredLate) {
+    if (made.size > 0) return false;
+    if (call.attempts === 1 && reports.every(({ outcome }) => outcome === 'DECLINED')) return true;
+    return reports.length > 0 && everyPayoutFailed(reports);
   }
   const failed = new Set<string>();
   // read at the provider and confirmed by a person, or reported: the record names what failed
