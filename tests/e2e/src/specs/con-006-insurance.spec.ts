@@ -127,6 +127,9 @@ const FILE = {
   buffer: Buffer.from('%PDF-1.4 x'),
 };
 
+/** The form is closed until asked for, so the list is what the page shows. */
+const openForm = (page: Page) => page.getByTestId('add-panel').locator('summary').click();
+
 test('AC: signed out, the insurance page redirects to sign-in and calls nothing (real API)', async ({
   page,
 }) => {
@@ -172,6 +175,8 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await expect(page.getByTestId('insurance-note')).toContainText('has not published');
   await checkAccessibility();
 
+  await openForm(page);
+  await checkAccessibility();
   await page.getByRole('button', { name: 'Record insurance' }).click();
   await expect(page.getByTestId('problem-carrier')).toBeVisible();
   expect(posted).toEqual([]);
@@ -203,6 +208,7 @@ test('every keyboard stop inside a date field shows the focus, the calendar butt
   await mockList(page, []);
   await signIn(page);
   await page.goto('/insurance');
+  await openForm(page);
   await expectPickerFocus(page.getByLabel('Policy starts on'));
 });
 

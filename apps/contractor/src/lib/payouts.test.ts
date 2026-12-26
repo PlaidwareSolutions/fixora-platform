@@ -86,7 +86,7 @@ describe('amountText: the exact decimal text, never float arithmetic', () => {
 describe('readPayouts: the answer, or nothing (D-10)', () => {
   it('copies each row: words, amount, times', () => {
     const report = good();
-    expect(report.asOfText).toBe('2026-12-01, 14:05 UTC');
+    expect(report.asOfText).toBe('Dec 1, 2026, 2:05 PM UTC');
     expect(report.rows).toEqual([
       {
         payoutId: P1,
@@ -96,9 +96,9 @@ describe('readPayouts: the answer, or nothing (D-10)', () => {
         amount: '82.00',
         currency: 'USD',
         statusChangedAt: '2026-11-30T10:00:00.000Z',
-        statusChangedText: '2026-11-30, 10:00 UTC',
+        statusChangedText: 'Nov 30, 2026, 10:00 AM UTC',
         recordedAt: '2026-11-29T09:00:00.000Z',
-        recordedText: '2026-11-29, 09:00 UTC',
+        recordedText: 'Nov 29, 2026, 9:00 AM UTC',
       },
     ]);
   });

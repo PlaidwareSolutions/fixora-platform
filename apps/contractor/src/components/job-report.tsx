@@ -10,18 +10,20 @@ import {
   type CountRow,
   type JobReport,
   jobReportDisplay,
+  workFirst,
 } from '../lib/job-report';
 import { type OrgView, offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { PageHead, WithWayBack } from './page';
 import { StateView } from './state-view';
 
 /**
  * The company's job report (FIX-CON-009 Part 2; OD-W5-15 option A). Everything shown is the
  * server's answer to `getContractorJobReport` for the signed-in company: each count under the
- * label of its key, every key the contract lists (zero included), and the time the counts were read.
+ * label of its key, every key the contract lists (zero included, after those with work), and the time the counts were read.
  * The screen derives no total, share, rate, comparison, ranking, period or target and names no
  * technician. Nothing is cached or stored: the counts live in component memory and a re-read
  * replaces them (loading, then the new answer or the error, never the earlier counts). The views
@@ -43,42 +45,57 @@ function CountTable({
   readonly testId: string;
 }) {
   return (
-    <table className="counts" data-testid={testId}>
-      <caption>{caption}</caption>
-      <thead>
-        <tr>
-          <th scope="col">Status</th>
-          <th scope="col">Count</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, index) => (
-          // the label is not unique for unknown rows, so the position keys the row
-          <tr key={`${String(index)}:${row.label}`} data-testid="count-row" data-known={row.known}>
-            <th scope="row">{row.label}</th>
-            <td data-testid="count">{row.count}</td>
+    <div className="count-card">
+      <table className="counts" data-testid={testId}>
+        <caption>{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Status</th>
+            <th scope="col">Count</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            // the label is not unique for unknown rows, so the position keys the row
+            <tr
+              key={`${String(index)}:${row.label}`}
+              data-testid="count-row"
+              data-known={row.known}
+              data-zero={row.count === 0 ? true : undefined}
+            >
+              <th scope="row">{row.label}</th>
+              <td data-testid="count">{row.count}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 export function JobReportView({ report }: { readonly report: JobReport }) {
   const assignments: readonly CountRow[] = [
     { label: 'Live now', count: report.live, known: true },
-    ...report.ended.map((row) => ({ ...row, label: `Ended: ${row.label}` })),
+    ...workFirst(report.ended).map((row) => ({ ...row, label: `Ended: ${row.label}` })),
   ];
   return (
     <>
-      <p className="notice">{SCOPE_NOTE}</p>
       {report.nothingYet ? (
-        <p role="status" data-state="empty" data-testid="nothing-yet">
-          {NOTHING_YET}
-        </p>
+        <div className="empty">
+          <span className="icon-chip" data-icon="briefcase" aria-hidden="true" />
+          <p role="status" data-state="empty" data-testid="nothing-yet">
+            {NOTHING_YET}
+          </p>
+        </div>
       ) : null}
-      <CountTable caption="Assignments" rows={assignments} testId="assignment-counts" />
-      <CountTable caption="Work orders by state" rows={report.byState} testId="work-order-counts" />
+      <div className="pair counts-pair">
+        <CountTable caption="Assignments" rows={assignments} testId="assignment-counts" />
+        <CountTable
+          caption="Work orders by state"
+          rows={workFirst(report.byState)}
+          testId="work-order-counts"
+        />
+      </div>
     </>
   );
 }
@@ -120,6 +137,7 @@ export function JobReportFailed({
 export function JobReportRefused() {
   return (
     <section className="state" data-state="forbidden" role="alert" aria-live="polite">
+      <span className="icon-chip" data-icon="lock" aria-hidden="true" />
       <h2>The job report is not available</h2>
       <p>Your account cannot open the job report.</p>
     </section>
@@ -162,21 +180,19 @@ function JobReportBody({ contractorId }: { readonly contractorId: string }) {
       content = <JobReportFailed state="unexpected" onRetry={retry} />;
       break;
     case 'report':
-      content = (
-        <>
-          <JobReportView report={display.report} />
-          <p>
-            <button type="button" onClick={retry}>
-              Count again
-            </button>
-          </p>
-        </>
-      );
+      content = <JobReportView report={display.report} />;
       break;
   }
   return (
     <>
-      <ReadAt report={display.kind === 'report' ? display.report : undefined} />
+      <div className="toolbar">
+        <ReadAt report={display.kind === 'report' ? display.report : undefined} />
+        {display.kind === 'report' ? (
+          <button type="button" className="secondary" onClick={retry}>
+            Count again
+          </button>
+        ) : null}
+      </div>
       {content}
     </>
   );
@@ -194,10 +210,15 @@ export function JobReportFrame({
   readonly retry: () => void;
 }) {
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!offersSection(view.role, ROUTES.jobs)) return <JobReportRefused />;
+  if (!offersSection(view.role, ROUTES.jobs))
+    return (
+      <WithWayBack>
+        <JobReportRefused />
+      </WithWayBack>
+    );
   return (
     <>
-      <h1>Jobs</h1>
+      <PageHead title="Jobs" lead={SCOPE_NOTE} />
       <JobReportBody contractorId={view.organizationId} />
     </>
   );

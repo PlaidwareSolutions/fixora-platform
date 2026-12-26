@@ -276,7 +276,7 @@ test('AC: an acceptance names its version and when; reloading shows it accepted'
   await agreement.getByRole('button', { name: 'Accept version FIXTURE-V1' }).click();
   await expect(agreement).toHaveAttribute('data-status', 'ACCEPTED');
   await expect(agreement.getByTestId('agreement-acceptance')).toHaveText(
-    'Accepted version FIXTURE-V1 on 2026-11-09.',
+    'Accepted version FIXTURE-V1 on Nov 9, 2026.',
   );
   await expect(agreement.getByRole('button')).toHaveCount(0);
   expect(world.accepts).toEqual([{ version_label: 'FIXTURE-V1' }]);

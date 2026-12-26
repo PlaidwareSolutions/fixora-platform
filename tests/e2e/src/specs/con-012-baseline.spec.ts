@@ -466,11 +466,23 @@ for (const viewport of [PHONE, DESKTOP]) {
           `${screen.name}: data rows shown`,
         ).toBeGreaterThanOrEqual(screen.marker.min);
       }
-      await axe(page, `${screen.name} @${String(viewport.width)}`);
-      expect.soft(await overflow(page), 'horizontal overflow').toEqual([]);
-      expect.soft(await structure(page), 'document structure').toEqual([]);
-      if (viewport.width === PHONE.width) {
-        expect.soft(await smallTargets(page, 44), 'targets under 44 px').toEqual([]);
+      const scan = async (state: string) => {
+        await axe(page, `${screen.name}${state} @${String(viewport.width)}`);
+        expect.soft(await overflow(page), `horizontal overflow${state}`).toEqual([]);
+        expect.soft(await structure(page), `document structure${state}`).toEqual([]);
+        if (viewport.width === PHONE.width) {
+          expect.soft(await smallTargets(page, 44), `targets under 44 px${state}`).toEqual([]);
+        }
+      };
+      await scan('');
+      // a form or an explanation that is closed until asked for is held to the same baseline
+      const closed = page.locator('main details:not([open]) > summary');
+      if ((await closed.count()) > 0) {
+        await page.locator('main details').evaluateAll((panels) => {
+          for (const panel of panels) (panel as HTMLDetailsElement).open = true;
+        });
+        await expect(closed).toHaveCount(0);
+        await scan(' (opened)');
       }
     });
   }

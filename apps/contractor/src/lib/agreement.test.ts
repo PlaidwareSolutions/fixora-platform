@@ -45,7 +45,7 @@ describe('the legal name rules (a convenience; the server decides)', () => {
   });
 
   it('reads an instant as the same UTC date everywhere', () => {
-    expect(dateOf('2026-11-09T23:30:00.000Z')).toBe('2026-11-09');
+    expect(dateOf('2026-11-09T23:30:00.000Z')).toBe('Nov 9, 2026');
     expect(dateOf('not a date')).toBe('an unknown date');
   });
 });

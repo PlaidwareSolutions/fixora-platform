@@ -77,7 +77,7 @@ describe('the payouts screen (FIX-CON-010)', () => {
     for (const reason of ['offline', 'read_failed', 'checking'] as const) {
       const markup = body({ kind: 'stale', report: report([row]), reason });
       expect(markup).toContain('Not current.');
-      expect(markup).toContain('2026-12-01, 14:05 UTC');
+      expect(markup).toContain('Dec 1, 2026, 2:05 PM UTC');
       expect(markup).not.toContain('payouts-export');
       expect(markup).not.toContain('payouts-current');
       expect(markup).toContain('82.00 USD');

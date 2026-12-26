@@ -87,6 +87,45 @@ function reportReads(page: Page): string[] {
   return seen;
 }
 
+/** The words the screen puts beside each count, written out here so a swapped label fails. */
+const REASON_WORDS: Record<(typeof REASONS)[number], string> = {
+  REQUEST_CANCELLED: 'Ended: Request cancelled',
+  STAFF_TAKEOVER: 'Ended: Taken back by Fixora staff',
+  WORK_COMPLETED: 'Ended: Work completed',
+  UNRECORDED: 'Ended: No reason recorded',
+};
+const STATE_WORDS: Record<(typeof STATES)[number], string> = {
+  CREATED: 'Created',
+  ACCEPTED: 'Accepted',
+  TECH_REVIEW: 'Under technician review',
+  SCOPE_CONFIRMED: 'Scope confirmed',
+  SCHEDULED: 'Scheduled',
+  EN_ROUTE: 'On the way',
+  ARRIVED: 'Arrived',
+  IN_PROGRESS: 'Work in progress',
+  COMPLETED: 'Work completed',
+  CUSTOMER_REVIEW: 'With the homeowner for review',
+  CLOSED: 'Closed',
+  SCOPE_CHANGE_PENDING: 'Scope change waiting for the homeowner',
+  CUSTOMER_APPROVED: 'Scope change approved by the homeowner',
+  CUSTOMER_REJECTED: 'Scope change declined by the homeowner',
+  CANCELLED: 'Cancelled',
+};
+
+/** Every row the screen shows, in row order: its words and its count. */
+async function shownRows(page: Page, table: string): Promise<[string, number][]> {
+  const shown = page.getByTestId(table).getByTestId('count-row');
+  const words = await shown.getByRole('rowheader').allTextContents();
+  const cells = await shown.getByTestId('count').allTextContents();
+  return words.map((word, index) => [word, Number(cells[index])]);
+}
+
+/** The order the screen lists them in: the rows with work first, then the zeros. */
+const workFirst = (rows: [string, number][]): [string, number][] => [
+  ...rows.filter(([, count]) => count > 0),
+  ...rows.filter(([, count]) => count === 0),
+];
+
 /** The counts the screen shows, table by table, in row order. */
 async function shownCounts(page: Page, table: string): Promise<number[]> {
   const cells = await page.getByTestId(table).getByTestId('count').allTextContents();
@@ -158,18 +197,20 @@ test.describe.serial('the job report against the real server', () => {
     await expect(page).toHaveURL(/\/jobs$/);
     await expect(page.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible();
     await expect(page.getByTestId('assignment-counts')).toBeVisible();
-    expect(await shownCounts(page, 'assignment-counts')).toEqual([
-      truth.assignments.live,
-      ...REASONS.map((reason) => truth.assignments.ended_by_reason[reason]),
+    expect(await shownRows(page, 'assignment-counts')).toEqual([
+      ['Live now', truth.assignments.live],
+      ...workFirst(
+        REASONS.map((reason) => [REASON_WORDS[reason], truth.assignments.ended_by_reason[reason]]),
+      ),
     ]);
-    expect(await shownCounts(page, 'work-order-counts')).toEqual(
-      STATES.map((state) => truth.work_orders.by_state[state]),
+    expect(await shownRows(page, 'work-order-counts')).toEqual(
+      workFirst(STATES.map((state) => [STATE_WORDS[state], truth.work_orders.by_state[state]])),
     );
     await expect(
       page.getByRole('table', { name: 'Assignments' }).getByRole('rowheader', { name: 'Live now' }),
     ).toBeVisible();
     await expect(page.getByTestId('report-read-at')).toHaveText(
-      /^Counted at \d{4}-\d{2}-\d{2}, \d{2}:\d{2} UTC\.$/,
+      /^Counted at [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M UTC\.$/,
     );
     await expect(page.getByTestId('nothing-yet')).toHaveCount(0);
     await expect(page.locator('main input, main form, main textarea')).toHaveCount(0);

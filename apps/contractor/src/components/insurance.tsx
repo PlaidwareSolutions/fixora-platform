@@ -19,11 +19,11 @@ import {
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf } from '../lib/technician-status';
+import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf, toneOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { UPLOADABLE, type UploadState, UploadControl } from './credentials';
 import { OrganizationView } from './organization-view';
-import { RefusedPage } from './page';
+import { AddPanel, More, PageHead, RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -41,27 +41,40 @@ export function InsuranceRows({
   readonly records: readonly SupplyCredentialResponse[];
   readonly renderUpload?: ((record: SupplyCredentialResponse) => ReactNode) | undefined;
 }) {
-  if (records.length === 0) return <p data-testid="no-insurance">{NO_INSURANCE}</p>;
+  if (records.length === 0) {
+    return (
+      <div className="empty">
+        <span className="icon-chip" data-icon="shield" aria-hidden="true" />
+        <p data-testid="no-insurance">{NO_INSURANCE}</p>
+      </div>
+    );
+  }
   return (
-    <ul aria-label="Insurance">
+    <ul className="rows" aria-label="Insurance">
       {records.map((record) => {
         const reason = rejectionCodeOf(record);
         return (
           <li key={record.id} data-testid="insurance-row">
-            <code>{record.credential_code}</code>:{' '}
-            <strong data-testid="insurance-status" data-status={record.status}>
+            <span className="icon-chip" data-icon="shield" aria-hidden="true" />
+            <div className="row-text">
+              <code className="row-title">{record.credential_code}</code>
+              <span className="row-note" data-testid="insurance-expiry">
+                {record.expires_at === null ? NO_EXPIRY : `expires ${dateOf(record.expires_at)}`}
+              </span>
+              {reason === undefined ? null : (
+                <span className="row-note" data-testid="rejection-code">
+                  Reason code <code>{reason}</code>
+                </span>
+              )}
+            </div>
+            <strong
+              className="chip"
+              data-tone={toneOf(record.status)}
+              data-testid="insurance-status"
+              data-status={record.status}
+            >
               {labelOf(CREDENTIAL_STATUS_LABEL, record.status)}
             </strong>
-            {', '}
-            <span data-testid="insurance-expiry">
-              {record.expires_at === null ? NO_EXPIRY : `expires ${dateOf(record.expires_at)}`}
-            </span>
-            {reason === undefined ? null : (
-              <span data-testid="rejection-code">
-                {' '}
-                Reason code <code>{reason}</code>
-              </span>
-            )}
             {UPLOADABLE.has(record.status) ? renderUpload?.(record) : null}
           </li>
         );
@@ -83,8 +96,8 @@ export function RecordInsuranceForm({
   const [form, setForm] = useState<InsuranceForm>(EMPTY_INSURANCE_FORM);
   const [touched, setTouched] = useState(false);
   const problems = touched ? insuranceProblems(form) : {};
-  const text = (field: InsuranceField, label: string, extra = {}) => (
-    <p key={field}>
+  const text = (field: InsuranceField, label: string, extra = {}, hint?: ReactNode) => (
+    <div key={field}>
       <label htmlFor={`${id}-${field}`}>{label}</label>
       <input
         id={`${id}-${field}`}
@@ -102,42 +115,50 @@ export function RecordInsuranceForm({
           {problems[field]}
         </span>
       )}
-    </p>
+      {hint}
+    </div>
   );
   return (
-    <form
-      aria-label="Record insurance"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        setTouched(true);
-        if (Object.keys(insuranceProblems(form)).length === 0) onSubmit(form);
-      }}
-    >
-      <h2>Record insurance</h2>
-      <p className="notice">
-        A renewal is a new record: add it here and the earlier one stays on file.
-      </p>
-      {text('code', 'Insurance code', { autoComplete: 'off', maxLength: 64 })}
-      <p className="notice" data-testid="code-hint">
-        {CODE_HINT}
-      </p>
-      {text('carrier', 'Insurance company', { maxLength: 200 })}
-      {text('policyNumber', 'Policy number', { maxLength: 128, autoComplete: 'off' })}
-      {text('effectiveOn', 'Policy starts on', { type: 'date' })}
-      {text('issuedOn', 'Issued on (optional)', { type: 'date' })}
-      {text('expiresOn', 'Expires on (optional)', { type: 'date' })}
-      {serverProblem === undefined ? null : (
-        <p role="alert" data-testid="submit-problem">
-          {serverProblem}
+    <AddPanel title="Record insurance">
+      <form
+        aria-label="Record insurance"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          setTouched(true);
+          if (Object.keys(insuranceProblems(form)).length === 0) onSubmit(form);
+        }}
+      >
+        <p className="help">
+          A renewal is a new record: add it here and the earlier one stays on file.
         </p>
-      )}
-      <p>
-        <button type="submit" disabled={pending}>
-          Record insurance
-        </button>
-      </p>
-    </form>
+        <div className="fields">
+          {text(
+            'code',
+            'Insurance code',
+            { autoComplete: 'off', maxLength: 64 },
+            <p className="help" data-testid="code-hint">
+              {CODE_HINT}
+            </p>,
+          )}
+          {text('carrier', 'Insurance company', { maxLength: 200 })}
+          {text('policyNumber', 'Policy number', { maxLength: 128, autoComplete: 'off' })}
+          {text('effectiveOn', 'Policy starts on', { type: 'date' })}
+          {text('issuedOn', 'Issued on (optional)', { type: 'date' })}
+          {text('expiresOn', 'Expires on (optional)', { type: 'date' })}
+        </div>
+        {serverProblem === undefined ? null : (
+          <p className="problem" role="alert" data-testid="submit-problem">
+            {serverProblem}
+          </p>
+        )}
+        <p className="actions">
+          <button type="submit" disabled={pending}>
+            Record insurance
+          </button>
+        </p>
+      </form>
+    </AddPanel>
   );
 }
 
@@ -192,11 +213,11 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
             : undefined
         }
       />
-      <p className="notice" data-testid="insurance-note">
-        {INSURANCE_NOTE}
-      </p>
+      <More summary="A record counts only when it shows Verified" testId="insurance-note">
+        <p>{INSURANCE_NOTE}</p>
+      </More>
       {uploadOffered || records.length === 0 ? null : (
-        <p className="notice" data-testid="upload-off">
+        <p className="help" data-testid="upload-off">
           {UPLOAD_OFF_NOTE}
         </p>
       )}
@@ -244,8 +265,7 @@ export function InsuranceScreen() {
   if (!offersSection(view.role, ROUTES.insurance)) return <RefusedPage />;
   return (
     <>
-      <h1>Insurance</h1>
-      <p className="notice">Statuses and dates are as Fixora reports them.</p>
+      <PageHead title="Insurance" lead="Statuses and dates are as Fixora reports them." />
       <InsurancePanel contractorId={view.organizationId} />
     </>
   );

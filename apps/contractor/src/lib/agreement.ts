@@ -1,5 +1,7 @@
 import type { ContractorAgreementResponse } from '@fixora/api-client';
 
+import { dayText } from './dates';
+
 /**
  * The agreement copy and the profile form rules (FIX-CON-002 D-5, D-7). Presentation only: the
  * server decides what can be accepted (it refuses every acceptance while no version is active,
@@ -32,7 +34,7 @@ export const LEGAL_NAME_MAX = 200;
 /** The date of an instant in UTC, so the same answer reads the same on every device. */
 export function dateOf(iso: string): string {
   const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime()) ? 'an unknown date' : parsed.toISOString().slice(0, 10);
+  return Number.isNaN(parsed.getTime()) ? 'an unknown date' : dayText(parsed.getTime());
 }
 
 /** The text a legal name field may hold: not blank, at most 200 characters, no control character. */

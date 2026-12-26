@@ -1,5 +1,7 @@
 import type { ClientState, ContractorJobReportResponse } from '@fixora/api-client';
 
+import { minuteText } from './dates';
+
 /**
  * The contractor job report as the screen shows it (FIX-CON-009 Part 2; OD-W5-15 option A). Pure:
  * it turns the server's answer into rows and decides which state the screen is in. It derives
@@ -13,7 +15,7 @@ export type WorkOrderState = keyof ContractorJobReportResponse['work_orders']['b
 /**
  * Why an assignment ended, by name only. The tables are keyed by the OpenAPI enums (a missing key
  * does not compile) and pinned to the contract by `job-report.test.ts`, in the contract's order,
- * which is the order the screen lists them in. No label says anything about the person who did the work.
+ * which is the order the screen lists them in (those with work first). No label says anything about the person who did the work.
  */
 export const END_REASON_LABEL: Readonly<Record<EndReason, string>> = Object.freeze({
   REQUEST_CANCELLED: 'Request cancelled',
@@ -62,13 +64,21 @@ export interface JobReport {
   readonly nothingYet: boolean;
 }
 
+/**
+ * The rows with work before the rows at zero, each part in the contract's order. A place to look
+ * first, not a ranking: no count is compared with another, and no row is left out.
+ */
+export function workFirst(rows: readonly CountRow[]): readonly CountRow[] {
+  return [...rows.filter((row) => row.count > 0), ...rows.filter((row) => row.count === 0)];
+}
+
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** An ISO 8601 instant with an explicit zone, as "YYYY-MM-DD, HH:MM UTC", or undefined. */
+/** An ISO 8601 instant with an explicit zone, as `Nov 27, 2026, 2:05 PM UTC`, or undefined. */
 export function readAtText(instant: unknown): string | undefined {
   if (
     typeof instant !== 'string' ||
@@ -86,8 +96,7 @@ export function readAtText(instant: unknown): string | undefined {
   if (calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return undefined;
   const ms = Date.parse(instant);
   if (Number.isNaN(ms)) return undefined;
-  const iso = new Date(ms).toISOString();
-  return `${iso.slice(0, 10)}, ${iso.slice(11, 16)} UTC`;
+  return minuteText(ms);
 }
 
 /**

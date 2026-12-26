@@ -160,17 +160,20 @@ test('AC: while the report is read the screen says so, then shows exactly the co
   await expect(counts(page)).toHaveCount(0);
   release();
   await expect(page.getByTestId('assignment-counts').getByTestId('count')).toHaveText([
+    // the live count, then the reasons with work, then the zeros
     '2',
-    '0',
-    '0',
     '6',
+    '0',
+    '0',
     '0',
   ]);
   const byState = page.getByTestId('work-order-counts').getByTestId('count');
   await expect(byState).toHaveCount(15);
   await expect(countOf(page, 'Scheduled')).toHaveText('1');
   await expect(countOf(page, 'Closed')).toHaveText('5');
-  await expect(page.getByTestId('report-read-at')).toHaveText('Counted at 2026-11-27, 14:05 UTC.');
+  await expect(page.getByTestId('report-read-at')).toHaveText(
+    'Counted at Nov 27, 2026, 2:05 PM UTC.',
+  );
   // nothing derived: no total, share or ranking appears beside the counts
   await expect(page.locator('main')).not.toContainText(/total|%|rank|score|average/i);
   await checkAccessibility();
@@ -294,9 +297,13 @@ test('AC: a status from a newer server is shown as its own unknown row, never dr
   await page.goto('/jobs');
   const rows = page.getByTestId('work-order-counts').getByTestId('count-row');
   await expect(rows).toHaveCount(16);
-  await expect(rows.nth(15)).toHaveAttribute('data-known', 'false');
-  await expect(rows.nth(15).getByRole('rowheader')).toHaveText('Unknown status');
-  await expect(rows.nth(15).getByRole('cell')).toHaveText('3');
+  // exactly one row is unknown: after the known row with work, before the zeros
+  const unknown = page.locator('[data-testid="count-row"][data-known="false"]');
+  await expect(unknown).toHaveCount(1);
+  await expect(unknown.getByRole('rowheader')).toHaveText('Unknown status');
+  await expect(unknown.getByRole('cell')).toHaveText('3');
+  await expect(rows.nth(0).getByRole('rowheader')).toHaveText('Closed');
+  await expect(rows.nth(1)).toHaveAttribute('data-known', 'false');
   await expect(page.locator('main')).not.toContainText('ON_HOLD');
   // the unknown count is not "nothing yet" and moves no known row
   await expect(page.getByTestId('nothing-yet')).toHaveCount(0);
@@ -350,13 +357,13 @@ test('review MINOR-3: "Count again" is announced in the same polite region, and 
   await signIn(page);
   await page.goto('/jobs');
   const region = page.getByTestId('report-read-at');
-  await expect(region).toHaveText('Counted at 2026-11-27, 14:05 UTC.');
+  await expect(region).toHaveText('Counted at Nov 27, 2026, 2:05 PM UTC.');
   await expect(region).toHaveAttribute('role', 'status');
   await expect(region).toHaveAttribute('aria-live', 'polite');
   await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:05:09.000Z');
   const before = await region.elementHandle();
   await page.getByRole('button', { name: 'Count again' }).click();
-  await expect(region).toHaveText('Counted at 2026-11-27, 14:07 UTC.');
+  await expect(region).toHaveText('Counted at Nov 27, 2026, 2:07 PM UTC.');
   await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:07:30.000Z');
   // the same live region, never remounted, so assistive technology announces the new answer
   expect(await before.evaluate((node) => node.isConnected)).toBe(true);

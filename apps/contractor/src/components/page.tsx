@@ -84,14 +84,48 @@ export function More({
   );
 }
 
-/** A whole page this account may not open: the shared refusal, as the page's name, and the way back. */
-export function RefusedPage() {
+/**
+ * A form that adds to the list above it, closed until asked for, so the list is what the page shows.
+ * The form stays mounted and keeps its input when the panel is closed again.
+ */
+export function AddPanel({
+  title,
+  headingLevel = 2,
+  children,
+}: {
+  readonly title: string;
+  readonly headingLevel?: 2 | 3;
+  readonly children: ReactNode;
+}) {
+  const Heading = headingLevel === 3 ? 'h3' : 'h2';
+  return (
+    <details className="card add" data-testid="add-panel">
+      <summary>
+        <span className="icon-chip" data-icon="add" aria-hidden="true" />
+        <Heading>{title}</Heading>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/** A refusal of a whole page and, under it, the way back. */
+export function WithWayBack({ children }: { readonly children: ReactNode }) {
   return (
     <>
-      <StateView state="forbidden" headingLevel={1} />
+      {children}
       <p>
         <Link href={ROUTES.dashboard}>Back to the dashboard</Link>
       </p>
     </>
+  );
+}
+
+/** A whole page this account may not open: the shared refusal, as the page's name, and the way back. */
+export function RefusedPage() {
+  return (
+    <WithWayBack>
+      <StateView state="forbidden" headingLevel={1} />
+    </WithWayBack>
   );
 }

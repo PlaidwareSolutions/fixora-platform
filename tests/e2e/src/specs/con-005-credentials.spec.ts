@@ -123,6 +123,9 @@ const FILE = {
   buffer: Buffer.from('%PDF-1.4 x'),
 };
 
+/** The form is closed until asked for, so the list is what the page shows. */
+const openForm = (page: Page) => page.getByTestId('add-panel').locator('summary').click();
+
 test('AC: signed out, the credentials page redirects to sign-in and calls nothing (real API)', async ({
   page,
 }) => {
@@ -162,6 +165,8 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await checkAccessibility();
 
   // a blank form sends nothing
+  await openForm(page);
+  await checkAccessibility();
   await page.getByRole('button', { name: 'Submit credential' }).click();
   await expect(page.getByTestId('problem-code')).toBeVisible();
   expect(posted).toEqual([]);
@@ -196,6 +201,7 @@ test('every keyboard stop inside a date field shows the focus, the calendar butt
   await mockList(page, []);
   await signIn(page);
   await page.goto('/credentials');
+  await openForm(page);
   await expectPickerFocus(page.getByLabel('Issued on (optional)'));
   await expectPickerFocus(page.getByLabel('Expires on (optional)'));
 });

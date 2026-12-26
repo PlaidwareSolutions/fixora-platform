@@ -25,7 +25,7 @@ const rows = (table: Readonly<Record<string, string>>, counts: Record<string, nu
   Object.entries(table).map(([key, label]) => ({ label, count: counts[key] ?? 0, known: true }));
 
 const report = (over: Partial<JobReport> = {}): JobReport => ({
-  readAt: '2026-11-27, 14:05 UTC',
+  readAt: 'Nov 27, 2026, 2:05 PM UTC',
   asOf: '2026-11-27T14:05:09.123Z',
   live: 2,
   ended: rows(END_REASON_LABEL, { WORK_COMPLETED: 7 }),
@@ -47,20 +47,10 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     // 1 live + 4 ended reasons + 15 states, each a row header with its count
     expect(markup.match(/<th scope="row">/g)).toHaveLength(20);
     expect(cells(markup)).toEqual([
-      '2',
-      '0',
-      '0',
-      '7',
-      '0',
-      ...['0', '0', '0', '0', '0', '0', '0'],
-      '1',
-      '0',
-      '0',
-      '3',
-      '0',
-      '0',
-      '0',
-      '0',
+      // the live count, then the rows with work, then the rows at zero
+      ...['2', '7', '0', '0', '0'],
+      ...['1', '3'],
+      ...Array.from({ length: 13 }, () => '0'),
     ]);
     expect(markup).toContain('<th scope="row">Live now</th>');
     expect(markup).toContain('<th scope="row">Ended: Work completed</th>');
@@ -193,7 +183,7 @@ describe('review fix round (FIX-CON-009 Part 2, PR #478)', () => {
     expect(shown).toContain('role="status"');
     expect(shown).toContain('aria-live="polite"');
     expect(shown).toContain(
-      'Counted at <time dateTime="2026-11-27T14:05:09.123Z">2026-11-27, 14:05 UTC</time>.',
+      'Counted at <time dateTime="2026-11-27T14:05:09.123Z">Nov 27, 2026, 2:05 PM UTC</time>.',
     );
     const empty = renderToStaticMarkup(<ReadAt report={undefined} />);
     expect(empty).toContain('aria-live="polite"');

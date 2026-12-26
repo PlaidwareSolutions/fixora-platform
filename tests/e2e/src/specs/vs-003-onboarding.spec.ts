@@ -331,6 +331,7 @@ test.describe
     // the technician's licence, on the technician's own screen
     await adminPage.goto(`${CONTRACTOR_ORIGIN}/technicians/${technicianId}`);
     await expect(adminPage.getByTestId('eligibility')).toBeVisible();
+    await adminPage.getByTestId('add-panel').locator('summary').click();
     await adminPage.getByLabel('Credential code').fill(LICENCE_CODE);
     await adminPage.getByLabel('Licence number').fill('FIXTURE-0001');
     await adminPage.getByLabel('Issued by').fill('Fixture Authority');
@@ -352,6 +353,7 @@ test.describe
 
     // the company's insurance record
     await adminPage.goto(`${CONTRACTOR_ORIGIN}/insurance`);
+    await adminPage.getByTestId('add-panel').locator('summary').click();
     await adminPage.getByLabel('Insurance code').fill(INSURANCE_CODE);
     await adminPage.getByLabel('Insurance company').fill('Fixture Carrier');
     await adminPage.getByLabel('Policy number').fill('FIXTURE-0001');

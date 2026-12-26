@@ -498,3 +498,294 @@ input::file-selector-button {
 .card p.actions {
   margin: 1rem 0 0;
 }
+
+/* a form that adds to the list above it: one line until it is opened */
+details.add > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 44px;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+details.add > summary::-webkit-details-marker {
+  display: none;
+}
+details.add > summary > :is(h2, h3) {
+  margin: 0;
+  font-size: 1.125rem;
+}
+details.add > summary:hover > :is(h2, h3) {
+  color: var(--accent);
+}
+details.add > summary::after {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  margin: 0 0.25rem 0 auto;
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.125rem) rotate(45deg);
+}
+details.add[open] > summary::after {
+  transform: translateY(0.125rem) rotate(225deg);
+}
+details.add > form {
+  margin-top: 0.5rem;
+}
+.fields .help {
+  margin: 0.375rem 0 0;
+}
+/* done: a tick and the words */
+.done {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  color: var(--quiet-text);
+  font-weight: 700;
+}
+.done::before {
+  content: '';
+  flex: none;
+  width: 0.375rem;
+  height: 0.75rem;
+  margin: 0 0.25rem 0.125rem;
+  border: solid currentcolor;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+.upload > label {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+.upload > :is(.help, .done, .problem) {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+}
+main a.row-link {
+  font-size: 0.875rem;
+  display: inline-flex;
+}
+/* a state too long for a chip: a dot beside its words */
+.mark {
+  font-weight: 700;
+}
+.mark[data-tone]::before {
+  content: '';
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.mark[data-tone='stop']::before {
+  border-radius: 2px;
+  background: var(--problem);
+}
+/* one line over a report: when it was read, and what can be done with it */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1rem;
+}
+.toolbar p {
+  margin: 0;
+  color: var(--muted);
+}
+.toolbar .actions {
+  margin: 0;
+}
+[data-testid='payouts-live'] {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+/* the job report: the live figure large, the states with work strong, the zeros quiet */
+.counts-pair {
+  align-items: start;
+}
+.count-card {
+  padding: 0.5rem 1.125rem 0.75rem;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.workspace main .count-card > table {
+  max-width: none;
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace main .count-card caption {
+  padding: 0.5rem 0 0.25rem;
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+.count-card :is(th, td) {
+  padding-right: 0;
+  padding-left: 0;
+}
+.count-card tbody th {
+  font-weight: 700;
+}
+.count-card tbody td {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.count-card tr[data-zero] > :is(th, td) {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  border-bottom-color: transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+[data-testid='assignment-counts'] tbody tr:first-child > :is(th, td) {
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+[data-testid='assignment-counts'] tbody tr:first-child > td {
+  font-size: 2.5rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+/* payouts: the state and the amount first, so a phone shows both before it scrolls */
+.payouts {
+  width: 100%;
+}
+.payouts :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+}
+.payouts td:first-child {
+  min-width: 9rem;
+}
+.payouts td:not(:first-child),
+.payouts thead th {
+  white-space: nowrap;
+}
+.payouts .amount {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.payouts time {
+  font-size: 0.875rem;
+}
+/* service areas: whose they are, the set, and one bar that saves it */
+.scope {
+  max-width: 24rem;
+  margin: 0 0 1rem;
+}
+.split > :is(.rows, .empty, .card) {
+  margin: 0;
+}
+.save-bar {
+  margin: 1.25rem 0;
+}
+.save-bar > .help {
+  margin: 0;
+}
+@media (min-width: 40rem) {
+  .split > .roster > li {
+    flex-wrap: nowrap;
+  }
+}
+.pair > div > :first-child {
+  margin-top: 0;
+}
+.workspace main .payouts caption {
+  padding: 0.75rem 1rem 0.25rem;
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 800;
+  text-align: left;
+}
+.rows > li > .icon-chip {
+  align-self: flex-start;
+}
+/* a very narrow window with large text: one thing under the other, and the words take the width the
+   pictures had */
+@media (max-width: 16rem) {
+  :is(.workspace, body)
+    main
+    :is(.tile, .rows > li, .front-points > li, .state, details.add > summary)
+    > .icon-chip {
+    display: none;
+  }
+  :is(.workspace, body) main {
+    overflow-wrap: break-word;
+  }
+  :is(.workspace, body) main :is(h1, h2, code, .choice, legend) {
+    overflow-wrap: anywhere;
+  }
+  :is(.workspace, body) main .state:has(> .icon-chip) {
+    padding-left: 1.125rem;
+  }
+  :is(.workspace, body) main :is(.card, .row-more) > .state:has(> .icon-chip) {
+    padding-left: 0;
+  }
+  :is(.workspace, body) main .rows > li {
+    display: block;
+  }
+  :is(.workspace, body) main .rows > li > * {
+    margin-left: 0;
+  }
+  :is(.workspace, body) main .rows > li > .chip {
+    margin-top: 0.375rem;
+  }
+  :is(.workspace, body) main .rows > li > button {
+    display: block;
+    margin-top: 0.5rem;
+  }
+  :is(.workspace, body) main .chip {
+    white-space: normal;
+  }
+  :is(.workspace, body) main button {
+    max-width: 100%;
+    padding-right: 1rem;
+    padding-left: 1rem;
+  }
+  :is(.workspace, body) main .counts {
+    table-layout: fixed;
+  }
+  :is(.workspace, body) main .counts :is(th, td) {
+    width: auto;
+    overflow-wrap: break-word;
+  }
+  :is(.workspace, body) main .counts thead th:last-child {
+    width: 3rem;
+  }
+  :is(.workspace, body) main .counts tbody tr:first-child > td {
+    font-size: 1.5rem;
+  }
+  :is(.workspace, body) main .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :is(.workspace, body) main :is(.card, .count-card, .confirm, .front-side, .empty) {
+    padding-right: 0.75rem;
+    padding-left: 0.75rem;
+  }
+  :is(.workspace, body) main fieldset {
+    min-width: 0;
+  }
+}
+@media (forced-colors: active) {
+  .mark[data-tone]::before {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

@@ -43,7 +43,7 @@ describe('the agreement panel (FIX-CON-002 D-5: fail closed)', () => {
       }),
     );
     expect(markup).toContain('Agreement accepted');
-    expect(markup).toContain('Accepted version <code>FIXTURE-V1</code> on 2026-11-09.');
+    expect(markup).toContain('Accepted version <code>FIXTURE-V1</code> on Nov 9, 2026.');
     expect(markup).not.toContain('<button');
   });
 

@@ -32,12 +32,13 @@ import {
   CREDENTIAL_STATUS_LABEL,
   dateOf,
   labelOf,
+  toneOf,
 } from '../lib/technician-status';
 import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
-import { RefusedPage } from './page';
+import { AddPanel, PageHead, RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -62,35 +63,53 @@ export function CredentialRows({
   readonly credentials: readonly SupplyCredentialResponse[];
   readonly renderUpload?: ((credential: SupplyCredentialResponse) => ReactNode) | undefined;
 }) {
-  if (credentials.length === 0) return <p>No credentials recorded.</p>;
+  if (credentials.length === 0) {
+    return (
+      <div className="empty">
+        <span className="icon-chip" data-icon="badge" aria-hidden="true" />
+        <p>No credentials recorded.</p>
+      </div>
+    );
+  }
   return (
-    <ul aria-label="Credentials">
+    <ul className="rows" aria-label="Credentials">
       {credentials.map((credential) => {
         const reason = rejectionCodeOf(credential);
         return (
           <li key={credential.id} data-testid="credential-row">
-            {labelOf(CREDENTIAL_KIND_LABEL, credential.kind)}{' '}
-            <code>{credential.credential_code}</code>:{' '}
-            <strong data-testid="credential-status" data-status={credential.status}>
-              {labelOf(CREDENTIAL_STATUS_LABEL, credential.status)}
-            </strong>
-            {credential.expires_at === null ? '' : `, expires ${dateOf(credential.expires_at)}`}
-            {reason === undefined ? null : (
-              <span data-testid="rejection-code">
-                {' '}
-                Reason code <code>{reason}</code>
+            <span
+              className="icon-chip"
+              data-icon={credential.kind === 'INSURANCE' ? 'shield' : 'badge'}
+              aria-hidden="true"
+            />
+            <div className="row-text">
+              <span className="row-title">{labelOf(CREDENTIAL_KIND_LABEL, credential.kind)}</span>
+              <span className="row-note">
+                <code>{credential.credential_code}</code>
+                {credential.expires_at === null ? '' : `, expires ${dateOf(credential.expires_at)}`}
               </span>
-            )}
-            {credential.kind === 'INSURANCE' ? (
-              <span data-testid="insurance-hint">
-                {' '}
-                <Link href={ROUTES.insurance} className="action-link">
+              {reason === undefined ? null : (
+                <span className="row-note" data-testid="rejection-code">
+                  Reason code <code>{reason}</code>
+                </span>
+              )}
+              {credential.kind === 'INSURANCE' ? (
+                <Link href={ROUTES.insurance} className="action-link row-link">
                   Manage insurance
                 </Link>
-              </span>
-            ) : UPLOADABLE.has(credential.status) ? (
-              renderUpload?.(credential)
-            ) : null}
+              ) : null}
+            </div>
+            <strong
+              className="chip"
+              data-tone={toneOf(credential.status)}
+              data-testid="credential-status"
+              data-status={credential.status}
+            >
+              {labelOf(CREDENTIAL_STATUS_LABEL, credential.status)}
+            </strong>
+            {credential.kind !== 'INSURANCE' && UPLOADABLE.has(credential.status)
+              ? renderUpload?.(credential)
+              : null}
           </li>
         );
       })}
@@ -110,7 +129,6 @@ export function AddCredentialForm({
   /** The level of the form's heading: 2 on the company screen, 3 inside a technician section. */
   readonly headingLevel?: 2 | 3;
 }) {
-  const Heading = headingLevel === 3 ? 'h3' : 'h2';
   const id = useId();
   const [form, setForm] = useState<CredentialForm>(EMPTY_FORM);
   const [touched, setTouched] = useState(false);
@@ -118,8 +136,14 @@ export function AddCredentialForm({
   const set = (patch: Partial<CredentialForm>): void => {
     setForm({ ...form, ...patch });
   };
-  const text = (field: FormField, label: string, key: keyof CredentialForm, extra = {}) => (
-    <p key={field}>
+  const text = (
+    field: FormField,
+    label: string,
+    key: keyof CredentialForm,
+    extra = {},
+    hint?: ReactNode,
+  ) => (
+    <div key={field}>
       <label htmlFor={`${id}-${field}`}>{label}</label>
       <input
         id={`${id}-${field}`}
@@ -137,65 +161,74 @@ export function AddCredentialForm({
           {problems[field]}
         </span>
       )}
-    </p>
+      {hint}
+    </div>
   );
   const licence = form.kind === 'LICENSE';
   return (
-    <form
-      aria-label="Add a credential"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        setTouched(true);
-        if (Object.keys(formProblems(form)).length === 0) onSubmit(form);
-      }}
-    >
-      <Heading>Add a credential</Heading>
-      <p className="notice">
-        A renewal is a new credential: add it here and the earlier one stays on record.
-      </p>
-      <p>
-        <label htmlFor={`${id}-kind`}>Kind</label>
-        <select
-          id={`${id}-kind`}
-          name="kind"
-          value={form.kind}
-          onChange={(event) => {
-            set({ kind: event.target.value === 'OTHER' ? 'OTHER' : 'LICENSE' });
-          }}
-        >
-          <option value="LICENSE">{CREDENTIAL_KIND_LABEL.LICENSE}</option>
-          <option value="OTHER">{CREDENTIAL_KIND_LABEL.OTHER}</option>
-        </select>
-      </p>
-      {text('code', 'Credential code', 'code', { autoComplete: 'off', maxLength: 64 })}
-      <p className="notice" data-testid="code-hint">
-        {CODE_HINT}
-      </p>
-      {licence
-        ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128 })
-        : null}
-      {licence
-        ? text('issuingAuthority', 'Issued by', 'issuingAuthority', { maxLength: 200 })
-        : null}
-      {licence
-        ? text('jurisdiction', 'Jurisdiction (for example XX-YY)', 'jurisdiction', {
-            maxLength: 8,
-          })
-        : null}
-      {text('issuedOn', 'Issued on (optional)', 'issuedOn', { type: 'date' })}
-      {text('expiresOn', 'Expires on (optional)', 'expiresOn', { type: 'date' })}
-      {serverProblem === undefined ? null : (
-        <p role="alert" data-testid="submit-problem">
-          {serverProblem}
+    <AddPanel title="Add a credential" headingLevel={headingLevel}>
+      <form
+        aria-label="Add a credential"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          setTouched(true);
+          if (Object.keys(formProblems(form)).length === 0) onSubmit(form);
+        }}
+      >
+        <p className="help">
+          A renewal is a new credential: add it here and the earlier one stays on record.
         </p>
-      )}
-      <p>
-        <button type="submit" disabled={pending}>
-          Submit credential
-        </button>
-      </p>
-    </form>
+        <div className="fields">
+          <div>
+            <label htmlFor={`${id}-kind`}>Kind</label>
+            <select
+              id={`${id}-kind`}
+              name="kind"
+              value={form.kind}
+              onChange={(event) => {
+                set({ kind: event.target.value === 'OTHER' ? 'OTHER' : 'LICENSE' });
+              }}
+            >
+              <option value="LICENSE">{CREDENTIAL_KIND_LABEL.LICENSE}</option>
+              <option value="OTHER">{CREDENTIAL_KIND_LABEL.OTHER}</option>
+            </select>
+          </div>
+          {text(
+            'code',
+            'Credential code',
+            'code',
+            { autoComplete: 'off', maxLength: 64 },
+            <p className="help" data-testid="code-hint">
+              {CODE_HINT}
+            </p>,
+          )}
+          {licence
+            ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128 })
+            : null}
+          {licence
+            ? text('issuingAuthority', 'Issued by', 'issuingAuthority', { maxLength: 200 })
+            : null}
+          {licence
+            ? text('jurisdiction', 'Jurisdiction (for example XX-YY)', 'jurisdiction', {
+                maxLength: 8,
+              })
+            : null}
+          {text('issuedOn', 'Issued on (optional)', 'issuedOn', { type: 'date' })}
+          {text('expiresOn', 'Expires on (optional)', 'expiresOn', { type: 'date' })}
+        </div>
+        {serverProblem === undefined ? null : (
+          <p className="problem" role="alert" data-testid="submit-problem">
+            {serverProblem}
+          </p>
+        )}
+        <p className="actions">
+          <button type="submit" disabled={pending}>
+            Submit credential
+          </button>
+        </p>
+      </form>
+    </AddPanel>
   );
 }
 
@@ -209,19 +242,24 @@ export type UploadState =
 /** The result line of an upload (pure). "Received" is not approval and says so. */
 export function UploadStatus({ state }: { readonly state: UploadState }) {
   if (state.phase === 'idle') return null;
-  if (state.phase === 'working') return <span role="status">Uploading.</span>;
+  if (state.phase === 'working')
+    return (
+      <p className="help" role="status">
+        Uploading.
+      </p>
+    );
   if (state.phase === 'received') {
     return (
-      <span role="status" data-testid="upload-received">
+      <p className="done" role="status" data-testid="upload-received">
         Document received. It has not been reviewed.
-      </span>
+      </p>
     );
   }
   if (state.phase === 'problem') {
     return (
-      <span role="alert" data-testid="upload-problem" data-problem={state.problem}>
+      <p className="problem" role="alert" data-testid="upload-problem" data-problem={state.problem}>
         {UPLOAD_PROBLEM_COPY[state.problem]}
-      </span>
+      </p>
     );
   }
   return state.reference === undefined ? (
@@ -300,9 +338,8 @@ export function UploadControl({
     onReceived();
   };
   return (
-    <span className="upload" data-testid="upload-control">
-      {' '}
-      <label htmlFor={`${id}-file`}>Upload a document for {code}</label>{' '}
+    <div className="row-more upload" data-testid="upload-control">
+      <label htmlFor={`${id}-file`}>Upload a document for {code}</label>
       <input
         id={`${id}-file`}
         type="file"
@@ -312,9 +349,9 @@ export function UploadControl({
           event.target.value = '';
           if (file !== undefined) void run(file);
         }}
-      />{' '}
+      />
       <UploadStatus state={state} />
-    </span>
+    </div>
   );
 }
 
@@ -387,11 +424,11 @@ export function CredentialsPanel({
             : undefined
         }
       />
-      <p className="notice" data-testid="review-note">
+      <p className="help" data-testid="review-note">
         {REVIEW_NOTE}
       </p>
       {uploadOffered || result.data.credentials.length === 0 ? null : (
-        <p className="notice" data-testid="upload-off">
+        <p className="help" data-testid="upload-off">
           {UPLOAD_OFF_NOTE}
         </p>
       )}
@@ -447,8 +484,7 @@ export function CredentialsScreen() {
   if (!offersSection(view.role, ROUTES.credentials)) return <RefusedPage />;
   return (
     <>
-      <h1>Credentials</h1>
-      <p className="notice">Statuses are as Fixora reports them.</p>
+      <PageHead title="Credentials" lead="Statuses are as Fixora reports them." />
       <CredentialsPanel
         scope={{ kind: 'company', contractorId: view.organizationId }}
         route={ROUTES.credentials}
