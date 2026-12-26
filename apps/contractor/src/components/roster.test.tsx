@@ -24,7 +24,7 @@ describe('the roster views (FIX-CON-003)', () => {
     expect(markup).toContain('data-status="DOCUMENTS_PENDING"');
     expect(markup).toContain('Documents pending');
     expect(markup).toContain('Active');
-    expect(markup).toContain('since 2026-11-01');
+    expect(markup).toContain('since Nov 1, 2026');
     expect(markup.match(/data-testid="roster-row"/g)).toHaveLength(2);
   });
 
@@ -50,8 +50,10 @@ describe('the roster views (FIX-CON-003)', () => {
     );
     expect(markup).toContain('data-eligible="false"');
     expect(markup).toContain('Not eligible');
-    expect(markup).toContain('<code>NO_ACTIVE_POLICY</code>');
-    expect(markup).not.toContain('Requirement set');
+    expect(markup).toContain('<li data-code="NO_ACTIVE_POLICY">No active policy</li>');
+    expect(markup).not.toContain('Checked against');
+    // the reasons are in the open, never behind a closed line
+    expect(markup).not.toContain('<details');
   });
 
   it('renders credentials by status and kind only', () => {
@@ -74,7 +76,7 @@ describe('the roster views (FIX-CON-003)', () => {
     );
     expect(markup).toContain('Licence');
     expect(markup).toContain('Verified');
-    expect(markup).toContain('expires 2027-01-02');
+    expect(markup).toContain('expires Jan 2, 2027');
     expect(renderToStaticMarkup(<CredentialList credentials={[]} />)).toContain(
       'No credentials recorded.',
     );

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
+import { Front } from '../components/front';
 import { SessionNotice } from '../components/session-notice';
 import { StateView } from '../components/state-view';
 import { useServices, useSessionStatus } from '../lib/app-context';
@@ -21,9 +22,9 @@ export default function EntryPage() {
     return <StateView state="loading" />;
   }
   return (
-    <>
+    <Front>
       <h1>Fixora for service companies</h1>
-      <p>Sign in to manage your company's work with Fixora.</p>
+      <p className="lead">Sign in to manage your company's work with Fixora.</p>
       <SessionNotice />
       {status === 'unavailable' ? (
         <StateView
@@ -36,12 +37,12 @@ export default function EntryPage() {
       {provider.methods.length === 0 ? (
         <StateView state="sign_in_unavailable" />
       ) : (
-        <p>
-          <Link href={ROUTES.signIn} className="action-link">
+        <p className="actions">
+          <Link href={ROUTES.signIn} className="button">
             Sign in
           </Link>
         </p>
       )}
-    </>
+    </Front>
   );
 }

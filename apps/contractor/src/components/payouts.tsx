@@ -21,7 +21,10 @@ import {
   watchConnectivity,
 } from '../lib/payouts';
 import { ROUTES } from '../lib/routes';
+import { type Tone, shortId } from '../lib/technician-status';
+import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
+import { PageHead, WithWayBack } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -29,14 +32,13 @@ import { StateView } from './state-view';
  * the company, each with its status in words and the amount paid out, from one server read, and a
  * CSV export of exactly those rows. **No payout action of any kind**: the only controls are "Export
  * CSV" (a file made in the browser from the answer on screen, offered only while it is current) and
- * "Check with Fixora again" (a read). The report is read on open, on reconnect and by hand; a report
+ * "Refresh" (a read). The report is read on open, on reconnect and by hand; a report
  * that is not current stays on screen marked "Not current" with the time Fixora answered, and its
  * export is withdrawn. Nothing is written to the device. The views are pure so the unit tests render
  * them directly.
  */
 
-export const SCOPE_NOTE =
-  'Payouts Fixora records to your company, newest first, with the amount paid out. Commerce records are the source of truth.';
+export const SCOPE_NOTE = 'Payouts to your company, newest first, with the amount paid out.';
 export const NONE_YET = 'No payout recorded yet.';
 export const MORE_NOTE =
   'Showing the newest 100 payouts. Older payouts are not listed here or in the export.';
@@ -47,57 +49,77 @@ const STALE_WORDS: Readonly<Record<StaleReason, string>> = Object.freeze({
   checking: 'Checking with Fixora now.',
 });
 
+/** The tint beside the words of a settled payout; every other state is plain. */
+const PAYOUT_TONE: Readonly<Record<string, Tone>> = Object.freeze({
+  RELEASED: 'good',
+  PAID: 'good',
+  FAILED: 'stop',
+});
+const toneOfPayout = (status: string): Tone | undefined =>
+  Object.hasOwn(PAYOUT_TONE, status) ? PAYOUT_TONE[status] : undefined;
+
 /** The rows of one report, exactly as the server answered them. */
 export function PayoutTable({ report }: { readonly report: PayoutReport }) {
   if (report.rows.length === 0) {
     return (
-      <p role="status" data-state="empty" data-testid="payouts-empty">
-        {NONE_YET}
-      </p>
+      <div className="empty">
+        <span className="icon-chip" data-icon="wallet" aria-hidden="true" />
+        <p role="status" data-state="empty" data-testid="payouts-empty">
+          {NONE_YET}
+        </p>
+      </div>
     );
   }
   return (
-    // a narrow screen scrolls the table, never the page; the region is focusable for keyboard users
-    <div
-      role="region"
-      aria-label="Payouts table"
-      tabIndex={0}
-      style={{ overflowX: 'auto', maxWidth: '100%' }}
-    >
-      <table className="counts" data-testid="payouts-table">
+    // where the columns do not fit, each payout is laid out as a row of a list, its values under one
+    // another: nothing scrolls sideways. The roles keep it a table for assistive technology then too
+    <div className="table-wrap payouts-wrap">
+      <table className="payouts" role="table" data-testid="payouts-table">
         <caption>Payouts to your company</caption>
-        <thead>
-          <tr>
-            <th scope="col">Recorded</th>
-            <th scope="col">Work order</th>
-            <th scope="col">Status</th>
-            <th scope="col">Amount</th>
-            <th scope="col">Status changed</th>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">
+              Status
+            </th>
+            <th role="columnheader" scope="col">
+              Amount
+            </th>
+            <th role="columnheader" scope="col">
+              Recorded
+            </th>
+            <th role="columnheader" scope="col">
+              Status changed
+            </th>
+            <th role="columnheader" scope="col">
+              Work order
+            </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {report.rows.map((row) => (
-            <tr key={row.payoutId} data-testid="payout-row" data-status={row.status}>
-              <td>
-                <time dateTime={row.recordedAt}>{row.recordedText}</time>
+            <tr key={row.payoutId} role="row" data-testid="payout-row" data-status={row.status}>
+              <td role="cell" data-testid="payout-words">
+                <span className="mark" data-tone={toneOfPayout(row.status)}>
+                  {row.words}
+                  {row.words === UNKNOWN_STATUS_WORDS ? `: ${codeWords(row.status)}` : null}
+                </span>
               </td>
-              <td>
-                <code>{row.workOrderId}</code>
-              </td>
-              <td data-testid="payout-words">
-                {row.words}
-                {row.words === UNKNOWN_STATUS_WORDS ? (
-                  <>
-                    {' '}
-                    <code>{row.status}</code>
-                  </>
-                ) : null}
-              </td>
-              <td data-testid="payout-amount">
+              <td role="cell" className="amount" data-testid="payout-amount">
                 {row.amount} {row.currency}
               </td>
-              <td>
+              <td role="cell" data-label="Recorded">
+                <time dateTime={row.recordedAt}>{row.recordedText}</time>
+              </td>
+              <td role="cell" data-label="Status changed">
                 <time dateTime={row.statusChangedAt}>{row.statusChangedText}</time>
+              </td>
+              <td role="cell" data-label="Work order">
+                <details className="more reference" data-testid="work-order-reference">
+                  <summary>
+                    <code>{shortId(row.workOrderId)}</code>
+                  </summary>
+                  <code>{row.workOrderId}</code>
+                </details>
               </td>
             </tr>
           ))}
@@ -116,7 +138,7 @@ export function StaleNotice({
   readonly reason: StaleReason;
 }) {
   return (
-    <p className="notice" data-testid="payouts-stale" data-reason={reason}>
+    <p className="caution" data-testid="payouts-stale" data-reason={reason}>
       <strong>Not current.</strong> {STALE_WORDS[reason]} Fixora last answered at{' '}
       <time dateTime={report.asOf}>{report.asOfText}</time>. Export is available again once the
       report is current.
@@ -128,6 +150,7 @@ export function StaleNotice({
 export function PayoutsRefused() {
   return (
     <section className="state" data-state="forbidden" role="alert" aria-live="polite">
+      <span className="icon-chip" data-icon="lock" aria-hidden="true" />
       <h2>The payout report is not available</h2>
       <p>Your account cannot open the payout report.</p>
     </section>
@@ -167,39 +190,44 @@ export function PayoutsBody({
       const { report } = display;
       return (
         <>
-          <p className="notice">{SCOPE_NOTE}</p>
           {display.kind === 'stale' ? (
             <StaleNotice report={report} reason={display.reason} />
-          ) : (
-            <p data-testid="payouts-current">
-              As Fixora answered at <time dateTime={report.asOf}>{report.asOfText}</time>.
-            </p>
-          )}
-          <PayoutTable report={report} />
-          {report.hasMore ? <p data-testid="payouts-more">{MORE_NOTE}</p> : null}
-          <p>
-            {display.kind === 'current' && report.rows.length > 0 ? (
+          ) : null}
+          <div className="toolbar">
+            {display.kind === 'stale' ? null : (
+              <p data-testid="payouts-current">
+                Updated <time dateTime={report.asOf}>{report.asOfText}</time>.
+              </p>
+            )}
+            <div className="actions">
               <button
                 type="button"
-                data-testid="payouts-export"
-                style={{ minHeight: 44 }}
-                onClick={() => {
-                  onExport(report);
-                }}
+                className="secondary"
+                data-testid="payouts-refresh"
+                disabled={display.kind === 'stale' && display.reason === 'checking'}
+                onClick={onRetry}
               >
-                Export CSV
+                Refresh
               </button>
-            ) : null}{' '}
-            <button
-              type="button"
-              data-testid="payouts-refresh"
-              style={{ minHeight: 44 }}
-              disabled={display.kind === 'stale' && display.reason === 'checking'}
-              onClick={onRetry}
-            >
-              Check with Fixora again
-            </button>
-          </p>
+              {display.kind === 'current' && report.rows.length > 0 ? (
+                <button
+                  type="button"
+                  data-testid="payouts-export"
+                  onClick={() => {
+                    onExport(report);
+                  }}
+                >
+                  Export CSV
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <PayoutTable report={report} />
+          {report.hasMore ? (
+            <p className="help" data-testid="payouts-more">
+              {MORE_NOTE}
+            </p>
+          ) : null}
         </>
       );
     }
@@ -333,10 +361,15 @@ export function PayoutsFrame({
   readonly retry: () => void;
 }) {
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!offersSection(view.role, ROUTES.payouts)) return <PayoutsRefused />;
+  if (!offersSection(view.role, ROUTES.payouts))
+    return (
+      <WithWayBack>
+        <PayoutsRefused />
+      </WithWayBack>
+    );
   return (
     <>
-      <h1>Payouts</h1>
+      <PageHead title="Payouts" lead={SCOPE_NOTE} />
       {/* review m3: a new company mounts a new panel, so nothing of another company's report is kept */}
       <PayoutsPanel key={view.organizationId} contractorId={view.organizationId} />
     </>

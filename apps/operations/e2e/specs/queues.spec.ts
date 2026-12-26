@@ -66,7 +66,7 @@ test('the home shows the server’s counts and my cases, and a refresh replaces 
     'href',
     `/ops/queues/${queueId(0)}?assignee=me`,
   );
-  await expect(page.getByTestId('review-count')).toHaveText('(0 open)');
+  await expect(page.getByTestId('review-count')).toHaveText('0 open');
   await axe(page);
 
   qs.cases.push(stubCase(7, 0));

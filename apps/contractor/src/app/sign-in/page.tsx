@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
+import { Front } from '../../components/front';
 import { SessionNotice } from '../../components/session-notice';
 import { SignInMethods } from '../../components/sign-in-methods';
 import { useServices, useSessionStatus } from '../../lib/app-context';
@@ -17,10 +18,11 @@ export default function SignInPage() {
     if (status === 'signed_in') router.replace(destinations.take() ?? ROUTES.dashboard);
   }, [status, router, destinations]);
   return (
-    <>
+    <Front>
       <h1>Sign in</h1>
+      <p className="lead">Manage your company&apos;s work with Fixora.</p>
       <SessionNotice />
       <SignInMethods />
-    </>
+    </Front>
   );
 }

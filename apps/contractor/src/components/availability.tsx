@@ -9,13 +9,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
-import { inStartOrder, windowText } from '../lib/availability';
+import { inStartOrder, windowParts } from '../lib/availability';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { TECHNICIAN_STATUS_LABEL, labelOf, shortId } from '../lib/technician-status';
+import { TECHNICIAN_STATUS_LABEL, labelOf, shortId, toneOf } from '../lib/technician-status';
 import { useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
+import { Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -38,15 +39,28 @@ export function WindowList({
   readonly windows: TechnicianAvailabilityResponse['windows'];
 }) {
   if (windows.length === 0) {
-    return <p data-testid="no-windows">No availability windows set.</p>;
+    return (
+      <p className="row-note" data-testid="no-windows">
+        No availability windows set.
+      </p>
+    );
   }
   return (
-    <ul aria-label="Availability windows">
-      {inStartOrder(windows).map((window) => (
-        <li key={`${window.starts_at}|${window.ends_at}`} data-testid="window">
-          {windowText(window.starts_at, window.ends_at) ?? 'Window unreadable'}
-        </li>
-      ))}
+    <ul className="windows" aria-label="Availability windows">
+      {inStartOrder(windows).map((window) => {
+        const parts = windowParts(window.starts_at, window.ends_at);
+        return (
+          <li key={`${window.starts_at}|${window.ends_at}`} data-testid="window">
+            {parts === undefined ? (
+              'Window unreadable'
+            ) : (
+              <>
+                <span>{parts.start}</span> <span>{parts.end}</span>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -64,23 +78,37 @@ function AvailabilityRow({ technician }: { readonly technician: TechnicianRespon
   );
   return (
     <li data-testid="availability-row" aria-label={`Technician ${shortId(technician.id)}`}>
-      <Link href={`${ROUTES.technicians}/${technician.id}`}>
-        Technician {shortId(technician.id)}
-      </Link>{' '}
-      <strong data-testid="technician-status" data-status={technician.status}>
+      <span className="icon-chip" data-icon="account" aria-hidden="true" />
+      <div className="row-text">
+        <Link className="row-title" href={`${ROUTES.technicians}/${technician.id}`}>
+          Technician {shortId(technician.id)}
+        </Link>
+      </div>
+      <strong
+        className="chip"
+        data-tone={toneOf(technician.status)}
+        data-testid="technician-status"
+        data-status={technician.status}
+      >
         {labelOf(TECHNICIAN_STATUS_LABEL, technician.status)}
       </strong>
-      {result.phase === 'loading' ? <StateView state="loading" /> : null}
-      {result.phase === 'error' && result.state === 'forbidden' ? (
-        <section className="state" data-state="forbidden" role="status" aria-live="polite">
-          <h2>You do not have access</h2>
-          <p>Your account cannot see this technician&apos;s availability.</p>
-        </section>
-      ) : null}
-      {result.phase === 'error' && result.state !== 'forbidden' ? (
-        <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
-      ) : null}
-      {result.phase === 'success' ? <WindowList windows={result.data.windows} /> : null}
+      <div className="row-more">
+        {result.phase === 'loading' ? <StateView state="loading" /> : null}
+        {result.phase === 'error' && result.state === 'forbidden' ? (
+          <section className="state" data-state="forbidden" role="status" aria-live="polite">
+            <h2>You do not have access</h2>
+            <p>Your account cannot see this technician&apos;s availability.</p>
+          </section>
+        ) : null}
+        {result.phase === 'error' && result.state !== 'forbidden' ? (
+          <StateView
+            state={result.state}
+            reference={result.failure.correlationId}
+            onRetry={retry}
+          />
+        ) : null}
+        {result.phase === 'success' ? <WindowList windows={result.data.windows} /> : null}
+      </div>
     </li>
   );
 }
@@ -114,15 +142,17 @@ function OverviewPage({
   const { technicians, next_after: next } = result.data;
   if (technicians.length === 0 && first) {
     return (
-      <section className="state" data-state="empty" role="status" aria-live="polite">
-        <h2>No technicians yet</h2>
+      <Empty icon="calendar" title="No technicians yet">
         <p>Technicians your company adds will appear here with their availability.</p>
-      </section>
+        <p>
+          <Link href={ROUTES.technicianInvite}>Invite a technician</Link>
+        </p>
+      </Empty>
     );
   }
   return (
     <>
-      <ul className="roster" aria-label="Technician availability">
+      <ul className="rows roster" aria-label="Technician availability">
         {technicians.map((technician) => (
           <AvailabilityRow key={technician.id} technician={technician} />
         ))}
@@ -132,6 +162,7 @@ function OverviewPage({
       ) : (
         <button
           type="button"
+          className="secondary"
           onClick={() => {
             setMore(true);
           }}
@@ -153,11 +184,10 @@ export function AvailabilityScreen() {
     }
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
-      <h1>Availability</h1>
-      <p className="notice">{INTENT_NOTE} Times are shown in UTC.</p>
+      <PageHead title="Availability" lead={`${INTENT_NOTE} Times are in your own time zone.`} />
       <OverviewPage contractorId={view.organizationId} first />
     </>
   );
