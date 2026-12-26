@@ -61,7 +61,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
             // review L-7: a later page's entries are announced, politely
             <p className="help" role="status" data-testid="timeline-count">
               {entries.length === 1 ? '1 entry shown' : `${String(entries.length)} entries shown`}
-              {hasMore ? '; later entries follow.' : '; that is everything recorded.'}
+              {hasMore ? '; later entries follow.' : '; that is everything on this timeline.'}
             </p>
           )}
           {moreRefusal === undefined ? null : (

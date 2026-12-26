@@ -187,6 +187,10 @@
     border-radius: 14px;
     background: none;
     white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .workspace .menu-button + nav li {
+    min-width: 0;
   }
   .workspace .menu-button + nav li > a[aria-current] {
     background: var(--accent);

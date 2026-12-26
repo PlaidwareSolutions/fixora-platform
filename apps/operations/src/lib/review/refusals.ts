@@ -218,7 +218,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   guidance_not_approved: {
     title: 'That guidance reference is not on the approved list',
-    body: 'Check the reference with your engineering lead. The reference you typed is kept. Nothing was closed.',
+    body: 'Check the guidance reference with your engineering lead. The reference you typed is kept. Nothing was closed.',
   },
   code_not_approved: {
     title: 'That recommendation code is not on the approved list',

@@ -22,8 +22,11 @@ import { QueueNotice } from './queue-notice';
  */
 export function QueueWaiting({
   queueKey,
+  notCounted,
   state,
 }: {
+  /** What can be open and is not in this count. */
+  readonly notCounted: string;
   readonly queueKey: string;
   readonly state: Loaded<readonly OpsQueue[], QueueRefusal>;
 }) {
@@ -44,18 +47,19 @@ export function QueueWaiting({
       {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
       <section className="card waiting" aria-labelledby="waiting-title" data-section="waiting">
         <div>
-          <h2 id="waiting-title">Waiting for a person</h2>
+          <h2 id="waiting-title">Cases in the {queueLabel(queueKey)} queue</h2>
           <p data-testid="waiting-count">
+            {state.stale === undefined ? null : 'When it was last read: '}
             {open === 0
-              ? `No case is open in the ${queueLabel(queueKey)} queue.`
-              : `${String(open)} open ${open === 1 ? 'case' : 'cases'} in the ${queueLabel(queueKey)} queue.`}
+              ? 'No case is open.'
+              : `${String(open)} ${open === 1 ? 'case' : 'cases'} open.`}
             {queue.oldest_opened_at === null ? null : (
               <>
                 {' '}
                 The oldest was opened <When iso={queue.oldest_opened_at} />.
               </>
             )}{' '}
-            A record with no case is not counted.
+            {notCounted}
           </p>
         </div>
         <Link className="button secondary" href={queueHref(queue.id)}>
@@ -66,16 +70,10 @@ export function QueueWaiting({
   );
 }
 
-export function WaitingInQueue({
-  queueKey,
-  route,
-}: {
-  readonly queueKey: string;
-  readonly route: string;
-}) {
+/** The queue read for a holder of its key; the screen's own Refresh reads it again with the rest. */
+export function useWaitingQueue(route: string) {
   const { permissions = [] } = useShell();
   const allowed = holdsAny(permissions, OPS_QUEUE_PERMISSION);
   const report = useMemo(() => ({ name: 'queue_list_load_failed', route }), [route]);
-  const { state } = useQueues(allowed, report);
-  return allowed ? <QueueWaiting queueKey={queueKey} state={state} /> : null;
+  return { ...useQueues(allowed, report), allowed };
 }

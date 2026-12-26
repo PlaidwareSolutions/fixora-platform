@@ -383,54 +383,57 @@ const READ_FOUND = {
 
 function Record({ payout }: { readonly payout: StaffPayoutResponse }) {
   return (
-    <>
-      <section className="card" aria-labelledby="payout-title" data-section="payout">
-        <h2 id="payout-title">The payout</h2>
-        <dl>
-          <dt>State</dt>
-          <dd data-testid="payout-state">{PAYOUT_STATE[payout.state]}</dd>
-          <dt>Last changed</dt>
-          <dd>{when(payout.state_changed_at)}</dd>
-          <dt>Company</dt>
-          <dd>
-            <code>{shortRef(payout.payee_organization_id)}</code>
-          </dd>
-          <dt>The company’s part of the charge</dt>
-          <dd>{amountText(payout.payee_share)}</dd>
-          <dt>Processing fee</dt>
-          <dd>{amountText(payout.processing_fee)}</dd>
-          <dt>Amount of the payout</dt>
-          <dd data-testid="payout-amount">{amountText(payout.amount)}</dd>
-          <dt>Payment</dt>
-          <dd>
-            <Link href={`/ops/payments/${encodeURIComponent(payout.payment_id)}`}>
-              Open payment {shortRef(payout.payment_id)}
-            </Link>
-          </dd>
-        </dl>
-      </section>
-      <section className="card" aria-labelledby="releases-title" data-section="releases">
-        <h2 id="releases-title">Requests to send it</h2>
-        {payout.release_requests.length === 0 ? (
-          <p>None.</p>
-        ) : (
-          <ol className="plain-rows">
-            {payout.release_requests.map((request) => (
-              <li key={request.operation_id} data-request={request.operation_id}>
-                {when(request.asked_at)}.{' '}
-                {requestInWords(request.resolution, request.provider_answer)}
-                {request.provider_read === null
-                  ? ''
-                  : ` Asked again ${when(request.provider_read.read_at)}: ${READ_FOUND[request.provider_read.found]}.`}
-                {request.reconciliation_item_id === null
-                  ? ''
-                  : ` Handed to a person: item ${shortRef(request.reconciliation_item_id)}.`}
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-    </>
+    <section className="card" aria-labelledby="payout-title" data-section="payout">
+      <h2 id="payout-title">The payout</h2>
+      <dl>
+        <dt>State</dt>
+        <dd data-testid="payout-state">{PAYOUT_STATE[payout.state]}</dd>
+        <dt>Last changed</dt>
+        <dd>{when(payout.state_changed_at)}</dd>
+        <dt>Company</dt>
+        <dd>
+          <code>{shortRef(payout.payee_organization_id)}</code>
+        </dd>
+        <dt>The company’s part of the charge</dt>
+        <dd>{amountText(payout.payee_share)}</dd>
+        <dt>Processing fee</dt>
+        <dd>{amountText(payout.processing_fee)}</dd>
+        <dt>Amount of the payout</dt>
+        <dd data-testid="payout-amount">{amountText(payout.amount)}</dd>
+        <dt>Payment</dt>
+        <dd>
+          <Link href={`/ops/payments/${encodeURIComponent(payout.payment_id)}`}>
+            Open payment {shortRef(payout.payment_id)}
+          </Link>
+        </dd>
+      </dl>
+    </section>
+  );
+}
+
+function Releases({ payout }: { readonly payout: StaffPayoutResponse }) {
+  return (
+    <section className="card" aria-labelledby="releases-title" data-section="releases">
+      <h2 id="releases-title">Requests to send it</h2>
+      {payout.release_requests.length === 0 ? (
+        <p>None.</p>
+      ) : (
+        <ol className="plain-rows">
+          {payout.release_requests.map((request) => (
+            <li key={request.operation_id} data-request={request.operation_id}>
+              {when(request.asked_at)}.{' '}
+              {requestInWords(request.resolution, request.provider_answer)}
+              {request.provider_read === null
+                ? ''
+                : ` Asked again ${when(request.provider_read.read_at)}: ${READ_FOUND[request.provider_read.found]}.`}
+              {request.reconciliation_item_id === null
+                ? ''
+                : ` Handed to a person: item ${shortRef(request.reconciliation_item_id)}.`}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -502,7 +505,10 @@ export function PayoutBody({
   ];
   const versioned = String(payout.version);
   return (
-    <Bench facts={<Record payout={payout} />} more={<PaymentPart read={payment} />}>
+    <Bench facts={<Record payout={payout} />}>
+      {/* read before any money action, at every width: a dispute or a failed read stands here */}
+      <Releases payout={payout} />
+      <PaymentPart read={payment} />
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {payout.unmatched_dispute_open &&

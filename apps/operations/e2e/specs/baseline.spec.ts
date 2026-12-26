@@ -758,7 +758,7 @@ test('when the other change removes the action, the focus goes to the refusal an
   // the panel of the same name on another record is not owed that focus
   await page.getByRole('link', { name: 'Back to the claims' }).click();
   await page
-    .getByRole('form', { name: 'Open a claim by identifier' })
+    .getByRole('form', { name: 'Open a claim by reference' })
     .getByRole('textbox')
     .fill(claimId(2));
   await page.getByTestId('open-by-id').click();

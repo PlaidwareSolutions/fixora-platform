@@ -140,49 +140,53 @@ export function CaseFacts({ view, userId }: DetailsProps) {
   );
 }
 
-/** Who held it before, and why it was escalated. */
-export function CaseHistory({ view, userId }: DetailsProps) {
+/** Who held it before. */
+export function CaseAssignments({ view, userId }: DetailsProps) {
   return (
-    <>
-      <section className="card" aria-labelledby="assignments-title" data-section="assignments">
-        <h2 id="assignments-title">Assignments</h2>
-        {view.assignments.length === 0 ? (
-          <p className="nothing-yet">The case has never been assigned.</p>
-        ) : (
-          <Records
-            label="Assignments of the case"
-            caption="Everyone the case was assigned to"
-            columns={['Held by', 'Assigned by', 'From', 'Until']}
-          >
-            {view.assignments.map((a) => (
-              <tr role="row" key={a.id}>
-                <Cell label="Held by">{personLabel(a.assignee_user_id, userId)}</Cell>
-                <Cell label="Assigned by">{personLabel(a.assigned_by_user_id, userId)}</Cell>
-                <Cell label="From">
-                  <When iso={a.assigned_at} />
-                </Cell>
-                <Cell label="Until">{a.ended_at === null ? 'Now' : when(a.ended_at)}</Cell>
-              </tr>
-            ))}
-          </Records>
-        )}
-      </section>
-      <section className="card" aria-labelledby="escalations-title" data-section="escalations">
-        <h2 id="escalations-title">Escalations</h2>
-        {view.escalations.length === 0 ? (
-          <p className="nothing-yet">The case has not been escalated.</p>
-        ) : (
-          <ul className="plain-rows">
-            {view.escalations.map((e) => (
-              <li key={e.id}>
-                {reasonLabel(e.reason_code)} (<code>{e.reason_code}</code>), by{' '}
-                {personLabel(e.escalated_by_user_id, userId)}, <When iso={e.escalated_at} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
+    <section className="card" aria-labelledby="assignments-title" data-section="assignments">
+      <h2 id="assignments-title">Assignments</h2>
+      {view.assignments.length === 0 ? (
+        <p className="nothing-yet">The case has never been assigned.</p>
+      ) : (
+        <Records
+          label="Assignments of the case"
+          caption="Everyone the case was assigned to"
+          columns={['Held by', 'Assigned by', 'From', 'Until']}
+        >
+          {view.assignments.map((a) => (
+            <tr role="row" key={a.id}>
+              <Cell label="Held by">{personLabel(a.assignee_user_id, userId)}</Cell>
+              <Cell label="Assigned by">{personLabel(a.assigned_by_user_id, userId)}</Cell>
+              <Cell label="From">
+                <When iso={a.assigned_at} />
+              </Cell>
+              <Cell label="Until">{a.ended_at === null ? 'Now' : when(a.ended_at)}</Cell>
+            </tr>
+          ))}
+        </Records>
+      )}
+    </section>
+  );
+}
+
+/** Why it was escalated: read before anything is done with the case. */
+export function CaseEscalations({ view, userId }: DetailsProps) {
+  return (
+    <section className="card" aria-labelledby="escalations-title" data-section="escalations">
+      <h2 id="escalations-title">Escalations</h2>
+      {view.escalations.length === 0 ? (
+        <p className="nothing-yet">The case has not been escalated.</p>
+      ) : (
+        <ul className="plain-rows">
+          {view.escalations.map((e) => (
+            <li key={e.id}>
+              {reasonLabel(e.reason_code)} (<code>{e.reason_code}</code>), by{' '}
+              {personLabel(e.escalated_by_user_id, userId)}, <When iso={e.escalated_at} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -372,8 +376,11 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
             <div className="bench-facts">
               <CaseFacts view={view} userId={shell.userId} />
               <CaseAgeSection age={age} />
+              <CaseAssignments view={view} userId={shell.userId} />
             </div>
             <div className="bench-main">
+              <CaseEscalations view={view} userId={shell.userId} />
+              <CaseNotes view={view} userId={shell.userId} />
               <ShellContext.Provider
                 value={{ ...shell, staleLists: actionsOff, readingAgain: busy }}
               >
@@ -395,7 +402,6 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
                   permissions={shell.permissions ?? []}
                 />
               </ShellContext.Provider>
-              <CaseNotes view={view} userId={shell.userId} />
               <TimelineSection timeline={timeline} />
               {/* FIX-OPSW-012: administrators only; read on request, never with the case */}
               <AuditHistorySection
@@ -414,9 +420,6 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
                   }
                 }}
               />
-            </div>
-            <div className="bench-more">
-              <CaseHistory view={view} userId={shell.userId} />
             </div>
           </div>
         </>

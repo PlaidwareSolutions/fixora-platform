@@ -325,7 +325,7 @@ function ActionSteps({
           reportAs="execute"
           reports={EXECUTION_REPORTS}
           title={`Execute "${label}" (${ref})`}
-          statement={`Execute "${label}" on ${targetText(action)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} It is done once; the result is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
+          statement={`Execute "${label}" on ${targetText(action)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} Fixora asks for it once; it can still be refused. The answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
           send={() => executeAction(context.deps, context.caseId, action.id, action.version)}
           done={() =>
             `"${label}" was sent to the owning domain. Its answer is shown below once it is known.`

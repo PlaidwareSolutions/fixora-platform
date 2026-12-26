@@ -28,7 +28,8 @@ async function enter(page: Page, ss: SearchStub, permissions: string[]) {
 
 /** The screen's refusal (Next's own route announcer is an empty alert too). */
 const notice = (page: Page) => page.locator('section.notice-box[role="alert"]');
-const field = (page: Page) => page.getByLabel('Record reference or exact email address');
+const field = (page: Page) =>
+  page.getByLabel('Case, customer, work order or payment reference, or an exact email address');
 async function search(page: Page, text: string) {
   await field(page).fill(text);
   await page.getByRole('button', { name: 'Search', exact: true }).click();

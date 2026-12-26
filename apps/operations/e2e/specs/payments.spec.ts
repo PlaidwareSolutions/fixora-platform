@@ -136,7 +136,7 @@ test('the exceptions: open items, cases and a payment by its identifier', async 
   const field = page.getByLabel('Payment identifier');
   await field.fill('not one');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
-  await expect(field).toHaveAccessibleDescription(/not a full identifier/);
+  await expect(field).toHaveAccessibleDescription(/not a full reference/);
   await axe(page);
   await field.fill(paymentId(1));
   await page.getByTestId('open-payment').click();

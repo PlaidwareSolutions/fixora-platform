@@ -60,12 +60,14 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
 }) => {
   const cs = new ComplaintStub();
   const queueReads: string[] = [];
+  let fails = false;
   const me = meWith(['risk.complaint.read', 'ops-queue.read']);
   const stubs = await stub(page, me);
   const queueId = '00000710-0000-4000-8000-000000000000';
   stubs.handler = (request) => {
     if (request.path !== '/api/v1/manage/ops/queues') return cs.handler(request);
     queueReads.push(request.method);
+    if (fails) return { status: 500, body: {} };
     return {
       status: 200,
       body: {
@@ -87,7 +89,7 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
   await page.goto('/ops/complaints');
   await signInWithEmailCode(page);
   await expect(page.getByTestId('waiting-count')).toHaveText(
-    '2 open cases in the Complaints and claims queue. The oldest was opened 21 Nov 2026, 10:00 UTC. A record with no case is not counted.',
+    '2 cases open. The oldest was opened 21 Nov 2026, 10:00 UTC. A complaint can be open without a case, and is then not counted here.',
   );
   await expect(page.getByRole('link', { name: 'Open the queue' })).toHaveAttribute(
     'href',
@@ -98,8 +100,16 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
       'This page cannot list every open complaint. Look them up by work order. Recording one here does not alert anyone or open a case.',
     ),
   ).toBeVisible();
-  expect(new Set(queueReads)).toEqual(new Set(['GET']));
   await axe(page);
+  // Refresh reads the count again; a read that fails is said, and the old count is marked as old
+  expectConsoleErrors(REFUSED_STATUS);
+  fails = true;
+  const before = queueReads.length;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('main [data-refusal]')).toBeVisible();
+  await expect(page.getByTestId('waiting-count')).toContainText('When it was last read: 2 cases');
+  expect(queueReads.length).toBeGreaterThan(before);
+  expect(new Set(queueReads)).toEqual(new Set(['GET']));
   noViolations(cs);
 });
 

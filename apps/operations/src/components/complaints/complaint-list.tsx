@@ -20,7 +20,7 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
-import { WaitingInQueue } from '../queues/waiting-in-queue';
+import { QueueWaiting, useWaitingQueue } from '../queues/waiting-in-queue';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { COMPLAINT_REPORTS, COMPLAINT_STATUS, SUBJECT_KIND } from './labels';
@@ -192,6 +192,7 @@ export function ComplaintList() {
     reporter.report({ kind: 'funnel', name: 'queue_opened', route: '/ops/complaints' });
   }, [reporter]);
 
+  const waiting = useWaitingQueue('/ops/complaints');
   const shown = workOrderId !== undefined;
   const listRefusal = !shown
     ? undefined
@@ -208,14 +209,28 @@ export function ComplaintList() {
   return (
     <>
       <PageHead title="Complaints" lead="What a customer said went wrong with a job.">
-        {shown ? <RefreshButton busy={busy} onRefresh={refresh} /> : null}
+        {shown || waiting.allowed ? (
+          <RefreshButton
+            busy={busy || waiting.busy}
+            onRefresh={() => {
+              if (shown) refresh();
+              if (waiting.allowed) waiting.refresh();
+            }}
+          />
+        ) : null}
       </PageHead>
       {offline ? (
         <OfflineNotice>
           Actions are switched off; the list is read again when you are back online.
         </OfflineNotice>
       ) : null}
-      <WaitingInQueue queueKey="COMPLAINT_CLAIM" route="/ops/complaints" />
+      {waiting.allowed ? (
+        <QueueWaiting
+          queueKey="COMPLAINT_CLAIM"
+          notCounted="A complaint can be open without a case, and is then not counted here."
+          state={waiting.state}
+        />
+      ) : null}
       <p className="notice" data-testid="cannot-list">
         This page cannot list every open complaint. Look them up by work order. Recording one here
         does not alert anyone or open a case.

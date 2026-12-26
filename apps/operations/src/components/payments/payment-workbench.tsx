@@ -261,19 +261,13 @@ export function PaymentBody({
       : 0) +
     (holds('refundAgain') ? refundSteps : 0);
   return (
-    <Bench
-      facts={<Money payment={payment} />}
-      more={
-        <>
-          <Requests payment={payment} />
-          <Payouts payment={payment} />
-        </>
-      }
-    >
+    <Bench facts={<Money payment={payment} />}>
       <section className="card" aria-labelledby="items-title" data-section="items">
         <h2 id="items-title">Items for a person</h2>
         <ItemList payment={payment} />
       </section>
+      <Requests payment={payment} />
+      <Payouts payment={payment} />
       <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
         <h2 id="actions-title">Actions</h2>
         {notice}

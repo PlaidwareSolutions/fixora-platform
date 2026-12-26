@@ -152,7 +152,7 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   request_not_found: {
     title: 'That request was not found',
-    body: 'Check the reference. The list was read again.',
+    body: 'Check the request reference. The list was read again.',
   },
   write_rejected: {
     title: 'Fixora did not accept what was sent',

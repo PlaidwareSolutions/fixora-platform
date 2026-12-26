@@ -94,7 +94,7 @@ export function claimRefusalOf(failure: ApiFailure): ClaimRefusal {
 const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze({
   claim_not_found: {
     title: 'That claim was not found',
-    body: 'Check the reference. The claim was read again.',
+    body: 'Check the claim reference. The claim was read again.',
   },
   claim_changed: {
     title: 'The claim is no longer in the step this action needs',
@@ -150,7 +150,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   complaint_not_found: {
     title: 'That complaint was not found',
-    body: 'Check the reference. Nothing was changed.',
+    body: 'Check the complaint reference. Nothing was changed.',
   },
   complaint_changed: {
     title: 'The complaint is no longer in the step this action needs',
@@ -166,7 +166,7 @@ const CLAIM_COPY: Readonly<Record<ClaimRefusalId, RefusalCopy>> = Object.freeze(
   },
   incident_not_found: {
     title: 'That incident was not found',
-    body: 'Check the reference. Nothing was changed.',
+    body: 'Check the incident reference. Nothing was changed.',
   },
   reasons_not_approved: {
     title: 'No approved list of incident reasons is in force',

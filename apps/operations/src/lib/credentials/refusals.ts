@@ -191,7 +191,7 @@ const CREDENTIAL_COPY: Readonly<Record<CredentialRefusalId, RefusalCopy>> = Obje
   },
   technician_not_found: {
     title: 'That technician was not found',
-    body: 'Check the reference. The record was read again.',
+    body: 'Check the technician reference. The record was read again.',
   },
   credential_not_found: {
     title: 'That credential was not found',

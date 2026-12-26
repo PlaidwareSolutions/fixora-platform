@@ -103,7 +103,9 @@ export function OperationalSearch() {
           void submit(event);
         }}
       >
-        <label htmlFor="ops-search-text">Record reference or exact email address</label>
+        <label htmlFor="ops-search-text">
+          Case, customer, work order or payment reference, or an exact email address
+        </label>
         <div className="search-line">
           <input
             id="ops-search-text"
@@ -128,9 +130,8 @@ export function OperationalSearch() {
           </button>
         </div>
         <p id="ops-search-hint" className="help">
-          Paste a case, customer, work order or payment reference. Searching by email needs the
-          email search permission and matches the address exactly as stored. Names, street addresses
-          and phone numbers are not searched.
+          Searching by email needs the email search permission and matches the address exactly as
+          stored. Names, street addresses and phone numbers are not searched.
         </p>
       </form>
       {offline ? (
