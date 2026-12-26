@@ -1031,3 +1031,11 @@ No state, arrow, event, permission or table changes.
 - **Refused for good.** When the provider refuses the status or the address for good, or setup is withheld, the answer is `COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED`. It is not retryable: asking again does not help while nothing else has changed (the company's account at the provider, or Fixora's setting). Fixora does not claim that it can never succeed later.
 - **The address is never stored, logged or audited.** Section 15: `payee.onboarding.address` (with the reason, written before the request goes out) and `payee.onboarding.address-answer` (whether an address came).
 - **Not decided.** Whether one person may receive an address and later release the company's payouts (OD-COM-002-06).
+
+# Amendment 2026-12-25: no refund while the charge may be disputed (G-COM-002-26; sections 7 and 16)
+
+No state, arrow, event, permission or table changes.
+
+- **Asked again in the claim of every refund, just before the send, under the payment's lock.** Nothing is sent when the payment is `DISPUTED`, or when the provider reported a dispute of its charge that waits to be joined or for a person to close its item. The request is closed and a person gets `PROVIDER_CALL_NOT_SENT`, or keeps the `PROVIDER_NOT_APPLIED` it already had. One case stays open: the refund was tried before, and the payment does not read `DISPUTED`. Its item then cannot be closed, and a staff `READ` sends the same request again once the dispute's item is closed. This is the one exception to "a refund is always sent" above, which is about the job.
+- **`RefundPayment` and `RetryDeclinedRefund`** refuse with `DISPUTE_REPORTED` under the same rule. Before, a dispute the rules refused (every dispute of a partly refunded payment is one) did not refuse a refund.
+- **A dispute reported after the send** changes nothing here: the refund went out once, and a person gets both items.

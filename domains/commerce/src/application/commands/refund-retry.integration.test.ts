@@ -421,6 +421,16 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
     });
 
+    test('the same, but the new one was tried and not taken: it is closed, for it may never be sent', async () => {
+      const first = await rejected();
+      const second = await retried(first);
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(second.ask);
+      await report(first, 'CONFIRMED');
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({ resolved: true });
+      expect(fake.scripts.refund.callCount).toBe(2);
+    });
+
     test('rejected at a second attempt: the first one may have paid, so it is not proven', async () => {
       const of = await askRefund(await captured());
       fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
