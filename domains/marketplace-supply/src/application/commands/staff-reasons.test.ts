@@ -6,6 +6,7 @@ import { readReasonCode } from './runtime.js';
 import {
   CREDENTIAL_REJECTION_REASONS,
   PAYMENT_READINESS_REASONS,
+  TECHNICIAN_AVAILABILITY_REASONS,
   TECHNICIAN_REJECTION_REASONS,
   TECHNICIAN_SUSPENSION_REASONS,
 } from '../../domain/value-objects/staff-reasons.js';
@@ -44,9 +45,20 @@ describe('the Supply staff reason lists (founder round 34 item 4)', () => {
       PAYMENT_READINESS_REASONS,
       TECHNICIAN_REJECTION_REASONS,
       TECHNICIAN_SUSPENSION_REASONS,
+      TECHNICIAN_AVAILABILITY_REASONS,
     ]) {
       expect(Object.isFrozen(list)).toBe(true);
     }
+  });
+
+  test('the reasons for a staff change of the available times are the engineering proposal, frozen', () => {
+    expect(TECHNICIAN_AVAILABILITY_REASONS).toEqual([
+      'TECHNICIAN_REQUEST',
+      'CONTRACTOR_REQUEST',
+      'TECHNICIAN_CANNOT_USE_APP',
+      'TECHNICIAN_UNREACHABLE',
+      'TIMES_ENTERED_IN_ERROR',
+    ]);
   });
 
   test('readReasonCode refuses a code outside the given list, and keeps the pattern check without one', () => {
@@ -71,6 +83,7 @@ describe('the Supply staff reason lists (founder round 34 item 4)', () => {
     const technician = source('technician-commands.ts');
     expect(technician).toContain('readReasonCode(body, PAYMENT_READINESS_REASONS)');
     expect(technician).toContain('readReasonCode(body, TECHNICIAN_REJECTION_REASONS)');
+    expect(technician).toContain('readReasonCode(body, TECHNICIAN_AVAILABILITY_REASONS)');
     expect(technician).toMatch(
       /'suspendTechnician',\s*'technician\.suspend',\s*TECHNICIAN_SUSPENSION_REASONS,/,
     );
