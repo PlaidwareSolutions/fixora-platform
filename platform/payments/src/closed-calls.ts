@@ -28,19 +28,23 @@ import {
  * work, so the hold it was asked on is read. A provider charges one hold at most once, so a hold that
  * shows exactly the asked amount as charged means this payment was charged, whichever request did it.
  *
+ * Fourth amendment, 2026-12-25 (G-COM-005-15): the same for the request of a hold that the provider made
+ * for another amount than asked. Only one thing is looked for: that this hold is gone. The provider
+ * reads a cancelled hold as one that was not charged, so the same read answers it.
+ *
  * Whether the request may be asked about, and who asks, is the owning domain's to decide before it
- * calls this. A hold's own request and a raise are never read here.
+ * calls this. A raise is never read here.
  */
 
 /**
  * What a read established: the refund paid or the hold charged; the refund not paid or the hold
- * cancelled; or nothing that counts.
+ * cancelled; or nothing that counts. For a hold's own request only `DECLINED` counts: the hold is gone.
  */
 export const CLOSED_CALL_FINDINGS = Object.freeze(['SUCCEEDED', 'DECLINED', 'NOTHING'] as const);
 export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
 
 export type ClosedCallReadOutcome =
-  /** No refund or charge is recorded under this id: nothing was read. */
+  /** No refund, charge or hold is recorded under this id: nothing was read. */
   { readonly kind: 'NOT_RECORDED' } | KeptClosedCallRead;
 
 export interface KeptClosedCallRead {
@@ -63,11 +67,21 @@ function assertOperationId(operationId: unknown, where: string): void {
 const NOT_RECORDED: ClosedCallReadOutcome = Object.freeze({ kind: 'NOT_RECORDED' });
 
 /** The calls a closed read serves, and what the provider shows for each. */
-const READ_SUBJECT = Object.freeze({ refund: 'REFUND', capture: 'CAPTURE' } as const);
+const READ_SUBJECT = Object.freeze({
+  refund: 'REFUND',
+  capture: 'CAPTURE',
+  // the provider's answer about the first hold itself says nothing once the hold is cancelled
+  authorize: 'CAPTURE',
+} as const);
+
+type ReadOperation = keyof typeof READ_SUBJECT;
+
+const isReadOperation = (operation: string | undefined): operation is ReadOperation =>
+  operation !== undefined && Object.hasOwn(READ_SUBJECT, operation);
 
 /**
- * What a read is bound to: `StatusReadScope` for a refund, and for a charge the provider's reference of
- * the hold it was asked on. The owning domain recorded each.
+ * What a read is bound to: `StatusReadScope` for a refund, and for a charge or a hold the provider's
+ * reference of the hold. The owning domain recorded each.
  */
 export interface ClosedCallScope extends StatusReadScope {
   readonly holdReference?: string;
@@ -103,12 +117,12 @@ function shownResult(
 }
 
 /**
- * Reads the provider's record of a refund or charge Fixora asked for and keeps the answer. A charge is
- * bound to its hold's reference. A refund is bound to the reference the call's row holds, which names
- * the account; else to the operation id on the account and payment of `scope`, both recorded by the
- * owning domain, from the time the call was made. Sends nothing that
- * moves money. Outside any transaction (PC-4). A failed or unclear read, and every answer that does not
- * count, is kept as `NOTHING`, so it replaces an earlier finding.
+ * Reads the provider's record of a refund, charge or hold Fixora asked for and keeps the answer. A charge
+ * and a hold are bound to the hold's reference. A refund is bound to the reference the call's row holds,
+ * which names the account; else to the operation id on the account and payment of `scope`, both recorded by
+ * the owning domain, from the time the call was made. Sends nothing that moves money. Outside any
+ * transaction (PC-4). A failed or unclear read, and every answer that does not count, is kept as `NOTHING`,
+ * so it replaces an earlier finding.
  *
  * `whenKept` is the owning domain's step in the transaction that keeps the read, for example the alert
  * that tells a person about it: both are saved, or neither.
@@ -130,21 +144,27 @@ export async function readClosedCall(
   }
   const begun = await database.transaction(async (tx) => {
     const row = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
-    if (row?.operation !== 'refund' && row?.operation !== 'capture') return undefined;
+    if (row === undefined || !isReadOperation(row.operation)) return undefined;
     const asked = (await amountsOf(tx, operationId)).asked;
     if (asked === null) throw new Error(`${where}: the call has no recorded ask`);
     const started = (await tx.query<{ started_at: string }>(READ_STARTED_SQL)).rows[0];
     if (started === undefined) throw new Error(`${where}: no database time`);
-    return { row, subject: READ_SUBJECT[row.operation], asked, startedAt: started.started_at };
+    return {
+      row,
+      operation: row.operation,
+      subject: READ_SUBJECT[row.operation],
+      asked,
+      startedAt: started.started_at,
+    };
   });
   if (begun === undefined) return NOT_RECORDED;
-  const { row, subject, asked, startedAt } = begun;
+  const { row, operation, subject, asked, startedAt } = begun;
   if (row.provider !== providers.provider) {
     throw new TypeError(`${where}: the providers are not those of the call`);
   }
   const { holdReference, ...account } = scope;
   if (subject === 'CAPTURE' && !isProviderReference(holdReference)) {
-    throw new TypeError(`${where}: a charge is read by the reference of its hold`);
+    throw new TypeError(`${where}: a charge or a hold is read by the reference of its hold`);
   }
   const readBy = subject === 'CAPTURE' ? (holdReference ?? null) : row.provider_reference;
   let answer: StatusAnswer = Object.freeze({ found: false });
@@ -162,7 +182,9 @@ export async function readClosedCall(
     if (!isProviderFailure(error)) throw error;
     failureCode = error.code;
   }
-  const shown = shownResult(answer, subject, readBy, asked);
+  const found = shownResult(answer, subject, readBy, asked);
+  // a hold that was charged is not gone, whatever the amount
+  const shown = operation === 'authorize' && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
   return database.transaction(async (tx) => {
     const kept = await tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
@@ -188,7 +210,8 @@ export interface ClosedCallRead {
   readonly readAt: Date;
   /**
    * What it established, for a person to confirm (PC-5a option B: a read is never applied without
-   * one); `null` when it established nothing.
+   * one); `null` when it established nothing, and for a hold's own request: that a hold is gone is no
+   * fact about what was asked, so the owning domain goes by `finding`.
    */
   readonly fact: PaymentProviderFact | null;
 }
@@ -203,7 +226,7 @@ interface ReadRow {
 }
 
 /**
- * The latest kept read of a refund or charge, on the caller's transaction; `undefined` when nobody asked.
+ * The latest kept read of a refund, charge or hold, on the caller's transaction; `undefined` when nobody asked.
  * The fact is rebuilt from Fixora's own rows (as PC-8 replays an answer): the amount is the asked one,
  * which a finding only ever equals.
  */
@@ -218,15 +241,15 @@ export async function latestClosedCallRead(
   if (read === undefined) return undefined;
   const asked = (await amountsOf(tx, operationId)).asked;
   const call = (await tx.query<CallRow>(READ_CALL_SQL, [operationId])).rows[0];
-  if (asked === null || (call?.operation !== 'refund' && call?.operation !== 'capture')) {
-    throw new Error(`${where}: a kept read names no refund or charge with a recorded ask`);
+  if (asked === null || call === undefined || !isReadOperation(call.operation)) {
+    throw new Error(`${where}: a kept read names no refund, charge or hold with a recorded ask`);
   }
   return Object.freeze({
     id: read.read_id,
     finding: read.finding,
     readAt: read.started_at,
     fact:
-      read.finding === 'NOTHING'
+      read.finding === 'NOTHING' || call.operation === 'authorize'
         ? null
         : mintPaymentFact({
             subject: READ_SUBJECT[call.operation],

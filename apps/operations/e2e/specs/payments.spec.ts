@@ -441,7 +441,14 @@ test('an unknown outcome: ask the provider, see its answer, and only then confir
   const settle = `confirm-${operationId(1)}`;
   await expect(panel(page, settle)).toHaveCount(0);
   await giveReason(page, ask);
-  await confirm(page, ask);
+  await review(page, ask).click();
+  // said before the click
+  await expect(page.getByTestId(`${ask}-statement`)).toContainText(
+    'people of the company being paid cannot do this',
+  );
+  await panel(page, ask)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
   await expect(panel(page, settle)).toBeVisible();
   await expect(panel(page, settle).getByTestId('provider-found')).toContainText(
     'confirmed the request to charge the card $300.00, with the amount $300.00',
@@ -450,7 +457,14 @@ test('an unknown outcome: ask the provider, see its answer, and only then confir
   await expect(page.getByTestId('charged')).toHaveText('Nothing');
   await axe(page);
   await giveReason(page, settle);
-  await confirm(page, settle);
+  await review(page, settle).click();
+  // said before the click
+  await expect(page.getByTestId(`${settle}-statement`)).toContainText(
+    'people of the company being paid cannot do this',
+  );
+  await panel(page, settle)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
   await expect(done(page)).toContainText('confirmed and applied');
   await expect(page.getByTestId('payment-state')).toHaveText('Charged');
   expect(posts(ps).map((r) => (r.body as { action: string }).action)).toEqual(['READ', 'CONFIRM']);
