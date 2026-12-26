@@ -200,6 +200,7 @@ test.describe.serial('the job report against the real server', () => {
     await expect(page).toHaveURL(/\/jobs$/);
     await expect(page.getByRole('heading', { name: 'Jobs', level: 1 })).toBeVisible();
     await expect(page.getByTestId('assignment-counts')).toBeVisible();
+    await page.getByRole('button', { name: 'Show all states' }).click();
     expect(await shownRows(page, 'assignment-counts')).toEqual([
       ['Live now', truth.assignments.live],
       ...workFirst(

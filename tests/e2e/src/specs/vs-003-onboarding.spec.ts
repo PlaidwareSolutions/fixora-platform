@@ -466,7 +466,7 @@ test.describe
     await adminPage.goto(`${CONTRACTOR_ORIGIN}/technicians/${technicianId}`);
     const panel = adminPage.getByTestId('eligibility');
     await expect(panel).toHaveAttribute('data-eligible', 'false');
-    await expect(panel).toContainText('NO_ACTIVE_REQUIREMENTS');
+    await expect(panel.locator('[data-code="NO_ACTIVE_REQUIREMENTS"]')).toBeVisible();
     const refused = await api(
       company.staff,
       'POST',
@@ -482,9 +482,9 @@ test.describe
     await adminPage.reload();
     // the requirements are now met; the only reason left is that the account is not yet ACTIVE
     const before = adminPage.getByTestId('eligibility');
-    await expect(before).toContainText('TECHNICIAN_NOT_ACTIVE');
-    await expect(before).not.toContainText('NO_ACTIVE_REQUIREMENTS');
-    await expect(before).not.toContainText('CREDENTIAL_NOT_CURRENT');
+    await expect(before.locator('[data-code="TECHNICIAN_NOT_ACTIVE"]')).toBeVisible();
+    await expect(before.locator('[data-code="NO_ACTIVE_REQUIREMENTS"]')).toHaveCount(0);
+    await expect(before.locator('[data-code="CREDENTIAL_NOT_CURRENT"]')).toHaveCount(0);
     const done = await api<{ version: number }>(
       company.staff,
       'POST',
@@ -507,7 +507,7 @@ test.describe
     await adminPage.reload();
     const panel = adminPage.getByTestId('eligibility');
     await expect(panel).toHaveAttribute('data-eligible', 'false');
-    await expect(panel).toContainText('ELIGIBILITY_BLOCKED');
+    await expect(panel.locator('[data-code="ELIGIBILITY_BLOCKED"]')).toBeVisible();
     // the account still says Active: eligibility is computed, not stored on the account
     await expect(adminPage.getByText(/Status:\s*Active/)).toBeVisible();
     // the company's administrator and the technician hold no override permission

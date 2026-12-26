@@ -759,12 +759,25 @@ main a.row-link {
     padding-right: 1rem;
     padding-left: 1rem;
   }
+  /* the open menu: its longest word fits beside its picture */
+  .workspace header.shell .menu-button + nav ul {
+    padding: 0.25rem;
+  }
+  .workspace header.shell .menu-button + nav li {
+    min-width: 0;
+  }
+  .workspace header.shell .menu-button + nav li > :is(a, button) {
+    gap: 0.5rem;
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
+  }
   :is(.workspace, body) main .counts {
     table-layout: fixed;
   }
   :is(.workspace, body) main .counts :is(th, td) {
     width: auto;
     overflow-wrap: break-word;
+    hyphens: auto;
   }
   :is(.workspace, body) main .counts thead th:last-child {
     width: 3rem;
