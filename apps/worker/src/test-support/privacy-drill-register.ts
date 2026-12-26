@@ -127,6 +127,7 @@ const QUEUE_JOBS = 'G-PROD-005-1 (owner decision 2026-12-24, 30 days)';
 export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Commerce: payments are a record the law requires; what points at the person's provider account is not decided
   'commerce.aggregate_operations': none(MESSAGE_KEYS),
+  'commerce.check_failures': linked(PAYMENT, COMMERCE),
   'commerce.customer_payment_profile_references': leaves([id({ open: COMMERCE })], {
     set: { provider_customer_reference: 'cus_{code}' },
   }),

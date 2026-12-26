@@ -1,3 +1,4 @@
+export { checkFailureRepository } from './check-failure-repository.js';
 export { intentRepository } from './intent-repository.js';
 export { operationRepository } from './operation-repository.js';
 export { paymentRepository } from './payment-repository.js';
