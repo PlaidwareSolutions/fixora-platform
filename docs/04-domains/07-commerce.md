@@ -1048,6 +1048,14 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal. No command frees such an amount yet (G-COM-002-29).
 - **A report is about a refund** also when it names only a reference that another report of that refund named.
 
+# Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)
+
+No state, arrow, event or permission changes.
+
+- **`commerce.check_failures`** counts how often in a row a scheduled check failed: the check of payment requests, of provider reports, of the provider's answers, and the check of one payout. It holds a check name, a payout id, a number, a code and instants. No row is deleted (OD-W6-14).
+- **Five counted failures in a row, at least 30 minutes apart,** are told to staff once: one payout by its own item, as before; a whole check by one record on the list of failed jobs (`platform.job_failures`), which the first run that works closes.
+- **It only tells.** No money moves, nothing is sent again, and no payment, payout or request changes.
+
 # Amendment 2026-12-25: a charge on a job that was taken back during the call (G-COM-002-27, part 1; sections 7, 9 and 11)
 
 No state, arrow, permission or table changes.

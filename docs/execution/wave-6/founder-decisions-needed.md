@@ -476,6 +476,19 @@ Not a founder decision. An intent whose first attempt committed but whose after-
 ### G-COM-002-5 A staff READ whose status read fails reports only a warning code (lead item; raised by the review of the CI-flake fix, draft PR #517)
 
 Not a founder decision; behaviour unchanged. The bound status read a staff `READ` asks for (`resolvePaymentCall`, through `guarded` in `platform/payments/src/reads.ts`) turns ANY thrown value from the adapter into `PROVIDER_OUTCOME_UNKNOWN`: a provider that is down, but also a programming defect in the adapter or a lasting `PROVIDER_REJECTED` (bad credentials, a revoked key). Since the CI-flake fix a failed read settles nothing, so every such READ answers `resolved: false` with the intent's item open and one warning line (`commerce: a bound status read did not settle the call`, the error code only). A lasting fault would therefore look like an ordinary unclear call on every READ. **Now:** not reachable: no provider is composed in any deployable (OD-W6-17). **Owed before a provider is connected:** a counter or an alert on that warning (by error code), or a redacted `cause` carried to the log, so a lasting adapter fault is told apart from a provider that cannot answer. Owner: the lead.
+**Partly answered 2026-12-25 (G-COM-002-31, on its branch):** when the worker's own checks get no answer from the provider five counted times in a row, staff see one record under Job failures. A staff `READ` that fails is still a log line only.
+
+### G-COM-002-31 Nobody is told when a payment check keeps failing (lead item; registered 2026-12-25). **Blocks live keys until this fix is merged.**
+
+Not a founder decision. Example: the check that looks at Ali's $87 payout breaks as a whole, every five minutes. Fixora only writes a line to a log, so nobody mends it and Ali waits.
+
+- **What was there:** a single request, report or payout that fails already gets an item of its own. A check that breaks as a whole, an item that cannot be written, and a provider that answers nothing did not.
+- **Built (its own pull request; `docs/implementation/G-COM-002-31-plan.md`):** after five counted failures in a row, at least 30 minutes apart, one record appears under Job failures in the Operations app. The first run that works closes it. The count survives a restart of the worker, now also for the check of one payout.
+- **The number** is the one the provider check already uses for one dispute: the recommended option, taken under the part-owner's standing instruction. It sends no message to anybody (OD-W11-22 stays open).
+- **It moves no money,** sends nothing again and changes no payout.
+- **What stays open:** a worker that does not run at all, a payment check that hangs, or a database that is away, tells nobody. That needs a limit on the age of the last success (OD-DATA-007-01), and stays with Z-54 of the readiness checklist.
+- **Three low points of the second review, open and none of them moves money:** the record about the provider can stand although the provider works again, when the only charge left still has no fee (L-1); one line of the payout check has no test of its own (L-2); a worker that restarts often closes a record later when more than 100 payouts wait (L-3). See section 4 of the plan.
+
 ### G-COM-002-6 No payout is created (lead item, with OD-W6-17 and OD-W6-05; raised by the FIX-COM-002 Part 3 plan, P3-1, P3-D1)
 
 **Owner decision 2026-12-02 (decision card 16:19 UTC): a card fee at or above the payee share is decided by staff, case by case.** The `PAYOUT_NOT_CREATED` item below is the decided behaviour, not a placeholder. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. The wider FD-11 F-6 question stays open.
@@ -559,7 +572,7 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 
 **Built 2026-12-24 (plan `docs/implementation/G-COM-002-13-plan.md`; on `main` since 2026-12-25, #815).** The provider's own answer is kept in the transaction that completes the call, for holds, raises, charges, refunds and payouts. The sweep compares each answer nobody compared and opens one item for a contradiction. A payout retry is refused as soon as a contradicting answer is saved, also before anyone was told; an answer that agrees delays no retry. The retry judges the saved answer, not the moment of the comparison, so (b) is covered and legitimate retries are not blocked.
 
-**What stays open:** a contradicting answer from before this change was never stored and cannot be found again. And when the sweep itself does not run, no alert fires: the age of its last success is measured, but its alert limit is not set (OD-DATA-007-01). Staff then see a refused retry (`EARLIER_ANSWER_IN_CONFLICT`) and no item, until the sweep runs again. A limit for this job is owed before live keys.
+**What stays open:** a contradicting answer from before this change was never stored and cannot be found again. And when the sweep itself does not run, no alert fires: the age of its last success is measured, but its alert limit is not set (OD-DATA-007-01). Staff then see a refused retry (`EARLIER_ANSWER_IN_CONFLICT`) and no item, until the sweep runs again. A limit for this job is owed before live keys. **Note of 2026-12-25 (G-COM-002-31, on its branch):** a sweep that runs and keeps failing is now told to staff; one that does not run at all is not.
 
 ### G-COM-002-14 A second hold, raise or refund can be sent while the first may still succeed (lead item; raised by the follow-up to pull request #762). **Blocks live keys.**
 
