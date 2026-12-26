@@ -1689,6 +1689,7 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
       outcome: 'CONFIRMED',
       amount: usd(500n),
       echoedOperationId: null,
+      namedRequest: null,
       ask: { kind: 'NONE' },
       dispute: { stage: 'OPENED', disputedReference: input.charge },
       needsConfirmation: false,
