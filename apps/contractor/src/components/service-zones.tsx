@@ -25,6 +25,7 @@ import {
 } from '../lib/service-zones';
 import { shortId } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
+import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
 import { PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
@@ -96,12 +97,12 @@ export function ZoneList({
                   'every trade'
                 ) : retired !== undefined ? (
                   <span data-testid="zone-trade-retired">
-                    <code>{retired.trade_code}</code> ({RETIRED_TRADE_COPY})
+                    {codeWords(retired.trade_code)} ({RETIRED_TRADE_COPY})
                   </span>
                 ) : trade === undefined ? (
                   'unknown trade'
                 ) : (
-                  <code>{trade.trade_code}</code>
+                  codeWords(trade.trade_code)
                 )}
               </span>
             </div>
@@ -215,7 +216,7 @@ export function ZoneAdder({
             <option value="">Every trade</option>
             {options.trades.map((trade) => (
               <option key={trade.id} value={trade.id}>
-                {trade.trade_code}
+                {codeWords(trade.trade_code)}
               </option>
             ))}
           </select>
@@ -464,7 +465,7 @@ export function ServiceZonesScreen() {
     <>
       <PageHead
         title="Service areas"
-        lead="Choose the regions and ZIP codes the company serves. The list of places comes from Fixora."
+        lead="Choose the regions and ZIP codes your company serves."
       />
       <ZonesBody contractorId={view.organizationId} />
     </>

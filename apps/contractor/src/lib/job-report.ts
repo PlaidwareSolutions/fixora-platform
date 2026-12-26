@@ -53,7 +53,7 @@ export interface CountRow {
 }
 
 export interface JobReport {
-  /** The time the counts were read, as text in UTC. */
+  /** The time the counts were read, as text in the viewer's zone. */
   readonly readAt: string;
   /** The same instant, machine-readable (ISO 8601 UTC), for the `<time>` element. */
   readonly asOf: string;
@@ -78,7 +78,7 @@ const isCount = (value: unknown): value is number =>
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** An ISO 8601 instant with an explicit zone, as `Nov 27, 2026, 2:05 PM UTC`, or undefined. */
+/** An ISO 8601 instant with an explicit zone, in the viewer's zone (`Nov 27, 2026, 8:05 AM CST`), or undefined. */
 export function readAtText(instant: unknown): string | undefined {
   if (
     typeof instant !== 'string' ||

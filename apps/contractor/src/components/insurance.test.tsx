@@ -46,7 +46,9 @@ describe('the insurance views (FIX-CON-006)', () => {
         records={[{ ...base, status: 'REJECTED', decision_reason_code: 'DOCUMENT_UNREADABLE' }]}
       />,
     );
-    expect(rejected).toContain('<code>DOCUMENT_UNREADABLE</code>');
+    expect(rejected).toContain(
+      'data-code="DOCUMENT_UNREADABLE">Reason: Document unreadable</span>',
+    );
     const stale = renderToStaticMarkup(
       <InsuranceRows records={[{ ...base, status: 'VERIFYING', decision_reason_code: 'STALE' }]} />,
     );

@@ -1,24 +1,41 @@
 /**
- * Dates and times as a person writes them. The instant is always shown in UTC (the zone the screens
- * state), so the same answer reads the same on the server, in every browser and on every device. The
- * words are written here and not by `Intl`, whose spacing differs between engines.
+ * Dates and times as a person writes them. A time is shown in the viewer's own zone with its short
+ * name; the instant itself stays in the page's `<time>` where there is one. A date that was entered as
+ * a date (an expiry) is a calendar day, sent as midnight UTC, so it is read back in UTC and never
+ * slips to the day before. The words are written here and not by `Intl`, whose spacing differs
+ * between engines; only the zone's name comes from `Intl`.
  */
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 
-/** The UTC day of an instant in milliseconds: `Nov 1, 2026`. */
+const day = (year: number, month: number, date: number): string =>
+  `${MONTHS[month] ?? ''} ${String(date)}, ${String(year)}`;
+
+/** A calendar day sent as midnight UTC: `Nov 1, 2026`, the same everywhere. */
 export function dayText(ms: number): string {
   const at = new Date(ms);
-  return `${MONTHS[at.getUTCMonth()] ?? ''} ${String(at.getUTCDate())}, ${String(at.getUTCFullYear())}`;
+  return day(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
 }
 
-/** The UTC minute of an instant in milliseconds: `2:05 PM`. */
+/** The viewer's day of an instant: `Nov 1, 2026`. */
+export function localDayText(ms: number): string {
+  const at = new Date(ms);
+  return day(at.getFullYear(), at.getMonth(), at.getDate());
+}
+
+/** The viewer's minute of an instant: `2:05 PM`. */
 export function timeText(ms: number): string {
   const at = new Date(ms);
-  const hour = at.getUTCHours();
-  return `${String(hour % 12 === 0 ? 12 : hour % 12)}:${String(at.getUTCMinutes()).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+  const hour = at.getHours();
+  return `${String(hour % 12 === 0 ? 12 : hour % 12)}:${String(at.getMinutes()).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
-/** Both, with the zone: `Nov 27, 2026, 2:05 PM UTC`. */
+/** The short name of the viewer's zone at that instant: `CST`, `GMT+1`, `UTC`. */
+export function zoneText(ms: number): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(ms);
+  return parts.find((part) => part.type === 'timeZoneName')?.value ?? '';
+}
+
+/** Day, time and zone: `Nov 27, 2026, 8:05 AM CST`. */
 export function minuteText(ms: number): string {
-  return `${dayText(ms)}, ${timeText(ms)} UTC`;
+  return `${localDayText(ms)}, ${timeText(ms)} ${zoneText(ms)}`.trimEnd();
 }

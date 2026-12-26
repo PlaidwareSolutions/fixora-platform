@@ -19,7 +19,7 @@ import {
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { dateOf } from '../lib/technician-status';
+import { happenedOn } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
 import { Empty, PageHead, RefusedPage } from './page';
@@ -66,7 +66,7 @@ export function MemberRow({
           {member.role_keys.length === 0
             ? 'No role'
             : member.role_keys.map((key) => roleWords(key)).join(', ')}
-          , since {dateOf(member.started_at)}
+          , since {happenedOn(member.started_at)}
         </span>
       </div>
       {confirming ? (
@@ -232,9 +232,6 @@ export function MembersScreen() {
         lead="Removing a member ends their access to the company on their next request."
       />
       <MembersList organizationId={view.organizationId} />
-      <p className="help">
-        Fixora shows each member by a short reference, their role and when they joined.
-      </p>
     </>
   );
 }

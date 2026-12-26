@@ -160,7 +160,11 @@ test('AC: the list shows the server status words, a rejected credential shows it
   await expect(page.getByRole('heading', { name: 'Credentials', level: 1 })).toBeVisible();
   const first = page.getByTestId('credential-row').first();
   await expect(first.getByTestId('credential-status')).toHaveText('Rejected');
-  await expect(first.getByTestId('rejection-code')).toContainText('DOCUMENT_UNREADABLE');
+  await expect(first.getByTestId('rejection-code')).toHaveText('Reason: Document unreadable');
+  await expect(first.getByTestId('rejection-code')).toHaveAttribute(
+    'data-code',
+    'DOCUMENT_UNREADABLE',
+  );
   await expect(page.getByTestId('code-hint')).toContainText('has not been published');
   await checkAccessibility();
 
@@ -247,7 +251,7 @@ test('AC: finishing an upload says the document was received and never shows the
   );
   await signIn(page);
   await page.goto('/credentials');
-  await page.getByLabel('Upload a document for FIXTURE_LICENCE').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture licence').setInputFiles(FILE);
   await expect(page.getByTestId('upload-received')).toHaveText(
     'Document received. It has not been reviewed.',
   );
@@ -272,7 +276,7 @@ test('AC: with the upload limits not set the screen says upload is not available
   );
   await signIn(page);
   await page.goto('/credentials');
-  await page.getByLabel('Upload a document for FIXTURE_LICENCE').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture licence').setInputFiles(FILE);
   await expect(page.getByTestId('upload-problem')).toHaveAttribute('data-problem', 'not_available');
   await expect(page.getByTestId('upload-problem')).toContainText('not available yet');
   await expect(page.getByTestId('credential-row')).toHaveCount(1);

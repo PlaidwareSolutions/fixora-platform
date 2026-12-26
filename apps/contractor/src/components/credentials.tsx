@@ -37,6 +37,7 @@ import {
 import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
+import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
 import { AddPanel, PageHead, RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
@@ -83,14 +84,16 @@ export function CredentialRows({
               aria-hidden="true"
             />
             <div className="row-text">
-              <span className="row-title">{labelOf(CREDENTIAL_KIND_LABEL, credential.kind)}</span>
+              <span className="row-title" data-code={credential.credential_code}>
+                {codeWords(credential.credential_code)}
+              </span>
               <span className="row-note">
-                <code>{credential.credential_code}</code>
+                {labelOf(CREDENTIAL_KIND_LABEL, credential.kind)}
                 {credential.expires_at === null ? '' : `, expires ${dateOf(credential.expires_at)}`}
               </span>
               {reason === undefined ? null : (
-                <span className="row-note" data-testid="rejection-code">
-                  Reason code <code>{reason}</code>
+                <span className="row-note" data-testid="rejection-code" data-code={reason}>
+                  Reason: {codeWords(reason)}
                 </span>
               )}
               {credential.kind === 'INSURANCE' ? (
@@ -117,17 +120,37 @@ export function CredentialRows({
   );
 }
 
+/** The codes already held, as suggestions beside their words. */
+export function HeldCodes({
+  id,
+  codes,
+}: {
+  readonly id: string;
+  readonly codes: readonly string[];
+}) {
+  return (
+    <datalist id={id}>
+      {[...new Set(codes)].map((code) => (
+        <option key={code} value={code} label={codeWords(code)} />
+      ))}
+    </datalist>
+  );
+}
+
 export function AddCredentialForm({
   pending,
   serverProblem,
   onSubmit,
   headingLevel = 2,
+  heldCodes = [],
 }: {
   readonly pending: boolean;
   readonly serverProblem?: string | undefined;
   readonly onSubmit: (form: CredentialForm) => void;
   /** The level of the form's heading: 2 on the company screen, 3 inside a technician section. */
   readonly headingLevel?: 2 | 3;
+  /** The codes already on the list, offered while typing: a renewal uses the same code. */
+  readonly heldCodes?: readonly string[];
 }) {
   const id = useId();
   const [form, setForm] = useState<CredentialForm>(EMPTY_FORM);
@@ -198,10 +221,13 @@ export function AddCredentialForm({
             'code',
             'Credential code',
             'code',
-            { autoComplete: 'off', maxLength: 64 },
-            <p className="help" data-testid="code-hint">
-              {CODE_HINT}
-            </p>,
+            { autoComplete: 'off', maxLength: 64, list: `${id}-codes` },
+            <>
+              <HeldCodes id={`${id}-codes`} codes={heldCodes} />
+              <p className="help" data-testid="code-hint">
+                {CODE_HINT}
+              </p>
+            </>,
           )}
           {licence
             ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128 })
@@ -412,7 +438,7 @@ export function CredentialsPanel({
             ? (credential) => (
                 <UploadControl
                   credentialId={credential.id}
-                  code={credential.credential_code}
+                  code={codeWords(credential.credential_code)}
                   route={route}
                   state={uploads[credential.id] ?? { phase: 'idle' }}
                   setState={(next) => {
@@ -441,6 +467,7 @@ export function CredentialsPanel({
       ) : null}
       <AddCredentialForm
         headingLevel={headingLevel}
+        heldCodes={result.data.credentials.map((credential) => credential.credential_code)}
         key={formKey}
         pending={command.pending}
         serverProblem={shown === 'validation' ? 'Check what you entered and try again.' : undefined}
@@ -484,7 +511,10 @@ export function CredentialsScreen() {
   if (!offersSection(view.role, ROUTES.credentials)) return <RefusedPage />;
   return (
     <>
-      <PageHead title="Credentials" lead="Statuses are as Fixora reports them." />
+      <PageHead
+        title="Credentials"
+        lead="Your company's licences and certificates, and where each one stands."
+      />
       <CredentialsPanel
         scope={{ kind: 'company', contractorId: view.organizationId }}
         route={ROUTES.credentials}

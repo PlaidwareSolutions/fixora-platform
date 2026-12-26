@@ -21,7 +21,8 @@ import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
 import { CREDENTIAL_STATUS_LABEL, dateOf, labelOf, toneOf } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
-import { UPLOADABLE, type UploadState, UploadControl } from './credentials';
+import { codeWords } from '../lib/words';
+import { HeldCodes, UPLOADABLE, type UploadState, UploadControl } from './credentials';
 import { OrganizationView } from './organization-view';
 import { AddPanel, More, PageHead, RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
@@ -57,13 +58,15 @@ export function InsuranceRows({
           <li key={record.id} data-testid="insurance-row">
             <span className="icon-chip" data-icon="shield" aria-hidden="true" />
             <div className="row-text">
-              <code className="row-title">{record.credential_code}</code>
+              <span className="row-title" data-code={record.credential_code}>
+                {codeWords(record.credential_code)}
+              </span>
               <span className="row-note" data-testid="insurance-expiry">
                 {record.expires_at === null ? NO_EXPIRY : `expires ${dateOf(record.expires_at)}`}
               </span>
               {reason === undefined ? null : (
-                <span className="row-note" data-testid="rejection-code">
-                  Reason code <code>{reason}</code>
+                <span className="row-note" data-testid="rejection-code" data-code={reason}>
+                  Reason: {codeWords(reason)}
                 </span>
               )}
             </div>
@@ -87,10 +90,13 @@ export function RecordInsuranceForm({
   pending,
   serverProblem,
   onSubmit,
+  heldCodes = [],
 }: {
   readonly pending: boolean;
   readonly serverProblem?: string | undefined;
   readonly onSubmit: (form: InsuranceForm) => void;
+  /** The codes already on the list, offered while typing: a renewal uses the same code. */
+  readonly heldCodes?: readonly string[];
 }) {
   const id = useId();
   const [form, setForm] = useState<InsuranceForm>(EMPTY_INSURANCE_FORM);
@@ -136,10 +142,13 @@ export function RecordInsuranceForm({
           {text(
             'code',
             'Insurance code',
-            { autoComplete: 'off', maxLength: 64 },
-            <p className="help" data-testid="code-hint">
-              {CODE_HINT}
-            </p>,
+            { autoComplete: 'off', maxLength: 64, list: `${id}-codes` },
+            <>
+              <HeldCodes id={`${id}-codes`} codes={heldCodes} />
+              <p className="help" data-testid="code-hint">
+                {CODE_HINT}
+              </p>
+            </>,
           )}
           {text('carrier', 'Insurance company', { maxLength: 200 })}
           {text('policyNumber', 'Policy number', { maxLength: 128, autoComplete: 'off' })}
@@ -200,7 +209,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
             ? (record) => (
                 <UploadControl
                   credentialId={record.id}
-                  code={record.credential_code}
+                  code={codeWords(record.credential_code)}
                   uploadedEvent="insurance_document_uploaded"
                   route={ROUTES.insurance}
                   state={uploads[record.id] ?? { phase: 'idle' }}
@@ -229,6 +238,7 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
         />
       ) : null}
       <RecordInsuranceForm
+        heldCodes={records.map((record) => record.credential_code)}
         key={formKey}
         pending={command.pending}
         serverProblem={shown === 'validation' ? 'Check what you entered and try again.' : undefined}
@@ -265,7 +275,10 @@ export function InsuranceScreen() {
   if (!offersSection(view.role, ROUTES.insurance)) return <RefusedPage />;
   return (
     <>
-      <PageHead title="Insurance" lead="Statuses and dates are as Fixora reports them." />
+      <PageHead
+        title="Insurance"
+        lead="Your company's insurance policies and when each one expires."
+      />
       <InsurancePanel contractorId={view.organizationId} />
     </>
   );

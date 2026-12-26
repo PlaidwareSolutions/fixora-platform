@@ -22,7 +22,7 @@ import {
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { dateOf } from '../lib/technician-status';
+import { minuteText } from '../lib/dates';
 import { useCommand } from '../lib/use-server';
 import { OrganizationView } from './organization-view';
 import { PageHead, RefusedPage } from './page';
@@ -68,7 +68,8 @@ export function LinkPanel({
       </p>
       <p role="note">
         This link is shown <strong>only once</strong>. Copy it now and send it yourself. Anyone who
-        has it can join your company as a technician until it expires on {dateOf(expiresAt)}.
+        has it can join your company as a technician until it expires on{' '}
+        {minuteText(Date.parse(expiresAt))}.
       </p>
       <label htmlFor="invitation-link">Invitation link</label>
       <div className="copy-field">
@@ -281,7 +282,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
       <PageHead
         back={{ href: ROUTES.technicians, label: 'Back to technicians' }}
         title="Invite a technician"
-        lead="This adds a technician to your company in the invited state and gives you a one-time link."
+        lead="This adds a technician to your company and gives you a one-time link."
       />
       {view.kind === 'idle' || view.kind === 'working' ? (
         <div className="card narrow">

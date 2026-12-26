@@ -11,7 +11,7 @@ import { useServices } from '../lib/app-context';
 import { type PartnerRole, offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
-import { dateOf } from '../lib/technician-status';
+import { happenedOn } from '../lib/technician-status';
 import {
   ROLE_CHOICES,
   REFUSAL_COPY,
@@ -188,7 +188,7 @@ export function MemberLine({
         </span>
         <span className="row-note">
           <span data-testid="member-roles">{wordsOf(member.role_keys)}</span>, since{' '}
-          {dateOf(member.started_at)}
+          {happenedOn(member.started_at)}
         </span>
       </div>
       {editing ? null : editable ? (
@@ -398,8 +398,7 @@ export function TeamScreen() {
       <TeamList organizationId={view.organizationId} />
       <p className="help">
         A change applies on their next request, and the company always keeps at least one
-        administrator. Fixora shows each member by a short reference, their roles and when they
-        joined.
+        administrator.
       </p>
     </>
   );

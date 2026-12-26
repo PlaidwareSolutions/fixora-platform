@@ -132,6 +132,9 @@ async function shownCounts(page: Page, table: string): Promise<number[]> {
   return cells.map(Number);
 }
 
+// times are shown in the viewer's own zone; these steps read them in one
+test.use({ timezoneId: 'UTC' });
+
 test.describe.serial('the job report against the real server', () => {
   let busy: Company;
   let technician: TestPrincipal;

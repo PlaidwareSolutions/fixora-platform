@@ -64,7 +64,7 @@ describe('the zone list', () => {
       />,
     );
     expect(markup).toContain('data-testid="zone-trade-retired"');
-    expect(markup).toContain('<code>FIXTURE_RETIRED</code>');
+    expect(markup).toContain('Fixture retired (');
     expect(markup).toContain('no longer offered');
     expect(markup).not.toContain('unknown trade');
     // the picker offers the active list only: no trade choice at all while none is active
@@ -105,7 +105,7 @@ describe('the area picker', () => {
       />,
     );
     expect(markup).toContain('name="trade"');
-    expect(markup).toContain('FIXTURE_TRADE');
+    expect(markup).toContain('Fixture trade');
     expect(markup).not.toContain('no-trades');
   });
 

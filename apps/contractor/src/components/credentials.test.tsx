@@ -33,7 +33,7 @@ describe('the credential views (FIX-CON-005)', () => {
     );
     expect(markup).toContain('Rejected');
     expect(markup).toContain('data-testid="rejection-code"');
-    expect(markup).toContain('<code>DOCUMENT_UNREADABLE</code>');
+    expect(markup).toContain('data-code="DOCUMENT_UNREADABLE">Reason: Document unreadable</span>');
   });
 
   it('does not show a reason code on a credential that is not rejected', () => {

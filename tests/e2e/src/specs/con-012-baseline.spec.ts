@@ -477,7 +477,9 @@ for (const viewport of [PHONE, DESKTOP]) {
       await scan('');
       // a form or an explanation that is closed until asked for is held to the same baseline
       const closed = page.locator('main details:not([open]) > summary');
-      if ((await closed.count()) > 0) {
+      const collapsed = page.locator('main button[aria-expanded="false"]');
+      if ((await closed.count()) + (await collapsed.count()) > 0) {
+        for (const button of await collapsed.all()) await button.click();
         await page.locator('main details').evaluateAll((panels) => {
           for (const panel of panels) (panel as HTMLDetailsElement).open = true;
         });

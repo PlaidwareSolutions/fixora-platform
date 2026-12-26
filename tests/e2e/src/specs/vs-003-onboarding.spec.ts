@@ -339,7 +339,7 @@ test.describe
     await adminPage.getByLabel('Expires on (optional)').fill('2035-01-01');
     await adminPage.getByRole('button', { name: 'Submit credential' }).click();
     await expect(adminPage.getByTestId('credential-row')).toHaveCount(1);
-    await adminPage.getByLabel(`Upload a document for ${LICENCE_CODE}`).setInputFiles(FILE);
+    await adminPage.getByLabel('Upload a document for Fixture trade licence').setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toHaveText(
       'Document received. It has not been reviewed.',
     );
@@ -361,7 +361,9 @@ test.describe
     await adminPage.getByLabel('Expires on (optional)').fill('2035-01-01');
     await adminPage.getByRole('button', { name: 'Record insurance' }).click();
     await expect(adminPage.getByTestId('insurance-row')).toHaveCount(1);
-    await adminPage.getByLabel(`Upload a document for ${INSURANCE_CODE}`).setInputFiles(FILE);
+    await adminPage
+      .getByLabel('Upload a document for Fixture liability record')
+      .setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toBeVisible();
     await expect(adminPage.getByTestId('insurance-status')).toHaveText('Submitted');
     correlations.insurance = found(

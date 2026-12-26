@@ -142,6 +142,9 @@ const countOf = (page: Page, label: string) =>
     .filter({ has: page.getByRole('rowheader', { name: label, exact: true }) })
     .getByRole('cell');
 
+// times are shown in the viewer's own zone; these steps read them in one
+test.use({ timezoneId: 'UTC' });
+
 test('AC: while the report is read the screen says so, then shows exactly the counts sent', async ({
   page,
   checkAccessibility,
@@ -401,4 +404,33 @@ test('review MINOR-2: a 404 on the report still offers a retry', async ({ page }
   await expect(page.locator('main [data-state="not_found"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   await expect(counts(page)).toHaveCount(0);
+});
+
+test.describe('for a viewer in Chicago', () => {
+  test.use({ timezoneId: 'America/Chicago' });
+
+  test('the time is in their own zone, and the rows at zero open from one button', async ({
+    page,
+    checkAccessibility,
+  }) => {
+    await mock(page, 'contractor_admin', (route) =>
+      answer(route, 200, report({ states: { CLOSED: 1 } })),
+    );
+    await signIn(page);
+    await page.goto('/jobs');
+    await expect(page.getByTestId('report-read-at')).toHaveText(
+      'Counted at Nov 27, 2026, 8:05 AM CST.',
+    );
+    // shown: the live count and the one state with work; nothing is dropped from the page
+    await expect(counts(page)).toHaveCount(20);
+    await expect(counts(page).filter({ visible: true })).toHaveCount(2);
+    const all = page.getByRole('button', { name: 'Show all states' });
+    await expect(all).toHaveAttribute('aria-expanded', 'false');
+    await all.click();
+    await expect(all).toHaveAttribute('aria-expanded', 'true');
+    await expect(counts(page).filter({ visible: true })).toHaveCount(20);
+    await checkAccessibility();
+    await all.click();
+    await expect(counts(page).filter({ visible: true })).toHaveCount(2);
+  });
 });

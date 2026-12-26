@@ -19,14 +19,16 @@ import {
   CREDENTIAL_STATUS_LABEL,
   TECHNICIAN_STATUS_LABEL,
   dateOf,
+  happenedOn,
   labelOf,
   shortId,
   toneOf,
 } from '../lib/technician-status';
 import { type LoadState, useLoad } from '../lib/use-server';
+import { codeWords } from '../lib/words';
 import { CredentialsPanel } from './credentials';
 import { OrganizationView } from './organization-view';
-import { BackLink, Empty, More, PageHead, RefusedPage } from './page';
+import { BackLink, Empty, PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -66,7 +68,7 @@ export function RosterList({
               Technician {shortId(technician.id)}
             </Link>
             <span className="row-note">
-              since {dateOf(technician.status_changed_at)}
+              since {happenedOn(technician.status_changed_at)}
               {technician.service_profile_approved ? ', service profile approved' : ''}
             </span>
           </div>
@@ -151,7 +153,10 @@ export function RosterScreen() {
   if (!allowed) return <RefusedPage />;
   return (
     <>
-      <PageHead title="Technicians" lead="Statuses are as Fixora reports them.">
+      <PageHead
+        title="Technicians"
+        lead="The people who do your company's work. Open one to see their credentials and whether they are eligible."
+      >
         <Link href={ROUTES.members} className="button secondary">
           Company members
         </Link>
@@ -174,8 +179,7 @@ export function CredentialList({
     <ul aria-label="Credentials">
       {credentials.map((credential) => (
         <li key={credential.id} data-testid="credential-row">
-          {labelOf(CREDENTIAL_KIND_LABEL, credential.kind)}{' '}
-          <code>{credential.credential_code}</code>:{' '}
+          {labelOf(CREDENTIAL_KIND_LABEL, credential.kind)} {codeWords(credential.credential_code)}:{' '}
           <strong>{labelOf(CREDENTIAL_STATUS_LABEL, credential.status)}</strong>
           {credential.expires_at === null ? '' : `, expires ${dateOf(credential.expires_at)}`}
         </li>
@@ -195,25 +199,23 @@ export function EligibilityBlock({
         <strong className="chip" data-tone={eligibility.eligible ? 'good' : 'wait'}>
           {eligibility.eligible ? 'Eligible' : 'Not eligible'}
         </strong>{' '}
-        <span className="row-note">as of now, as Fixora reports it.</span>
+        <span className="row-note">right now.</span>
       </p>
       {eligibility.reason_codes.length === 0 ? null : (
-        <More summary="The reasons, as codes Fixora support can look up">
-          <ul className="codes" aria-label="Reasons">
-            {eligibility.reason_codes.map((code) => (
-              <li key={code}>
-                <code>{code}</code>
-              </li>
-            ))}
-          </ul>
-        </More>
+        <ul className="codes" aria-label="Reasons">
+          {eligibility.reason_codes.map((code) => (
+            <li key={code} data-code={code}>
+              {codeWords(code)}
+            </li>
+          ))}
+        </ul>
       )}
       {eligibility.policy_name === null ? null : (
         <p className="help">
-          Requirement set <code>{eligibility.policy_name}</code>
+          Checked against: {codeWords(eligibility.policy_name)}
           {eligibility.policy_version === null
             ? ''
-            : ` version ${String(eligibility.policy_version)}`}
+            : `, version ${String(eligibility.policy_version)}`}
         </p>
       )}
     </div>
@@ -295,7 +297,7 @@ function Detail({ technicianId }: { readonly technicianId: string }) {
         lead={
           <>
             Status: <Status status={technician.status} />, since{' '}
-            {dateOf(technician.status_changed_at)}. Service profile{' '}
+            {happenedOn(technician.status_changed_at)}. Service profile{' '}
             {technician.service_profile_approved ? 'approved' : 'not approved'}.
           </>
         }

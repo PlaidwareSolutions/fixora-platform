@@ -22,6 +22,7 @@ import {
 } from '../lib/payouts';
 import { ROUTES } from '../lib/routes';
 import { type Tone, shortId } from '../lib/technician-status';
+import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
 import { PageHead, WithWayBack } from './page';
 import { StateView } from './state-view';
@@ -37,8 +38,7 @@ import { StateView } from './state-view';
  * them directly.
  */
 
-export const SCOPE_NOTE =
-  'Payouts Fixora records to your company, newest first, with the amount paid out. Commerce records are the source of truth.';
+export const SCOPE_NOTE = 'Payouts to your company, newest first, with the amount paid out.';
 export const NONE_YET = 'No payout recorded yet.';
 export const MORE_NOTE =
   'Showing the newest 100 payouts. Older payouts are not listed here or in the export.';
@@ -90,12 +90,7 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
               <td data-testid="payout-words">
                 <span className="mark" data-tone={toneOfPayout(row.status)}>
                   {row.words}
-                  {row.words === UNKNOWN_STATUS_WORDS ? (
-                    <>
-                      {' '}
-                      <code>{row.status}</code>
-                    </>
-                  ) : null}
+                  {row.words === UNKNOWN_STATUS_WORDS ? `: ${codeWords(row.status)}` : null}
                 </span>
               </td>
               <td className="amount" data-testid="payout-amount">
@@ -186,7 +181,7 @@ export function PayoutsBody({
           <div className="toolbar">
             {display.kind === 'stale' ? null : (
               <p data-testid="payouts-current">
-                As Fixora answered at <time dateTime={report.asOf}>{report.asOfText}</time>.
+                Updated <time dateTime={report.asOf}>{report.asOfText}</time>.
               </p>
             )}
             <div className="actions">

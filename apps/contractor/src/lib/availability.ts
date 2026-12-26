@@ -1,10 +1,10 @@
-import { dayText, timeText } from './dates';
+import { localDayText, timeText, zoneText } from './dates';
 
 /**
  * Availability as the contractor app shows it (FIX-CON-008). The windows are supply intent that a
  * technician (or the company) has told Fixora about; they are not an assignment, a booking or a
  * promise, and this module derives nothing from them: no "available now", no coverage, no count of
- * hours. It only writes an instant pair as text. The instants are shown in UTC so the same text
+ * hours. It only writes an instant pair as text. The instants are shown in the viewer's own zone, named, so the same text
  * renders everywhere; the pilot's local zone is not a value this app owns.
  */
 
@@ -26,9 +26,11 @@ export function windowText(startsAt: string, endsAt: string): string | undefined
   const a = instantOf(startsAt);
   const b = instantOf(endsAt);
   if (a === undefined || b === undefined) return undefined;
-  return dayText(a) === dayText(b)
-    ? `${dayText(a)}, ${timeText(a)} to ${timeText(b)} UTC`
-    : `${dayText(a)}, ${timeText(a)} to ${dayText(b)}, ${timeText(b)} UTC`;
+  const zone = zoneText(b);
+  // the zone is named once, unless the clocks change inside the window
+  const start = `${localDayText(a)}, ${timeText(a)}${zoneText(a) === zone ? '' : ` ${zoneText(a)}`}`;
+  const day = localDayText(a) === localDayText(b) ? '' : `${localDayText(b)}, `;
+  return `${start} to ${day}${timeText(b)} ${zone}`.trimEnd();
 }
 
 /** The windows in start order by instant (presentation only); unreadable values sort last. */

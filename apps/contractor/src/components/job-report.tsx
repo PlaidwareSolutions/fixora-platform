@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
 import type { ClientState } from '@fixora/api-client';
@@ -23,15 +23,15 @@ import { StateView } from './state-view';
 /**
  * The company's job report (FIX-CON-009 Part 2; OD-W5-15 option A). Everything shown is the
  * server's answer to `getContractorJobReport` for the signed-in company: each count under the
- * label of its key, every key the contract lists (zero included, after those with work), and the time the counts were read.
+ * label of its key and the time the counts were read. Every key the contract lists is on the page; those
+ * at zero come after those with work and are shown on request.
  * The screen derives no total, share, rate, comparison, ranking, period or target and names no
  * technician. Nothing is cached or stored: the counts live in component memory and a re-read
  * replaces them (loading, then the new answer or the error, never the earlier counts). The views
  * are pure (props in, markup out) so the unit tests render them directly.
  */
 
-export const SCOPE_NOTE =
-  'Counts for your company as a whole, as Fixora holds them. They are counts only.';
+export const SCOPE_NOTE = 'How many jobs your whole company has, and how far along they are.';
 export const NOTHING_YET =
   'Your company has no assignments or work orders yet, so every count is zero.';
 
@@ -39,13 +39,20 @@ function CountTable({
   caption,
   rows,
   testId,
+  all,
+  keep = 0,
 }: {
   readonly caption: string;
   readonly rows: readonly CountRow[];
   readonly testId: string;
+  /** Whether the rows at zero are shown too. */
+  readonly all: boolean;
+  /** The first rows, shown at zero as well (the live count). */
+  readonly keep?: number;
 }) {
+  const shown = (row: CountRow, index: number): boolean => all || row.count > 0 || index < keep;
   return (
-    <div className="count-card">
+    <div className="count-card" hidden={!rows.some(shown)}>
       <table className="counts" data-testid={testId}>
         <caption>{caption}</caption>
         <thead>
@@ -62,6 +69,7 @@ function CountTable({
               data-testid="count-row"
               data-known={row.known}
               data-zero={row.count === 0 ? true : undefined}
+              hidden={!shown(row, index)}
             >
               <th scope="row">{row.label}</th>
               <td data-testid="count">{row.count}</td>
@@ -74,6 +82,8 @@ function CountTable({
 }
 
 export function JobReportView({ report }: { readonly report: JobReport }) {
+  const id = useId();
+  const [all, setAll] = useState(false);
   const assignments: readonly CountRow[] = [
     { label: 'Live now', count: report.live, known: true },
     ...workFirst(report.ended).map((row) => ({ ...row, label: `Ended: ${row.label}` })),
@@ -88,14 +98,34 @@ export function JobReportView({ report }: { readonly report: JobReport }) {
           </p>
         </div>
       ) : null}
-      <div className="pair counts-pair">
-        <CountTable caption="Assignments" rows={assignments} testId="assignment-counts" />
+      <div className="pair counts-pair" id={id}>
+        <CountTable
+          caption="Assignments"
+          rows={assignments}
+          testId="assignment-counts"
+          all={all}
+          keep={1}
+        />
         <CountTable
           caption="Work orders by state"
           rows={workFirst(report.byState)}
           testId="work-order-counts"
+          all={all}
         />
       </div>
+      {[...assignments.slice(1), ...report.byState].some((row) => row.count === 0) ? (
+        <button
+          type="button"
+          className="secondary show-all"
+          aria-expanded={all}
+          aria-controls={id}
+          onClick={() => {
+            setAll(!all);
+          }}
+        >
+          Show all states
+        </button>
+      ) : null}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import type { SupplyCredentialResponse, TechnicianResponse } from '@fixora/api-client';
 
-import { dayText } from './dates';
+import { dayText, localDayText } from './dates';
 
 /**
  * The words for the server's closed vocabularies (FIX-CON-003). The roster shows what the server
@@ -54,10 +54,19 @@ export function labelOf(table: Readonly<Record<string, string>>, value: string):
   return label ?? 'Unknown status';
 }
 
-/** The calendar date of an instant the server sent, in UTC, so the same text renders everywhere. */
+const msOf = (instant: string): number =>
+  /^\d{4}-\d{2}-\d{2}/.test(instant) ? Date.parse(instant) : Number.NaN;
+
+/** A calendar date (an expiry, entered as a date and sent as midnight UTC): the same day everywhere. */
 export function dateOf(instant: string): string {
-  const ms = /^\d{4}-\d{2}-\d{2}/.test(instant) ? Date.parse(instant) : Number.NaN;
+  const ms = msOf(instant);
   return Number.isNaN(ms) ? '' : dayText(ms);
+}
+
+/** The viewer's day of something that happened at an instant (joined, changed status). */
+export function happenedOn(instant: string): string {
+  const ms = msOf(instant);
+  return Number.isNaN(ms) ? '' : localDayText(ms);
 }
 
 /**

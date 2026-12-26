@@ -122,6 +122,9 @@ async function signIn(page: Page): Promise<void> {
 
 const rows = (page: Page) => page.getByTestId('payout-row');
 
+// times are shown in the viewer's own zone; these steps read them in one
+test.use({ timezoneId: 'UTC' });
+
 test('AC: every payout state in words with the amount paid out; the screen derives nothing', async ({
   page,
   checkAccessibility,
@@ -185,7 +188,7 @@ test('AC: a state newer than this app reads as words with its code, never blank 
   await page.goto('/payouts');
   await expect(rows(page)).toHaveCount(2);
   await expect(page.getByTestId('payout-words')).toHaveText([
-    'Status not known ON_REVIEW',
+    'Status not known: On review',
     'Paid to your company',
   ]);
   await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');

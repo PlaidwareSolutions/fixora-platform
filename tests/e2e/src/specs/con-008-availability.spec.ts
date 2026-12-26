@@ -110,6 +110,9 @@ async function signIn(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
+// times are shown in the viewer's own zone; these steps read them in one
+test.use({ timezoneId: 'UTC' });
+
 test('AC: signed out, availability redirects to sign-in and calls nothing (real API)', async ({
   page,
 }) => {

@@ -178,7 +178,7 @@ export function AvailabilityScreen() {
   if (!allowed) return <RefusedPage />;
   return (
     <>
-      <PageHead title="Availability" lead={`${INTENT_NOTE} Times are shown in UTC.`} />
+      <PageHead title="Availability" lead={`${INTENT_NOTE} Times are in your own time zone.`} />
       <OverviewPage contractorId={view.organizationId} first />
     </>
   );

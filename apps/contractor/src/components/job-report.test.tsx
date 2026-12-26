@@ -71,6 +71,18 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     expect(markup.match(/data-testid="count-row"/g)).toHaveLength(20);
   });
 
+  it('keeps the rows at zero on the page behind one closed "Show all states"', () => {
+    const markup = renderToStaticMarkup(<JobReportView report={report()} />);
+    const hidden = markup.match(/<tr[^>]*hidden=""[^>]*>/g) ?? [];
+    expect(hidden).toHaveLength(16);
+    expect(hidden.every((row) => row.includes('data-zero="true"'))).toBe(true);
+    expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+    expect(markup).toContain('Show all states');
+    // the live count is always shown, at zero as well
+    const none = renderToStaticMarkup(<JobReportView report={report({ live: 0 })} />);
+    expect(none.match(/<tr[^>]*hidden=""[^>]*>/g)).toHaveLength(16);
+  });
+
   it('says plainly that every count is zero, and still shows every row', () => {
     const markup = renderToStaticMarkup(
       <JobReportView

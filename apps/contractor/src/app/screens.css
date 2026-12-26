@@ -789,3 +789,20 @@ main a.row-link {
     forced-color-adjust: none;
   }
 }
+/* the rows at zero open on request */
+.show-all {
+  margin-top: 0.75rem;
+}
+.show-all::after {
+  content: '';
+  display: inline-block;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-left: 0.625rem;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.1875rem) rotate(45deg);
+}
+.show-all[aria-expanded='true']::after {
+  transform: translateY(0.0625rem) rotate(225deg);
+}

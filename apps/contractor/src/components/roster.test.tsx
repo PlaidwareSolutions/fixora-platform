@@ -50,8 +50,8 @@ describe('the roster views (FIX-CON-003)', () => {
     );
     expect(markup).toContain('data-eligible="false"');
     expect(markup).toContain('Not eligible');
-    expect(markup).toContain('<code>NO_ACTIVE_POLICY</code>');
-    expect(markup).not.toContain('Requirement set');
+    expect(markup).toContain('<li data-code="NO_ACTIVE_POLICY">No active policy</li>');
+    expect(markup).not.toContain('Checked against');
   });
 
   it('renders credentials by status and kind only', () => {
