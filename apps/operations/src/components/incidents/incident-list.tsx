@@ -160,10 +160,7 @@ export function IncidentList() {
   }
   return (
     <>
-      <PageHead
-        title="Incidents"
-        lead="Safety and loss events of a work order. An incident is a record: none is waiting for a step."
-      >
+      <PageHead title="Incidents" lead="Safety and loss events that happened during service.">
         {shown ? <RefreshButton busy={busy} onRefresh={refresh} /> : null}
       </PageHead>
       {offline ? (
@@ -171,6 +168,10 @@ export function IncidentList() {
           Actions are switched off; the list is read again when you are back online.
         </OfflineNotice>
       ) : null}
+      <p className="notice" data-testid="cannot-list">
+        This page cannot list incidents that need attention. Look them up by work order. Recording
+        one here does not alert anyone or open a case.
+      </p>
       <WorkOrderField
         id="incident-lookup"
         label="Work order reference"

@@ -187,7 +187,9 @@ export function CredentialQueue() {
           <h2 id="credential-queue-title">Technicians waiting for a staff step</h2>
           {state.data.items.length === 0 ? (
             <Empty icon="badge" testId="credential-queue-empty">
-              No technician is waiting.
+              {status === undefined
+                ? 'No technician is waiting.'
+                : 'No technician in this status is waiting.'}
             </Empty>
           ) : (
             <Records

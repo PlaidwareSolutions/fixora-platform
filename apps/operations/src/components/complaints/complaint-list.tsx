@@ -207,10 +207,7 @@ export function ComplaintList() {
   }
   return (
     <>
-      <PageHead
-        title="Complaints"
-        lead="What a customer said went wrong: see what is waiting, or look up one work order."
-      >
+      <PageHead title="Complaints" lead="What a customer said went wrong with a job.">
         {shown ? <RefreshButton busy={busy} onRefresh={refresh} /> : null}
       </PageHead>
       {offline ? (
@@ -219,6 +216,10 @@ export function ComplaintList() {
         </OfflineNotice>
       ) : null}
       <WaitingInQueue queueKey="COMPLAINT_CLAIM" route="/ops/complaints" />
+      <p className="notice" data-testid="cannot-list">
+        This page cannot list every open complaint. Look them up by work order. Recording one here
+        does not alert anyone or open a case.
+      </p>
       <WorkOrderField
         id="complaint-lookup"
         label="Work order reference"

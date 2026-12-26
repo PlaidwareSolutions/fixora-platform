@@ -87,12 +87,17 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
   await page.goto('/ops/complaints');
   await signInWithEmailCode(page);
   await expect(page.getByTestId('waiting-count')).toHaveText(
-    '2 open cases in the Complaints and claims queue. The oldest was opened 21 Nov 2026, 10:00 UTC.',
+    '2 open cases in the Complaints and claims queue. The oldest was opened 21 Nov 2026, 10:00 UTC. A record with no case is not counted.',
   );
   await expect(page.getByRole('link', { name: 'Open the queue' })).toHaveAttribute(
     'href',
     `/ops/queues/${queueId}`,
   );
+  await expect(
+    page.getByText(
+      'This page cannot list every open complaint. Look them up by work order. Recording one here does not alert anyone or open a case.',
+    ),
+  ).toBeVisible();
   expect(new Set(queueReads)).toEqual(new Set(['GET']));
   await axe(page);
   noViolations(cs);
@@ -304,6 +309,12 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   cs.incidents = [stubIncident(1)];
   await enter(page, cs, '/ops/incidents');
   await expect(page.getByRole('heading', { name: 'Incidents', exact: true })).toBeVisible();
+  // an incident nobody looked up must not read as one that needs nothing
+  await expect(
+    page.getByText(
+      'This page cannot list incidents that need attention. Look them up by work order. Recording one here does not alert anyone or open a case.',
+    ),
+  ).toBeVisible();
   await page.locator('#incident-lookup').fill(workOrderId(1));
   const rows = page.locator('[data-section="incident-list"] tbody tr');
   await expect(rows).toHaveCount(1);

@@ -66,8 +66,22 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     expect(of('DISPATCH')).toContain('28 Nov 2026, 12:00 UTC');
     expect(of('DISPATCH')).toContain(`href="/ops/queues/${QUEUES[0]?.id ?? 'x'}"`);
     expect(of('SAFETY')).toContain('No case is open in the Safety queue.');
-    // a queue the server did not list is not invented
-    expect(of('COMPLAINT_CLAIM')).not.toContain('waiting');
+    // no answer about the queue is never "none is open": left out, failed, or not read again
+    const none = 'No case is open';
+    expect(of('COMPLAINT_CLAIM')).toContain('This page cannot say what is waiting');
+    expect(of('COMPLAINT_CLAIM')).not.toContain(none);
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'r' };
+    const failed = markupOf(
+      <QueueWaiting queueKey="SAFETY" state={{ phase: 'failed', refusal }} />,
+    );
+    expect(failed).toContain('role="alert"');
+    expect(failed).not.toContain(none);
+    expect(markupOf(<QueueWaiting queueKey="SAFETY" state={{ phase: 'loading' }} />)).not.toContain(
+      none,
+    );
+    expect(markupOf(<QueueWaiting queueKey="SAFETY" state={ready(QUEUES, refusal)} />)).toContain(
+      'role="alert"',
+    );
   });
 
   it('shows each queue’s open count, oldest time and age exactly as answered', () => {

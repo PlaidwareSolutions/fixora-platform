@@ -17,6 +17,8 @@ import { QueueNotice } from './queue-notice';
  * What waits in one queue, at the top of the screen whose records it holds: the count and the oldest
  * time of the server's latest answer, and the way there. The queue read of the Operations home, for a
  * holder of its key only; without the key nothing is asked and nothing is said.
+ * "No case is open" is said only of a queue the server answered with none; a read that failed, was
+ * refused or left the queue out says so instead.
  */
 export function QueueWaiting({
   queueKey,
@@ -28,28 +30,39 @@ export function QueueWaiting({
   if (state.phase === 'loading') return <Loading>Reading what is waiting.</Loading>;
   if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} />;
   const queue = state.data.find((each) => each.queue_key === queueKey);
-  if (queue === undefined) return null;
+  if (queue === undefined) {
+    return (
+      <p className="notice" role="status">
+        This page cannot say what is waiting: the {queueLabel(queueKey)} queue was not in the
+        answer.
+      </p>
+    );
+  }
   const open = queue.open_case_count;
   return (
-    <section className="card waiting" aria-labelledby="waiting-title" data-section="waiting">
-      <div>
-        <h2 id="waiting-title">Waiting for a person</h2>
-        <p data-testid="waiting-count">
-          {open === 0
-            ? `No case is open in the ${queueLabel(queueKey)} queue.`
-            : `${String(open)} open ${open === 1 ? 'case' : 'cases'} in the ${queueLabel(queueKey)} queue.`}
-          {queue.oldest_opened_at === null ? null : (
-            <>
-              {' '}
-              The oldest was opened <When iso={queue.oldest_opened_at} />.
-            </>
-          )}
-        </p>
-      </div>
-      <Link className="button secondary" href={queueHref(queue.id)}>
-        Open the queue
-      </Link>
-    </section>
+    <>
+      {state.stale === undefined ? null : <QueueNotice refusal={state.stale} />}
+      <section className="card waiting" aria-labelledby="waiting-title" data-section="waiting">
+        <div>
+          <h2 id="waiting-title">Waiting for a person</h2>
+          <p data-testid="waiting-count">
+            {open === 0
+              ? `No case is open in the ${queueLabel(queueKey)} queue.`
+              : `${String(open)} open ${open === 1 ? 'case' : 'cases'} in the ${queueLabel(queueKey)} queue.`}
+            {queue.oldest_opened_at === null ? null : (
+              <>
+                {' '}
+                The oldest was opened <When iso={queue.oldest_opened_at} />.
+              </>
+            )}{' '}
+            A record with no case is not counted.
+          </p>
+        </div>
+        <Link className="button secondary" href={queueHref(queue.id)}>
+          Open the queue
+        </Link>
+      </section>
+    </>
   );
 }
 
