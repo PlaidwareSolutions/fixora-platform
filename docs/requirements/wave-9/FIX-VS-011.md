@@ -74,10 +74,10 @@ Duplicate events send once; every staff step and every suppression has an audit 
 
 ## Acceptance Criteria
 
-- [ ] Part 1 passes in CI with each recheck broken by hand once and the named test failing.
+- [x] Part 1 passes in CI with each recheck broken by hand once and the named test failing. (Every recheck, its break and its test: plan section 11.2.)
 - [ ] Part 2 passes on Staging with a forced-failure run ending with a person.
-- [ ] No real person receives a promotional message unless OD-W9-03 and OD-W9-22 allow it (the run record says which).
-- [ ] The completion record lists the measures recorded as facts and those not evidenced (W9-C11).
+- [ ] No real person receives a promotional message unless OD-W9-03 and OD-W9-22 allow it (the run record says which). (Closed by default in every environment, proven in CI: plan section 11.3. Open: the Staging run record.)
+- [ ] The completion record lists the measures recorded as facts and those not evidenced (W9-C11). (The list is prepared in plan section 11.4; the record is written with Part 2.)
 
 ## Tests
 

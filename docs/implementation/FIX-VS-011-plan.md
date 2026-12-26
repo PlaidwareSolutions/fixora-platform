@@ -310,3 +310,94 @@ Each point was checked against the code before it was applied. Commits: the stat
 | L-6 | G-VS-011-9, with its deadline |
 
 **Broken by hand, each caught:** `UNDECIDED` throwing; `UNDECIDED` recorded; one refused person ending the loop; the requester not checked; the tombstone ignored; the reminded person checked twice when they asked themselves; the adapter passing on the whole request.
+
+## 11. Every recheck proven, and closed by default (2026-12-25)
+
+Read from the code of `main` `2a9f95abd`. Tests, this plan and the requirement change; no product code, wording, migration, route or setting does. **Tier HIGH**, as section 1 (contact eligibility).
+
+### 11.1 The four boxes
+
+| Box | Proven before | Missing | Done here |
+| --- | --- | --- | --- |
+| 1. Each recheck broken once, the named test failing | B1 to B16 (section 9.1): 16 breaks | The rechecks B1 to B16 do not name; five had no test that failed | 82 breaks (11.2); nine tests for the five |
+| 2. Part 2 on Staging | Nothing | The Staging run (section 8) | Nothing; not claimed |
+| 3. No real person reached unless OD-W9-03 and OD-W9-22 allow it | Off by default, `test` refused in Production, `live` refused, each on its own; the deployed worker refuses (test 12) | One test over every environment and its real variables; a worker in `test` mode without the fixtures | 11.3. The run record is still to be written |
+| 4. The completion record lists the measures | A list from 2026-12-02, partly out of date | The completion record | A list prepared (11.4); the record is not claimed |
+
+### 11.2 The rechecks and the test that fails without each
+
+Each line was broken alone, the tests were run, and the line was put back. The first failing test is named. **New** marks a test written here because every test stayed green.
+
+**Growth, at the evaluation and again at the send**
+
+| Recheck | Test that fails |
+| --- | --- |
+| Contact read missing, undated, or with an unknown consent, preference or suppression word (5 breaks); evaluation or send without the contact check (3 breaks) | `recipient-operations.test.ts`, AC-3 and "a fresh refusing read or frequency decision suppresses from ELIGIBLE" |
+| Contact or audience read not from the owning domain (2) | `invariants.test.ts`, invariant 3 |
+| Consent not granted; preference off; suppression listed (3) | `recipient-operations.test.ts`, "a refusing read: SUPPRESSED with its reason" |
+| Frequency undecided, without a version, unknown, denied (4); evaluation or send without the frequency check (2) | `recipient-operations.test.ts`, "OD-W9-05 placeholder ..."; `machines.test.ts` |
+| Audience read missing, malformed, or outside (3) | `recipient-operations.test.ts`, AC-3; `machines.test.ts` |
+| Send: no freshness bound, an old read, a read dated later (3), and the command's own refusal (1) | `invariants.test.ts`; `recipient-operations.test.ts`; `recipient-commands.integration.test.ts`, "G-GROW-003-1 undecided" |
+| Send: an old read is read again (1) | **New**: `recipient-commands.integration.test.ts`, "the consent is read again, and a withdrawal in between suppresses" |
+| Audience: eligibility rules, no segment, no property, failed read, archived property, closed region, gated attribute (7) | `recipient-reads.test.ts` |
+| Audience: another region (1) | `recipient-commands.integration.test.ts`, "a property outside the region is INELIGIBLE" |
+| Contact: suppression rules, no channel, failed read, odd consent, odd preference, preference not enabled, mixed consents; a malformed frequency answer (8) | `recipient-reads.test.ts` |
+| Campaign not running, at the evaluation and at the send; run not open (3) | `recipient-commands.integration.test.ts`, "review m-7"; `recipient-operations.test.ts`, "decision D-7" |
+| Erasure tombstone at the candidate, the evaluation and the send (3) | `jobs.integration.test.ts`, D-10 and the two "review race" tests |
+| Consent withdrawn, preference switched off, deletion due, erasure requested: pending recipients suppressed (4) | `consent-battery.integration.test.ts`; `consumers.integration.test.ts`; `erasure.integration.test.ts` |
+| A fact after a reminder: tombstone, consent (2) | `reminder-facts.integration.test.ts` |
+
+**Engagement, at the request and immediately before delivery**
+
+| Recheck | Test that fails |
+| --- | --- |
+| Mode off; suppression; a `MARKETING` suppression; consent; its basis; preference; policy undecided, unknown, denied; quiet hours on email (10) | `promotional-rules.test.ts`, steps 1 to 6 |
+| The recheck skipped at the first send (1) | `promotional.integration.test.ts`, D-12 and D-4 |
+| The recheck skipped at a **retry** (1) | **New**: "a retry rechecks again", for consent, preference and suppression, and a control that a permitted retry is sent |
+| The policy cannot be read (1) | **New**: "the promotional policy cannot be read: nothing is sent ..." |
+| One decision at a time per person (1) | **New**: "two campaigns for one person are decided one after the other ..." |
+| The contact read fails; an unknown consent word; a preference never set (3) | `application.test.ts` |
+| An email preference from before the switch-on (1) | `provider-outage-drill.integration.test.ts` |
+| Request: erasure under way; already recorded (2) | `promotional.integration.test.ts`, D-14 and D-3 |
+| Request: a template not marked promotional (1) | **New**: "a template of the campaign that is not marked promotional is never used" |
+| An unsubscribe waits for a send in flight (1) | `unsubscribe.integration.test.ts`, "two links of one person used at the same moment" |
+| Email: marketing stream; footer and link (2) | `unsubscribe.integration.test.ts`, B22 |
+
+**Broken again in the end-to-end suite (3), each caught:** B12, an unsubscribe writes no suppression (test 7); B13, a failure does not pause the run (test 9); B14, the author may approve (test 1). The other B breaks were made again among the lines above.
+
+**No product fault was found.** With the retry branch broken, the domain rule `resendNotification` still refuses the send; the new test fails because the notice is then never ended. Without the second read, the send is refused as too old and nobody is contacted.
+
+**Two facts, not changed.** (a) The home's region and archived state are checked at the evaluation, not again at the send; Constitution section 24 names consent, preference, suppression and frequency. (b) Growth reads no suppression list, so its `SUPPRESSION_LISTED` answer is never reached; Engagement's recheck decides (L2, G-VS-011-2, still for the owner to ratify).
+
+### 11.3 Closed by default in every environment
+
+- `apps/worker/src/promotional-closed-by-default.test.ts`: no switch-on is recorded; for **every** environment of the platform, no service of `deploy/railway/<environment>.json` is given a variable that opens a promotional send, and its worker starts `OFF` without fixtures; whatever is set, nothing starts `LIVE`, and Production starts `OFF` or not at all.
+- Suite test 12: the real worker as deployed refuses `PROMOTIONAL_DELIVERY_OFF`. **New test 12b:** the real worker with `ENGAGEMENT_PROMOTIONAL_DELIVERY=test` and no fixture composition finds nobody by itself, and refuses a person who consented and switched the preference on (`PROMOTIONAL_POLICY_UNDECIDED`), with no delivery attempt.
+- The footer wording stays unrecorded: release gate RG-26 holds it.
+- **Broken by hand (10), each caught.** By the new worker test: the default changed to `test`; a switch-on recorded; `test` allowed in Production; `live` allowed without a switch-on; the variable set in the Staging file; a fixture variable set in the Production file. By `fixture-config.test.ts`: fixtures allowed in Production. By test 12b: the fixture policy composed without the switch; "no policy version" answered as a permit. By `promotional.integration.test.ts`, D-12: Engagement's own default changed to `TEST`; that one stayed green at first, so the test now asserts the reason `PROMOTIONAL_DELIVERY_OFF`.
+- **What can still deliver outside Production:** `test` together with the fixture composition, to the people named by id in `WORKER_FIXTURE_AUDIENCE`. That these are synthetic is a rule of the runbook and of Staging (synthetic data only), not something the code can check.
+- **The box stays open:** it asks that the run record says which decision allows it, and there is no Staging run yet. A test reads the files of the repository, not the variables really set on the host.
+
+### 11.4 Measures, prepared for the completion record (W9-C11)
+
+Prepared, not the record. It replaces the list of section 9, which was written before section 10, FIX-GROW-006 and FIX-PLAT-011.
+
+| Recorded as a fact | Evidence so far |
+| --- | --- |
+| Recipients per state and reason, per run | CI |
+| Send requests | CI |
+| Deliveries and refusals by reason, at Engagement | CI, with the fixture policy; the refusals of the deployed worker without it |
+| Unsubscribes: suppressions and opt-out requests | CI, over an in-app notice |
+| Paused runs with their code, and the case of a paused run (FIX-GROW-006) | CI; the case resolved by a person: Staging |
+| Final delivery failures and their cases | CI |
+| A later request, or a completed job, of the same home (section 10) | CI; the completed job is a hand-made event there: Staging |
+
+| Not evidenced | Why |
+| --- | --- |
+| That a reminder caused anything; every Phase J measure | OD-W9-10 A claims nothing; FD-12, OD-ENG-001-01 |
+| Lifecycle state | G-GROW-004-3 |
+| Any email delivery, and the unsubscribe link in an email | OD-W7-10, OD-W7-15, OD-W9-23; G-VS-011-8 |
+| A real frequency policy, freshness bound and audience source | G-VS-011-4, -5, -6: fixtures only |
+| Delivery by the product as deployed | It is off; Part 2 proves a fixture composition |
+| Suppression before the send request | Deviation L2 |
+| Any real person | OD-W9-03 and OD-W9-22 are open |
