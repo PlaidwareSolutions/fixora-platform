@@ -92,7 +92,7 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
 - **A second, different customer or payee reference** is kept in the same table (G-COM-002-28,
   `src/record-answers.ts`), in the transaction that saw it: an answer the call's record does not show, or
   a record a person confirmed while the call was answered with another. An ordinary answer is not kept
-  twice. `hasUncomparedRecord` tells whether one waits, `listUncomparedRecords` gives them to the domain's
+  twice. `confirmCreatedRecord` reads the list again when the call was answered, and keeps what differs. `hasUncomparedRecord` tells whether one waits, `listUncomparedRecords` gives them to the domain's
   sweep, and `markRecordsCompared` is called in the transaction that tells a person. An answer that came
   while the request was on its way again counts once the call is settled with another reference.
 

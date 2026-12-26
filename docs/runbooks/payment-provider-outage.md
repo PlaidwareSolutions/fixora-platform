@@ -82,7 +82,7 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 
 **An item `PROVIDER_ANSWER_CONFLICT` about a customer record or a company's account** means that the
-provider named two different ones for one request. No money moved. It can appear up to about fifteen
+provider named two different ones for one request, or one that another request already holds. No money moved. It can appear up to about fifteen
 minutes after a restart: the job finds what a stopped server did not report.
 
 1. Look at the provider for the records that carry the request's id. **Delete neither**, and create no third.
