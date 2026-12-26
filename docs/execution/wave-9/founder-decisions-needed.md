@@ -794,3 +794,10 @@ Raised by `docs/implementation/FIX-VS-011-plan.md` (section 5.2, on the FIX-VS-0
 - **Gap.** `growth.service-requested` and `growth.work-completed` read `growth.campaign_recipients` by `property_id` for every service request and completed job. No index covers it, so each read scans the table.
 - **Now.** Harmless while no reminder is sent to real people and the table is small.
 - **Remedy.** An expand migration: an index on `growth.campaign_recipients (property_id)` for `SENT` rows. **Deadline: before marketing is switched on for real people.** Owner: the lead.
+
+### G-VS-011-10 A reminder still goes when the home was archived or its region closed after the audience was chosen (raised by the review of #934)
+
+- **Example.** A campaign is paused on Monday. On Tuesday Ana archives her home. On Wednesday the campaign goes on: Ana still gets the reminder, if she consents to marketing and has it switched on.
+- **Now.** No rule is broken: Constitution section 24 asks for consent, preference, suppression and frequency right before a send, and those are read again. Nobody real is reached while promotions are closed.
+- **Options.** (A) Read both again at the send. (B) Keep it as built.
+- **Engineering recommendation.** A, before promotions are opened.
