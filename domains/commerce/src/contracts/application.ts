@@ -87,6 +87,15 @@ import {
   checkCaptureAgainCommand,
   runCaptureCheck,
 } from '../application/commands/capture-check.js';
+import {
+  type AlertedCheck,
+  CHECK_ALERT_SETTINGS,
+  type CheckAlertPort,
+  type CheckAlertRuntime,
+  type CheckRun,
+  type NotedCheck,
+  noteCheck,
+} from '../application/commands/check-alerts.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
 import {
@@ -225,6 +234,7 @@ import {
   type ReconciliationItemsDto,
   listReconciliationItems,
 } from '../application/queries/reconciliation-items.js';
+import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
@@ -303,6 +313,8 @@ export const COMMERCE_DECIDED_VALUE_POLICIES: readonly string[] = Object.freeze(
   'commerce.refund',
 ]);
 export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
+// G-COM-002-31: a scheduled check that keeps failing
+export type { AlertedCheck, CheckAlertPort, CheckRun, NotedCheck };
 // G-COM-002-1: the payer's card entry
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
@@ -321,6 +333,8 @@ export {
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_ACTOR,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
+  // G-COM-002-31: when a check that keeps failing is told to staff
+  CHECK_ALERT_SETTINGS,
   // G-COM-002-6: the payout creation sweep's settings
   CREATE_CAPTURE_PAYOUTS_SETTINGS,
   // re-review N-4: the work-order states Commerce knows, held equal to Service Execution's in apps/api
@@ -458,6 +472,11 @@ export interface CommerceApplicationDeps {
    * Execution on the decision pool. Absent: the earnings read is unavailable (fail closed).
    */
   readonly technicianWork?: TechnicianWorkPort;
+  /**
+   * G-COM-002-31: where staff see a scheduled check that keeps failing (`fixora-worker`: the list of
+   * failed jobs). Absent: `noteCheck` counts and tells nothing.
+   */
+  readonly checkAlerts?: CheckAlertPort;
   /**
    * The transactional outbox every change appends its canonical events through (FIX-COM-004 D-13):
    * the `Outbox` of `@fixora/platform-outbox`. Required unless a test passes its own `transitions`.
@@ -667,6 +686,11 @@ export interface CommerceApplication {
      * Without the policy and risk ports composed, nothing is eligible.
      */
     readonly evaluatePayouts: (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary>;
+    /**
+     * G-COM-002-31: notes how one run of a check ended. The fifth counted failure in a row opens one
+     * record for staff through `checkAlerts`; the first run that works closes it. It moves no money.
+     */
+    readonly noteCheck: (check: AlertedCheck, run: CheckRun) => Promise<NotedCheck>;
   };
   /**
    * FIX-COM-004 Part 2 (P2-D4, P2-D8): `ProcessProviderWebhook`, the `PaymentWebhookRecorder` the
@@ -739,6 +763,11 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     releaseIntents: payoutReleaseIntentRepository,
     riskHolds: deps.riskHolds,
     workOrderClaims: deps.workOrderClaims,
+  });
+  const checkAlertRuntime: CheckAlertRuntime = Object.freeze({
+    ...runtime,
+    checkFailures: checkFailureRepository,
+    checkAlerts: deps.checkAlerts,
   });
   const entryRuntime: PaymentEntryRuntime = Object.freeze({
     ...runtime,
@@ -890,7 +919,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       },
       reconcileProviderFacts: (run?: ProviderSweepRun) =>
         reconcileProviderFactsSweep(runtime, run, payoutRuntime),
-      evaluatePayouts: createEvaluatePayoutsSweep(payoutRuntime),
+      evaluatePayouts: createEvaluatePayoutsSweep(
+        Object.freeze({ ...payoutRuntime, checkFailures: checkFailureRepository }),
+      ),
+      noteCheck: (check: AlertedCheck, run: CheckRun) => noteCheck(checkAlertRuntime, check, run),
       createCapturePayouts: createCapturePayoutsJob(payoutRuntime),
     }),
     providerWebhooks: Object.freeze({

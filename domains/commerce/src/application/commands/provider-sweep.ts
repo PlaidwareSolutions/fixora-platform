@@ -599,9 +599,10 @@ async function tellOfUnmatchedDisputes(
       });
       if (opened) count('unmatched_dispute_item_opened');
     } catch (error) {
-      // nothing was written; the next run tries again
+      // nothing was written; the next run tries again. Nobody was told (G-COM-002-31)
       codes.add(isAppError(error) ? error.code : 'INTERNAL');
       count('fact_failed');
+      count('fact_handoff_failed');
     }
   }
   return false;

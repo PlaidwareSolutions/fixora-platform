@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
+
 import {
+  type AlertedCheck,
   COMMERCE_DECIDED_VALUE_POLICIES,
+  type CheckAlertPort,
+  type CheckRun,
   RECONCILE_PAYMENTS_SETTINGS,
   RECONCILE_PROVIDER_FACTS_SETTINGS,
   composeCommerceApplication,
@@ -14,8 +19,8 @@ import type { Database } from '@fixora/platform-database';
 import type { RegisteredPaymentProviders } from '@fixora/platform-payments';
 import { isAppError } from '@fixora/platform-errors';
 import { type EventConsumer, consumeOnce, defineEventConsumer } from '@fixora/platform-idempotency';
-import type { Logger, Telemetry } from '@fixora/platform-observability';
-import type { Outbox } from '@fixora/platform-outbox';
+import { type Logger, type Telemetry, getContext } from '@fixora/platform-observability';
+import { type Outbox, recordJobFailure, resolveJobFailure } from '@fixora/platform-outbox';
 import type { EventJob, EventJobWorkerSettings } from '@fixora/platform-queues';
 import { RETENTION_CLASSES } from '@fixora/platform-retention';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
@@ -51,6 +56,8 @@ import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform
  *   (ADR-0011 P1), through the provider's public entry, as `fixora-api` composes them. Without the
  *   decision pool and the declared policies (the tests' plain composition) nothing is eligible. It
  *   never releases and calls no provider.
+ * - G-COM-002-31: a check that keeps failing opens one record on the list of failed jobs
+ *   (`platform.job_failures`, which staff read in the Operations app) and closes it when it works again.
  */
 export const RECONCILE_PAYMENTS_JOB_NAME = 'commerce-reconcile-payments';
 
@@ -85,6 +92,37 @@ export function reconcileProviderFactsJobId(at: Date): string {
   const interval = RECONCILE_PROVIDER_FACTS_SETTINGS.intervalMs;
   return `${RECONCILE_PROVIDER_FACTS_JOB}.${String(Math.floor(at.getTime() / interval) * interval)}`;
 }
+
+/** What staff read as the job type of a check that keeps failing (G-COM-002-31). */
+export const CHECK_ALERT_JOB_TYPES: Readonly<Record<AlertedCheck, string>> = Object.freeze({
+  PAYMENT_REQUESTS: 'commerce-check-payment-requests',
+  PROVIDER_REPORTS: 'commerce-check-provider-reports',
+  PROVIDER_ANSWERS: 'commerce-check-provider-answers',
+});
+
+/**
+ * One record per check, for good: the staff read shows only a uuid as a record's id, and the job type
+ * tells the checks apart.
+ */
+export const CHECK_ALERT_JOB_ID = '00000000-0000-4000-8000-000000000031';
+
+const checkAlerts: CheckAlertPort = Object.freeze<CheckAlertPort>({
+  async open(tx, alert) {
+    await recordJobFailure(tx, {
+      jobType: CHECK_ALERT_JOB_TYPES[alert.check],
+      jobId: CHECK_ALERT_JOB_ID,
+      entityType: null,
+      entityId: null,
+      code: alert.errorCode,
+      attemptCount: alert.failures,
+      failedAt: alert.failedAt,
+      correlationId: getContext()?.correlation_id ?? randomUUID(),
+    });
+  },
+  async close(tx, check) {
+    await resolveJobFailure(tx, CHECK_ALERT_JOB_TYPES[check], CHECK_ALERT_JOB_ID);
+  },
+});
 
 /** Adds one job to the `payments` queue; a job id already present adds nothing. */
 export type PaymentsEnqueue = (name: string, jobId: string) => Promise<void>;
@@ -158,6 +196,7 @@ export function createCommerceWorker(deps: {
     logger: deps.logger,
     telemetry: deps.telemetry,
     outbox: deps.outbox,
+    checkAlerts,
     ...(trustRisk === undefined
       ? {}
       : {
@@ -248,6 +287,22 @@ export function createCommerceWorker(deps: {
       handle: (tx, event) => consumer.handle(tx, event),
     }),
   );
+  /** Never fails the run it is about: one that cannot be noted is logged, and the next run notes. */
+  const note = async (check: AlertedCheck, run: CheckRun): Promise<void> => {
+    try {
+      const noted = await commerce.jobs.noteCheck(check, run);
+      if (noted === 'TOLD') {
+        deps.logger.error('commerce check keeps failing; staff see it under Job failures', {
+          check,
+        });
+      }
+    } catch (error) {
+      deps.logger.warn('commerce check: how it ended could not be noted', {
+        check,
+        error_code: isAppError(error) ? error.code : 'INTERNAL',
+      });
+    }
+  };
   const reconcilePaymentsJob: ScheduledJob = Object.freeze({
     name: RECONCILE_PAYMENTS_JOB_NAME,
     intervalMs: RECONCILE_PAYMENTS_SETTINGS.intervalMs,
@@ -272,6 +327,10 @@ export function createCommerceWorker(deps: {
           evaluated.outcomes.evaluation_handoff_failed,
         ].reduce<number>((sum, counted) => sum + (counted ?? 0), 0);
         const interrupted = summary.interrupted || evaluated.interrupted;
+        await note('PAYMENT_REQUESTS', {
+          outcomes: { ...summary.outcomes, ...evaluated.outcomes },
+          interrupted,
+        });
         return Object.freeze({
           outcome: interrupted ? 'interrupted' : failed > 0 ? 'partial' : 'succeeded',
           summary: {
@@ -282,6 +341,7 @@ export function createCommerceWorker(deps: {
           },
         });
       } catch (error) {
+        await note('PAYMENT_REQUESTS', { error });
         return Object.freeze({
           outcome: 'failed',
           summary: { examined: 0, error_code: isAppError(error) ? error.code : 'INTERNAL' },
@@ -300,6 +360,8 @@ export function createCommerceWorker(deps: {
           await enqueue(RECONCILE_PROVIDER_FACTS_JOB, reconcileProviderFactsJobId(clock()));
           return Object.freeze({ outcome: 'succeeded', summary: { enqueued: 1 } });
         } catch (error) {
+          // the job never gets to run, so nothing else would say so
+          await note('PROVIDER_REPORTS', { error });
           return Object.freeze({
             outcome: 'failed',
             summary: { enqueued: 0, error_code: isAppError(error) ? error.code : 'INTERNAL' },
@@ -339,13 +401,19 @@ export function createCommerceWorker(deps: {
         interrupted: payouts.interrupted,
         ...payouts.outcomes,
       });
+      const run = {
+        outcomes: { ...summary.outcomes, ...payouts.outcomes },
+        interrupted: summary.interrupted || payouts.interrupted,
+      };
+      await note('PROVIDER_REPORTS', run);
+      await note('PROVIDER_ANSWERS', run);
     },
-    onExhausted(job: EventJob, error: unknown): Promise<void> {
+    async onExhausted(job: EventJob, error: unknown): Promise<void> {
       deps.logger.error('commerce payments job failed; the next slot runs again', {
         job_name: job.name,
         error_code: isAppError(error) ? error.code : 'INTERNAL',
       });
-      return Promise.resolve();
+      if (job.name === RECONCILE_PROVIDER_FACTS_JOB) await note('PROVIDER_REPORTS', { error });
     },
   });
   return Object.freeze({

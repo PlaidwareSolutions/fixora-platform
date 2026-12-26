@@ -1027,6 +1027,40 @@ export interface ProviderEventRepository {
   ): Promise<readonly FactAwaitingPerson[]>;
 }
 
+// the failures in a row of a scheduled check (G-COM-002-31) ------------------------------------
+
+/** The scheduled checks whose failures in a row are counted. */
+export const COUNTED_CHECKS = Object.freeze([
+  /** `ReconcilePayments`, record-only: open requests, saved answers and the evaluation run itself. */
+  'PAYMENT_REQUESTS',
+  /** `ReconcileProviderFacts` and `CreateCapturePayouts`: what the provider reported. */
+  'PROVIDER_REPORTS',
+  /** The reads those two ask the provider for: no question got an answer. */
+  'PROVIDER_ANSWERS',
+  /** `EvaluatePayouts`, for one payout. */
+  'PAYOUT_ELIGIBILITY',
+] as const);
+export type CountedCheck = (typeof COUNTED_CHECKS)[number];
+
+/** What failed: a check as a whole, or the check of one payout. */
+export type CheckSubject =
+  | { readonly check: Exclude<CountedCheck, 'PAYOUT_ELIGIBILITY'> }
+  | { readonly check: 'PAYOUT_ELIGIBILITY'; readonly payoutId: string };
+
+export interface CheckFailureRepository {
+  /**
+   * One failure, counted unless it is less than `spacingMs` from the last counted one. Answers the
+   * failures in a row and whether this one was counted. Two replicas count one after the other.
+   */
+  countFailure(
+    tx: Transaction,
+    subject: CheckSubject,
+    input: { readonly errorCode: string; readonly failedAt: Date; readonly spacingMs: number },
+  ): Promise<{ readonly failures: number; readonly counted: boolean }>;
+  /** The check works again: back to none. Answers the failures there were. */
+  clearFailures(tx: Transaction, subject: CheckSubject): Promise<number>;
+}
+
 // customer payment profile reference ------------------------------------------------------------
 
 export interface CustomerPaymentProfileReference {

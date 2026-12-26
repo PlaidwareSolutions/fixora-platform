@@ -901,7 +901,7 @@ None of these is needed by a box, except where it says so. **"Nobody" means that
 | A payout that was not set up is read again when the card fee could not be read (#794, on `main`). A fee that is never readable leaves the contractor unpaid | G-COM-005-9, rule E; blocks live keys | Nobody for the rest |
 | A declined refund cannot be sent again. It reaches a person | OD-COM-003-03 | #795 |
 | A refund recorded as declined, which the provider shows as paid, cannot be recorded as paid | G-COM-005-13 (registered in #795) | #821 |
-| A read that fails gives a warning and a count, but no alert | G-COM-002-5 | Nobody |
+| A read that fails gives a warning and a count, but no alert | G-COM-002-5 | G-COM-002-31 for the worker's own reads; nobody for a staff `READ` |
 | A payee the provider restricts later is not seen until its payout is declined | G-COM-002-7 | Nobody |
 | An onboarding item is not announced | G-COM-004-9 | On `main` (#772) |
 

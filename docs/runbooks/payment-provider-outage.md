@@ -35,9 +35,10 @@ request again on its own.
 | Open item `PROVIDER_CALL_NOT_SENT` | the request was held back or never went out |
 | Log `commerce: a bound status read did not settle the call` (or `the payout call`) with `error_code` | the provider could not be asked either. A lasting `PROVIDER_REJECTED` points at a wrong or withdrawn key |
 | Log `commerce reconcile-payments: intents were not advanced`, `commerce reconcile-provider-facts: facts or calls await a person` | the jobs that look after unfinished requests found some they could not finish |
+| Operations app, Job failures: a `commerce-check-...` record | a check of the worker failed for two hours or more. See "A check that keeps failing" below |
 | `commerce.commands{operation,result,error_code}` | the command counter (`debug` log only until a vendor is chosen) |
 | The provider's public status page | provider |
-| Alert | **none yet**: no payment signal has a threshold (PAY-OUT-3 below) |
+| Alert | **none yet**: the Job failures record is on a screen and sends no message (PAY-OUT-3 below) |
 
 Staff see the open items on the payment pages of the Operations app (`listReconciliationItems`).
 
@@ -80,6 +81,26 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
    the provider and tell the commerce lead.
 6. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
+
+## A check that keeps failing
+
+The worker looks after unfinished payments and payouts every 5 minutes. When a check fails five counted
+times in a row, at least 30 minutes apart, one record appears under **Job failures** in the Operations app.
+"Attempts" is that count. The record closes by itself as soon as the check works. **It says nothing about
+one payment, and no money moved because of it.**
+
+| Job type | What it means | What to do |
+| --- | --- | --- |
+| `commerce-check-provider-answers` | the provider answered no question | Provider down, or a wrong or withdrawn key: steps 1 and 2 above |
+| `commerce-check-provider-reports` | the provider's reports are not worked through, or the queue does not take the job | Check Redis (`redis-unavailable.md`) and the worker, then tell the engineering lead |
+| `commerce-check-payment-requests` | unfinished requests, or payouts that wait for their check, are not worked through | Check the database (`postgresql-unavailable.md`), then tell the engineering lead |
+
+Until it closes, **pay nobody outside Fixora and send nothing again:** the check may still find that the
+money has moved. The fault is in Fixora or at the provider, not in one payment. No record appears when the
+worker is stopped or the database is away, so also check that `fixora-worker` runs.
+
+**Example.** Ali waits for $87 and the payment check has failed since 9:00. At about 11:00 the record appears.
+The lead mends the fault at 12:00, the record closes within 5 minutes, and Ali's payout is checked again.
 
 ## Verification
 

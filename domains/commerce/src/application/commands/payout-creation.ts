@@ -1,5 +1,5 @@
 import { type Money, compare, equals, isZero, money, subtract } from '@fixora/money';
-import { NEVER_CANCELLED } from '@fixora/platform-adapters';
+import { NEVER_CANCELLED, isProviderFailure } from '@fixora/platform-adapters';
 import { type Transaction, isInsideTransaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
@@ -168,6 +168,8 @@ async function sweep(
       } catch (error) {
         codes.add(isAppError(error) ? error.code : 'INTERNAL');
         count('failed');
+        // G-COM-002-31: the provider gave no answer, told apart from a fault of Fixora's own
+        if (isProviderFailure(error)) count('fee_read_failed');
         if (!overdue) continue;
         // past the margin a capture that still fails goes to a person, so it cannot head every batch
         try {

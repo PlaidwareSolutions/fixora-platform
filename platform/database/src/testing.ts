@@ -44,6 +44,7 @@ const QUALIFIED_FUNCTION =
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.aggregate_operations',
+  'commerce.check_failures',
   'commerce.customer_payment_profile_references',
   'commerce.customer_reference_intents',
   'commerce.disputes',

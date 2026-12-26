@@ -7562,12 +7562,31 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect(await alertsOf(noRule.payout.id)).toEqual([]);
       });
 
-      test('two replicas that both counted enough open one item', async () => {
+      test('G-COM-002-31: the count survives a restart: a worker that restarts before every look still tells a person', async () => {
+        const s = await favourable();
+        breakRule();
+        const restarted = () => composeFor(db(), world, fake.providers);
+        for (let i = 0; i < 4; i += 1) await lookAt(i * 30, restarted());
+        expect(await alertsOf(s.payout.id)).toEqual([]);
+        await lookAt(120, restarted());
+        expect(await alertsOf(s.payout.id)).toMatchObject([{ status: 'OPEN' }]);
+        // and says it once, whoever looks next
+        await lookAt(150, restarted());
+        expect(await alertsOf(s.payout.id)).toHaveLength(1);
+        expect(await payoutNow(s.payout.id)).toMatchObject({ state: 'NOT_ELIGIBLE', version: 1 });
+        expect(await intents(s.payout.id)).toEqual([]);
+      });
+
+      test('two replicas share the count, and at the limit open one item', async () => {
         const s = await favourable();
         const replica = composeFor(db(), world, fake.providers);
         breakRule();
-        await looks(4);
-        await looks(4, 0, replica);
+        // the same failure seen by both within half an hour counts once
+        for (const minutes of [0, 30, 60, 90]) {
+          await lookAt(minutes);
+          await lookAt(minutes + 1, replica);
+        }
+        expect(await alertsOf(s.payout.id)).toEqual([]);
         const both = await Promise.all([lookAt(120), lookAt(120, replica)]);
         const total = (key: string) =>
           both.reduce((sum, { outcomes }) => sum + (outcomes[key] ?? 0), 0);

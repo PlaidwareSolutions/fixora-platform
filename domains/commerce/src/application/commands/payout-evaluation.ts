@@ -3,7 +3,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { getContext, runWithContext } from '@fixora/platform-observability';
 
-import type { Payout } from '../../domain/aggregates/model.js';
+import type { CheckFailureRepository, Payout } from '../../domain/aggregates/model.js';
 import {
   evaluatePayoutEligibility,
   markPayoutEligible,
@@ -11,6 +11,7 @@ import {
 } from '../../domain/state-machines/payout-operations.js';
 import { RECONCILE_PAYMENTS_ACTOR } from './actors.js';
 import { type ReconciliationKind, isWriteConflict } from './advance.js';
+import { CHECK_ALERT_SETTINGS } from './check-alerts.js';
 import {
   type PayoutRuntime,
   eligibilityFactsOf,
@@ -47,10 +48,8 @@ import { handOver, requireDatabase } from './runtime.js';
 export const EVALUATE_PAYOUTS_SETTINGS = Object.freeze({
   /** Payouts per run (engineering constant). */
   batch: 100,
-  /** Counted failures in a row before a person gets it (as `disputeAttempts` of the provider sweep). */
-  alertAfterFailures: 5,
-  /** Between two counted failures of one payout, so a short outage cannot use them up (as there). */
-  failureSpacingMs: 30 * 60 * 1000,
+  /** Counted failures in a row before a person gets it, and the time between two counted ones. */
+  ...CHECK_ALERT_SETTINGS,
 });
 
 export interface PayoutEvaluationRun {
@@ -80,6 +79,10 @@ type Evaluated =
   | { readonly kind: 'HELD' }
   | { readonly kind: 'GONE' }
   | { readonly kind: 'NOT_ELIGIBLE'; readonly reasons: readonly string[] };
+
+/** Nothing is missing but an answer of Trust & Risk. */
+const isUnanswered = (evaluated: Evaluated): boolean =>
+  evaluated.kind === 'NOT_ELIGIBLE' && evaluated.reasons.every((reason) => UNANSWERED.has(reason));
 
 async function evaluateOne(
   runtime: PayoutRuntime,
@@ -166,35 +169,17 @@ async function handToPerson(
   return 'evaluation_item_opened';
 }
 
-/** The failures in a row of one payout, as this process counted them. */
-interface Failures {
-  readonly count: number;
-  readonly countedAt: number;
-}
-
 /**
  * The job of one process. It keeps where its last batch stopped (an id, in memory only): a restart
  * or another replica starts from the first payout again, which costs a repeated evaluation and
  * changes nothing (each move is saved onto the version it was computed from). The failures in a row
- * are kept the same way: a restart counts again from none, so an alert can come later, never twice.
+ * are in the database (G-COM-002-31), so a worker that restarts often still reaches the limit.
  */
 export function createEvaluatePayoutsSweep(
-  runtime: PayoutRuntime,
+  runtime: PayoutRuntime & { readonly checkFailures: CheckFailureRepository },
 ): (run?: PayoutEvaluationRun) => Promise<PayoutEvaluationSummary> {
   let afterId: string | undefined;
-  const failures = new Map<string, Failures>();
-
-  /** Counts one failed look, unless the last counted one is too recent; true when it is enough. */
-  function keepsFailing(payoutId: string, now: Date): boolean {
-    const { alertAfterFailures, failureSpacingMs } = EVALUATE_PAYOUTS_SETTINGS;
-    const at = now.getTime();
-    let known = failures.get(payoutId);
-    if (known === undefined || at - known.countedAt >= failureSpacingMs) {
-      known = { count: (known?.count ?? 0) + 1, countedAt: at };
-      failures.set(payoutId, known);
-    }
-    return known.count >= alertAfterFailures;
-  }
+  const subject = (payoutId: string) => ({ check: 'PAYOUT_ELIGIBILITY', payoutId }) as const;
 
   async function sweep(run: PayoutEvaluationRun): Promise<PayoutEvaluationSummary> {
     const outcomes: Record<string, number> = {};
@@ -215,12 +200,21 @@ export function createEvaluatePayoutsSweep(
       }),
     );
     const codes = new Set<string>();
-    const failedLook = async (candidate: Payout): Promise<void> => {
-      if (!keepsFailing(candidate.id, now)) return;
+    const failedLook = async (candidate: Payout, errorCode: string): Promise<void> => {
       try {
+        // committed on its own: when the item below cannot be written, the count stays
+        const { failures } = await database.transaction((tx) =>
+          runtime.checkFailures.countFailure(tx, subject(candidate.id), {
+            errorCode,
+            failedAt: now,
+            spacingMs: EVALUATE_PAYOUTS_SETTINGS.failureSpacingMs,
+          }),
+        );
+        if (failures < EVALUATE_PAYOUTS_SETTINGS.alertAfterFailures) return;
         count(await database.transaction((tx) => handToPerson(runtime, tx, candidate, now)));
       } catch (error) {
-        // the count stays, so the next look tries to open it again
+        // the next look tries again; a run with this count tells nobody of the payout, so it counts
+        // as a failed run of the check itself (`noteCheck`)
         codes.add(isAppError(error) ? error.code : 'INTERNAL');
         count('evaluation_handoff_failed');
       }
@@ -235,31 +229,34 @@ export function createEvaluatePayoutsSweep(
       examined += 1;
       afterId = candidate.id;
       try {
-        const evaluated = await database.transaction((tx) =>
-          evaluateOne(runtime, tx, candidate.id, now),
-        );
+        const evaluated = await database.transaction(async (tx) => {
+          const result = await evaluateOne(runtime, tx, candidate.id, now);
+          // a look that got its answer sets the failures in a row back to none
+          if (!isUnanswered(result))
+            await runtime.checkFailures.clearFailures(tx, subject(candidate.id));
+          return result;
+        });
         if (evaluated.kind === 'HELD') count('evaluation_held');
         else if (evaluated.kind === 'GONE') count('evaluation_already_evaluated');
         else {
           count('evaluation_not_eligible');
           for (const reason of evaluated.reasons)
             count(`evaluation_reason_${reason.toLowerCase()}`);
-          if (evaluated.reasons.every((reason) => UNANSWERED.has(reason))) {
+          if (isUnanswered(evaluated)) {
             count('evaluation_unanswered');
-            await failedLook(candidate);
-            continue;
+            await failedLook(candidate, evaluated.reasons[0] ?? 'INTERNAL');
           }
         }
-        failures.delete(candidate.id);
       } catch (error) {
         // a payout another writer moved meanwhile is looked at again on a later run
         if (isWriteConflict(error)) {
           count('evaluation_conflict');
           continue;
         }
-        codes.add(isAppError(error) ? error.code : 'INTERNAL');
+        const code = isAppError(error) ? error.code : 'INTERNAL';
+        codes.add(code);
         count('evaluation_failed');
-        await failedLook(candidate);
+        await failedLook(candidate, code);
       }
     }
     // the end was reached: the next run starts from the first payout again

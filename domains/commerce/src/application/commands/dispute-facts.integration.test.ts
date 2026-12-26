@@ -1294,6 +1294,27 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
     expect((await app.queries.getPaymentAsStaff(paymentId)).state).toBe('DISPUTED');
   });
 
+  test('G-COM-002-31: an unmatched dispute whose item cannot be written counts as one nobody was told of', async () => {
+    const { charge, reference, evt } = refs();
+    await dispute(evt, { reference, charge, stage: 'OPENED', amount: usd(500n) });
+    const real = runtimeFor(db(), world, fake.providers);
+    const failing = {
+      ...real,
+      reconciliation: {
+        ...real.reconciliation,
+        createReconciliationItem: () => Promise.reject(new Error('connection terminated')),
+      },
+    };
+    const now = new Date(world.now.getTime() + (60 * 24 + 1) * 60_000);
+    const { outcomes } = await reconcileProviderFactsSweep(failing, { now });
+    expect(outcomes.fact_handoff_failed).toBeGreaterThanOrEqual(1);
+    expect(outcomes.fact_handoff_failed).toBe(outcomes.fact_failed);
+    // the next run tells a person
+    expect((await reconcileProviderFactsSweep(real, { now })).outcomes).toMatchObject({
+      unmatched_dispute_item_opened: outcomes.fact_failed,
+    });
+  });
+
   /** The items about no payment that the provider's reports with these event ids opened. */
   const unmatchedOf = (eventIds: readonly string[]) =>
     rows<{

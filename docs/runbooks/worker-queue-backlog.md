@@ -30,6 +30,7 @@ lost is sent again within about a minute, on the queue that lost it.
 | `outbox.backlog.parked`; log `outbox dispatch parked after the maximum attempts` | publishes given up |
 | `queue.jobs{queue,state}` | jobs waiting, active, delayed per queue |
 | `jobs.failures.open`; `events.consumer.failures`, `events.consumer.lag` | consumers failing or behind |
+| Job failures record `commerce-check-...` | not one job but a payment check that keeps failing: `payment-provider-outage.md`. It closes by itself |
 | `event past the redelivery cutoff recorded for an operator check` | an event too old to redeliver |
 | `fixora-worker loop stopped; the other keeps running until the signal`; `/health/live` 503 | one worker loop died |
 | Alert | **none yet** (OD-W11-22 names outbox backlog and age and dead-lettered jobs; no threshold is set) |

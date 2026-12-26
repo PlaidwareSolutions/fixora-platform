@@ -263,7 +263,7 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
     fake.scripts.getPaymentStatus.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'));
     expect(await app.jobs.createCapturePayouts({ now: SOON })).toMatchObject({
       captures: 1,
-      outcomes: { failed: 1 },
+      outcomes: { failed: 1, fee_read_failed: 1 },
     });
     expect(await feesOf(seeded)).toEqual([]);
     expect(await itemsOf(seeded)).toEqual([]);
@@ -279,7 +279,7 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
     const seeded = await seedCapture(10_000n);
     fake.scripts.getPaymentStatus.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'));
     expect(await app.jobs.createCapturePayouts({ now: NEXT_DAY })).toMatchObject({
-      outcomes: { failed: 1, handed_unreadable: 1 },
+      outcomes: { failed: 1, fee_read_failed: 1, handed_unreadable: 1 },
     });
     expect(await itemsOf(seeded)).toEqual([
       { kind: 'PAYOUT_NOT_CREATED', difference_minor: '0', payout_id: null },
@@ -422,7 +422,7 @@ describe('G-COM-002-6: the processing fee and the payout of a confirmed capture'
       );
       expect(await run(LATER)).toMatchObject({
         captures: 1,
-        outcomes: { failed: 1, already_with_person: 1 },
+        outcomes: { failed: 1, fee_read_failed: 1, already_with_person: 1 },
       });
       expect(await fullItemsOf(seeded)).toMatchObject([{ status: 'OPEN' }]);
       expect(await payoutsOf(seeded)).toEqual([]);
