@@ -1,0 +1,395 @@
+import type { Page, Route } from '@playwright/test';
+
+import {
+  API_ORIGIN,
+  type TestPrincipal,
+  api,
+  checkMockedAnswer,
+  createHouseholdFor,
+  createPropertyFor,
+  ensureFixtureZone,
+  expect,
+  takeContractViolations,
+  test,
+} from '../harness/index.js';
+import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
+
+/**
+ * FIX-HO-023: the model and serial number from a photo of the label. Everything is the real API over
+ * PostgreSQL (consent, equipment, the saved numbers) except the read itself: the E2E API has no label
+ * reader, so its answer is scripted here and held to the contract. No AI provider is involved.
+ */
+const CORS = {
+  'access-control-allow-origin': 'http://127.0.0.1:3101',
+  'access-control-expose-headers': 'x-correlation-id',
+};
+const value = (text: string, confidence = 'CLEAR') => ({ value: text, confidence });
+const READ = {
+  outcome: 'READ',
+  make: value('Northvale'),
+  model: value('NVC-3614A'),
+  serial_number: value('SYN24H0071936', 'UNSURE'),
+};
+const NOTHING = { outcome: 'COULD_NOT_READ', make: null, model: null, serial_number: null };
+
+test.beforeAll(async () => {
+  await ensureFixtureZone();
+});
+test.afterEach(() => {
+  expect(takeContractViolations()).toEqual([]);
+});
+
+interface Home {
+  readonly owner: TestPrincipal;
+  readonly propertyId: string;
+  readonly systemId: string;
+  readonly version: number;
+}
+
+async function home(
+  signInAs: (profile: 'homeowner') => Promise<TestPrincipal>,
+  consent = true,
+): Promise<Home> {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const system = await api<{ version: number; system: { system_id: string } }>(
+    owner,
+    'POST',
+    `/properties/${propertyId}/systems`,
+    { expected_version: 1, category_key: 'heating_cooling' },
+  );
+  if (system.body.data === undefined) throw new Error(`system: ${String(system.status)}`);
+  if (consent) await api(owner, 'POST', '/me/consents/media_capture/grant', {});
+  const { version } = system.body.data;
+  return { owner, propertyId, systemId: system.body.data.system.system_id, version };
+}
+
+async function furnace({ owner, propertyId, systemId, version }: Home): Promise<string> {
+  const item = await api<{ equipment: { equipment_id: string } }>(
+    owner,
+    'POST',
+    `/properties/${propertyId}/equipment`,
+    { expected_version: version, system_id: systemId, category_key: 'furnace' },
+  );
+  return item.body.data?.equipment.equipment_id ?? '';
+}
+
+const numbers = async ({ owner, propertyId }: Home) => {
+  const list = await api<{
+    equipment: { identifiers: { model: string | null; serial: string | null } }[];
+  }>(owner, 'GET', `/properties/${propertyId}/equipment`);
+  return list.body.data?.equipment.map(({ identifiers }) => identifiers);
+};
+
+/** Scripts the read and keeps what the page sent. */
+async function reader(page: Page, reply: (route: Route) => Promise<void>) {
+  const sent: { photo: string; key: string }[] = [];
+  await page.route(`${API_ORIGIN}/api/v1/properties/*/equipment-label-reads`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = route.request().postDataJSON() as { purpose: string; photo_base64: string };
+    expect(Object.keys(body).sort()).toEqual(['photo_base64', 'purpose']);
+    sent.push({
+      photo: body.photo_base64,
+      key: route.request().headers()['idempotency-key'] ?? '',
+    });
+    return reply(route);
+  });
+  return sent;
+}
+const answer =
+  (data: unknown, status = 200) =>
+  async (route: Route): Promise<void> => {
+    const body = status < 300 ? { data } : data;
+    await checkMockedAnswer(route.request(), status, body);
+    await route.fulfill({
+      status,
+      contentType: 'application/json',
+      headers: { ...CORS, 'x-correlation-id': route.request().headers()['x-correlation-id'] ?? '' },
+      body: JSON.stringify(body),
+    });
+  };
+const refusal = (code: string, status: number) =>
+  answer({ error: { code, message: 'x', retryable: true, details: {} } }, status);
+
+/** A label drawn in the browser, larger than what may be sent. */
+async function photo(page: Page): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3000;
+    canvas.height = 2250;
+    const context = canvas.getContext('2d');
+    if (context === null) throw new Error('no canvas');
+    context.fillStyle = '#d9dcdc';
+    context.fillRect(0, 0, 3000, 2250);
+    context.fillStyle = '#111';
+    context.font = 'bold 150px monospace';
+    context.fillText('MODEL NVC-3614A', 300, 900);
+    context.fillText('SERIAL SYN24H0071936', 300, 1200);
+    return canvas.toDataURL('image/png');
+  });
+  return {
+    name: 'label.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'),
+  };
+}
+async function take(page: Page): Promise<void> {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /^Take a(nother)? photo/ }).click();
+  await (await chooser).setFiles(await photo(page));
+}
+const panel = (page: Page) => page.getByTestId('label-photo');
+const step = (propertyId: string) => `/property/onboard/equipment?property=${propertyId}`;
+
+test('AC-1, AC-2: an item is added with numbers from a photo, and a corrected one is saved as corrected', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await home(signInAs);
+  const sent = await reader(page, answer(READ));
+  await page.goto(step(at.propertyId));
+  await take(page);
+  await expect(page.getByRole('heading', { name: 'Check these numbers' })).toBeFocused();
+  await expect(page.getByAltText('The photo of your label')).toBeVisible();
+  await expect(panel(page)).toContainText('Look twice');
+  await expect(panel(page)).not.toContainText('Northvale'); // nothing can save a maker
+  await checkAccessibility();
+  // a suggestion is in no field and nowhere on the server until the person says so
+  await expect(page.getByLabel('Model number (optional)')).toHaveValue('');
+  expect(await numbers(at)).toEqual([]);
+
+  await page.getByRole('button', { name: 'Use these numbers' }).click();
+  await expect(page.getByLabel('Model number (optional)')).toHaveValue('NVC-3614A');
+  await expect(panel(page)).toContainText('Look twice at the serial number');
+  await checkAccessibility();
+  expect(await numbers(at)).toEqual([]);
+  await page.getByLabel('Serial number (optional)').fill('SYN24H0071938');
+  await page.getByRole('button', { name: 'Add equipment' }).click();
+  await expect(page.getByTestId('added-list')).toContainText('Furnace');
+  await expect(panel(page)).toHaveAttribute('data-phase', 'ready'); // ready for the next item
+  expect(await numbers(at)).toEqual([{ model: 'NVC-3614A', serial: 'SYN24H0071938' }]);
+
+  // one press, one read; the photo left as a smaller JPEG
+  expect(sent).toHaveLength(1);
+  const bytes = Buffer.from(sent[0]?.photo ?? '', 'base64');
+  expect([...bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+  const width = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${base64}`;
+    await image.decode();
+    return image.width;
+  }, sent[0]?.photo ?? '');
+  expect(width).toBe(2000);
+});
+
+test('AC-1: an item without its numbers gets them on its own page, only the missing ones', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await home(signInAs);
+  const equipmentId = await furnace(at);
+  await reader(page, answer({ ...READ, serial_number: null }));
+  await page.goto(`/property/equipment/${equipmentId}?property=${at.propertyId}`);
+  const form = page.getByTestId('identify-equipment');
+  await expect(form).toContainText('Add the model number and serial number');
+  await take(page);
+  await expect(panel(page)).toContainText('Not found on the photo');
+  await page.getByRole('button', { name: 'Use these numbers' }).click();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toContainText('Add the serial number');
+  await expect(form.getByLabel('Model number')).toHaveCount(0);
+  expect(await numbers(at)).toEqual([{ model: 'NVC-3614A', serial: null }]);
+
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Type a number first, or leave this for later.');
+  await checkAccessibility();
+  await form.getByLabel('Serial number').fill('SYN1');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toHaveCount(0); // nothing is missing any more
+  expect(await numbers(at)).toEqual([{ model: 'NVC-3614A', serial: 'SYN1' }]);
+});
+
+test('AC-3: without the consent no camera opens and nothing is sent; typing still works, and allowing is one press', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await home(signInAs, false);
+  const sent = await reader(page, answer(READ));
+  let opened = 0;
+  page.on('filechooser', () => (opened += 1));
+  await page.goto(step(at.propertyId));
+  await page.getByRole('button', { name: 'Take a photo of the label' }).click();
+  await expect(page.getByRole('heading', { name: 'May Fixora use your photos?' })).toBeFocused();
+  await checkAccessibility();
+  await page.getByRole('button', { name: 'Type the numbers instead' }).click();
+  await expect(page.getByLabel('Model number (optional)')).toBeFocused();
+  expect(opened).toBe(0);
+  expect(sent).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Choose a photo' }).click();
+  await page.getByRole('button', { name: 'Allow photos' }).click();
+  await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
+  const consents = await api<{ consents: { consent_type: string; status: string }[] }>(
+    at.owner,
+    'GET',
+    '/me/consents',
+  );
+  expect(consents.body.data?.consents).toContainEqual(
+    expect.objectContaining({ consent_type: 'media_capture', status: 'GRANTED' }),
+  );
+  await take(page);
+  await expect(panel(page)).toHaveAttribute('data-phase', 'read');
+  expect(sent).toHaveLength(1);
+});
+
+test('AC-4: every failed read keeps what was typed and leads on; none is sent twice by itself', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await home(signInAs);
+  let reply = answer(NOTHING);
+  const sent = await reader(page, (route) => reply(route));
+  await page.goto(step(at.propertyId));
+  await page.getByLabel('Model number (optional)').fill('TYPED-1');
+  const endings: readonly [string, typeof reply][] = [
+    ['We could not read this label', answer(NOTHING)],
+    ['No number found on this photo', answer({ ...READ, model: null, serial_number: null })],
+    ['This picture cannot be used', refusal('DIAGNOSIS_LABEL_PHOTO_REFUSED', 422)],
+    ['The photo could not be read this time', refusal('DIAGNOSIS_LABEL_READ_FAILED', 502)],
+    // refused by the server although the browser is connected: 503 is repeated for other operations
+    ['The photo could not be read this time', refusal('DIAGNOSIS_LABEL_CHECK_UNAVAILABLE', 503)],
+    ['You are offline', (route) => route.abort('connectionreset')],
+    ['Too many photos for now', refusal('RATE_LIMITED', 429)],
+  ];
+  for (const [title, ending] of endings) {
+    reply = ending;
+    sent.length = 0;
+    await take(page);
+    await expect(page.getByRole('heading', { name: title })).toBeFocused();
+    await expect(page.getByLabel('Model number (optional)')).toHaveValue('TYPED-1');
+    await checkAccessibility();
+    await page.waitForTimeout(700); // longer than the shared client's first repeat
+    expect(sent, title).toHaveLength(1);
+    if (title === 'You are offline') {
+      // "Try again" is the person's own press: the same photo, as a new read with a new key
+      reply = answer(NOTHING);
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(
+        page.getByRole('heading', { name: 'We could not read this label' }),
+      ).toBeVisible();
+      expect(sent).toHaveLength(2);
+      expect(sent[1]?.photo).toBe(sent[0]?.photo);
+      expect(sent[1]?.key).not.toBe(sent[0]?.key);
+    }
+    if (title === 'Too many photos for now') {
+      await page.getByRole('button', { name: 'Type the numbers instead' }).click();
+      await expect(page.getByLabel('Model number (optional)')).toBeFocused();
+    }
+  }
+  // a file that is no picture never leaves the phone
+  sent.length = 0;
+  await page
+    .getByTestId('label-library')
+    .setInputFiles({ name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') });
+  await expect(page.getByRole('heading', { name: 'This picture cannot be used' })).toBeVisible();
+  expect(sent).toHaveLength(0);
+});
+
+test('not available: the offer goes away and the step is finished by typing', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await home(signInAs);
+  await reader(page, refusal('DIAGNOSIS_LABEL_READING_NOT_AVAILABLE', 503));
+  await page.goto(step(at.propertyId));
+  await take(page);
+  await expect(panel(page)).toHaveText(
+    'Photos of labels cannot be read right now. Please type the numbers.',
+  );
+  await expect(page.getByRole('button', { name: /photo/i })).toHaveCount(0);
+  await checkAccessibility();
+  await page.getByLabel('Model number (optional)').fill('TYPED-2');
+  await page.getByRole('button', { name: 'Add equipment' }).click();
+  await expect(page.getByTestId('added-list')).toContainText('Furnace');
+  expect(await numbers(at)).toEqual([{ model: 'TYPED-2', serial: null }]);
+});
+
+test('cancelling or leaving ends the wait: a late answer changes nothing, and coming back starts fresh', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  let late = Promise.withResolvers<undefined>();
+  await reader(page, async (route) => {
+    await late.promise;
+    await answer(READ)(route).catch(() => undefined); // nobody waits for it any more
+  });
+  await page.goto(step(at.propertyId));
+  await take(page);
+  await expect(page.getByRole('heading', { name: 'Reading the label' })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
+  late.resolve(undefined);
+  await page.waitForTimeout(500);
+  await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
+  late = Promise.withResolvers<undefined>();
+  await take(page);
+  await page.goto('/home');
+  late.resolve(undefined);
+  await page.goto(step(at.propertyId));
+  await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
+  await expect(page.getByLabel('Model number (optional)')).toHaveValue('');
+});
+
+test('switched off, the page says nothing about photos', async ({ page, signInAs }) => {
+  const at = await home(signInAs);
+  // Chromium takes a page answered by the test for a public one, which may not call this machine's API
+  await page.context().grantPermissions(['local-network-access']);
+  // the settings as a deployment without this one sends them; the same length, so the stream stays whole
+  await page.route(`**${step(at.propertyId)}`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    expect(body).toContain('labelPhoto');
+    await route.fulfill({ response, body: body.replaceAll('labelPhoto', 'labelPhot_') });
+  });
+  await page.goto(step(at.propertyId));
+  await expect(page.getByLabel('Model number (optional)')).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByText(/photo/i)).toHaveCount(0);
+});
+
+for (const look of [
+  { name: '390 pixels', width: 390, height: 844, scale: 1, scheme: 'light' },
+  { name: '320 pixels', ...PHONE, scale: 1, scheme: 'dark' },
+  { name: '390 pixels with text at 200%', width: 390, height: 844, scale: 2, scheme: 'dark' },
+] as const) {
+  test(`the panel fits a phone: ${look.name}, ${look.scheme}`, async ({ page, signInAs }) => {
+    const at = await home(signInAs);
+    const long = value('W'.repeat(60));
+    await reader(page, answer({ ...READ, model: long }));
+    await page.setViewportSize({ width: look.width, height: look.height });
+    await page.emulateMedia({ colorScheme: look.scheme });
+    await page.goto(step(at.propertyId));
+    await expect(panel(page)).toBeVisible();
+    if (look.scale !== 1) {
+      await page.addStyleTag({ content: `html { font-size: ${String(look.scale * 100)}% }` });
+    }
+    const check = async (): Promise<void> => {
+      expect(await structural(page, look.scale === 1)).toEqual([]);
+      expect(await axe(page)).toEqual([]);
+      const wide = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(wide).toBeLessThanOrEqual(0);
+    };
+    await check();
+    await take(page);
+    await expect(panel(page)).toHaveAttribute('data-phase', 'read');
+    await check();
+  });
+}
