@@ -414,6 +414,18 @@ export async function installIdentityProvider(page: Page, sim: IdentitySimulator
   });
 }
 
+/**
+ * The API's own request lines of one correlation id (FIX-HO-020 AC-2): the server half of the
+ * telemetry a client report joins to.
+ */
+export function requestLines(correlationId: string): Record<string, unknown>[] {
+  return readFileSync(resolve(SERVER_LOG_DIR, 'api.log'), 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('{') && line.includes(correlationId))
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((line) => line.message === 'api request' && line.correlation_id === correlationId);
+}
+
 /** Everything the API and the two web servers have written so far (for the AC-08 searches). */
 export function serverLogs(): string {
   if (!existsSync(SERVER_LOG_DIR)) return '';

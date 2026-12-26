@@ -288,7 +288,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
-      <StateView state={state.state} reference={state.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={state.state}
+        reference={state.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Your request"
+      />
     );
   }
   const appointmentId = state.data.currentAppointmentId;
@@ -316,7 +321,8 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
 function RequestEntry() {
   const params = useSearchParams();
   const requestId = params.get('request');
-  if (requestId === null || !isUuid(requestId)) return <StateView state="not_found" />;
+  if (requestId === null || !isUuid(requestId))
+    return <StateView state="not_found" pageHeading="Your request" />;
   return <RequestScreen requestId={requestId} />;
 }
 
