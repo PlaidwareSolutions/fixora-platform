@@ -55,6 +55,8 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
       };
     case 'onboardPayee':
       return { payeeReference: 'acct_1', onboarding: null, occurredAt };
+    case 'createOnboardingAddress':
+      return { url: 'https://provider.example/setup/1', expiresAt: occurredAt };
     case 'releaseAuthorization':
       return outcome === 'ALREADY_ENDED'
         ? {

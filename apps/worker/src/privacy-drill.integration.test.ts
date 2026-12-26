@@ -48,7 +48,9 @@ import {
   SUPPLY_HELD_REPORT_CONSUMER,
   UNKNOWN_BLOCK_STATE,
   UNKNOWN_SERVICE_AREA,
+  createSupplyApplication,
   createSupplyWorker,
+  refusingBackgroundCheckPort,
 } from '@fixora/domain-marketplace-supply/application';
 import { createOperationsWorker } from '@fixora/domain-operations/application';
 import {
@@ -710,6 +712,39 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
 
   let otherBefore: Findings[] = [];
 
+  /**
+   * The person changes the times they can work, through Supply's own command: its audit row keeps the
+   * times before and after (owner decision 2026-12-25, statement 3).
+   */
+  const changeWorkingTimes = async (person: SyntheticPerson, starts: string, ends: string) => {
+    const supply = createSupplyApplication({
+      ...shared(),
+      deciderScope: { contractorIdsOf: () => Promise.reject(new Error('not asked')) },
+      stepGate: { evaluate: () => Promise.reject(new Error('not asked')) },
+      requirements: NO_REQUIREMENTS,
+      blocks: UNKNOWN_BLOCK_STATE,
+      serviceArea: UNKNOWN_SERVICE_AREA,
+      backgroundCheck: refusingBackgroundCheckPort,
+    });
+    const technicianId = plantedId(person, 'supply.technicians');
+    const { version } = await supply.queries.getMyAvailability(technicianId, person.userId);
+    await inTx((tx) =>
+      supply.commands.setMyAvailability(tx, {
+        actor: { type: 'user', userId: person.userId },
+        operationId: randomUUID(),
+        technicianId,
+        body: { expected_version: version, windows: [{ starts_at: starts, ends_at: ends }] },
+      }),
+    );
+  };
+  const timesRecords = (person: SyntheticPerson) =>
+    rows<{ row: string }>(
+      `SELECT to_jsonb(a)::text AS row FROM platform.audit_events a
+        WHERE action = 'technician.availability-set' AND actor_id = $1 ORDER BY occurred_at, audit_id`,
+      [person.userId],
+    );
+  let timesBefore: { row: string }[] = [];
+
   test('every table and column of the database is classified; a new table or column is not', async () => {
     expect(unclassified(await listTables(rows), columns)).toEqual([]);
     await rows('CREATE TABLE home.drill_new_table (id uuid PRIMARY KEY, note text)');
@@ -740,6 +775,13 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
       expect(before[table], table).toEqual(expect.arrayContaining(kindsOf(line.left)));
     }
     otherBefore = await search(other);
+    // after the search, because the change also writes an event
+    await changeWorkingTimes(me, '2031-03-04T05:06:07Z', '2031-03-04T15:16:17Z');
+    await changeWorkingTimes(me, '2032-03-04T05:06:07Z', '2032-03-04T15:16:17Z');
+    timesBefore = await timesRecords(me);
+    expect(timesBefore).toHaveLength(2);
+    expect(timesBefore[1]?.row).toContain('2031-03-04T05:06:07.000Z/2031-03-04T15:16:17.000Z');
+    expect(timesBefore[1]?.row).toContain('2032-03-04T05:06:07.000Z/2032-03-04T15:16:17.000Z');
   });
 
   test('export: the bundle holds the person’s data, nothing of the other person, and expires', async () => {
@@ -761,6 +803,10 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     for (const name of ['home-intelligence', 'diagnosis-ai', 'engagement']) {
       expect(text).toContain(`"section": "${name}"`);
     }
+    // the export has no Supply section and no audit record: the working times are not in it, neither
+    // today's nor the ones an audit row keeps (FIX-OPSW-007 plan, section 15)
+    expect(text).not.toContain('2031-03-04');
+    expect(text).not.toContain('2032-03-04');
     // seven days later the bundle and its parts are gone
     passDays(8);
     const operation = RETENTION_BINDINGS['identity-privacy-export'];
@@ -827,6 +873,11 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     await deliverEvents();
     expect(await erasedAt(me)).toBeInstanceOf(Date);
     expect(await found(me)).toEqual(expected(() => true));
+    // audit rows stay unchanged (FD-14 statement 3), the working times in them too: beside the
+    // anonymous account id, and nothing else that names the person
+    const timesAfter = await timesRecords(me);
+    expect(timesAfter).toEqual(timesBefore);
+    expect(kindsIn(me, timesAfter.map(({ row }) => row).join('\n'))).toEqual(['account id']);
     const otherAfter = await search(other);
     expect(otherAfter[0]).toEqual(otherBefore[0]);
     expect(otherAfter[2]).toEqual(otherBefore[2]);

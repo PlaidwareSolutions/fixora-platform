@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { scriptedProvider, testServices } from '../test-services';
 import {
+  COMPANY_ID,
   ITEM_ID,
   OPERATION_ID,
   PAYMENT_ID,
@@ -35,6 +36,7 @@ import {
   recoverPayeeAccount,
   refundPayment,
   releasePayout,
+  renewSetupAddress,
   retryDeclinedCapture,
   sendRefundAgain,
   withdrawRefund,
@@ -462,6 +464,24 @@ describe('a lost customer record or company account (section 4c, L-4)', () => {
       ],
     ]);
     expect(seen.map(keyOf)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(items.size).toBe(0);
+  });
+
+  it('a new setup address: the reason only, no key, and nothing kept (G-COM-002-11 a)', async () => {
+    const { deps, seen, items } = await setup([ok({}, 201), 'lost', ok({}, 201)]);
+    await renewSetupAddress(deps, COMPANY_ID, 'It ran out');
+    expect(seen.map((r) => [r.method, r.url, r.body, keyOf(r)])).toEqual([
+      [
+        'POST',
+        `${BASE}/payees/${COMPANY_ID}/onboarding-address`,
+        { reason: 'It ran out' },
+        undefined,
+      ],
+    ]);
+    const lost = await renewSetupAddress(deps, COMPANY_ID, 'It ran out');
+    expect(lost.ok).toBe(false);
+    // one press, one request: never sent again by itself
+    expect(seen).toHaveLength(2);
     expect(items.size).toBe(0);
   });
 

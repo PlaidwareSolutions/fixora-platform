@@ -92,6 +92,11 @@ async function confirm(page: Page, id: string): Promise<void> {
     .click();
 }
 
+/** Why staff change the times: the server refuses the change without it. */
+const pickReason = async (page: Page, code = 'TECHNICIAN_REQUEST'): Promise<void> => {
+  await panel(page, 'availability').getByLabel('Reason').selectOption(code);
+};
+
 const done = (page: Page) => expect(page.getByTestId('done'));
 const token = (cs: CredentialStub, n = 0): string => {
   const secret = cs.invitations[n]?.token ?? '';
@@ -180,6 +185,7 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   await page.getByLabel('New time: start (UTC)').fill('2026-12-28T15:00');
   await page.getByLabel('New time: end (UTC)').fill('2026-12-28T23:00');
   await page.getByRole('button', { name: 'Add the time to the list' }).click();
+  await pickReason(page, 'TECHNICIAN_CANNOT_USE_APP');
   await confirm(page, 'availability');
   await done(page).toContainText('times are changed');
   await expect(page.getByTestId('availability-now')).toContainText('2026-12-28 15:00 UTC to');
@@ -215,7 +221,11 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
     reason_code: 'PILOT_TRADE_ONBOARDING',
   });
   expect(cs.requestsTo(/^POST .*\/availability$/).map((r) => r.body)).toEqual([
-    { expected_version: 10, windows: [stubWindow(28)] },
+    {
+      expected_version: 10,
+      windows: [stubWindow(28)],
+      reason_code: 'TECHNICIAN_CANNOT_USE_APP',
+    },
   ]);
   expect(posts.find((r) => r.path.endsWith('/eligibility-blocks'))?.body).toEqual({
     subject_type: 'technician',
@@ -464,6 +474,9 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   const review = form.getByRole('button', { name: 'Review and confirm' });
   await expect(review).toBeDisabled();
   await form.getByRole('checkbox', { name: /2026-12-28 15:00/ }).uncheck();
+  // changed, and still held back: the change needs a reason from the list
+  await expect(review).toBeDisabled();
+  await pickReason(page);
   await expect(review).toBeEnabled();
   // a time that is typed but not in the list holds the confirmation back
   await page.getByLabel('New time: start (UTC)').fill('2026-12-30T15:00');
@@ -478,6 +491,9 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   await expect(page.getByTestId('availability-statement')).toContainText(
     'Added: 2026-12-30 15:00 UTC to 2026-12-30 23:00 UTC. Taken away: 2026-12-28 15:00 UTC',
   );
+  await expect(page.getByTestId('availability-statement')).toContainText(
+    'Reason: Technician asked for it (TECHNICIAN_REQUEST). The change is recorded with your account, the times before and after, and the reason.',
+  );
   await expectAccessible(page, 'the times to confirm');
   expect(cs.requestsTo(/^POST /)).toHaveLength(0);
 
@@ -488,13 +504,21 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   await form.getByRole('button', { name: /^Confirm: / }).click();
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
   await expect(form.getByRole('checkbox', { name: /2026-12-29 15:00/ })).toBeChecked();
+  // the reason is kept with what was changed
+  await expect(form.getByLabel('Reason')).toHaveValue('TECHNICIAN_REQUEST');
   expect(cs.requestsTo(/^POST /)).toHaveLength(1);
   await confirm(page, 'availability');
   await done(page).toContainText('times are changed');
+  // the next change needs its own reason
+  await expect(form.getByLabel('Reason')).toHaveValue('');
   // the time with seconds goes back exactly as it came
   expect(cs.availability.get(technicianId(1))).toEqual([odd, stubWindow(29), stubWindow(30)]);
   const sent = cs.requestsTo(/^POST /).map((r) => r.body as Record<string, unknown>);
   expect(sent.map((body) => body.expected_version)).toEqual([3, 4]);
+  expect(sent.map((body) => body.reason_code)).toEqual([
+    'TECHNICIAN_REQUEST',
+    'TECHNICIAN_REQUEST',
+  ]);
   expect(cs.violations).toEqual([]);
 });
 
@@ -505,9 +529,24 @@ const press = async (button: Locator): Promise<void> => {
   await button.press('Enter');
 };
 
+/** The texts written into a live region from now on, in order: each is one announcement. */
+async function watchText(region: Locator): Promise<() => Promise<string[]>> {
+  await region.evaluate((el) => {
+    const texts: string[] = [];
+    Object.assign(window, { fixtureTexts: texts });
+    new MutationObserver(() => {
+      if (el.textContent !== '') texts.push(el.textContent);
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+  return () =>
+    region.evaluate(() => (window as unknown as { fixtureTexts: string[] }).fixtureTexts.slice());
+}
+
+/** Fills both fields and leaves the last one: only then is the time judged. */
 async function typeTime(page: Page, start: string, end: string): Promise<void> {
   await page.getByLabel('New time: start (UTC)').fill(start);
   await page.getByLabel('New time: end (UTC)').fill(end);
+  await page.getByLabel('New time: end (UTC)').blur();
 }
 
 test('availability: adding a time moves the focus to it in the list, and taking it out again to the next field', async ({
@@ -560,8 +599,12 @@ test('availability: a time that is past is named before it is added and before i
   await expectAccessible(page, 'a time that is over');
   await add.click();
   await expect(warning).toBeEmpty();
+  await expect(
+    form.getByRole('checkbox', { name: /2020-01-02 15:00.* \(already over\)/ }),
+  ).toBeChecked();
   await typeTime(page, '2090-01-02T15:00', '2090-01-02T23:00');
   await add.click();
+  await pickReason(page);
   await form.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('availability-statement')).toContainText(
     'Already over: 2020-01-02 15:00 UTC to 2020-01-02 23:00 UTC. The list then has 2.',
@@ -570,6 +613,123 @@ test('availability: a time that is past is named before it is added and before i
   await done(page).toContainText('times are changed');
   expect(cs.availability.get(technicianId(1))).toHaveLength(2);
   expect(cs.violations).toEqual([]);
+});
+
+test('availability: a time is not judged while it is being typed', async ({ page }) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, workbench(1));
+  const warning = panel(page, 'availability').getByTestId('availability-past');
+  await typeTime(page, '2090-01-02T15:00', '2091-01-02T23:00');
+  const said = await watchText(warning);
+  // the year of the start is typed again, key by key: the field gives 0002, 0020, 0208 and 2089
+  const start = page.getByLabel('New time: start (UTC)');
+  await start.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('208');
+  await expect(start).toHaveValue('0208-01-02T15:00');
+  await page.keyboard.type('9');
+  await expect(start).toHaveValue('2089-01-02T15:00');
+  await start.blur();
+  expect(await said()).toEqual([]);
+  // a time that is past is still said once the field is left
+  await start.fill('2020-01-02T15:00');
+  expect(await said()).toEqual([]);
+  await start.blur();
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  // coming back and leaving again changes nothing, so nothing is said again
+  await start.focus();
+  await start.blur();
+  expect(await said()).toEqual(['The start of this time is in the past.']);
+});
+
+test('availability: a warning that is gone while the time is typed again does not come back before the field is left', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, workbench(1));
+  const warning = panel(page, 'availability').getByTestId('availability-past');
+  // the start is past; the month of the end, 01, is typed again as 01: "0" first, then the same date
+  await typeTime(page, '2020-01-02T15:00', '2090-01-02T23:00');
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  const said = await watchText(warning);
+  const end = page.getByLabel('New time: end (UTC)');
+  await end.focus();
+  await end.fill('2090-10-02T23:00');
+  await expect(warning).toBeEmpty();
+  await end.fill('2090-01-02T23:00');
+  await expect(end).toHaveValue('2090-01-02T23:00');
+  await expect(warning).toBeEmpty();
+  expect(await said()).toEqual([]);
+  await end.blur();
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  expect(await said()).toEqual(['The start of this time is in the past.']);
+});
+
+test('availability: a time is not judged when the window loses the focus and the field keeps it', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  await enter(page, cs, workbench(1));
+  const warning = panel(page, 'availability').getByTestId('availability-past');
+  await page.getByLabel('New time: start (UTC)').fill('2020-01-02T15:00');
+  const end = page.getByLabel('New time: end (UTC)');
+  await end.fill('2090-01-02T23:00');
+  await expect(end).toBeFocused();
+  // what a browser does when the person goes to another window: the field is told that the focus is
+  // gone and is still the active element. The test browser never loses its window, so it is sent here
+  const leaveWindow = (): Promise<void> =>
+    end.evaluate((el) => {
+      el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+  await leaveWindow();
+  // the page has drawn whatever the event changed
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  await expect(end).toBeFocused();
+  await expect(warning).toBeEmpty();
+  await end.blur();
+  await expect(warning).toHaveText('The start of this time is in the past.');
+});
+
+test('availability: a time that ends while the page is open is named, once, and again at the confirmation', async ({
+  page,
+}) => {
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'ACTIVE' })];
+  const at = (time: string): Date => new Date(`2090-01-02T${time}:00Z`);
+  await page.clock.install({ time: at('15:00') });
+  await enter(page, cs, workbench(1));
+  const form = panel(page, 'availability');
+  const warning = form.getByTestId('availability-past');
+  await typeTime(page, '2090-01-02T15:30', '2090-01-02T15:40');
+  await expect(warning).toBeEmpty();
+  const said = await watchText(warning);
+  // the page stays open: the text follows the clock, and is written only when it changes
+  await page.clock.setSystemTime(at('15:35'));
+  await page.clock.runFor(120_000);
+  await expect(warning).toHaveText('The start of this time is in the past.');
+  await page.clock.setSystemTime(at('15:45'));
+  await page.clock.runFor(120_000);
+  await expect(warning).toHaveText('This time is already over.');
+  expect(await said()).toEqual([
+    'The start of this time is in the past.',
+    'This time is already over.',
+  ]);
+
+  // the clock moves and no timer has run yet: the press itself reads the clock
+  await typeTime(page, '2090-01-02T16:00', '2090-01-02T16:10');
+  await form.getByRole('button', { name: 'Add the time to the list' }).click();
+  await page.clock.pauseAt(at('15:59'));
+  await expect(form.getByRole('checkbox', { name: /16:10 UTC$/ })).toBeChecked();
+  await pickReason(page);
+  await page.clock.setSystemTime(at('18:00'));
+  await form.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('availability-statement')).toContainText(
+    'Already over: 2090-01-02 16:00 UTC to 2090-01-02 16:10 UTC.',
+  );
 });
 
 test('availability: a staff member of the same company is refused in words, and nothing changes', async ({
@@ -582,6 +742,7 @@ test('availability: a staff member of the same company is refused in words, and 
   cs.sameCompany = true;
   await enter(page, cs, workbench(1));
   await panel(page, 'availability').getByRole('checkbox').uncheck();
+  await pickReason(page);
   await confirm(page, 'availability');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'self_approval');
   expect(cs.availability.get(technicianId(1))).toEqual([stubWindow(28)]);
@@ -629,6 +790,7 @@ test('availability: an old sign-in, if the server asks for a new one, keeps what
         }
       : cs.handler(request);
   await panel(page, 'availability').getByRole('checkbox').uncheck();
+  await pickReason(page);
   await confirm(page, 'availability');
   await expect(page.locator('[data-state="recent_sign_in_required"]')).toBeVisible();
   expect(cs.availability.get(technicianId(1))).toHaveLength(1);

@@ -53,7 +53,7 @@ import {
   isRepeatsOwnAttempt,
   repeatRefusal,
 } from './payout-repeat.js';
-import { earlierRequestsRefuse } from './payout-start-again.js';
+import { earlierRequestsRefuse, lockReleaseRequests } from './payout-start-again.js';
 import { mayAskAboutPayout, openSilenceItem } from './payout-silence.js';
 import {
   closeRepeatedItem,
@@ -671,6 +671,11 @@ async function advanceInContext(
     if (withheld !== undefined) return withheld;
     outcome = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
+        // G-COM-002-20: every request of the payout is locked before anything is read. A report about
+        // one of them holds its lock until it is saved (`lockRequestsOfHeldReport`), so the checks
+        // below see it. Oldest first, as every command that locks more than one
+        const asked = await runtime.releaseIntents.loadReleaseIntent(tx, operationId);
+        if (asked !== undefined) await lockReleaseRequests(runtime, tx, asked.payoutId);
         await intentStillOpen((claim) =>
           runtime.releaseIntents.lockReleaseIntent(claim, operationId),
         )(tx);

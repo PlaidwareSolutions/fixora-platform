@@ -24,7 +24,9 @@ card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`;
 provider's idempotency key (ADR-0019 PC-1). No port type names a card number, security code, bank
 account, tax identifier or secret (a scan holds it). A concrete adapter arrives with Part 2.
 Two more reads, `findCustomerReferences` and `findPayees`, list the records that carry an operation id
-(G-COM-002-9, below).
+(G-COM-002-9, below). `createOnboardingAddress` answers another setup address for a payee's account that
+exists (G-COM-002-11 a). It leaves nothing behind, so it carries no operation id and is not a recorded
+call: `askOnboardingAddress` asks once each time.
 
 Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` names the payee's
 account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields
@@ -55,7 +57,7 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
 
 - `callPaymentProvider(..., { beforeSend })`: `beforeSend(tx)` runs in the claim's transaction, only
   when the claim will be dispatched, and before it commits. It gets a narrowed handle (a plain
-  `SELECT` only, sealed once it returns): it may read and lock the calling domain's own row, writes
+  `SELECT` only, sealed once it returns): it may read and lock the calling domain's own rows, writes
   nothing and calls no provider (ADR-0019 PC-4 amendment). It throws to withhold the send: the claim is rolled back and nothing is
   recorded or sent. The claim and that check therefore commit together. A domain that closes its ask
   under the same lock either sees the claim, or makes the check throw (FIX-COM-002 P3-7).
@@ -89,6 +91,10 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   `readPaymentCallStanding` reports: from then on the call can answer nothing more.
 
 ## Provider facts
+
+- `readPaymentWebhook` also answers `named`: the operation id a payout's own data holds, and the account
+  that sent the event (ADR-0021, amendment 2026-12-25). It never joins or settles anything; when it
+  disagrees with the key or the recorded call, the fact is held and `named.request` is `UNCLEAR`.
 
 `PaymentProviderFact` is created only by this package and recognised by `isPaymentProviderFact`
 (also on the pure `@fixora/platform-payments/facts` entry, which pulls in no SQL). A confirmed fact

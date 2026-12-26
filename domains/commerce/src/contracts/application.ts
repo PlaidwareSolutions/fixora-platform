@@ -60,6 +60,11 @@ import {
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
 import {
+  type PayeeOnboardingAddressDto,
+  type RenewPayeeOnboardingAddressInput,
+  renewPayeeOnboardingAddressCommand,
+} from '../application/commands/payee-setup-address.js';
+import {
   type CustomerRecordDto,
   type RecoverCustomerRecordInput,
   recoverCustomerRecordCommand,
@@ -310,6 +315,7 @@ export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-1: the payer's card entry
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
+export type { PayeeOnboardingAddressDto, RenewPayeeOnboardingAddressInput };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
 export {
   BY_FACT,
@@ -575,6 +581,10 @@ export interface CommerceApplication {
    */
   readonly payeeOnboarding: {
     readonly start: (input: StartPayeeOnboardingInput) => Promise<PayeeOnboardingDto>;
+    /** G-COM-002-11 (a): `RenewPayeeOnboardingAddress`, for a company that has its account. */
+    readonly renewAddress: (
+      input: RenewPayeeOnboardingAddressInput,
+    ) => Promise<PayeeOnboardingAddressDto>;
   };
   /**
    * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
@@ -776,6 +786,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeOnboarding: Object.freeze({
       start: (input: StartPayeeOnboardingInput) =>
         startPayeeOnboardingCommand(onboardingRuntime, input),
+      renewAddress: (input: RenewPayeeOnboardingAddressInput) =>
+        renewPayeeOnboardingAddressCommand(onboardingRuntime, input),
     }),
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),

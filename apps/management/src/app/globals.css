@@ -22,18 +22,14 @@ a {
   color: var(--accent);
 }
 /* While the calendar or clock button inside one of these fields has the focus, the field itself matches
-   neither :focus nor :focus-visible, only :focus-within (Chromium), so the ring is kept on the field. */
+   neither :focus nor :focus-visible, only :focus-within (Chromium), so the ring is kept on the field. The
+   browser draws the button's own ring. */
 input[type='datetime-local']:focus-within,
 input[type='date']:focus-within,
 input[type='time']:focus-within,
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
-}
-/* The button gets a ring of its own, to tell it from the date. A rule apart: a browser that does not
-   know this part of the field drops only this rule. */
-input::-webkit-calendar-picker-indicator:focus-visible {
-  outline: 3px solid var(--accent);
 }
 .skip {
   position: absolute;
