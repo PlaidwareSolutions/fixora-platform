@@ -64,8 +64,9 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-15: the hold request whose report names a hold (one)
     // G-OPSW-008-8: what each item of a payment is about (one)
     // G-COM-002-9: whoever a provider's customer record is stored for (one)
+    // G-COM-002-26: one question about a reported dispute instead of two (one less)
     // G-COM-002-31: a failure of a scheduled check counted, and set back (two)
-    expect(entries).toHaveLength(108);
+    expect(entries).toHaveLength(107);
   });
 
   test.each(entries)('$name', async ({ call }) => {

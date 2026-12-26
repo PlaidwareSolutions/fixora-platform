@@ -885,7 +885,8 @@ export interface ProviderEventRepository {
    * asked under this operation id as anything but declined; applied or not, joined or not, and
    * whatever became of its item. A report that came before the call answered may name only the
    * provider's reference: it counts once the sweep joined it to this operation, and before that when
-   * it names one of `references`, the provider objects the call itself named.
+   * it names one of `references`, the provider objects the call itself named, or one that another report
+   * of this refund named (G-COM-002-25: "declined" with the request's id, then "paid" without it).
    */
   hasReportedRefund(
     tx: Transaction,
@@ -1049,11 +1050,6 @@ export interface ProviderEventRepository {
   recordDisputeCheck(tx: Transaction, input: NewDisputeCheck): Promise<void>;
   /** The check that started last, or `null` when nobody asked. */
   latestDisputeCheck(tx: Transaction, paymentId: string): Promise<DisputeCheck | null>;
-  /**
-   * G-COM-005-2: whether such a report came before the capture and is not applied to the payment yet:
-   * the payment does not read `DISPUTED`, although the provider said it is.
-   */
-  hasUnjoinedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
   /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
