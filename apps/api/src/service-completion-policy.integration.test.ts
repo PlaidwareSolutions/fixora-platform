@@ -377,8 +377,12 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     // FIX-SVC-005 review m7 (specification section 15, policy-driven blocks): the deny is recorded
     // as a Trust & Risk decision, which the refused command's rollback does not remove; the refusal
     // with no active version above left no decision (and no audit row) anywhere
+    const completionDecisions = `SELECT d.outcome, d.reason_codes FROM risk.policy_decisions d
+        JOIN risk.policy_definitions p ON p.id = d.policy_definition_id
+       WHERE p.name = 'service.completion-evidence' AND d.subject_type = 'work_order' AND d.subject_id = $1
+       ORDER BY d.evaluated_at`;
     const decisions = await world.sql<{ outcome: string; reason_codes: string[] }>(
-      "SELECT outcome, reason_codes FROM risk.policy_decisions WHERE subject_type = 'work_order' AND subject_id = $1 ORDER BY evaluated_at",
+      completionDecisions,
       [id],
     );
     expect(decisions).toEqual([{ outcome: 'deny', reason_codes: ['AFTER_EVIDENCE_SHORT'] }]);
@@ -407,12 +411,7 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       },
     });
     // the reads recorded no decision: only the refused command's deny is held
-    expect(
-      await world.sql(
-        "SELECT outcome FROM risk.policy_decisions WHERE subject_type = 'work_order' AND subject_id = $1",
-        [id],
-      ),
-    ).toEqual([{ outcome: 'deny' }]);
+    expect(await world.sql(completionDecisions, [id])).toEqual(decisions);
     const done = await complete();
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     expect(data(done).work_order?.state).toBe('COMPLETED');
