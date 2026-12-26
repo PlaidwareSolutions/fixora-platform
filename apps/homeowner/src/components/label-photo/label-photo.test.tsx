@@ -19,8 +19,8 @@ const actions = {
 };
 const picture = { url: 'data:image/jpeg;base64,AAAA', base64: 'AAAA' };
 const { services } = testServices();
-const view = (phase: LabelPhase) =>
-  render(services, <LabelPhotoView phase={phase} busy={false} actions={actions} />);
+const view = (phase: LabelPhase, typed: { model?: string; serial?: string } = {}) =>
+  render(services, <LabelPhotoView phase={phase} typed={typed} busy={false} actions={actions} />);
 
 describe('the label photo panel (FIX-HO-023)', () => {
   it('shows what was read as something to check, with the photo, and claims no accuracy', () => {
@@ -71,10 +71,28 @@ describe('the label photo panel (FIX-HO-023)', () => {
     expect(html).not.toContain('<button');
   });
 
-  it('marks the consent words as a draft once, and asks before anything is sent', () => {
-    const html = view({ kind: 'consent' });
-    expect(html.match(/\(Placeholder\)/g)).toHaveLength(1);
-    expect(html).toContain('Allow photos');
+  it.each<LabelPhase>([{ kind: 'ready' }, { kind: 'consent' }])(
+    'says who reads the photo and how long it may be kept, as a draft, before any photo (%#)',
+    (phase) => {
+      const html = view(phase);
+      expect(html).toContain('An AI service reads the numbers from your photo.');
+      expect(html).toContain('for up to 30 days, and longer if its safety systems flag it.');
+      expect(html.match(/\(Placeholder\)/g)).toHaveLength(1);
+    },
+  );
+
+  it('says before the press that typed text stays, and offers no press that would do nothing', () => {
+    const found = {
+      model: { value: 'NVC-1', unsure: false },
+      serial: { value: 'SYN1', unsure: false },
+    };
+    const one = view({ kind: 'read', picture, found }, { model: 'ABC' });
+    expect(one).toContain('Your form keeps “ABC”');
+    expect(one).toContain('Use these numbers');
+    const both = view({ kind: 'read', picture, found }, { model: 'NVC-1', serial: 'X' });
+    expect(both).toContain('The same as in your form.');
+    expect(both).not.toContain('Use these numbers');
+    expect(both).toContain('Type the numbers instead');
   });
 });
 
@@ -96,7 +114,16 @@ describe('where the photo is offered', () => {
     );
 
   it('nowhere while the setting is off: the form is complete with typing alone', () => {
-    const panel = <LabelPhoto propertyId="p" wanted={['model']} onUse={nothing} onType={nothing} />;
+    const panel = (
+      <LabelPhoto
+        propertyId="p"
+        wanted={['model']}
+        current={{}}
+        saved={0}
+        onUse={nothing}
+        onType={nothing}
+      />
+    );
     expect(render(services, panel)).toBe('');
     expect(render(on, panel)).toContain('Take a photo of the label');
     const html = form(equipment(null, null));

@@ -21,17 +21,24 @@ const NAMES: Readonly<Record<LabelNumber, string>> = {
 /**
  * Reads the model and serial number from a photo of the label (FIX-HO-023). It fills nothing in by
  * itself and saves nothing: `onUse` is called from the person's press, and the form they are in saves.
+ * What the person typed is theirs: it is never replaced, and an answer never takes the focus from it.
  * The photo is held here only while the panel is open. Renders nothing where the setting is off (D-1).
  */
 export function LabelPhoto({
   propertyId,
   wanted,
+  current,
+  saved,
   onUse,
   onType,
 }: {
   readonly propertyId: string;
   /** The numbers the form has a field for. */
   readonly wanted: readonly LabelNumber[];
+  /** What the form's fields hold now. */
+  readonly current: LabelNumbers;
+  /** Changes when the form has saved something: then the panel may not say that nothing is saved. */
+  readonly saved: string | number;
   readonly onUse: (numbers: LabelNumbers) => void;
   /** The person would rather type: the form puts them in its first number. */
   readonly onType: () => void;
@@ -44,11 +51,16 @@ export function LabelPhoto({
   const [phase, setPhase] = useState<LabelPhase>({ kind: 'ready' });
   const [allowed, setAllowed] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** What an earlier photo put in the form: the next one may replace it, unlike typed text. */
+  const [filled, setFilled] = useState<LabelNumbers>({});
+  const [seen, setSeen] = useState(saved);
   const running = useRef<AbortController | undefined>(undefined);
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const live = useRef<HTMLParagraphElement>(null);
 
   const readConsent = useCallback(async (): Promise<boolean | undefined> => {
     const answer = await owner.withRenewal(
@@ -67,12 +79,24 @@ export function LabelPhoto({
   }, [offered, readConsent, alive]);
   // leaving the page ends a read that is still running
   useEffect(() => () => running.current?.abort(), []);
-  // the pressed button is gone with its state: the focus goes to what replaced it
+  // the pressed button is gone with its state: the focus goes to what replaced it. A person who has gone
+  // on to a field keeps it, and the change is announced instead
   useEffect(() => {
-    if (moved.current) heading.current?.focus();
+    if (!moved.current) return;
     moved.current = false;
+    const at = document.activeElement;
+    const free = at === null || at === document.body || panel.current?.contains(at) === true;
+    if (free) heading.current?.focus();
+    const told = free && heading.current !== null;
+    const news = heading.current ?? panel.current;
+    if (live.current !== null)
+      live.current.textContent = told ? '' : `Photo of the label: ${news?.textContent ?? ''}`;
   }, [phase]);
 
+  if (saved !== seen) {
+    setSeen(saved);
+    if (phase.kind === 'used') setPhase({ kind: 'ready' });
+  }
   if (!offered) return null;
 
   const show = (next: LabelPhase): void => {
@@ -166,6 +190,10 @@ export function LabelPhoto({
     else await read(picture, controller);
   };
 
+  const typed = (name: LabelNumber): string | undefined => {
+    const text = current[name]?.trim() ?? '';
+    return text === '' || text === filled[name] ? undefined : text;
+  };
   const use = (): void => {
     if (phase.kind !== 'read') return;
     const { found, picture } = phase;
@@ -173,10 +201,11 @@ export function LabelPhoto({
     const unsure: string[] = [];
     for (const name of wanted) {
       const value = found[name];
-      if (value === null || value === undefined) continue;
+      if (value === null || value === undefined || typed(name) !== undefined) continue;
       numbers[name] = value.value;
       if (value.unsure) unsure.push(NAMES[name]);
     }
+    setFilled((before) => ({ ...before, ...numbers }));
     show({ kind: 'used', picture, unsure });
     onUse(numbers);
   };
@@ -192,39 +221,48 @@ export function LabelPhoto({
       onChange={(event) => void picked(event.currentTarget)}
     />
   );
+  // the form may have saved one of the numbers since the photo was read
+  const shown: LabelPhase =
+    phase.kind === 'read'
+      ? { ...phase, found: Object.fromEntries(wanted.map((name) => [name, phase.found[name]])) }
+      : phase;
   return (
     <>
-      {field(camera, 'label-camera', true)}
-      {field(library, 'label-library', false)}
-      <LabelPhotoView
-        phase={phase}
-        busy={busy}
-        headingRef={heading}
-        actions={{
-          onTake: () => {
-            open(camera.current);
-          },
-          onChoose: () => {
-            open(library.current);
-          },
-          onAllow: () => void allow(),
-          onCancel: () => {
-            running.current?.abort();
-            show({ kind: 'ready' });
-          },
-          onUse: use,
-          onAgain: () => {
-            if (phase.kind !== 'problem' || phase.picture === undefined) return;
-            const controller = new AbortController();
-            running.current = controller;
-            void read(phase.picture, controller);
-          },
-          onType: () => {
-            setPhase({ kind: 'ready' });
-            onType();
-          },
-        }}
-      />
+      <div ref={panel}>
+        {field(camera, 'label-camera', true)}
+        {field(library, 'label-library', false)}
+        <LabelPhotoView
+          phase={shown}
+          typed={{ model: typed('model'), serial: typed('serial') }}
+          busy={busy}
+          headingRef={heading}
+          actions={{
+            onTake: () => {
+              open(camera.current);
+            },
+            onChoose: () => {
+              open(library.current);
+            },
+            onAllow: () => void allow(),
+            onCancel: () => {
+              running.current?.abort();
+              show({ kind: 'ready' });
+            },
+            onUse: use,
+            onAgain: () => {
+              if (phase.kind !== 'problem' || phase.picture === undefined) return;
+              const controller = new AbortController();
+              running.current = controller;
+              void read(phase.picture, controller);
+            },
+            onType: () => {
+              setPhase({ kind: 'ready' });
+              onType();
+            },
+          }}
+        />
+      </div>
+      <p ref={live} role="status" className="unseen" data-testid="label-news" />
     </>
   );
 }

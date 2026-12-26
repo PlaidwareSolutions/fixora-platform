@@ -241,6 +241,8 @@ export function EquipmentFlow() {
           key={round}
           propertyId={propertyId}
           wanted={['model', 'serial']}
+          current={values}
+          saved={progress?.equipmentId ?? ''}
           onUse={(numbers) => {
             setValues((current) => ({ ...current, ...numbers }));
           }}

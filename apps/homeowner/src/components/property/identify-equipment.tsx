@@ -43,6 +43,7 @@ export function IdentifyEquipment({
   const alive = useAlive();
   const commands = useCommandBook(onSaved);
   const [values, setValues] = useState({ model: '', serial: '' });
+  const [saves, setSaves] = useState(0);
   const [asked, setAsked] = useState(false);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const missing = FIELDS.filter(({ type }) => equipment.identifiers[type] === null);
@@ -82,6 +83,7 @@ export function IdentifyEquipment({
         return;
       }
       expected = outcome.data.version;
+      setSaves((count) => count + 1);
       setValues((current) => ({ ...current, [type]: '' }));
     }
     setAsked(false);
@@ -107,6 +109,8 @@ export function IdentifyEquipment({
       <LabelPhoto
         propertyId={propertyId}
         wanted={missing.map(({ type }) => type)}
+        current={values}
+        saved={saves}
         onUse={(numbers) => {
           setValues((current) => ({ ...current, ...numbers }));
         }}

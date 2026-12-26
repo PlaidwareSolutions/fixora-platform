@@ -1,7 +1,12 @@
 import type { ReactNode, Ref } from 'react';
 
 import type { LabelPicture } from '../../lib/label-photo/picture';
-import type { LabelProblem, Suggestion, Suggestions } from '../../lib/label-photo/read';
+import type {
+  LabelNumber,
+  LabelProblem,
+  Suggestion,
+  Suggestions,
+} from '../../lib/label-photo/read';
 
 /** The states of the label photo panel (FIX-HO-023, plan section 3). Typing is under every one of them. */
 export type LabelPhase =
@@ -54,6 +59,10 @@ const PROBLEMS: Readonly<
   },
 };
 
+/** What happens to the photo outside Fixora: FD-14 statement 7 as amended on 2026-11-14. Draft for counsel. */
+const PHOTO_NOTE =
+  'An AI service reads the numbers from your photo. Fixora does not store the photo. The AI company may keep it for up to 30 days, and longer if its safety systems flag it.';
+
 function waitText(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   return minutes === 1 ? '1 minute' : `${String(minutes)} minutes`;
@@ -67,9 +76,11 @@ function Picture({ picture }: { readonly picture: LabelPicture }) {
 function Found({
   name,
   found,
+  typed,
 }: {
   readonly name: string;
   readonly found: Suggestion | null | undefined;
+  readonly typed: string | undefined;
 }) {
   if (found === undefined) return null; // the form does not need it
   return (
@@ -84,6 +95,13 @@ function Found({
             {found.unsure ? (
               <span className="help">Not every character was clear. Look twice.</span>
             ) : null}
+            {typed === undefined ? null : (
+              <span className="help">
+                {typed === found.value
+                  ? 'The same as in your form.'
+                  : `Your form keeps “${typed}”, which you typed. Clear that field to use this number.`}
+              </span>
+            )}
           </>
         )}
       </dd>
@@ -103,11 +121,14 @@ export interface LabelPhotoActions {
 
 export function LabelPhotoView({
   phase,
+  typed = {},
   busy,
   headingRef,
   actions,
 }: {
   readonly phase: LabelPhase;
+  /** Numbers the person typed: they stay, and the panel says so before "Use these numbers". */
+  readonly typed?: Readonly<Partial<Record<LabelNumber, string | undefined>>>;
   readonly busy: boolean;
   readonly headingRef?: Ref<HTMLHeadingElement>;
   readonly actions: LabelPhotoActions;
@@ -132,7 +153,7 @@ export function LabelPhotoView({
 
   if (phase.kind === 'not_available') {
     return (
-      <p className="notice" role="status" data-testid="label-photo" data-phase={phase.kind}>
+      <p className="notice" data-testid="label-photo" data-phase={phase.kind}>
         Photos of labels cannot be read right now. Please type the numbers.
       </p>
     );
@@ -147,6 +168,7 @@ export function LabelPhotoView({
             Take a photo of the label with the model and serial number. Hold the phone straight in
             front of it, so that the label fills the picture.
           </p>
+          <p>{PHOTO_NOTE} (Placeholder)</p>
           <p className="actions">
             {button('Take a photo of the label', actions.onTake, true)}
             {button('Choose a photo', actions.onChoose)}
@@ -159,10 +181,10 @@ export function LabelPhotoView({
       content = (
         <>
           {heading('May Fixora use your photos?')}
+          <p>{PHOTO_NOTE}</p>
           <p>
-            Fixora sends the photo of the label to an AI service that reads the numbers. Fixora does
-            not store this photo. Your permission covers the photos and videos you add in this app,
-            and you can take it back on the Privacy page. (Placeholder)
+            Your permission covers the photos and videos you add in this app, and you can take it
+            back on the Privacy page. (Placeholder)
           </p>
           {phase.failed === true ? (
             <p role="alert">Your permission could not be saved or checked. Please try again.</p>
@@ -192,7 +214,11 @@ export function LabelPhotoView({
         </>
       );
       break;
-    case 'read':
+    case 'read': {
+      const { found } = phase;
+      const usable = (['model', 'serial'] as const).some(
+        (name) => (found[name] ?? null) !== null && typed[name] === undefined,
+      );
       content = (
         <>
           {heading('Check these numbers')}
@@ -200,12 +226,12 @@ export function LabelPhotoView({
             <Picture picture={phase.picture} />
             <div>
               <dl className="values">
-                <Found name="Model number" found={phase.found.model} />
-                <Found name="Serial number" found={phase.found.serial} />
+                <Found name="Model number" found={phase.found.model} typed={typed.model} />
+                <Found name="Serial number" found={phase.found.serial} typed={typed.serial} />
               </dl>
               <p>Compare every character with your photo. You can still change them.</p>
               <p className="actions">
-                {button('Use these numbers', actions.onUse, true)}
+                {usable ? button('Use these numbers', actions.onUse, true) : null}
                 {another}
                 {type}
               </p>
@@ -214,6 +240,7 @@ export function LabelPhotoView({
         </>
       );
       break;
+    }
     case 'used':
       content = (
         <>

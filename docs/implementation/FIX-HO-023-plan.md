@@ -24,18 +24,20 @@ Each is the recommended option, taken under the part-owner's standing instructio
 | D-3 | The camera | The phone's own camera or photo picker, through a file field opened by a press. It needs no camera permission of the page, so `Permissions-Policy` stays closed | A live camera in the page, as in the diagnosis: more permission, and worse focus on small print |
 | D-4 | Consent | The existing media capture consent, read when the panel opens. Without it no camera opens and nothing is sent; the person may allow it here or type | A consent of its own, which is a legal decision |
 | D-5 | The photo sent | Drawn again on the phone at no more than 2,000 pixels on its longer side, as JPEG. That turns it upright, takes out its position and device data, makes it small enough for a slow connection (G-DIAG-013-1 option A) and lets a phone's own format through where the browser can open it | Sending the original |
-| D-6 | What a read does | Shows the values beside the photo as suggestions. "Use these numbers" puts them in the fields; the person can still change them; only the form's own button saves. A field the label did not show keeps what was typed | Filling the fields by itself |
+| D-6 | What a read does | Shows the values beside the photo as suggestions. "Use these numbers" puts them in the fields; the person can still change them; only the form's own button saves. A field the label did not show keeps what was typed. **After review:** typed text is never replaced; the panel says before the press which field keeps its text, and clearing the field makes room. What an earlier photo filled in may be replaced by a later one | Filling the fields by itself |
 | D-7 | The maker | Not shown, because nothing can save it (requirement, business rules) | Showing a value that is then lost |
 | D-8 | Repeats | One press is one read, with a new key and `attempts: 1`. Leaving the page or pressing Cancel ends the wait. The photo and the suggestions are held in the page only and are gone when it closes | Keeping them for a return |
-| D-9 | Words | Plain drafts that promise no accuracy. The consent card ends with "(Placeholder)": its wording waits for counsel | Stating what the consent means in law |
+| D-9 | Words | Plain drafts that promise no accuracy. The consent card ends with "(Placeholder)": its wording waits for counsel. **After review:** the ready state and the consent card both say that an AI service reads the photo and that the AI company may keep it for up to 30 days, longer if its safety systems flag it (FD-14 statement 7 as amended on 2026-11-14), because a person who allowed photos earlier never sees the consent card | Stating what the consent means in law |
 | D-10 | Client events | None new. The server already counts reads by outcome, and a failed call is already reported by its kind | Another count of the same thing |
+| D-11 | A late answer | The focus moves only when it is in the panel or nowhere. A person who has gone on to a field stays there, and the change is announced | Moving the focus every time, which lost what was being typed |
+| D-12 | After the form saved something | The panel goes back to its start, so it cannot say "Nothing is saved yet" | A second text for each case |
 
 ## 3. States, each with typing under it
 
 | State | What the person sees |
 | --- | --- |
 | Off (D-1) | Two typed fields and nothing about photos |
-| Ready | "Take a photo of the label", "Choose a photo", how to hold the phone |
+| Ready | "Take a photo of the label", "Choose a photo", how to hold the phone, who reads the photo and how long it may be kept |
 | Consent missing or withdrawn | What it is for, "Allow photos", "Type the numbers instead" |
 | Reading | The photo, "Reading the label", Cancel |
 | Read in full or in part | The photo beside the values; what was not found; what to look at twice |
@@ -60,5 +62,6 @@ Run on 2026-12-26 on one machine. The answer of the label read was scripted in e
 - Broken by hand, one at a time, each failing a named test: the size of the picture sent; the setting; its refusal in Production; "not available" shown as a failure; the unsure mark; the form offering a number the item has; the camera opening without the consent; the values filling the form by themselves; Cancel not ending the read; the consent not recorded; the deployment rule. The last test of a late answer did not catch a broken Cancel at first and was made stricter.
 - One attempt is held twice: by this panel and by the mark in the contract (FIX-DIAG-013 D-24). Removing only one changes nothing a test can see; the browser test counts one request on a 503 and on a dropped connection.
 - The pictures showed two faults no check had found, both fixed: the "look twice" note ran into the serial number, and with text at 200% the two columns broke the numbers up.
+- After the review of #970 (D-6, D-9, D-11, D-12), 2026-12-26: 1,350 unit and component tests, and 14 browser tests, each run four times. Broken by hand, one at a time, each failing a named browser test: the server's refusal for a withdrawn consent sent back to the start; the permission still held after it; the panel not reset after a save, on each page; the focus moved while the person is in a field; typed text replaced; no announcement; a number from an earlier photo treated as typed; the panel restarted when the type of equipment changes. The withdrawn consent is refused by the real API, not by a script.
 - Not tested: a real phone, its camera, a HEIC photo, Safari, a screen reader, a slow connection, a real label or provider. At 200% text the buttons of this app break long words on a phone; that is the shared button style.
 - Status: built, **not DONE** (section 5).
