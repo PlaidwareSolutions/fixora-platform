@@ -123,6 +123,11 @@
   background: var(--accent);
   color: var(--on-accent);
 }
+/* the current entry is filled with the accent, so its ring is the colour of its words, drawn inside */
+.workspace header.shell li > a[aria-current]:focus-visible {
+  outline-color: var(--on-accent);
+  outline-offset: -5px;
+}
 /* narrow window: the bottom bar where there is one; else a button opens the menu as a card */
 .menu-button {
   display: none;
@@ -141,6 +146,7 @@
     flex: 1;
     min-width: 0;
     font-size: 1.25rem;
+    overflow-wrap: anywhere;
     white-space: normal;
     line-height: 1.15;
   }
