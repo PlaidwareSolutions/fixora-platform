@@ -1,7 +1,11 @@
 'use client';
 
 import type {
+  ApiResult,
+  CommandOutcome,
   ContractorCredentialsResponse,
+  Intent,
+  SubmitCredentialRequest,
   SupplyCredentialResponse,
   TechnicianCredentialsResponse,
 } from '@fixora/api-client';
@@ -16,11 +20,13 @@ import {
   EMPTY_FORM,
   type FormField,
   REVIEW_NOTE,
+  type Renewal,
   UPLOAD_OFF_NOTE,
   UPLOAD_PROBLEM_COPY,
   type UploadProblem,
   formProblems,
   rejectionCodeOf,
+  renewalOf,
   toSubmission,
   uploadProblemOf,
 } from '../lib/credentials';
@@ -32,11 +38,23 @@ import {
   CREDENTIAL_STATUS_LABEL,
   dateOf,
   labelOf,
+  toneOf,
 } from '../lib/technician-status';
 import type { FUNNEL_EVENTS } from '../lib/reporting';
 import { xhrTransport } from '../lib/uploader';
 import { useCommand, useLoad } from '../lib/use-server';
+import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
+import {
+  AddPanel,
+  PageHead,
+  RefusedPage,
+  RenewButton,
+  RenewPanel,
+  SavedNote,
+  focusOnMount,
+  focusRenewButton,
+} from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -56,40 +74,75 @@ export const UPLOADABLE: ReadonlySet<string> = new Set(['SUBMITTED', 'VERIFYING'
 
 export function CredentialRows({
   credentials,
+  onRenew,
+  busy = false,
   renderUpload,
 }: {
   readonly credentials: readonly SupplyCredentialResponse[];
+  /** Opens the renewal of a row; insurance is renewed on its own screen. */
+  readonly onRenew?: ((credential: SupplyCredentialResponse) => void) | undefined;
+  readonly busy?: boolean;
   readonly renderUpload?: ((credential: SupplyCredentialResponse) => ReactNode) | undefined;
 }) {
-  if (credentials.length === 0) return <p>No credentials recorded.</p>;
+  if (credentials.length === 0) {
+    return (
+      <div className="empty">
+        <span className="icon-chip" data-icon="badge" aria-hidden="true" />
+        <p>No credentials recorded.</p>
+      </div>
+    );
+  }
   return (
-    <ul aria-label="Credentials">
+    <ul className="rows" aria-label="Credentials">
       {credentials.map((credential) => {
         const reason = rejectionCodeOf(credential);
         return (
           <li key={credential.id} data-testid="credential-row">
-            {labelOf(CREDENTIAL_KIND_LABEL, credential.kind)}{' '}
-            <code>{credential.credential_code}</code>:{' '}
-            <strong data-testid="credential-status" data-status={credential.status}>
-              {labelOf(CREDENTIAL_STATUS_LABEL, credential.status)}
-            </strong>
-            {credential.expires_at === null ? '' : `, expires ${dateOf(credential.expires_at)}`}
-            {reason === undefined ? null : (
-              <span data-testid="rejection-code">
-                {' '}
-                Reason code <code>{reason}</code>
+            <span
+              className="icon-chip"
+              data-icon={credential.kind === 'INSURANCE' ? 'shield' : 'badge'}
+              aria-hidden="true"
+            />
+            <div className="row-text">
+              <span className="row-title" data-code={credential.credential_code}>
+                {codeWords(credential.credential_code)}
               </span>
-            )}
-            {credential.kind === 'INSURANCE' ? (
-              <span data-testid="insurance-hint">
-                {' '}
-                <Link href={ROUTES.insurance} className="action-link">
+              <span className="row-note">
+                {labelOf(CREDENTIAL_KIND_LABEL, credential.kind)}
+                {credential.expires_at === null ? '' : `, expires ${dateOf(credential.expires_at)}`}
+              </span>
+              {reason === undefined ? null : (
+                <span className="row-note" data-testid="rejection-code" data-code={reason}>
+                  Reason: {codeWords(reason)}
+                </span>
+              )}
+              {credential.kind === 'INSURANCE' ? (
+                <Link href={ROUTES.insurance} className="action-link row-link">
                   Manage insurance
                 </Link>
-              </span>
-            ) : UPLOADABLE.has(credential.status) ? (
-              renderUpload?.(credential)
+              ) : null}
+            </div>
+            <strong
+              className="chip"
+              data-tone={toneOf(credential.status)}
+              data-testid="credential-status"
+              data-status={credential.status}
+            >
+              {labelOf(CREDENTIAL_STATUS_LABEL, credential.status)}
+            </strong>
+            {onRenew !== undefined && renewalOf(credential) !== undefined ? (
+              <RenewButton
+                recordId={credential.id}
+                name={codeWords(credential.credential_code)}
+                busy={busy}
+                onRenew={() => {
+                  onRenew(credential);
+                }}
+              />
             ) : null}
+            {credential.kind !== 'INSURANCE' && UPLOADABLE.has(credential.status)
+              ? renderUpload?.(credential)
+              : null}
           </li>
         );
       })}
@@ -102,23 +155,33 @@ export function AddCredentialForm({
   serverProblem,
   onSubmit,
   headingLevel = 2,
+  renewal,
+  onCancel,
 }: {
   readonly pending: boolean;
   readonly serverProblem?: string | undefined;
   readonly onSubmit: (form: CredentialForm) => void;
   /** The level of the form's heading: 2 on the company screen, 3 inside a technician section. */
   readonly headingLevel?: 2 | 3;
+  /** The kind and the code of the record being renewed: shown as words and sent unchanged. */
+  readonly renewal?: Renewal | undefined;
+  readonly onCancel?: (() => void) | undefined;
 }) {
-  const Heading = headingLevel === 3 ? 'h3' : 'h2';
   const id = useId();
-  const [form, setForm] = useState<CredentialForm>(EMPTY_FORM);
+  const [form, setForm] = useState<CredentialForm>({ ...EMPTY_FORM, ...renewal });
   const [touched, setTouched] = useState(false);
   const problems = touched ? formProblems(form) : {};
   const set = (patch: Partial<CredentialForm>): void => {
     setForm({ ...form, ...patch });
   };
-  const text = (field: FormField, label: string, key: keyof CredentialForm, extra = {}) => (
-    <p key={field}>
+  const text = (
+    field: FormField,
+    label: string,
+    key: keyof CredentialForm,
+    extra = {},
+    hint?: ReactNode,
+  ) => (
+    <div key={field}>
       <label htmlFor={`${id}-${field}`}>{label}</label>
       <input
         id={`${id}-${field}`}
@@ -136,65 +199,151 @@ export function AddCredentialForm({
           {problems[field]}
         </span>
       )}
-    </p>
+      {hint}
+    </div>
   );
   const licence = form.kind === 'LICENSE';
+  const title = renewal === undefined ? 'Add a credential' : `Renew ${codeWords(renewal.code)}`;
+  const Panel = renewal === undefined ? AddPanel : RenewPanel;
+  // a renewal starts at its first empty field
+  const first = renewal === undefined ? {} : { ref: focusOnMount };
+  const hint = (
+    <p className="help" data-testid="code-hint">
+      {CODE_HINT}
+    </p>
+  );
   return (
-    <form
-      aria-label="Add a credential"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        setTouched(true);
-        if (Object.keys(formProblems(form)).length === 0) onSubmit(form);
-      }}
-    >
-      <Heading>Add a credential</Heading>
-      <p className="notice">
-        A renewal is a new credential: add it here and the earlier one stays on record.
-      </p>
-      <p>
-        <label htmlFor={`${id}-kind`}>Kind</label>
-        <select
-          id={`${id}-kind`}
-          name="kind"
-          value={form.kind}
-          onChange={(event) => {
-            set({ kind: event.target.value === 'OTHER' ? 'OTHER' : 'LICENSE' });
-          }}
-        >
-          <option value="LICENSE">{CREDENTIAL_KIND_LABEL.LICENSE}</option>
-          <option value="OTHER">{CREDENTIAL_KIND_LABEL.OTHER}</option>
-        </select>
-      </p>
-      {text('code', 'Credential code', 'code', { autoComplete: 'off', maxLength: 64 })}
-      <p className="notice" data-testid="code-hint">
-        {CODE_HINT}
-      </p>
-      {licence
-        ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128 })
-        : null}
-      {licence
-        ? text('issuingAuthority', 'Issued by', 'issuingAuthority', { maxLength: 200 })
-        : null}
-      {licence
-        ? text('jurisdiction', 'Jurisdiction (for example XX-YY)', 'jurisdiction', {
-            maxLength: 8,
-          })
-        : null}
-      {text('issuedOn', 'Issued on (optional)', 'issuedOn', { type: 'date' })}
-      {text('expiresOn', 'Expires on (optional)', 'expiresOn', { type: 'date' })}
-      {serverProblem === undefined ? null : (
-        <p role="alert" data-testid="submit-problem">
-          {serverProblem}
+    <Panel title={title} headingLevel={headingLevel}>
+      <form
+        aria-label={title}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          setTouched(true);
+          if (Object.keys(formProblems(form)).length === 0) onSubmit(form);
+        }}
+      >
+        <p className="help">
+          {renewal === undefined
+            ? 'A renewal is a new credential: add it here and the earlier one stays on record.'
+            : `${labelOf(CREDENTIAL_KIND_LABEL, renewal.kind)}. A renewal is a new credential; the earlier one stays on record.`}
         </p>
-      )}
-      <p>
-        <button type="submit" disabled={pending}>
-          Submit credential
-        </button>
-      </p>
-    </form>
+        {renewal === undefined ? null : hint}
+        <div className="fields">
+          {renewal === undefined ? (
+            <>
+              <div>
+                <label htmlFor={`${id}-kind`}>Kind</label>
+                <select
+                  id={`${id}-kind`}
+                  name="kind"
+                  value={form.kind}
+                  onChange={(event) => {
+                    set({ kind: event.target.value === 'OTHER' ? 'OTHER' : 'LICENSE' });
+                  }}
+                >
+                  <option value="LICENSE">{CREDENTIAL_KIND_LABEL.LICENSE}</option>
+                  <option value="OTHER">{CREDENTIAL_KIND_LABEL.OTHER}</option>
+                </select>
+              </div>
+              {text(
+                'code',
+                'Credential code',
+                'code',
+                { autoComplete: 'off', maxLength: 64 },
+                hint,
+              )}
+            </>
+          ) : null}
+          {licence
+            ? text('licenseNumber', 'Licence number', 'licenseNumber', { maxLength: 128, ...first })
+            : null}
+          {licence
+            ? text('issuingAuthority', 'Issued by', 'issuingAuthority', { maxLength: 200 })
+            : null}
+          {licence
+            ? text('jurisdiction', 'Jurisdiction (for example XX-YY)', 'jurisdiction', {
+                maxLength: 8,
+              })
+            : null}
+          {text('issuedOn', 'Issued on (optional)', 'issuedOn', {
+            type: 'date',
+            ...(licence ? {} : first),
+          })}
+          {text('expiresOn', 'Expires on (optional)', 'expiresOn', { type: 'date' })}
+        </div>
+        {serverProblem === undefined ? null : (
+          <p className="problem" role="alert" data-testid="submit-problem">
+            {serverProblem}
+          </p>
+        )}
+        <p className="actions">
+          <button type="submit" disabled={pending}>
+            Submit credential
+          </button>
+          {onCancel === undefined ? null : (
+            <button type="button" className="secondary" disabled={pending} onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+        </p>
+      </form>
+    </Panel>
+  );
+}
+
+/** One renewal: its own command, so a failed one never lends its key to another submission. */
+function RenewCredential({
+  credential,
+  renewal,
+  scope,
+  route,
+  headingLevel,
+  onSending,
+  onRenewed,
+  onCancel,
+}: {
+  readonly credential: SupplyCredentialResponse;
+  readonly renewal: Renewal;
+  readonly scope: CredentialScope;
+  readonly route: string;
+  readonly headingLevel: 2 | 3;
+  /** True while the answer is awaited: no other row opens then. */
+  readonly onSending: (sending: boolean) => void;
+  readonly onRenewed: () => void;
+  readonly onCancel: () => void;
+}) {
+  const { api, reporter } = useServices();
+  const command = useCommand<SupplyCredentialResponse>();
+  const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
+  return (
+    <>
+      <CommandFailure failed={failed} />
+      <AddCredentialForm
+        headingLevel={headingLevel}
+        renewal={renewal}
+        pending={command.pending}
+        serverProblem={
+          failed?.state === 'validation' ? 'Check what you entered and try again.' : undefined
+        }
+        onCancel={() => {
+          onCancel();
+          focusRenewButton(credential.id);
+        }}
+        onSubmit={(form) => {
+          const body = toSubmission(form);
+          onSending(true);
+          void command
+            .submit((intent) => submitCredential(api, scope, body, intent))
+            .then((outcome) => {
+              onSending(false);
+              if (!outcome.ok) return;
+              reporter.report({ kind: 'funnel', name: 'credential_submitted', route });
+              onRenewed();
+            });
+        }}
+      />
+    </>
   );
 }
 
@@ -208,19 +357,24 @@ export type UploadState =
 /** The result line of an upload (pure). "Received" is not approval and says so. */
 export function UploadStatus({ state }: { readonly state: UploadState }) {
   if (state.phase === 'idle') return null;
-  if (state.phase === 'working') return <span role="status">Uploading.</span>;
+  if (state.phase === 'working')
+    return (
+      <p className="help" role="status">
+        Uploading.
+      </p>
+    );
   if (state.phase === 'received') {
     return (
-      <span role="status" data-testid="upload-received">
+      <p className="done" role="status" data-testid="upload-received">
         Document received. It has not been reviewed.
-      </span>
+      </p>
     );
   }
   if (state.phase === 'problem') {
     return (
-      <span role="alert" data-testid="upload-problem" data-problem={state.problem}>
+      <p className="problem" role="alert" data-testid="upload-problem" data-problem={state.problem}>
         {UPLOAD_PROBLEM_COPY[state.problem]}
-      </span>
+      </p>
     );
   }
   return state.reference === undefined ? (
@@ -299,9 +453,8 @@ export function UploadControl({
     onReceived();
   };
   return (
-    <span className="upload" data-testid="upload-control">
-      {' '}
-      <label htmlFor={`${id}-file`}>Upload a document for {code}</label>{' '}
+    <div className="row-more upload" data-testid="upload-control">
+      <label htmlFor={`${id}-file`}>Upload a document for {code}</label>
       <input
         id={`${id}-file`}
         type="file"
@@ -311,10 +464,47 @@ export function UploadControl({
           event.target.value = '';
           if (file !== undefined) void run(file);
         }}
-      />{' '}
+      />
       <UploadStatus state={state} />
-    </span>
+    </div>
   );
+}
+
+type Failed = Extract<CommandOutcome<unknown>, { readonly ok: false }>;
+
+/** A failed submission, unless it is about what was typed (the form says that itself). */
+export function CommandFailure({ failed }: { readonly failed: Failed | undefined }) {
+  if (failed === undefined || failed.state === 'validation') return null;
+  return (
+    <StateView
+      state={failed.state}
+      reference={failed.failure.correlationId}
+      retryAfterMs={failed.retryAfterMs}
+    />
+  );
+}
+
+/** One submission, for the company or for one of its technicians. */
+function submitCredential(
+  api: ReturnType<typeof useServices>['api'],
+  scope: CredentialScope,
+  body: SubmitCredentialRequest,
+  intent: Intent,
+): Promise<ApiResult<SupplyCredentialResponse>> {
+  const sent = {
+    idempotencyKey: intent.idempotencyKey,
+    correlationId: intent.correlationId,
+    body,
+  };
+  return scope.kind === 'company'
+    ? api.call('submitContractorCredential', {
+        params: { contractorId: scope.contractorId },
+        ...sent,
+      })
+    : api.call('submitTechnicianCredential', {
+        params: { technicianId: scope.technicianId },
+        ...sent,
+      });
 }
 
 /** The panel: the list, the add form and, per row, the upload. Used for a company and for a technician. */
@@ -346,8 +536,14 @@ export function CredentialsPanel({
   );
   const command = useCommand<SupplyCredentialResponse>(retry);
   const [formKey, setFormKey] = useState(0);
+  const [renewing, setRenewing] = useState<SupplyCredentialResponse | undefined>(undefined);
+  const [sending, setSending] = useState(false);
+  const [saved, setSaved] = useState<{ readonly name: string; readonly at: number }>();
   const [uploads, setUploads] = useState<Readonly<Record<string, UploadState>>>({});
   const loaded = result.phase === 'success';
+  // the forms stay in place while the list is read again, so nothing typed is lost
+  const [opened, setOpened] = useState(false);
+  if (loaded && !opened) setOpened(true);
   // once per mount: a retry or a reload of the list is not another view
   const viewed = useRef(false);
   useEffect(() => {
@@ -356,86 +552,104 @@ export function CredentialsPanel({
       reporter.report({ kind: 'funnel', name: 'credentials_viewed', route });
     }
   }, [loaded, reporter, route]);
-  if (result.phase === 'loading') return <StateView state="loading" />;
-  if (result.phase === 'error') {
-    return (
+  const list =
+    result.phase === 'loading' ? (
+      <StateView state="loading" />
+    ) : result.phase === 'error' ? (
       <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
-    );
-  }
+    ) : undefined;
+  if (!loaded && !opened) return list;
+  const save = (code: string): void => {
+    setSaved({ name: codeWords(code), at: Date.now() });
+    retry();
+  };
+  const credentials = loaded ? result.data.credentials : [];
   const uploadOffered = settings.storageOrigin !== undefined;
   const failed = command.outcome !== undefined && !command.outcome.ok ? command.outcome : undefined;
-  const shown: ViewState | undefined = failed?.state;
+  const renewal = renewing === undefined ? undefined : renewalOf(renewing);
   return (
     <>
-      <CredentialRows
-        credentials={result.data.credentials}
-        renderUpload={
-          uploadOffered
-            ? (credential) => (
-                <UploadControl
-                  credentialId={credential.id}
-                  code={credential.credential_code}
-                  route={route}
-                  state={uploads[credential.id] ?? { phase: 'idle' }}
-                  setState={(next) => {
-                    setUploads((held) => ({ ...held, [credential.id]: next }));
-                  }}
-                  onReceived={retry}
-                />
-              )
-            : undefined
-        }
-      />
-      <p className="notice" data-testid="review-note">
+      {list ?? (
+        <CredentialRows
+          credentials={credentials}
+          busy={command.pending || sending}
+          onRenew={(credential) => {
+            setSaved(undefined);
+            setRenewing(credential);
+          }}
+          renderUpload={
+            uploadOffered
+              ? (credential) => (
+                  <UploadControl
+                    credentialId={credential.id}
+                    code={codeWords(credential.credential_code)}
+                    route={route}
+                    state={uploads[credential.id] ?? { phase: 'idle' }}
+                    setState={(next) => {
+                      setUploads((held) => ({ ...held, [credential.id]: next }));
+                    }}
+                    onReceived={retry}
+                  />
+                )
+              : undefined
+          }
+        />
+      )}
+      <p className="help" data-testid="review-note">
         {REVIEW_NOTE}
       </p>
-      {uploadOffered || result.data.credentials.length === 0 ? null : (
-        <p className="notice" data-testid="upload-off">
+      {uploadOffered || credentials.length === 0 ? null : (
+        <p className="help" data-testid="upload-off">
           {UPLOAD_OFF_NOTE}
         </p>
       )}
-      {failed !== undefined && shown !== undefined && shown !== 'validation' ? (
-        <StateView
-          state={shown}
-          reference={failed.failure.correlationId}
-          retryAfterMs={failed.retryAfterMs}
+      {saved === undefined ? null : <SavedNote key={saved.at} name={saved.name} />}
+      {renewing === undefined || renewal === undefined ? null : (
+        <RenewCredential
+          key={renewing.id}
+          credential={renewing}
+          renewal={renewal}
+          scope={scope}
+          route={route}
+          headingLevel={headingLevel}
+          onCancel={() => {
+            setRenewing(undefined);
+          }}
+          onSending={setSending}
+          onRenewed={() => {
+            setRenewing(undefined);
+            save(renewing.credential_code);
+          }}
         />
-      ) : null}
-      <AddCredentialForm
-        headingLevel={headingLevel}
-        key={formKey}
-        pending={command.pending}
-        serverProblem={shown === 'validation' ? 'Check what you entered and try again.' : undefined}
-        onSubmit={(form) => {
-          const body = toSubmission(form);
-          void command
-            .submit((intent) =>
-              scope.kind === 'company'
-                ? api.call('submitContractorCredential', {
-                    params: { contractorId: scope.contractorId },
-                    idempotencyKey: intent.idempotencyKey,
-                    correlationId: intent.correlationId,
-                    body,
-                  })
-                : api.call('submitTechnicianCredential', {
-                    params: { technicianId: scope.technicianId },
-                    idempotencyKey: intent.idempotencyKey,
-                    correlationId: intent.correlationId,
-                    body,
-                  }),
-            )
-            .then((outcome) => {
-              if (!outcome.ok) return;
-              reporter.report({
-                kind: 'funnel',
-                name: 'credential_submitted',
-                route,
+      )}
+      {/* the add form keeps what was typed while a renewal is open */}
+      <div hidden={renewal !== undefined}>
+        <CommandFailure failed={failed} />
+        <AddCredentialForm
+          headingLevel={headingLevel}
+          key={formKey}
+          pending={command.pending}
+          serverProblem={
+            failed?.state === 'validation' ? 'Check what you entered and try again.' : undefined
+          }
+          onSubmit={(form) => {
+            const body = toSubmission(form);
+            setSaved(undefined);
+            void command
+              .submit((intent) => submitCredential(api, scope, body, intent))
+              .then((outcome) => {
+                if (!outcome.ok) return;
+                reporter.report({
+                  kind: 'funnel',
+                  name: 'credential_submitted',
+                  route,
+                });
+                setFormKey((value) => value + 1);
+                save(form.code.trim());
               });
-              setFormKey((value) => value + 1);
-              retry();
-            });
-        }}
-      />
+          }}
+        />
+      </div>
     </>
   );
 }
@@ -443,12 +657,15 @@ export function CredentialsPanel({
 export function CredentialsScreen() {
   const { view, retry } = useOrganization();
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!offersSection(view.role, ROUTES.credentials)) return <StateView state="forbidden" />;
+  if (!offersSection(view.role, ROUTES.credentials)) return <RefusedPage />;
   return (
     <>
-      <h1>Credentials</h1>
-      <p className="notice">Statuses are as Fixora reports them.</p>
+      <PageHead
+        title="Credentials"
+        lead="Your company's licences and certificates, and where each one stands."
+      />
       <CredentialsPanel
+        key={view.organizationId}
         scope={{ kind: 'company', contractorId: view.organizationId }}
         route={ROUTES.credentials}
       />

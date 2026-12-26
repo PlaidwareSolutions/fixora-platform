@@ -35,6 +35,21 @@ export const EMPTY_FORM: CredentialForm = Object.freeze({
   expiresOn: '',
 });
 
+/** What a renewal repeats of the record it renews: the company's own earlier kind and code. */
+export type Renewal = Pick<CredentialForm, 'kind' | 'code'>;
+
+/**
+ * The renewal of a record. A renewal is a new credential with the same code (the server has no other
+ * way), so the code goes out exactly as it is on file. Insurance is renewed on its own screen, and a
+ * kind this app does not know cannot be sent by it.
+ */
+export function renewalOf(
+  credential: Pick<SupplyCredentialResponse, 'kind' | 'credential_code'>,
+): Renewal | undefined {
+  const { kind, credential_code: code } = credential;
+  return kind === 'LICENSE' || kind === 'OTHER' ? { kind, code } : undefined;
+}
+
 export type FormField =
   'code' | 'licenseNumber' | 'issuingAuthority' | 'jurisdiction' | 'issuedOn' | 'expiresOn';
 

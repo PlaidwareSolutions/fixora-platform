@@ -32,6 +32,7 @@ import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
@@ -580,9 +581,9 @@ export async function refundPaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
     const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
-    // G-COM-005-2: no refund leaves a DISPUTED payment, and this one is about to be: the provider
-    // reported its dispute before the capture was recorded, and the sweep has not joined it yet
-    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+    // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment. This one does not read so, but
+    // the provider reported a dispute of it, and that waits to be joined or for a person
+    if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);

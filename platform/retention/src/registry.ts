@@ -774,6 +774,13 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'CONFIDENTIAL',
     "What a staff member asked the payment provider for when it created a payee company's provider account, recorded before the call under its operation id, with who asked and its resolution; no reference, address or bank field (no row deleted).",
   ),
+  // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
+  commerceRecord(
+    'commerce-check-failure',
+    'commerce.check_failures',
+    'INTERNAL',
+    'How often in a row a scheduled check of payments or of one payout failed: a check name, a payout id, a number, a stable code and instants only (no row deleted).',
+  ),
   Object.freeze({
     id: 'commerce-aggregate-operation',
     owner: COMMERCE_OWNER,
@@ -1018,7 +1025,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       [
         'payment-call-answer',
         'platform.payment_call_answers',
-        'The payment provider own answer to each attempt of a money call, whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarification 2026-12-24; G-COM-002-13).',
+        'The payment provider own answer to each attempt of a money call, and a second, different customer or payee reference of one request; whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarifications 2026-12-24 and 2026-12-25; G-COM-002-13, G-COM-002-28).',
       ],
       [
         'payment-call-answer-amount',

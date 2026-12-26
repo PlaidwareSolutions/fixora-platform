@@ -488,6 +488,12 @@ test.describe
     await expect(serial).toContainText('Provided by you');
 
     jobA = await book(browser, 0, 'job A');
+    // the booked case is still listed: the Services page shows the visit where it stands
+    const services = home.page.getByTestId('service-row');
+    await home.page.goto(`${WEB_ORIGIN}/services`);
+    await expect(services).toHaveCount(1, SLOW);
+    await expect(services).toContainText('Plumbing');
+    await expect(services).toContainText('Your technician has arrived');
     await begin(jobA, finding, 'job A');
     // the home learns two facts from it: the model and the serial number
     await fitPart(jobA, part, { model: MODEL, serial: SERIAL }, 'job A', [
@@ -516,6 +522,16 @@ test.describe
     });
     expect(await workState(jobA)).toBe('CUSTOMER_REVIEW');
     await drainOutbox();
+
+    // finished work left the open services for the history, though its case is still open
+    await home.page.goto(`${WEB_ORIGIN}/services`);
+    await expect(home.page.locator('main')).toContainText('No open services.', SLOW);
+    const { cases } = data<{ cases: { diagnostic_case_id: string }[] }>(
+      await api(owner, 'GET', `/diagnostics?property_id=${propertyId}`),
+      200,
+      'listDiagnosticCases',
+    );
+    expect(cases.map((one) => one.diagnostic_case_id)).toEqual([caseId]);
   });
 
   for (const size of ['desktop', 'phone'] as const) {

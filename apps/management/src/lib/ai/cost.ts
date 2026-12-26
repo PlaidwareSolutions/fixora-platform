@@ -1,5 +1,7 @@
 import type { AiCostResponse } from '@fixora/api-client';
 
+import { dayText } from '../when';
+
 /**
  * The words of the AI cost evidence on the AI versions screen (FIX-MGMT-007 Part 2, D-20 to D-22):
  * what the AI provider cost in one calendar month as this environment recorded it (FIX-DIAG-012),
@@ -95,10 +97,9 @@ export function costWords(answer: AiCostResponse): CostWords | undefined {
   ) {
     return undefined;
   }
-  const day = (instant: string): string => instant.slice(0, 10);
   const unpriced = answer.unpriced_calls;
   return {
-    period: `${answer.month}: from ${day(answer.period_start)} up to, not including, ${day(answer.period_end)} (UTC)`,
+    period: `${dayText(answer.period_start).replace(/^\d+ /, '')}: from ${dayText(answer.period_start)} up to, not including, ${dayText(answer.period_end)} (UTC)`,
     rows: [
       {
         key: 'cost',

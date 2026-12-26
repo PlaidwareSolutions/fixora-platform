@@ -20,6 +20,21 @@ A homeowner's bank can take a charge back. The provider reports it, and Fixora o
 
 **Closing the item lets the payout be released, even when the dispute is real.** Nothing checks your answer, but you cannot release that payout yourself: another person must (see "Two people"). The same is true of a `PROVIDER_FACT_REFUSED` item about a dispute: it can be a real one, for example when the report states no amount or one cent too much. If you are not sure, leave it open: a payout that waits can be sent later, and one that was sent cannot be taken back.
 
+## A refund that waits for the dispute
+
+While one of these items about a dispute is open, no refund of the payment is taken (`DISPUTE_REPORTED`), also for a payment that was partly refunded. A refund that staff had already asked for is not sent. Look at the provider first.
+
+**If the dispute is real, do not refund:** the bank may give the same money back. **Keep the dispute's item open, also after the dispute has ended, and never use `READ` ("Send again what the provider did not take") on the refund.** The open item is all that holds the refund back: once it is closed, `READ` sends the refund, and the homeowner can get the money twice. Fixora has no way yet to give up a refund that was tried (G-COM-002-29). Tell the commerce lead.
+
+If there is no dispute, close the item about it. What comes next depends on the other open item, the one about the refund:
+
+| The refund's item | What it means | What you do |
+| --- | --- | --- |
+| It can be closed (`PROVIDER_CALL_NOT_SENT`) | The refund was never sent, and never will be | Close it and ask for the refund again |
+| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one. Afterwards, if a dispute came in while it was being sent, look at the provider whether the refund was paid: the item can still say that it was not taken (G-COM-002-32) |
+
+Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item and use `READ` on the refund. Maria gets her $120 once.
+
 ## A dispute that waits more than 30 days
 
 A dispute can name a charge that Fixora has not recorded. After one day a person gets an `UNMATCHED_DISPUTE` item. The page of every payout warns about it at once, before that item exists. **Treat that dispute as real: the provider reported it, and Fixora has not applied it to any payment.** Handle it at the provider.
@@ -58,7 +73,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 
 | `dispute_check` | What it means | What to do |
 | --- | --- | --- |
-| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout |
+| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout, unless a refund is recorded on the payment: then the release is refused (`REFUND_RECORDED`), also when that refund was never paid. Tell the engineering lead |
 | `OPEN` | A dispute is still open | Handle it at the provider. Check again when it has ended |
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |

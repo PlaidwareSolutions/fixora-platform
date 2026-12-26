@@ -58,6 +58,8 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
       CLAIM_OPENED: 'fixora.trust_risk.claim_opened',
       // FIX-GROW-006 (plan D-4)
       CAMPAIGN_RUN_FAILED: 'fixora.growth.campaign_run_failed',
+      // G-OPS-004-8 (plan D-1)
+      COMPLAINT_OPENED: 'fixora.trust_risk.complaint_opened',
     });
   });
 
