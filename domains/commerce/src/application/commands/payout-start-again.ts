@@ -34,8 +34,11 @@ async function movedNothing(tx: Transaction, request: PayoutReleaseIntent): Prom
 /**
  * Whether the call of this request, whose payout ended as failed, ever answered for itself. A reported
  * failure does not stand in for an answer that never came, as it does for the ordinary retry: the
- * part-owner's answer of 2026-12-25 covers only calls that answered (G-COM-005-26). That EVERY attempt
- * answered, and that the reports allow it, is for `earlierPayoutInTheWay`.
+ * part-owner's answer of 2026-12-25 covers only calls that answered (G-COM-005-26). It looks at the last
+ * attempt only, and a call that a report settled while that attempt was out counts as one without an
+ * answer, also when its own answer is kept (a limit, G-COM-005-19). `earlierPayoutInTheWay` checks what
+ * was reported, and after a last "no" also that EVERY attempt answered; after "pending" or "succeeded"
+ * it does not (G-COM-002-30).
  */
 async function answeredForItself(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, request.operationId);

@@ -1213,7 +1213,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 **Built 2026-12-25 for test money.** Staff may then retry. The entry first said "not a looser guard"; a part-owner decided it on 2026-12-25 (option A: staff may pay again once Stripe has answered every attempt and reported the payout as failed), for test money only; looked at again before real money. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`. The retry is allowed only when all of these hold:
 
-- **Every attempt has its own kept answer** from Stripe (G-COM-002-13), and none of those answers says that a payout was made. An attempt that never answered, or whose answer was not kept, still refuses.
+- **Every attempt has its own kept answer** from Stripe (G-COM-002-13), and none of those answers says that a payout was made. The same conditions hold when a report settled the request while the repeat was under way. An attempt that never answered, or whose answer was not kept, still refuses.
 - **Every payout that a report about the request names has failed**, by the last report about that payout, in the order Stripe dates them. Reported made and later failed is a failed payout (added after the review of pull request #869).
 - **No report ever said that one of them was paid**, also not one that later failed. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing.
 - **Every report names its payout.**
@@ -1235,6 +1235,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 | An attempt without its own kept answer; an own answer that says a payout was made; a report that names no payout | Nothing | No command exists |
 | Stripe declined the repeat with an answer that names a payout, and no report says that it failed | Nothing. Retry refuses (`EARLIER_REQUEST_UNDECIDED`) | Stripe's "failed" report about that payout |
 | Stripe never answered a request, its payout was reported failed, and the retry was then refused, withheld or too busy | Nothing | No command exists: G-COM-005-26 |
+| Stripe reported "made" while the repeat was under way, and then refused or declined that repeat. The payout failed, and the allowed retry was refused, withheld or too busy | Nothing. "Start again" refuses although every attempt answered: the report settled the call, so the repeat's own answer is kept beside it and "start again" does not count it (`EARLIER_REQUEST_UNDECIDED`) | No command exists |
 
 **Remedy (owed before live keys):** one command for these payouts, that reads every payout named for the request at Stripe and lets a person confirm it, also when the payout is `FAILED` or `RELEASED`; and one for a retry that was too busy after a reported failure. **Owner:** the lead.
 
@@ -1257,7 +1258,7 @@ Ana releases $400 and no answer ever comes back. Stripe then reports that payout
 
 ### G-COM-002-30 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
 
-Fixora keeps every own answer of Stripe since migration 0152 (G-COM-002-13). Before it, an answer that contradicted what a report had already settled was not saved. **Now:** for a payout request from before that migration, the check before a retry cannot see such an answer, for example one that named a second payout. Only calls made with test money, or with no real provider at all, are that old: no payment provider is selected in any environment. **Remedy:** before live keys, confirm that no real payout request predates the migration. If one does, a person reads it at Stripe before a retry. **Deadline:** before live keys. Owner: the lead.
+Fixora keeps every own answer of Stripe since migration 0152 (G-COM-002-13). Before it, an answer that contradicted what a report had already settled was not saved. **Now:** for a payout request from before that migration, the check before a retry cannot see such an answer, for example one that named a second payout. Only calls made with test money, or with no real provider at all, are that old: no payment provider is selected in any environment. **Remedy:** before live keys, confirm that no real payout request predates the migration. If one does, a person reads it at Stripe before a retry. **The same gap in a request that was sent twice** (review of #869): when the last answer is "pending" or "succeeded", neither the retry nor "start again" checks that the answer to the first attempt was kept. Only a request from before the migration can lack it: since then the answer is saved together with the state that lets the request be sent again. That first answer was "too busy", and the repeat used the same request number. **Deadline:** before live keys. Owner: the lead.
 
 ### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
 

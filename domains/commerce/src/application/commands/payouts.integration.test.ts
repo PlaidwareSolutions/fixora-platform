@@ -35,6 +35,7 @@ import {
   keepLateTestAnswer,
   nameInFirstTestAnswer,
   keptCallAnswers,
+  dropFirstTestAnswer,
   rewriteCallAnswer,
 } from '@fixora/platform-payments/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -2462,6 +2463,90 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           }
         },
       );
+
+      describe('G-COM-005-19: a report settles the call while the repeat is out, and the repeat is then refused', () => {
+        /** The report is saved and settles the call before the provider refuses the repeat. */
+        const refusedAfterMade = async () => {
+          const { s, operationId } = await notTaken();
+          const providerReference = `po_${randomUUID().slice(0, 8)}`;
+          const about = (
+            subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID',
+            outcome: 'CONFIRMED' | 'DECLINED',
+            at: number,
+            over: { readonly providerReference?: null; readonly settles?: true } = {},
+          ) =>
+            deliver({
+              subject,
+              outcome,
+              providerReference,
+              operationId,
+              occurredAt: minute(at),
+              ...(outcome === 'DECLINED' ? { amountMinor: null } : {}),
+              ...over,
+            });
+          const asked = followUpOf(await repeat(s.payout.id));
+          fake.scripts.createPayout.script(scriptedFailure(PROVIDER_REJECTED, 'createPayout'));
+          const during = composeFor(
+            db(),
+            world,
+            registerPaymentProviders({
+              gateway: fake.gateway,
+              payouts: {
+                ...fake.payouts,
+                createPayout: async (...args: Parameters<typeof fake.payouts.createPayout>) => {
+                  await about('PAYOUT_RELEASE', 'CONFIRMED', 1, { settles: true });
+                  return fake.payouts.createPayout(...args);
+                },
+              },
+            }),
+          );
+          await during.payoutCalls.advance(asked);
+          expect(await inTx((tx) => keptCallAnswers(tx, operationId))).toHaveLength(2);
+          expect(await itemStates(s.payout.id)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
+          return { s, about };
+        };
+        const notPaidAgain = async (s: Seeded) => {
+          expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          await closeItems(s);
+          const before = calls();
+          expect(await refusal(retry(s.payout.id, STAFF))).toBe('EARLIER_REQUEST_UNDECIDED');
+          expect(calls()).toBe(before);
+        };
+
+        test('it failed last, but was reported paid before: no retry, also once the conflict is closed', async () => {
+          const { s, about } = await refusedAfterMade();
+          await about('PAYOUT_PAID', 'DECLINED', 3);
+          await about('PAYOUT_PAID', 'CONFIRMED', 2);
+          await notPaidAgain(s);
+        });
+
+        test('one payout was made, and the only failure names none: no retry', async () => {
+          const { s, about } = await refusedAfterMade();
+          await about('PAYOUT_PAID', 'DECLINED', 2, { providerReference: null });
+          await notPaidAgain(s);
+        });
+
+        test('every attempt answered and the only payout failed: staff may retry, once; refused too, it cannot be started again (a limit)', async () => {
+          const { s, about } = await refusedAfterMade();
+          await about('PAYOUT_PAID', 'DECLINED', 3);
+          expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          await closeItems(s);
+          const before = calls();
+          fake.scripts.createPayout.script(scriptedFailure(PROVIDER_REJECTED, 'createPayout'));
+          await app.payoutCalls.advance(followUpOf(await retry(s.payout.id, STAFF)));
+          expect(calls()).toBe(before + 1);
+          const again = inTx(async (tx) =>
+            app.commands.startPayoutAgain(tx, {
+              actor: person(STAFF),
+              payoutId: s.payout.id,
+              expectedVersion: (await payoutNow(s.payout.id)).version,
+              reason: 'account number fixed',
+            }),
+          );
+          expect(await refusal(again)).toBe('EARLIER_REQUEST_UNDECIDED');
+          expect(calls()).toBe(before + 1);
+        });
+      });
 
       test('G-COM-005-19: declined at its only attempt, and a failure report that names no payout: staff may retry, as before', async () => {
         const s = await held();
@@ -5761,7 +5846,10 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           while (payouts.length < each) {
             const one = await thenStuck(await make(), refusedNext);
             if (name === 'sent twice, one answer missing') {
-              await inTx((tx) => rewriteCallAnswer(tx, one.first.operationId, null));
+              await inTx((tx) => dropFirstTestAnswer(tx, one.first.operationId));
+              expect(await inTx((tx) => keptCallAnswers(tx, one.first.operationId))).toHaveLength(
+                1,
+              );
             }
             payouts.push(one);
           }
