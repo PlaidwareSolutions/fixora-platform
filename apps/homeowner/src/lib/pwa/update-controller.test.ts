@@ -94,6 +94,8 @@ async function setup(options: { controlled?: boolean; enabled?: boolean } = {}) 
   const container = new FakeContainer(registration, options.controlled ?? true);
   const timers: (() => void)[] = [];
   let reloads = 0;
+  /** What the page asked the browser to load, in order. */
+  const loads: string[] = [];
   const updates = createUpdateController({
     report: (kind, name, code) =>
       reports.push(`${kind}:${name}${code === undefined ? '' : `:${code}`}`),
@@ -111,7 +113,9 @@ async function setup(options: { controlled?: boolean; enabled?: boolean } = {}) 
     enabled: options.enabled ?? true,
     reload: () => {
       reloads += 1;
+      loads.push('reload');
     },
+    stopLoading: () => loads.push('stop'),
     setTimer: (callback) => timers.push(callback),
   });
   return {
@@ -122,6 +126,7 @@ async function setup(options: { controlled?: boolean; enabled?: boolean } = {}) 
     deleted,
     timers,
     reloads: () => reloads,
+    loads,
   };
 }
 
@@ -257,6 +262,24 @@ describe('the update controller', () => {
     expect(reloads()).toBe(2);
   });
 
+  it('the reload asked again first cancels the hung one: the browser drops a second identical reload while the first is pending (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, timers, loads } = await setup();
+    registration.newBuild();
+    updates.apply();
+    timers[0]?.();
+    expect(loads).toEqual(['reload']);
+    container.controllerChanged();
+    expect(loads).toEqual(['reload', 'stop', 'reload']);
+  });
+
+  it('an ordinary takeover reloads without cancelling anything (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, loads } = await setup();
+    registration.newBuild();
+    updates.apply();
+    container.controllerChanged();
+    expect(loads).toEqual(['reload']);
+  });
+
   it('a reload after the takeover is never asked again (G-TECH-015-FLAKE-1)', async () => {
     const { updates, registration, container, timers, reloads, reports } = await setup();
     registration.newBuild();
@@ -290,7 +313,13 @@ describe('the update controller', () => {
     const updates = createUpdateController({
       report: (kind, name, code) => reports.push(`${kind}:${name}:${String(code)}`),
     });
-    await updates.start({ container, caches: undefined, enabled: true, reload: () => undefined });
+    await updates.start({
+      container,
+      caches: undefined,
+      enabled: true,
+      reload: () => undefined,
+      stopLoading: () => undefined,
+    });
     expect(reports).toEqual(['error:pwa_registration_failed:register_rejected']);
 
     const ok = await setup();
@@ -307,7 +336,13 @@ describe('the update controller', () => {
     const updates = createUpdateController({
       report: (kind, name, code) => reports.push(`${kind}:${name}:${String(code)}`),
     });
-    await updates.start({ container, caches: undefined, enabled: true, reload: () => undefined });
+    await updates.start({
+      container,
+      caches: undefined,
+      enabled: true,
+      reload: () => undefined,
+      stopLoading: () => undefined,
+    });
     expect(reports).toEqual(['error:pwa_registration_failed:no_registration']);
     expect(updates.getSnapshot().status).not.toBe('ready');
   });
@@ -320,7 +355,13 @@ describe('the update controller', () => {
         throw new Error('sink down');
       },
     });
-    await updates.start({ container, caches: undefined, enabled: true, reload: () => undefined });
+    await updates.start({
+      container,
+      caches: undefined,
+      enabled: true,
+      reload: () => undefined,
+      stopLoading: () => undefined,
+    });
     registration.newBuild();
     expect(updates.getSnapshot().status).toBe('ready');
   });
@@ -332,6 +373,7 @@ describe('the update controller', () => {
       caches: undefined,
       enabled: true,
       reload: () => undefined,
+      stopLoading: () => undefined,
     });
     await updates.check();
     expect(updates.apply()).toBe(false);

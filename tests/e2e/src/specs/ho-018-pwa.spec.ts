@@ -447,6 +447,8 @@ test.describe('the update flow (AC-2)', () => {
     await other.goto('/support');
     await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
     await page.goto('/support');
+    // this tab watches for a takeover from here on (a load event alone does not say so)
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
     await setMarker(page, 'kept');
     await Promise.all([
       other.waitForEvent('load'),
@@ -456,6 +458,51 @@ test.describe('the update flow (AC-2)', () => {
     await expect(page.getByRole('button', { name: 'Reload now' })).toBeVisible();
     expect(await marker(page)).toBe('kept');
     await checkAccessibility();
+  });
+
+  // G-HO-018-FLAKE-2: a request from any open page in the takeover moment stalls the takeover; the
+  // bounded wait then reloads, that load hangs on the stopped old worker, and the new worker takes
+  // control while it is pending. The hang is made here (the first reload is never answered), so the
+  // case does not depend on hitting that moment.
+  test('a reload that hangs while the new build takes over is replaced, so the page still loads', async ({
+    page,
+    context,
+  }) => {
+    await controlled(page, '/support');
+    await deployNextBuild(page);
+    await page.goto('/support');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
+    await setMarker(page, 'before update');
+    await blockTakeover(page);
+    // Playwright cannot hold a request the worker makes, so this tab's loads go past the worker
+    const session = await context.newCDPSession(page);
+    await session.send('Network.enable');
+    await session.send('Network.setBypassServiceWorker', { bypass: true });
+    let asked = 0;
+    await page.route(/\/support$/, async (route) => {
+      asked += 1;
+      if (asked > 1) await route.continue();
+    });
+    // the takeover arrives just after that reload was asked for (set up in the page beforehand:
+    // Playwright runs nothing in a tab whose load is pending)
+    await page.evaluate(() => {
+      window.addEventListener(
+        'beforeunload',
+        () => {
+          setTimeout(
+            () => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')),
+            100,
+          );
+        },
+        { once: true },
+      );
+    });
+    await Promise.all([
+      page.waitForEvent('load'),
+      page.getByRole('button', { name: 'Update now' }).click(),
+    ]);
+    expect(await marker(page)).toBe('reloaded');
+    expect(asked).toBe(2);
   });
 });
 

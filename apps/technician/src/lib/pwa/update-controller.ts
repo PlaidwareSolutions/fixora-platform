@@ -88,6 +88,8 @@ export interface StartOptions {
   readonly caches: CacheStorageLike | undefined;
   readonly enabled: boolean;
   readonly reload: () => void;
+  /** Cancels a load that is still pending (`window.stop`). */
+  readonly stopLoading: () => void;
   readonly setTimer?: (callback: () => void, ms: number) => unknown;
 }
 
@@ -205,6 +207,9 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       if (reloadedBeforeTakeover) {
         reloadedBeforeTakeover = false;
         report('error', 'pwa_update_failed', 'reload_retried');
+        // G-HO-018-FLAKE-2: the browser drops a reload identical to one still pending, so the hung
+        // one is cancelled first; without this the page stayed on the old build
+        started?.stopLoading();
         started?.reload();
         return;
       }

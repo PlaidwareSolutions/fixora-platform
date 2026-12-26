@@ -83,3 +83,25 @@ reported as `pwa_update_failed` / `reload_retried`. Unit tests: two new cases in
   privacy-export and waitlist-deletion (16), home-intelligence geography unit (2): all pass.
 - Technician unit tests (`src/lib/pwa`, `src/lib/telemetry`): 119 pass.
 - D7 browser soak, technician-pwa project, one worker: before the fix 1 of 10, 2 of 20, 1 of 7 and 1 of 3 failed in four runs (the last two stopped at the first failure) (each failure after `takeover_timeout`); with only "ask the worker again" 3 of 29 failed (rejected); with the fix 40 of 40 passed, 12 of them through the stalled takeover and `reload_retried`.
+
+## 5. G-HO-018-FLAKE-2: the retried reload was dropped by the browser
+
+Seen in CI (`browser (2)`, 2026-12-25): `ho-018-pwa.spec.ts` "a build applied in another tab is
+announced here" waited for the updating tab's load until the 30 s limit. The trace shows section 3's
+stall (the other tab's link prefetch arrived in the takeover moment), then `takeover_timeout`, then
+`reload_retried` 4 ms later, then nothing.
+
+**Cause (an app fault, both apps):** the retry of section 3 asks for a reload while the first,
+hung reload is still pending. Recorded with the DevTools page events in all three stalls of a local probe: the retry is
+requested (`frameRequestedNavigation`) but never starts (no `frameStartedNavigating`). The browser
+drops a page's reload identical to one still pending. The person pressed "Update now" and the tab
+stayed on "applying".
+
+**Fix:** the page cancels the pending load (`window.stop()`) before it asks again, in
+`update-controller.ts` and `start.ts` of the homeowner and the technician app.
+
+**Tests:** one unit case per app for the order (cancel, then reload) and one that an ordinary
+takeover cancels nothing; one browser case that makes the hang itself, so it does not depend on
+hitting the takeover moment. The test that failed in CI also now waits until the watching tab shows
+the waiting build before the other tab applies it. No time limit was raised and nothing is retried or
+skipped.
