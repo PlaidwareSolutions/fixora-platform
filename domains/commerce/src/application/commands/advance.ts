@@ -12,6 +12,7 @@ import {
   type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
+  latestClosedCallRead,
   readClosedCall,
   markAnswerCompared,
   readPaymentCall,
@@ -48,6 +49,7 @@ import {
   itemsAboutRequest,
   providerReadStanding,
   repeatsConfirmedRead,
+  wrongHoldReference,
 } from './provider-record.js';
 import {
   countFailedRefundAgain,
@@ -1391,6 +1393,11 @@ async function askTheRecord(
       return undefined;
     }
     const scope = await statusReadScopeOf(runtime, tx, operationId);
+    if (intent.providerOperation === 'authorize') {
+      const holdReference = await wrongHoldReference(runtime, tx, intent);
+      if (holdReference === undefined) throw new Error('advance: the wrong hold has no reference');
+      return { scope: { holdReference } };
+    }
     if (intent.providerOperation !== 'capture') return { scope };
     const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
       (a) => a.id === intent.paymentAuthorizationId,
@@ -1445,6 +1452,10 @@ async function onReadKept(
       provider_read_id: read.readId,
     },
   });
+  if (read.finding === 'NOTHING' && intent.providerOperation === 'authorize') {
+    const told = await tellOfUnclearHold(runtime, tx, intent, actor, read.readId);
+    if (told !== undefined) return told;
+  }
   if (read.finding !== 'SUCCEEDED') {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
@@ -1467,6 +1478,35 @@ async function onReadKept(
       (await openUnlinkedItem(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
         actor,
       })),
+    resolved: true,
+  });
+}
+
+/**
+ * G-COM-005-15: a colleague's read, asked before a person confirmed that the wrong hold is gone, comes
+ * back after that and shows nothing. It is newer than the confirmed one, so it is no proof that the hold
+ * is gone, and it stands in the way of a new card. The payment ended and its items are closed, so
+ * without an item of its own the homeowner would wait and nobody would know. Closing it after a look at
+ * the provider lets a new card through. `undefined`: the payment still waits, with an open item, or a
+ * newer read is there.
+ */
+async function tellOfUnclearHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  readId: string,
+): Promise<AdvanceOutcome | undefined> {
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment?.state !== 'AUTH_FAILED') return undefined;
+  if ((await latestClosedCallRead(tx, intent.operationId))?.id !== readId) return undefined;
+  const open = (await itemsAboutRequest(runtime, tx, intent)).find((i) => i.status === 'OPEN');
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN' as const,
+    reconciliationItemId:
+      open?.id ??
+      (await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', { actor })),
     resolved: true,
   });
 }

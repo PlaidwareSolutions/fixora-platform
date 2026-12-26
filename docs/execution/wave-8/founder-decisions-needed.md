@@ -299,6 +299,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 - **Options.** (A) SSE notices through `@fixora/platform-realtime` that say "something changed", followed by an authoritative refetch; a reconnect always refetches; no polling interval is invented. (B) Polling at an interval the plan names. (C) Manual refresh only.
 - **Engineering recommendation.** A (FIX-OPSW-001 D7 already refused a timer as "an invented figure").
 - **Placeholder (superseded by the adoption; kept for the record).** C.
+- **Follow-up, not blocking, no owner question now (2026-12-25, review of #863).** A server notice for payment reads would let the payment's page read again by itself after "Check with the provider". Until then the page says to press Refresh.
 
 ### OD-W8-21 Policy administration mechanics (product mechanics; ADR-0010; outline A-6)
 
