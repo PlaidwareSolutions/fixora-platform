@@ -229,6 +229,11 @@ main .service-rows {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* a long word breaks inside its row when the text is enlarged */
+.rows .row-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .rows .row-text strong {
   font-size: 0.9375rem;
   font-weight: 700;
@@ -379,6 +384,19 @@ main .service-rows {
     font-size: 0.6875rem;
     line-height: 1.25rem;
     text-align: center;
+  }
+}
+/* high contrast: what is chosen and what an icon says keep a shape in the person's own colours */
+@media (forced-colors: active) {
+  .choices label:has(:checked) {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+  .has-dock li.bell > a::before,
+  .has-dock li.to-account > a::before {
+    background: LinkText;
+    forced-color-adjust: none;
   }
 }
 :root {

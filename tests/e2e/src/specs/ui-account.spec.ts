@@ -136,6 +136,70 @@ test('on a phone the header is the logo, the bell and the person; what left it i
   await expect(page).toHaveURL(/\/account$/);
 });
 
+test('in high contrast the chosen appearance and the header icons can be seen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, owner);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ forcedColors: 'active', colorScheme });
+    await page.goto('/account');
+    await page.getByRole('radio', { name: 'Dark' }).check();
+    const labels = await page
+      .locator('.choices label')
+      .evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
+    expect(labels).toHaveLength(3);
+    expect(labels[0]).toBe(labels[1]);
+    expect(labels[2]).not.toBe(labels[0]);
+    await page.goto('/support');
+    for (const name of ['Notifications', 'Open account']) {
+      const icon = await page.getByRole('link', { name }).evaluate((link) => {
+        const paint = getComputedStyle(link, '::before').backgroundColor;
+        return { paint, behind: getComputedStyle(link).backgroundColor };
+      });
+      expect(icon.paint, name).not.toBe(icon.behind);
+      expect(icon.paint, name).not.toBe('rgba(0, 0, 0, 0)');
+    }
+  }
+});
+
+test('with the text at 200% on the smallest phone nothing is wider than the window', async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await signIn(page, owner);
+  await page.goto('/account');
+  await expect(page.getByTestId('account-passport')).toBeVisible();
+  const wide = await page.evaluate(() => {
+    document.documentElement.style.fontSize = '200%';
+    return [...document.querySelectorAll('body *')]
+      .filter((one) => one.getBoundingClientRect().right > window.innerWidth + 0.5)
+      .map((one) => `${one.tagName} ${one.className.toString()} ${one.textContent.slice(0, 30)}`)
+      .concat(document.documentElement.scrollWidth > window.innerWidth ? ['page scrolls'] : []);
+  });
+  expect(wide).toEqual([]);
+});
+
+test('rows kept from before a failed read are labelled once and read again on one tap', async ({
+  page,
+}) => {
+  await signIn(page, owner);
+  await page.goto('/account');
+  await expect(page.getByTestId('account-passport')).toBeVisible();
+  await expect(page.locator('main').getByRole('link', { name: 'Household' })).toBeVisible();
+  const notice = page.getByTestId('stale-notice');
+  await expect(notice).toHaveCount(0);
+  await page.route('**/api/v1/**', (route) => route.abort());
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(notice).toHaveCount(1);
+  await page.unroute('**/api/v1/**');
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator('main').getByRole('link', { name: 'My homes' })).toContainText('2');
+});
+
 for (const chosen of ['Light', 'Dark'] as const) {
   test(`the Account page is accessible on a small phone, ${chosen} chosen against the device`, async ({
     page,
