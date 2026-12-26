@@ -5,7 +5,7 @@ import {
 import type { Database } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { type EventConsumer, consumeOnce } from '@fixora/platform-idempotency';
-import { type Logger, NOOP_TELEMETRY } from '@fixora/platform-observability';
+import { type Logger, NOOP_TELEMETRY, runWithContext } from '@fixora/platform-observability';
 import {
   EVENT_REDELIVERY_CONSUMER_UNKNOWN,
   EVENT_REDELIVERY_EVENT_NOT_FOUND,
@@ -66,17 +66,22 @@ export function createHomeLearning(options: {
       (c) => c.eventType === event.event_type && c.versions.includes(event.event_version),
     );
 
-  /** One attempt, as the runner makes it; a success closes the consumer's open failure record. */
+  /**
+   * One attempt, as the runner makes it: under the event's correlation, caused by the event; a
+   * success closes the consumer's open failure record.
+   */
   const attempt = (consumer: EventConsumer, event: Envelope) =>
-    database.transaction(async (tx) => {
-      const outcome = await consumeOnce(tx, { consumer: consumer.name, event }, async (inner) => {
-        const effect = await consumer.handle(inner, event);
-        if (refused === consumer.name) throw new Error('e2e: the forced projection failure');
-        return effect;
-      });
-      await resolveJobFailure(tx, jobType(consumer.name), event.event_id);
-      return outcome;
-    });
+    runWithContext({ correlation_id: event.correlation_id, causation_id: event.event_id }, () =>
+      database.transaction(async (tx) => {
+        const outcome = await consumeOnce(tx, { consumer: consumer.name, event }, async (inner) => {
+          const effect = await consumer.handle(inner, event);
+          if (refused === consumer.name) throw new Error('e2e: the forced projection failure');
+          return effect;
+        });
+        await resolveJobFailure(tx, jobType(consumer.name), event.event_id);
+        return outcome;
+      }),
+    );
 
   const record = (consumer: EventConsumer, event: Envelope, error: unknown, attempts: number) =>
     database.transaction((tx) =>

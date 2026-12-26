@@ -27,7 +27,18 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
-import { type World, STAFF, composeFor, newWorld, person } from './application.test-support.js';
+import {
+  type CommandHooks,
+  SEEN_BEFORE,
+  SETTLED_MEANWHILE,
+  type World,
+  STAFF,
+  composeFor,
+  endOf,
+  newWorld,
+  person,
+  twoPeople,
+} from './application.test-support.js';
 
 /**
  * G-COM-002-11 (b) (ADR-0019, amendment 2026-12-24, part B; `docs/implementation/G-COM-002-9-plan.md`)
@@ -56,6 +67,8 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
   let duringCall: (() => Promise<void>) | undefined;
   /** What happens elsewhere right after the command's own n-th transaction from now has committed. */
   let afterTransaction: { left: number; readonly work: () => Promise<unknown> } | undefined;
+  /** What happens elsewhere before the command's transaction that closes this item commits. */
+  let beforeClosing: { readonly itemId: string; readonly work: () => Promise<void> } | undefined;
 
   beforeEach(() => {
     world = newWorld();
@@ -63,6 +76,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     insideAtCall = [];
     duringCall = undefined;
     afterTransaction = undefined;
+    beforeClosing = undefined;
     const observed = (name: 'onboardPayee' | 'findPayees') => {
       const method = fake.payouts[name].bind(fake.payouts) as (...a: unknown[]) => unknown;
       return async (...args: unknown[]) => {
@@ -80,7 +94,21 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       findPayees: observed('findPayees'),
     }) as unknown as MarketplacePayoutProvider;
     const transaction: Database['transaction'] = async (work) => {
-      const value = await db().transaction(work);
+      const value = await db().transaction(async (tx) => {
+        const done = await work(tx);
+        if (beforeClosing !== undefined) {
+          const { rows: closed } = await tx.query(
+            "SELECT 1 FROM commerce.reconciliation_items WHERE id = $1 AND status = 'RESOLVED'",
+            [beforeClosing.itemId],
+          );
+          if (closed.length > 0) {
+            const { work: elsewhere } = beforeClosing;
+            beforeClosing = undefined;
+            await elsewhere();
+          }
+        }
+        return done;
+      });
       if (afterTransaction !== undefined && (afterTransaction.left -= 1) === 0) {
         const { work: elsewhere } = afterTransaction;
         afterTransaction = undefined;
@@ -101,6 +129,24 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
 
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
     inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+  const hooksOf = (itemId: string): CommandHooks => ({
+    duringCall: (work) => {
+      duringCall = work;
+    },
+    afterNextCommit: (work) => {
+      afterTransaction = { left: 1, work };
+    },
+    beforeClosing: (work) => {
+      beforeClosing = { itemId, work };
+    },
+  });
+  const isWaiting = async () =>
+    (
+      await rows(
+        "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%payee_onboarding_intents%'",
+      )
+    ).length > 0;
+
   const items = (company: string) =>
     rows<{
       id: string;
@@ -625,23 +671,45 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     expect((await appRejection(start(company))).code).toBe('COMMERCE_PAYEE_ONBOARDING_HELD');
   });
 
-  test('two people ask again at the same moment, eight times: one request, one account, one address', async () => {
+  test.each([
+    ['while the provider is asked', 'IN_PROGRESS'],
+    // the call record has the answer, but never the address (ADR-0019 PC-8)
+    ['after their own checks, once the first has finished', 'RECORDED'],
+    ['while the first is storing the answer', SETTLED_MEANWHILE],
+    ['after the first has finished', SEEN_BEFORE],
+  ] as const)(
+    'two people ask again, the second %s: one request, one account, one address',
+    async (when, told) => {
+      const one = await held();
+      fake.scripts.onboardPayee.script(account(one.reference));
+      const addresses: unknown[] = [];
+      const ask = async () => {
+        const answer = await one.recover('REPEAT');
+        if (answer.onboarding !== null) addresses.push(answer.onboarding);
+        return answer;
+      };
+      expect(await twoPeople(when, ask, hooksOf(one.itemId), isWaiting)).toEqual([
+        'RECORDED',
+        told,
+      ]);
+      // the lost first request, and one more
+      expect(fake.scripts.onboardPayee.callCount).toBe(2);
+      expect(addresses).toEqual([{ url: ADDRESS, valid_until: VALID_UNTIL.toISOString() }]);
+      await settled(one);
+    },
+  );
+
+  test('two people ask again at the same moment, eight times: every order is one of those four', async () => {
     for (let round = 0; round < 8; round += 1) {
       const one = await held();
       const before = fake.scripts.onboardPayee.callCount;
       fake.scripts.onboardPayee.script(account(one.reference));
-      const both = await Promise.allSettled([one.recover('REPEAT'), one.recover('REPEAT')]);
-      const said = both.map((end) =>
-        end.status === 'fulfilled'
-          ? end.value.result
-          : (end.reason as { details?: { reason?: string } }).details?.reason,
-      );
-      expect(said).toContain('RECORDED');
-      for (const word of said) expect(['RECORDED', 'IN_PROGRESS', 'RESOLVED']).toContain(word);
+      const both = await Promise.all([endOf(one.recover('REPEAT')), endOf(one.recover('REPEAT'))]);
+      expect(both).toContain('RECORDED');
+      both.splice(both.indexOf('RECORDED'), 1);
+      expect(['IN_PROGRESS', 'RECORDED', SETTLED_MEANWHILE, SEEN_BEFORE]).toContainEqual(both[0]);
+      expect(both).toHaveLength(1);
       expect(fake.scripts.onboardPayee.callCount - before).toBe(1);
-      expect(
-        both.filter((end) => end.status === 'fulfilled' && end.value.onboarding !== null),
-      ).toHaveLength(1);
       await settled(one);
     }
   });
