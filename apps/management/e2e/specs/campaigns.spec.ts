@@ -16,6 +16,7 @@ import {
   type Stubs,
   axe,
   expectConsoleErrors,
+  expectPickerFocus,
   signInWithEmailCode,
   signOut,
   stub,
@@ -355,6 +356,8 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await oneReady(page, 'Spring roof check', 'VALIDATED');
     await expect(page.getByTestId('validated-by')).toContainText(`account ${ME_ID.slice(0, 8)}`);
     await page.locator('#approve-reason').fill('Read the audience, agreed');
+    await expectPickerFocus(page.locator('#approve-date'));
+    await expectPickerFocus(page.locator('#approve-time'));
     // a run in the past is not sent
     await page.locator('#approve-date').fill('2020-01-01');
     await page.locator('#approve-time').fill('09:30');

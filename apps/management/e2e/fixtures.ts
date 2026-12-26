@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { type Page, expect, test as base } from '@playwright/test';
+import { type CDPSession, type Locator, type Page, expect, test as base } from '@playwright/test';
 import {
   type MeAnswer,
   type StaffSessionStubOptions,
@@ -154,6 +154,62 @@ export async function axe(page: Page): Promise<void> {
     results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`),
     'axe violations',
   ).toEqual([]);
+}
+
+/** Whether the picker button has a ring, which the page's own scripts cannot see: it is the browser's part. */
+async function buttonRing(cdp: CDPSession, field: Locator): Promise<string> {
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+  const id = await field.getAttribute('id');
+  type Node = typeof root;
+  const all = (node: Node): Node[] => [
+    node,
+    ...[...(node.children ?? []), ...(node.shadowRoots ?? [])].flatMap(all),
+  ];
+  const has = (node: Node, name: string, value: string | null): boolean =>
+    (node.attributes ?? []).some(
+      (a, i, list) => i % 2 === 0 && a === name && list[i + 1] === value,
+    );
+  const host = all(root).find((node) => has(node, 'id', id));
+  const button = (host === undefined ? [] : all(host)).find((node) =>
+    has(node, 'pseudo', '-webkit-calendar-picker-indicator'),
+  );
+  if (button === undefined) return 'not found';
+  const { computedStyle } = await cdp.send('CSS.getComputedStyleForNode', {
+    nodeId: button.nodeId,
+  });
+  const of = (name: string) => computedStyle.find((style) => style.name === name)?.value ?? '';
+  return of('outline-style') !== 'none' && parseFloat(of('outline-width')) > 0 ? 'ring' : 'no ring';
+}
+
+/**
+ * Tabs through a date or time field, whose parts and picker button are stops of their own: at each
+ * one the field shows the focus ring, and the button its own as well, which the browser draws
+ * (WCAG 2.4.7). On the button the field does not match `:focus`.
+ */
+export async function expectPickerFocus(field: Locator): Promise<void> {
+  await field.focus();
+  const cdp = await field.page().context().newCDPSession(field.page());
+  const stops = new Set<string>();
+  // a date and time field has the most: six parts and the button
+  for (let press = 0; press < 10; press += 1) {
+    const stop = await field.evaluate((el) => {
+      if (document.activeElement !== el) return undefined;
+      const { outlineStyle, outlineWidth } = getComputedStyle(el);
+      const ring = outlineStyle !== 'none' && parseFloat(outlineWidth) > 0 ? 'ring' : 'no ring';
+      return { part: el.matches(':focus'), ring };
+    });
+    if (stop === undefined) break;
+    stops.add(
+      stop.part
+        ? `part: field ${stop.ring}`
+        : `button: field ${stop.ring}, button ${await buttonRing(cdp, field)}`,
+    );
+    await field.page().keyboard.press('Tab');
+  }
+  await cdp.detach();
+  expect([...stops]).toEqual(['part: field ring', 'button: field ring, button ring']);
 }
 
 /**

@@ -41,6 +41,7 @@ import {
   onAppliedIntent,
   onIntentWithPerson,
   onOpenIntent,
+  tellOfChargedHold,
 } from './provider-webhook.js';
 import { type CommerceRuntime, requireDatabase } from './runtime.js';
 import { tellPersonOfUnmatched } from './unmatched-items.js';
@@ -479,7 +480,11 @@ async function decide(
     if (kept.fact.recordedAt.getTime() >= decision.now.getTime() - decision.margin) {
       return 'still_held'; // PC-7: normally joined within one run; nothing written yet
     }
-    const itemId = await itemOfKnownPayout(runtime, payouts, tx, kept, fact);
+    const itemId =
+      (await itemOfKnownPayout(runtime, payouts, tx, kept, fact)) ??
+      // told when it was received, or now that the hold is known
+      kept.fact.reconciliationItemId ??
+      (await tellOfChargedHold(runtime, tx, fact, kept.event, RUN));
     if (itemId !== undefined) return write('RECONCILIATION', { itemId });
     return awaiting('STILL_HELD');
   }

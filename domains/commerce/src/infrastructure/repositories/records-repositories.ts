@@ -1047,10 +1047,10 @@ export function createProviderEventRepository(): ProviderEventRepository {
       assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
       assertThat(input.operationIds.every(isUuid), operation, 'operationIds', 'lowercase uuids');
       assertThat(
-        isProviderReference(input.providerReference),
+        input.providerReference === null || isProviderReference(input.providerReference),
         operation,
         'providerReference',
-        'an opaque provider reference',
+        'an opaque provider reference or null',
       );
       const { rows } = await tx.query<
         FactRow & { readonly report_reference: string | null; readonly stored_at: Date }
@@ -1200,6 +1200,25 @@ export function createProviderEventRepository(): ProviderEventRepository {
           }),
         ),
       );
+    },
+
+    async findHoldRequestOfReference(tx: Transaction, input) {
+      const operation = 'findHoldRequestOfReference';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ readonly operation_id: string } & QueryRow>(
+        `SELECT i.operation_id
+           FROM commerce.provider_events e
+           JOIN commerce.provider_event_facts f ON f.provider_event_id = e.id
+           JOIN commerce.provider_call_intents i
+             ON i.operation_id IN (f.ask_operation_id, f.echoed_operation_id)
+          WHERE e.provider = $1 AND e.provider_object_reference = $2
+            AND f.subject = 'AUTHORIZATION' AND i.command = 'AuthorizePayment'
+          ORDER BY f.created_at, f.provider_event_id LIMIT 1`,
+        [input.provider, input.providerReference],
+      );
+      return rows[0]?.operation_id;
     },
 
     async findPayoutRequestOfReference(tx: Transaction, input) {
