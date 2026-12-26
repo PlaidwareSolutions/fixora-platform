@@ -8,16 +8,12 @@ import { type AppointmentView, stateCopy } from '../lib/appointments';
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { ROUTES } from '../lib/routes';
 import { type VisitsRead, useVisits } from '../lib/use-visits';
-import { tradeText } from '../lib/visits';
+import { type JobsRead, tradeText } from '../lib/visits';
 import { type Zone, UTC_ZONE, whenIn } from '../lib/zoned-time';
 import { StateView } from './state-view';
 
-const CLOCK = new Intl.DateTimeFormat('en-US', {
-  hour: 'numeric',
-  minute: '2-digit',
-  timeZone: 'UTC',
-  timeZoneName: 'short',
-});
+/** When this device read the visits: its own clock, as on the offers page. */
+const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /**
  * The server's window of an appointment, in the zone the server stated (FIX-TECH-020) or in UTC, or
@@ -124,12 +120,14 @@ export function ScheduleBlocked() {
 }
 
 /** Which zone the times are in, and how fresh the page is. */
-export function VisitsNote({ jobsRead }: { readonly jobsRead: boolean }) {
+export function VisitsNote({ jobs }: { readonly jobs: JobsRead }) {
   return (
     <p className="footnote" data-testid="pull-note">
-      {jobsRead
+      {jobs === 'read'
         ? "Times are in the time zone of each visit's area, or in UTC when Fixora states none."
-        : 'Times are in UTC: your job list, which states the time zones, could not be read.'}{' '}
+        : jobs === 'waiting'
+          ? 'Times are in UTC until your job list, which states the time zones, has been read.'
+          : 'Times are in UTC: your job list, which states the time zones, could not be read.'}{' '}
       This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
     </p>
   );
@@ -161,7 +159,7 @@ export function AppointmentsScreen() {
       </>
     );
   }
-  const { visits, jobsRead } = view.answer;
+  const { visits, jobs } = view.answer;
   return (
     <>
       {freshness}
@@ -198,7 +196,7 @@ export function AppointmentsScreen() {
           Set your availability
         </Link>
       </p>
-      <VisitsNote jobsRead={jobsRead} />
+      <VisitsNote jobs={jobs} />
     </>
   );
 }

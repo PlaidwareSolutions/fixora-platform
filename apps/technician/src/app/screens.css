@@ -227,14 +227,15 @@ main > h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0 0.75rem;
+  gap: 8px;
+  padding: 0 12px;
 }
 button.round {
   display: grid;
   place-items: center;
-  width: 3rem;
-  height: 3rem;
+  flex: none;
+  width: 48px;
+  height: 48px;
   padding: 0;
 }
 button.round::before {
@@ -249,13 +250,17 @@ button.round[data-way='back']::before {
   transform: rotate(-135deg);
 }
 button.plain-button {
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: normal;
   background: none;
   box-shadow: none;
   color: var(--accent);
 }
 .week-days {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* seven beside each other; with much larger text fewer, so no day lies over the next */
+  grid-template-columns: repeat(auto-fill, minmax(max(14.28%, 2.5rem), 1fr));
   margin: 0.5rem 0 0;
 }
 .week-days button {
@@ -318,4 +323,25 @@ button.plain-button {
 }
 .week-days button[data-other='true'][aria-pressed='true'] {
   color: var(--on-accent);
+}
+
+/* high contrast: the system's own colours say which day is chosen and which holds a visit */
+@media (forced-colors: active) {
+  .week-days button[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .week-days button[data-busy='true']::after {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+  .week-days button[aria-pressed='true'][data-busy='true']::after {
+    background: HighlightText;
+  }
+  .fact::before,
+  .state[data-icon]::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
 }

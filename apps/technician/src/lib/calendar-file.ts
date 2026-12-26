@@ -4,9 +4,9 @@
  * passes; the visit calendar passes no address, name or contact.
  */
 export interface CalendarEntry {
-  /** Stable for one visit, so importing a newer copy replaces the older one where a calendar allows. */
+  /** The same for every copy of one visit; a calendar that follows RFC 5545 then keeps one entry. */
   readonly uid: string;
-  /** Rises with every change of the visit (`SEQUENCE`). */
+  /** Rises from one copy to the next (`SEQUENCE`). */
   readonly sequence: number;
   readonly title: string;
   readonly description: string;

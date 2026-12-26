@@ -6,13 +6,15 @@ import {
   classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
+import { type ScheduleAnswer, loadAppointments } from './appointments';
+import { type JobView, loadMyJobs } from './jobs';
 import { POLL_INTERVAL_MS } from './offers';
 import { type Poller, createPoller } from './poller';
 import { isExpiredAnswer } from './use-load';
-import { type VisitsAnswer, loadVisits } from './visits';
+import { type VisitsAnswer, visitsOf } from './visits';
 
 export type VisitsPhase =
   | { readonly phase: 'loading' }
@@ -29,14 +31,24 @@ export interface VisitsRead {
 }
 
 interface Polled {
-  readonly answer: ApiResult<VisitsAnswer>;
+  readonly answer: ApiResult<ScheduleAnswer>;
   readonly correlationId: string;
 }
 
-/** The visits, polled while the page is visible (the TECH-002 pattern), for the schedule and the calendar. */
+type Listed =
+  | Exclude<VisitsPhase, { phase: 'ready' }>
+  | { readonly phase: 'ready'; readonly answer: ScheduleAnswer };
+
+/**
+ * The visits, polled while the page is visible (the TECH-002 pattern), for the schedule and the
+ * calendar. The appointments are shown as soon as they answer; the job list is read beside them and
+ * added when it arrives, and its last good answer is kept when a later read of it fails.
+ */
 export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
   const { api, session, reporter } = useServices();
-  const [view, setView] = useState<VisitsPhase>({ phase: 'loading' });
+  const [listed, setView] = useState<Listed>({ phase: 'loading' });
+  const [jobs, setJobs] = useState<readonly JobView[] | undefined>(undefined);
+  const [jobsFailed, setJobsFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const [failedAt, setFailedAt] = useState<number | null>(null);
@@ -47,10 +59,29 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
   }, []);
 
   useEffect(() => {
+    let live = true;
+    let reading = false;
+    const readJobs = async (correlationId: string): Promise<void> => {
+      if (reading) return;
+      reading = true;
+      try {
+        const own = await session.withRenewal(
+          () => loadMyJobs(api, correlationId),
+          isExpiredAnswer,
+        );
+        if (!live) return;
+        const known = own.ok && own.data.kind === 'jobs';
+        setJobsFailed(!known);
+        if (known) setJobs(own.data.jobs);
+      } finally {
+        reading = false;
+      }
+    };
     const load = async (): Promise<Polled> => {
       const { correlationId } = createCorrelation();
+      void readJobs(correlationId);
       const answer = await session.withRenewal(
-        () => loadVisits(api, correlationId),
+        () => loadAppointments(api, correlationId),
         isExpiredAnswer,
       );
       return { answer, correlationId };
@@ -86,10 +117,24 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      live = false;
       poller.stop();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [api, session, reporter, route]);
 
+  const view = useMemo<VisitsPhase>(
+    () =>
+      listed.phase !== 'ready'
+        ? listed
+        : {
+            phase: 'ready',
+            answer:
+              listed.answer.kind === 'refused'
+                ? { kind: 'refused' }
+                : visitsOf(listed.answer.appointments, jobs, jobsFailed ? 'failed' : 'waiting'),
+          },
+    [listed, jobs, jobsFailed],
+  );
   return { view, refresh, refreshing, updatedAt, failedAt };
 }

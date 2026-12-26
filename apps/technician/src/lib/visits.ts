@@ -1,14 +1,13 @@
-import type { ApiClient, ApiResult } from '@fixora/api-client';
-
-import { type AppointmentView, loadAppointments } from './appointments';
+import type { AppointmentView } from './appointments';
 import type { CalendarEntry } from './calendar-file';
-import { type JobView, loadMyJobs } from './jobs';
+import type { JobView } from './jobs';
 import { type Zone, UTC_ZONE, localDateKey, zoneOf } from './zoned-time';
 
 /**
  * A visit as the schedule and the calendar show it: the appointment, and what the technician's own
  * job list says of it (its trade, ZIP and time zone), which the appointment list does not carry. The
- * two are joined by the appointment the job names; a visit with no job keeps UTC and no trade.
+ * two are joined by the service request, which stays the same when a visit is moved; a visit with no
+ * job keeps UTC and no trade.
  */
 export interface Visit {
   readonly appointment: AppointmentView;
@@ -17,14 +16,16 @@ export interface Visit {
   readonly zone: Zone;
 }
 
+/** `waiting`: not answered yet; `failed`: never answered, so the visits show UTC and no trade. */
+export type JobsRead = 'waiting' | 'failed' | 'read';
+
 export type VisitsAnswer =
   | {
       readonly kind: 'visits';
       readonly visits: readonly Visit[];
       /** The zone "today" is read in: the next booked visit's, else a job's, else UTC. */
       readonly zone: Zone;
-      /** False when the job list could not be read: the visits then show UTC and no trade. */
-      readonly jobsRead: boolean;
+      readonly jobs: JobsRead;
     }
   | { readonly kind: 'refused' };
 
@@ -55,9 +56,9 @@ export function joinVisits(
   appointments: readonly AppointmentView[],
   jobs: readonly JobView[],
 ): readonly Visit[] {
-  const byAppointment = new Map(jobs.map((job) => [job.appointmentId, job]));
+  const byRequest = new Map(jobs.map((job) => [job.requestId, job]));
   return appointments.map((appointment) => {
-    const job = byAppointment.get(appointment.id);
+    const job = byRequest.get(appointment.requestId);
     return {
       appointment,
       tradeCode: job?.tradeCode ?? null,
@@ -67,24 +68,22 @@ export function joinVisits(
   });
 }
 
-/** One read of both lists. The appointments decide the answer; the jobs only add to it. */
-export async function loadVisits(
-  api: Pick<ApiClient, 'call'>,
-  correlationId: string,
-): Promise<ApiResult<VisitsAnswer>> {
-  const [mine, own] = await Promise.all([
-    loadAppointments(api, correlationId),
-    loadMyJobs(api, correlationId),
-  ]);
-  if (!mine.ok) return mine;
-  if (mine.data.kind === 'refused') return { ...mine, data: { kind: 'refused' } };
-  const jobs = own.ok && own.data.kind === 'jobs' ? own.data.jobs : undefined;
-  const visits = joinVisits(mine.data.appointments, jobs ?? []);
+/**
+ * The visits of the last good appointment list, with the last good job list added to it. The
+ * appointments alone decide what is shown: they never wait for the jobs, and a failed job read
+ * takes nothing away.
+ */
+export function visitsOf(
+  appointments: readonly AppointmentView[],
+  jobs: readonly JobView[] | undefined,
+  read: Exclude<JobsRead, 'read'>,
+): Extract<VisitsAnswer, { kind: 'visits' }> {
+  const visits = joinVisits(appointments, jobs ?? []);
   const zone =
     bookedVisits(visits).find((v) => v.zone.local)?.zone ??
     jobs?.map((job) => zoneOf(job.timeZone)).find((z) => z.local) ??
     UTC_ZONE;
-  return { ...mine, data: { kind: 'visits', visits, zone, jobsRead: jobs !== undefined } };
+  return { kind: 'visits', visits, zone, jobs: jobs === undefined ? read : 'read' };
 }
 
 /** "ELECTRICAL_GENERAL" reads "Electrical general": the server's trade code, humanised. */
@@ -97,10 +96,12 @@ export const COPY_WARNING =
   'If the visit changes or is cancelled, edit or delete this copy in your phone calendar.';
 
 /** What the calendar file says of a visit: the trade and the window. Never where or whose it is. */
-export function entryOf(visit: BookedVisit): CalendarEntry {
+export function entryOf(visit: BookedVisit, nowMs: number): CalendarEntry {
   return {
-    uid: `${visit.appointment.id}@fixora`,
-    sequence: visit.appointment.version,
+    // moving a visit makes a new appointment of the same request, whose version starts again: the
+    // request names the entry and the time of the copy orders it, so a later copy replaces this one
+    uid: `${visit.appointment.requestId}@fixora`,
+    sequence: Math.floor(nowMs / 1000),
     title: `Fixora • ${visit.tradeCode === null ? 'Visit' : tradeText(visit.tradeCode)}`,
     description:
       'Arrive inside this window. Check Fixora for changes or cancellation: this copy does not update by itself.',
