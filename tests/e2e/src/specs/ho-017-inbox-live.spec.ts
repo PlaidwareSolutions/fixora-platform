@@ -1,18 +1,18 @@
-import { randomUUID } from 'node:crypto';
-
 import type { Page } from '@playwright/test';
 
 import {
   API_ORIGIN,
-  CONTROL_ORIGIN,
   FIXTURE_SESSION_KEY,
   WEB_ORIGIN,
   api,
   createHouseholdFor,
   data,
+  deliverNotice as deliver,
+  ensureNoticeTemplate as ensureTemplate,
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  switchNoticesOn as switchOn,
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
@@ -45,60 +45,6 @@ async function signIn(page: Page, principal: TestPrincipal): Promise<void> {
     },
     [FIXTURE_SESSION_KEY, principal.token] as const,
   );
-}
-
-/** The person switches one in-app topic on through the real `updateCommunicationPreference`. */
-async function switchOn(principal: TestPrincipal, topic: string): Promise<void> {
-  const response = await fetch(
-    `${API_ORIGIN}/api/v1/me/communication-preferences/in_app/${topic}`,
-    {
-      method: 'PUT',
-      headers: {
-        authorization: `Bearer ${principal.token}`,
-        'content-type': 'application/json',
-        'idempotency-key': randomUUID(),
-      },
-      body: JSON.stringify({ enabled: true }),
-    },
-  );
-  expect(response.status, await response.text()).toBe(200);
-}
-
-/** One notice delivered through the real Engagement commands; answers its id and state. */
-async function deliver(
-  principal: TestPrincipal,
-  notificationType: string,
-): Promise<{ notification_id: string; state: string }> {
-  const response = await fetch(`${CONTROL_ORIGIN}/engagement/notices`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      token: principal.token,
-      notification_type: notificationType,
-      related_record_id: randomUUID(),
-    }),
-  });
-  expect(response.status).toBe(201);
-  return (await response.json()) as { notification_id: string; state: string };
-}
-
-/** The catalogue's wording, created once per database by a platform admin through the real route. */
-async function ensureTemplate(staff: TestPrincipal, templateKey: string): Promise<void> {
-  const made = await api(staff, 'POST', '/manage/message-template-versions', {
-    template_key: templateKey,
-    channel: 'IN_APP',
-    subject: 'An update from Fixora',
-    body: 'You have an update in Fixora.',
-  });
-  // a template that exists already needs its version (review m3): the wording is in place
-  const exists =
-    made.status === 400 &&
-    JSON.stringify((made.body.error as { details?: unknown } | undefined)?.details ?? {}).includes(
-      'expected_version',
-    );
-  if (made.status !== 201 && !exists) {
-    throw new Error(`createMessageTemplateVersion answered ${String(made.status)}`);
-  }
 }
 
 const inbox = async (principal: TestPrincipal): Promise<Inbox> =>
