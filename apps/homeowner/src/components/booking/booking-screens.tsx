@@ -44,7 +44,12 @@ function BookScreen({ caseId }: { readonly caseId: string }) {
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
-      <StateView state={state.state} reference={state.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={state.state}
+        reference={state.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Request a technician"
+      />
     );
   }
   if (offer === undefined) return <NoOfferView caseId={caseId} />;
@@ -103,6 +108,7 @@ function Booking({
           reference={state.outcome.failure.correlationId}
           alwaysRetry
           onRetry={reset}
+          pageHeading="Request a technician"
           retryAfterMs={state.outcome.retryAfterMs}
         />
       );
@@ -148,7 +154,8 @@ function Booking({
 
 function BookEntry() {
   const caseId = useSearchParams().get('case');
-  if (caseId === null || !isUuid(caseId)) return <StateView state="not_found" />;
+  if (caseId === null || !isUuid(caseId))
+    return <StateView state="not_found" pageHeading="Request a technician" />;
   return <BookScreen caseId={caseId} />;
 }
 
