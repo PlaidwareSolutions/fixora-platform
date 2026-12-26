@@ -339,6 +339,8 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A, for counsel to confirm together with F-3.
 - **Placeholder (nothing changes).** The text stays. Erasure stays switched off for real people.
 
+**Added 2026-12-25 (review of the FIX-OPSW-007 availability record).** Since the part-owner's decision of that day, the audit record of a change to a technician's working times also keeps the times before and after. After an erasure they stay beside the anonymous account id. FD-14 statement 3 speaks of internal ids only, and somebody who knows the schedule could match a pattern of times to a person. The rows stay as they are; counsel is asked about these times together with FD-14 F-3. Erasure is still switched off for real people, so nothing waits for this today.
+
 ### G-DATA-002-1 A migration whose commit reply is lost is logged as rolled back (lead item; raised by the review of pull request #786)
 
 - **Question.** When the connection is lost after PostgreSQL received the `COMMIT` of a migration, `db:migrate` logs `database migration failed and was rolled back`, although the migration may have been applied (`platform/database/src/migrations/runner.ts`). Older than that pull request. A rerun is safe: it reads the ledger, and a migration and its ledger row commit together.
