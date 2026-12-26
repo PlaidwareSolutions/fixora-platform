@@ -73,10 +73,10 @@ Set by the plan following the FIX-VS-001 to FIX-VS-005 records.
 
 ## Acceptance Criteria
 
-- [ ] CI run of the full chain passes, including duplicate and out-of-order delivery.
-- [ ] Every fact written from the job carries source, actor, observed time and status.
+- [x] CI run of the full chain passes, including duplicate and out-of-order delivery. Evidence: `apps/api/src/vs-008-twin-learning.integration.test.ts`, tests 1 (the chain), 2 (duplicates, all six consumers) and 3 (out of order, and a late replay).
+- [x] Every fact written from the job carries source, actor, observed time and status. Evidence: `apps/api/src/vs-008-twin-learning.integration.test.ts`, test 6 (every record of four jobs against its authority) and test 1.
 - [ ] Staging run passes; the homeowner sees the history and the updated facts.
-- [ ] Forced projection failure leaves the work order completed and ends in a recorded manual resolution.
+- [ ] Forced projection failure leaves the work order completed and ends in a recorded manual resolution. Proven in CI (the same suite, tests 4 and 5) and in the browser (`tests/e2e/src/specs/vs-008-twin-learning.spec.ts`, test 5); the Staging run of the plan's section 9 is left.
 - [ ] Completion record lists the evidence and the Phase I items carried by W7-C9.
 
 ## Tests

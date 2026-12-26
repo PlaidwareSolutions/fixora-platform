@@ -23,10 +23,12 @@ import {
   data,
   ensureFixtureZone,
   expect,
+  failProvider,
   mintPlatformAdmin,
   mintPrincipal,
   readyCase,
   registerFor,
+  restoreProvider,
   scriptSafety,
   test,
 } from '../harness/index.js';
@@ -114,6 +116,23 @@ const SCREENS: readonly Screen[] = [
     persona: 'none',
     path: () => '/support',
     marker: h1('Support'),
+  },
+  {
+    // the return of a provider sign-in, opened without one: the failure a person can be left on
+    page: '/auth/callback',
+    state: 'the sign-in could not be completed',
+    persona: 'none',
+    path: () => '/auth/callback?token=x',
+    marker: 'main [role="alert"][data-state]',
+    announces: true,
+  },
+  {
+    // a static page: what a suspended or closed account is sent to
+    page: '/account/restricted',
+    state: 'the account is restricted',
+    persona: 'none',
+    path: () => '/account/restricted',
+    marker: h1('Your account is restricted'),
   },
   // registered, nothing accepted yet; and not yet verified
   {
@@ -392,6 +411,14 @@ const SCREENS: readonly Screen[] = [
     announces: true,
   },
   {
+    page: '/diagnose/book',
+    state: 'refused: no such case',
+    persona: 'owner',
+    path: () => `/diagnose/book?case=${STRANGER}`,
+    marker: 'main [role="alert"][data-state]',
+    announces: true,
+  },
+  {
     page: '/maintenance',
     state: 'refused: not your home',
     persona: 'owner',
@@ -420,11 +447,7 @@ const SCREENS: readonly Screen[] = [
 
 const STRANGER = '0d0d0d0d-0000-4000-8000-00000000abcd';
 
-/**
- * The pages of this spec and of the service spec, and those registered as not reached (plan
- * section 4): together every `page.tsx` of the app.
- */
-export const NOT_REACHED = ['/account/restricted', '/auth/callback', '/diagnose/book'];
+/** With this spec's rows, every `page.tsx` of the app: none is left out (plan G-HO-020-3, closed). */
 const SERVICE_PAGES = [
   '/diagnose/request',
   '/service/[requestId]/scope',
@@ -533,7 +556,7 @@ test.describe('FIX-HO-020 accessibility baseline of the homeowner screens (no vi
     await expect(page.locator(screen.marker).first()).toBeVisible();
   }
 
-  test('the tables of the two specs and the registered gaps cover every page of the app', () => {
+  test('the tables of the two specs cover every page of the app', () => {
     const app = resolve(
       dirname(fileURLToPath(import.meta.url)),
       '../../../../apps/homeowner/src/app',
@@ -545,7 +568,7 @@ test.describe('FIX-HO-020 accessibility baseline of the homeowner screens (no vi
         if (entry.name !== 'page.tsx') return [];
         return [`/${relative(app, dir).split(sep).filter(Boolean).join('/')}`];
       });
-    const covered = new Set([...SCREENS.map((s) => s.page), ...SERVICE_PAGES, ...NOT_REACHED]);
+    const covered = new Set([...SCREENS.map((s) => s.page), ...SERVICE_PAGES]);
     expect([...covered].sort()).toEqual(pages(app).sort());
   });
 
@@ -585,6 +608,47 @@ test.describe('FIX-HO-020 accessibility baseline of the homeowner screens (no vi
       expect(await axe(page)).toEqual([]);
     });
   }
+
+  test('A1 to A5, A8 when a screen cannot be read: every signed-in page keeps one heading and says so in a live region', async ({
+    page,
+  }) => {
+    const w = world;
+    if (w === undefined) throw new Error('the world was not seeded');
+    // the real server, with its sign-in check unable to answer: every read of every page fails
+    const problems: string[] = [];
+    await signIn(page, w.owner.token);
+    await failProvider();
+    try {
+      const paths = new Map([
+        ...SCREENS.filter((s) => s.persona !== 'none').map((s) => [s.page, s.path(w)] as const),
+        ...SERVICE_PAGES.map(
+          (template) =>
+            [
+              template,
+              template === '/diagnose/request'
+                ? `/diagnose/request?request=${STRANGER}`
+                : template.replace('[requestId]', STRANGER),
+            ] as const,
+        ),
+      ]);
+      for (const [template, path] of paths) {
+        for (const viewport of [PHONE, DESKTOP]) {
+          await page.setViewportSize(viewport);
+          await page.goto(path);
+          await expect(page.locator('main [role="alert"][data-state]').first()).toBeVisible();
+          for (const found of [
+            ...(await axe(page)),
+            ...(await structural(page, viewport === PHONE)),
+            ...((await liveRegions(page)) === 0 ? ['A8 no live region'] : []),
+          ])
+            problems.push(`${template} at ${String(viewport.width)}: ${found}`);
+        }
+      }
+    } finally {
+      await restoreProvider();
+    }
+    expect(problems).toEqual([]);
+  });
 
   test('A8 status regions: every transient state (empty, refused, expired) is drawn in a live region', async ({
     page,
