@@ -91,37 +91,11 @@ export function DispatchWorkbenchBody({
           </section>
         </div>
         <div className="bench-main">
-          <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
-            <h2 id="actions-title">Actions</h2>
-            {notice === undefined ? null : <DispatchNotice refusal={notice} />}
-            {throughCase ? (
-              <p data-testid="take-over-through-case">
-                Take this request over in its case (linked below): propose the dispatch takeover
-                there, so that it is recorded on the case. The takeover is not offered here while a
-                case is linked.
-              </p>
-            ) : null}
-            {offers.length === 0 && !throughCase ? (
-              <p className="nothing-yet" data-testid="no-action">
-                No dispatch action is open for this request now.
-              </p>
-            ) : null}
-            {offers.map((action) => (
-              <DispatchDecision
-                key={`${action}:${String(request.version)}:${request.state}`}
-                context={context}
-                action={action}
-                version={request.version}
-                candidates={candidates}
-                workOrdersHidden={workOrders === 'not_permitted'}
-              />
-            ))}
-          </section>
           <section className="card" aria-labelledby="candidates-title" data-section="candidates">
             <h2 id="candidates-title">Candidates</h2>
             {candidates.length === 0 ? (
               <p className="nothing-yet" data-testid="candidates-none">
-                No candidate has been admitted.
+                No candidate is recorded.
               </p>
             ) : (
               <Records
@@ -163,6 +137,32 @@ export function DispatchWorkbenchBody({
                 ))}
               </ul>
             )}
+          </section>
+          <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
+            <h2 id="actions-title">Actions</h2>
+            {notice === undefined ? null : <DispatchNotice refusal={notice} />}
+            {throughCase ? (
+              <p data-testid="take-over-through-case">
+                Take this request over in its case (linked below): propose the dispatch takeover
+                there, so that it is recorded on the case. The takeover is not offered here while a
+                case is linked.
+              </p>
+            ) : null}
+            {offers.length === 0 && !throughCase ? (
+              <p className="nothing-yet" data-testid="no-action">
+                No dispatch action is open for this request now.
+              </p>
+            ) : null}
+            {offers.map((action) => (
+              <DispatchDecision
+                key={`${action}:${String(request.version)}:${request.state}`}
+                context={context}
+                action={action}
+                version={request.version}
+                candidates={candidates}
+                workOrdersHidden={workOrders === 'not_permitted'}
+              />
+            ))}
           </section>
         </div>
         <div className="bench-more">

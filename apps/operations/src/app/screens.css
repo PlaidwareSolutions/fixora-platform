@@ -460,6 +460,7 @@ main .bench-facts dd ul {
   color: var(--quiet-text);
 }
 .confirm-step {
+  display: block;
   margin: 0.75rem 0 0;
   padding: 0.875rem 1rem;
   border: 1px solid var(--field-line);
