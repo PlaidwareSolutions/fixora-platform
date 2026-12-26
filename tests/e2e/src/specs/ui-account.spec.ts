@@ -174,7 +174,10 @@ test('with the text at 200% on the smallest phone nothing is wider than the wind
     document.documentElement.style.fontSize = '200%';
     return [...document.querySelectorAll('body *')]
       .filter((one) => one.getBoundingClientRect().right > window.innerWidth + 0.5)
-      .map((one) => `${one.tagName} ${one.className.toString()} ${one.textContent.slice(0, 30)}`)
+      .map(
+        (one) =>
+          `${one.tagName} ${one.getAttribute('class') ?? ''} ${one.textContent.slice(0, 30)}`,
+      )
       .concat(document.documentElement.scrollWidth > window.innerWidth ? ['page scrolls'] : []);
   });
   expect(wide).toEqual([]);
