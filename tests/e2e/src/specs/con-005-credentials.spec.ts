@@ -170,6 +170,7 @@ test('AC: the list shows the server status words, a rejected credential shows it
 
   // a blank form sends nothing
   await openForm(page);
+  await expect(page.getByTestId('code-hint')).toBeVisible();
   await checkAccessibility();
   await page.getByRole('button', { name: 'Submit credential' }).click();
   await expect(page.getByTestId('problem-code')).toBeVisible();

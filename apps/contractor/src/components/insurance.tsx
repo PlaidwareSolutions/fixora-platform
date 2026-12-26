@@ -24,7 +24,7 @@ import { useCommand, useLoad } from '../lib/use-server';
 import { codeWords } from '../lib/words';
 import { HeldCodes, UPLOADABLE, type UploadState, UploadControl } from './credentials';
 import { OrganizationView } from './organization-view';
-import { AddPanel, More, PageHead, RefusedPage } from './page';
+import { AddPanel, PageHead, RefusedPage } from './page';
 import { StateView, type ViewState } from './state-view';
 
 /**
@@ -222,9 +222,9 @@ export function InsurancePanel({ contractorId }: { readonly contractorId: string
             : undefined
         }
       />
-      <More summary="A record counts only when it shows Verified" testId="insurance-note">
-        <p>{INSURANCE_NOTE}</p>
-      </More>
+      <p className="notice" data-testid="insurance-note">
+        {INSURANCE_NOTE}
+      </p>
       {uploadOffered || records.length === 0 ? null : (
         <p className="help" data-testid="upload-off">
           {UPLOAD_OFF_NOTE}

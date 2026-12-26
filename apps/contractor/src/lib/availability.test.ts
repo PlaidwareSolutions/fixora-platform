@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { inStartOrder, windowText } from './availability';
+import { inStartOrder, windowParts } from './availability';
+
+/** A window as the screen reads: its start, then its end. */
+const windowText = (startsAt: string, endsAt: string): string | undefined => {
+  const parts = windowParts(startsAt, endsAt);
+  return parts === undefined ? undefined : `${parts.start} ${parts.end}`;
+};
 
 describe('availability text (FIX-CON-008)', () => {
   it('writes a same-day window once and a multi-day window in full, in UTC', () => {

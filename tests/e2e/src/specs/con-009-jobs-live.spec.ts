@@ -213,7 +213,7 @@ test.describe.serial('the job report against the real server', () => {
       page.getByRole('table', { name: 'Assignments' }).getByRole('rowheader', { name: 'Live now' }),
     ).toBeVisible();
     await expect(page.getByTestId('report-read-at')).toHaveText(
-      /^Counted at [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M UTC\.$/,
+      /^Updated [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2} [AP]M UTC\.$/,
     );
     await expect(page.getByTestId('nothing-yet')).toHaveCount(0);
     await expect(page.locator('main input, main form, main textarea')).toHaveCount(0);

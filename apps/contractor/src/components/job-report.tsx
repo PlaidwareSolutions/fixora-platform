@@ -132,14 +132,14 @@ export function JobReportView({ report }: { readonly report: JobReport }) {
 
 /**
  * The read time, in a live region that stays mounted across loads (review fix round MINOR-3): empty
- * while counting or after a failure, filled when an answer arrives, so "Count again" is announced.
+ * while counting or after a failure, filled when an answer arrives, so "Refresh" is announced.
  */
 export function ReadAt({ report }: { readonly report: JobReport | undefined }) {
   return (
     <p role="status" aria-live="polite" data-testid="report-read-at">
       {report === undefined ? null : (
         <>
-          Counted at <time dateTime={report.asOf}>{report.readAt}</time>.
+          Updated <time dateTime={report.asOf}>{report.readAt}</time>.
         </>
       )}
     </p>
@@ -219,7 +219,7 @@ function JobReportBody({ contractorId }: { readonly contractorId: string }) {
         <ReadAt report={display.kind === 'report' ? display.report : undefined} />
         {display.kind === 'report' ? (
           <button type="button" className="secondary" onClick={retry}>
-            Count again
+            Refresh
           </button>
         ) : null}
       </div>

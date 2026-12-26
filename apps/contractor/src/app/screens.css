@@ -789,6 +789,24 @@ main a.row-link {
     forced-color-adjust: none;
   }
 }
+/* a window that does not fit one line breaks between its start and its end, never inside a time */
+.windows > li > span {
+  display: inline-block;
+}
+/* a long reference: short until it is opened, then whole, by touch and by keyboard */
+.payouts details.reference {
+  margin: 0;
+}
+.payouts details.reference > summary {
+  min-width: 44px;
+  margin: -0.75rem 0;
+}
+.payouts details.reference > code {
+  display: block;
+  margin-top: 0.5rem;
+  color: var(--text);
+  user-select: all;
+}
 /* the rows at zero open on request */
 .show-all {
   margin-top: 0.75rem;

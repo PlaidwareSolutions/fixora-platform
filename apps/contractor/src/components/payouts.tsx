@@ -32,7 +32,7 @@ import { StateView } from './state-view';
  * the company, each with its status in words and the amount paid out, from one server read, and a
  * CSV export of exactly those rows. **No payout action of any kind**: the only controls are "Export
  * CSV" (a file made in the browser from the answer on screen, offered only while it is current) and
- * "Check with Fixora again" (a read). The report is read on open, on reconnect and by hand; a report
+ * "Refresh" (a read). The report is read on open, on reconnect and by hand; a report
  * that is not current stays on screen marked "Not current" with the time Fixora answered, and its
  * export is withdrawn. Nothing is written to the device. The views are pure so the unit tests render
  * them directly.
@@ -103,8 +103,12 @@ export function PayoutTable({ report }: { readonly report: PayoutReport }) {
                 <time dateTime={row.statusChangedAt}>{row.statusChangedText}</time>
               </td>
               <td>
-                {/* the whole reference is in the export */}
-                <code title={row.workOrderId}>{shortId(row.workOrderId)}</code>
+                <details className="more reference" data-testid="work-order-reference">
+                  <summary>
+                    <code>{shortId(row.workOrderId)}</code>
+                  </summary>
+                  <code>{row.workOrderId}</code>
+                </details>
               </td>
             </tr>
           ))}
@@ -192,7 +196,7 @@ export function PayoutsBody({
                 disabled={display.kind === 'stale' && display.reason === 'checking'}
                 onClick={onRetry}
               >
-                Check with Fixora again
+                Refresh
               </button>
               {display.kind === 'current' && report.rows.length > 0 ? (
                 <button

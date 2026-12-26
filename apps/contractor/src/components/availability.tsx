@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
-import { inStartOrder, windowText } from '../lib/availability';
+import { inStartOrder, windowParts } from '../lib/availability';
 import { offersSection } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
@@ -47,11 +47,20 @@ export function WindowList({
   }
   return (
     <ul className="windows" aria-label="Availability windows">
-      {inStartOrder(windows).map((window) => (
-        <li key={`${window.starts_at}|${window.ends_at}`} data-testid="window">
-          {windowText(window.starts_at, window.ends_at) ?? 'Window unreadable'}
-        </li>
-      ))}
+      {inStartOrder(windows).map((window) => {
+        const parts = windowParts(window.starts_at, window.ends_at);
+        return (
+          <li key={`${window.starts_at}|${window.ends_at}`} data-testid="window">
+            {parts === undefined ? (
+              'Window unreadable'
+            ) : (
+              <>
+                <span>{parts.start}</span> <span>{parts.end}</span>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

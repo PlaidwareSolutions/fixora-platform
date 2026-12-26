@@ -174,9 +174,7 @@ test('AC: while the report is read the screen says so, then shows exactly the co
   await expect(byState).toHaveCount(15);
   await expect(countOf(page, 'Scheduled')).toHaveText('1');
   await expect(countOf(page, 'Closed')).toHaveText('5');
-  await expect(page.getByTestId('report-read-at')).toHaveText(
-    'Counted at Nov 27, 2026, 2:05 PM UTC.',
-  );
+  await expect(page.getByTestId('report-read-at')).toHaveText('Updated Nov 27, 2026, 2:05 PM UTC.');
   // nothing derived: no total, share or ranking appears beside the counts
   await expect(page.locator('main')).not.toContainText(/total|%|rank|score|average/i);
   await checkAccessibility();
@@ -242,7 +240,7 @@ test('AC: the server failing the report (the 500 of the technician-row bound) sh
   await checkAccessibility();
 });
 
-test('AC: a failed "Count again" shows the error, and none of the earlier counts', async ({
+test('AC: a failed "Refresh" shows the error, and none of the earlier counts', async ({
   page,
   checkAccessibility,
 }) => {
@@ -256,7 +254,7 @@ test('AC: a failed "Count again" shows the error, and none of the earlier counts
   await signIn(page);
   await page.goto('/jobs');
   await expect(counts(page)).toHaveCount(20);
-  await page.getByRole('button', { name: 'Count again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.locator('main [data-state="unavailable"]')).toBeVisible();
   await expect(counts(page)).toHaveCount(0);
   // the live region stays, empty: no earlier read time is shown
@@ -346,7 +344,7 @@ test('AC: a technician-role member has no Jobs entry, sees the report is not ava
   expect(seen).toEqual([]);
 });
 
-test('review MINOR-3: "Count again" is announced in the same polite region, and the time is machine-readable', async ({
+test('review MINOR-3: "Refresh" is announced in the same polite region, and the time is machine-readable', async ({
   page,
   checkAccessibility,
 }) => {
@@ -360,13 +358,13 @@ test('review MINOR-3: "Count again" is announced in the same polite region, and 
   await signIn(page);
   await page.goto('/jobs');
   const region = page.getByTestId('report-read-at');
-  await expect(region).toHaveText('Counted at Nov 27, 2026, 2:05 PM UTC.');
+  await expect(region).toHaveText('Updated Nov 27, 2026, 2:05 PM UTC.');
   await expect(region).toHaveAttribute('role', 'status');
   await expect(region).toHaveAttribute('aria-live', 'polite');
   await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:05:09.000Z');
   const before = await region.elementHandle();
-  await page.getByRole('button', { name: 'Count again' }).click();
-  await expect(region).toHaveText('Counted at Nov 27, 2026, 2:07 PM UTC.');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(region).toHaveText('Updated Nov 27, 2026, 2:07 PM UTC.');
   await expect(region.locator('time')).toHaveAttribute('datetime', '2026-11-27T14:07:30.000Z');
   // the same live region, never remounted, so assistive technology announces the new answer
   expect(await before.evaluate((node) => node.isConnected)).toBe(true);
@@ -390,7 +388,7 @@ test('review MINOR-1: the screen reports job_report_viewed once, with exactly ki
   });
   await page.goto('/jobs');
   await expect(counts(page)).toHaveCount(20);
-  await page.getByRole('button', { name: 'Count again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(counts(page)).toHaveCount(20);
   await expect
     .poll(() => reports.filter((r) => JSON.stringify(r).includes('job_report_viewed')))
@@ -419,7 +417,7 @@ test.describe('for a viewer in Chicago', () => {
     await signIn(page);
     await page.goto('/jobs');
     await expect(page.getByTestId('report-read-at')).toHaveText(
-      'Counted at Nov 27, 2026, 8:05 AM CST.',
+      'Updated Nov 27, 2026, 8:05 AM CST.',
     );
     // shown: the live count and the one state with work; nothing is dropped from the page
     await expect(counts(page)).toHaveCount(20);

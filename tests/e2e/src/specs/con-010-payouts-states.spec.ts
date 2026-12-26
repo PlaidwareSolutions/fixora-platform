@@ -147,6 +147,11 @@ test('AC: every payout state in words with the amount paid out; the screen deriv
     'The payout did not go through. Contact Fixora support',
   ]);
   await expect(page.getByTestId('payout-amount').first()).toHaveText('82.00 USD');
+  // the whole work order reference opens in place, by keyboard as by touch
+  const reference = page.getByTestId('work-order-reference').first();
+  await expect(reference.getByText(id(1, '6'))).toBeHidden();
+  await reference.locator('summary').press('Enter');
+  await expect(reference.getByText(id(1, '6'))).toBeVisible();
   await expect(page.getByTestId('payouts-current')).toContainText('Dec 1, 2026, 2:05 PM UTC');
   await expect(page.locator('main')).not.toContainText(/total|fee|share|%/i);
   await checkAccessibility();
@@ -222,7 +227,7 @@ test('AC: a failed re-read keeps the report marked "Not current" and withdraws t
   await signIn(page);
   await page.goto('/payouts');
   await expect(rows(page)).toHaveCount(7);
-  await page.getByRole('button', { name: 'Check with Fixora again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   const stale = page.getByTestId('payouts-stale');
   await expect(stale).toHaveAttribute('data-reason', 'read_failed');
   await expect(stale).toContainText('Not current.');
@@ -231,7 +236,7 @@ test('AC: a failed re-read keeps the report marked "Not current" and withdraws t
   await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);
   await expect(page.getByTestId('payouts-live')).toHaveText('The report is not current.');
   await checkAccessibility();
-  await page.getByRole('button', { name: 'Check with Fixora again' }).click();
+  await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByTestId('payouts-current')).toBeVisible();
   await expect(stale).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();

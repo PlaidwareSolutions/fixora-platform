@@ -51,6 +51,14 @@ describe('the payouts screen (FIX-CON-010)', () => {
     expect(markup).toContain('data-testid="payouts-export"');
   });
 
+  it('a work order shows its short reference and opens to the whole one, not only on hover', () => {
+    const markup = body({ kind: 'current', report: report([row]) });
+    expect(markup).toMatch(
+      new RegExp(`<summary><code>66666666</code></summary><code>${row.work_order_id}</code>`),
+    );
+    expect(markup).not.toContain('title=');
+  });
+
   it('a state newer than this app reads as words with its code, and the rest of the report stays (D-10)', () => {
     const markup = body({
       kind: 'current',

@@ -195,10 +195,10 @@ describe('review fix round (FIX-CON-009 Part 2, PR #478)', () => {
     expect(shown).toContain('role="status"');
     expect(shown).toContain('aria-live="polite"');
     expect(shown).toContain(
-      'Counted at <time dateTime="2026-11-27T14:05:09.123Z">Nov 27, 2026, 2:05 PM UTC</time>.',
+      'Updated <time dateTime="2026-11-27T14:05:09.123Z">Nov 27, 2026, 2:05 PM UTC</time>.',
     );
     const empty = renderToStaticMarkup(<ReadAt report={undefined} />);
     expect(empty).toContain('aria-live="polite"');
-    expect(empty).not.toContain('Counted at');
+    expect(empty).not.toContain('Updated');
   });
 });

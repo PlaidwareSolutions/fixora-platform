@@ -66,24 +66,6 @@ export function Empty({
   );
 }
 
-/** An explanation not everybody needs; its summary already says the essential part. */
-export function More({
-  summary,
-  testId,
-  children,
-}: {
-  readonly summary: string;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <details className="more" data-testid={testId}>
-      <summary>{summary}</summary>
-      {children}
-    </details>
-  );
-}
-
 /**
  * A form that adds to the list above it, closed until asked for, so the list is what the page shows.
  * The form stays mounted and keeps its input when the panel is closed again.

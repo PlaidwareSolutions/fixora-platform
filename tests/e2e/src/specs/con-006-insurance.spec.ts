@@ -172,6 +172,8 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await expect(page.getByTestId('insurance-expiry')).toHaveText('expires Jan 1, 2001');
   // the app computes no expiry state: the status is the server's
   await expect(page.getByTestId('insurance-status')).toHaveText('Submitted');
+  // in the open: a person sees it without opening anything
+  await expect(page.getByTestId('insurance-note')).toBeVisible();
   await expect(page.getByTestId('insurance-note')).toContainText('has not published');
   await checkAccessibility();
 
