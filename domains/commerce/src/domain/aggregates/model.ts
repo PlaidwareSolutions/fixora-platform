@@ -888,6 +888,14 @@ export interface ProviderEventRepository {
       readonly holdReferences: readonly string[];
     },
   ): Promise<boolean>;
+  /**
+   * G-COM-005-30: whether a recorded dispute names one of these provider objects as the charge it
+   * disputes. Only a charge can be disputed, so the object was charged; whatever became of the dispute.
+   */
+  isDisputedCharge(
+    tx: Transaction,
+    input: { readonly provider: string; readonly references: readonly string[] },
+  ): Promise<boolean>;
   /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
   hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
   /** By the `commerce.provider_events` row id. */

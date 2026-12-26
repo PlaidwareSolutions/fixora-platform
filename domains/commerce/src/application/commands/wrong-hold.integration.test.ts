@@ -218,15 +218,20 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       /** What the report is about: the hold, or a charge of it. */
       readonly subject?: 'AUTHORIZATION' | 'CAPTURE';
       readonly outcome?: 'CONFIRMED' | 'DECLINED';
+      /** The homeowner's bank disputes a charge of this reference: the dispute has its own. */
+      readonly disputes?: string;
     } = {},
   ) {
     const eventId = `evt_${randomUUID().slice(0, 12)}`;
     const verified = await verifiedPaymentWebhook(
       eventId,
       paymentWebhookData({
-        subject: over.subject ?? 'AUTHORIZATION',
+        subject: over.disputes === undefined ? (over.subject ?? 'AUTHORIZATION') : 'DISPUTE',
         outcome: over.outcome ?? 'CONFIRMED',
         providerReference: over.reference ?? of.hold,
+        ...(over.disputes === undefined
+          ? {}
+          : { dispute: { stage: 'OPENED' as const, disputedReference: over.disputes } }),
         amount: over.amount === undefined ? wrong(of) : over.amount,
         occurredAt: REPORTED,
         ...(over.joined === false ? {} : { operationId: of.ask.operationId }),
@@ -712,6 +717,72 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
       await sweepLater();
       expect(await told(of)).toHaveLength(1);
+    });
+
+    /** G-COM-005-30: only a dispute says that the hold was charged. It names the hold, no request. */
+    const disputed = (of: Asked, disputes = of.hold, over: Parameters<typeof report>[1] = {}) =>
+      report(of, {
+        disputes,
+        reference: `dp_${randomUUID().slice(0, 12)}`,
+        joined: false,
+        ...over,
+      });
+
+    test.each([
+      ['before the read', false],
+      ['before the read', true],
+      ['after the read', false],
+      ['after the read', true],
+    ] as const)(
+      'G-COM-005-30: a dispute names the hold %s (own answer lost: %s): the payment cannot end, no new card, and its alert stays',
+      async (when, lost) => {
+        const of = lost ? await lostAnswer() : await wronglyHeld();
+        if (when === 'before the read') await disputed(of);
+        const read = await look(of, shows(of, 'DECLINED'));
+        if (when === 'after the read') await disputed(of);
+        expect(await refused(of, () => confirm(of, read.id))).toBe('CHARGE_REPORTED');
+        expect((await appRejection(asked(of.job))).code).toBe('COMMERCE_LIVE_PAYMENT_EXISTS');
+        const open = (await kindsOf(of)).filter((kind) => kind.endsWith(':OPEN'));
+        expect(open).toHaveLength(1);
+        const error = await appRejection(closeItem(of, (open[0] ?? '').split(':')[0] ?? ''));
+        expect(error.details).toMatchObject({ reason: lost ? 'INTENT_OPEN' : 'REQUEST_STUCK' });
+      },
+    );
+
+    test('G-COM-005-30: the dispute comes after the payment ended: no new card is held', async () => {
+      for (const lost of [false, true]) {
+        const of = lost ? await lostAnswer() : await wronglyHeld();
+        const read = await look(of, shows(of, 'DECLINED'));
+        await confirm(of, read.id);
+        await disputed(of);
+        const holds = fake.scripts.authorize.callCount;
+        expect((await appRejection(asked(of.job))).details).toMatchObject({
+          precondition: 'EARLIER_REQUEST_UNDECIDED',
+        });
+        expect(fake.scripts.authorize.callCount).toBe(holds);
+      }
+    });
+
+    test('G-COM-005-30: the dispute comes after the new card was entered and before it is sent: nothing is held', async () => {
+      const of = await wronglyHeld();
+      const read = await look(of, shows(of, 'DECLINED'));
+      await confirm(of, read.id);
+      const again = await asked(of.job);
+      await disputed(of);
+      const holds = fake.scripts.authorize.callCount;
+      await app.providerCalls.advance(again.ask);
+      expect(fake.scripts.authorize.callCount).toBe(holds);
+      expect((await paymentOf(again.paymentId)).state).not.toBe('AUTHORIZED');
+    });
+
+    test('G-COM-005-30: a dispute of another charge, or one the provider declined, stops nothing', async () => {
+      const of = await wronglyHeld();
+      await disputed(of, 'pi_somebody_else');
+      await disputed(of, of.hold, { outcome: 'DECLINED' });
+      const read = await look(of, shows(of, 'DECLINED'));
+      await confirm(of, read.id);
+      expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+      await expect(asked(of.job)).resolves.toBeDefined();
     });
 
     test('a report that the charge was declined, or about another hold, stops nothing', async () => {

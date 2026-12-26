@@ -1296,6 +1296,20 @@ Example: staff refund $50, and Stripe answers that it did not take the request. 
 
 **Today:** only a person's `READ` (`ReconcilePayment`) sends such a request again; the background job and a repeated key do not. The checks before a send (the job, reports, earlier requests, what may still be refunded) apply, but none looks at the time. The page tells staff to look at the provider first when the first try is older than 24 hours. A payout, a customer record and a company account have a limit: 23 hours from the first claim, checked in the claim by the database's clock. **Remedy, not built:** the same limit for these three requests, and a rule for what ends such a request after it. Owner: the lead.
 
+### G-COM-005-30 A new card could be held although a dispute showed that the wrong hold was charged (lead item; found by the join of #826, 2026-12-25). **Built 2026-12-25 for test money.**
+
+Example: Fixora asks for $300, the provider holds $280, and that hold is charged. The homeowner's bank disputes the $280, and only the dispute reaches Fixora. A read then shows the hold as cancelled. Until now staff could end the payment, and the homeowner could enter a card again: two charges for one job were possible.
+
+**Now:** a dispute that names the wrong hold counts as a report that it was charged (G-COM-005-15). The payment cannot end (`CHARGE_REPORTED`), no new card is held for the job, and the last alert about the hold stays open. Recommended option taken under the part-owner's standing instruction; for test money only, looked at again before live keys.
+
+**Still open, before live keys:**
+
+- The dispute comes after the payment ended. No new card is held, but the payment itself shows no alert. A person finds the dispute as an unmatched one, about a day later, and may close that item.
+- The dispute comes after the new card was sent to the provider: G-COM-005-24.
+- The dispute names no payment of the provider's, only the charge made from it (Stripe's `ch_`): Fixora does not recognise the hold.
+
+Owner: the lead.
+
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
 Not a founder decision by itself. Under OD-W6-03 the card is held at on-site scope confirmation and a named staff member captures later; Stripe's card-not-present holds are valid for 7 days (evidence table criterion 2), after which Stripe cancels the PaymentIntent (`payment_intent.canceled`). The port has no subject for a released or lapsed hold, and Commerce has no rule for it (ADR-0021 SC-6, "not mapped yet"). **Placeholder (fails closed):** a hold that lapses creates no fact; a capture attempted on a lapsed hold is refused by Stripe and answered as the port maps it (ADR-0021 SC-8), never as success; every such refusal reaches a person through a reconciliation item (OD-W6-25 A); nothing re-authorizes on its own. **Remedy:** a port subject or outcome for a released hold, a Commerce rule for what follows (re-authorize with the homeowner present, or a person), and the event mapped, decided with Commerce before any environment composes the provider. Owner: the lead.

@@ -132,7 +132,7 @@ The payment waits for its hold (`AUTHORIZATION_PENDING`), and the provider shows
 If the page says no, it says why in words. The codes below are the server's:
 
 - **`NOTHING_TO_CONFIRM`:** the hold is still there, or Fixora could not see it. Go back to step 1.
-- **`CHARGE_REPORTED`:** the provider reported that this hold was charged, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
+- **`CHARGE_REPORTED`:** the provider reported that this hold was charged, or that the customer's bank disputes it, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
 - **`REPORT_DISAGREES`:** the provider reported the hold after you asked. Ask again and confirm the new read.
 - **`SECOND_PERSON_NEEDED`:** you closed an alert about conflicting answers on this request. Somebody else confirms.
 - **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.

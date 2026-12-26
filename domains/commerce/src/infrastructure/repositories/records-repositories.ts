@@ -993,6 +993,29 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.found === true;
     },
 
+    async isDisputedCharge(tx: Transaction, input) {
+      const operation = 'isDisputedCharge';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        input.references.every(isProviderReference),
+        operation,
+        'references',
+        'opaque provider references',
+      );
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+            WHERE f.subject = 'DISPUTE' AND f.outcome <> 'DECLINED'
+              AND e.provider = $1 AND f.disputed_reference = ANY($2::text[])
+         ) AS found`,
+        [input.provider, [...input.references]],
+      );
+      return rows[0]?.found === true;
+    },
+
     async hasReportOfCall(tx: Transaction, operationId) {
       const operation = 'hasReportOfCall';
       assertTransaction(tx, operation);
