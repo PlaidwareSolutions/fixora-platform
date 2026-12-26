@@ -36,6 +36,7 @@ import {
   sessionAs,
   startIdentityApi,
 } from './test-support/identity-api.js';
+import { keptKeyShapes } from './test-support/kept-secrets.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
 /**
@@ -169,7 +170,7 @@ const answer = (r: CallResult) =>
     r.headers.get('idempotency-replayed'),
   ]);
 
-describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor kinds)', () => {
+describe('FIX-COM-005 the Commerce authorization matrix (33 routes x 16 actor kinds)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
@@ -732,6 +733,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor ki
       allow: { who: ['staff'], status: 202 },
     },
     {
+      operationId: 'checkPaymentDisputes',
+      permission: 'payment.reconcile',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: (s) => `/manage/payments/${s.paymentId}/disputes/check`,
+      body: (s) => ({ ...versioned(s), reason: 'matrix' }),
+      // never a member of the payee company, as the resolver; this payment has no dispute to check
+      allow: { who: ['staff'], status: 409, code: 'COMMERCE_RECONCILIATION_NOT_APPLICABLE' },
+    },
+    {
       // G-COM-005-9: one more read of a capture whose amount differs; this payment has none
       operationId: 'checkCaptureAgain',
       permission: 'payment.reconcile',
@@ -866,6 +879,18 @@ describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor ki
       allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYEE_NOT_FOUND' },
     },
     {
+      // G-COM-002-11 (a): another setup address for a company that has its account
+      operationId: 'renewPayeeOnboardingAddress',
+      permission: 'payee.onboard',
+      staff: true,
+      method: 'POST',
+      recent: true,
+      stage: 'CREATED',
+      path: () => `/manage/payees/${randomUUID()}/onboarding-address`,
+      body: () => ({ reason: 'matrix' }),
+      allow: { who: STAFF_POWER, status: 404, code: 'COMMERCE_PAYEE_NOT_FOUND' },
+    },
+    {
       // FIX-COM-002 Part 8 (G-COM-002-8): the payout half of the reconciliation
       operationId: 'reconcilePayout',
       permission: 'payment.reconcile',
@@ -967,9 +992,9 @@ describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor ki
     return forbiddenReference;
   };
 
-  test('the inventory: the matrix covers exactly the 31 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
+  test('the inventory: the matrix covers exactly the 33 Commerce routes, each with the permission it declares; the staff rows are exactly the /manage ones', () => {
     const routes = commerceRoutes(stubCommerceRoutes());
-    expect(ROWS).toHaveLength(31);
+    expect(ROWS).toHaveLength(33);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(
       new Map(
         routes.map((r) => [
@@ -1264,13 +1289,14 @@ describe('FIX-COM-005 the Commerce authorization matrix (31 routes x 16 actor ki
     const logs = a().sink.records;
     expect(logs.length).toBeGreaterThan(0);
     const forbidden =
-      /(?:sk|rk|pk)_(?:test|live)_|whsec_|_secret_|pm_test_matrix|cus_fixture_matrix|acct_fixture_matrix|(?:dp|po)_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
+      /pm_test_matrix|cus_fixture_matrix|acct_fixture_matrix|(?:dp|po)_[0-9a-f]{8}|pi_[0-9a-f]{8}|pi_matrix_read|(?<![0-9a-f-])[0-9]{13,19}(?![0-9a-f-])/;
     for (const [name, value] of [
       ['audit', audit],
       ['outbox', outbox],
       ['logs', logs],
     ] as const) {
       const text = JSON.stringify(value);
+      expect(keptKeyShapes(text), name).toEqual([]);
       expect(forbidden.exec(text)?.[0], name).toBeUndefined();
     }
   }

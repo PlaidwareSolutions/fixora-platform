@@ -635,6 +635,8 @@ Recorded on ADR-0019 PC-5 as amended on 2026-12-24 and `docs/implementation/FIX-
 6. **The payment stays `DISPUTED`.** When 2 holds, and only then, the payout rule treats the payment as captured, so neither `DISPUTE_RECORDED` nor `PAYMENT_NOT_CAPTURED` is given. In every other case a `DISPUTED` payment gives both. Any other payment state still gives `PAYMENT_NOT_CAPTURED`.
 7. **Every other release check applies unchanged:** refunds, completed work, review period, sign-off, claims, risk hold and active payee. The whole rule is checked at evaluation, at release, on a retry, and again just before the provider is called. A contradicting report that lands in between withholds the send, and a person gets an item. That payout stays `RELEASE_PENDING`: release, retry and the read of the provider's answer are all refused, and no command moves it (G-COM-005-9). A person releases; no job does. No refund becomes possible on a `DISPUTED` payment.
 
+**Statements 2a, 2c and 5 are changed** by the amendment "disputes that the reports cannot settle" at the end (G-COM-005-5, G-COM-005-8).
+
 **Not decided:** who bears a lost dispute or the provider's dispute fee, refunds after a dispute, a new payment state, and anything for real money.
 
 # Amendment 2026-12-24: what staff can read about a payment (FIX-OPSW-008; section 8)
@@ -822,6 +824,34 @@ Approved by the engineering lead: a recommended option taken under the part-owne
 5. **No `PAYMENT_AUTHORIZATION_FAILED` is published.** That event counts against the homeowner in Trust & Risk.
 6. **Two holds, then staff look.** After two holds of one work order that the provider did not take, `PreparePaymentEntry` answers `COMMERCE_PAYMENT_ENTRY_HELD` and `AuthorizePayment` answers `COMMERCE_PRECONDITION_NOT_MET` (`EARLIER_HOLDS_NEED_REVIEW`), until staff closed every item of those payments. Recommended option taken under the part-owner's standing instruction of 2026-12-24.
 
+# Amendment 2026-12-24: disputes that the reports cannot settle (G-COM-005-5, G-COM-005-8; sections 5, 7, 8 and 15)
+
+**Status: in force for test money only.** Statements 3, 5 and 6 are lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24. They are not a separate answer of the owners, and are looked at again before live keys. Implementation record: `docs/implementation/FIX-COM-005-plan.md`, section "Disputes that the reports cannot settle". It changes statements 2a, 2c and 5 of "the payout after a dispute has ended"; the rest of that amendment is unchanged.
+
+**Example.** The provider says the homeowner lost a $300 dispute, and later says they won it. Fixora cannot tell which is true now. A staff member asks the provider. If it shows every dispute of that charge as `WON`, another staff member can release the payout.
+
+1. **A second dispute is recorded.** One more dispute of a `DISPUTED` payment is recorded beside the first, with its own amount, item and events. The payment's state does not move. Its amount may not be more than was captured.
+2. **Several disputes, by the reports alone.** The payout is allowed only when every recorded dispute ended `WON`, each judged by its own reports as in 2b and 2c. One dispute's win says nothing about another. A report that names a recorded dispute, but no charge that a capture holds, belongs to that dispute's payment.
+3. **Reports that contradict each other settle nothing.** Another outcome for a closed dispute, or a report that shows it open at or after its win, refuses the payout. No later report lifts that, not even `WON` after `LOST`. Only a staff check does.
+4. **The staff check.** A staff member with `payment.reconcile`, two factors and a sign-in within 15 minutes asks, with a reason, for a `DISPUTED` payment. After the commit, Fixora reads the provider's own list of every dispute of each captured charge. It sends nothing about a dispute, moves no money and no state, and publishes no event. The finding is recorded and never changed:
+
+   | Finding | What the provider showed | The payout |
+   | --- | --- | --- |
+   | `ALL_WON` | The whole list was read. It holds exactly the disputes Fixora knows, and each is won | The disputes no longer refuse it |
+   | `OPEN`, `LOST`, `OTHER` | At least one dispute has that standing | Refused |
+   | `UNKNOWN_DISPUTE` | A dispute that no report told Fixora about | Refused |
+   | `MISSING_DISPUTE` | A dispute Fixora knows is not on the list | Refused |
+   | `NOT_READ` | The list failed, changed while it was read, or was not read to its end. Also when it showed `ALL_WON` but a report that came in meanwhile does not fit that | Refused |
+
+5. **The latest check decides.** The latest is the one that started last. `ALL_WON` outranks the reports the check saw, whatever their order, and nothing else. A report received later is judged by itself: it must be about a dispute the check covered and agree with the win. Otherwise the payout is refused again, an item tells a person, and only a new check can lift it. A report received before the check but saved after it refuses the payout until a new check, and an item tells a person, also when the report agrees with the win. A check that finds anything else refuses the payout, also when the reports alone would allow it.
+6. **Two people.** Whoever asked for any check of a payment whose finding was recorded may not release, retry, repeat or start again its payout: `SECOND_PERSON_NEEDED`, as for whoever closed an item. The payer and members of the paid company may not ask for a check.
+7. **Everything else still applies.** Every item about the dispute must be closed, and every other release check must pass. The whole rule is read at evaluation, at release, on a retry and again just before the provider is called.
+8. **What staff see.** `GetPayment`, the staff view, answers `dispute_check`: the finding, its time and `allows_payout`, or `null`. `allows_payout` is false as soon as a later report takes an `ALL_WON` away. An ask whose read was lost (the server stopped in between) records nothing: an earlier check then still decides, and staff ask again. It never holds the provider's reference.
+
+- **Section 7, Command contract.** `CheckPaymentDisputes` (Mutation): statement 4. `POST /api/v1/manage/payments/{paymentId}/disputes/check`, answered 202, with the payment's expected version, an idempotency key and a reason. A payment that is not `DISPUTED` is refused (`COMMERCE_RECONCILIATION_NOT_APPLICABLE`, `NOT_DISPUTED`). A repeated key reads nothing again.
+
+**Not covered.** A dispute that ended `LOST` or `OTHER` (G-COM-005-6). A dispute whose report never arrives: the check finds it (`UNKNOWN_DISPUTE`), but only a report can record it. A payout withheld at the last check: staff start it again (`StartPayoutAgain`, G-COM-005-9). Refunds after a dispute, wording for customers, evidence sent to the provider, and anything for real money.
+
 # Amendment 2026-12-24: starting a refused or withheld payout again (G-COM-005-9, rules C and D; section 7)
 
 **Status: in force for test money only; looked at again before live keys.** Rule C is a part-owner's answer. Rule D and point 4 are recommended options that the lead took under the part-owner's standing instruction of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payment-testing-rules.md`). Implementation record: `docs/implementation/FIX-COM-002-plan.md`, Part 20. It changes "no command moves it" in the amendments above for the cases below only.
@@ -877,7 +907,7 @@ Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementat
 
 - **Section 7, Command contract.** `RecoverPayeeAccount` (Mutation): a staff member settles the open item of a company's account whose answer was lost, with the three actions and the rules of `RecoverCustomerRecord`.
 - **Who.** The permission `payee.onboard`, because a repeat may create the account; two factors, a sign-in within 15 minutes and a reason; never a member of that company. Route `POST /api/v1/manage/reconciliation-items/{reconciliationItemId}/payee-account`.
-- **The hosted address** comes only with the answer to a `REPEAT` that is stored. It is shown once and never stored, logged or audited. After `CONFIRM` there is none (G-COM-002-11 a).
+- **The hosted address** comes only with the answer to a `REPEAT` that is stored. It is shown once and never stored, logged or audited. After `CONFIRM` there is none (a new one: the amendment of 2026-12-25).
 - **`ResolveUnmatchedReconciliationItem`** also closes the item of an onboarding request that has ended, for example by a late refusal, or that the provider's own answer says was not taken; that one ends with its item, once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it). The company can then be asked for again. Any other open request, also one with two different answers, is refused with `INTENT_OPEN`. A member of the company is refused always.
 - **Two different answers** always open a `PROVIDER_ANSWER_CONFLICT` item, also when the first one is already stored.
 - **Section 8.** `ListReconciliationItems` names the company of an onboarding item (`payee_organization_id`).
@@ -989,3 +1019,15 @@ No state, arrow, event, permission or table changes.
 - **A refund that ended and took nothing no longer counts** against what may still be refunded: its request is closed, no provider report is about it, the provider's own record never showed it paid (G-COM-005-13), and it was never sent, or its only attempt was answered as not taken. Staff may then ask for the same amount again. The audit row of the new refund names the ones left out. A declined refund still counts, and is sent again by `RetryDeclinedRefund`. This settles the refund that was not sent in G-COM-005-13.
 - **Asked again in the claim, just before the send, under the payment's lock.** This refund and every other one that was paid or may be paid must fit in the captured amount. If a report about an earlier refund arrived since staff asked, that refund counts again: the new one is closed as not sent (`PROVIDER_CALL_NOT_SENT`) and a person gets the item. When both would fit, the new one waits until a person has closed the item about the report.
 - **A report that such a refund was paid opens its own item** (`PROVIDER_ANSWER_CONFLICT`), also when the refund was not taken or never sent. Before, it was kept silently under the item that says nothing was paid.
+
+# Amendment 2026-12-25: a new setup address for a company that has its account (G-COM-002-11 a; sections 7 and 15)
+
+**Status: in force for test money.** Recorded under the delegated authority of the engineering lead; `docs/implementation/G-COM-002-9-plan.md`, section 7. No state, arrow, event or permission changes.
+
+- **`StartPayeeOnboarding` refuses a member of the company** (`COMMERCE_ACTOR_NOT_PERMITTED`), as the payout and the recovery of the account do. The amendment of 2026-12-02 did not say so, and the command let them through: a staff member who also belongs to the company could have received its setup address.
+- **Section 7, Command contract.** `RenewPayeeOnboardingAddress` (Mutation): a staff member asks the provider for another setup address for a company that already has its account, because the first was lost or ran out. Permission `payee.onboard`, two factors, a sign-in within 15 minutes and a reason; never a member of the company. Route `POST /api/v1/manage/payees/{organizationId}/onboarding-address`. It moves no money, creates nothing that lasts and publishes no event.
+- **Each press asks anew.** The request carries no operation id and is not a recorded provider call (ADR-0019 PC-1, note of 2026-12-25). It is sent once and never again by itself. When the answer is lost, staff ask for another address. Fixora does not claim that an earlier address stopped working.
+- **Refusals, before the provider is asked for an address.** No recorded account (`COMMERCE_PAYEE_NOT_ONBOARDED`); an open item about the company's account (`COMMERCE_PAYEE_ONBOARDING_HELD`); a setup the provider says is finished (`COMMERCE_PAYEE_SETUP_FINISHED`), because the address lets its holder enter bank details; a status the provider did not answer (`COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE`, retryable).
+- **Refused for good.** When the provider refuses the status or the address for good, or setup is withheld, the answer is `COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED`. It is not retryable: asking again does not help while nothing else has changed (the company's account at the provider, or Fixora's setting). Fixora does not claim that it can never succeed later.
+- **The address is never stored, logged or audited.** Section 15: `payee.onboarding.address` (with the reason, written before the request goes out) and `payee.onboarding.address-answer` (whether an address came).
+- **Not decided.** Whether one person may receive an address and later release the company's payouts (OD-COM-002-06).
