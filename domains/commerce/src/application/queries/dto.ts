@@ -92,9 +92,12 @@ export interface IntentDto {
   readonly resolution: string | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  /** The refund this request is for; `null` for every other request. */
+  readonly refund_id: string | null;
   /**
-   * G-COM-005-13: what the provider showed when a person last asked about this refund after its
-   * request was closed, for a person to confirm; `null` when nobody asked.
+   * G-COM-005-12, G-COM-005-13: what the provider's own record showed when a person last asked about
+   * this charge or refund, whose request ended without a result, for a person to confirm; `null` when
+   * nobody asked.
    */
   readonly provider_read: {
     readonly id: string;
@@ -297,6 +300,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
           resolution: i.resolution,
           resolved_at: isoOrNull(i.resolvedAt),
           reconciliation_item_id: i.reconciliationItemId,
+          refund_id: i.refundId,
           provider_read: toProviderRead(facts.reads.get(i.operationId)),
           provider_answer: answerTo(facts, i.operationId),
         }),
