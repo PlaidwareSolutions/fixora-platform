@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-12/FIX-DIAG-013.md` (Wave 12, sequence 01, P1, owner `diagnosis-ai`). **Review tier: HIGH** (an external provider would receive customer photos).
 **Branch:** `req/FIX-DIAG-013-label-reading`, from `main` at `bdf1018e4`.
-**Status of this plan:** steps 1 and 2 are merged. Step 3 is two pull requests: part 1 (rollout, cost and limits) is built, part 2 (the adapter) is not. Step 4 is not built, and the requirement is not complete.
+**Status of this plan:** steps 1 to 3 are merged (#725, #871, #873). Step 4 is two parts: part 1 (the label set and its measurement, on a scripted provider) is under way, part 2 (the measurement of the real provider) waits for the owner. The requirement is not complete.
 
 ## 1. Facts read on `main`
 
@@ -65,6 +65,17 @@ Step 3, part 2 (2026-12-25).
 | D-33 | Production | Refused in code until the signed provider terms are recorded (OD-W2-09), as for diagnosis; the release-gate register (RG-12) lists it | Relying on the switch alone |
 | D-34 | What the prompt's checksum covers | Everything the provider is asked: the prompt, the words beside the photo, the shape of the answer and the effort (review of #873). A change of any of them needs a new version and rollout | The prompt alone: the other three could change unmeasured |
 
+Step 4, part 1 (2026-12-26). Each is the recommended option, taken under the part-owner's standing instruction.
+
+| # | Decision | Adopted | Rejected |
+| --- | --- | --- | --- |
+| D-35 | What is measured | The code a read runs: the operation, the cleaning, the real adapter, prompt and limits, with the provider scripted at `fetch` | A separate script with its own prompt, as in the vendor bake-off: it would measure something else than what is switched on |
+| D-36 | The set | 14 made-up labels: HVAC, water heater and appliance, each clean, worn and angled; and one each with a field missing, out of focus, dark, not a label, and with an instruction printed on it. Invented makers; every picture is marked as synthetic | Photos of real labels: a serial number points to a home |
+| D-37 | A character nobody can read | The right answer for that field is nothing | The value the label once had, which would reward a guess |
+| D-38 | How a field is scored | Right, wrong, missed, invented or rightly empty; a wrong or invented value called `CLEAR` is counted by itself, because the person is not told to check it. Model and serial number have to match exactly, the make without regard to capitals. A read that failed scores nothing for any field and is counted as failed | One percentage, which hides the harmful case |
+| D-39 | The accuracy bar | None in the code or the report (OD-W12-10) | A bar chosen by engineering |
+| D-40 | The real measurement | No command for it exists. The run takes a spend cap that it keeps to, and always a scripted `fetch`; a key, a cap and the command come with the owner's approval of the trial (OD-W12-08) | A command that waits for a key: one variable would then be enough to spend money |
+
 ## 3. Steps
 
 | Step | What | State |
@@ -73,7 +84,8 @@ Step 3, part 2 (2026-12-25).
 | 2 | The API operation: route, contract, error codes, the relation and consent adapters, rate limit, the specification amendment (A-55) and the manifest entry | Built, with a fake reader in tests and "not available" everywhere else |
 | 3, part 1 | The rollout record for label reading, the record and cost of a call, the month's limit, reads at once, one attempt, the memory measurement. Nothing composed | Built |
 | 3, part 2 | The provider adapter with its own key, prompt, price list and configuration, switched off; a scripted provider in tests, no real call | Built, off in every environment |
-| 4 | The synthetic label set and the per-field measurement | Not built. A real measurement needs an approved trial and a spend limit (OD-W12-08) |
+| 4, part 1 | The synthetic label set, the per-field scoring and its test on a scripted provider | Under way |
+| 4, part 2 | The measurement of the real provider, recorded per field | Not built. It needs an approved trial and a spend limit (OD-W12-08) |
 
 ## 4. Open points
 
