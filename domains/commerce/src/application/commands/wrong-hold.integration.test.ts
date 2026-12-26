@@ -796,7 +796,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
           providerEventRepository.isDisputedCharge(tx, { provider, references: [of.hold] }),
         );
       expect(await ask(fake.providers.provider)).toBe(true);
-      expect(await ask('another_provider')).toBe(false);
+      expect(await ask('another')).toBe(false);
     });
 
     test('a report that the charge was declined, or about another hold, stops nothing', async () => {
