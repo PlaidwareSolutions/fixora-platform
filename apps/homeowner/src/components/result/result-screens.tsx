@@ -10,6 +10,7 @@ import { Protected } from '../protected';
 import { BookingEntry } from '../booking/booking-entry';
 import { StateView } from '../state-view';
 import { type NextStep, ResultScreenView } from './result-views';
+import { CaseState } from '../diagnose/case-state';
 
 /** `/diagnose/result?case=<uuid>`: the preliminary result (FIX-HO-007). Thin glue over the hook and the views. */
 function ResultScreen({ caseId }: { readonly caseId: string }) {
@@ -26,7 +27,7 @@ function ResultScreen({ caseId }: { readonly caseId: string }) {
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
-      <StateView
+      <CaseState
         state={state.state}
         reference={state.failure.correlationId}
         onRetry={retry}
@@ -50,7 +51,7 @@ function ResultEntry() {
   const caseId = useSearchParams().get('case');
   // an id that is not a uuid is the same not-found state as one the server does not know
   if (caseId === null || !isUuid(caseId))
-    return <StateView state="not_found" pageHeading="Your result" />;
+    return <CaseState state="not_found" pageHeading="Your result" />;
   return <ResultScreen caseId={caseId} />;
 }
 

@@ -63,7 +63,6 @@ export function StartView({
                 }}
               />{' '}
               <span className="pick-text">{item.address}</span>
-              <span className="chip">{item.status}</span>
             </label>
           </p>
         ))}

@@ -36,6 +36,7 @@ import {
   SentView,
   StartView,
 } from './diagnose-views';
+import { CaseState } from './case-state';
 
 /** The diagnostic intake screens (FIX-HO-004 D5 to D9): thin glue over the flow and the views. */
 
@@ -266,7 +267,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
   for (const part of [loadedCase, loadedQuestions]) {
     if (part.result.phase === 'error') {
       return (
-        <StateView
+        <CaseState
           state={part.result.state}
           reference={part.result.failure.correlationId}
           onRetry={() => {
@@ -395,7 +396,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
 function IntakeEntry() {
   const caseId = useSearchParams().get('case');
   if (caseId === null || !isUuid(caseId))
-    return <StateView state="not_found" pageHeading="Answer a few questions" />;
+    return <CaseState state="not_found" pageHeading="Answer a few questions" />;
   return <IntakeScreen caseId={caseId} />;
 }
 
