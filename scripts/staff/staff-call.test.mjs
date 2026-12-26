@@ -136,6 +136,7 @@ describe('what the script may call', () => {
     // G-COM-002-9: settling a customer record calls the provider itself and takes no idempotency key
     const CLOSED = new Set([
       'startPayeeOnboarding',
+      'renewPayeeOnboardingAddress',
       'recoverCustomerRecord',
       'recoverPayeeAccount',
       'previewPolicy',

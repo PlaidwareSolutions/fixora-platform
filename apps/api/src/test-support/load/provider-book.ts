@@ -201,6 +201,8 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
     provider: SCRIPTED_PROVIDER,
     onboardPayee: () =>
       Promise.reject(new Error('the load provider onboards nobody: the payee is a fixture')),
+    createOnboardingAddress: () =>
+      Promise.reject(new Error('the load provider onboards nobody: the payee is a fixture')),
     getPayeeStatus: () => Promise.resolve({ status: 'ACTIVE', occurredAt: new Date() }),
     createPayout: (input) =>
       move('createPayout', input.operationId, input.amount, input.payeeReference, () => name('po')),

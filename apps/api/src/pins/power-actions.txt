@@ -47,6 +47,7 @@ registerWebhookEndpoint
 reinstateUser
 releasePayout
 releaseRetentionHold
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
