@@ -404,8 +404,8 @@ test('review MINOR-2: a 404 on the report still offers a retry', async ({ page }
   await expect(counts(page)).toHaveCount(0);
 });
 
-test.describe('for a viewer in Chicago', () => {
-  test.use({ timezoneId: 'America/Chicago' });
+test.describe('for a viewer in New York', () => {
+  test.use({ timezoneId: 'America/New_York' });
 
   test('the time is in their own zone, and the rows at zero open from one button', async ({
     page,
@@ -417,7 +417,7 @@ test.describe('for a viewer in Chicago', () => {
     await signIn(page);
     await page.goto('/jobs');
     await expect(page.getByTestId('report-read-at')).toHaveText(
-      'Updated Nov 27, 2026, 8:05 AM CST.',
+      'Updated Nov 27, 2026, 9:05 AM EST.',
     );
     // shown: the live count and the one state with work; nothing is dropped from the page
     await expect(counts(page)).toHaveCount(20);
