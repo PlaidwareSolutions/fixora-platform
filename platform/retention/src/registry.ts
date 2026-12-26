@@ -698,7 +698,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
     'commerce-provider-event-fact',
     'commerce.provider_event_facts',
     'CONFIDENTIAL',
-    'The provider fact a verified payment webhook carried, kept with its provider event: subject, outcome, the echoed operation id, the ask it joined and what the recorder did (append only).',
+    'The provider fact a verified payment webhook carried, kept with its provider event: subject, outcome, the echoed operation id, the request a payout names itself, the ask it joined and what the recorder did (append only).',
   ),
   commerceRecord(
     'commerce-provider-event-fact-amount',
