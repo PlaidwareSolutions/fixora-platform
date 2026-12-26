@@ -1,0 +1,154 @@
+import type { Page } from '@playwright/test';
+
+import {
+  FIXTURE_SESSION_KEY,
+  activateFulfillmentPolicies,
+  activateSchedulingFixture,
+  createHouseholdFor,
+  createPropertyFor,
+  ensureFixtureZone,
+  expect,
+  mintPrincipal,
+  retireSchedulingFixture,
+  seedVisit,
+  test,
+} from '../harness/index.js';
+import type { SeededVisit } from '../harness/fulfillment-fixtures.js';
+import { PHONE } from '../harness/a11y-baseline.js';
+
+/**
+ * The schedule and the calendar when the job list is slow or fails, and the week in high contrast
+ * and with large text. Everything is the real E2E composition except the ONE read of the job list,
+ * which is held back or refused here because a real server cannot be made to do it on demand.
+ */
+const JOBS = '**/api/v1/technician/assignments*';
+
+async function signIn(page: Page, token: string): Promise<void> {
+  await page.setViewportSize(PHONE);
+  await page.goto('/health');
+  await page.evaluate(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [FIXTURE_SESSION_KEY, token] as const,
+  );
+}
+
+test.describe('the visits beside a slow or failing job list', () => {
+  let visit: SeededVisit;
+
+  test.beforeAll(async () => {
+    await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+    await ensureFixtureZone();
+    const owner = await mintPrincipal('homeowner');
+    const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+    visit = await seedVisit({ requester: owner, propertyId, withRegion: true });
+  });
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
+  });
+
+  test('the appointments never wait for the job list; its facts are added when it answers', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(JOBS, async (route) => {
+      await held;
+      await route.continue();
+    });
+    for (const [path, shown] of [
+      ['/schedule', 'open-appointment'],
+      ['/calendar', 'calendar-visit'],
+    ] as const) {
+      await page.goto(path);
+      await expect(page.getByTestId(shown)).toBeVisible();
+      await expect(page.getByTestId('pull-note')).toContainText('until your job list');
+    }
+    release();
+    await expect(page.getByTestId('calendar-visit')).toContainText('Plumbing');
+    await expect(page.getByTestId('pull-note')).toContainText("each visit's area");
+  });
+
+  test('a failed later read of the job list keeps the day, the zone, the trade and the ZIP', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    await page.goto('/calendar');
+    const card = page.getByTestId('calendar-visit');
+    await expect(card).toContainText('Plumbing');
+    const before = await card.innerText();
+    const zone = await page.getByTestId('calendar-zone').innerText();
+    let refused = 0;
+    await page.route(JOBS, async (route) => {
+      refused += 1;
+      await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+    });
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => refused).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    await expect(card).toHaveText(before, { useInnerText: true });
+    await expect(page.getByTestId('calendar-zone')).toHaveText(zone);
+  });
+
+  test('a job list that never answered: the visits stand in UTC and the page says why', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    await page.route(JOBS, (route) =>
+      route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }),
+    );
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-visit')).toContainText('UTC');
+    await expect(page.getByTestId('pull-note')).toContainText('could not be read');
+  });
+
+  test('high contrast: the chosen day and the visit mark keep a colour of their own', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await signIn(page, visit.technician.token);
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-visit')).toBeVisible();
+    const colours = await page.evaluate(() => {
+      const paint = (el: Element | null, pseudo?: string): string =>
+        el === null ? 'none' : getComputedStyle(el, pseudo).backgroundColor;
+      const chosen = document.querySelector('[data-day][aria-pressed="true"]');
+      return {
+        chosen: paint(chosen),
+        other: paint(document.querySelector('[data-day][aria-pressed="false"]')),
+        mark: paint(chosen, '::after'),
+      };
+    });
+    expect(colours.chosen).not.toBe(colours.other);
+    expect(colours.mark).not.toBe(colours.chosen);
+  });
+
+  test('text at 200% on the narrowest phone: every day and arrow stays on the card and apart', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    await page.goto('/calendar');
+    await expect(page.getByTestId('calendar-visit')).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    const wrong = await page.evaluate(() => {
+      const card = document.querySelector('.week')?.getBoundingClientRect();
+      if (card === undefined) return ['no week'];
+      const parts = [
+        ...document.querySelectorAll<HTMLElement>('.week-head button, .week-days button'),
+      ];
+      return parts.flatMap((el) => {
+        const box = el.getBoundingClientRect();
+        const outside = box.left < card.left - 1 || box.right > card.right + 1;
+        return outside || el.scrollWidth > el.clientWidth + 1 ? [el.textContent] : [];
+      });
+    });
+    expect(wrong).toEqual([]);
+  });
+});

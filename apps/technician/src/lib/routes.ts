@@ -10,6 +10,8 @@ export const ROUTES = Object.freeze({
   jobs: '/jobs',
   /** The schedule: upcoming appointments (FIX-TECH-004). */
   schedule: '/schedule',
+  /** The same visits on a week calendar, each with a copy for the phone's calendar. */
+  calendar: '/calendar',
   /** The technician's own availability (FIX-TECH-004, OD-W4-11). */
   availability: '/availability',
   /** The technician's own credential status and eligibility (FIX-TECH-014). */

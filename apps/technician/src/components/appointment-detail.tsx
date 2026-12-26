@@ -35,12 +35,18 @@ import { loadAssignment } from '../lib/offer-actions';
 import { loadOwner, ownerAllows } from '../lib/owner';
 import { routeAppointmentTap } from '../lib/offline-taps';
 import { ROUTES, briefPath } from '../lib/routes';
+import { type NewTime, loadNewTime, startsByDay, windowFor } from '../lib/visit-time';
+import { tradeText } from '../lib/visits';
 import { zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { WindowText } from './appointments';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
+import { ZonedWindowText } from './my-jobs';
+import { Sheet } from './sheet';
 import { StateView } from './state-view';
+import { TimeChoices } from './time-choices';
+import { NoOffer, windowRefusalText } from './visit-time';
 
 type Action = 'reschedule' | 'cancel' | 'en_route' | 'arrived';
 /** A stored intent of an appointment (the store also holds availability and profile intents). */
@@ -62,6 +68,8 @@ export type Detail =
       readonly phase: 'ready';
       readonly appointment: AppointmentView;
       readonly form: Form;
+      /** The times the visit can move to, once read; absent: the times are typed. */
+      readonly newTime?: NewTime;
       /** Another response for this appointment is still unresolved on this device. */
       readonly blocked?: boolean;
       /**
@@ -120,9 +128,12 @@ const BACK = (
 function AppointmentCard({
   appointment,
   area,
+  trade,
 }: {
   readonly appointment: AppointmentView;
   readonly area: string | null | undefined;
+  /** The server's trade code from the assignment read, once it answered. */
+  readonly trade?: string | undefined;
 }) {
   const d = appointment.disclosure;
   const mapsHref = mapsLinkFor(d?.address);
@@ -130,36 +141,47 @@ function AppointmentCard({
   return (
     <section className="profile" aria-labelledby="appointment-heading" data-testid="appointment">
       <h2 id="appointment-heading">Appointment</h2>
-      <dl>
-        <dt>
-          Arrival window (<span data-testid="appointment-zone">{zone.label}</span>)
-        </dt>
-        <dd>
-          <WindowText appointment={appointment} zone={zone} />
-        </dd>
-        <dt>Status</dt>
-        <dd data-testid="appointment-state">{stateCopy(appointment.state)}</dd>
-        <dt>Area</dt>
-        <dd data-testid="appointment-area">
-          {area === undefined ? 'Loading' : (area ?? 'Area not stated')}
-        </dd>
+      <p className="job-status" data-testid="appointment-state">
+        {stateCopy(appointment.state)}
+      </p>
+      <dl className="facts">
+        <div className="fact" data-icon="calendar">
+          <dt>
+            Arrival window (<span data-testid="appointment-zone">{zone.label}</span>)
+          </dt>
+          <dd>
+            <WindowText appointment={appointment} zone={zone} />
+          </dd>
+        </div>
+        {trade === undefined ? null : (
+          <div className="fact" data-icon="tools">
+            <dt>Service</dt>
+            <dd data-testid="appointment-trade">{tradeText(trade)}</dd>
+          </div>
+        )}
+        <div className="fact" data-icon="pin">
+          <dt>Area</dt>
+          <dd data-testid="appointment-area">
+            {area === undefined ? 'Loading' : (area ?? 'Area not stated')}
+          </dd>
+        </div>
         {d?.address === undefined ? null : (
-          <>
+          <div className="fact" data-icon="pin">
             <dt>Address</dt>
             <dd data-testid="appointment-address">{d.address}</dd>
-          </>
+          </div>
         )}
         {d?.contactName === undefined ? null : (
-          <>
+          <div className="fact" data-icon="person">
             <dt>Contact</dt>
             <dd data-testid="appointment-contact-name">{d.contactName}</dd>
-          </>
+          </div>
         )}
         {d?.contactPhone === undefined ? null : (
-          <>
+          <div className="fact" data-icon="phone">
             <dt>Phone</dt>
             <dd data-testid="appointment-contact-phone">{d.contactPhone}</dd>
-          </>
+          </div>
         )}
       </dl>
       {mapsHref === undefined ? null : (
@@ -234,12 +256,15 @@ function SettledView({
   settled,
   appointment,
   area,
+  trade,
   handlers,
   focusRef,
 }: {
   readonly settled: Settled;
   readonly appointment: AppointmentView | undefined;
   readonly area: string | null | undefined;
+  /** The server's trade code from the assignment read, once it answered. */
+  readonly trade?: string | undefined;
   readonly handlers: DetailHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
@@ -255,7 +280,7 @@ function SettledView({
           <Result kind={settled.kind} title={title} focusRef={focusRef}>
             <p>This is the appointment as Fixora now holds it.</p>
           </Result>
-          <AppointmentCard appointment={settled.appointment} area={area} />
+          <AppointmentCard appointment={settled.appointment} area={area} trade={trade} />
           <ActionButtons appointment={settled.appointment} handlers={handlers} />
           {BACK}
         </>
@@ -281,7 +306,9 @@ function SettledView({
               </button>
             </p>
           </Result>
-          {shown === undefined ? null : <AppointmentCard appointment={shown} area={area} />}
+          {shown === undefined ? null : (
+            <AppointmentCard appointment={shown} area={area} trade={trade} />
+          )}
           {BACK}
         </>
       );
@@ -297,7 +324,7 @@ function SettledView({
                 : 'Fixora has recorded the cancellation. This is the appointment as Fixora now holds it.'}
             </p>
           </Result>
-          <AppointmentCard appointment={settled.appointment} area={area} />
+          <AppointmentCard appointment={settled.appointment} area={area} trade={trade} />
           {BACK}
         </>
       );
@@ -326,10 +353,7 @@ function SettledView({
       return (
         <>
           <Result kind="window_invalid" title={title} focusRef={focusRef}>
-            <p>
-              The server did not accept that window, so nothing was changed. It does not say why
-              here.
-            </p>
+            <p>{windowRefusalText(settled.cause)} Nothing was changed.</p>
           </Result>
           {BACK}
         </>
@@ -372,7 +396,9 @@ function SettledView({
               </button>
             </p>
           </Result>
-          {shown === undefined ? null : <AppointmentCard appointment={shown} area={area} />}
+          {shown === undefined ? null : (
+            <AppointmentCard appointment={shown} area={area} trade={trade} />
+          )}
           {BACK}
         </>
       );
@@ -414,6 +440,14 @@ const TAP_WORDS: Readonly<Record<ProgressAction, string>> = Object.freeze({
   arrived: '"I\'ve arrived"',
 });
 
+/** What the reads of the times came to, said aloud when it changes. */
+const READING: Readonly<Record<NewTime['kind'], string>> = Object.freeze({
+  loading: 'Reading the times you can choose.',
+  choices: 'The times you can choose are on the page.',
+  none: 'There is no other time to choose right now.',
+  unknown: 'Type the new time in UTC.',
+});
+
 /** What the persistent live region says for a state; empty while nothing has changed yet. */
 export function announcementOf(detail: Detail): string {
   switch (detail.phase) {
@@ -432,7 +466,7 @@ export function announcementOf(detail: Detail): string {
       return detail.form === 'cancel'
         ? 'Cancel this appointment? Choose a reason.'
         : detail.form === 'reschedule'
-          ? 'Propose a new arrival window.'
+          ? `Propose a new arrival window. ${READING[detail.newTime?.kind ?? 'unknown']}`
           : '';
     default:
       return '';
@@ -510,28 +544,115 @@ const PROBLEM_TEXT: Readonly<Record<string, string>> = Object.freeze({
   order: 'The end must be after the start.',
 });
 
-function RescheduleForm({
+interface NewWindow {
+  readonly starts_at: string;
+  readonly ends_at: string;
+}
+
+function KeepButton({ onKeep }: { readonly onKeep: () => void }) {
+  return (
+    <button type="button" className="quiet" onClick={onKeep}>
+      Keep the appointment as it is
+    </button>
+  );
+}
+
+/** The new time chosen from what the server's lists allow, shown beside the time held now. */
+function ChosenTime({
+  appointment,
+  choices,
   onSubmit,
   onCancel,
-  focusRef,
 }: {
-  readonly onSubmit: (payload: { starts_at: string; ends_at: string }) => void;
+  readonly appointment: AppointmentView;
+  readonly choices: Extract<NewTime, { kind: 'choices' }>;
+  readonly onSubmit: (payload: NewWindow) => void;
   readonly onCancel: () => void;
-  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  const { starts, arrival, zone } = choices;
+  const days = startsByDay(starts, zone);
+  const [day, setDay] = useState(() => [...days.keys()][0] ?? '');
+  const [start, setStart] = useState('');
+  const [missing, setMissing] = useState(false);
+  const chosen = (days.get(day) ?? []).find((at) => new Date(at).toISOString() === start);
+  const window = chosen === undefined ? undefined : windowFor(chosen, arrival);
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (window === undefined) setMissing(true);
+        else onSubmit(window);
+      }}
+    >
+      <p>
+        These are the homeowner's times that fit your availability, in {zone.label}. Fixora checks
+        the one you send; nothing changes until it confirms.
+      </p>
+      <TimeChoices
+        starts={starts}
+        zone={zone}
+        day={day}
+        start={start}
+        onDay={(next) => {
+          setDay(next);
+          setStart('');
+          setMissing(false);
+        }}
+        onStart={(next) => {
+          setStart(next);
+          setMissing(false);
+        }}
+      />
+      <dl className="facts" data-testid="reschedule-preview" aria-live="polite">
+        <div className="fact" data-icon="calendar">
+          <dt>Now</dt>
+          <dd>
+            <WindowText appointment={appointment} zone={zone} />
+          </dd>
+        </div>
+        <div className="fact" data-icon="clock">
+          <dt>New time</dt>
+          <dd data-testid="new-window">
+            {window === undefined ? (
+              'Not chosen yet'
+            ) : (
+              <ZonedWindowText
+                window={{ startsAt: window.starts_at, endsAt: window.ends_at }}
+                zone={zone}
+              />
+            )}
+          </dd>
+        </div>
+      </dl>
+      {missing ? (
+        <p className="notice" role="alert" data-testid="reschedule-problem">
+          Choose a start time.
+        </p>
+      ) : null}
+      <div className="stacked">
+        <button type="submit" data-testid="send-reschedule">
+          Send this new time
+        </button>
+        <KeepButton onKeep={onCancel} />
+      </div>
+    </form>
+  );
+}
+
+/** The times typed in UTC: only when the times to choose from could not be read. */
+function TypedTime({
+  onSubmit,
+  onCancel,
+}: {
+  readonly onSubmit: (payload: NewWindow) => void;
+  readonly onCancel: () => void;
 }) {
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [problem, setProblem] = useState<string | undefined>(undefined);
   return (
-    <section
-      className="state"
-      data-state="reschedule_form"
-      role="group"
-      aria-labelledby="reschedule-heading"
-      tabIndex={-1}
-      ref={focusRef}
-    >
-      <h2 id="reschedule-heading">Propose a new arrival window</h2>
+    <>
       <p>
         Enter the times in UTC. Fixora decides whether the window is acceptable; nothing changes
         until it confirms.
@@ -579,15 +700,65 @@ function RescheduleForm({
             {problem}
           </p>
         )}
-        <p>
+        <div className="stacked">
           <button type="submit" data-testid="send-reschedule">
             Send this window
-          </button>{' '}
-          <button type="button" onClick={onCancel}>
-            Keep the appointment as it is
           </button>
-        </p>
+          <KeepButton onKeep={onCancel} />
+        </div>
       </form>
+    </>
+  );
+}
+
+/** One step whose content follows the reads, so the focus given to it on opening stays. */
+function RescheduleForm({
+  appointment,
+  newTime,
+  onSubmit,
+  onCancel,
+  focusRef,
+}: {
+  readonly appointment: AppointmentView;
+  readonly newTime: NewTime | undefined;
+  readonly onSubmit: (payload: NewWindow) => void;
+  readonly onCancel: () => void;
+  readonly focusRef?: Ref<HTMLElement> | undefined;
+}) {
+  return (
+    <section
+      className="state"
+      data-state="reschedule_form"
+      role="group"
+      aria-labelledby="reschedule-heading"
+      tabIndex={-1}
+      ref={focusRef}
+    >
+      <h2 id="reschedule-heading">Propose a new arrival window</h2>
+      {newTime?.kind === 'loading' ? (
+        <>
+          <p data-testid="reading-times">Reading the times you can choose.</p>
+          <div className="stacked">
+            <KeepButton onKeep={onCancel} />
+          </div>
+        </>
+      ) : newTime?.kind === 'choices' ? (
+        <ChosenTime
+          appointment={appointment}
+          choices={newTime}
+          onSubmit={onSubmit}
+          onCancel={onCancel}
+        />
+      ) : newTime?.kind === 'none' ? (
+        <>
+          <NoOffer offer={{ kind: newTime.reason }} />
+          <div className="stacked">
+            <KeepButton onKeep={onCancel} />
+          </div>
+        </>
+      ) : (
+        <TypedTime onSubmit={onSubmit} onCancel={onCancel} />
+      )}
     </section>
   );
 }
@@ -604,15 +775,13 @@ function CancelForm({
   const [reason, setReason] = useState('');
   const [missing, setMissing] = useState(false);
   return (
-    <section
-      className="state"
-      data-state="cancel_form"
-      role="group"
-      aria-labelledby="cancel-heading"
-      tabIndex={-1}
-      ref={focusRef}
+    <Sheet
+      state="cancel_form"
+      titleId="cancel-heading"
+      title="Cancel this appointment?"
+      onDismiss={onCancel}
+      focusRef={focusRef}
     >
-      <h2 id="cancel-heading">Cancel this appointment?</h2>
       <p>Fixora decides whether the cancellation is accepted; nothing changes until it confirms.</p>
       <form
         noValidate
@@ -647,16 +816,16 @@ function CancelForm({
             Choose a reason.
           </p>
         ) : null}
-        <p>
+        <div className="stacked">
           <button type="submit" data-testid="send-cancel">
             Cancel the appointment
-          </button>{' '}
-          <button type="button" onClick={onCancel}>
+          </button>
+          <button type="button" className="quiet" onClick={onCancel}>
             Keep the appointment
           </button>
-        </p>
+        </div>
       </form>
-    </section>
+    </Sheet>
   );
 }
 
@@ -664,6 +833,8 @@ function CancelForm({
 export function DetailBody(props: {
   readonly detail: Detail;
   readonly area: string | null | undefined;
+  /** The server's trade code from the assignment read, once it answered. */
+  readonly trade?: string | undefined;
   readonly handlers: DetailHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
@@ -687,11 +858,14 @@ export function DetailBody(props: {
 function DetailContent({
   detail,
   area,
+  trade,
   handlers,
   focusRef,
 }: {
   readonly detail: Detail;
   readonly area: string | null | undefined;
+  /** The server's trade code from the assignment read, once it answered. */
+  readonly trade?: string | undefined;
   readonly handlers: DetailHandlers;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
@@ -715,6 +889,7 @@ function DetailContent({
         settled={detail.settled}
         appointment={detail.appointment}
         area={area}
+        trade={trade}
         handlers={handlers}
         focusRef={focusRef}
       />
@@ -725,14 +900,7 @@ function DetailContent({
   return (
     <>
       {BACK}
-      <AppointmentCard appointment={appointment} area={area} />
-      {briefHref === undefined ? null : (
-        <p>
-          <Link href={briefHref} data-testid="open-brief">
-            Open the diagnostic brief
-          </Link>
-        </p>
-      )}
+      <AppointmentCard appointment={appointment} area={area} trade={trade} />
       {detail.phase === 'sending' ? (
         <section className="state" data-state="sending" tabIndex={-1} ref={focusRef}>
           <h2>Sending your {verb(detail.action)}</h2>
@@ -787,6 +955,8 @@ function DetailContent({
       ) : null}
       {detail.phase === 'ready' && detail.form === 'reschedule' ? (
         <RescheduleForm
+          appointment={appointment}
+          newTime={detail.newTime}
           onSubmit={handlers.submitReschedule}
           onCancel={handlers.closeForm}
           focusRef={focusRef}
@@ -802,6 +972,18 @@ function DetailContent({
       {detail.phase === 'ready' && detail.form === 'none' ? (
         <ActionButtons appointment={appointment} handlers={handlers} />
       ) : null}
+      {briefHref === undefined ? null : (
+        <p>
+          <Link href={briefHref} data-testid="open-brief">
+            Open the diagnostic brief
+          </Link>
+        </p>
+      )}
+      <p>
+        <Link href={ROUTES.calendar} data-testid="to-calendar">
+          Open your calendar
+        </Link>
+      </p>
     </>
   );
 }
@@ -822,20 +1004,21 @@ export function ActionButtons({
     );
   }
   return (
-    <p data-testid="appointment-actions">
+    <div className="stacked" data-testid="appointment-actions">
       {appointment.allowed.includes('MARK_EN_ROUTE') ? (
         <button type="button" onClick={handlers.markEnRoute} data-testid="en-route">
           I'm on my way
         </button>
-      ) : null}{' '}
+      ) : null}
       {appointment.allowed.includes('MARK_ARRIVED') ? (
         <button type="button" onClick={handlers.markArrived} data-testid="arrived">
           I've arrived
         </button>
-      ) : null}{' '}
+      ) : null}
       {appointment.allowed.includes('RESCHEDULE') ? (
         <button
           type="button"
+          className="quiet"
           onClick={() => {
             handlers.openForm('reschedule');
           }}
@@ -843,10 +1026,11 @@ export function ActionButtons({
         >
           Reschedule
         </button>
-      ) : null}{' '}
+      ) : null}
       {appointment.allowed.includes('CANCEL') ? (
         <button
           type="button"
+          className="quiet"
           onClick={() => {
             handlers.openForm('cancel');
           }}
@@ -855,7 +1039,7 @@ export function ActionButtons({
           Cancel the appointment
         </button>
       ) : null}
-    </p>
+    </div>
   );
 }
 
@@ -874,6 +1058,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const bound = useMountBinding();
   const [detail, setDetail] = useState<Detail>({ phase: 'loading' });
   const [area, setArea] = useState<string | null | undefined>(undefined);
+  const [trade, setTrade] = useState<string | undefined>(undefined);
   const [store] = useState<ActionIntentStore>(() => deviceActionIntentStore());
   const live = useRef(true);
   const sendingRef = useRef(false);
@@ -1032,6 +1217,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const assignment = await loadAssignment(api, appointment.requestId, correlationId);
       // read through a function: `live` changes while the read is awaited
       if (isLive()) setArea(assignment.ok ? assignment.data.postalCode : null);
+      if (isLive() && assignment.ok) setTrade(assignment.data.tradeCode);
     })();
     return () => {
       live.current = false;
@@ -1043,6 +1229,16 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
+
+  // a step closed without sending gives the focus back to the button that opened it
+  const openForm = detail.phase === 'ready' ? detail.form : undefined;
+  const lastForm = useRef<Form>('none');
+  useEffect(() => {
+    if (openForm === 'none' && lastForm.current !== 'none') {
+      document.querySelector<HTMLElement>(`[data-testid="${lastForm.current}"]`)?.focus();
+    }
+    lastForm.current = openForm ?? 'none';
+  }, [openForm]);
 
   const begin = useCallback(
     (action: Action, payload: Readonly<Record<string, unknown>>) => {
@@ -1071,7 +1267,28 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       // only an appointment whose response allows the action opens its form
       if (appointment === undefined) return;
       if (!appointment.allowed.includes(form === 'reschedule' ? 'RESCHEDULE' : 'CANCEL')) return;
-      show({ phase: 'ready', appointment, form });
+      if (form === 'cancel') {
+        show({ phase: 'ready', appointment, form });
+        return;
+      }
+      show({ phase: 'ready', appointment, form, newTime: { kind: 'loading' } });
+      void loadNewTime(
+        api,
+        (read) => session.withRenewal(read, isExpiredAnswer),
+        appointment,
+        createCorrelation().correlationId,
+      ).then((newTime) => {
+        if (!live.current) return;
+        // only the step still open for this visit takes the answer
+        setDetail((held) =>
+          held.phase === 'ready' &&
+          held.form === 'reschedule' &&
+          held.newTime?.kind === 'loading' &&
+          held.appointment.id === appointment.id
+            ? { ...held, newTime }
+            : held,
+        );
+      });
     },
     // a progress tap goes out only when the server's response offers it
     markEnRoute: () => {
@@ -1108,5 +1325,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     },
   };
 
-  return <DetailBody detail={detail} area={area} handlers={handlers} focusRef={focusRef} />;
+  return (
+    <DetailBody detail={detail} area={area} trade={trade} handlers={handlers} focusRef={focusRef} />
+  );
 }

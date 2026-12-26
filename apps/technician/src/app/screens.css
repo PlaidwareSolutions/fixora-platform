@@ -1,0 +1,388 @@
+/* The technician screens of the phone design: job cards with icon rows, the sheet, the freshness row.
+   Imported after the shared theme and used by this app only. */
+:root {
+  --i-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 21c4.500-5 6.500-8.300 6.500-11a6.500 6.500 0 0 0-13 0c0 2.700 2 6 6.500 11z'/%3E%3Ccircle cx='12' cy='10' r='2.200'/%3E%3C/g%3E%3C/svg%3E");
+  --i-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.500'/%3E%3Cpath d='M12 7.500V12l3 2'/%3E%3C/g%3E%3C/svg%3E");
+  --i-phone: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3.500h3l1.500 4.500-2 1.500c1 2.500 3 4.500 5.500 5.500l1.500-2 4.500 1.500v3c0 1.500-1 2.500-2.500 2.500C10 20 4 14 3.500 6 3.500 4.500 4.500 3.500 6 3.500z' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+[data-icon='pin'] {
+  --icon: var(--i-pin);
+}
+[data-icon='clock'] {
+  --icon: var(--i-clock);
+}
+.fact[data-icon='calendar'] {
+  --icon: var(--i-calendar);
+}
+.fact[data-icon='tools'] {
+  --icon: var(--i-tools);
+}
+
+/* a job as a card: the trade, what it needs, then icon rows. The one link covers the whole card. */
+.job-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 1.125rem;
+}
+.job-card > * {
+  grid-column: 1;
+}
+.job-card h2,
+.job-card h3 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.job-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+  margin: 0.25rem 0 0;
+  color: var(--accent);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.job-status .badge {
+  padding: 0 0.625rem;
+  border-width: 1px;
+  border-color: currentcolor;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+}
+dl.facts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  margin: 1rem 0 0;
+}
+.fact {
+  position: relative;
+  padding-left: 2rem;
+}
+.fact::before {
+  content: '';
+  position: absolute;
+  top: 0.125rem;
+  left: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  background: var(--accent);
+  mask: var(--icon) center / contain no-repeat;
+}
+.facts dt {
+  font-size: 0.8125rem;
+}
+.facts dd {
+  margin: 0;
+}
+/* the arrow at the right; its link reaches over the card, so a tap anywhere opens it */
+.job-card > p.card-link {
+  grid-row: 1 / span 6;
+  grid-column: 2;
+  align-self: center;
+  margin: 0 -0.5rem 0 0;
+}
+main p.card-link > a:only-child:not(.button) {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+p.card-link > a::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border: solid var(--text);
+  border-width: 2.5px 2.5px 0 0;
+  transform: rotate(45deg);
+}
+p.card-link > a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+}
+.hidden-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* the last answer's time and the refresh, in one row above a list */
+.freshness {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.freshness > p {
+  margin: 0;
+}
+.freshness > [data-testid$='refresh-failed'] {
+  flex-basis: 100%;
+}
+button.quiet {
+  border-color: var(--card-line);
+  background: var(--quiet);
+  box-shadow: none;
+  color: var(--quiet-text);
+}
+main > h1 {
+  margin: 0.5rem 0;
+}
+.footnote {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* an empty state: its icon above the words */
+.state[data-icon]::before {
+  content: '';
+  display: block;
+  width: 2.25rem;
+  height: 2.25rem;
+  background: var(--accent);
+  mask: var(--icon) center / contain no-repeat;
+}
+.state[data-icon='inbox'] {
+  --icon: var(--i-inbox);
+}
+.state[data-icon='calendar'] {
+  --icon: var(--i-calendar);
+}
+
+/* the one main action, full width, and the quieter one under it */
+.stacked {
+  display: grid;
+  gap: 0.875rem;
+  margin: 1.25rem 0;
+}
+.stacked > button {
+  width: 100%;
+  min-height: 52px;
+}
+.stacked > button.quiet {
+  border-color: var(--line);
+}
+.stacked:last-child {
+  margin-bottom: 0;
+}
+
+/* the design's dialog. It does not block the page: a link behind it still works, and leaving by one
+   is counted as leaving the step open. */
+.sheet {
+  position: fixed;
+  z-index: 20;
+  top: 50%;
+  left: 50%;
+  width: min(23rem, 100vw - 2rem);
+  max-height: min(80vh, 40rem);
+  margin: 0;
+  padding: 1.5rem;
+  overflow-y: auto;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 28px;
+  background: var(--sheet);
+  box-shadow: 0 0 0 200vmax rgb(4 26 22 / 0.5);
+}
+.sheet h2 {
+  margin-top: 0;
+  text-align: center;
+}
+.sheet fieldset {
+  margin: 0;
+}
+:root {
+  --sheet: #f0fbf6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sheet: #1a3a35;
+  }
+}
+@media (max-width: 47.99rem) {
+  .has-dock main {
+    padding-top: 0;
+  }
+}
+
+/* the week calendar: the month between two round arrows, then seven days edge to edge, so each
+   day keeps its 44 px on the narrowest phone */
+.week {
+  margin-inline: -0.75rem;
+  padding: 0.75rem 0;
+}
+.week-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+}
+button.round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+}
+button.round::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  border: solid currentcolor;
+  border-width: 2.5px 2.5px 0 0;
+  transform: rotate(45deg);
+}
+button.round[data-way='back']::before {
+  transform: rotate(-135deg);
+}
+button.plain-button {
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: normal;
+  background: none;
+  box-shadow: none;
+  color: var(--accent);
+}
+.week-days {
+  display: grid;
+  /* seven beside each other; with much larger text fewer, so no day lies over the next */
+  grid-template-columns: repeat(auto-fill, minmax(max(14.28%, 2.5rem), 1fr));
+  margin: 0.5rem 0 0;
+}
+.week-days button {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.5rem 0 0.875rem;
+  position: relative;
+  border-radius: 18px;
+  background: none;
+  box-shadow: none;
+  color: var(--text);
+  font-weight: 600;
+}
+.week-days span {
+  font-size: 0.75rem;
+}
+.week-days strong {
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+.week-days button[data-today='true'] strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.week-days button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.week-days button[data-busy='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 0.4375rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: currentcolor;
+}
+.week .week-foot {
+  margin: 0;
+  text-align: right;
+}
+.stacked > a.button {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* the server's trade code, as a word */
+[data-testid='job-trade'],
+[data-testid='assignment-trade'] {
+  display: inline-block;
+  text-transform: lowercase;
+}
+[data-testid='job-trade']::first-letter,
+[data-testid='assignment-trade']::first-letter {
+  text-transform: uppercase;
+}
+.week-days button[data-other='true'] {
+  color: var(--muted);
+}
+.week-days button[data-other='true'][aria-pressed='true'] {
+  color: var(--on-accent);
+}
+
+/* the visit: who to ask for, and the times as large buttons */
+[data-icon='person'] {
+  --icon: var(--i-account);
+}
+[data-icon='phone'] {
+  --icon: var(--i-phone);
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.625rem;
+  margin: 0 0 1rem;
+}
+.time-choices {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+button.choice {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.5rem 0.75rem;
+  border: 1.5px solid var(--line);
+  border-radius: 18px;
+  background: var(--quiet);
+  box-shadow: none;
+  color: var(--text);
+}
+button.choice small {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+button.choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* high contrast: the system's own colours say which day is chosen and which holds a visit */
+@media (forced-colors: active) {
+  .week-days button[aria-pressed='true'],
+  button.choice[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .week-days button[data-busy='true']::after {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+  .week-days button[aria-pressed='true'][data-busy='true']::after {
+    background: HighlightText;
+  }
+  .fact::before,
+  .state[data-icon]::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

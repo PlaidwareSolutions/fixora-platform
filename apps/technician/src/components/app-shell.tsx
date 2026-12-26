@@ -33,16 +33,23 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <nav aria-label="Main">
           <ul>
             {signedIn ? (
-              <li className="dock" data-slot="1" data-icon="account">
-                <Link href={ROUTES.home} {...here(ROUTES.home)}>
-                  My profile
+              <li className="dock" data-slot="1" data-icon="inbox">
+                <Link href={ROUTES.offers} {...here(ROUTES.offers)}>
+                  Job offers
                 </Link>
               </li>
             ) : null}
             {signedIn ? (
-              <li className="dock" data-slot="2" data-icon="inbox">
-                <Link href={ROUTES.offers} {...here(ROUTES.offers)}>
-                  Job offers
+              <li className="dock" data-slot="2" data-icon="calendar">
+                <Link href={ROUTES.schedule} {...here(ROUTES.schedule)}>
+                  Schedule
+                </Link>
+              </li>
+            ) : null}
+            {signedIn ? (
+              <li className="dock" data-slot="3" data-icon="calendar">
+                <Link href={ROUTES.calendar} {...here(ROUTES.calendar)}>
+                  Calendar
                 </Link>
               </li>
             ) : null}
@@ -54,9 +61,9 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
             {signedIn ? (
-              <li className="dock" data-slot="3" data-icon="calendar">
-                <Link href={ROUTES.schedule} {...here(ROUTES.schedule)}>
-                  Schedule
+              <li className="dock" data-slot="5" data-icon="account">
+                <Link href={ROUTES.home} {...here(ROUTES.home)}>
+                  My profile
                 </Link>
               </li>
             ) : null}
@@ -71,7 +78,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
             {signedIn ? (
-              <li className="dock" data-slot="5" data-icon="wallet">
+              <li>
                 <Link href={ROUTES.earnings} {...here(ROUTES.earnings)}>
                   Earnings
                 </Link>
