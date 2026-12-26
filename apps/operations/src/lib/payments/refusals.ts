@@ -469,6 +469,11 @@ const BY_DETAIL: Readonly<
         'The provider’s report says something else',
         `The provider’s report and the answer you saw disagree. Tell the commerce lead. ${NOTHING}`,
       ),
+      CHARGE_REPORTED: entry(
+        'refetch',
+        'The provider reported that this hold was charged',
+        `The customer may have paid with a hold of another amount than Fixora asked for. So this payment cannot be ended here, and the customer cannot enter a card again for this job. Look at the charge at the provider, then tell the commerce lead. ${NOTHING}`,
+      ),
     }),
   },
 });
