@@ -2692,15 +2692,17 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
           'PROVIDER_FACT_REFUSED',
         ]);
         await closeAll(ready.paymentId);
-        await refused(ready, ['PAYMENT_NOT_CAPTURED', 'REFUND_RECORDED', 'DISPUTE_RECORDED']);
-        // the check ends the doubt about the dispute, and says nothing about the refund
+        // G-COM-005-28: the withdrawn refund gave nothing back, so only the dispute refuses
+        await refused(ready, ['PAYMENT_NOT_CAPTURED', 'DISPUTE_RECORDED']);
+        // the check ends the doubt about the dispute, and nothing else is left
         expect(await check(ready, listed([ready.reference, 'WON']))).toBe('ALL_WON');
-        await refused(ready, ['REFUND_RECORDED']);
         // who withdrew a refund judged no dispute
         const judged = (userId: string) =>
           inTx((tx) => reconciliationRepository.closedDisputeItem(tx, ready.paymentId, userId));
         expect(await judged(THIRD_STAFF)).toBe(false);
         expect(await judged(CHECKER)).toBe(true);
+        // so that person may release the payout, and it is asked for once
+        expect((await sendOf(ready, THIRD_STAFF)).operationId).toEqual(expect.any(String));
       });
 
       test('G-COM-005-12: a dispute that waited for a charge recorded from the provider’s record joins it, and the check asks about that charge', async () => {
