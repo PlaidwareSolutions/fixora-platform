@@ -8,6 +8,7 @@ import {
   type MeAnswer,
   axe,
   expectConsoleErrors,
+  openAll,
   signInWithEmailCode,
   stub,
   test,
@@ -246,6 +247,7 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     expectConsoleErrors(/ERR_INTERNET_DISCONNECTED/);
     await enter(page, '/manage', ADMIN_ME, new GeographyStub().handler);
     await expect(h1(page, 'Management')).toBeVisible();
+    await openAll(page);
     await axe(page);
     await context.setOffline(true);
     await offline(page);
@@ -261,6 +263,7 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
     await enter(page, '/manage/policies', POLICY_ADMIN_ME, new PoliciesStub().handler);
     await expect(h1(page, 'Policies')).toBeVisible();
     await expect(page.locator(`[data-policy="${VETO}"]`)).toBeVisible();
+    await openAll(page);
     await axe(page);
     await context.setOffline(true);
     await offline(page);
@@ -301,6 +304,8 @@ test.describe('every Management screen in every state passes axe (FIX-MGMT-015 D
       await expect(reading(page)).toHaveCount(0);
       if (screen.guard !== undefined)
         await expect(page.getByText(screen.guard).first()).toBeVisible();
+      // axe skips what is closed: the forms and the notes are scanned open
+      await openAll(page);
       await axe(page);
 
       // offline: actions off, a notice

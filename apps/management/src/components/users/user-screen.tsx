@@ -394,7 +394,7 @@ export function UserScreen({ userId }: { readonly userId: string }) {
               <div className="section-title">
                 <h2 id="history-heading">Role history</h2>
               </div>
-              <TableWrap stack label="Role history">
+              <TableWrap stack label="Role assignments, ended ones included">
                 <table data-testid="history">
                   <caption>
                     Role assignments of this account, ended ones included

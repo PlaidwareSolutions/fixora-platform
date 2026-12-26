@@ -157,7 +157,7 @@ function History({ view, me }: { readonly view: AiView; readonly me: string | un
           <Empty icon="history" title="No rollout is recorded for this environment." />
         </div>
       ) : (
-        <TableWrap stack label="Rollout history">
+        <TableWrap stack label="Rollouts, newest first">
           <table data-testid="history">
             <caption>The newest rollouts of this environment, newest first</caption>
             <thead>

@@ -79,7 +79,7 @@ export function CostView({ evidence }: { readonly evidence: Evidence<AiCostRespo
         </p>
       ) : (
         <>
-          <TableWrap label="AI cost this month">
+          <TableWrap label="Recorded cost, ceiling and use">
             <table data-testid="cost">
               <caption>Recorded in this environment for {words.period}</caption>
               <thead>

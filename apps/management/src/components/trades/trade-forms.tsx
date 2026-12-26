@@ -252,7 +252,7 @@ export function RetireSkillForm({
       reportAs="retire_skill"
       operation="retireSkill"
       reason={reason}
-      title={`Retire the skill ${plainName(skill.skill_code)}`}
+      title={`Retire the skill ${plainName(skill.skill_code)} of ${plainName(trade.trade_code)}`}
       level={3}
       statement={
         <p>

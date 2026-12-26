@@ -2,6 +2,7 @@
 
 import type { PolicyVersionDetailResponse } from '@fixora/api-client';
 import { StateView } from '@fixora/staff-shell';
+import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import {
@@ -297,6 +298,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
   const shell = useShell();
   const { reporter, drafts } = useServices();
   const { state, refresh, reading } = usePolicy(policyName);
+  const path = usePathname();
   // each fill from an earlier version mounts the draft form again, so it reads the drafts written
   const [seeded, setSeeded] = useState(0);
   // the source notice takes focus once, after the fill, not on a later remount (offline and back)
@@ -374,7 +376,7 @@ export function PolicyScreen({ policyName }: { readonly policyName: string }) {
             seedFromVersion(parameters, detail, offered),
           );
           // the form it fills is open when it mounts again
-          drafts.set(openPanelKey('create-version'), 'yes');
+          drafts.set(openPanelKey(path, 'create-version'), 'yes');
           setOutcome(undefined);
           setSeeded((n) => n + 1);
           setFocusSeed(true);

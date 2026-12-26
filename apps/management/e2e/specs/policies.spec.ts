@@ -305,6 +305,28 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     expect(posts(ps)).toEqual([]);
   });
 
+  test('a form opened on one policy is closed on the next, and still open on the first', async ({
+    page,
+  }) => {
+    const ps = new PoliciesStub();
+    await enter(page, ps, at(VETO));
+    const form = panel(page).locator(':scope > details');
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText('Deletion veto window');
+    await form.locator(':scope > summary').click();
+    await expect(form).toHaveAttribute('open');
+    // moving inside the application keeps what is open and what was typed in memory
+    await page.getByRole('link', { name: 'All policies' }).click();
+    await page.locator(`[data-policy="${FLAGS}"]`).getByRole('link').click();
+    await expect(heading).toHaveText('Every kind');
+    await expect(form).toHaveCount(1);
+    await expect(form).not.toHaveAttribute('open');
+    await page.getByRole('link', { name: 'All policies' }).click();
+    await page.locator(`[data-policy="${VETO}"]`).getByRole('link').click();
+    await expect(heading).toHaveText('Deletion veto window');
+    await expect(form).toHaveAttribute('open');
+  });
+
   test('a policy the service does not declare offers no form', async ({ page }) => {
     const ps = new PoliciesStub();
     await enter(page, ps, at(LEGACY));
