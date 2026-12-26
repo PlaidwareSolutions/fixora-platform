@@ -191,7 +191,7 @@ export async function refundsFitTheCharge(
 }
 
 /**
- * The refunds of a payment that can change what the contractor's share should be (G-COM-005-31): every
+ * The refunds of a payment that can change what the contractor's share should be (G-COM-005-28): every
  * one, except a refund that a person ended (`FAILED`: withdrawn, or replaced by another) and that
  * provably gave no money back. Its request is closed; it was never sent, or was sent once and the
  * provider's own answer said no; and neither a report nor the provider's own record says it was paid.

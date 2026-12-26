@@ -8007,7 +8007,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     });
   });
 
-  describe('G-COM-005-31: the payout after a refund that took nothing', () => {
+  describe('G-COM-005-28: the payout after a refund that took nothing', () => {
     const HOW = ['never sent', 'declined', 'rejected'] as const;
     beforeEach(() => {
       // the refund goes to the provider that the seeded payment names

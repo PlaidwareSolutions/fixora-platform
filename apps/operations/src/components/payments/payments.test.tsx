@@ -111,7 +111,7 @@ describe('what a payment’s page offers (D-4)', () => {
     ['CAPTURED', ['payment-refund']],
     ['PARTIALLY_REFUNDED', ['payment-refund']],
     ['REFUNDED', []],
-    ['DISPUTED', []],
+    ['DISPUTED', ['payment-check-disputes']],
   ] as const)('%s offers %j and nothing else', (state, offered) => {
     const markup = paymentPage(payment({ state }));
     expect(actions(markup)).toEqual([...offered]);
@@ -217,7 +217,7 @@ describe('what a payment’s page offers (D-4)', () => {
     const open = [item()];
     expect(
       actions(paymentPage(payment({ state: 'DISPUTED', reconciliation_items: open }))),
-    ).toEqual([`close-${ITEM_ID}`]);
+    ).toEqual(['payment-check-disputes', `close-${ITEM_ID}`]);
     expect(
       actions(
         paymentPage(
@@ -381,6 +381,7 @@ describe('a payout the provider was too busy to take (G-COM-005-9)', () => {
       'or confirmed that a stuck earlier try of this payout failed',
     );
     expect(markup).toContain('It needs a second person');
+    expect(markup.replace(/\s+/g, ' ')).toContain('asked for a check of its disputes');
     expect(markup).not.toContain('data-testid="handed-over"');
   });
 
@@ -440,6 +441,8 @@ describe('a stuck payout that can be started again or read (section 4d)', () => 
     expect(actions(refused)).toEqual(['payout-start']);
     expect(text(refused)).toContain('The provider refused the last request');
     expect(text(refused)).toContain('Write in the reason what was fixed');
+    // G-COM-005-5: the same people as for sending the same again
+    expect(text(refused)).toContain('whoever asked for a check of this payment’s disputes');
     expect(refused).not.toContain('data-testid="handed-over"');
     const withheld = payoutPage(
       stuck('START_NEW', {

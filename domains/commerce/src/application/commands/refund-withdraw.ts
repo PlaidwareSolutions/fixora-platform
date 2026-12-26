@@ -35,7 +35,7 @@ export interface WithdrawUnsentRefundInput extends PaymentCommandInput {
 /**
  * `WithdrawUnsentRefund` (G-COM-005-13, test money only): a staff member withdraws a refund whose
  * request Fixora closed before it was ever sent, or that the provider proved it did not make
- * (G-COM-005-31), with a reason. It becomes `FAILED`, stops counting
+ * (G-COM-005-28), with a reason. It becomes `FAILED`, stops counting
  * against what can still be refunded, and its open item is closed. The provider is not asked: there is
  * nothing it could know.
  *

@@ -958,7 +958,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
     });
 
     test.each(['declined', 'rejected'] as const)(
-      'G-COM-005-31: one the provider %s took nothing: it is withdrawn, its item is closed, and it is never sent again',
+      'G-COM-005-28: one the provider %s took nothing: it is withdrawn, its item is closed, and it is never sent again',
       async (how) => {
         const of = how === 'declined' ? await declined() : await rejected();
         const calls = fake.scripts.refund.callCount;
@@ -971,7 +971,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       },
     );
 
-    test('G-COM-005-31: a declined one that was reported as paid is not withdrawn; one reported afterwards counts again', async () => {
+    test('G-COM-005-28: a declined one that was reported as paid is not withdrawn; one reported afterwards counts again', async () => {
       const before = await declined();
       await report(before, 'CONFIRMED');
       expect(await notWithdrawn(before)).toEqual(precondition('REFUND_REPORTED_PAID'));
@@ -985,7 +985,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await kindsOf(after.paymentId)).toContain('PROVIDER_ANSWER_CONFLICT:OPEN');
     });
 
-    test('G-COM-005-31: nor a declined one while another alert is open, or by the person who closed a conflict about it', async () => {
+    test('G-COM-005-28: nor a declined one while another alert is open, or by the person who closed a conflict about it', async () => {
       const of = await declined();
       const itemId = randomUUID();
       await rows(
@@ -1006,7 +1006,7 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await statusOf(of.paymentId, of.refundId)).toBe('FAILED');
     });
 
-    test('G-COM-005-31: nor one that the provider showed as paid when a person asked', async () => {
+    test('G-COM-005-28: nor one that the provider showed as paid when a person asked', async () => {
       const of = await declined();
       const { version } = await paymentOf(of.paymentId);
       const asked = await inTx((tx) =>

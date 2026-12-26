@@ -33,6 +33,7 @@ import {
   confirmCreatedRecord,
   findCreatedRecord,
 } from './created-records.js';
+import { askOnboardingAddress } from './onboarding-address.js';
 import { registerPaymentProviders } from './providers.js';
 import {
   type ScriptedPaymentProvider,
@@ -602,5 +603,15 @@ describe('G-COM-002-9: a customer or payee record whose answer was lost', () => 
         findCreatedRecord(db(), fake.providers, call as RecordCallRequest, CONTEXT),
       ).rejects.toThrow('only a customer or a payee record');
     }
+  });
+
+  test('another onboarding address is never asked for inside a transaction (G-COM-002-11 a)', async () => {
+    const fake = createScriptedPaymentProvider();
+    await expect(
+      db().transaction(() =>
+        askOnboardingAddress(fake.providers, { payeeReference: 'acct_1' }, CONTEXT),
+      ),
+    ).rejects.toThrow("inside a caller's transaction");
+    expect(fake.scripts.createOnboardingAddress.callCount).toBe(0);
   });
 });

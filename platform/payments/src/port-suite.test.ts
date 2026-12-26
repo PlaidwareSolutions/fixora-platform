@@ -35,6 +35,14 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
       .slice(0, { NOT_FOUND: 0, FOUND: 1 }[outcome as string] ?? 2)
       .map((one) => ({ reference: one, occurredAt }));
   switch (method) {
+    case 'listDisputes':
+      return {
+        complete: true,
+        disputes: listed(references.dispute).map(({ reference }, n) => ({
+          providerReference: reference,
+          standing: n === 0 ? 'WON' : 'OPEN',
+        })),
+      };
     case 'findCustomerReferences':
       return listed(references.customer);
     case 'findPayees':
@@ -55,6 +63,8 @@ function answerOf(method: PortMethod, outcome: PortOutcome): unknown {
       };
     case 'onboardPayee':
       return { payeeReference: 'acct_1', onboarding: null, occurredAt };
+    case 'createOnboardingAddress':
+      return { url: 'https://provider.example/setup/1', expiresAt: occurredAt };
     case 'releaseAuthorization':
       return outcome === 'ALREADY_ENDED'
         ? {
@@ -95,6 +105,7 @@ const references = {
   capture: 'ch_1',
   refund: 're_1',
   payout: 'po_1',
+  dispute: 'dp_1',
 };
 
 function prepare(method: PortMethod, outcome: PortOutcome): PortUnderTest {
@@ -251,6 +262,16 @@ describe('the suite finds what it is for', () => {
           ['SUCCEEDED', 'PENDING', 'DECLINED', 'OTHER_AMOUNT'].map((one) => `${method}: ${one}`),
         )
         .sort(),
+    );
+  });
+
+  test('a list of disputes that leaves an open one out, or shows it as won', async () => {
+    const won = { providerReference: references.dispute, standing: 'WON' };
+    const answers = (...disputes: unknown[]) =>
+      gatewayWith({ listDisputes: () => Promise.resolve({ complete: true, disputes }) });
+    expect(await failing(answers(won))).toContain('listDisputes: SEVERAL');
+    expect(await failing(answers(won, { ...won, providerReference: 'dp_2' }))).toContain(
+      'listDisputes: SEVERAL',
     );
   });
 

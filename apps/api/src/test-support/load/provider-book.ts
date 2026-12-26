@@ -195,11 +195,15 @@ export function createProviderBook(send: (report: ProviderReport) => void): Prov
       const kind = KIND_OF[input.subject];
       return Promise.resolve(kind === undefined ? { found: false } : recorded(input, [kind]));
     },
+    // no payment of the run is disputed, and an empty list would claim what this double cannot know
+    listDisputes: () => Promise.reject(new Error('the load provider keeps no disputes')),
     findCustomerReferences: () => searchesNothing(),
   } satisfies PaymentGateway);
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: SCRIPTED_PROVIDER,
     onboardPayee: () =>
+      Promise.reject(new Error('the load provider onboards nobody: the payee is a fixture')),
+    createOnboardingAddress: () =>
       Promise.reject(new Error('the load provider onboards nobody: the payee is a fixture')),
     getPayeeStatus: () => Promise.resolve({ status: 'ACTIVE', occurredAt: new Date() }),
     createPayout: (input) =>

@@ -5,8 +5,10 @@ import { type Logger, describeError, runWithContext } from '@fixora/platform-obs
 import { isRecord } from '@fixora/shared-types';
 
 import { claimDueEvents, markPublished, parkEvent, recordDispatchFailure } from './dispatch.js';
-import { OUTBOX_PUBLISH_TIMEOUT } from './errors.js';
+import { EVENT_RESTART_EXPIRED, OUTBOX_PUBLISH_TIMEOUT } from './errors.js';
 import { OUTBOX_DISPATCH_JOB_TYPE, recordJobFailure } from './failures.js';
+import type { MarkerWindow } from './redelivery.js';
+import { isPastRestart } from './restart.js';
 
 /**
  * The port the dispatcher publishes through (FIX-EVT-003, decision D1): one envelope in, nothing
@@ -49,6 +51,12 @@ export interface DispatcherOptions {
   readonly publisher: EventPublisher;
   readonly logger: Logger;
   readonly settings: DispatchSettings;
+  /**
+   * The consumer marker window (G-PROD-006-2): an event restarted by an operator is not published once
+   * it is past the restart deadline, but parked again (`EVENT_RESTART_EXPIRED`). Without it no event is
+   * held back.
+   */
+  readonly markerWindow?: MarkerWindow | null;
   /** The clock; the system clock by default. */
   readonly now?: () => Date;
   /** Called after every completed tick, for a bootstrap's smoke test or health signal. */
@@ -180,6 +188,7 @@ export function createOutboxDispatcher(options: DispatcherOptions): OutboxDispat
   const { database, publisher, logger, settings } = options;
   const now = options.now ?? (() => new Date());
   const onTick = options.onTick;
+  const markerWindow = options.markerWindow ?? null;
 
   const dispatcher: OutboxDispatcher = {
     async tick() {
@@ -201,13 +210,23 @@ export function createOutboxDispatcher(options: DispatcherOptions): OutboxDispat
             ...(envelope.causation_id === null ? {} : { causation_id: envelope.causation_id }),
           };
           await runWithContext(context, async () => {
+            const tooOld = await isPastRestart(
+              tx,
+              {
+                eventId: envelope.event_id,
+                recordedAt: new Date(envelope.recorded_at),
+                now: now(),
+              },
+              markerWindow,
+            );
             try {
+              if (tooOld) throw new AppError(EVENT_RESTART_EXPIRED);
               await withPublishTimeout(publisher.publish(envelope), settings.publishTimeoutMs);
             } catch (error) {
               const code = failureCode(error);
               const attempts = attemptCount + 1;
               const failedAt = now();
-              if (attempts >= settings.maxAttempts) {
+              if (tooOld || attempts >= settings.maxAttempts) {
                 await parkEvent(tx, envelope.event_id, { code, parkedAt: failedAt });
                 await recordJobFailure(tx, {
                   jobType: OUTBOX_DISPATCH_JOB_TYPE,
@@ -220,7 +239,10 @@ export function createOutboxDispatcher(options: DispatcherOptions): OutboxDispat
                   correlationId: envelope.correlation_id,
                 });
                 counts.parked += 1;
-                logger.error('outbox dispatch parked after the maximum attempts', {
+                const message = tooOld
+                  ? 'outbox dispatch parked: the restarted event is too old to publish'
+                  : 'outbox dispatch parked after the maximum attempts';
+                logger.error(message, {
                   event_id: envelope.event_id,
                   event_type: envelope.event_type,
                   attempt_count: attempts,
