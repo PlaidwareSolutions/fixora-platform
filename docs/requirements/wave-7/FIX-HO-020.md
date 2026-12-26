@@ -71,9 +71,9 @@ Set by the plan against the Client Experience Standard. No analytics vendor is a
 
 ## Acceptance Criteria
 
-- [ ] The agreed accessibility checks pass on every covered homeowner screen, with a recorded screen-reader pass.
-- [ ] Correlation ids appear in client and server telemetry for the covered journeys.
-- [ ] No analytics field carries personal data or free text (tested).
+- [ ] The agreed accessibility checks pass on every covered homeowner screen, with a recorded screen-reader pass. The automatic checks pass on every page of the app (`tests/e2e/src/specs/ho-020-a11y-baseline.spec.ts`, `ho-020-a11y-service-live.spec.ts`, `ho-019-offline.spec.ts`; the payment page's states in `ho-013-payment-states.spec.ts`); the screen-reader pass by a person is left (G-HO-020-1).
+- [x] Correlation ids appear in client and server telemetry for the covered journeys. Evidence: `tests/e2e/src/specs/ho-020-a11y-service-live.spec.ts` (the client report's id is found in the API's own request line: booking, scope approval, sign-off, refused reads); `apps/homeowner/src/lib/telemetry/telemetry-scan.test.ts` T-TS-5 and T-TS-7; `field-telemetry.test.ts`.
+- [x] No analytics field carries personal data or free text (tested). Evidence: `apps/homeowner/src/lib/telemetry/telemetry-fields.test.ts` T-TF-0 to T-TF-4, `telemetry-scan.test.ts`, and `nothingPersonal` in the live spec.
 
 ## Tests
 
