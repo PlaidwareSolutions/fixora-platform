@@ -949,7 +949,7 @@ export interface ProviderEventRepository {
   ): Promise<string | undefined>;
   /**
    * FIX-COM-002 Part 14: the provider payout each report applied to this release call named (`null`
-   * when it named none), as applied when it was received.
+   * when it named none), applied when it was received or later by the provider sweep.
    */
   appliedPayoutReferences(
     tx: Transaction,
