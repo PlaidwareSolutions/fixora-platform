@@ -320,6 +320,17 @@ input[type='checkbox'] {
     font-size: 0.6875rem;
     white-space: nowrap;
   }
+  /* the bar's colour belongs to the links themselves too, so their contrast never rests on what lies
+     behind them; it is the same gradient over the same height, so no seam shows */
+  .has-dock li.dock:not([data-slot='3']) > a {
+    background: var(--bar);
+  }
+  .has-dock li.dock[data-slot='1'] > a {
+    border-radius: 999px 0 0 999px;
+  }
+  .has-dock li.dock[data-slot='5'] > a {
+    border-radius: 0 999px 999px 0;
+  }
   .has-dock li.dock > a::before {
     margin: 0;
   }
