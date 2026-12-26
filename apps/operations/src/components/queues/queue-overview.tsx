@@ -6,7 +6,7 @@ import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { type OpsQueue, useQueues, useReviewCount } from '../../lib/queues/use-queue-data';
 import type { Loaded } from '../../lib/use-read';
-import { when } from '../review/labels';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { QueueNotice } from './queue-notice';
 
@@ -27,6 +27,12 @@ export const REVIEW_COUNT_BOUND = 100;
 export const queueHref = (id: string, mine = false): string =>
   `/ops/queues/${id}${mine ? '?assignee=me' : ''}`;
 
+/** The queues with an open case before the empty ones; otherwise the server's own order, not a rank. */
+export const waitingFirst = (queues: readonly OpsQueue[]): readonly OpsQueue[] => [
+  ...queues.filter((queue) => queue.open_case_count > 0),
+  ...queues.filter((queue) => queue.open_case_count === 0),
+];
+
 export function QueueTable({
   queues,
   now,
@@ -35,36 +41,40 @@ export function QueueTable({
   readonly now: Date;
 }) {
   return (
-    <table data-testid="queue-table">
-      <caption>Cases that are not closed, per queue, as the server counted them</caption>
-      <thead>
-        <tr>
-          <th scope="col">Queue</th>
-          <th scope="col">Open cases</th>
-          <th scope="col">Oldest opened</th>
-          <th scope="col">Age of the oldest</th>
+    <Records
+      label="Queues"
+      caption="Cases that are not closed, in each queue"
+      columns={['Queue', 'Open cases', 'Oldest opened', 'Age of the oldest']}
+      testId="queue-table"
+    >
+      {waitingFirst(queues).map((queue) => (
+        <tr role="row" key={queue.id} data-queue={queue.queue_key}>
+          <RowHead>
+            <Link href={queueHref(queue.id)}>{queueLabel(queue.queue_key)}</Link>
+          </RowHead>
+          <Cell label="Open cases">
+            <span data-testid="open-count">{queue.open_case_count}</span>
+          </Cell>
+          <Cell label="Oldest opened">
+            {queue.oldest_opened_at === null ? 'None' : <When iso={queue.oldest_opened_at} />}
+          </Cell>
+          <Cell label="Age of the oldest">
+            {queue.oldest_opened_at === null ? 'None' : ageOf(queue.oldest_opened_at, now)}
+          </Cell>
         </tr>
-      </thead>
-      <tbody>
-        {queues.map((queue) => (
-          <tr key={queue.id} data-queue={queue.queue_key}>
-            <th scope="row">
-              <Link href={queueHref(queue.id)}>{queueLabel(queue.queue_key)}</Link>
-            </th>
-            <td data-testid="open-count">{queue.open_case_count}</td>
-            <td>{queue.oldest_opened_at === null ? 'None' : when(queue.oldest_opened_at)}</td>
-            <td>{queue.oldest_opened_at === null ? 'None' : ageOf(queue.oldest_opened_at, now)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      ))}
+    </Records>
   );
 }
 
 export function MyCases({ queues }: { readonly queues: readonly OpsQueue[] }) {
   const mine = queues.filter((queue) => queue.my_case_count > 0);
   if (mine.length === 0) {
-    return <p data-testid="my-cases-empty">No open case is assigned to you.</p>;
+    return (
+      <Empty icon="inbox" testId="my-cases-empty">
+        No open case is assigned to you.
+      </Empty>
+    );
   }
   return (
     <ul data-testid="my-cases">
@@ -86,7 +96,7 @@ export function QueueSections({
   readonly state: Loaded<readonly OpsQueue[], QueueRefusal>;
   readonly now: Date;
 }) {
-  if (state.phase === 'loading') return <p role="status">Reading the queues.</p>;
+  if (state.phase === 'loading') return <Loading>Reading the queues.</Loading>;
   if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} />;
   return (
     <>
@@ -112,9 +122,14 @@ export function ReviewTile({ state }: { readonly state: Loaded<number, QueueRefu
         ? `${String(REVIEW_COUNT_BOUND)} or more open`
         : `${String(state.data)} open`;
   return (
-    <p data-testid="review-tile">
+    <p className="review-tile" data-testid="review-tile">
+      <span className="icon-chip" data-icon="spark" aria-hidden="true" />
       <Link href="/ops/ai-review">AI review queue</Link>
-      {count === undefined ? null : <span data-testid="review-count"> ({count})</span>}
+      {count === undefined ? null : (
+        <span className="chip" data-testid="review-count">
+          {count}
+        </span>
+      )}
     </p>
   );
 }
@@ -131,9 +146,14 @@ export function QueueOverview({
   const reviews = useReviewCount(showReviews);
   return (
     <>
-      {showQueues || showReviews ? (
-        <p>
+      <div className="page-head">
+        <div>
+          <h1>Operations</h1>
+          <p className="lead">What is waiting for a person now.</p>
+        </div>
+        {showQueues || showReviews ? (
           <button
+            className="secondary"
             type="button"
             disabled={(showQueues && queues.busy) || (showReviews && reviews.busy)}
             onClick={() => {
@@ -143,8 +163,8 @@ export function QueueOverview({
           >
             Refresh
           </button>
-        </p>
-      ) : null}
+        ) : null}
+      </div>
       {queues.offline ? (
         <OfflineNotice>The counts are read again when you are back online.</OfflineNotice>
       ) : null}

@@ -25,7 +25,7 @@ const rows = (table: Readonly<Record<string, string>>, counts: Record<string, nu
   Object.entries(table).map(([key, label]) => ({ label, count: counts[key] ?? 0, known: true }));
 
 const report = (over: Partial<JobReport> = {}): JobReport => ({
-  readAt: '2026-11-27, 14:05 UTC',
+  readAt: 'Nov 27, 2026, 2:05 PM UTC',
   asOf: '2026-11-27T14:05:09.123Z',
   live: 2,
   ended: rows(END_REASON_LABEL, { WORK_COMPLETED: 7 }),
@@ -47,20 +47,10 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     // 1 live + 4 ended reasons + 15 states, each a row header with its count
     expect(markup.match(/<th scope="row">/g)).toHaveLength(20);
     expect(cells(markup)).toEqual([
-      '2',
-      '0',
-      '0',
-      '7',
-      '0',
-      ...['0', '0', '0', '0', '0', '0', '0'],
-      '1',
-      '0',
-      '0',
-      '3',
-      '0',
-      '0',
-      '0',
-      '0',
+      // the live count, then the rows with work, then the rows at zero
+      ...['2', '7', '0', '0', '0'],
+      ...['1', '3'],
+      ...Array.from({ length: 13 }, () => '0'),
     ]);
     expect(markup).toContain('<th scope="row">Live now</th>');
     expect(markup).toContain('<th scope="row">Ended: Work completed</th>');
@@ -79,6 +69,18 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
         .reduce((a, b) => a + b, 0),
     ).toBe(13);
     expect(markup.match(/data-testid="count-row"/g)).toHaveLength(20);
+  });
+
+  it('keeps the rows at zero on the page behind one closed "Show all states"', () => {
+    const markup = renderToStaticMarkup(<JobReportView report={report()} />);
+    const hidden = markup.match(/<tr[^>]*hidden=""[^>]*>/g) ?? [];
+    expect(hidden).toHaveLength(16);
+    expect(hidden.every((row) => row.includes('data-zero="true"'))).toBe(true);
+    expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+    expect(markup).toContain('Show all states');
+    // the live count is always shown, at zero as well
+    const none = renderToStaticMarkup(<JobReportView report={report({ live: 0 })} />);
+    expect(none.match(/<tr[^>]*hidden=""[^>]*>/g)).toHaveLength(16);
   });
 
   it('says plainly that every count is zero, and still shows every row', () => {
@@ -111,6 +113,10 @@ describe('the job report view (FIX-CON-009 Part 2)', () => {
     );
     expect(markup).toContain('data-known="false"');
     expect(markup).toContain('<th scope="row">Unknown status</th><td data-testid="count">4</td>');
+    // it has work, so it is in sight and never among the rows at zero
+    const row = /<tr[^>]*data-known="false"[^>]*>/.exec(markup)?.[0];
+    expect(row).toBeDefined();
+    expect(row).not.toMatch(/hidden|data-zero/);
   });
 
   it('refuses calmly, naming no other company', () => {
@@ -193,10 +199,10 @@ describe('review fix round (FIX-CON-009 Part 2, PR #478)', () => {
     expect(shown).toContain('role="status"');
     expect(shown).toContain('aria-live="polite"');
     expect(shown).toContain(
-      'Counted at <time dateTime="2026-11-27T14:05:09.123Z">2026-11-27, 14:05 UTC</time>.',
+      'Updated <time dateTime="2026-11-27T14:05:09.123Z">Nov 27, 2026, 2:05 PM UTC</time>.',
     );
     const empty = renderToStaticMarkup(<ReadAt report={undefined} />);
     expect(empty).toContain('aria-live="polite"');
-    expect(empty).not.toContain('Counted at');
+    expect(empty).not.toContain('Updated');
   });
 });

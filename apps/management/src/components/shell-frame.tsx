@@ -1,10 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { type ReactNode, useSyncExternalStore } from 'react';
 
 import { type KeptDenial, navigationFor } from '../lib/access';
+import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ShellContext, actionsAllowed } from '../lib/shell-context';
+import { NotForRealData } from './common/not-for-real-data';
+import { MainMenu } from './main-menu';
 import { SignOutButton } from '@fixora/staff-shell';
 
 /**
@@ -62,26 +66,33 @@ export function ShellView({
   readonly children: ReactNode;
 }) {
   const allowed = actionsAllowed({ offline, degraded });
+  const path = usePathname();
   return (
-    <>
+    <div className="workspace">
       <a className="skip" href="#main">
         Skip to content
       </a>
       <header className="shell">
         <span className="brand">Fixora management</span>
-        <nav aria-label="Main">
+        <MainMenu path={path}>
+          <NotForRealData place="menu" />
           <ul>
             {navigationFor(permissions).map((entry) => (
-              <li key={entry.path}>
-                <Link href={entry.path}>{entry.label}</Link>
+              <li key={entry.path} data-icon={NAV_ICON[entry.path]}>
+                <Link href={entry.path} aria-current={currentEntry(path, entry.path, '/manage')}>
+                  {entry.label}
+                </Link>
               </li>
             ))}
-            <li>
+            <li data-icon="exit">
               <SignOutButton />
             </li>
           </ul>
-        </nav>
+        </MainMenu>
       </header>
+      <aside className="test-top" aria-label="Test version">
+        <NotForRealData place="page" />
+      </aside>
       <main id="main">
         {offline ? (
           <p className="notice" role="status" data-testid="offline">
@@ -117,6 +128,6 @@ export function ShellView({
           </ShellContext.Provider>
         </div>
       </main>
-    </>
+    </div>
   );
 }

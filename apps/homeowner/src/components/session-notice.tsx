@@ -18,6 +18,7 @@ export function SessionNotice() {
         On a shared device, sign in and sign out again once you are online.
       </p>
       <button
+        className="secondary"
         type="button"
         onClick={() => {
           notices.dismiss('provider_session_may_be_live');

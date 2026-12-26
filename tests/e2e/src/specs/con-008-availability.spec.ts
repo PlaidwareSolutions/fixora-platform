@@ -110,6 +110,9 @@ async function signIn(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
+// times are shown in the viewer's own zone; these steps read them in one
+test.use({ timezoneId: 'UTC' });
+
 test('AC: signed out, availability redirects to sign-in and calls nothing (real API)', async ({
   page,
 }) => {
@@ -160,8 +163,8 @@ test('AC: an administrator sees each technician windows as supply intent, read-o
   await expect(rows).toHaveCount(2);
   const first = rows.nth(0).getByTestId('window');
   await expect(first).toHaveCount(2);
-  await expect(first.nth(0)).toHaveText('2026-11-10, 08:00 to 17:00 UTC');
-  await expect(first.nth(1)).toHaveText('2026-11-12, 08:00 to 12:00 UTC');
+  await expect(first.nth(0)).toHaveText('Nov 10, 2026, 8:00 AM to 5:00 PM UTC');
+  await expect(first.nth(1)).toHaveText('Nov 12, 2026, 8:00 AM to 12:00 PM UTC');
   await expect(rows.nth(1).getByTestId('no-windows')).toBeVisible();
   // read-only: no control that sets anything
   await expect(page.locator('main input, main form, main textarea')).toHaveCount(0);

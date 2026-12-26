@@ -12,6 +12,8 @@ export const ROUTES = Object.freeze({
   forgotPassword: '/forgot-password',
   /** FIX-HO-021: the page the reset message links to; carries a token in its address (read once, removed at once). */
   resetPassword: '/reset-password',
+  /** The Account page: homes, household, choices of this person and device, sign out. */
+  account: '/account',
   /** FIX-HO-021: list, add and remove passkeys. */
   accountPasskeys: '/account/passkeys',
   /** FIX-ID-006: consents, closing the account and asking for deletion. */
@@ -19,6 +21,10 @@ export const ROUTES = Object.freeze({
   onboardingTerms: '/onboarding/terms',
   onboardingHousehold: '/onboarding/household',
   home: '/home',
+  /** The home page with one of several homes chosen. */
+  homeFor: (propertyId: string) => `/home?home=${encodeURIComponent(propertyId)}`,
+  /** The open services of every home. */
+  services: '/services',
   household: (householdId: string) => `/households/${encodeURIComponent(householdId)}`,
   accountPending: '/account/pending',
   accountRestricted: '/account/restricted',
