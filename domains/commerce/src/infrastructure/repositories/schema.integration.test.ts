@@ -122,6 +122,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'customer_reference_intents',
         // FIX-COM-002 Part 11 (migration 0146): the asks of a payee's provider account
         'payee_onboarding_intents',
+        // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check
+        'check_failures',
       ].sort(),
     );
     expect(tables.some((name) => /subscription|membership|entitlement/.test(name))).toBe(false);
@@ -190,6 +192,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'payout_release_repeats.sequence_number',
         // the call's attempts when a repeat was asked, never an amount
         'payout_release_repeats.after_attempt',
+        // G-COM-002-31 (migration 0162): failures in a row, never an amount
+        'check_failures.failures',
         'reconciliation_items.version',
       ].sort(),
     );
@@ -383,7 +387,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
     // G-COM-005-2: the sweep's failed attempts on a kept dispute (0149), INTERNAL
     // G-COM-005-9: the repeats of a payout release (0153), CONFIDENTIAL
     // G-COM-005-5: the staff checks of a payment's disputes (0161), CONFIDENTIAL
-    expect(comments).toHaveLength(29);
+    // G-COM-002-31: the failures in a row of a scheduled check (0162), INTERNAL
+    expect(comments).toHaveLength(30);
     for (const row of comments) {
       expect(row.comment, row.name).toMatch(
         row.name === 'aggregate_operations' ||
@@ -391,7 +396,8 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
           row.name === 'reconciliation_item_operations' ||
           row.name === 'provider_event_fact_sweeps' ||
           row.name === 'provider_call_read_attempts' ||
-          row.name === 'provider_event_fact_sweep_failures'
+          row.name === 'provider_event_fact_sweep_failures' ||
+          row.name === 'check_failures'
           ? /^INTERNAL:/
           : /^CONFIDENTIAL:/,
       );
@@ -757,6 +763,17 @@ describe('FIX-COM-001 AC-1 to AC-4, AC-6: the commerce schema', () => {
         'provider_payee_reference',
         'recorded_at',
         'created_at',
+      ],
+      // G-COM-002-31 (migration 0162)
+      check_failures: [
+        'id',
+        'check_name',
+        'payout_id',
+        'failures',
+        'last_error_code',
+        'counted_at',
+        'created_at',
+        'updated_at',
       ],
       // G-COM-005-9 (migration 0153)
       payout_release_repeats: [
