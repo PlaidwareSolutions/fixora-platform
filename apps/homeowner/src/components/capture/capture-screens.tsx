@@ -657,7 +657,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 
   const wording = <WordingMarker status={requirements.release_status} />;
   const notice = (
-    <section data-testid="safety-notice" data-outcome={safety.outcome}>
+    <section className="card form-page" data-testid="safety-notice" data-outcome={safety.outcome}>
       <h2>Please read this</h2>
       <p data-testid="outcome-notice">{safety.notice}</p>
     </section>
