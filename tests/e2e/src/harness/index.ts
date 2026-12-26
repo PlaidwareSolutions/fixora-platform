@@ -106,3 +106,4 @@ export {
   servesMalformedOnPurpose,
   takeContractViolations,
 } from './contract-mocks.js';
+export { answerNextPayment, holdsAsked, raisesAsked } from './payment-fixtures.js';
