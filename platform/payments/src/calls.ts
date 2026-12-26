@@ -25,6 +25,7 @@ import {
   readReleaseAuthorizationAnswer,
 } from './answers.js';
 import { keepOwnAnswer, readUncomparedAnswer } from './call-answers.js';
+import { hasUncomparedRecord, keepRecordAnswer } from './record-answers.js';
 import {
   MONEY_OPERATION_SUBJECT,
   type MoneyCallAnswer,
@@ -667,6 +668,8 @@ export async function completeWithConflict(
       answerConflicts(dispatched, row, (await amountsOf(tx, claim.operationId)).answered));
   // G-COM-002-13: kept with the completion, so nothing that fails after it can lose the answer
   await keepOwnAnswer(tx, claim, settled, conflict);
+  // G-COM-002-28: a second, different customer or payee reference is kept too
+  await keepRecordAnswer(tx, claim, settled.reference, row.provider_reference, conflict);
   if (updated.rowCount !== 1 && !conflict) {
     // G-COM-002-14: the answer says what the early webhook said, so the call has answered for itself.
     // The statement compares the state: an unknown or a pending answer says no such thing
@@ -749,8 +752,10 @@ export async function callPaymentProvider(
     }
     if (outcome.kind !== 'RECORDED') return outcome;
     // G-COM-002-13: a contradiction saved by an advance that stopped before anyone compared it
-    const saved = await readUncomparedAnswer(tx, outcome.result.operationId);
-    return Object.freeze({ ...outcome, conflict: saved?.conflict === true });
+    const saved = isRecordOperation(call.operation)
+      ? await hasUncomparedRecord(tx, outcome.result.operationId)
+      : (await readUncomparedAnswer(tx, outcome.result.operationId))?.conflict === true;
+    return Object.freeze({ ...outcome, conflict: saved });
   });
   if (claimed.kind === 'RECORDED') {
     return Object.freeze({

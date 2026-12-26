@@ -11,6 +11,7 @@ import {
 } from './calls.js';
 import { type CreatedRecord, type RecordOperation, isRecordOperation } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
+import { keepListedRecord } from './record-answers.js';
 import { type CallRow, type PaymentCallResult, isOpen, resultOf } from './record.js';
 import {
   LOCK_REFERENCE_SQL,
@@ -223,6 +224,8 @@ export async function confirmCreatedRecord(
         search: Object.freeze({ kind: 'TAKEN' as const }),
       });
     }
+    // G-COM-002-28: the caller tells a person in a later step, which can be lost
+    if (!settled) await keepListedRecord(tx, operationId, search.reference);
     return Object.freeze(
       settled
         ? { kind: 'RECORDED' as const, result: await resultOf(tx, now, null) }

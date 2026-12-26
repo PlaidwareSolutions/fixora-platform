@@ -7,7 +7,7 @@ import { closeItem } from './advance.js';
 import {
   ReferenceAlreadyStored,
   type ReferenceStanding,
-  hasOpenConflict,
+  hasDifferentAnswers,
   replaceWithConflict,
   standingOf,
 } from './held-asks.js';
@@ -176,7 +176,7 @@ async function storeOnce(
   if (intent === undefined) throw new Error(`${NAME}: the ask is not recorded`);
   const now = await standing(runtime, tx, intent, reference);
   // or the request's own answer came after the confirmation and named another record
-  if (now === 'TAKEN' || (await hasOpenConflict(runtime, tx, operationId))) return 'NOT_STORED';
+  if (now === 'TAKEN' || (await hasDifferentAnswers(runtime, tx, operationId))) return 'NOT_STORED';
   if (intent.resolution !== null) return now === 'STORED' ? 'ENDED_BEFORE' : 'NOT_STORED';
   if (now === 'FREE') {
     await runtime.profiles.recordProfileReference(tx, {

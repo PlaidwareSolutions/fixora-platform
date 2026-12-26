@@ -1011,7 +1011,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
       [
         'payment-call-answer',
         'platform.payment_call_answers',
-        'The payment provider own answer to each attempt of a money call, whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarification 2026-12-24; G-COM-002-13).',
+        'The payment provider own answer to each attempt of a money call, and a second, different customer or payee reference of one request; whether it contradicts what had settled the call, and when Commerce compared it (ADR-0019 PC-9, clarifications 2026-12-24 and 2026-12-25; G-COM-002-13, G-COM-002-28).',
       ],
       [
         'payment-call-answer-amount',

@@ -88,7 +88,10 @@ import {
   runCaptureCheck,
 } from '../application/commands/capture-check.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
-import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
+import {
+  type SavedAnswersRuntime,
+  compareSavedAnswersSweep,
+} from '../application/commands/saved-answers.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -755,6 +758,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     ...payoutRuntime,
     customerReferences: customerReferenceIntentRepository,
   });
+  const savedAnswersRuntime: SavedAnswersRuntime = Object.freeze({
+    ...resolveRuntime,
+    onboardingIntents: payeeOnboardingIntentRepository,
+  });
   return Object.freeze({
     paymentEntry: Object.freeze({
       prepare: (input: PreparePaymentEntryInput) => preparePaymentEntryCommand(entryRuntime, input),
@@ -872,7 +879,7 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       reconcilePayments: async (run?: SweepRun) => {
         // G-COM-002-13: first the saved answers nobody compared, so a contradiction gets its own item
         // before a later step finds the same request undecided
-        const answers = await compareSavedAnswersSweep(payoutRuntime, run);
+        const answers = await compareSavedAnswersSweep(savedAnswersRuntime, run);
         if (answers.interrupted) return answers;
         const payments = await reconcilePaymentsSweep(runtime, run);
         const both = Object.freeze({

@@ -934,3 +934,11 @@ No state, arrow, event, permission or table changes.
 - **A refund that ended and took nothing no longer counts** against what may still be refunded: its request is closed, no provider report is about it, the provider's own record never showed it paid (G-COM-005-13), and it was never sent, or its only attempt was answered as not taken. Staff may then ask for the same amount again. The audit row of the new refund names the ones left out. A declined refund still counts, and is sent again by `RetryDeclinedRefund`. This settles the refund that was not sent in G-COM-005-13.
 - **Asked again in the claim, just before the send, under the payment's lock.** This refund and every other one that was paid or may be paid must fit in the captured amount. If a report about an earlier refund arrived since staff asked, that refund counts again: the new one is closed as not sent (`PROVIDER_CALL_NOT_SENT`) and a person gets the item. When both would fit, the new one waits until a person has closed the item about the report.
 - **A report that such a refund was paid opens its own item** (`PROVIDER_ANSWER_CONFLICT`), also when the refund was not taken or never sent. Before, it was kept silently under the item that says nothing was paid.
+
+# Amendment 2026-12-25: a second, different customer record or company account is found again (G-COM-002-28; section 7)
+
+**Status: in force for test money.** Recorded on ADR-0019 PC-9 (clarification of the same date) and `docs/implementation/G-COM-002-28-plan.md`. No state, arrow, event, permission or kind of item changes. It extends the amendment "an answer nobody compared is found again" to the two requests that move no money.
+
+- **`ReconcilePayments`** also looks for a second, different customer record or company account that the provider named for one request, when nobody was told because a server stopped. It opens one `PROVIDER_ANSWER_CONFLICT` item, whether the request has ended or not. An item a person closed is not opened again for it.
+- **`RecoverCustomerRecord` and `RecoverPayeeAccount`** answer `CONFLICT` and store nothing while such a difference is saved, also when no item is open yet. A first answer that arrives while the repeat is on its way counts too.
+- **Nothing is chosen.** A record that was stored before the second one was answered stays. Nothing is sent, and nothing is removed at the provider.

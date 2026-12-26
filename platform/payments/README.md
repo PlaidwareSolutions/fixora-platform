@@ -87,6 +87,12 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   call with the reference and, since 0159, the amount it named, compared or not (G-COM-002-19), and
   `findCallOfAnswer` the call that named a provider object (G-COM-002-20). The time it was saved also ends the wait that
   `readPaymentCallStanding` reports: from then on the call can answer nothing more.
+- **A second, different customer or payee reference** is kept in the same table (G-COM-002-28,
+  `src/record-answers.ts`), in the transaction that saw it: an answer the call's record does not show, or
+  a record a person confirmed while the call was answered with another. An ordinary answer is not kept
+  twice. `hasUncomparedRecord` tells whether one waits, `listUncomparedRecords` gives them to the domain's
+  sweep, and `markRecordsCompared` is called in the transaction that tells a person. An answer that came
+  while the request was on its way again counts once the call is settled with another reference.
 
 ## Provider facts
 

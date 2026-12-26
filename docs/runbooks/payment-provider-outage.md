@@ -81,6 +81,16 @@ Staff see the open items on the payment pages of the Operations app (`listReconc
 6. **A long outage and card holds:** a hold ends 7 days after it was made, and raising it does not
    make it last longer. After that the job can no longer be charged on it. Look at the oldest holds first.
 
+**An item `PROVIDER_ANSWER_CONFLICT` about a customer record or a company's account** means that the
+provider named two different ones for one request. No money moved. It can appear up to about fifteen
+minutes after a restart: the job finds what a stopped server did not report.
+
+1. Look at the provider for the records that carry the request's id. **Delete neither**, and create no third.
+2. Close the item only when Fixora accepts it (`ResolveReconciliationItem`, or
+   `ResolveUnmatchedReconciliationItem` for a company). Fixora then goes on with the one it had stored.
+3. If the answer is `INTENT_OPEN`, neither is stored, and the homeowner or the company stays on hold. No
+   command says which one is right yet: tell the commerce lead (G-COM-002-9).
+
 ## Verification
 
 New card forms open and new requests finish; no new `PROVIDER_NOT_APPLIED` or `PROVIDER_OUTCOME_UNKNOWN`
