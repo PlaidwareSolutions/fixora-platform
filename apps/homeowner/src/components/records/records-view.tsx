@@ -46,7 +46,7 @@ export function subjectName(subject: SubjectChoice, options: readonly SubjectOpt
 /** The interim mark every record screen carries (D-2). */
 export function InterimMarker() {
   return (
-    <p className="lead">
+    <p className="help">
       {RECORD_WORDS.interimNote} <Placeholder status="not-for-release" testId="records-interim" />
     </p>
   );

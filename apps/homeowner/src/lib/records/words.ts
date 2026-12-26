@@ -13,8 +13,7 @@
  */
 
 export const RECORD_WORDS = Object.freeze({
-  interimNote:
-    'Your household keeps these entries. The final wording of this page is being prepared.',
+  interimNote: 'The final wording of this page is being prepared.',
   notAvailable: 'This page is not available yet.',
   pageHeading: 'Maintenance and warranty records',
   pageIntro:

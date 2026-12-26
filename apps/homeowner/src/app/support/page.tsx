@@ -6,7 +6,7 @@ import { ROUTES } from '../../lib/routes';
 
 /** What a person can already do here without waiting for anybody. */
 const SELF_HELP = [
-  { href: ROUTES.services, title: 'See where a service stands', icon: 'wrench' },
+  { href: ROUTES.services, title: 'See where a service stands', icon: 'tools' },
   { href: ROUTES.accountPreferences, title: 'Choose your notifications', icon: 'bell' },
   { href: ROUTES.accountPrivacy, title: 'Your consents and your data', icon: 'shield' },
 ] as const;
