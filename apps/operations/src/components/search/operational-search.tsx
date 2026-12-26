@@ -160,13 +160,13 @@ export function SearchResults({ answer }: { readonly answer: Answer }) {
           ? '1 record found.'
           : `${String(answer.results.length)} records found.`}
       </p>
-      <Records label="Records found" columns={['Record', 'Identifier', 'Status', 'Open']}>
+      <Records label="Records found" columns={['Record', 'Reference', 'Status', 'Open']}>
         {answer.results.map((result) => {
           const link = resultLink(result);
           return (
             <tr role="row" key={`${result.kind}:${result.id}`} data-kind={result.kind}>
               <RowHead>{label(result.kind)}</RowHead>
-              <Cell label="Identifier">
+              <Cell label="Reference">
                 <code>{result.id}</code>
               </Cell>
               <Cell label="Status">

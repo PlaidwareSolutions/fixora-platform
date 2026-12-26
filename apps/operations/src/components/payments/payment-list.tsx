@@ -208,6 +208,7 @@ export function CompanyItem({
   mayOnboard,
   mayClose,
   onRecorded,
+  onSettle,
 }: {
   readonly item: OpenItem;
   readonly companyId: string;
@@ -216,6 +217,8 @@ export function CompanyItem({
   readonly mayOnboard: boolean;
   readonly mayClose: boolean;
   readonly onRecorded: (answer: RecoverPayeeAccountResponse) => string;
+  /** Told of a step that may store the account, before its answer: the answer may be lost. */
+  readonly onSettle?: () => void;
 }) {
   const [open] = useState(only);
   return (
@@ -235,9 +238,10 @@ export function CompanyItem({
           id={item.id}
           scope={`${unmatchedScope(item.id)}:lost`}
           opened={item.detected_at}
-          send={(recovery, reason) =>
-            recoverPayeeAccount(context.deps, item.id, item.version, recovery, reason)
-          }
+          send={(recovery, reason) => {
+            if (recovery.action !== 'LOOK') onSettle?.();
+            return recoverPayeeAccount(context.deps, item.id, item.version, recovery, reason);
+          }}
           onRecorded={onRecorded}
         />
       ) : null}
@@ -333,6 +337,8 @@ export function PaymentList() {
   const deps = usePaymentDeps();
   const { blocked, done, notice, handlers } = useAnswers(items.refresh);
   const { take, panels } = useSetupAddresses();
+  /** The company whose account somebody here settled last. */
+  const [settled, setSettled] = useState<string | undefined>(undefined);
   const { reporter } = useServices();
 
   useEffect(() => {
@@ -357,6 +363,13 @@ export function PaymentList() {
             : [];
         })
       : [];
+  // its item is gone, so the account may be stored and its setup address missing
+  const settledCompany =
+    state.phase === 'ready' &&
+    settled !== undefined &&
+    !state.data.items.some((item) => companyOf(item) === settled)
+      ? settled
+      : undefined;
   const unmatched = state.phase === 'ready' && mayClose ? state.data.items.filter(isUnmatched) : [];
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || items.offline;
   return (
@@ -393,6 +406,13 @@ export function PaymentList() {
         {done}
         {notice}
         {panels}
+        {settledCompany === undefined ? null : (
+          <p data-testid="company-settled">
+            If the account is stored but its setup address is missing or was not handed over, make a
+            new one on the company’s page. An address shown here goes when you leave this page.{' '}
+            <Link href={companyHref(settledCompany)}>Open company {shortRef(settledCompany)}</Link>
+          </p>
+        )}
         {deps === undefined ? null : (
           <ShellContext.Provider
             value={{ ...shell, staleLists: actionsOff, readingAgain: items.busy }}
@@ -414,6 +434,9 @@ export function PaymentList() {
                     mayOnboard={mayOnboard}
                     mayClose={mayClose}
                     onRecorded={take}
+                    onSettle={() => {
+                      setSettled(companyId);
+                    }}
                   />
                 ))}
               </section>

@@ -70,6 +70,8 @@ operations:
     - RecoverPayeeAccount
     # Amendment 2026-12-24 (FIX-COM-005, G-COM-005-13)
     - WithdrawUnsentRefund
+    # Amendment 2026-12-25 (G-COM-002-11 a; test money only)
+    - RenewPayeeOnboardingAddress
   # Section 8
   queries:
     - GetPayment
