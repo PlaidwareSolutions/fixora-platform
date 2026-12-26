@@ -50,7 +50,7 @@ export async function readStaffPaymentFacts(
   const answers = new Map<string, ProviderAnswerDto>();
   const reads = new Map<string, ClosedCallRead>();
   for (const intent of facts.intents) {
-    if (intent.providerOperation === 'refund') {
+    if (intent.providerOperation === 'refund' || intent.providerOperation === 'capture') {
       const read = await latestClosedCallRead(tx, intent.operationId);
       if (read !== undefined) reads.set(intent.operationId, read);
     }

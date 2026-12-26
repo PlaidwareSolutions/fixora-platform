@@ -825,8 +825,8 @@ export interface SweepFact {
   readonly swept: boolean;
 }
 
-/** One report about a refund, as `listRefundReports` answers it. */
-export interface RefundReport {
+/** One report about a refund or a charge, as `listRequestReports` answers it. */
+export interface RequestReport {
   readonly outcome: ProviderEventFact['outcome'];
   readonly providerReference: string | null;
   readonly amount: Money | null;
@@ -906,17 +906,19 @@ export interface ProviderEventRepository {
     options?: { readonly lock?: boolean },
   ): Promise<SweepFact | undefined>;
   /**
-   * G-COM-005-13: every report recorded about one refund, by the call it joined or named, or by the
-   * refund's provider reference, applied or not. `storedAt` is the database's own time.
+   * G-COM-005-12, G-COM-005-13: every report recorded about a refund or a charge, by the calls it
+   * joined or named, or by the provider's reference, applied or not. `storedAt` is the database's own
+   * time.
    */
-  listRefundReports(
+  listRequestReports(
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly operationId: string;
+      readonly subject: 'REFUND' | 'CAPTURE';
+      readonly operationIds: readonly string[];
       readonly providerReference: string;
     },
-  ): Promise<readonly RefundReport[]>;
+  ): Promise<readonly RequestReport[]>;
   /**
    * G-COM-002-10: the paid and failed reports recorded about a payout call, by the call it joined or
    * by the payout's provider reference (a report not joined yet), that were not applied.

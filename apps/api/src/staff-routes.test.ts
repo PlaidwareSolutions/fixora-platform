@@ -215,6 +215,8 @@ const POWER_ACTIONS = [
   'testIntegration',
   // FIX-RISK-009 withdrawal Part B (lead ruling OQ-WD-2): withdrawing closes the claim
   'withdrawClaim',
+  // G-COM-005-13: a refund that was never sent withdrawn, as refundPayment
+  'withdrawUnsentRefund',
 ];
 
 /**
