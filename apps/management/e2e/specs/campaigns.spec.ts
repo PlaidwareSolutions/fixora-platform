@@ -126,6 +126,8 @@ const controls = (page: Page): Promise<string[]> =>
 
 /** A day well in the future, as the date field takes it. */
 const FUTURE_DATE = `${String(new Date().getUTCFullYear() + 1)}-03-01`;
+/** The same day at 09:30, as a page writes it. */
+const FUTURE_TEXT = `1 Mar ${String(new Date().getUTCFullYear() + 1)}, 09:30 UTC`;
 
 /** A seeded draft with a version naming the seeded audience, validated by `ME_ID`. */
 async function validated(page: Page, campaigns: CampaignsStub): Promise<void> {
@@ -374,7 +376,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await trigger(page, 'approve').click();
     const approve = page.getByTestId('approve-statement');
     await expect(approve).toContainText(
-      `This approves version 1 of Spring roof check, with you as the second person, and schedules its run for ${FUTURE_DATE} 09:30 UTC.`,
+      `This approves version 1 of Spring roof check, with you as the second person, and schedules its run for ${FUTURE_TEXT}.`,
     );
     await expect(approve).toContainText('A scheduled campaign cannot be cancelled here');
     await expect(page.getByTestId('approve-facts')).toContainText('power action');
@@ -390,7 +392,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     await oneReady(page, 'Spring roof check', 'SCHEDULED');
     await expect(page.getByTestId('approved-by')).toContainText('by you');
     await expect(page.getByTestId('no-cancel')).toBeVisible();
-    await expect(page.getByTestId('run')).toContainText(`${FUTURE_DATE} 09:30 UTC`);
+    await expect(page.getByTestId('run')).toContainText(FUTURE_TEXT);
 
     // start, pause, complete
     const start = await review(page, 'start', 'Scheduled time reached');
@@ -399,7 +401,7 @@ test.describe('the campaign screens (FIX-MGMT-010)', () => {
     );
     await expect(start).toContainText('Nothing promotional is delivered to anyone until');
     await expect(start).toContainText(
-      `the approver scheduled it for ${FUTURE_DATE} 09:30 UTC, and the server does not hold a run until then`,
+      `the approver scheduled it for ${FUTURE_TEXT}, and the server does not hold a run until then`,
     );
     await expect(page.getByTestId('start-facts')).toContainText('power action');
     await confirm(page, 'start', 'The run was started');

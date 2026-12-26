@@ -685,7 +685,7 @@ test.describe('the AI versions screen (FIX-MGMT-007)', () => {
     await ready(page);
     const cost = page.getByTestId('cost');
     await expect(cost.locator('caption')).toHaveText(
-      'Recorded in this environment for 2026-12: from 2026-12-01 up to, not including, 2027-01-01 (UTC)',
+      'Recorded in this environment for Dec 2026: from 1 Dec 2026 up to, not including, 1 Jan 2027 (UTC)',
     );
     await expect(cost.locator('tbody th')).toHaveText([
       'Recorded cost',

@@ -23,8 +23,8 @@ import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn, useScreenRead } from '../../lib/commands/use-screen-read';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Reading, ScreenHead, TableWrap } from '../common/screen';
 import {
   type AnalyticsFormContext,
   AnalyticsOutcomeView,
@@ -49,12 +49,16 @@ export function MetricRoute({ raw }: { readonly raw: string }) {
   const metricKey = metricKeyOf(raw);
   if (metricKey === undefined) {
     return (
-      <>
+      <section className="empty">
+        <span className="icon-chip" data-icon="search" aria-hidden="true" />
         <h1>That is not a metric link</h1>
-        <p>
-          <Link href={ROUTE}>All analytics</Link>
-        </p>
-      </>
+        <p>The address may be mistyped or cut short.</p>
+        <div className="actions">
+          <Link className="button" href={ROUTE}>
+            All analytics
+          </Link>
+        </div>
+      </section>
     );
   }
   return <MetricScreen key={metricKey} metricKey={metricKey} />;
@@ -118,18 +122,22 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
 
   return (
     <>
-      <p>
-        <Link href={ROUTE}>All analytics</Link>
-      </p>
-      <h1>{entry === undefined ? 'Metric' : metricWords(entry.metric_key)}</h1>
-      <NotForRealData />
+      <ScreenHead
+        back={{ href: ROUTE, label: 'All analytics' }}
+        kind={entry === undefined ? undefined : 'Metric'}
+        title={entry === undefined ? 'Metric' : metricWords(entry.metric_key)}
+        code={entry?.metric_key}
+        lead="What it counts, its figures by period and by service region."
+        again={{ label: 'Read the metric again', onClick: refresh, disabled: reading }}
+        aboutTitle="When a figure is shown"
+        about={
+          entry === undefined ? undefined : (
+            <p data-testid="minimum">{minimumText(view?.minimumGroupSize ?? null)}</p>
+          )
+        }
+      />
       {outcome === undefined ? null : <AnalyticsOutcomeView outcome={outcome} />}
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the metric again
-        </button>
-      </p>
-      {state.phase === 'loading' ? <p role="status">Reading the metric.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the metric.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -153,43 +161,48 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
         </p>
       ) : (
         <>
-          <p className="notice" data-testid="minimum">
-            {minimumText(view.minimumGroupSize)}
-          </p>
           <section aria-labelledby="metric-versions">
             <h2 id="metric-versions">Versions</h2>
-            <p>
+            <p className="help">
               Named in: {sourceWords(entry.source)}. A changed meaning is a new version; a recorded
               one is never edited.
             </p>
-            <table data-testid="versions">
-              <caption>Versions on the reviewed list</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Version</th>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Events counted</th>
-                  <th scope="col">Recorded</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entry.versions.map((version) => (
-                  <tr
-                    key={version.definition_version}
-                    data-recorded={version.defined_at === null ? 'no' : 'yes'}
-                  >
-                    <th scope="row">{String(version.definition_version)}</th>
-                    <td>{kindWords(version.value_kind)}</td>
-                    <td>
-                      <Events version={version} />
-                    </td>
-                    <td>{version.defined_at === null ? 'Not recorded' : at(version.defined_at)}</td>
+            <TableWrap stack label="Versions on the reviewed list">
+              <table data-testid="versions">
+                <caption>Versions on the reviewed list</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Version</th>
+                    <th scope="col">Kind</th>
+                    <th scope="col">Events counted</th>
+                    <th scope="col">Recorded</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {entry.versions.map((version) => (
+                    <tr
+                      key={version.definition_version}
+                      data-recorded={version.defined_at === null ? 'no' : 'yes'}
+                    >
+                      <th scope="row" data-label="Version">
+                        {String(version.definition_version)}
+                      </th>
+                      <td data-label="Kind">{kindWords(version.value_kind)}</td>
+                      <td data-label="Events counted">
+                        <Events version={version} />
+                      </td>
+                      <td data-label="Recorded">
+                        {version.defined_at === null ? 'Not recorded' : at(version.defined_at)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
             {context === undefined || !canDefine || next === undefined ? null : (
-              <DefineForm context={context} metric={entry} next={next} />
+              <Changes label="Record a version">
+                <DefineForm context={context} metric={entry} next={next} />
+              </Changes>
             )}
           </section>
           {metric === undefined || density === undefined ? (
@@ -210,7 +223,7 @@ export function MetricScreen({ metricKey }: { readonly metricKey: string }) {
               </section>
               <section aria-labelledby="metric-regions">
                 <h2 id="metric-regions">By service region</h2>
-                <p>
+                <p className="help">
                   A service region is the finest place a figure exists for. There is none per
                   postcode, community or address.
                 </p>

@@ -27,8 +27,8 @@ import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn, useScreenRead } from '../../lib/commands/use-screen-read';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Empty, Reading, ScreenHead, TableWrap } from '../common/screen';
 import {
   type CampaignFormContext,
   CampaignOutcomeView,
@@ -95,35 +95,43 @@ function Campaigns({ first }: { readonly first: GrowthCampaignListResponse }) {
   };
   return (
     <section aria-labelledby="campaigns-list">
-      <h2 id="campaigns-list">Campaigns</h2>
+      <h2 id="campaigns-list" className="unseen">
+        Campaigns
+      </h2>
       {campaigns.length === 0 ? (
-        <p data-testid="no-campaigns">No campaign exists yet.</p>
+        <div data-testid="no-campaigns">
+          <Empty icon="megaphone" title="No campaign exists yet." />
+        </div>
       ) : (
-        <table data-testid="campaigns">
-          <caption>Campaigns, newest first</caption>
-          <thead>
-            <tr>
-              <th scope="col">Campaign</th>
-              <th scope="col">Kind</th>
-              <th scope="col">State</th>
-              <th scope="col">Since</th>
-              <th scope="col">Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            {campaigns.map((campaign) => (
-              <tr key={campaign.id} data-state={campaign.state}>
-                <th scope="row">
-                  <Link href={`${ROUTE}/${campaign.id}`}>{campaign.display_name}</Link>
-                </th>
-                <td>{typeWords(campaign.campaign_type)}</td>
-                <td>{stateWords(campaign.state)}</td>
-                <td>{at(campaign.state_changed_at)}</td>
-                <td>{at(campaign.created_at)}</td>
+        <TableWrap stack label="Campaigns, newest first">
+          <table data-testid="campaigns">
+            <caption>Campaigns, newest first</caption>
+            <thead>
+              <tr>
+                <th scope="col">Campaign</th>
+                <th scope="col">Kind</th>
+                <th scope="col">State</th>
+                <th scope="col">Since</th>
+                <th scope="col">Created</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {campaigns.map((campaign) => (
+                <tr key={campaign.id} data-state={campaign.state}>
+                  <th scope="row">
+                    <Link href={`${ROUTE}/${campaign.id}`}>{campaign.display_name}</Link>
+                  </th>
+                  <td data-label="Kind">{typeWords(campaign.campaign_type)}</td>
+                  <td data-label="State">
+                    <span className="chip">{stateWords(campaign.state)}</span>
+                  </td>
+                  <td data-label="Since">{at(campaign.state_changed_at)}</td>
+                  <td data-label="Created">{at(campaign.created_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
       )}
       {refusal === undefined ? null : (
         <RefusalNotice
@@ -133,18 +141,21 @@ function Campaigns({ first }: { readonly first: GrowthCampaignListResponse }) {
         />
       )}
       {next === null ? null : (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            more(next);
-          }}
-        >
-          Show older campaigns
-        </button>
+        <p className="actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              more(next);
+            }}
+          >
+            Show older campaigns
+          </button>
+        </p>
       )}
       {older === undefined ? null : (
-        <p className="hint" data-testid="older-shown">
+        <p className="help" data-testid="older-shown">
           Older campaigns are shown until the list is read again; it then starts from the newest.
         </p>
       )}
@@ -162,46 +173,56 @@ function Audiences({
   return (
     <section aria-labelledby="audiences-list">
       <h2 id="audiences-list">Audiences</h2>
-      <p>
-        An audience is a set of criteria, all of which a person must meet. It names nobody: people
-        are checked against it, and against their consent, only when a campaign run starts.
-      </p>
+      <p className="help">A set of criteria, all of which a person must meet. It names nobody.</p>
+      <details className="more">
+        <summary>When people are checked</summary>
+        <p>
+          People are checked against an audience, and against their consent, only when a campaign
+          run starts.
+        </p>
+      </details>
       {audiences.length === 0 ? (
-        <p data-testid="no-audiences">No audience exists yet.</p>
+        <div data-testid="no-audiences">
+          <Empty icon="team" title="No audience exists yet." />
+        </div>
       ) : (
-        <table data-testid="audiences">
-          <caption>Audiences, newest first</caption>
-          <thead>
-            <tr>
-              <th scope="col">Audience</th>
-              <th scope="col">Criteria</th>
-              <th scope="col">Used by a campaign version</th>
-              <th scope="col">Created</th>
-            </tr>
-          </thead>
-          <tbody>
-            {audiences.map((audience) => (
-              <tr key={audience.id} data-in-use={audience.in_use ? 'yes' : 'no'}>
-                <th scope="row" title={audience.id}>
-                  {audience.display_name}
-                </th>
-                <td>
-                  {audience.segments.length === 0 ? (
-                    'None yet'
-                  ) : (
-                    <ul>
-                      {audience.segments.map((segment) => (
-                        <li key={segment.id}>{segmentText(segment)}</li>
-                      ))}
-                    </ul>
-                  )}
-                </td>
-                <td>{audience.in_use ? 'Yes: it takes no more criteria' : 'No'}</td>
-                <td>{at(audience.created_at)}</td>
+        <TableWrap stack label="Audiences, newest first">
+          <table data-testid="audiences">
+            <caption>Audiences, newest first</caption>
+            <thead>
+              <tr>
+                <th scope="col">Audience</th>
+                <th scope="col">Criteria</th>
+                <th scope="col">Used by a campaign version</th>
+                <th scope="col">Created</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {audiences.map((audience) => (
+                <tr key={audience.id} data-in-use={audience.in_use ? 'yes' : 'no'}>
+                  <th scope="row" title={audience.id}>
+                    {audience.display_name}
+                  </th>
+                  <td data-label="Criteria">
+                    {audience.segments.length === 0 ? (
+                      'None yet'
+                    ) : (
+                      <ul>
+                        {audience.segments.map((segment) => (
+                          <li key={segment.id}>{segmentText(segment)}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
+                  <td data-label="Used by a campaign version">
+                    {audience.in_use ? 'Yes: it takes no more criteria' : 'No'}
+                  </td>
+                  <td data-label="Created">{at(audience.created_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
       )}
       {cut ? (
         <p className="notice" data-testid="audiences-more">
@@ -265,23 +286,25 @@ export function CampaignsScreen() {
 
   return (
     <>
-      <h1>Campaigns</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="governed">
-        A campaign reminds people of the seasonal maintenance of their home. It gives information
-        only: it carries no offer and no discount. One administrator drafts and validates it; a
-        second, who wrote no part of it, approves and schedules it; a run is then started by hand.
-      </p>
+      <ScreenHead
+        title="Campaigns"
+        lead="Reminders of the seasonal maintenance of a home: information only, with no offer and no discount."
+        again={{ label: 'Read the campaigns again', onClick: refresh, disabled: reading }}
+        aboutTitle="How a campaign is approved"
+        about={
+          <p data-testid="governed">
+            A campaign reminds people of the seasonal maintenance of their home. It gives
+            information only: it carries no offer and no discount. One administrator drafts and
+            validates it; a second, who wrote no part of it, approves and schedules it; a run is
+            then started by hand.
+          </p>
+        }
+      />
       <p className="notice" data-testid="marketing-off">
         {MARKETING_OFF_TEXT}
       </p>
       {outcome === undefined ? null : <CampaignOutcomeView outcome={outcome} />}
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the campaigns again
-        </button>
-      </p>
-      {state.phase === 'loading' ? <p role="status">Reading the campaigns.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the campaigns.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -302,13 +325,19 @@ export function CampaignsScreen() {
       {view === undefined ? null : (
         <>
           <Campaigns first={view.campaigns} />
-          {context === undefined || !canDraft ? null : <CreateCampaignForm context={context} />}
+          {context === undefined || !canDraft ? null : (
+            <Changes label="Add a campaign">
+              <CreateCampaignForm context={context} />
+            </Changes>
+          )}
           <Audiences
             audiences={view.audiences.audiences}
             cut={view.audiences.next_after !== null}
           />
           {context === undefined || !canDraft ? null : (
-            <CriterionForm context={context} audiences={view.audiences.audiences} />
+            <Changes label="Change an audience">
+              <CriterionForm context={context} audiences={view.audiences.audiences} />
+            </Changes>
           )}
         </>
       )}

@@ -147,7 +147,7 @@
 /* label and value pairs, side by side while there is room */
 .workspace main dl.pairs {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
   gap: 0.875rem 1.5rem;
   margin: 1rem 0;
   padding: 1rem 1.125rem;
@@ -472,7 +472,7 @@ dl.pairs > .wide {
   border-radius: 0;
 }
 /* the changes of a record are the last part of its card */
-.workspace .card > .changes {
+.workspace .card :is(.changes, .part > .changes) {
   margin: 0.5rem 0 -0.5rem;
   padding: 0;
   border: 0;
@@ -490,4 +490,82 @@ dl.pairs > .wide {
 }
 .record .pairs {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+/* a heading only for those who read by headings: the page's own title says the same */
+.workspace main .unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* words among the changes of a record */
+.workspace .changes > p {
+  margin: 0;
+  padding: 0.875rem 0;
+}
+/* the rules of a flag, in the order they are applied */
+.workspace main .rules {
+  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+}
+.workspace main .rules > li + li {
+  margin-top: 0.375rem;
+}
+/* a part of a record that waits for a person */
+.workspace main .record > .part {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.workspace main .record > .part > h3 {
+  margin-top: 0;
+}
+.workspace .table-wrap td > ul {
+  margin: 0;
+  padding-left: 1.125rem;
+}
+.table-wrap .chip {
+  white-space: nowrap;
+}
+/* a table with many columns, on a phone: one small card for each row, every value under its name */
+@media (max-width: 40rem) {
+  .workspace .table-wrap.stack :is(table, tbody, caption) {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+  }
+  .workspace .table-wrap.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .workspace .table-wrap.stack tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+    gap: 0.625rem 1rem;
+    padding: 0.875rem 1rem;
+    border-top: 1px solid var(--line);
+  }
+  .workspace .table-wrap.stack tbody :is(th, td) {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .workspace .table-wrap.stack tbody th:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+  .workspace .table-wrap.stack [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
 }

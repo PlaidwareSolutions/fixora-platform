@@ -57,7 +57,7 @@ async function switchPerson(page: Page, fs: FlagsStub, stubs: Stubs, userId: str
 
 const ready = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Feature flags' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: NEW_FLOW })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Example new flow' })).toBeVisible();
   await openAll(page);
 };
 

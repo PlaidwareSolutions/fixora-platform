@@ -36,13 +36,14 @@ import {
 import type { ManagementOperation } from '../../lib/commands/power-actions';
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import { useDraft } from '../../lib/commands/use-draft';
+import { dayText } from '../../lib/when';
 import {
   Command,
   type FormContext as CommonFormContext,
   type Outcome,
   applied,
 } from '../common/command';
-import { RefusalNotice } from '../common/refusal-notice';
+import { OutcomeNotice } from '../common/outcome';
 
 /**
  * The confirmed commands of the AI versions screen (FIX-MGMT-007 D-5 to D-10): propose a prompt or
@@ -69,21 +70,7 @@ export const SAFETY_TEXT =
   'Whatever versions run, a person still reviews the result where review is required and the deterministic safety rules still apply: a rollout removes neither.';
 
 export function AiOutcomeView({ outcome }: { readonly outcome: Outcome<AiRefusal> }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={aiCopy(outcome.refusal.id)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => aiCopy(refusal.id)} />;
 }
 
 /** A version set in words: one line per kind. */
@@ -98,13 +85,19 @@ export function SetView({
 }) {
   const named = nameSet(set, view.versions);
   return (
-    <dl data-testid={testId}>
-      <dt>{KIND_LABEL.model}</dt>
-      <dd title={set.model_version_id}>{named.model}</dd>
-      <dt>{KIND_LABEL.prompt}</dt>
-      <dd title={set.prompt_version_id}>{named.prompt}</dd>
-      <dt>{KIND_LABEL.rule}</dt>
-      <dd title={set.rule_version_id}>{named.rule}</dd>
+    <dl className="pairs" data-testid={testId}>
+      <div>
+        <dt>{KIND_LABEL.model}</dt>
+        <dd title={set.model_version_id}>{named.model}</dd>
+      </div>
+      <div>
+        <dt>{KIND_LABEL.prompt}</dt>
+        <dd title={set.prompt_version_id}>{named.prompt}</dd>
+      </div>
+      <div>
+        <dt>{KIND_LABEL.rule}</dt>
+        <dd title={set.rule_version_id}>{named.rule}</dd>
+      </div>
     </dl>
   );
 }
@@ -171,7 +164,7 @@ function TextField({
         }}
       />
       {hint === undefined ? null : (
-        <p className="hint" id={`${id}-hint`}>
+        <p className="help" id={`${id}-hint`}>
           {hint}
         </p>
       )}
@@ -335,7 +328,7 @@ export function RolloutForm({
         },
       })}
     >
-      <p data-testid={`${id}-model`}>
+      <p className="help" data-testid={`${id}-model`}>
         Model: {nameSet(active, view.versions).model}. It stays as it is: a model change is not
         proposed here.
       </p>
@@ -382,7 +375,7 @@ export function RolloutForm({
         ))}
       </select>
       {problem === undefined ? null : (
-        <p className="notice" id={`${id}-problem`} data-testid={`${id}-problem`}>
+        <p className="help" id={`${id}-problem`} data-testid={`${id}-problem`}>
           {problem}
         </p>
       )}
@@ -420,7 +413,7 @@ export function RollbackForm({
   const target = targets.find((rollout) => rollout.ai_rollout_id === targetId) ?? first;
   if (target === undefined) return null;
   const when = (rollout: AiRolloutResponse): string =>
-    `${rollout.decided_at?.slice(0, 10) ?? rollout.proposed_at.slice(0, 10)}, rollout ${shortId(rollout.ai_rollout_id)}`;
+    `${dayText(rollout.decided_at ?? rollout.proposed_at)}, rollout ${shortId(rollout.ai_rollout_id)}`;
   return (
     <ReasonCommand<AiRolloutResponse>
       context={context}
@@ -693,7 +686,7 @@ export function RegisterModelForm({
         },
       })}
     >
-      <p data-testid={`${id}-provider`}>
+      <p className="help" data-testid={`${id}-provider`}>
         Provider: {provider}, the provider of the model that runs now. It is not chosen here.
       </p>
       <TextField

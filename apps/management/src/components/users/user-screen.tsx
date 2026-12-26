@@ -383,7 +383,7 @@ export function UserScreen({ userId }: { readonly userId: string }) {
               <div className="section-title">
                 <h2 id="history-heading">Role history</h2>
               </div>
-              <TableWrap label="Role history">
+              <TableWrap stack label="Role history">
                 <table data-testid="history">
                   <caption>
                     Role assignments of this account, ended ones included
@@ -404,9 +404,9 @@ export function UserScreen({ userId }: { readonly userId: string }) {
                           {plainName(assignment.role_key)}{' '}
                           <code className="raw">{assignment.role_key}</code>
                         </th>
-                        <td>{assignmentScopeText(assignment.scope, names)}</td>
-                        <td>{dayText(assignment.assigned_at)}</td>
-                        <td>
+                        <td data-label="Scope">{assignmentScopeText(assignment.scope, names)}</td>
+                        <td data-label="From">{dayText(assignment.assigned_at)}</td>
+                        <td data-label="To">
                           {assignment.revoked_at === null ? 'now' : dayText(assignment.revoked_at)}
                         </td>
                       </tr>

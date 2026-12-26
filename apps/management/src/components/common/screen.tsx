@@ -113,13 +113,21 @@ export function Empty({
 /** A table that may be wider than its place: it scrolls there, by keyboard too. */
 export function TableWrap({
   label,
+  stack = false,
   children,
 }: {
   readonly label: string;
+  /** On a phone each row is shown as a small card, every cell under its `data-label`. */
+  readonly stack?: boolean;
   readonly children: ReactNode;
 }) {
   return (
-    <div className="table-wrap" role="region" aria-label={label} tabIndex={0}>
+    <div
+      className={stack ? 'table-wrap stack' : 'table-wrap'}
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+    >
       {children}
     </div>
   );
