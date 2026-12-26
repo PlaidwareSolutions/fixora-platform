@@ -10,7 +10,7 @@ import {
 } from '../harness/index.js';
 
 /** The shared theme on narrow windows (review of #935): nothing in the frame covers a control. */
-const WIDTHS = [320, 328, 390, 488, 568, 640, 760] as const;
+const WIDTHS = [290, 320, 328, 390, 488, 568, 640, 760] as const;
 
 async function open(page: Page, origin: string, path: string, token: string): Promise<void> {
   await page.goto(`${origin}/health`);

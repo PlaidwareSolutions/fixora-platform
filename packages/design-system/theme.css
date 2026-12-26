@@ -428,6 +428,8 @@ input[type='checkbox'] {
 }
 .hero > :not(.house) {
   position: relative;
+  /* the words and the button are painted over the house */
+  z-index: 1;
   max-width: 13rem;
 }
 .hero h2,
@@ -483,15 +485,22 @@ header.shell {
 header.shell ul {
   flex-wrap: wrap;
 }
-.brand,
 header.shell li > a,
 header.shell li > button {
   white-space: nowrap;
+}
+@media (min-width: 19rem) {
+  .brand {
+    white-space: nowrap;
+  }
 }
 @media (min-width: 18rem) and (max-width: 47.99rem) {
   /* sign out sits at the top right, beside the logo; the other links always start on the next row */
   .has-dock header.shell nav {
     flex-basis: 100%;
+  }
+  .has-dock .brand {
+    max-width: calc(100% - 7rem);
   }
   .has-dock header.shell li:last-child > button {
     position: absolute;

@@ -86,6 +86,8 @@ const VALUES = {
   inferredSerialB: 'VS008-SER-AI-B',
   firstSerialB: 'VS008-SER-TECH-B1',
   correctedSerialB: 'VS008-SER-TECH-B2',
+  firstSerialD: 'VS008-SER-TECH-D1',
+  correctedSerialD: 'VS008-SER-TECH-D2',
 } as const;
 const T = {
   requested: 'fixora.marketplace_fulfillment.service_requested',
@@ -188,6 +190,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
   let systemId = '';
   let unitA = ''; // job A: a REPORTED model and an AI-INFERRED serial before the job
   let unitB = ''; // job B (out of order): an AI-INFERRED serial before the job
+  let unitD = ''; // job D (a correction that outlives its retries): nothing known before the job
   let neighbourUnit = '';
   let inferredSerialA = '';
   let inferredSerialB = '';
@@ -195,6 +198,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
   let jobA: Job;
   let jobB: Job;
   let jobC: Job;
+  let jobD: Job;
   const records: Record<string, string> = {};
   /** The offered booking blocks, used one per job so the visits never overlap. */
   let blockIndex = 0;
@@ -664,6 +668,103 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     }
   };
 
+  /** One delivery the worker owes: a consumer and the event it reads. */
+  type Delivery = readonly [consumer: string, eventId: string];
+  /**
+   * The events again, as new jobs: the worker down, the queue forgotten, the outbox rows due, the
+   * worker up. With the processed markers kept each consumer answers `duplicate`; with them lost
+   * the handler runs again and finds its own record: `skipped`.
+   */
+  async function redeliver(deliveries: readonly Delivery[], markerLost: boolean): Promise<void> {
+    await w().stop();
+    await queueKeys();
+    if (markerLost) {
+      for (const [consumer, eventId] of deliveries) {
+        const removed = await sql(
+          'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 RETURNING 1',
+          [`event-consumer:${consumer}`, eventId],
+        );
+        expect(removed, consumer).toHaveLength(1);
+      }
+    }
+    const eventIds = [...new Set(deliveries.map(([, eventId]) => eventId))];
+    const due = await sql(
+      'UPDATE platform.outbox_events SET published_at = NULL, next_attempt_at = NULL WHERE id = ANY($1::uuid[]) RETURNING 1',
+      [`{${eventIds.join(',')}}`],
+    );
+    expect(due).toHaveLength(eventIds.length);
+    const from = w().lines.length;
+    await w().start();
+    const expected = markerLost ? 'skipped' : 'duplicate';
+    for (const [consumer, eventId] of deliveries) {
+      await until(`${consumer} to see the redelivery`, () =>
+        Promise.resolve(consumerLine(consumer, eventId, from) >= 0),
+      );
+      const line = w().lines[consumerLine(consumer, eventId, from)];
+      note(
+        markerLost ? 'redelivery with the processed marker lost' : 'redelivery as a new job',
+        'fixora-worker',
+        consumer,
+        String(line?.outcome),
+      );
+      expect(line?.outcome, consumer).toBe(expected);
+    }
+  }
+  /** Every learning delivery of a job, all six consumers, in the order the events were recorded. */
+  async function deliveriesOf(job: Job): Promise<Delivery[]> {
+    const of = async (type: string, consumers: readonly string[]): Promise<Delivery[]> =>
+      (await events(type, 'work_order_id', job.workOrderId)).flatMap((event) =>
+        consumers.map((consumer): Delivery => [consumer, event.id]),
+      );
+    return [
+      [C.link, (await one(T.requested, 'service_request_id', job.requestId)).id],
+      ...(await of(T.finding, [C.finding])),
+      ...(await of(T.part, [C.part, C.facts])),
+      ...(await of(T.completed, [C.completed])),
+      ...(await of(T.outcome, [C.outcome])),
+    ];
+  }
+
+  // ---- the interim fallback (OD-W7-19 A) ---------------------------------------------------------
+  const failureOf = async (consumer: string, eventId: string) =>
+    (
+      await sql<{ status: string; attempt_count: number; ops_case_id: string | null }>(
+        'SELECT status, attempt_count, ops_case_id FROM platform.job_failures WHERE job_type = $1 AND job_id = $2',
+        [`event-consumer:${consumer}`, eventId],
+      )
+    )[0];
+  /** The platform admin asks for one consumer again, with a reason; the request's id and its end. */
+  async function redrive(
+    stepName: string,
+    consumer: string,
+    eventId: string,
+    reason: string,
+  ): Promise<{ id: string; status: string }> {
+    const asked = await step(
+      stepName,
+      admin,
+      'requestEventRedelivery',
+      'POST',
+      '/manage/event-redeliveries',
+      { event_id: eventId, consumer, reason },
+    );
+    ok(asked, 202);
+    const id = String(asked.data.redelivery_id);
+    const status = async () =>
+      (
+        await sql<{ status: string }>(
+          'SELECT status FROM platform.event_redeliveries WHERE id = $1',
+          [id],
+        )
+      )[0]?.status ?? '';
+    await until(
+      'the redelivery to finish',
+      async () => !['', 'REQUESTED'].includes(await status()),
+      60_000,
+    );
+    return { id, status: await status() };
+  }
+
   // ---- a job -----------------------------------------------------------------------------------
   /** A job from a published result to a started work order, by its own actors (plan D-3). */
   async function startJob(label: string): Promise<Job> {
@@ -1025,7 +1126,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
     systemId = (system.data.system as { system_id: string }).system_id;
     version = Number(system.data.version);
     const units: string[] = [];
-    for (const category of ['furnace', 'heat_pump']) {
+    for (const category of ['furnace', 'heat_pump', 'air_conditioner']) {
       const item = await home(`homeowner adds a ${category}`, 'addEquipment', '/equipment', {
         expected_version: version,
         system_id: systemId,
@@ -1035,7 +1136,7 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
       version = Number(item.data.version);
       units.push((item.data.equipment as { equipment_id: string }).equipment_id);
     }
-    [unitA = '', unitB = ''] = units;
+    [unitA = '', unitB = '', unitD = ''] = units;
     const identified = await home(
       'homeowner states the furnace model',
       'identifyEquipment',
@@ -1492,58 +1593,18 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
   }, 300_000);
 
   // =================================================================================================
-  test('2. duplicate delivery: a redelivery through the real dispatcher and BullMQ, and one with the processed markers lost, teach the twin once', async () => {
+  test('2. duplicate delivery: a redelivery through the real dispatcher and BullMQ, and one with the processed markers lost, teach the twin once, through all six consumers', async () => {
     scenario = '2 duplicate delivery';
     const before = await twinOf(jobA, [unitA]);
     const truth = await workOrderTruth(jobA.workOrderId);
-    const partId = records.partA ?? '';
-    const completedId = records.completedA ?? '';
-    /** The worker down, the queue forgotten, the outbox rows due again; then the worker up. */
-    async function redeliver(markerLost: boolean): Promise<void> {
-      await w().stop();
-      await queueKeys();
-      if (markerLost) {
-        for (const [consumer, eventId] of [
-          [C.part, partId],
-          [C.facts, partId],
-          [C.completed, completedId],
-        ] as const) {
-          const removed = await sql(
-            'DELETE FROM platform.idempotency_records WHERE operation = $1 AND idempotency_key = $2 RETURNING 1',
-            [`event-consumer:${consumer}`, eventId],
-          );
-          expect(removed, consumer).toHaveLength(1);
-        }
-      }
-      await sql(
-        'UPDATE platform.outbox_events SET published_at = NULL, next_attempt_at = NULL WHERE id = ANY($1::uuid[])',
-        [`{${partId},${completedId}}`],
-      );
-      const from = w().lines.length;
-      await w().start();
-      const expected = markerLost ? 'skipped' : 'duplicate';
-      for (const [consumer, eventId] of [
-        [C.part, partId],
-        [C.facts, partId],
-        [C.completed, completedId],
-      ] as const) {
-        await until(`${consumer} to see the redelivery`, () =>
-          Promise.resolve(consumerLine(consumer, eventId, from) >= 0),
-        );
-        const line = w().lines[consumerLine(consumer, eventId, from)];
-        note(
-          markerLost ? 'redelivery with the processed marker lost' : 'redelivery as a new job',
-          'fixora-worker',
-          consumer,
-          String(line?.outcome),
-        );
-        // with the marker lost the handler ran again and found the record (its own key): skipped
-        expect(line?.outcome, consumer).toBe(expected);
-      }
-    }
-    await redeliver(false);
+    // all six consumers and every event of the job: the request, two findings, two parts (each read
+    // by the projection and by the fact consumer), the completion and the outcome
+    const deliveries = await deliveriesOf(jobA);
+    expect(new Set(deliveries.map(([consumer]) => consumer))).toEqual(new Set(Object.values(C)));
+    expect(deliveries).toHaveLength(9);
+    await redeliver(deliveries, false);
     expect(await twinOf(jobA, [unitA])).toBe(before);
-    await redeliver(true);
+    await redeliver(deliveries, true);
     expect(await twinOf(jobA, [unitA])).toBe(before);
     expect(await workOrderTruth(jobA.workOrderId)).toBe(truth);
     // the homeowner still reads one entry with the same records
@@ -1720,6 +1781,20 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
         id.p2,
       ]),
     ).toEqual([]);
+
+    // a late replay: the records the technician and staff already corrected are delivered once more,
+    // after their corrections and with their markers lost; nothing goes back to the earlier value
+    const settled = await twinOf(jobB, [unitB]);
+    await redeliver(
+      [
+        [C.finding, id.f1],
+        [C.part, id.p1],
+        [C.facts, id.p1],
+        [C.outcome, id.o1],
+      ],
+      true,
+    );
+    expect(await twinOf(jobB, [unitB])).toBe(settled);
     expect(await workOrderTruth(jobB.workOrderId)).toBe(truth);
   }, 300_000);
 
@@ -1963,8 +2038,249 @@ describe('FIX-VS-008 part 1: completion to Digital Twin learning (server side)',
   }, 300_000);
 
   // =================================================================================================
-  test('5. evidence: no make, model, serial, address or token in any worker output; the record is written', () => {
-    scenario = '5 evidence';
+  test('5. the equipment facts fail beyond their retries: a correction whose first part arrives too late is left for a person, asked too early stays open, and is learned once re-driven', async () => {
+    scenario = '5 late predecessor';
+    jobD = await startJob('job D');
+    await w().stop();
+    const p1 = await part(jobD, {
+      description: 'Capacitor',
+      equipment_id: unitD,
+      serial_number: VALUES.firstSerialD,
+    });
+    const p2 = await part(jobD, {
+      description: 'Capacitor',
+      equipment_id: unitD,
+      serial_number: VALUES.correctedSerialD,
+      supersedes_installed_part_id: p1,
+    });
+    await complete(jobD);
+    const truth = await workOrderTruth(jobD.workOrderId);
+    const first = (await one(T.part, 'installed_part_id', p1)).id;
+    const correction = (await one(T.part, 'installed_part_id', p2)).id;
+    const done = (await one(T.completed, 'work_order_id', jobD.workOrderId)).id;
+    // no fault is planted: the first part's event is only held back longer than the retries last
+    expect(
+      await sql(
+        "UPDATE platform.outbox_events SET next_attempt_at = now() + interval '1 day' WHERE id = $1 AND published_at IS NULL RETURNING id",
+        [first],
+      ),
+    ).toHaveLength(1);
+    note('job D: the first part held back', 'fixture', 'outbox next_attempt_at', 'held');
+    await w().start();
+    await consumed(C.completed, done);
+    await consumed(C.part, correction);
+    await until(
+      'the exhausted correction',
+      async () => (await failureOf(C.facts, correction))?.status === 'open',
+      60_000,
+    );
+    expect(await failureOf(C.facts, correction)).toEqual({
+      status: 'open',
+      attempt_count: 8,
+      ops_case_id: null,
+    });
+    // the repair stands and the homeowner reads the visit; only the equipment is behind
+    expect(await workOrderTruth(jobD.workOrderId)).toBe(truth);
+    expect(JSON.parse(truth)).toMatchObject({ order: [{ state: 'COMPLETED' }] });
+    expect(entriesOf(await history(owner)).map((e) => e.work_order_id)).toContain(jobD.workOrderId);
+    expect(await factsOf(unitD, 'identifier.serial')).toEqual([]);
+
+    // asked while the cause remains: FAILED, nothing learned, and the record stays with a person
+    const early = await redrive(
+      'platform admin re-drives the correction too early',
+      C.facts,
+      correction,
+      'VS008: re-driving the correction before its first part arrived.',
+    );
+    expect(early.status).toBe('FAILED');
+    expect((await failureOf(C.facts, correction))?.status).toBe('open');
+    expect(await factsOf(unitD, 'identifier.serial')).toEqual([]);
+
+    // the first part arrives, then a person re-drives the correction (the runbook's order)
+    await sql('UPDATE platform.outbox_events SET next_attempt_at = now() WHERE id = $1', [first]);
+    await consumed(C.facts, first);
+    const reason = 'VS008: the first part has arrived, re-driving the correction.';
+    const resolved = await redrive(
+      'platform admin re-drives the correction',
+      C.facts,
+      correction,
+      reason,
+    );
+    expect(resolved.status).toBe('DELIVERED');
+    expect((await failureOf(C.facts, correction))?.status).toBe('resolved');
+    expect(
+      await sql(
+        'SELECT actor_type, actor_id::text, reason FROM platform.audit_events WHERE action = $1 AND resource_id = $2',
+        ['event.redelivery.request', resolved.id],
+      ),
+    ).toEqual([{ actor_type: 'user', actor_id: admin.userId, reason }]);
+    // learned as in order; the technician, not the person who re-drove it, is the fact's actor
+    const serials = await factsOf(unitD, 'identifier.serial');
+    expect(
+      serials.map((s) => [s.status, s.identifier, s.supersedes_fact_id, s.created_by_id]),
+    ).toEqual([
+      ['SUPERSEDED', VALUES.firstSerialD, null, technician.userId],
+      ['TECHNICIAN_CONFIRMED', VALUES.correctedSerialD, serials[0]?.id, technician.userId],
+    ]);
+    expect(await workOrderTruth(jobD.workOrderId)).toBe(truth);
+  }, 300_000);
+
+  // =================================================================================================
+  test('6. every fact the four jobs wrote carries source, actor, observed time and status, each equal to what the job recorded', async () => {
+    scenario = '6 provenance of every fact';
+    // the tables that can hold a job's record: a new one fails here until this test covers it
+    const tables = await sql<{ table_name: string }>(
+      "SELECT DISTINCT table_name::text FROM information_schema.columns WHERE table_schema = 'home' AND column_name IN ('work_order_id', 'service_request_id', 'source_event_id') ORDER BY 1",
+    );
+    expect(tables.map((t) => t.table_name)).toEqual([
+      'installed_part_projections',
+      'part_equipment_fact_records', // the consumer's ledger: no fact of its own
+      'service_history_entries',
+      'service_history_findings',
+      'service_history_outcomes',
+      'service_request_links',
+    ]);
+    // each record beside its authority: the row of the domain that recorded it, and its event
+    const projections = [
+      {
+        kind: 'request',
+        consumer: C.link,
+        source: null, // a link of ids, not a statement about the home
+        query: `SELECT h.*, NULL AS source_type, h.requested_at AS observed, r.requested_at AS truth
+                  FROM home.service_request_links h
+                  JOIN fulfillment.service_requests r ON r.id = h.service_request_id
+                 WHERE h.service_request_id = $1`,
+        key: 'requestId',
+        counts: [1, 1, 1, 1],
+      },
+      {
+        kind: 'visit',
+        consumer: C.completed,
+        source: 'TECHNICIAN_CONFIRMED',
+        query: `SELECT h.*, h.completed_at AS observed, c.completed_at AS truth
+                  FROM home.service_history_entries h
+                  JOIN service.technician_completions c ON c.id = h.technician_completion_id
+                 WHERE h.work_order_id = $1`,
+        key: 'workOrderId',
+        counts: [1, 1, 1, 1],
+      },
+      {
+        kind: 'finding',
+        consumer: C.finding,
+        source: 'TECHNICIAN_CONFIRMED',
+        query: `SELECT h.*, h.observed_at AS observed, f.observed_at AS truth
+                  FROM home.service_history_findings h
+                  JOIN service.technician_findings f ON f.id = h.finding_id
+                 WHERE h.work_order_id = $1`,
+        key: 'workOrderId',
+        counts: [2, 2, 1, 0],
+      },
+      {
+        kind: 'part',
+        consumer: C.part,
+        source: 'TECHNICIAN_CONFIRMED',
+        query: `SELECT h.*, h.installed_at AS observed, p.installed_at AS truth
+                  FROM home.installed_part_projections h
+                  JOIN service.installed_parts p ON p.id = h.installed_part_id
+                 WHERE h.work_order_id = $1`,
+        key: 'workOrderId',
+        counts: [2, 2, 0, 2],
+      },
+      {
+        kind: 'outcome',
+        consumer: C.outcome,
+        source: null, // a staff record: its source is the event and its staff actor (test 1)
+        query: `SELECT h.*, NULL AS source_type, h.recorded_at_source AS observed, o.recorded_at AS truth
+                  FROM home.service_history_outcomes h
+                  JOIN service.service_outcomes o ON o.id = h.service_outcome_id
+                 WHERE h.work_order_id = $1`,
+        key: 'workOrderId',
+        counts: [1, 2, 0, 0],
+      },
+    ] as const;
+    const actorOf = { request: owner.userId, outcome: outcomeStaff } as Record<string, string>;
+    const jobs = [jobA, jobB, jobC, jobD];
+    let checked = 0;
+    for (const projection of projections) {
+      for (const [n, job] of jobs.entries()) {
+        const what = `${projection.kind} of ${job.label}`;
+        const rows = await sql<Row>(projection.query, [job[projection.key]]);
+        expect(rows, what).toHaveLength(projection.counts[n] ?? -1);
+        for (const row of rows) {
+          const [event] = await sql<Row>(
+            'SELECT actor_type, actor_id::text FROM platform.outbox_events WHERE id = $1',
+            [String(row.source_event_id)],
+          );
+          expect(row, what).toMatchObject({
+            source_type: projection.source,
+            actor_type: 'user',
+            actor_id: actorOf[projection.kind] ?? technician.userId,
+            recorded_by: systemActorId(projection.consumer),
+          });
+          expect(event, what).toEqual({ actor_type: row.actor_type, actor_id: row.actor_id });
+          expect(row.observed, what).toEqual(row.truth);
+          checked += 1;
+        }
+      }
+    }
+    expect(checked).toBe(22);
+
+    // the equipment facts: found by their source reference, so none can be missed by its attribute
+    const facts = await sql<Row>(
+      `SELECT p.source_reference, p.source_type, p.status AS asserted, p.created_by_type,
+              p.created_by_id::text, p.observed_at, p.confidence, f.status, f.property_id::text, i.installed_at
+         FROM home.fact_provenance p
+         JOIN home.facts f ON f.id = p.fact_id
+         LEFT JOIN home.part_equipment_fact_records r
+           ON p.fact_id IN (r.manufacturer_fact_id, r.model_fact_id, r.serial_fact_id)
+         LEFT JOIN service.installed_parts i ON i.id = r.installed_part_id
+        WHERE p.source_reference = ANY($1::text[])
+        ORDER BY p.seq`,
+      [`{${jobs.map((job) => `work_order:${job.workOrderId}`).join(',')}}`],
+    );
+    const perJob = jobs.map(
+      (job) => facts.filter((f) => f.source_reference === `work_order:${job.workOrderId}`).length,
+    );
+    expect(perJob).toEqual([3, 2, 0, 2]); // make, model, serial; a serial and its correction, twice
+    for (const fact of facts) {
+      expect(fact).toMatchObject({
+        source_type: 'TECHNICIAN_CONFIRMED',
+        asserted: 'TECHNICIAN_CONFIRMED',
+        created_by_type: 'user',
+        created_by_id: technician.userId,
+        property_id: propertyId,
+        confidence: null, // nothing computed (OD-W7-08 A)
+      });
+      expect(['TECHNICIAN_CONFIRMED', 'SUPERSEDED']).toContain(fact.status);
+      expect(fact.installed_at).toBeInstanceOf(Date);
+      expect(fact.observed_at).toEqual(fact.installed_at);
+    }
+
+    // what the homeowner reads: every record of every visit with its source and its status
+    const entries = entriesOf(await history(owner));
+    expect(entries.map((e) => e.work_order_id).sort()).toEqual(
+      jobs.map((job) => job.workOrderId).sort(),
+    );
+    for (const entry of entries) {
+      expect(entry.source_type).toBe('TECHNICIAN_CONFIRMED');
+      for (const record of [...entry.findings, ...entry.installed_parts]) {
+        expect(record.source_type).toBe('TECHNICIAN_CONFIRMED');
+        expect(['CURRENT', 'SUPERSEDED']).toContain(record.status);
+      }
+      for (const record of entry.outcomes)
+        expect(['CURRENT', 'SUPERSEDED']).toContain(record.status);
+    }
+    note(
+      'every fact of the four jobs checked against its authority',
+      'suite',
+      'provenance sweep',
+      `${String(checked)} records, ${String(facts.length)} equipment facts`,
+    );
+  }, 60_000);
+
+  // =================================================================================================
+  test('7. evidence: no make, model, serial, address or token in any worker output; the record is written', () => {
+    scenario = '7 evidence';
     const output = w().text();
     for (const value of Object.values(VALUES)) expect(output).not.toContain(value);
     expect(output).not.toContain(ADDRESS.line1);
