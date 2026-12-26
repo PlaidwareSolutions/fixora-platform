@@ -13,7 +13,7 @@ export function ReasonSelect({
   value,
   options,
   onChange,
-  hint = 'The reason is recorded and audited with the action. The list is the one the owner approved; the server refuses any other reason.',
+  hint = 'The reason is recorded and audited with the action. The list is the one the owner approved; Fixora refuses any other reason.',
 }: {
   readonly id: string;
   readonly value: string;
@@ -22,7 +22,7 @@ export function ReasonSelect({
   readonly hint?: string;
 }) {
   return (
-    <>
+    <div className="field">
       <label htmlFor={id}>Reason</label>
       <select
         id={id}
@@ -42,6 +42,6 @@ export function ReasonSelect({
       <p id={`${id}-hint`} className="hint">
         {hint}
       </p>
-    </>
+    </div>
   );
 }

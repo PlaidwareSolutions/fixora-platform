@@ -188,7 +188,7 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   await pickReason(page, 'TECHNICIAN_CANNOT_USE_APP');
   await confirm(page, 'availability');
   await done(page).toContainText('times are changed');
-  await expect(page.getByTestId('availability-now')).toContainText('2026-12-28 15:00 UTC to');
+  await expect(page.getByTestId('availability-now')).toContainText('28 Dec 2026, 15:00 UTC to');
 
   // a staff block, then its clear
   await page.getByLabel(/^Your reason for blocking the technician/).fill(REASON);
@@ -473,7 +473,7 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   const form = panel(page, 'availability');
   const review = form.getByRole('button', { name: 'Review and confirm' });
   await expect(review).toBeDisabled();
-  await form.getByRole('checkbox', { name: /2026-12-28 15:00/ }).uncheck();
+  await form.getByRole('checkbox', { name: /28 Dec 2026, 15:00/ }).uncheck();
   // changed, and still held back: the change needs a reason from the list
   await expect(review).toBeDisabled();
   await pickReason(page);
@@ -489,7 +489,7 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   await add.click();
   await review.click();
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Added: 2026-12-30 15:00 UTC to 2026-12-30 23:00 UTC. Taken away: 2026-12-28 15:00 UTC',
+    'Added: 30 Dec 2026, 15:00 UTC to 30 Dec 2026, 23:00 UTC. Taken away: 28 Dec 2026, 15:00 UTC',
   );
   await expect(page.getByTestId('availability-statement')).toContainText(
     'Reason: Technician asked for it (TECHNICIAN_REQUEST). The change is recorded with your account, the times before and after, and the reason.',
@@ -503,7 +503,7 @@ test('availability: nothing is sent until Confirm, a typed time is not lost, and
   cs.availability.set(technicianId(1), [odd, stubWindow(28), stubWindow(29)]);
   await form.getByRole('button', { name: /^Confirm: / }).click();
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'conflict');
-  await expect(form.getByRole('checkbox', { name: /2026-12-29 15:00/ })).toBeChecked();
+  await expect(form.getByRole('checkbox', { name: /29 Dec 2026, 15:00/ })).toBeChecked();
   // the reason is kept with what was changed
   await expect(form.getByLabel('Reason')).toHaveValue('TECHNICIAN_REQUEST');
   expect(cs.requestsTo(/^POST /)).toHaveLength(1);
@@ -560,14 +560,14 @@ test('availability: adding a time moves the focus to it in the list, and taking 
   const add = form.getByRole('button', { name: 'Add the time to the list' });
   await typeTime(page, '2090-01-02T15:00', '2090-01-02T23:00');
   await press(add);
-  const added = form.getByRole('checkbox', { name: /2090-01-02 15:00/ });
+  const added = form.getByRole('checkbox', { name: /2 Jan 2090, 15:00/ });
   await expect(added).toBeChecked();
   await expect(added).toBeFocused();
   // a time the list already holds is not added twice: the focus shows where it is
   await typeTime(page, '2026-12-28T15:00', '2026-12-28T23:00');
   await press(add);
   await expect(form.getByRole('checkbox')).toHaveCount(2);
-  const held = form.getByRole('checkbox', { name: /2026-12-28 15:00/ });
+  const held = form.getByRole('checkbox', { name: /28 Dec 2026, 15:00/ });
   await expect(held).toBeFocused();
   // a time the server holds stays in the list when it is taken away, and keeps the focus
   await held.press('Space');
@@ -600,14 +600,14 @@ test('availability: a time that is past is named before it is added and before i
   await add.click();
   await expect(warning).toBeEmpty();
   await expect(
-    form.getByRole('checkbox', { name: /2020-01-02 15:00.* \(already over\)/ }),
+    form.getByRole('checkbox', { name: /2 Jan 2020, 15:00.* \(already over\)/ }),
   ).toBeChecked();
   await typeTime(page, '2090-01-02T15:00', '2090-01-02T23:00');
   await add.click();
   await pickReason(page);
   await form.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Already over: 2020-01-02 15:00 UTC to 2020-01-02 23:00 UTC. The list then has 2.',
+    'Already over: 2 Jan 2020, 15:00 UTC to 2 Jan 2020, 23:00 UTC. The list then has 2.',
   );
   await form.getByRole('button', { name: /^Confirm: / }).click();
   await done(page).toContainText('times are changed');
@@ -728,7 +728,7 @@ test('availability: a time that ends while the page is open is named, once, and 
   await page.clock.setSystemTime(at('18:00'));
   await form.getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId('availability-statement')).toContainText(
-    'Already over: 2090-01-02 16:00 UTC to 2090-01-02 16:10 UTC.',
+    'Already over: 2 Jan 2090, 16:00 UTC to 2 Jan 2090, 16:10 UTC.',
   );
 });
 
@@ -761,7 +761,7 @@ test('availability: without the key the times are shown and cannot be changed', 
     (key) => key !== 'technician.availability.override',
   );
   await enter(page, cs, workbench(1), me as unknown as MeAnswer);
-  await expect(page.getByTestId('availability-now')).toContainText('2026-12-28 15:00 UTC');
+  await expect(page.getByTestId('availability-now')).toContainText('28 Dec 2026, 15:00 UTC');
   await expect(panel(page, 'availability')).toHaveCount(0);
 });
 
@@ -835,7 +835,7 @@ test('a company’s page: its technicians in every status, paged, its block, and
   ];
   cs.blocks = [staffBlock(1, { subject: { type: 'contractor', id: contractorId(1) } })];
   await enter(page, cs, QUEUE);
-  await page.getByLabel('Company identifier').fill(contractorId(1));
+  await page.getByLabel('Company reference').fill(contractorId(1));
   await page.getByTestId('open-company-by-id').click();
   const rows = page.locator('[data-section="company-technicians"] tbody tr');
   await expect(rows).toHaveCount(2);
@@ -846,7 +846,7 @@ test('a company’s page: its technicians in every status, paged, its block, and
   await page.goto(`/ops/credentials/companies/${contractorId(9)}`);
   await expect(page.locator('[data-refusal="contractor_not_found"]')).toBeVisible();
   await page.goto('/ops/credentials/companies/not-an-id');
-  await expect(page.getByTestId('not-found')).toHaveText('That is not a company identifier.');
+  await expect(page.getByTestId('not-found')).toHaveText('That is not a company reference.');
   expect(cs.requestsTo(/not-an-id/)).toHaveLength(0);
 });
 

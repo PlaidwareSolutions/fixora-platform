@@ -25,6 +25,7 @@ export function SessionNotice() {
           </p>
           <button
             type="button"
+            className="secondary"
             onClick={() => {
               notices.dismiss('staff_session_limit');
             }}
@@ -61,7 +62,7 @@ function ProviderSessionNotice({ onDismiss }: { readonly onDismiss: () => void }
         We could not reach the sign-in service to end your session there, so it may still be active.
         On a shared device, sign in and sign out again once you are online.
       </p>
-      <button type="button" onClick={onDismiss}>
+      <button type="button" className="secondary" onClick={onDismiss}>
         Dismiss
       </button>
     </section>

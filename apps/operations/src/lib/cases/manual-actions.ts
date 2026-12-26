@@ -102,7 +102,7 @@ export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
     label: 'Assign a technician',
     targetType: 'SERVICE_REQUEST',
     subjectTypes: ['SERVICE_REQUEST'],
-    input: [field('assignee_technician_id', 'uuid', 'Technician identifier')],
+    input: [field('assignee_technician_id', 'uuid', 'Technician reference')],
     owningPermission: 'dispatch.assign',
     changes:
       'Marketplace Fulfillment assigns the service request in manual dispatch to the recorded technician, if the technician is still eligible.',
@@ -114,7 +114,7 @@ export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
     label: 'Verify a credential',
     targetType: 'CREDENTIAL',
     subjectTypes: ['TECHNICIAN', 'CONTRACTOR'],
-    targetLabel: 'Credential identifier',
+    targetLabel: 'Credential reference',
     input: [field('credential_version', 'version', 'Credential version')],
     owningPermission: 'credential.verify',
     changes:
@@ -127,7 +127,7 @@ export const MANUAL_ACTION_KINDS: readonly KindEntry[] = Object.freeze([
     label: 'Reject a credential',
     targetType: 'CREDENTIAL',
     subjectTypes: ['TECHNICIAN', 'CONTRACTOR'],
-    targetLabel: 'Credential identifier',
+    targetLabel: 'Credential reference',
     input: [field('credential_version', 'version', 'Credential version')],
     owningPermission: 'credential.reject',
     changes:
