@@ -31,6 +31,7 @@ import {
   testDatabaseUrl,
 } from './test-support/identity-api.js';
 import { type Company, SupplyWorld } from './test-support/supply-world.js';
+import { VS_009_SUITES, sourcesProvedBy } from './test-support/vs-009-sources.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
 
 /**
@@ -2011,6 +2012,8 @@ describe('FIX-VS-009 part 1: operations exception intake, refused, timed-out and
   // =================================================================================================
   test('12. evidence: every step has a correlation id in the API request log; each case audit trail matches its commands; the record is written', async () => {
     scenario = '12 evidence';
+    // box 1: the sources of this suite are the ones the shared table names for it
+    expect(Object.values(CONSUMER).sort()).toEqual(sourcesProvedBy(VS_009_SUITES.first));
     const lines = requestLines(a().sink);
     const calls = evidence.filter((e) => e.status !== null);
     expect(calls.length).toBeGreaterThan(40);
