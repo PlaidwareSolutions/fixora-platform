@@ -52,7 +52,7 @@ export const EVENT_REDELIVERY_NOT_PUBLISHED = defineError({
   message: 'The event has not been published yet.',
   owner: REDELIVER_OWNER,
   description:
-    'An unpublished row belongs to the outbox dispatcher (a parked one to retryParked); nothing was written.',
+    'An unpublished row belongs to the outbox dispatcher (a parked one to restartParkedEvent); nothing was written.',
 });
 
 export const EVENT_REDELIVERY_EXPIRED = defineError({
@@ -118,4 +118,60 @@ export const EVENT_REDELIVERY_ERRORS = Object.freeze([
   EVENT_REDELIVERY_NOT_FOUND,
   EVENT_REDELIVERY_CONSUMER_UNKNOWN,
   EVENT_REDELIVERY_UNREADABLE,
+]);
+
+/*
+ * G-PROD-006-2: the refusals of an operator's restart of one parked event. The dispatcher also records
+ * EVENT_RESTART_EXPIRED on an event that grew too old between the restart and its publication.
+ */
+const RESTART_OWNER = 'G-PROD-006-2';
+
+export const EVENT_RESTART_REQUEST_INVALID = defineError({
+  code: 'EVENT_RESTART_REQUEST_INVALID',
+  category: 'VALIDATION',
+  status: 400,
+  retryable: false,
+  message: 'The restart request is not valid.',
+  owner: RESTART_OWNER,
+  description:
+    'details.fields names the body fields that are missing, unknown or malformed (event_id a uuid, reason non-blank text); nothing was written.',
+});
+
+export const EVENT_RESTART_EVENT_NOT_FOUND = defineError({
+  code: 'EVENT_RESTART_EVENT_NOT_FOUND',
+  category: 'NOT_FOUND',
+  status: 404,
+  retryable: false,
+  message: 'No outbox event has this id.',
+  owner: RESTART_OWNER,
+});
+
+export const EVENT_RESTART_NOT_PARKED = defineError({
+  code: 'EVENT_RESTART_NOT_PARKED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The event is not parked.',
+  owner: RESTART_OWNER,
+  description:
+    'The event is waiting for the dispatcher (never parked, or already started again, perhaps by someone else) or was published; nothing was written.',
+});
+
+export const EVENT_RESTART_EXPIRED = defineError({
+  code: 'EVENT_RESTART_EXPIRED',
+  category: 'CONFLICT',
+  status: 409,
+  retryable: false,
+  message: 'The event is too old to be started again safely.',
+  owner: RESTART_OWNER,
+  description:
+    'The event was recorded at or before the consumer marker window less a one-hour margin ago: a publish that timed out may have arrived then, and could no longer be recognised, so a person decides. Also the code the dispatcher records when a restarted event passes that age before it is published.',
+});
+
+/** Every definition above, for the published error catalog. */
+export const EVENT_RESTART_ERRORS = Object.freeze([
+  EVENT_RESTART_REQUEST_INVALID,
+  EVENT_RESTART_EVENT_NOT_FOUND,
+  EVENT_RESTART_NOT_PARKED,
+  EVENT_RESTART_EXPIRED,
 ]);

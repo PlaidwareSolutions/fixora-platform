@@ -1,4 +1,4 @@
--- 0159_commerce-hold-release-states.sql (G-COM-004-1, step 3, first part)
+-- 0163_commerce-hold-release-states.sql (G-COM-004-1, step 3, first part)
 -- owner: commerce
 --
 -- The hold of an ended job is freed (ADR-0023). Expand only: every row written under the old rules is

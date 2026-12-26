@@ -43,6 +43,10 @@ import {
   retryDeclinedRefundCommand,
 } from '../application/commands/refund-retry.js';
 import {
+  type WithdrawUnsentRefundInput,
+  withdrawUnsentRefundCommand,
+} from '../application/commands/refund-withdraw.js';
+import {
   type PaymentEntryDto,
   type PaymentEntryRuntime,
   type PaymentEntryView,
@@ -55,6 +59,11 @@ import {
   type StartPayeeOnboardingInput,
   startPayeeOnboardingCommand,
 } from '../application/commands/payee-onboarding.js';
+import {
+  type PayeeOnboardingAddressDto,
+  type RenewPayeeOnboardingAddressInput,
+  renewPayeeOnboardingAddressCommand,
+} from '../application/commands/payee-setup-address.js';
 import {
   type CustomerRecordDto,
   type RecoverCustomerRecordInput,
@@ -89,6 +98,14 @@ import {
 } from '../application/commands/capture-check.js';
 import { reconcilePayoutReleasesSweep } from '../application/commands/payout-sweep.js';
 import { compareSavedAnswersSweep } from '../application/commands/saved-answers.js';
+import type { DisputeCheckFinding } from '../domain/value-objects/vocabulary.js';
+import {
+  type CheckPaymentDisputesInput,
+  type CheckPaymentDisputesResult,
+  type DisputeCheckFollowUp,
+  checkPaymentDisputesCommand,
+  runDisputeCheck,
+} from '../application/commands/dispute-check.js';
 import {
   type PayoutCommandData,
   type PayoutCommandInput,
@@ -312,6 +329,7 @@ export { PENDING_TRANSITION_SINK, RECONCILE_ACTIONS, RECONCILIATION_KINDS };
 // G-COM-002-1: the payer's card entry
 export type { PaymentEntryDto, PaymentEntryView, PreparePaymentEntryInput };
 export type { PayeeOnboardingDto, StartPayeeOnboardingInput };
+export type { PayeeOnboardingAddressDto, RenewPayeeOnboardingAddressInput };
 // FIX-COM-004 Part 1: the event table, the system actors, the consumers and the sweep's settings
 export {
   BY_FACT,
@@ -489,6 +507,8 @@ export interface CommerceApplication {
     readonly refundPayment: Command<RefundPaymentInput>;
     /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
     readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
+    /** G-COM-005-13: a staff member withdraws a refund that was never sent. */
+    readonly withdrawUnsentRefund: Command<WithdrawUnsentRefundInput>;
     readonly reconcilePayment: Command<ReconcilePaymentInput>;
     /** FIX-COM-002 Part 2 (P2-D3; G-COM-004-8): a person closes an item nothing else settles. */
     readonly resolveReconciliationItem: (
@@ -500,6 +520,14 @@ export interface CommerceApplication {
       tx: Transaction,
       input: CheckCaptureAgainInput,
     ) => Promise<CheckCaptureAgainResult>;
+    /**
+     * G-COM-005-5, G-COM-005-8: a staff member asks what the provider shows now for every dispute of
+     * a disputed payment. Its read is `disputeChecks.run`, after the commit.
+     */
+    readonly checkPaymentDisputes: (
+      tx: Transaction,
+      input: CheckPaymentDisputesInput,
+    ) => Promise<CheckPaymentDisputesResult>;
     /** G-COM-004-9 (plan D-8): a person closes the item of a report that matches no payment. */
     readonly resolveUnmatchedReconciliationItem: (
       tx: Transaction,
@@ -576,6 +604,10 @@ export interface CommerceApplication {
    */
   readonly payeeOnboarding: {
     readonly start: (input: StartPayeeOnboardingInput) => Promise<PayeeOnboardingDto>;
+    /** G-COM-002-11 (a): `RenewPayeeOnboardingAddress`, for a company that has its account. */
+    readonly renewAddress: (
+      input: RenewPayeeOnboardingAddressInput,
+    ) => Promise<PayeeOnboardingAddressDto>;
   };
   /**
    * FIX-COM-002 Part 3 (P3-D7): the follow-up of a release, run once its transaction committed,
@@ -587,6 +619,13 @@ export interface CommerceApplication {
       followUp: PayoutFollowUp,
       options?: { readonly noResend?: boolean; readonly resolverUserId?: string },
     ) => Promise<AdvanceOutcome>;
+  };
+  /**
+   * G-COM-005-5: reads the provider's list of a payment's disputes and keeps what it found. Run it once
+   * the command's transaction committed, outside any transaction. It sends nothing about a dispute.
+   */
+  readonly disputeChecks: {
+    readonly run: (followUp: DisputeCheckFollowUp) => Promise<DisputeCheckFinding | undefined>;
   };
   /**
    * The follow-up of a command that asked the provider (plan D-2, D-4): run it once the command's
@@ -783,6 +822,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeOnboarding: Object.freeze({
       start: (input: StartPayeeOnboardingInput) =>
         startPayeeOnboardingCommand(onboardingRuntime, input),
+      renewAddress: (input: RenewPayeeOnboardingAddressInput) =>
+        renewPayeeOnboardingAddressCommand(onboardingRuntime, input),
     }),
     commands: Object.freeze({
       createPayment: (tx, input) => createPaymentCommand(runtime, tx, input),
@@ -792,10 +833,12 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
       retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
+      withdrawUnsentRefund: (tx, input) => withdrawUnsentRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),
       resolveReconciliationItem: (tx, input) =>
         resolveReconciliationItemCommand(resolveRuntime, tx, input),
       checkCaptureAgain: (tx, input) => checkCaptureAgainCommand(payoutRuntime, tx, input),
+      checkPaymentDisputes: (tx, input) => checkPaymentDisputesCommand(runtime, tx, input),
       resolveUnmatchedReconciliationItem: (tx, input) =>
         resolveUnmatchedItemCommand(onboardingRuntime, tx, input),
       evaluatePayoutEligibility: (tx, input) =>
@@ -806,6 +849,9 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       startPayoutAgain: (tx, input) => startPayoutAgainCommand(payoutRuntime, tx, input),
       reconcilePayout: (tx, input) => reconcilePayoutCommand(payoutRuntime, tx, input),
     } satisfies CommerceApplication['commands']),
+    disputeChecks: Object.freeze({
+      run: (followUp: DisputeCheckFollowUp) => runDisputeCheck(runtime, followUp),
+    }),
     payoutCalls: Object.freeze({
       advance: (
         followUp: PayoutFollowUp,

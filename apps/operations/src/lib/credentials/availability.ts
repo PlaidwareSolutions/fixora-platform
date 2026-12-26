@@ -11,7 +11,7 @@ import type { TechnicianStatus } from './offer';
  */
 export type Window = TechnicianAvailabilityResponse['windows'][number];
 
-/** The contract's bound on the list (`SetAvailabilityRequest.windows.maxItems`). */
+/** The contract's bound on the list (`OverrideAvailabilityRequest.windows.maxItems`). */
 export const MAX_WINDOWS = 200;
 
 /** Not after the end of onboarding: a rejected or inactive technician gets no work. */
@@ -37,6 +37,12 @@ export function windowOf(start: string, end: string): Window | undefined {
   return from === undefined || to === undefined || Date.parse(to) <= Date.parse(from)
     ? undefined
     : { starts_at: from, ends_at: to };
+}
+
+/** Whether a time is over, or only its start is past; the server refuses neither, so it is only said. */
+export function pastOf(window: Window, now: Date): 'over' | 'started' | undefined {
+  if (Date.parse(window.ends_at) <= now.getTime()) return 'over';
+  return Date.parse(window.starts_at) < now.getTime() ? 'started' : undefined;
 }
 
 const keyOf = (window: Window): string =>

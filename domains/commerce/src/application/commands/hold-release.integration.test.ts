@@ -10,7 +10,7 @@ import type { Database, Transaction } from '@fixora/platform-database';
 import * as testing from '@fixora/platform-database/testing';
 import { readAuditEvents } from '@fixora/platform-audit/testing';
 import { runWithContext } from '@fixora/platform-observability';
-import { readPaymentWebhook } from '@fixora/platform-payments';
+import { readPaymentWebhook, registerPaymentProviders } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -200,7 +200,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       }),
     );
   };
-  const reconcile = async (paymentId: string, operationId: string, action: 'READ' | 'CONFIRM') => {
+  const reconcile = async (
+    paymentId: string,
+    operationId: string,
+    action: 'READ' | 'CONFIRM',
+    providerReadId?: string,
+  ) => {
     const { version } = await view(paymentId);
     return inTx((tx) =>
       app.commands.reconcilePayment(tx, {
@@ -210,11 +215,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         action,
         reason: 'looked at the provider',
         expectedVersion: version,
+        ...(providerReadId === undefined ? {} : { providerReadId }),
       }),
     );
   };
   const report = async (
-    subject: 'AUTHORIZATION_RELEASE' | 'CAPTURE',
+    subject: 'AUTHORIZATION_RELEASE' | 'AUTHORIZATION_ADJUSTMENT' | 'CAPTURE',
     operationId: string,
     amount: Money,
     by: CommerceApplication = app,
@@ -320,6 +326,40 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
     fake.scripts.releaseAuthorization.script(freed(job.price));
     expect((await send(operationId)).kind).toBe('APPLIED');
     expect(await stateOf(paymentId)).toBe('VOIDED');
+  });
+
+  test('a raise the provider reports as made after the ask: nothing is sent, and the ask is kept', async () => {
+    const { job, paymentId } = await held();
+    approveChange(world, job, usd(20_000n));
+    const raise = followUpOf(await raiseAsk(job, paymentId));
+    fake.scripts.adjustAuthorization.script(
+      scriptedFailure(PROVIDER_REJECTED, 'adjustAuthorization'),
+    );
+    await app.providerCalls.advance(raise);
+    // once its item is closed, news about the raise reaches a person as an item of its own
+    const [item] = await rows<{ id: string }>(
+      'SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1',
+      [paymentId],
+    );
+    await inTx((tx) =>
+      app.commands.resolveReconciliationItem(tx, {
+        actor: person(STAFF),
+        paymentId,
+        reconciliationItemId: item?.id ?? '',
+        reason: 'the raise was not made',
+        expectedVersion: 1,
+      }),
+    );
+    cancelled(job);
+    const operationId = await asked(paymentId);
+    await report('AUTHORIZATION_ADJUSTMENT', raise.operationId, usd(20_000n));
+    expect(await send(operationId)).toMatchObject({
+      reconciliationKind: 'HOLD_NOT_RELEASED',
+      resolved: false,
+    });
+    expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    // no charge is in doubt, so the only ask is not used up: it stays for a person
+    expect(await stateOf(paymentId)).toBe('VOID_PENDING');
   });
 
   describe('just before the send the job is asked for again', () => {
@@ -662,6 +702,118 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       },
     );
 
+    describe("a person's READ shows such a charge as made (G-COM-005-12)", () => {
+      const showsCharge = (amount: Money) =>
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status: 'SUCCEEDED' as const,
+          providerReference: HOLD,
+          amount,
+          occurredAt: AT,
+        });
+      /** The charge the provider refused at its only attempt, for a job that ended since. */
+      async function refusedCharge() {
+        const { job, paymentId } = await held();
+        const charge = followUpOf(await captureAsk(paymentId));
+        fake.scripts.capture.script(scriptedFailure(PROVIDER_REJECTED, 'capture'));
+        await app.providerCalls.advance(charge);
+        cancelled(job);
+        return { job, paymentId, charge: charge.operationId };
+      }
+      /** The READ, with `meanwhile` run after the provider answered and before that is kept. */
+      async function look(
+        of: Awaited<ReturnType<typeof refusedCharge>>,
+        meanwhile: () => Promise<unknown> = () => Promise.resolve(),
+      ) {
+        const gateway = Object.freeze({
+          ...fake.gateway,
+          getPaymentStatus: async (...args: Parameters<typeof fake.gateway.getPaymentStatus>) => {
+            const read = await fake.gateway.getPaymentStatus(...args);
+            await meanwhile();
+            return read;
+          },
+        });
+        const providers = registerPaymentProviders({ gateway, payouts: fake.payouts });
+        const followUp = followUpOf(await reconcile(of.paymentId, of.charge, 'READ'));
+        fake.scripts.getPaymentStatus.script(showsCharge(of.job.price));
+        return composeFor(db(), world, providers, { outbox }).providerCalls.advance(followUp, {
+          resolverUserId: STAFF,
+        });
+      }
+      const recorded = async (of: Awaited<ReturnType<typeof refusedCharge>>) => {
+        const seen = (await view(of.paymentId)).intents.find((i) => i.operation_id === of.charge);
+        await reconcile(of.paymentId, of.charge, 'CONFIRM', String(seen?.provider_read?.id));
+        expect(await stateOf(of.paymentId)).toBe('CAPTURED');
+      };
+
+      test('before the ask: no release is asked for, and the charge is recorded', async () => {
+        const of = await refusedCharge();
+        await look(of);
+        expect(await ask(of.paymentId)).toEqual({ kind: 'CHARGE_NOT_RULED_OUT' });
+        await recorded(of);
+      });
+
+      test('between the ask and the send: nothing is freed, a person is told, and the charge is recorded', async () => {
+        const of = await refusedCharge();
+        let operationId = '';
+        expect(
+          await look(of, async () => {
+            operationId = await asked(of.paymentId);
+          }),
+        ).toMatchObject({ reconciliationKind: 'CONFIRMATION_REQUIRED' });
+        expect(await itemsOf(of.paymentId)).toContain('CONFIRMATION_REQUIRED');
+        expect(await send(operationId)).toMatchObject({ reconciliationKind: 'HOLD_NOT_RELEASED' });
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+        expect(await stateOf(of.paymentId)).toBe('CAPTURE_PENDING');
+        await recorded(of);
+      });
+
+      test('in the moment before the claim: nothing is freed', async () => {
+        const of = await refusedCharge();
+        let operationId = '';
+        let sent: unknown;
+        const sender = appOn(
+          racedDatabase(db(), /INSERT INTO platform\.payment_provider_calls/i, () => kept),
+        );
+        let keep: () => void = () => undefined;
+        const kept = new Promise<void>((resolve) => {
+          keep = resolve;
+        });
+        await look(of, async () => {
+          operationId = await asked(of.paymentId);
+          sent = send(operationId, sender);
+        });
+        keep();
+        expect(await sent).toMatchObject({ reconciliationKind: 'HOLD_NOT_RELEASED' });
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      });
+
+      test('after the release was sent and refused: the read reaches a person, and a report that the hold is gone frees nothing', async () => {
+        const of = await refusedCharge();
+        fake.scripts.releaseAuthorization.script(
+          scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+        );
+        let operationId = '';
+        await look(of, async () => {
+          operationId = await asked(of.paymentId);
+          await send(operationId);
+        });
+        expect(await itemsOf(of.paymentId)).toContain('CONFIRMATION_REQUIRED');
+        await report('AUTHORIZATION_RELEASE', operationId, of.job.price);
+        expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
+      });
+
+      test('asked after the release: the charge can no longer be read, and the provider is not asked', async () => {
+        const of = await refusedCharge();
+        await asked(of.paymentId);
+        expect(await appRejection(reconcile(of.paymentId, of.charge, 'READ'))).toMatchObject({
+          details: { reason: 'RESOLVED' },
+        });
+        expect(fake.scripts.getPaymentStatus.callCount).toBe(0);
+      });
+    });
+
     test('a report still being saved when the release is about to be sent: nothing is freed', async () => {
       const { job, paymentId } = await held();
       const charge = followUpOf(await captureAsk(paymentId));
@@ -905,6 +1057,94 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await report('AUTHORIZATION_RELEASE', operationId, job.price);
       expect(await itemsOf(paymentId)).toEqual([]);
       await nothingCharged(paymentId);
+    });
+
+    test('not reached, and then reported gone: the hold is freed in the books, nothing is sent again', async () => {
+      const { job, paymentId, operationId } = await sent(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'releaseAuthorization'),
+      );
+      await report('AUTHORIZATION_RELEASE', operationId, job.price);
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+      await report('AUTHORIZATION_RELEASE', operationId, job.price);
+      expect(events().filter((e) => e === 'payment_authorization_voided')).toHaveLength(1);
+      await send(operationId);
+      await app.jobs.reconcilePayments({ now: sweepLater() });
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+      // only the item that says it was not reached, for a person to close
+      expect(await itemsOf(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+      const [item] = await rows<{ id: string }>(
+        'SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1',
+        [paymentId],
+      );
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId,
+          reconciliationItemId: item?.id ?? '',
+          reason: 'the provider shows it gone',
+          expectedVersion: 1,
+        }),
+      );
+      await nothingCharged(paymentId);
+    });
+
+    test('refused, and reported gone before Fixora dealt with the refusal: freed, and no false alarm', async () => {
+      const { job, paymentId } = await held();
+      cancelled(job);
+      const operationId = await asked(paymentId);
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+      );
+      let reported = false;
+      const slow = appOn(
+        racedDatabase(
+          db(),
+          /SELECT[^;]*commerce\.provider_call_intents[^;]*FOR UPDATE/is,
+          async () => {
+            if (reported || fake.scripts.releaseAuthorization.callCount === 0) return;
+            reported = true;
+            await report('AUTHORIZATION_RELEASE', operationId, job.price);
+          },
+        ),
+      );
+      await send(operationId, slow);
+      expect(reported).toBe(true);
+      await app.jobs.reconcilePayments({ now: sweepLater() });
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+      expect(await itemsOf(paymentId)).toEqual([]);
+    });
+
+    test('refused, and a report that still needs a person: it stays with a person', async () => {
+      const { job, paymentId, operationId } = await sent(
+        scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+      );
+      const verified = await verifiedPaymentWebhook(
+        `evt_${randomUUID()}`,
+        paymentWebhookData({
+          subject: 'AUTHORIZATION_RELEASE',
+          outcome: 'CONFIRMED',
+          providerReference: HOLD,
+          amount: job.price,
+          operationId,
+          occurredAt: AT,
+        }),
+      );
+      await inTx(async (tx) => {
+        // the report was read while the answer was still unknown, and is recorded after the refusal
+        const become = (state: string) =>
+          tx.query(
+            'UPDATE platform.payment_provider_calls SET state = $2 WHERE operation_id = $1',
+            [operationId, state],
+          );
+        await tx.query("SET LOCAL session_replication_role = 'replica'");
+        await become('UNKNOWN');
+        const early = await readPaymentWebhook(tx, verified, fake.providers.provider);
+        expect(early.fact.needsConfirmation).toBe(true);
+        await become('NOT_APPLIED');
+        await tx.query("SET LOCAL session_replication_role = 'origin'");
+        await app.providerWebhooks.record(tx, early);
+      });
+      expect(await stateOf(paymentId)).toBe('VOID_PENDING');
     });
 
     test.each([

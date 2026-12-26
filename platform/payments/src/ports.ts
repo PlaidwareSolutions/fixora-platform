@@ -242,7 +242,9 @@ export type PaymentStatusQuery = StatusQuery & {
 
 /**
  * A status read (ADR-0019 PC-5): the provider's own record of an operation or object. `found: false`
- * is not proof that nothing happened; the record stays unknown.
+ * is not proof that nothing happened; the record stays unknown. For a refund or a payout asked by
+ * operation id it means the provider's whole list since the claim was read; a read that could not
+ * reach its end is a provider failure instead.
  */
 export type StatusAnswer =
   | { readonly found: false }
@@ -264,6 +266,26 @@ export type StatusAnswer =
        */
       readonly holdAlreadyEnded?: boolean;
     };
+
+/**
+ * What the provider's own record shows of one dispute now (ADR-0021 SC-7, addition of 2026-12-24).
+ * Anything the adapter cannot place is `OPEN`, so an unknown status never counts as an ending.
+ */
+export const PAYMENT_DISPUTE_STANDINGS = Object.freeze(['OPEN', 'WON', 'LOST', 'OTHER'] as const);
+export type PaymentDisputeStanding = (typeof PAYMENT_DISPUTE_STANDINGS)[number];
+
+export interface DisputeListItem {
+  readonly providerReference: ProviderReference;
+  readonly standing: PaymentDisputeStanding;
+}
+
+/**
+ * Every dispute of one charge. `complete` is `true` only when the adapter read the list to its end
+ * and the list did not change while it was read; otherwise the list proves nothing.
+ */
+export type DisputeListAnswer =
+  | { readonly complete: false }
+  | { readonly complete: true; readonly disputes: readonly DisputeListItem[] };
 
 /**
  * A read for a person's use (ADR-0019, amendment 2026-12-24, part B; ADR-0021 SC-7): the objects of a
@@ -306,6 +328,11 @@ export interface PaymentGateway {
   capture(input: CaptureInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   refund(input: RefundInput, context: ProviderCallContext): Promise<MoneyCallAnswer>;
   getPaymentStatus(input: PaymentStatusQuery, context: ProviderCallContext): Promise<StatusAnswer>;
+  /** Reads every dispute of one captured charge. It never writes to a dispute (ADR-0021 SC-11). */
+  listDisputes(
+    input: { readonly disputedReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<DisputeListAnswer>;
   /** The customers on this payee's account that carry the operation id. */
   findCustomerReferences(
     input: CreatedRecordQuery & { readonly payeeReference: ProviderReference },
@@ -322,8 +349,14 @@ export interface OnboardPayeeInput {
 export interface PayeeOnboardingAnswer {
   readonly payeeReference: ProviderReference;
   /** The provider's hosted onboarding page a person opens (OD-W6-21), if it gave one. */
-  readonly onboarding: { readonly url: string; readonly expiresAt: Date } | null;
+  readonly onboarding: OnboardingAddress | null;
   readonly occurredAt: Date;
+}
+
+/** Where a person goes on with the provider's hosted onboarding; short-lived and CONFIDENTIAL. */
+export interface OnboardingAddress {
+  readonly url: string;
+  readonly expiresAt: Date;
 }
 
 export const PAYEE_STATUSES = Object.freeze(['PENDING', 'ACTIVE', 'RESTRICTED'] as const);
@@ -347,6 +380,15 @@ export interface MarketplacePayoutProvider {
     input: OnboardPayeeInput,
     context: ProviderCallContext,
   ): Promise<PayeeOnboardingAnswer>;
+  /**
+   * G-COM-002-11 (a): another hosted onboarding address for an account that exists. It creates
+   * nothing that lasts and moves no money, so it carries no operation id and is not a recorded call
+   * (ADR-0019 PC-1, note of 2026-12-25): each request answers a new address.
+   */
+  createOnboardingAddress(
+    input: { readonly payeeReference: ProviderReference },
+    context: ProviderCallContext,
+  ): Promise<OnboardingAddress>;
   getPayeeStatus(
     input: { readonly payeeReference: ProviderReference },
     context: ProviderCallContext,
@@ -375,10 +417,12 @@ export const PAYMENT_GATEWAY_METHODS = Object.freeze([
   'capture',
   'refund',
   'getPaymentStatus',
+  'listDisputes',
   'findCustomerReferences',
 ] as const);
 export const PAYOUT_PROVIDER_METHODS = Object.freeze([
   'onboardPayee',
+  'createOnboardingAddress',
   'getPayeeStatus',
   'createPayout',
   'getPayoutStatus',
@@ -389,7 +433,8 @@ export type PayoutProviderMethod = (typeof PAYOUT_PROVIDER_METHODS)[number];
 
 /**
  * The methods that may change state at the provider: each carries an `operationId` and runs through
- * the provider-call record (ADR-0019 PC-1 to PC-4). Reads do not.
+ * the provider-call record (ADR-0019 PC-1 to PC-4). Reads do not, nor does
+ * `createOnboardingAddress`, which leaves nothing behind.
  */
 export const MUTATING_OPERATIONS = Object.freeze([
   'createCustomerReference',

@@ -179,6 +179,45 @@ describe('the shared staff-app composition (FIX-SEC-005 Part 2, P2-D1)', () => {
       (await layer.forward(new Request('http://127.0.0.1:5600/api/v1/manage/policies'))).status,
     ).toBe(404);
   });
+
+  test('a provider failure reaches the process log, named after the application (G-PROD-006-4)', async () => {
+    const written: string[] = [];
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    try {
+      const layer = createStaffAppLayer({
+        appName: 'operations-web',
+        settings: settings(LOCAL, PROVIDER),
+        cookieName: '__Host-fixora-mgmt',
+        operations: [],
+        fetch: () => Promise.resolve(new Response('', { status: 503 })),
+      });
+      await layer.session(
+        new Request('http://127.0.0.1:5600/session/email-code', {
+          method: 'POST',
+          headers: { origin: 'http://127.0.0.1:5600', 'content-type': 'application/json' },
+          body: JSON.stringify({ email: 'staff@example.test' }),
+        }),
+      );
+    } finally {
+      stdout.mockRestore();
+    }
+    const lines = written
+      .join('')
+      .split('\n')
+      .filter((line) => line.includes('authentication provider call failed'));
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+      level: 'warn',
+      service_name: 'operations-web',
+      operation: 'email_code_send',
+      outcome: 'provider_error',
+      http_status: 503,
+    });
+    expect(lines[0]).not.toContain('staff@example.test');
+  });
 });
 
 describe('sessions in Redis (FIX-SEC-005 Part 3c, ADR-0022)', () => {

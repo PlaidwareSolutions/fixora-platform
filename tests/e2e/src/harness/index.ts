@@ -29,7 +29,14 @@ export {
   rowsByCorrelation,
 } from './control.js';
 export type { CorrelationRows, E2eProfile, SignInFacts, TestPrincipal } from './control.js';
-export { IdentitySimulator, SIM_MIN_PASSWORD, installIdentityProvider, serverLogs } from './idp.js';
+export {
+  IdentitySimulator,
+  SIM_MIN_PASSWORD,
+  installIdentityProvider,
+  requestLines,
+  serverLogs,
+} from './idp.js';
+export { expectPickerFocus } from './picker-focus.js';
 export { FIXTURE_SESSION_KEY, expect, test } from './fixtures.js';
 export type { HomeownerFixtures } from './fixtures.js';
 export { FOUR_CATEGORIES, TWIN_IDS, twinBody, twinFact } from './twin-fixtures.js';
@@ -106,3 +113,4 @@ export {
   servesMalformedOnPurpose,
   takeContractViolations,
 } from './contract-mocks.js';
+export { answerNextPayment, holdsAsked, raisesAsked } from './payment-fixtures.js';

@@ -181,7 +181,9 @@ trade or a skill stays on the Management app, and the technician's own two steps
   The skills are sent as the complete set, at the version that set was read at.
 - **Change when a technician can work** is for a technician who cannot use their own page. It needs
   `technician.availability.override`; without it the times are shown only. The complete list is sent, in UTC,
-  at the version it was read at.
+  at the version it was read at, with a reason from a fixed list (an engineering proposal), which the server
+  requires and records with the times before and after. A time that is over, or whose start is past, is named before it is added and
+  is not refused, as the server does not refuse it. "Over" is judged by the browser's clock.
 - **The case link** opens the credential case of the technician or the company, or shows the one that exists
   (`src/lib/credentials/case-link.ts`).
 
@@ -285,7 +287,7 @@ payment (`getPaymentAsStaff`): its holds, charge, refunds, disputes, requests to
 payouts. `/ops/payments/payouts/{payoutId}` reads one payout (`getPayoutAsStaff`) and its payment. The
 pages mount on `payment.staff-read`; `PAYMENT` and `PAYOUT` cases and a payment found by search link here.
 
-Staff act straight from the payment (owner decision 2026-12-24). Fourteen Commerce staff commands are called,
+Staff act straight from the payment (owner decision 2026-12-24). Nineteen Commerce staff commands are called,
 only from `src/lib/payments/payment-api.ts`; none names a state. The list itself has two: closing an item
 without a payment (`resolveUnmatchedReconciliationItem`, needs `payment.reconcile`), and a company's lost
 account (below). What is offered is
@@ -295,7 +297,8 @@ retry a payout. "Charge again" is beside it in `charge-again.ts`: shown when the
 over and the provider said it did not charge; whether the card may be charged again is the server's
 answer. "Read the charge again" (`charge-check.ts`) is shown while an item says that a payout is missing
 and shows a difference: the server sets the payout up only when the provider's amount equals the recorded
-one. Every action states its amount and effect before "Confirm". Every one but the payout check (whose
+one. "Check the disputes" is shown while the payment reads `DISPUTED`; what the latest check found is
+shown with the disputes, in the runbook's words (`dispute-check.ts`). Every action states its amount and effect before "Confirm". Every one but the payout check (whose
 contract takes none) needs a reason, and the server requires two factors and a sign-in from the last 15
 minutes. On `AUTH_RECENT_SIGN_IN_REQUIRED` the gate shows the sign-in form in place, then the
 same request is sent with the same key.
@@ -315,6 +318,15 @@ same request is sent with the same key.
   until it is answered no new one can be written beside it. It is removed when the request is answered for
   good, and at sign-out (here or in another tab) or a person change; it is never in a URL, a log or a
   report. Without it a pending release waits for a person and has no button.
+- **A refund that did not go through** (`src/lib/payments/refund-offer.ts`, tested as a table): one the
+  provider declined or did not take is sent again as one new refund, one that was never sent is withdrawn, and one whose outcome is unclear is
+  checked with the provider. When that read shows it as paid, a person confirms exactly that read. A refund is
+  tied to its request by `refund_id` only, never by its amount.
+- **A charge that may have been made after all, and a hold of another amount than asked**
+  (`src/lib/payments/read-offer.ts`, tested as a table): checked with the provider, then confirmed by naming
+  exactly the read that is shown. A charge is confirmed when the provider shows it as made; a hold when it is
+  gone, which ends the payment. Both steps are the same two forms as for a refund
+  (`src/components/payments/provider-read-forms.tsx`), so what is sent and what is said about it exist once.
 - **A lost refund is settled only by the server's answer to the same request,** never by a read: a refund on
   the record names no request, so two of one amount cannot be told apart (G-OPSW-008-6).
 - **A lost customer record or company account** (`src/lib/payments/lost-records.ts`, plan section 4c). When
@@ -324,6 +336,9 @@ same request is sent with the same key.
   is one request: these two take no `Idempotency-Key`, and nothing is sent again by itself.
 - **A company's setup address** may come with the answer to "send again". It is shown once, as text to
   copy (`src/components/payments/setup-address.tsx`), and is never a link, stored, logged or reported.
+  When it was lost or ran out, a holder of `payee.onboard` makes a new one on the company's page
+  (`src/components/payments/new-setup-address.tsx`, `renewPayeeOnboardingAddress`; G-COM-002-11 a): one
+  press is one request, and a member of the company is refused by the server.
 
 Rule R-1 applies: on stubs only, test money only.
 
@@ -503,8 +518,10 @@ The actions (`<action>` in a state): `take`, `assign`, `escalate`, `note`, `reso
 `claim_review`, `claim_remediation`, `claim_close`, `claim_withdraw`; `open_complaint`, `complaint_triage`,
 `complaint_investigate`, `complaint_propose`, `complaint_resolve`, `complaint_close`; `open_incident`; `capture`, `refund`,
 `ask_provider`, `confirm_answer`, `close_item`, `evaluate`, `release`, `retry`, `ask_release_again`,
-`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `look_record`, `confirm_record`,
-`repeat_record`.
+`ask_refund_again`, `charge_again`, `check_charge`, `send_same_again`, `start_payout_again`, `send_refund_again`, `withdraw_refund`, `check_refund`,
+`confirm_refund_paid`, `check_charge_request`, `confirm_charge_made`, `check_hold`, `confirm_hold_gone`,
+`look_record`, `confirm_record`, `repeat_record`, `check_disputes`, `new_setup_address` (from a company's
+page, so with the route `/ops/credentials`).
 
 Section 15 names that are not sent, and why: `sla_risk_viewed`, because no goal for a case's age has been set
 (OD-W8-05), so no screen shows a risk; `manual_action_completed`, because the screen learns that an execution was accepted and not

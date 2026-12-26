@@ -33,6 +33,8 @@ export type {
   CreatedRecord,
   CreatedRecordQuery,
   CustomerReferenceAnswer,
+  DisputeListAnswer,
+  DisputeListItem,
   MarketplacePayoutProvider,
   MoneyCallAnswer,
   MoneyCallStatus,
@@ -41,12 +43,14 @@ export type {
   MutatingInputs,
   MutatingOperation,
   OnboardPayeeInput,
+  OnboardingAddress,
   PayeeOnboardingAnswer,
   PayeeStatus,
   PayeeStatusAnswer,
   PaymentEntry,
   PaymentDisputeDetail,
   PaymentDisputeStage,
+  PaymentDisputeStanding,
   PaymentFactSubject,
   PaymentGateway,
   PaymentGatewayMethod,
@@ -110,11 +114,14 @@ export type {
 export {
   observeProviderFact,
   readCaptureProcessingFee,
+  readChargeDisputes,
   readPayeeStatus,
   rejoinPaymentFact,
 } from './reads.js';
 export type { CaptureFeeReading } from './reads.js';
+export { askOnboardingAddress } from './onboarding-address.js';
 export {
+  NAMED_REQUEST_UNCLEAR,
   PAYMENT_WEBHOOK_OUTCOMES,
   heldOperationIdOf,
   readPaymentWebhook,
@@ -123,10 +130,18 @@ export {
   settleFromRecordedEvent,
 } from './webhook-facts.js';
 export type {
+  NamedPayoutRequest,
   PaymentWebhookFact,
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
+export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
+export type {
+  ClosedCallFinding,
+  ClosedCallRead,
+  ClosedCallReadOutcome,
+  KeptClosedCallRead,
+} from './closed-calls.js';
 export { confirmCreatedRecord, findCreatedRecord } from './created-records.js';
 export type {
   ConfirmRecordOutcome,
@@ -141,7 +156,7 @@ export {
   markAnswerCompared,
   readUncomparedAnswer,
 } from './call-answers.js';
-export type { UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
+export type { OwnAnswer, UncomparedAnswer, UncomparedAnswersPage } from './call-answers.js';
 export {
   latestPayoutFailureRead,
   latestSilentPayoutRead,
@@ -159,5 +174,6 @@ export {
   PAYMENT_CALLS_TABLE,
   PAYMENT_CALL_AMOUNTS_TABLE,
   PAYMENT_CALL_ANSWERS_TABLE,
+  PAYMENT_CLOSED_CALL_READS_TABLE,
   PAYMENT_PAYOUT_READS_TABLE,
 } from './sql.js';

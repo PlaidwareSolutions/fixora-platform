@@ -302,8 +302,11 @@ export function failAuthorization(
   });
 }
 
-/** Why no hold exists: the provider did not take the request, or the request was never sent. */
-export const UNTAKEN_BASES = Object.freeze(['NOT_TAKEN', 'NEVER_SENT'] as const);
+/**
+ * Why no hold exists: the provider did not take the request, the request was never sent, or the
+ * provider made a hold of another amount and Fixora read there that this hold is gone (G-COM-005-15).
+ */
+export const UNTAKEN_BASES = Object.freeze(['NOT_TAKEN', 'NEVER_SENT', 'WRONG_HOLD_GONE'] as const);
 export type UntakenBasis = (typeof UNTAKEN_BASES)[number];
 
 /**
@@ -313,6 +316,9 @@ export type UntakenBasis = (typeof UNTAKEN_BASES)[number];
  * reads under the intent's lock. An unclear answer is no basis. It is a step of its own, not
  * `failAuthorization`, because nobody declined the card: it announces no
  * `PAYMENT_AUTHORIZATION_FAILED`, which Trust & Risk counts against the homeowner.
+ *
+ * `WRONG_HOLD_GONE` (FIX-COM-005 box 4, 2026-12-25, test money only) needs a kept read of the provider's
+ * record and a named person who confirms it: `ReconcilePayment` checks both before it calls this.
  */
 export function endUntakenAuthorization(
   payment: Payment,
@@ -325,7 +331,7 @@ export function endUntakenAuthorization(
     (UNTAKEN_BASES as readonly unknown[]).includes(input.basis),
     operation,
     'input.basis',
-    'NOT_TAKEN or NEVER_SENT',
+    'NOT_TAKEN, NEVER_SENT or WRONG_HOLD_GONE',
   );
   assertMove(payment, operation);
   return move(payment, operation);
@@ -798,6 +804,51 @@ export function retryDeclinedRefund(
   });
 }
 
+/** What Fixora knows about the request of a refund that a person withdraws. */
+export interface UnsentRefundStanding {
+  /** Its request is still open, so it may be sent at any moment. */
+  readonly requestOpen: boolean;
+  /** A call was made for it, whatever came of it. */
+  readonly sent: boolean;
+  /** Something said that it was paid, or may have been. */
+  readonly paidReported: boolean;
+}
+
+/**
+ * `WithdrawUnsentRefund` (G-COM-005-13, test money only): a person, never the payer and never a job,
+ * withdraws a refund that Fixora stopped before it was ever sent. It fails and stops counting, so that
+ * amount can be refunded again. Nothing about the provider is judged: it was never asked.
+ */
+export function withdrawUnsentRefund(
+  payment: Payment,
+  input: {
+    readonly actor: unknown;
+    readonly refunds: readonly Refund[];
+    readonly refundId: string;
+    readonly standing: UnsentRefundStanding;
+    readonly withdrawnAt: Date;
+  },
+): PaymentResult & { readonly failure: RefundFailure } {
+  const operation = 'withdrawUnsentRefund';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  requireOperator(payment, input.actor, operation);
+  requireState(payment.state, PAYMENT_CHILD_OPERATION_STATES[operation], operation);
+  assertOwnRows(input.refunds, payment, operation, 'refunds');
+  assertInstant(input.withdrawnAt, operation, 'withdrawnAt');
+  const { standing } = input;
+  const refund = input.refunds.find((r) => r.id === input.refundId);
+  if (refund === undefined) throw precondition('REFUND_UNKNOWN');
+  if (refund.status !== 'REQUESTED') throw precondition('REFUND_NOT_REQUESTED');
+  if (standing.sent) throw precondition('REFUND_SENT');
+  if (standing.paidReported) throw precondition('REFUND_REPORTED_PAID');
+  if (standing.requestOpen) throw precondition('REFUND_REQUEST_OPEN');
+  return Object.freeze({
+    ...keep(payment),
+    failure: Object.freeze({ refundId: refund.id, failedAt: input.withdrawnAt }),
+  });
+}
+
 /**
  * A confirmed provider fact on a requested refund. From `CAPTURED` the payment becomes
  * `PARTIALLY_REFUNDED`; from `PARTIALLY_REFUNDED` it becomes `REFUNDED` when the completed refunds
@@ -840,6 +891,15 @@ export function completeRefund(
     // D-26: both times are Fixora's clock, so an earlier application is the caller's bug
     if (appliedAt.getTime() < refund.requestedAt.getTime()) {
       throw new TypeError(`${operation}: appliedAt must not be before the refund's requestedAt`);
+    }
+    // one refund at the provider is one refund here: another one of the payment already holds this one
+    if (
+      fact.providerReference !== null &&
+      input.refunds.some(
+        (r) => r.id !== refund.id && r.providerReference === fact.providerReference,
+      )
+    ) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
     }
     const completedAfter = add(
       refundTotal(
@@ -911,7 +971,11 @@ export function openDispute(
     ) {
       return ALREADY_APPLIED;
     }
-    assertMove(payment, operation);
+    // G-COM-005-5: one more dispute of a payment already `DISPUTED` moves no state
+    const further = (
+      PAYMENT_CHILD_OPERATION_STATES.openFurtherDispute as readonly string[]
+    ).includes(payment.state);
+    if (!further) assertMove(payment, operation);
     if (input.captures.length === 0) throw precondition('NO_CAPTURE');
     const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
     if (compare(amount, capturedAmount(payment, input.captures)) > 0) {
@@ -919,7 +983,7 @@ export function openDispute(
     }
     const disputed = requireFactAmount(fact, amount);
     return Object.freeze({
-      ...move(payment, operation, fact),
+      ...(further ? keep(payment) : move(payment, operation, fact)),
       dispute: Object.freeze({
         amount: disputed,
         providerReference: input.providerReference,

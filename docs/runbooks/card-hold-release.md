@@ -33,7 +33,8 @@ It is complete in an environment only when each payment the check found is freed
 | `HOLD_NOT_RELEASED` | Look at the job and at the payment at the provider. The work was completed first: the payment page shows the hold again, so close the item and charge as usual. If the page still says that the hold is being freed, a release was tried before: tell the commerce lead, because Fixora cannot charge that payment. A charge may have been made: settle that first. Nobody can tell how the job ended: ask the commerce lead |
 | `PROVIDER_CALL_NOT_SENT` on a release | Nothing was sent yet. The check sends it as soon as it may |
 | `PROVIDER_OUTCOME_UNKNOWN` | Never ask for the release again. Ask the provider on the payment page, then confirm what it shows |
-| `PROVIDER_NOT_APPLIED` | The provider was not reached: "ask the provider" sends it again. If it refused, tell the commerce lead. When the provider later reports that the hold is gone, Fixora records it by itself; then close the item |
+| `PROVIDER_NOT_APPLIED` | The provider was not reached: "ask the provider" sends it again. If it refused, tell the commerce lead. When the provider later reports that the hold is gone, Fixora records it by itself, in both cases; then close the item. **Do not wait for that report when the hold simply ran out at Stripe, or when somebody cancelled it on Stripe's own page:** such news does not name Fixora's request, so the payment stays as it is. Tell the commerce lead |
+| `CONFIRMATION_REQUIRED` on the charge | Somebody asked the provider about the charge, and it shows the hold as charged. Nothing is freed. If the page shows the payment waiting for its charge again, confirm what the provider shows. If it still says that the hold is being freed, tell the commerce lead |
 | `PROVIDER_DECLINED` | The provider says the hold was charged. Compare with the payment's charge |
 
 A freed hold is final. For a new job the homeowner's card is asked again.
