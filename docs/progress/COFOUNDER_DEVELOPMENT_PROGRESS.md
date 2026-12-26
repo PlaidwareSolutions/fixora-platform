@@ -136,10 +136,10 @@ Why the open waves have not exited: a wave exits only through its exit-proof req
 | FD-09 | Quality suspension thresholds | Required before scaled supply | Wave 3 | OPEN |
 | FD-10 | Customer review window and payout release | Required before payments | Wave 6 | OPEN |
 | FD-11 | Merchant of record and payment flow, record `docs/01-business/founder-decisions/FD-11-merchant-of-record.md` | Required before payment design | Wave 6 | DECIDED 2026-11-23 at option level (round 18); legal, tax and terms consequences with counsel and a CPA |
-| FD-12 | Take rate, minimum ticket, cancellation and refund rules | Required before paid pilot | Wave 6 | OPEN (fee shape decided 2026-11-23, round 18: a percentage deducted from the contractor's share; the percentage and the rest open) |
+| FD-12 | Take rate, minimum ticket, cancellation and refund rules | Required before paid pilot | Wave 6 | DECIDED IN PART (fee 15% of the job, 2026-12-01; cancelling free until the technician is on the way, 2026-12-26); the minimum price, the later cancellation fee and the refund rules are open |
 | FD-13 | Warranty and insurance advisory language, record `docs/01-business/founder-decisions/FD-13-warranty-insurance-language.md` | Required before launch | Wave 7 | DECIDED 2026-11-23 at the rule level (founder round 19); the wording waits for counsel before real users |
 | FD-14 | Data retention, deletion and media consent, record `docs/01-business/founder-decisions/FD-14-retention-consent.md` | Required before beta | Wave 1 | DECIDED 2026-11-01, amended 2026-11-02 (fifth, waitlist consent) |
-| FD-15 | Support hours, escalation roster and incident ownership | Required before pilot | Wave 8 | OPEN |
+| FD-15 | Support hours, escalation roster and incident ownership | Required before pilot | Wave 8 | OPEN (2026-12-26: an incident alerts staff in the staff screens and opens a case; hours, names and paging open) |
 | FD-16 | Day-100, 200 and 300 quantitative thresholds | Required before launch | Wave 11 | OPEN |
 | FD-17 | Funding path after Day 300 | Later gate | after pilot | OPEN |
 
