@@ -359,6 +359,7 @@ export async function holdReportedSince(
  * request got, by every answer and report that names it. Fixora charges only a hold it recorded, so
  * such a charge was made outside it, and the money may be gone. The report counts whenever it came and
  * whatever a later read shows: a read says "cancelled" or nothing about a charge of another amount.
+ * A dispute that names the hold says the same, because only a charge can be disputed (G-COM-005-27).
  */
 export async function isHoldReportedCharged(
   runtime: Pick<CommerceRuntime, 'payments' | 'providerEvents'>,
@@ -381,15 +382,18 @@ export async function isHoldReportedCharged(
       providerReference: null,
     })),
   ];
-  return runtime.providerEvents.hasReportedCharge(tx, {
-    paymentId: payment.id,
-    provider,
-    operationIds,
-    holdReferences: named.flatMap((n) => {
-      const reference = n?.providerReference ?? null;
-      return reference === null ? [] : [reference];
-    }),
+  const holdReferences = named.flatMap((n) => {
+    const reference = n?.providerReference ?? null;
+    return reference === null ? [] : [reference];
   });
+  return (
+    (await runtime.providerEvents.hasReportedCharge(tx, {
+      paymentId: payment.id,
+      provider,
+      operationIds,
+      holdReferences,
+    })) || runtime.providerEvents.isDisputedCharge(tx, { provider, references: holdReferences })
+  );
 }
 
 /**

@@ -945,7 +945,16 @@ export function createProviderEventRepository(): ProviderEventRepository {
             WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
               AND (f.ask_operation_id = $1 OR f.echoed_operation_id = $1
                 OR s.restored_operation_id = $1
-                OR (e.provider_object_reference = ANY($2::text[])
+                OR ((e.provider_object_reference = ANY($2::text[])
+                    OR e.provider_object_reference IN (
+                      SELECT named.provider_object_reference
+                        FROM commerce.provider_event_facts other
+                        JOIN commerce.provider_events named ON named.id = other.provider_event_id
+                        LEFT JOIN commerce.provider_event_fact_sweeps swept
+                          ON swept.provider_event_id = other.provider_event_id
+                       WHERE other.subject = 'REFUND'
+                         AND (other.ask_operation_id = $1 OR other.echoed_operation_id = $1
+                           OR swept.restored_operation_id = $1)))
                   AND e.provider = (SELECT p.provider FROM commerce.provider_call_intents i
                                       JOIN commerce.payments p ON p.id = i.payment_id
                                      WHERE i.operation_id = $1)))
@@ -996,6 +1005,29 @@ export function createProviderEventRepository(): ProviderEventRepository {
                 OR (e.provider = $3 AND e.provider_object_reference = ANY($4::text[])))
          ) AS found`,
         [input.paymentId, [...input.operationIds], input.provider, [...input.holdReferences]],
+      );
+      return rows[0]?.found === true;
+    },
+
+    async isDisputedCharge(tx: Transaction, input) {
+      const operation = 'isDisputedCharge';
+      assertTransaction(tx, operation);
+      assertThat(isRecord(input), operation, 'input', 'an object');
+      assertThat(isProvider(input.provider), operation, 'provider', 'a provider key');
+      assertThat(
+        input.references.every(isProviderReference),
+        operation,
+        'references',
+        'opaque provider references',
+      );
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+            WHERE f.subject = 'DISPUTE' AND f.outcome <> 'DECLINED'
+              AND e.provider = $1 AND f.disputed_reference = ANY($2::text[])
+         ) AS found`,
+        [input.provider, [...input.references]],
       );
       return rows[0]?.found === true;
     },
@@ -1440,23 +1472,6 @@ export function createProviderEventRepository(): ProviderEventRepository {
             startedAt: row.started_at,
             knownReports: row.known_reports,
           });
-    },
-
-    async hasUnjoinedDispute(tx: Transaction, paymentId) {
-      const operation = 'hasUnjoinedDispute';
-      assertTransaction(tx, operation);
-      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
-      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
-        `SELECT EXISTS (
-             SELECT 1 FROM ${DISPUTE_OF_CAPTURE}
-               ${DISPUTE_ITEM}
-              WHERE c.payment_id = $1 AND f.disposition = 'KEPT' AND e.payment_id IS NULL
-                AND (s.outcome IS NULL OR s.outcome = 'AWAITING_PERSON')
-                AND ${DISPUTE_NOT_DEALT_WITH}
-           ) AS found`,
-        [paymentId],
-      );
-      return rows[0]?.found === true;
     },
 
     async recordSweepFailure(tx: Transaction, input) {

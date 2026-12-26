@@ -12,7 +12,10 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
  * Not here, by decision: `HUMAN_REVIEW_REQUESTED` (D-3, OD-W8-15 A: Diagnosis's own review queue,
  * shown as a tile) and `TECHNICIAN_SUSPENDED` (D-4, G-OPS-004-3: the event carries no open-work fact).
  * Part B (plan D-21): Commerce's declined capture and failed payout, and Trust & Risk's opened claim.
- * FIX-GROW-006: Growth's failed campaign run.
+ * FIX-GROW-006: Growth's failed campaign run. G-OPS-004-8: Trust & Risk's opened complaint.
+ *
+ * `INCIDENT_OPENED` opens no case: what follows an incident, its queue included, is the founder's
+ * (OD-W5-14, OD-RISK-007-02; G-OPS-004-9).
  */
 export interface SignalSubject {
   readonly subjectType: string;
@@ -131,5 +134,14 @@ export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
     CONSUMED_EVENT_TYPES.CAMPAIGN_RUN_FAILED,
     'CAMPAIGN',
     (c, p) => subject('CAMPAIGN_RUN', idOf(c, p, 'campaign_run_id')),
+  ),
+  // G-OPS-004-8 (plan D-1). Trust & Risk: staff recorded a complaint; a person handles it in the
+  // queue claims use (OD-W8-15 A). The case is about the complaint, never its job, its category or
+  // whom it is about, and it decides nothing of the complaint
+  define(
+    'operations.complaint-opened',
+    CONSUMED_EVENT_TYPES.COMPLAINT_OPENED,
+    'COMPLAINT_CLAIM',
+    (c, p) => subject('COMPLAINT', idOf(c, p, 'complaint_id')),
   ),
 ]);

@@ -885,7 +885,8 @@ export interface ProviderEventRepository {
    * asked under this operation id as anything but declined; applied or not, joined or not, and
    * whatever became of its item. A report that came before the call answered may name only the
    * provider's reference: it counts once the sweep joined it to this operation, and before that when
-   * it names one of `references`, the provider objects the call itself named.
+   * it names one of `references`, the provider objects the call itself named, or one that another report
+   * of this refund named (G-COM-002-25: "declined" with the request's id, then "paid" without it).
    */
   hasReportedRefund(
     tx: Transaction,
@@ -913,6 +914,14 @@ export interface ProviderEventRepository {
       readonly operationIds: readonly string[];
       readonly holdReferences: readonly string[];
     },
+  ): Promise<boolean>;
+  /**
+   * G-COM-005-27: whether a recorded dispute names one of these provider objects as the charge it
+   * disputes. Only a charge can be disputed, so the object was charged; whatever became of the dispute.
+   */
+  isDisputedCharge(
+    tx: Transaction,
+    input: { readonly provider: string; readonly references: readonly string[] },
   ): Promise<boolean>;
   /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
   hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
@@ -1050,11 +1059,6 @@ export interface ProviderEventRepository {
   /** The check that started last, or `null` when nobody asked. */
   latestDisputeCheck(tx: Transaction, paymentId: string): Promise<DisputeCheck | null>;
   /**
-   * G-COM-005-2: whether such a report came before the capture and is not applied to the payment yet:
-   * the payment does not read `DISPUTED`, although the provider said it is.
-   */
-  hasUnjoinedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
-  /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
    */
@@ -1078,6 +1082,40 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly limit: number; readonly unmatchedBefore: Date },
   ): Promise<readonly FactAwaitingPerson[]>;
+}
+
+// the failures in a row of a scheduled check (G-COM-002-31) ------------------------------------
+
+/** The scheduled checks whose failures in a row are counted. */
+export const COUNTED_CHECKS = Object.freeze([
+  /** `ReconcilePayments`, record-only: open requests, saved answers and the evaluation run itself. */
+  'PAYMENT_REQUESTS',
+  /** `ReconcileProviderFacts` and `CreateCapturePayouts`: what the provider reported. */
+  'PROVIDER_REPORTS',
+  /** The reads those two ask the provider for: no question got an answer. */
+  'PROVIDER_ANSWERS',
+  /** `EvaluatePayouts`, for one payout. */
+  'PAYOUT_ELIGIBILITY',
+] as const);
+export type CountedCheck = (typeof COUNTED_CHECKS)[number];
+
+/** What failed: a check as a whole, or the check of one payout. */
+export type CheckSubject =
+  | { readonly check: Exclude<CountedCheck, 'PAYOUT_ELIGIBILITY'> }
+  | { readonly check: 'PAYOUT_ELIGIBILITY'; readonly payoutId: string };
+
+export interface CheckFailureRepository {
+  /**
+   * One failure, counted unless it is less than `spacingMs` from the last counted one. Answers the
+   * failures in a row and whether this one was counted. Two replicas count one after the other.
+   */
+  countFailure(
+    tx: Transaction,
+    subject: CheckSubject,
+    input: { readonly errorCode: string; readonly failedAt: Date; readonly spacingMs: number },
+  ): Promise<{ readonly failures: number; readonly counted: boolean }>;
+  /** The check works again: back to none. Answers the failures there were. */
+  clearFailures(tx: Transaction, subject: CheckSubject): Promise<number>;
 }
 
 // customer payment profile reference ------------------------------------------------------------
