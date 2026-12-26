@@ -101,31 +101,6 @@ export function ClaimBody({
         </div>
         <div className="bench-main">
           <PayoutHold status={claim.status} />
-          <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
-            <h2 id="actions-title">Actions</h2>
-            {notice === undefined ? null : <ClaimNotice refusal={notice} />}
-            {allowed.length === 0 ? (
-              <p className="nothing-yet" data-testid="no-action">
-                No action is open for a closed claim.
-              </p>
-            ) : null}
-            {allowed.length > 0 && offers.length < allowed.length ? (
-              <p className="hint" data-testid="not-your-action">
-                {offers.length === 0
-                  ? 'Your account cannot act on a claim in this state.'
-                  : 'Some actions for this state are not shown: your account cannot use them.'}
-              </p>
-            ) : null}
-            {offers.map((action) => (
-              <ClaimActionForm
-                key={`${action}:${String(claim.version)}`}
-                context={context}
-                action={action}
-                claimId={claim.claim_id}
-                version={claim.version}
-              />
-            ))}
-          </section>
           <section className="card" aria-labelledby="evidence-title" data-section="evidence">
             <h2 id="evidence-title">Evidence references</h2>
             {evidence.length === 0 ? (
@@ -163,6 +138,31 @@ export function ClaimBody({
                 ))}
               </ol>
             )}
+          </section>
+          <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
+            <h2 id="actions-title">Actions</h2>
+            {notice === undefined ? null : <ClaimNotice refusal={notice} />}
+            {allowed.length === 0 ? (
+              <p className="nothing-yet" data-testid="no-action">
+                No action is open for a closed claim.
+              </p>
+            ) : null}
+            {allowed.length > 0 && offers.length < allowed.length ? (
+              <p className="hint" data-testid="not-your-action">
+                {offers.length === 0
+                  ? 'Your account cannot act on a claim in this state.'
+                  : 'Some actions for this state are not shown: your account cannot use them.'}
+              </p>
+            ) : null}
+            {offers.map((action) => (
+              <ClaimActionForm
+                key={`${action}:${String(claim.version)}`}
+                context={context}
+                action={action}
+                claimId={claim.claim_id}
+                version={claim.version}
+              />
+            ))}
           </section>
         </div>
       </div>

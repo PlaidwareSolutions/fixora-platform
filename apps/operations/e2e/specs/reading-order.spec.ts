@@ -35,3 +35,30 @@ test('the confirm step of Take is one box', async ({ page }) => {
   await open(page, '/ops/queues/[queueId]');
   await expectOneBox(page, 'Take');
 });
+
+/** Each section is there, in view of its own, and ends above the first action. */
+async function expectBefore(page: Page, sections: readonly string[], action: string) {
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    const first = await page.locator(`[data-section="${action}"]`).boundingBox();
+    for (const name of sections) {
+      const section = page.locator(`[data-section="${name}"]`);
+      await expect(section).toBeVisible();
+      const box = await section.boundingBox();
+      expect(
+        (box?.y ?? Infinity) + (box?.height ?? 0),
+        `${name} at ${String(width)} px`,
+      ).toBeLessThanOrEqual(first?.y ?? 0);
+    }
+  }
+}
+
+test('a claim: its evidence and steps before the actions', async ({ page }) => {
+  await open(page, '/ops/claims/[claimId]');
+  await expectBefore(page, ['evidence', 'steps'], 'actions');
+});
+
+test('a request: its candidates and work orders before the actions', async ({ page }) => {
+  await open(page, '/ops/dispatch/[requestId]');
+  await expectBefore(page, ['candidates', 'work-orders'], 'actions');
+});
