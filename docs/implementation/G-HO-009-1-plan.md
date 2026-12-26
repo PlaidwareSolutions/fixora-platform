@@ -29,7 +29,7 @@ Free is a fact and not only a promise: no fee exists in any policy, Commerce rea
 | 2 | From "on the way" on, the button disappears without a word | `tracking-views.tsx:172` and `:211` | **Built**: one sentence |
 | 3 | No test proves that a cancelled visit leaves Commerce untouched and the job with its technician | `apps/api/src/fulfillment-visit-read.integration.test.ts` | **Built** |
 | 4 | A homeowner cannot end the whole job in the app | `apps/homeowner/src/lib/tracking/source-scan.test.ts:96` forbids it while OD-W4-10 is open | Not built, see below |
-| 5 | The API cancels the whole request after the technician set out, and after the work | `domains/marketplace-fulfillment/src/domain/state-machines/transitions.ts:82` (no visit state is read); `request-commands.ts:469` skips such a visit | Not changed. The record says that this stays as it is. Registered |
+| 5 | The API cancels the whole request after the technician set out, and after the work | `domains/marketplace-fulfillment/src/domain/state-machines/transitions.ts:82` (no visit state is read); `request-commands.ts:469` skips such a visit | Not changed here. It gets its own pull request (branch `req/request-cancel-after-setting-out`), which refuses it from "on the way" on |
 | 6 | Nothing frees a card hold when a job is cancelled | the paused step 3 of G-COM-004-1, pull requests #910 and #912 | Theirs. Not built again |
 | 7 | No fee, no-show rule or refund rule after that point | OD-W4-10, OD-W6-06, OD-FUL-008-01 | Open, an owner's with counsel |
 
