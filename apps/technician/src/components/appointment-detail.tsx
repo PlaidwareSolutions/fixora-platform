@@ -46,7 +46,7 @@ import { ZonedWindowText } from './my-jobs';
 import { Sheet } from './sheet';
 import { StateView } from './state-view';
 import { TimeChoices } from './time-choices';
-import { NoOffer } from './visit-time';
+import { NoOffer, windowRefusalText } from './visit-time';
 
 type Action = 'reschedule' | 'cancel' | 'en_route' | 'arrived';
 /** A stored intent of an appointment (the store also holds availability and profile intents). */
@@ -352,10 +352,7 @@ function SettledView({
       return (
         <>
           <Result kind="window_invalid" title={title} focusRef={focusRef}>
-            <p>
-              The server did not accept that window, so nothing was changed. It does not say why
-              here.
-            </p>
+            <p>{windowRefusalText(settled.cause)} Nothing was changed.</p>
           </Result>
           {BACK}
         </>
@@ -442,6 +439,14 @@ const TAP_WORDS: Readonly<Record<ProgressAction, string>> = Object.freeze({
   arrived: '"I\'ve arrived"',
 });
 
+/** What the reads of the times came to, said aloud when it changes. */
+const READING: Readonly<Record<NewTime['kind'], string>> = Object.freeze({
+  loading: 'Reading the times you can choose.',
+  choices: 'The times you can choose are on the page.',
+  none: 'There is no other time to choose right now.',
+  unknown: 'Type the new time in UTC.',
+});
+
 /** What the persistent live region says for a state; empty while nothing has changed yet. */
 export function announcementOf(detail: Detail): string {
   switch (detail.phase) {
@@ -460,7 +465,7 @@ export function announcementOf(detail: Detail): string {
       return detail.form === 'cancel'
         ? 'Cancel this appointment? Choose a reason.'
         : detail.form === 'reschedule'
-          ? 'Propose a new arrival window.'
+          ? `Propose a new arrival window. ${READING[detail.newTime?.kind ?? 'unknown']}`
           : '';
     default:
       return '';

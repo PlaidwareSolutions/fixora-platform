@@ -677,7 +677,8 @@ test.describe('reschedule and cancel: only when the response allows, with the in
         422,
         'FULFILLMENT_APPOINTMENT_WINDOW_INVALID',
         'window_invalid',
-        /did not accept that window/,
+        // the server's closed reason in this app's words, never its code or message
+        /Fixora's current booking rules do not allow this visit/,
       ],
     ];
     for (const [status, code, kind, words] of cases) {

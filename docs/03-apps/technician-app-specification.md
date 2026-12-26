@@ -505,7 +505,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 Recommended option taken under the part-owner's standing instruction; the text above is unchanged and reads together with it. A new protected page, **`/calendar`, Calendar**, shows the visits the server already lists for the technician (`listMyAppointments`) by week or month, and `/schedule` shows them as cards. Both add the trade, ZIP and time zone from the technician's own job list (`listMyAssignments`), so FIX-TECH-004's "times in UTC" now holds only while that list has not been read or states no zone; the appointments never wait for it. The calendar needs a connection and is never cached.
 
-"Add to phone calendar" makes an `.ics` file on the device after a confirmation: the trade, the arrival window and a random reference that keeps the copies of one visit together, with no address, ZIP, name or alarm, and none when the visit has changed since the page was read. The bottom bar holds Job offers, Schedule, Calendar, My jobs and My profile; Earnings is in the header links under the same name.
+"Add to phone calendar" makes an `.ics` file on the device after a confirmation: the trade, the arrival window and the service request's id, which keeps the copies of one visit together, with no address, ZIP, name or alarm, and none when the visit has changed since the page was read. The bottom bar holds Job offers, Schedule, Calendar, My jobs and My profile; Earnings is in the header links under the same name.
 
 ## Amendment 2026-12-26: section 5, times chosen by tapping (mobile design transfer)
 

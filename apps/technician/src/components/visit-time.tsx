@@ -159,6 +159,9 @@ const WINDOW_BODY: Readonly<Record<string, string>> = Object.freeze({
   overlap: 'That window overlaps another appointment of yours.',
 });
 
+/** The words for a refused window: the known cause, else that none is stated. */
+export const windowRefusalText = (cause = 'window_invalid'): string => WINDOW_BODY[cause] ?? '';
+
 const TWO_COMPANIES =
   'You work for more than one company. These times combine your availability for each of them; Fixora checks the availability of the company this job came through.';
 

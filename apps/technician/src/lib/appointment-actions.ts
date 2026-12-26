@@ -11,6 +11,7 @@ import type { ActionIntent } from './action-intents';
 import { type AppointmentView, toView } from './appointments';
 import { PROGRESS_BODY } from './location-eta';
 import { parseUtcInput } from './time';
+import { windowRefusalOf } from './visit-time';
 
 /**
  * Rescheduling and cancelling an appointment (FIX-TECH-004). Everything here is the server's answer,
@@ -166,8 +167,8 @@ export type Settled =
   | { readonly kind: 'limit' }
   /** `FULFILLMENT_APPOINTMENT_OVERLAP`: the window overlaps another appointment of yours. */
   | { readonly kind: 'overlap' }
-  /** `FULFILLMENT_APPOINTMENT_WINDOW_INVALID`: the server did not accept the window; no reason is claimed. */
-  | { readonly kind: 'window_invalid' }
+  /** `FULFILLMENT_APPOINTMENT_WINDOW_INVALID`: the server did not accept the window; `cause` is this app's name of the closed reason it sent, when it is one we know. */
+  | { readonly kind: 'window_invalid'; readonly cause?: string }
   /** A refused request (validation); nothing was changed. */
   | { readonly kind: 'invalid' }
   | { readonly kind: 'forbidden' }
@@ -228,7 +229,10 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
   const code = failure.kind === 'api' ? failure.code : '';
   if (code === 'FULFILLMENT_RESCHEDULE_LIMIT') return { kind: 'limit' };
   if (code === 'FULFILLMENT_APPOINTMENT_OVERLAP') return { kind: 'overlap' };
-  if (code === 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID') return { kind: 'window_invalid' };
+  if (code === 'FULFILLMENT_APPOINTMENT_WINDOW_INVALID' && failure.kind === 'api') {
+    const cause = windowRefusalOf(failure.details.reason);
+    return { kind: 'window_invalid', ...(cause === 'window_invalid' ? {} : { cause }) };
+  }
   if (state === 'forbidden') return { kind: 'forbidden' };
   if (state === 'conflict' || code === 'FULFILLMENT_INVALID_STATE_TRANSITION') {
     return { kind: 'reread' };
