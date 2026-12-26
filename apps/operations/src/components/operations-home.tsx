@@ -38,7 +38,7 @@ const SECTIONS = [
     href: '/ops/exceptions',
     title: 'Service exceptions',
     icon: 'alert',
-    note: 'Jobs that stopped and need a person',
+    note: 'Records a person must look at: needs-person records, refused completions, rejection paths, ended assignments and job failures',
     testId: 'exceptions-prompt',
   },
   {

@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { useId } from 'react';
 
 /**
- * One way into a section: its picture, its name and one line about it, as one link. The link's name
- * is the title alone; the line describes it.
+ * One way into a section: its picture, its name and one line about it. Only the name is the link, so
+ * what is seen is what is announced; the line describes it, and the link's area covers the card.
  */
 export function Tile({
   href,
@@ -20,19 +20,16 @@ export function Tile({
 }) {
   const id = useId();
   return (
-    <Link
-      className="tile"
-      href={href}
-      aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-note`}
-    >
+    <div className="tile">
       <span className="icon-chip" data-icon={icon} aria-hidden="true" />
-      <span className="tile-text">
-        <span id={`${id}-title`}>{title}</span>
-        <span className="tile-note" id={`${id}-note`}>
+      <div className="tile-text">
+        <Link href={href} aria-describedby={id}>
+          {title}
+        </Link>
+        <span className="tile-note" id={id}>
           {note}
         </span>
-      </span>
-    </Link>
+      </div>
+    </div>
   );
 }

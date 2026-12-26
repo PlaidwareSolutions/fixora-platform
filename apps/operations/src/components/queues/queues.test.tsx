@@ -244,8 +244,25 @@ describe('no invented threshold (OD-W8-05 open)', () => {
     for (const text of sources) {
       const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       expect(code).not.toMatch(/overdue|at risk|\bSLA\b|target/i);
-      // a class is fixed layout: none is computed from a case, and no tone is given to one
+      // only the named layout classes; a chip only for the count the server returned, never for a case
       expect(code).not.toMatch(/className=\{|style=|data-tone/);
+      const classes = code
+        .replace(/className="chip" data-testid="review-count"/g, '')
+        .matchAll(/className="([^"]*)"/g);
+      for (const [, name] of classes) {
+        expect([
+          'actions',
+          'icon-chip',
+          'lead',
+          'notice',
+          'notice-box',
+          'notice-title',
+          'page-head',
+          'review-tile',
+          'secondary',
+          'table-wrap',
+        ]).toContain(name);
+      }
       expect(code).not.toMatch(/\b(red|amber|green|yellow)\b/i);
     }
   });

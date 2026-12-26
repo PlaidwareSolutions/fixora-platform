@@ -9,6 +9,7 @@ import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ROLE_LABEL, navFor } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
+import { MainMenu } from './main-menu';
 
 /**
  * The app frame (FIX-CON-001 D-8): a skip link, the header with the role-aware navigation and the
@@ -45,7 +46,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <Link href={signedIn ? ROUTES.dashboard : ROUTES.entry} className="brand">
           Fixora for contractors
         </Link>
-        <nav aria-label="Main">
+        <MainMenu path={pathname}>
           <ul>
             {entries.map((entry) => (
               <li key={entry.href} data-icon={NAV_ICON[entry.href]}>
@@ -77,7 +78,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
           </ul>
-        </nav>
+        </MainMenu>
       </header>
       <main id="main" ref={main} tabIndex={-1}>
         {children}
