@@ -157,9 +157,8 @@ export async function keyboard(page: Page): Promise<string[]> {
       const el = document.activeElement;
       if (el === null || el === document.body) return null;
       const style = getComputedStyle(el);
-      const ring =
-        (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) ||
-        style.boxShadow !== 'none';
+      // the outline only: a button of the theme carries a shadow all the time
+      const ring = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0;
       return {
         ring,
         what: `${el.tagName.toLowerCase()}${el.id === '' ? '' : `#${el.id}`}[${el.getAttribute('type') ?? ''}${el.textContent.trim().slice(0, 30)}]`,

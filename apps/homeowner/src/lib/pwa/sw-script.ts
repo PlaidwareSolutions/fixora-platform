@@ -56,7 +56,7 @@ export function staticCacheName(buildId: string): string {
 }
 
 /** The offline page: no script, no external resource, no data; its own CSP forbids everything else. */
-const PAGE_HEAD = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>You are offline - Fixora</title><style>body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.5;color:#1b1f24;margin:0}main{max-width:40rem;margin:0 auto;padding:1rem}a{color:#0b5cad}dt{font-weight:600}dd{margin:0 0 .5rem 0;white-space:pre-wrap;overflow-wrap:anywhere}.kept{border:2px dashed #6b7280;padding:.5rem 1rem}</style></head><body><main>`;
+const PAGE_HEAD = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>You are offline - Fixora</title><style>body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.5;color:#1b1f24;margin:0}main{max-width:40rem;margin:0 auto;padding:1rem}a{color:#086450}dt{font-weight:600}dd{margin:0 0 .5rem 0;white-space:pre-wrap;overflow-wrap:anywhere}.kept{border:2px dashed #6b7280;padding:.5rem 1rem}</style></head><body><main>`;
 const PAGE_TAIL = `<p><a href="">Try again</a></p></main></body></html>`;
 const OFFLINE_HTML = `${PAGE_HEAD}<h1>You are offline</h1><p>Fixora needs a connection to show this page. Nothing you have already sent is lost.</p>${PAGE_TAIL}`;
 
