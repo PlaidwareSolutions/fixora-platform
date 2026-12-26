@@ -119,12 +119,12 @@ Branch `req/FIX-VS-007-part1`, runs on `main` `ddcb79c20` joined with #860 (`370
 
 ## 10. The repository half (2026-12-25)
 
-Read on `main` `ca8906cba`. Tests and documents only; no product code changed. The requirement stays IN PROGRESS and only box 1 is ticked.
+Read on `main` `ca8906cba`, joined with `2a9f95abd`. Tests and documents only; no product code changed. The requirement stays IN PROGRESS and only box 1 is ticked.
 
 | Box | Proven in the repository | Can still be built without Staging | Needs Staging, the provider's test mode or a person |
 | --- | --- | --- | --- |
 | 1 CI run | Ticked: tests 1 to 9 | Nothing | Nothing |
-| 2 Browser run on Staging | The same steps on the server, tests 1, 2 and 6 | Part 2a, the local browser run: after G-HO-013-1 (the screen that raises the hold) and the scripted provider in the local server | The run itself: Staging access, the test account and its sealed keys |
+| 2 Browser run on Staging | The same steps on the server, tests 1, 2 and 6. In a local browser on the real server: the homeowner's hold and its raise (`ho-013-payment-live.spec.ts`, FIX-HO-013) | The rest of Part 2a in a local browser: the refund, and one job through all four applications. The screen (G-HO-013-1, #868) and the local server's scripted provider (#879) are on `main` | The run itself: Staging access, the test account and its sealed keys |
 | 3 Forced failure ends in the fallback through commands only | The half of CI: tests 7, 8, 8a, 8b, 8c and 9. Timeout (hold, charge, refund, payout), declined charge, declined refund, payout refused, payout reported failed | The same run on the staff screens in a local browser, with Part 2a | A declined test card and a failed test payout on Staging; the named fallback person (OD-W6-08) |
 | 4 Scan of both runs | The half of CI: test 12, over the whole suite with the forced failures, whose provider errors carry made-up keys and a card number. FIX-COM-005's own scans: `commerce-matrix`, `commerce-events` | Nothing | The same scan over the logs, events and audit rows of the Staging run |
 | 5 Completion record | The text below, prepared and not claimed | Nothing | Box 2 (it closes W5-C6) and the owner's answer to OD-W11-12 for the pilot's evidence |
