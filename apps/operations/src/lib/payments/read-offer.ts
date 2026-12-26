@@ -1,7 +1,7 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { isSameAmount } from './money';
-import type { PaymentIntent } from './offer';
+import type { PaymentIntent, ProviderRequest } from './offer';
 
 /**
  * When the page offers to read a charge or a hold at the provider and to confirm that read (FIX-OPSW-008;
@@ -91,7 +91,7 @@ const FOUND: Readonly<Record<ReadSubject, Readonly<Record<ProviderRead['found'],
   });
 
 /** What a read of a charge or a hold found; `undefined` for a request of another kind. */
-export function readInWords(intent: PaymentIntent): string | undefined {
+export function readInWords(intent: ProviderRequest): string | undefined {
   if (intent.provider_read === null) return undefined;
   const { found } = intent.provider_read;
   if (intent.command === 'CapturePayment') return FOUND.charge[found];

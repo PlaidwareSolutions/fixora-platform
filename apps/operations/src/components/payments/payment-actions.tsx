@@ -13,7 +13,7 @@ import {
 import { amountText, formatAmount, readAmount, readTypedAmount } from '../../lib/payments/money';
 import {
   type CallAction,
-  type PaymentIntent,
+  type ProviderRequest,
   type PaymentItem,
   isAboutPayout,
 } from '../../lib/payments/offer';
@@ -186,7 +186,7 @@ export function RefundForm({ context, payment, asker }: FormProps & { readonly a
 }
 
 /** What the provider answered, for the statement of a confirmation; undefined when it is unreadable. */
-function answerInWords(intent: PaymentIntent): string | undefined {
+function answerInWords(intent: ProviderRequest): string | undefined {
   const { provider_answer: answer, command } = intent;
   const asked = `the request to ${COMMAND_LABEL[command]} ${amountText(intent.amount)}`;
   if (answer.status === 'DECLINED') return `The provider DECLINED ${asked}.`;
@@ -203,7 +203,7 @@ export function CallForm({
   payment,
   intent,
   action,
-}: FormProps & { readonly intent: PaymentIntent; readonly action: CallAction }) {
+}: FormProps & { readonly intent: ProviderRequest; readonly action: CallAction }) {
   const id = `${action}-${intent.operation_id}`;
   const reason = useReason(`${paymentScope(payment.id)}:${id}`);
   const settled = useExceptionReport();
