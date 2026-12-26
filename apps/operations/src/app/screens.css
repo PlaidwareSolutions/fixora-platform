@@ -422,6 +422,19 @@ main .bench-facts dd ul {
 .bench-facts dl:not(.facts) > dd {
   text-align: right;
 }
+/* a fact told in sentences is read from the left, at the full width of the card */
+.bench-facts dl:not(.facts) > :is(dt:has(+ dd > p), dd:has(> p)) {
+  grid-column: 1 / -1;
+  text-align: left;
+}
+.bench-facts dl:not(.facts) > dt:has(+ dd > p) {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.bench-facts dl:not(.facts) > dd > p {
+  margin: 0.5rem 0 0;
+  font-weight: 400;
+}
 /* what can be done: one card, one row for each action */
 .workspace .deeds .action,
 .workspace .single .action {
