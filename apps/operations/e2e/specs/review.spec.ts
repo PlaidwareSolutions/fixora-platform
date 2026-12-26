@@ -481,6 +481,7 @@ test('an ordinary review is completed as result ready; nothing else is offered',
   const rs = new ReviewStub();
   rs.reviews = [review(1)];
   await enter(page, rs, open(1));
+  await expect(panel(page, 'complete')).toBeVisible();
   await expect(panel(page, 'conclude')).toHaveCount(0);
   await expect(panel(page, 'safety-close')).toHaveCount(0);
   await confirm(page, 'complete', 'Complete as result ready');
@@ -752,7 +753,7 @@ test('M1: with nothing usable the safety close is offered beside the send-back, 
   await expect(panel(page, 'safety-close')).toBeVisible();
   await expect(panel(page, 'conclude')).toHaveCount(0);
   await expect(page.getByTestId('result-not-offered')).toContainText(
-    'the server refuses it once its limit is reached',
+    'Fixora refuses it once its limit is reached',
   );
   await axe(page);
   const form = panel(page, 'safety-close');

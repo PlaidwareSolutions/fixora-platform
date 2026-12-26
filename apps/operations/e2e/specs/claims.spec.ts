@@ -126,8 +126,8 @@ test('a claim from open to closed through every step (AC-1): each request is wha
   await enter(page, cs, '/ops/claims');
   // open: the work order and one of its incidents, nothing else
   const open = panel(page, 'claim-open');
-  await open.getByLabel('Work order identifier').fill(workOrderId(1));
-  await open.getByLabel(/Incident identifier/).fill(incidentId(1));
+  await open.getByLabel('Work order reference').fill(workOrderId(1));
+  await open.getByLabel(/Incident reference/).fill(incidentId(1));
   await confirm(page, 'claim-open');
   await expect(page.getByTestId('opened-claim')).toBeVisible();
   const opened = cs.claims[0];
@@ -142,7 +142,7 @@ test('a claim from open to closed through every step (AC-1): each request is wha
 
   const evidence = panel(page, 'claim-evidence');
   await evidence.getByLabel('Kind of record').selectOption('INCIDENT');
-  await evidence.getByLabel('Its identifier').fill(incidentId(1));
+  await evidence.getByLabel('Its reference').fill(incidentId(1));
   await confirm(page, 'claim-evidence');
   await decided(page, 'evidence reference is recorded');
   await expect(status(page)).toHaveText('Gathering evidence');
@@ -362,7 +362,7 @@ test('open a claim with no incident: incident_id is null and the list shows the 
   cs.workOrders.set(workOrderId(2), []);
   await enter(page, cs, '/ops/claims');
   await expect(page.getByTestId('claim-list-empty')).toBeVisible();
-  await panel(page, 'claim-open').getByLabel('Work order identifier').fill(workOrderId(2));
+  await panel(page, 'claim-open').getByLabel('Work order reference').fill(workOrderId(2));
   await confirm(page, 'claim-open');
   await expect(page.getByTestId('opened-claim')).toBeVisible();
   await expect(page.locator('[data-section="claim-list"] tbody tr')).toHaveCount(1);
@@ -376,6 +376,8 @@ test('a reader alone is not offered the open form or any claim action', async ({
   const cs = new ClaimStub();
   cs.claims = [stubClaim(1, { status: 'REVIEW', version: 3 })];
   await enter(page, cs, '/ops/claims', meWith(['risk.claim.read']));
+  // the page is there before anything is said to be absent, and before leaving it
+  await expect(page.getByRole('heading', { level: 1, name: 'Claims' })).toBeVisible();
   await expect(page.locator('[data-section="claim-list"] tbody tr')).toHaveCount(0);
   await expect(panel(page, 'claim-open')).toHaveCount(0);
   await page.goto(workbench(1));
@@ -422,10 +424,10 @@ test('an unknown incident reference is refused with its own text', async ({ page
   await enter(page, cs, workbench(1));
   const evidence = panel(page, 'claim-evidence');
   await evidence.getByLabel('Kind of record').selectOption('INCIDENT');
-  await evidence.getByLabel('Its identifier').fill(incidentId(9));
+  await evidence.getByLabel('Its reference').fill(incidentId(9));
   await confirm(page, 'claim-evidence');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'evidence_reference_unknown');
   await expect(refusal(page)).toContainText('no record of that kind');
-  await expect(evidence.getByLabel('Its identifier')).toHaveValue(incidentId(9));
+  await expect(evidence.getByLabel('Its reference')).toHaveValue(incidentId(9));
   noViolations(cs);
 });

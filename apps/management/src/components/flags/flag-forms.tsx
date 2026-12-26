@@ -7,6 +7,7 @@ import type {
 } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
+import { plainName } from '../../lib/plain';
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import type { ManagementOperation } from '../../lib/commands/power-actions';
 import { useDraft } from '../../lib/commands/use-draft';
@@ -41,7 +42,7 @@ import {
   type Outcome,
   applied,
 } from '../common/command';
-import { RefusalNotice } from '../common/refusal-notice';
+import { OutcomeNotice } from '../common/outcome';
 
 /**
  * The confirmed commands of the feature flag screen (FIX-MGMT-006 D-4 to D-7): propose a change of
@@ -66,21 +67,7 @@ export const SECOND_PERSON_TEXT =
   'Nothing changes when this is confirmed: it records a proposal, and the flag changes only when another administrator, not the proposer, approves it.';
 
 export function FlagOutcomeView({ outcome }: { readonly outcome: Outcome<FlagRefusal> }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={flagRefusalCopy(outcome.refusal)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={flagRefusalCopy} />;
 }
 
 /** A rule list in plain words, in the order the server applies it (the first match wins). */
@@ -96,9 +83,14 @@ export function RuleList({
   readonly label?: string | undefined;
   readonly empty?: string;
 }) {
-  if (rules.length === 0) return <p data-testid={testId}>{empty}</p>;
+  if (rules.length === 0)
+    return (
+      <p className="help" data-testid={testId}>
+        {empty}
+      </p>
+    );
   return (
-    <ol data-testid={testId} aria-labelledby={label}>
+    <ol className="rules" data-testid={testId} aria-labelledby={label}>
       {rules.map((rule, index) => (
         // the position is the rule's identity: the server keeps the order
         <li key={index}>{ruleText(rule)}</li>
@@ -310,13 +302,15 @@ function RuleEditor({
   };
   return (
     <div data-testid={`${id}-rules`}>
-      <p className="notice" id={`${id}-rules-hint`}>
+      <p className="help" id={`${id}-rules-hint`}>
         The server applies the rules in this order: the first rule whose every filled value equals
         the request decides. An empty value matches any. Only these four targets and a percentage
         exist: a flag never grants a permission, records consent or replaces a safety rule.
       </p>
       {rules.length === 0 ? (
-        <p data-testid={`${id}-no-rules`}>No rule: the flag would be off everywhere.</p>
+        <p className="help" data-testid={`${id}-no-rules`}>
+          No rule: the flag would be off everywhere.
+        </p>
       ) : null}
       {rules.map((rule, index) => {
         const n = String(index + 1);
@@ -326,32 +320,34 @@ function RuleEditor({
           // the position is the rule's identity (rules have no id; the server keeps the order)
           <fieldset key={index} data-rule={n}>
             <legend>Rule {n}</legend>
-            {TARGET_ATTRIBUTES.map((name) => {
-              const problem = targetProblem(rule[name]);
-              const field = `${base}-${name}`;
-              return (
-                <div key={name}>
-                  <label htmlFor={field}>{TARGET_LABEL[name]} (empty: any)</label>
-                  <input
-                    id={field}
-                    value={rule[name]}
-                    maxLength={MAX_TARGET_LENGTH}
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-invalid={problem === undefined ? undefined : true}
-                    aria-describedby={problem === undefined ? undefined : `${field}-problem`}
-                    onChange={(event) => {
-                      set(index, { [name]: event.target.value });
-                    }}
-                  />
-                  {problem === undefined ? null : (
-                    <p className="field-error" id={`${field}-problem`}>
-                      {problem}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
+            <div className="fields four">
+              {TARGET_ATTRIBUTES.map((name) => {
+                const problem = targetProblem(rule[name]);
+                const field = `${base}-${name}`;
+                return (
+                  <div key={name}>
+                    <label htmlFor={field}>{TARGET_LABEL[name]} (empty: any)</label>
+                    <input
+                      id={field}
+                      value={rule[name]}
+                      maxLength={MAX_TARGET_LENGTH}
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-invalid={problem === undefined ? undefined : true}
+                      aria-describedby={problem === undefined ? undefined : `${field}-problem`}
+                      onChange={(event) => {
+                        set(index, { [name]: event.target.value });
+                      }}
+                    />
+                    {problem === undefined ? null : (
+                      <p className="field-error" id={`${field}-problem`}>
+                        {problem}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
             <label htmlFor={`${base}-enabled`}>For requests this rule matches</label>
             <select
               id={`${base}-enabled`}
@@ -388,7 +384,7 @@ function RuleEditor({
                 )}
               </>
             ) : null}
-            <p>
+            <p className="actions">
               <button
                 id={`${base}-up`}
                 type="button"
@@ -399,7 +395,7 @@ function RuleEditor({
                 }}
               >
                 Move rule {n} up
-              </button>{' '}
+              </button>
               <button
                 id={`${base}-down`}
                 type="button"
@@ -410,7 +406,7 @@ function RuleEditor({
                 }}
               >
                 Move rule {n} down
-              </button>{' '}
+              </button>
               <button
                 id={`${base}-remove`}
                 type="button"
@@ -464,7 +460,7 @@ export function ChangeForm({
       id={id}
       reportAs="propose_flag_change"
       operation="proposeFeatureFlagRollout"
-      title={`Propose a change of ${flag.flag_key}`}
+      title={`Propose a change of ${plainName(flag.flag_key)}`}
       reasonLabel={`Reason to change ${flag.flag_key}`}
       ready={problem === undefined && !unchanged}
       statement={
@@ -503,7 +499,7 @@ export function ChangeForm({
         </p>
       )}
       {unchanged ? (
-        <p className="notice" data-testid={`${id}-unchanged`}>
+        <p className="help" data-testid={`${id}-unchanged`}>
           These are the rules in force: change a rule to propose a new version.
         </p>
       ) : null}
@@ -531,7 +527,7 @@ export function RollbackForm({
       id={id}
       reportAs="propose_flag_rollback"
       operation="proposeFeatureFlagRollout"
-      title={`Propose a rollback of ${flag.flag_key}`}
+      title={`Propose a rollback of ${plainName(flag.flag_key)}`}
       reasonLabel={`Reason to roll back ${flag.flag_key}`}
       statement={
         <p>

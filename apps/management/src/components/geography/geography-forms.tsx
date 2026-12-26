@@ -382,7 +382,7 @@ export function CoverageForm({
           </p>
         ) : null}
         {canPutBack ? (
-          <p>
+          <p className="help put-back">
             <button
               type="button"
               className="secondary"

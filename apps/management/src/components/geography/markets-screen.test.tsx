@@ -30,6 +30,5 @@ describe('the markets page (FIX-MGMT-002)', () => {
     expect(html).toContain('<h1>Markets</h1>');
     expect(html).toContain('data-testid="no-create"');
     expect(html).toContain('data-testid="no-demand"');
-    expect(html).toContain('data-testid="r1-notice"');
   });
 });

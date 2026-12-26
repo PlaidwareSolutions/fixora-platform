@@ -25,7 +25,9 @@ import {
 } from '../lib/service-zones';
 import { shortId } from '../lib/technician-status';
 import { useCommand, useLoad } from '../lib/use-server';
+import { codeWords } from '../lib/words';
 import { OrganizationView } from './organization-view';
+import { PageHead, RefusedPage } from './page';
 import { StateView } from './state-view';
 
 /**
@@ -58,13 +60,16 @@ export function ZoneList({
 }) {
   if (zones.length === 0) {
     return (
-      <p data-testid="zones-empty" role="status">
-        No service areas yet.
-      </p>
+      <div className="empty">
+        <span className="icon-chip" data-icon="pin" aria-hidden="true" />
+        <p data-testid="zones-empty" role="status">
+          No service areas yet.
+        </p>
+      </div>
     );
   }
   return (
-    <ul aria-label="Service areas" className="roster">
+    <ul aria-label="Service areas" className="rows roster">
       {zones.map((zone) => {
         const coverage = coverageOf(zone, options.regions);
         const region = options.regions.find((candidate) => candidate.id === zone.service_region_id);
@@ -78,41 +83,47 @@ export function ZoneList({
         const key = zoneKey(zone);
         return (
           <li key={key} data-testid="zone-row" data-coverage={coverage}>
-            <strong>
-              {zone.service_region_id === null
-                ? 'Any region'
-                : (region?.display_name ?? 'Unknown region')}
-            </strong>
-            {', '}
-            {zone.postal_code === null ? 'all ZIP codes' : `ZIP ${zone.postal_code}`}
-            {', '}
-            {zone.trade_id === null ? (
-              'every trade'
-            ) : retired !== undefined ? (
-              <span data-testid="zone-trade-retired">
-                <code>{retired.trade_code}</code> ({RETIRED_TRADE_COPY})
+            <span className="icon-chip" data-icon="pin" aria-hidden="true" />
+            <div className="row-text">
+              <strong className="row-title">
+                {zone.service_region_id === null
+                  ? 'Any region'
+                  : (region?.display_name ?? 'Unknown region')}
+              </strong>
+              <span className="row-note">
+                {zone.postal_code === null ? 'All ZIP codes' : `ZIP ${zone.postal_code}`}
+                {', '}
+                {zone.trade_id === null ? (
+                  'every trade'
+                ) : retired !== undefined ? (
+                  <span data-testid="zone-trade-retired">
+                    {codeWords(retired.trade_code)} ({RETIRED_TRADE_COPY})
+                  </span>
+                ) : trade === undefined ? (
+                  'unknown trade'
+                ) : (
+                  codeWords(trade.trade_code)
+                )}
               </span>
-            ) : trade === undefined ? (
-              'unknown trade'
-            ) : (
-              <code>{trade.trade_code}</code>
-            )}{' '}
-            <span className="notice" data-testid="zone-coverage">
+            </div>
+            <span
+              className="chip"
+              data-tone={coverage === 'covered' ? 'good' : 'wait'}
+              data-testid="zone-coverage"
+            >
               {COVERAGE_COPY[coverage]}
             </span>
             {onRemove === undefined ? null : (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  aria-label={`Remove ${region?.display_name ?? 'area'}${zone.postal_code === null ? '' : ` ZIP ${zone.postal_code}`}`}
-                  onClick={() => {
-                    onRemove(key);
-                  }}
-                >
-                  Remove
-                </button>
-              </>
+              <button
+                type="button"
+                className="secondary"
+                aria-label={`Remove ${region?.display_name ?? 'area'}${zone.postal_code === null ? '' : ` ZIP ${zone.postal_code}`}`}
+                onClick={() => {
+                  onRemove(key);
+                }}
+              >
+                Remove
+              </button>
             )}
           </li>
         );
@@ -135,7 +146,7 @@ export function ZoneAdder({
   const region = options.regions.find((candidate) => candidate.id === draft.regionId);
   if (options.regions.length === 0) {
     return (
-      <p data-testid="no-regions" role="status">
+      <p className="card" data-testid="no-regions" role="status">
         No service areas are set up yet, so there is nothing to choose from. Fixora adds the areas
         it serves; check back later.
       </p>
@@ -143,6 +154,7 @@ export function ZoneAdder({
   }
   return (
     <form
+      className="card"
       aria-label="Add a service area"
       noValidate
       onSubmit={(event) => {
@@ -150,6 +162,7 @@ export function ZoneAdder({
         onAdd(draft);
       }}
     >
+      <h2>Add an area</h2>
       <label htmlFor={`${id}-region`}>Region</label>
       <select
         id={`${id}-region`}
@@ -185,7 +198,7 @@ export function ZoneAdder({
         ))}
       </select>
       {options.trades.length === 0 ? (
-        <p className="notice" data-testid="no-trades" data-register={TRADE_LIST_REGISTER}>
+        <p className="help" data-testid="no-trades" data-register={TRADE_LIST_REGISTER}>
           The trade list has not been set up yet (reference {TRADE_LIST_REGISTER}), so an area
           applies to every trade.
         </p>
@@ -203,19 +216,21 @@ export function ZoneAdder({
             <option value="">Every trade</option>
             {options.trades.map((trade) => (
               <option key={trade.id} value={trade.id}>
-                {trade.trade_code}
+                {codeWords(trade.trade_code)}
               </option>
             ))}
           </select>
         </>
       )}
       {problem === undefined ? null : (
-        <p role="alert" data-testid="zone-problem">
+        <p className="problem" role="alert" data-testid="zone-problem">
           {problem}
         </p>
       )}
-      <p>
-        <button type="submit">Add area</button>
+      <p className="actions">
+        <button type="submit" className="secondary">
+          Add area
+        </button>
       </p>
     </form>
   );
@@ -238,28 +253,30 @@ function ZoneEditor({
   const changed = !sameZones(zones, saved.zones);
   return (
     <div data-version={saved.version}>
-      <ZoneList
-        zones={zones}
-        options={options}
-        onRemove={(key) => {
-          setProblem(undefined);
-          setZones(removeZone(zones, key));
-        }}
-      />
-      <ZoneAdder
-        options={options}
-        problem={problem}
-        onAdd={(draft) => {
-          const result = addZone(zones, draft, options);
-          if (!result.ok) {
-            setProblem(PROBLEM_COPY[result.problem]);
-            return;
-          }
-          setProblem(undefined);
-          setZones(result.zones);
-        }}
-      />
-      <p>
+      <div className="split">
+        <ZoneList
+          zones={zones}
+          options={options}
+          onRemove={(key) => {
+            setProblem(undefined);
+            setZones(removeZone(zones, key));
+          }}
+        />
+        <ZoneAdder
+          options={options}
+          problem={problem}
+          onAdd={(draft) => {
+            const result = addZone(zones, draft, options);
+            if (!result.ok) {
+              setProblem(PROBLEM_COPY[result.problem]);
+              return;
+            }
+            setProblem(undefined);
+            setZones(result.zones);
+          }}
+        />
+      </div>
+      <div className="actions save-bar">
         <button
           type="button"
           disabled={pending || !changed}
@@ -269,7 +286,10 @@ function ZoneEditor({
         >
           Save service areas
         </button>
-      </p>
+        <span className="help" role="status">
+          {changed ? 'Your changes are not saved yet.' : ''}
+        </span>
+      </div>
     </div>
   );
 }
@@ -317,7 +337,7 @@ function ZonePanel({
         />
       )}
       {savedNotice && command.outcome?.ok === true ? (
-        <p role="status" data-testid="zones-saved">
+        <p className="done" role="status" data-testid="zones-saved">
           Service areas saved.
         </p>
       ) : null}
@@ -381,7 +401,7 @@ function ScopePicker({
   );
   const technicians = result.phase === 'success' ? result.data.technicians : [];
   return (
-    <p>
+    <p className="scope">
       <label htmlFor={`${id}-scope`}>Service areas of</label>
       <select
         id={`${id}-scope`}
@@ -440,13 +460,13 @@ export function ServiceZonesScreen() {
     }
   }, [allowed, reporter]);
   if (view.phase !== 'ready') return <OrganizationView view={view} retry={retry} />;
-  if (!allowed) return <StateView state="forbidden" />;
+  if (!allowed) return <RefusedPage />;
   return (
     <>
-      <h1>Service areas</h1>
-      <p className="notice">
-        Choose the regions and ZIP codes the company serves. The list of places comes from Fixora.
-      </p>
+      <PageHead
+        title="Service areas"
+        lead="Choose the regions and ZIP codes your company serves."
+      />
       <ZonesBody contractorId={view.organizationId} />
     </>
   );

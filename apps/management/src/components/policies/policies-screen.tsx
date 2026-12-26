@@ -7,11 +7,16 @@ import { useEffect } from 'react';
 import { POLICY_DECISION_READ_PERMISSION, holds } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
+import { plainName, plainParts } from '../../lib/plain';
 import { policyCopy } from '../../lib/policies/refusals';
-import { notAuthorableReason, usePolicies } from '../../lib/policies/use-policies';
+import {
+  type PolicySummary,
+  notAuthorableReason,
+  usePolicies,
+} from '../../lib/policies/use-policies';
 import { useShell } from '../../lib/shell-context';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Empty, Reading, ScreenHead } from '../common/screen';
 import { DecisionLookup } from './decision-lookup';
 
 /**
@@ -23,11 +28,45 @@ import { DecisionLookup } from './decision-lookup';
 
 export const policyHref = (name: string): string => `/manage/policies/${encodeURIComponent(name)}`;
 
-const AUTHORING_TEXT = Object.freeze({
-  not_declared: 'Not declared by the service: history only',
-  unknown_kind: 'Uses a parameter kind this screen cannot author: history only',
-  authorable: 'Can be authored',
+/** Said only of a policy that takes no new version here. */
+const HISTORY_ONLY = Object.freeze({
+  not_declared: 'Not known to the service: history only.',
+  unknown_kind: 'It holds a kind of setting this screen cannot fill in: history only.',
 });
+
+/** The policies under the first part of their name, in the order the server sent them. */
+function byArea(policies: readonly PolicySummary[]): readonly [string, readonly PolicySummary[]][] {
+  const areas = new Map<string, PolicySummary[]>();
+  for (const policy of policies) {
+    const { area } = plainParts(policy.name);
+    areas.set(area, [...(areas.get(area) ?? []), policy]);
+  }
+  return [...areas];
+}
+
+function PolicyRow({ policy }: { readonly policy: PolicySummary }) {
+  const closed = notAuthorableReason(policy);
+  return (
+    <li data-policy={policy.name}>
+      <div className="row-text">
+        <Link className="row-title" href={policyHref(policy.name)}>
+          {plainParts(policy.name).name}
+        </Link>
+        <span className="row-note">
+          Owned by {plainName(policy.owner)}.
+          {closed === undefined ? null : ` ${HISTORY_ONLY[closed]}`}
+        </span>
+      </div>
+      {policy.active_versions.length === 0 ? (
+        <span className="chip">None in force</span>
+      ) : (
+        <span className="chip" data-tone="good">
+          In force: {policy.active_versions.join(', ')}
+        </span>
+      )}
+    </li>
+  );
+}
 
 export function PoliciesScreen() {
   const shell = useShell();
@@ -46,19 +85,21 @@ export function PoliciesScreen() {
 
   return (
     <>
-      <h1>Policies</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="policy-not-config">
-        A policy decides what the service allows. A new version is a draft until it is validated,
-        approved by someone other than its author (in Development a sole administrator may approve
-        with a recorded reason) and activated; no version is ever changed in place.
-      </p>
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the policies again
-        </button>
-      </p>
-      {state.phase === 'loading' ? <p role="status">Reading the policies.</p> : null}
+      <ScreenHead
+        title="Policies"
+        lead="The rules the service follows, and the version of each that is in force."
+        again={{ what: 'the policies', onClick: refresh, disabled: reading }}
+        aboutTitle="How a policy changes"
+        about={
+          <p data-testid="policy-not-config">
+            A policy decides what the service allows. A new version is a draft until it is
+            validated, approved by someone other than its author (in Development a sole
+            administrator may approve with a recorded reason) and activated; no version is ever
+            changed in place.
+          </p>
+        }
+      />
+      {state.phase === 'loading' ? <Reading>Reading the policies.</Reading> : null}
       {refusal === undefined ? null : (
         <RefusalNotice
           id={refusal.id}
@@ -76,34 +117,25 @@ export function PoliciesScreen() {
           reference={state.stale.reference}
         />
       ) : null}
-      {state.phase === 'ready' && state.data.policies.length === 0 ? <p>No policies.</p> : null}
-      {state.phase === 'ready' && state.data.policies.length > 0 ? (
-        <table>
-          <caption>Policies, by name</caption>
-          <thead>
-            <tr>
-              <th scope="col">Policy</th>
-              <th scope="col">Owner</th>
-              <th scope="col">Versions in force</th>
-              <th scope="col">New versions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {state.data.policies.map((policy) => (
-              <tr key={policy.name} data-policy={policy.name}>
-                <td>
-                  <Link href={policyHref(policy.name)}>{policy.name}</Link>
-                </td>
-                <td>{policy.owner}</td>
-                <td>
-                  {policy.active_versions.length === 0 ? 'none' : policy.active_versions.join(', ')}
-                </td>
-                <td>{AUTHORING_TEXT[notAuthorableReason(policy) ?? 'authorable']}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {state.phase === 'ready' && state.data.policies.length === 0 ? (
+        <Empty icon="rules" title="No policies.">
+          Each policy appears here once the engineers have built it into the service.
+        </Empty>
       ) : null}
+      {state.phase === 'ready'
+        ? byArea(state.data.policies).map(([area, policies]) => (
+            <section key={area} aria-label={area === '' ? 'Other policies' : `${area} policies`}>
+              <div className="section-title">
+                <h2>{area === '' ? 'Other' : area}</h2>
+              </div>
+              <ul className="rows">
+                {policies.map((policy) => (
+                  <PolicyRow key={policy.name} policy={policy} />
+                ))}
+              </ul>
+            </section>
+          ))
+        : null}
       {holds(shell.permissions, POLICY_DECISION_READ_PERMISSION) ? <DecisionLookup /> : null}
     </>
   );

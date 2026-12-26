@@ -127,6 +127,9 @@ const FILE = {
   buffer: Buffer.from('%PDF-1.4 x'),
 };
 
+/** The form is closed until asked for, so the list is what the page shows. */
+const openForm = (page: Page) => page.getByTestId('add-panel').locator('summary').click();
+
 test('AC: signed out, the insurance page redirects to sign-in and calls nothing (real API)', async ({
   page,
 }) => {
@@ -166,12 +169,16 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await expect(page).toHaveURL(/\/insurance$/);
   await expect(page.getByRole('heading', { name: 'Insurance', level: 1 })).toBeVisible();
   await expect(page.getByTestId('insurance-row')).toHaveCount(1);
-  await expect(page.getByTestId('insurance-expiry')).toHaveText('expires 2001-01-01');
+  await expect(page.getByTestId('insurance-expiry')).toHaveText('expires Jan 1, 2001');
   // the app computes no expiry state: the status is the server's
   await expect(page.getByTestId('insurance-status')).toHaveText('Submitted');
+  // in the open: a person sees it without opening anything
+  await expect(page.getByTestId('insurance-note')).toBeVisible();
   await expect(page.getByTestId('insurance-note')).toContainText('has not published');
   await checkAccessibility();
 
+  await openForm(page);
+  await checkAccessibility();
   await page.getByRole('button', { name: 'Record insurance' }).click();
   await expect(page.getByTestId('problem-carrier')).toBeVisible();
   expect(posted).toEqual([]);
@@ -196,6 +203,44 @@ test('AC: expiry shows from the server, only insurance is listed, and a recorded
   await checkAccessibility();
 });
 
+test('a policy is renewed with its own code sent unchanged; Cancel gives the focus back', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const rows: unknown[] = [credential(C1, { status: 'EXPIRING' })];
+  const posted: unknown[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url() === RECORD)
+      posted.push(request.postDataJSON());
+  });
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, rows);
+  await mockRecord(page, rows);
+  await signIn(page);
+  await page.goto('/insurance');
+  await openForm(page);
+  await page.getByLabel('Insurance company').fill('Draft Mutual');
+  const renew = page.getByRole('button', { name: 'Renew Fixture policy' });
+  await renew.press('Enter');
+  const form = page.getByRole('form', { name: 'Renew Fixture policy' });
+  await expect(form.getByLabel('Insurance company')).toBeFocused();
+  await expect(form.getByLabel('Insurance code')).toHaveCount(0);
+  await checkAccessibility();
+  await form.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(renew).toBeFocused();
+
+  await renew.click();
+  await form.getByLabel('Insurance company').fill('Fixture Mutual');
+  await form.getByLabel('Policy number').fill('FX-2');
+  await form.getByLabel('Policy starts on').fill('2027-01-01');
+  await form.getByRole('button', { name: 'Record insurance' }).click();
+  await expect(page.getByTestId('insurance-row')).toHaveCount(2);
+  await expect(page.getByTestId('saved')).toBeFocused();
+  await expect(page.getByLabel('Insurance company')).toHaveValue('Draft Mutual');
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({ credential_code: 'FIXTURE_POLICY', policy_number: 'FX-2' });
+});
+
 test('every keyboard stop inside a date field shows the focus, the calendar button included', async ({
   page,
 }) => {
@@ -203,6 +248,7 @@ test('every keyboard stop inside a date field shows the focus, the calendar butt
   await mockList(page, []);
   await signIn(page);
   await page.goto('/insurance');
+  await openForm(page);
   await expectPickerFocus(page.getByLabel('Policy starts on'));
 });
 
@@ -245,7 +291,7 @@ test('AC: a certificate upload ends at received, never approved; unset limits sa
   );
   await signIn(page);
   await page.goto('/insurance');
-  await page.getByLabel('Upload a document for FIXTURE_POLICY').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture policy').setInputFiles(FILE);
   await expect(page.getByTestId('upload-received')).toHaveText(
     'Document received. It has not been reviewed.',
   );
@@ -256,7 +302,7 @@ test('AC: a certificate upload ends at received, never approved; unset limits sa
   await checkAccessibility();
 
   limited = true;
-  await page.getByLabel('Upload a document for FIXTURE_POLICY').setInputFiles(FILE);
+  await page.getByLabel('Upload a document for Fixture policy').setInputFiles(FILE);
   await expect(page.getByTestId('upload-problem')).toHaveAttribute('data-problem', 'not_available');
   await expect(page.getByTestId('insurance-row')).toHaveCount(1);
 });

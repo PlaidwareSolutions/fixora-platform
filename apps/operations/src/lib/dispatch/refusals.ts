@@ -124,11 +124,11 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   visit_under_way: {
     title: 'A visit is already under way',
-    body: 'The technician is already on the way or has arrived, so the server refused the takeover and nothing changed. No operation resolves this request today: record it for your lead.',
+    body: 'The technician is already on the way or has arrived, so Fixora refused the takeover and nothing changed. No operation resolves this request today: record it for your lead.',
   },
   precondition_not_met: {
     title: 'The request is not ready for this action',
-    body: 'The server refused because the request is not in the state this action needs. The request was read again.',
+    body: 'Fixora refused because the request is not in the state this action needs. The request was read again.',
   },
   open_offer: {
     title: 'An offer is still open',
@@ -136,42 +136,42 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   not_eligible: {
     title: 'That technician is not eligible',
-    body: 'The server checked eligibility again and refused. The reasons it named are listed below. Nothing was changed.',
+    body: 'Fixora checked eligibility again and refused. The reasons it named are listed below. Nothing was changed.',
   },
   eligibility_stale: {
     title: 'Eligibility could not be confirmed as current',
-    body: 'The server’s eligibility facts were too old to assign on. Nothing was changed; try again later or choose another technician.',
+    body: 'Fixora’s eligibility facts were too old to assign on. Nothing was changed; try again later or choose another technician.',
   },
   eligibility_undetermined: {
     title: 'Eligibility could not be decided',
-    body: 'The server could not decide whether the technician is eligible for this request, so it refused. Nothing was changed.',
+    body: 'Fixora could not decide whether the technician is eligible for this request, so it refused. Nothing was changed.',
   },
   actor_not_permitted: {
     title: 'You cannot take this action on this request',
-    body: 'The server refused you for this request, for example because you cannot assign yourself. Ask another staff member. Nothing was changed.',
+    body: 'Fixora refused you for this request, for example because you cannot assign yourself. Ask another staff member. Nothing was changed.',
   },
   request_not_found: {
     title: 'That request was not found',
-    body: 'Check the identifier. The list was read again.',
+    body: 'Check the request reference. The list was read again.',
   },
   write_rejected: {
-    title: 'The server did not accept what was sent',
+    title: 'Fixora did not accept what was sent',
     body: 'Check the fields. What you typed is kept. Nothing was changed.',
   },
   policy_unavailable: {
     title: 'The rules for this request could not be read',
-    body: 'The server could not read the policy it needs, so it refused. Try again later. Nothing was changed.',
+    body: 'Fixora could not read the policy it needs, so it refused. Try again later. Nothing was changed.',
   },
   port_unavailable: {
     title: 'A fact this action needs could not be read',
-    body: 'The server could not read something it needs right now. Try again in a moment. Nothing was changed.',
+    body: 'Fixora could not read something it needs right now. Try again in a moment. Nothing was changed.',
   },
   schedule_refused: {
-    title: 'The server refused the schedule this would create',
+    title: 'Fixora refused the schedule this would create',
     body: 'The assignment would conflict with the technician’s schedule rules. Nothing was changed; choose another technician or ask your lead.',
   },
   case_not_opened: {
-    title: 'The server did not open a case',
+    title: 'Fixora did not open a case',
     body: 'No case was opened and nothing changed on the request. Try once more; if it is refused again, give your lead the reference.',
   },
 });

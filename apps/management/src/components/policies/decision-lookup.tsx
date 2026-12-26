@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { readDecision } from '../../lib/policies/policies-api';
+import { plainName, plainParts } from '../../lib/plain';
 import { type PolicyRefusal, policyCopy } from '../../lib/policies/refusals';
 import { instantText } from '../../lib/policies/window';
 import { RefusalNotice } from '../common/refusal-notice';
@@ -52,7 +53,11 @@ export function DecisionLookup() {
   };
 
   return (
-    <section aria-labelledby="decision-lookup-title" data-testid="decision-lookup">
+    <section
+      className="card lookup"
+      aria-labelledby="decision-lookup-title"
+      data-testid="decision-lookup"
+    >
       <h2 id="decision-lookup-title">Look up a policy decision</h2>
       <form
         onSubmit={(event) => {
@@ -71,12 +76,18 @@ export function DecisionLookup() {
             setId(event.target.value);
           }}
         />
-        <p className="notice" id="decision-id-hint">
+        <p className="help" id="decision-id-hint">
           The identifier from the record that names the decision, for example a block or a log line.
         </p>
-        <button type="submit" disabled={!valid || busy || deps === undefined}>
-          Show the decision
-        </button>
+        <div className="actions">
+          <button
+            type="submit"
+            className="secondary"
+            disabled={!valid || busy || deps === undefined}
+          >
+            Show the decision
+          </button>
+        </div>
       </form>
       {busy ? <p role="status">Reading the decision.</p> : null}
       {answer?.kind === 'refused' ? (
@@ -101,29 +112,49 @@ function DecisionView({ decision }: { readonly decision: PolicyDecisionResponse 
   return (
     <section aria-labelledby="decision-title" data-testid="decision">
       <h3 id="decision-title">
-        Decision of {decision.policy_name} {decision.policy_version}
+        Decision of {plainParts(decision.policy_name).name} {decision.policy_version}
       </h3>
-      <dl>
-        <dt>Outcome</dt>
-        <dd data-testid="decision-outcome">{OUTCOME[decision.outcome] ?? decision.outcome}</dd>
-        <dt>Reason codes</dt>
-        <dd>{decision.reason_codes.length === 0 ? 'none' : decision.reason_codes.join(', ')}</dd>
-        <dt>Subject</dt>
-        <dd>
-          {decision.subject.type} {decision.subject.id}
-        </dd>
-        <dt>Evaluated</dt>
-        <dd>{instantText(decision.evaluated_at)}</dd>
-        <dt>Recorded</dt>
-        <dd>{instantText(decision.recorded_at)}</dd>
-        <dt>Made for</dt>
-        <dd>
-          a {decision.actor.type === 'system' ? 'system process' : 'person'} ({decision.actor.id})
-        </dd>
-        <dt>Service version</dt>
-        <dd>{decision.service_version}</dd>
-        <dt>Correlation identifier</dt>
-        <dd>{decision.correlation_id}</dd>
+      <code className="raw">{decision.policy_name}</code>
+      <dl className="pairs">
+        <div>
+          <dt>Outcome</dt>
+          <dd data-testid="decision-outcome">{OUTCOME[decision.outcome] ?? decision.outcome}</dd>
+        </div>
+        <div>
+          <dt>Reason codes</dt>
+          <dd>{decision.reason_codes.length === 0 ? 'none' : decision.reason_codes.join(', ')}</dd>
+        </div>
+        <div>
+          <dt>Evaluated</dt>
+          <dd>{instantText(decision.evaluated_at)}</dd>
+        </div>
+        <div>
+          <dt>Recorded</dt>
+          <dd>{instantText(decision.recorded_at)}</dd>
+        </div>
+        <div>
+          <dt>Subject</dt>
+          <dd>
+            {plainName(decision.subject.type)} <code className="raw">{decision.subject.id}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Made for</dt>
+          <dd>
+            a {decision.actor.type === 'system' ? 'system process' : 'person'}{' '}
+            <code className="raw">{decision.actor.id}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Service version</dt>
+          <dd>{decision.service_version}</dd>
+        </div>
+        <div>
+          <dt>Correlation identifier</dt>
+          <dd>
+            <code className="raw">{decision.correlation_id}</code>
+          </dd>
+        </div>
       </dl>
       <h4>Inputs it was evaluated on</h4>
       <pre className="inputs" data-testid="decision-inputs">

@@ -2,8 +2,10 @@
 
 import type { CaseTimeline } from '../../lib/cases/use-case-data';
 import { eventLabel, producerLabel } from '../../lib/cases/timeline';
-import { shortRef, when } from '../review/labels';
+import { readableCode } from '../../lib/words';
+import { shortRef } from '../review/labels';
 import { CaseNotice } from './case-notice';
+import { Loading, When } from '../blocks';
 
 /**
  * The case's unified timeline (FIX-OPSW-004 D-1 to D-4): what the server's projection holds for the
@@ -17,6 +19,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
   const { state } = read;
   return (
     <section
+      className="card"
       aria-labelledby="timeline-title"
       data-section="timeline"
       aria-busy={read.busy || loadingMore}
@@ -26,7 +29,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
         What other parts of the platform recorded about this case&apos;s subject, oldest first. For
         reading only: it changes nothing and decides nothing.
       </p>
-      {state.phase === 'loading' ? <p role="status">Reading the timeline.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the timeline.</Loading> : null}
       {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
       {state.phase === 'ready' ? (
         <>
@@ -34,21 +37,21 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
             <CaseNotice refusal={state.stale} withAction={false} />
           )}
           {entries.length === 0 ? (
-            <p data-testid="timeline-empty">
+            <p className="nothing-yet" data-testid="timeline-empty">
               Nothing is recorded about this case&apos;s subject yet.
             </p>
           ) : (
-            <ol data-testid="timeline">
+            <ol className="timeline" data-testid="timeline">
               {entries.map((e) => (
                 <li key={e.entry_id} data-entry={e.entry_id}>
                   <p>
-                    <strong>{eventLabel(e.event_type)}</strong>, {when(e.occurred_at)}, from{' '}
+                    <strong>{eventLabel(e.event_type)}</strong>, <When iso={e.occurred_at} />, from{' '}
                     {producerLabel(e.producer)}
                   </p>
-                  <p className="hint">
+                  <p className="hint fine">
                     <code>{e.event_type}</code> version {e.event_version}; event{' '}
                     <code title={e.event_id}>{shortRef(e.event_id)}</code>; about{' '}
-                    <code>{e.subject_type}</code>{' '}
+                    {readableCode(e.subject_type)}{' '}
                     <code title={e.subject_id}>{shortRef(e.subject_id)}</code>
                   </p>
                 </li>
@@ -57,9 +60,9 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
           )}
           {entries.length === 0 ? null : (
             // review L-7: a later page's entries are announced, politely
-            <p role="status" data-testid="timeline-count">
+            <p className="help" role="status" data-testid="timeline-count">
               {entries.length === 1 ? '1 entry shown' : `${String(entries.length)} entries shown`}
-              {hasMore ? '; later entries follow.' : '; that is all the server holds.'}
+              {hasMore ? '; later entries follow.' : '; that is everything on this timeline.'}
             </p>
           )}
           {moreRefusal === undefined ? null : (
@@ -68,6 +71,7 @@ export function TimelineSection({ timeline }: { readonly timeline: CaseTimeline 
           {hasMore ? (
             <button
               type="button"
+              className="secondary"
               disabled={loadingMore || read.busy || read.offline}
               onClick={showMore}
             >

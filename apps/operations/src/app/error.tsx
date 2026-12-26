@@ -12,6 +12,7 @@ export default function ErrorPage({
 }) {
   return (
     <section className="state" role="alert" data-state="render-error">
+      <span className="icon-chip" data-icon="alert" aria-hidden="true" />
       <h1>Something went wrong</h1>
       <p>
         This page could not be shown. Try again. If it keeps happening, contact your administrator.

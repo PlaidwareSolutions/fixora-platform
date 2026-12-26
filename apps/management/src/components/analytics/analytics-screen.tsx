@@ -14,28 +14,26 @@ import { type AnalyticsRefusal, analyticsCopy } from '../../lib/analytics/refusa
 import {
   PROJECTION_REBUILD_PERMISSION,
   at,
-  kindWords,
   mayRebuild,
   metricWords,
   minimumText,
   nextVersion,
   projectionStateWords,
   recordedVersion,
-  sourceWords,
 } from '../../lib/analytics/rules';
 import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn, useScreenRead } from '../../lib/commands/use-screen-read';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Reading, ScreenHead } from '../common/screen';
 import {
   type AnalyticsFormContext,
   AnalyticsOutcomeView,
-  Events,
   RebuildForm,
   ValueTable,
+  countsText,
 } from './analytics-forms';
 
 /**
@@ -73,15 +71,19 @@ function Counts({
   return (
     <section aria-labelledby="analytics-counts" data-testid="counts" data-state={state ?? 'NONE'}>
       <h2 id="analytics-counts">The counts</h2>
-      <p>
+      <p className="help">
         Every figure is worked out from one set of counts of recorded events. A figure is shown only
         while those counts are up to date.
       </p>
-      <dl>
-        <dt>State</dt>
-        <dd data-testid="counts-state">{projectionStateWords(state)}</dd>
-        <dt>Since</dt>
-        <dd>{at(changed)}</dd>
+      <dl className="pairs">
+        <div>
+          <dt>State</dt>
+          <dd data-testid="counts-state">{projectionStateWords(state)}</dd>
+        </div>
+        <div>
+          <dt>Since</dt>
+          <dd>{at(changed)}</dd>
+        </div>
       </dl>
       {cleared ? (
         <p className="notice" data-testid="counts-cleared">
@@ -108,11 +110,13 @@ function Counts({
       !canRebuild ||
       !mayRebuild(state) ||
       version === null ? null : (
-        <RebuildForm
-          context={context}
-          projection={{ ...projection, state, version }}
-          onStarted={onStarted}
-        />
+        <Changes label="Change the counts">
+          <RebuildForm
+            context={context}
+            projection={{ ...projection, state, version }}
+            onStarted={onStarted}
+          />
+        </Changes>
       )}
     </section>
   );
@@ -122,52 +126,44 @@ function Metrics({ view }: { readonly view: AnalyticsView }) {
   return (
     <section aria-labelledby="analytics-metrics">
       <h2 id="analytics-metrics">What is measured</h2>
-      <p>
-        The reviewed list of metrics. Each counts recorded events only; none has a target, a band or
-        a colour, and none counts people or households.
+      <p className="help">
+        Each metric counts recorded events only; none has a target, a band or a colour, and none
+        counts people or households. Open one for its versions and its figures.
       </p>
-      <table data-testid="metrics">
-        <caption>Metrics on the reviewed list</caption>
-        <thead>
-          <tr>
-            <th scope="col">Metric</th>
-            <th scope="col">Kind</th>
-            <th scope="col">Events counted</th>
-            <th scope="col">Named in</th>
-            <th scope="col">Recorded</th>
-          </tr>
-        </thead>
-        <tbody>
-          {view.catalog.metrics.map((metric) => {
-            const recorded = recordedVersion(metric);
-            const shown = recorded ?? metric.versions.at(-1);
-            return (
-              <tr
-                key={metric.metric_key}
-                data-metric={metric.metric_key}
-                data-recorded={recorded === undefined ? 'no' : 'yes'}
-              >
-                <th scope="row">
-                  <Link href={`${ROUTE}/${metric.metric_key}`}>
-                    {metricWords(metric.metric_key)}
-                  </Link>
-                </th>
-                <td>{shown === undefined ? '' : kindWords(shown.value_kind)}</td>
-                <td>{shown === undefined ? '' : <Events version={shown} />}</td>
-                <td>{sourceWords(metric.source)}</td>
-                <td>
+      <ul className="rows" data-testid="metrics" aria-label="What is measured">
+        {view.catalog.metrics.map((metric) => {
+          const recorded = recordedVersion(metric);
+          const shown = recorded ?? metric.versions.at(-1);
+          return (
+            <li
+              key={metric.metric_key}
+              data-metric={metric.metric_key}
+              data-recorded={recorded === undefined ? 'no' : 'yes'}
+            >
+              <span className="icon-chip" data-icon="chart" aria-hidden="true" />
+              <div className="row-text">
+                <Link className="row-title" href={`${ROUTE}/${metric.metric_key}`}>
+                  {metricWords(metric.metric_key)}
+                </Link>
+                <span className="row-note">
+                  {shown === undefined ? '' : `${countsText(shown)} `}
                   {recorded === undefined
-                    ? 'Not recorded: it has no figures yet'
-                    : `Version ${String(recorded.definition_version)}, ${at(recorded.defined_at)}`}
+                    ? 'Not in use yet, so it has no figures.'
+                    : `In use since ${at(recorded.defined_at)}.`}
                   {recorded !== undefined && nextVersion(metric) !== undefined
-                    ? '. A newer listed version is not recorded.'
+                    ? ' A newer version on the reviewed list is not in use.'
                     : ''}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                </span>
+              </div>
+              <span className="chip" data-tone={recorded === undefined ? undefined : 'good'}>
+                {recorded === undefined
+                  ? 'Not in use'
+                  : `Version ${String(recorded.definition_version)}`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -231,15 +227,19 @@ export function AnalyticsScreen() {
 
   return (
     <>
-      <h1>Analytics</h1>
-      <NotForRealData />
+      <ScreenHead
+        title="Analytics"
+        lead="What the platform measures, and whether its counts are up to date."
+        again={{ what: 'the analytics', onClick: refresh, disabled: reading }}
+        aboutTitle="When a figure is shown"
+        about={
+          view === undefined ? undefined : (
+            <p data-testid="minimum">{minimumText(view.catalog.minimum_group_size)}</p>
+          )
+        }
+      />
       {outcome === undefined ? null : <AnalyticsOutcomeView outcome={outcome} />}
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the analytics again
-        </button>
-      </p>
-      {state.phase === 'loading' ? <p role="status">Reading the analytics.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the analytics.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -259,9 +259,6 @@ export function AnalyticsScreen() {
       ) : null}
       {view === undefined ? null : (
         <>
-          <p className="notice" data-testid="minimum">
-            {minimumText(view.catalog.minimum_group_size)}
-          </p>
           {view.catalog.projections.map((projection) => (
             <Counts
               key={projection.projection_key}
