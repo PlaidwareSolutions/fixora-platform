@@ -30,7 +30,8 @@ Each is the recommended option, taken under the part-owner's standing instructio
 | D-9 | Words | Plain drafts that promise no accuracy. The consent card ends with "(Placeholder)": its wording waits for counsel. **After review:** the ready state and the consent card both say that an AI service reads the photo and that the AI company may keep it for up to 30 days, longer if its safety systems flag it (FD-14 statement 7 as amended on 2026-11-14), because a person who allowed photos earlier never sees the consent card | Stating what the consent means in law |
 | D-10 | Client events | None new. The server already counts reads by outcome, and a failed call is already reported by its kind | Another count of the same thing |
 | D-11 | A late answer | The focus moves only when it is in the panel or nowhere. A person who has gone on to a field stays there, and the change is announced | Moving the focus every time, which lost what was being typed |
-| D-12 | After the form saved something | The panel goes back to its start, so it cannot say "Nothing is saved yet" | A second text for each case |
+| D-12 | After the form saved something | The panel goes back to its start, so it cannot say "Nothing is saved yet". That sentence stays away for the rest of the item, also after another photo | A second text for each case |
+| D-13 | A number that could not be saved after the item was added (a fault of FIX-HO-002, easier to meet with a second photo) | "Add equipment" continues the item: a corrected number goes to it, a number already saved is sent only when it changed, and another system or type is another item | A new item for every changed number, which left the first one behind as a double |
 
 ## 3. States, each with typing under it
 
@@ -51,7 +52,7 @@ Unit: the meaning of each answer, the size of the picture sent, one attempt, the
 
 ## 5. Open, not decided here
 
-Real use waits for OD-W2-09, OD-W12-08, OD-W12-10, OD-W12-11 and the consent wording. HEIC photos: a browser that cannot open them answers "choose a JPEG or PNG". No phone was tested.
+Real use waits for OD-W2-09, OD-W12-08, OD-W12-10, OD-W12-11 and the consent wording. **G-HO-023-1:** when one number of an item is saved, the next one fails, and the person empties the saved field, the saved number stays on the item: no operation takes a number away, only replaces it. HEIC photos: a browser that cannot open them answers "choose a JPEG or PNG". No phone was tested.
 
 ## 6. Evidence
 
@@ -63,5 +64,6 @@ Run on 2026-12-26 on one machine. The answer of the label read was scripted in e
 - One attempt is held twice: by this panel and by the mark in the contract (FIX-DIAG-013 D-24). Removing only one changes nothing a test can see; the browser test counts one request on a 503 and on a dropped connection.
 - The pictures showed two faults no check had found, both fixed: the "look twice" note ran into the serial number, and with text at 200% the two columns broke the numbers up.
 - After the review of #970 (D-6, D-9, D-11, D-12), 2026-12-26: 1,350 unit and component tests, and 14 browser tests, each run four times. Broken by hand, one at a time, each failing a named browser test: the server's refusal for a withdrawn consent sent back to the start; the permission still held after it; the panel not reset after a save, on each page; the focus moved while the person is in a field; typed text replaced; no announcement; a number from an earlier photo treated as typed; the panel restarted when the type of equipment changes. The withdrawn consent is refused by the real API, not by a script.
+- After the second review (D-12, D-13), 2026-12-26: the typed path of D-13 was reproduced without a photo before it was corrected (`ho-002-onboarding.spec.ts`). Broken by hand, each failing a named browser test: an edited number replaced by the next photo; the sentence back after a second photo, on each page; the numbers as part of the item's identity; a saved number sent again; a saved number not corrected; another type written to the same item.
 - Not tested: a real phone, its camera, a HEIC photo, Safari, a screen reader, a slow connection, a real label or provider. At 200% text the buttons of this app break long words on a phone; that is the shared button style.
 - Status: built, **not DONE** (section 5).

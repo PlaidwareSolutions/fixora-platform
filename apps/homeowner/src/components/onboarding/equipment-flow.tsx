@@ -26,11 +26,12 @@ interface Notice {
   readonly retryAfterMs?: number | undefined;
 }
 
+/** An item that is not finished: a corrected number goes to it, another system or type is another item. */
 interface Progress {
   readonly signature: string;
-  equipmentId?: string;
-  modelDone: boolean;
-  serialDone: boolean;
+  readonly equipmentId: string | undefined;
+  /** What the server has recorded for it. */
+  readonly saved: { readonly model?: string; readonly serial?: string };
 }
 
 /** `/property/onboard/equipment`: system, equipment, optional model and serial (FIX-HO-002 D5). */
@@ -128,16 +129,16 @@ export function EquipmentFlow() {
   const addEquipment = async (): Promise<void> => {
     setEquipmentNotice(undefined);
     if (errors.model !== undefined || errors.serial !== undefined || systemId === '') return;
-    const signature = `${systemId}|${values.equipmentCategory}|${values.model.trim()}|${values.serial.trim()}`;
-    const state: Progress =
-      progress?.signature === signature
-        ? { ...progress }
-        : { signature, modelDone: false, serialDone: false };
+    const signature = `${systemId}|${values.equipmentCategory}`;
+    const known = progress?.signature === signature ? progress : undefined;
+    let equipmentId = known?.equipmentId;
+    let saved = known?.saved ?? {};
     const running = { version };
     const fail = (outcome: Parameters<typeof toNotice>[0]) => {
       setEquipmentNotice(toNotice(outcome));
+      setProgress({ signature, equipmentId, saved });
     };
-    if (state.equipmentId === undefined) {
+    if (equipmentId === undefined) {
       const expected = running.version;
       const outcome = await commands.run(
         'equipment',
@@ -153,40 +154,34 @@ export function EquipmentFlow() {
       if (!alive()) return;
       if (!outcome.ok) {
         fail(outcome);
-        setProgress(state);
         return;
       }
       running.version = outcome.data.version;
       setLastVersion(running.version);
-      state.equipmentId = outcome.data.equipment.equipment_id;
+      equipmentId = outcome.data.equipment.equipment_id;
       setAddedAny(true);
     }
-    const equipmentId = state.equipmentId;
+    const target = equipmentId;
     for (const type of ['model', 'serial'] as const) {
       const value = values[type].trim();
-      if (value === '' || (type === 'model' ? state.modelDone : state.serialDone)) continue;
+      if (value === '' || value === saved[type]) continue;
       const expected = running.version;
-      const outcome = await commands.run(
-        type,
-        `${String(expected)}|${equipmentId}|${value}`,
-        (intent) =>
-          api.call('identifyEquipment', {
-            params: { propertyId, equipmentId },
-            body: identifierPayload(expected, type, value),
-            idempotencyKey: intent.idempotencyKey,
-            correlationId: intent.correlationId,
-          }),
+      const outcome = await commands.run(type, `${String(expected)}|${target}|${value}`, (intent) =>
+        api.call('identifyEquipment', {
+          params: { propertyId, equipmentId: target },
+          body: identifierPayload(expected, type, value),
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
       );
       if (!alive()) return;
       if (!outcome.ok) {
         fail(outcome);
-        setProgress(state);
         return;
       }
       running.version = outcome.data.version;
       setLastVersion(outcome.data.version);
-      if (type === 'model') state.modelDone = true;
-      else state.serialDone = true;
+      saved = { ...saved, [type]: value };
     }
     setProgress(undefined);
     setValues((current) => ({ ...current, model: '', serial: '' }));
@@ -242,7 +237,7 @@ export function EquipmentFlow() {
           propertyId={propertyId}
           wanted={['model', 'serial']}
           current={values}
-          saved={progress?.equipmentId ?? ''}
+          saved={progress?.equipmentId === undefined ? '' : JSON.stringify(progress)}
           onUse={(numbers) => {
             setValues((current) => ({ ...current, ...numbers }));
           }}

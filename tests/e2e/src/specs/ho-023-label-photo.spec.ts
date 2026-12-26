@@ -407,6 +407,27 @@ test('a late answer leaves the person in the field they are typing in, and is an
   await expect(model).toBeFocused();
 });
 
+test('a number from a photo that the person corrected survives the next photo', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  let reply = answer(READ);
+  await reader(page, (route) => reply(route));
+  await visit(page, step(at.propertyId));
+  const model = page.getByLabel('Model number (optional)');
+  const serial = page.getByLabel('Serial number (optional)');
+  await take(page);
+  await page.getByRole('button', { name: 'Use these numbers' }).click();
+  await serial.fill('SYN24H0071930');
+  reply = answer({ ...READ, model: value('NVC-3614B'), serial_number: value('SYN24H0071938') });
+  await take(page);
+  await expect(panel(page)).toContainText('Your form keeps “SYN24H0071930”');
+  await page.getByRole('button', { name: 'Use these numbers' }).click();
+  await expect(serial).toHaveValue('SYN24H0071930');
+  await expect(model).toHaveValue('NVC-3614B'); // untouched since the first photo, so replaced
+});
+
 test('the type of equipment may change while the label is read: the choice and the numbers both hold', async ({
   page,
   signInAs,
@@ -471,7 +492,8 @@ test('once one number is saved and the next one fails, the panel no longer says 
   signInAs,
 }) => {
   const at = await home(signInAs);
-  await reader(page, answer(READ));
+  let reply = answer(READ);
+  await reader(page, (route) => reply(route));
   await page.route(
     `${API_ORIGIN}/api/v1/properties/*/equipment/*/identification`,
     async (route) => {
@@ -484,6 +506,7 @@ test('once one number is saved and the next one fails, the panel no longer says 
     [`/property/equipment/${equipmentId}?property=${at.propertyId}`, 'Save'],
     [step(at.propertyId), 'Add equipment'],
   ] as const) {
+    reply = answer(READ);
     await visit(page, path);
     await take(page);
     await page.getByRole('button', { name: 'Use these numbers' }).click();
@@ -492,10 +515,24 @@ test('once one number is saved and the next one fails, the panel no longer says 
     await expect(panel(page)).toHaveAttribute('data-phase', 'ready');
     await expect(page.getByText('Nothing is saved yet')).toHaveCount(0);
     await expect(page.getByLabel(/^Serial number/)).toHaveValue('SYN24H0071936'); // still to be saved
+    // a better photo: the sentence stays away, and its number goes to the same item
+    reply = answer({ ...READ, serial_number: value('SYN24H0071938', 'UNSURE') });
+    await take(page);
+    await page.getByRole('button', { name: 'Use these numbers' }).click();
+    await expect(panel(page)).toContainText('Look twice at the serial number');
+    await expect(page.getByText('Nothing is saved yet')).toHaveCount(0);
+    await page.getByRole('button', { name: save, exact: true }).click();
+    if (save === 'Save') await expect(page.getByTestId('identify-equipment')).toHaveCount(0);
+    else {
+      await expect(page.getByLabel(/^Serial number/)).toHaveValue('');
+      await take(page); // the next item: nothing of it is saved
+      await page.getByRole('button', { name: 'Use these numbers' }).click();
+      await expect(panel(page)).toContainText('Nothing is saved yet');
+    }
   }
   expect(await numbers(at)).toEqual([
-    { model: 'NVC-3614A', serial: null },
-    { model: 'NVC-3614A', serial: null },
+    { model: 'NVC-3614A', serial: 'SYN24H0071938' },
+    { model: 'NVC-3614A', serial: 'SYN24H0071938' },
   ]);
 });
 

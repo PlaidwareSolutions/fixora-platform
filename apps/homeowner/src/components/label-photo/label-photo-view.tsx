@@ -122,12 +122,15 @@ export interface LabelPhotoActions {
 export function LabelPhotoView({
   phase,
   typed = {},
+  nothingSaved = true,
   busy,
   headingRef,
   actions,
 }: {
   readonly phase: LabelPhase;
   /** Numbers the person typed: they stay, and the panel says so before "Use these numbers". */
+  /** False once the form has saved anything: the panel then says nothing about it. */
+  readonly nothingSaved?: boolean;
   readonly typed?: Readonly<Partial<Record<LabelNumber, string | undefined>>>;
   readonly busy: boolean;
   readonly headingRef?: Ref<HTMLHeadingElement>;
@@ -250,8 +253,9 @@ export function LabelPhotoView({
             <div>
               <p>
                 {phase.unsure.length === 0
-                  ? 'Compare them with your photo and correct them below. Nothing is saved yet.'
-                  : `Look twice at the ${phase.unsure.join(' and the ')}: not every character was clear. Nothing is saved yet.`}
+                  ? 'Compare them with your photo and correct them below.'
+                  : `Look twice at the ${phase.unsure.join(' and the ')}: not every character was clear.`}
+                {nothingSaved ? ' Nothing is saved yet.' : null}
               </p>
               <p className="actions">{another}</p>
             </div>

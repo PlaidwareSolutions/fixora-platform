@@ -54,6 +54,7 @@ export function LabelPhoto({
   /** What an earlier photo put in the form: the next one may replace it, unlike typed text. */
   const [filled, setFilled] = useState<LabelNumbers>({});
   const [seen, setSeen] = useState(saved);
+  const [atFirst] = useState(saved);
   const running = useRef<AbortController | undefined>(undefined);
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
@@ -233,6 +234,7 @@ export function LabelPhoto({
         {field(library, 'label-library', false)}
         <LabelPhotoView
           phase={shown}
+          nothingSaved={saved === atFirst}
           typed={{ model: typed('model'), serial: typed('serial') }}
           busy={busy}
           headingRef={heading}

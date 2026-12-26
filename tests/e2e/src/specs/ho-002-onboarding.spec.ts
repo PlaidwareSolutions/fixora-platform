@@ -100,6 +100,84 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   expect(reports.some((text) => text.includes('property_created_viewed'))).toBe(true);
 });
 
+test('AC-07: after a number could not be saved, a corrected one goes to the item already added, never to a second one', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  await api(owner, 'POST', `/properties/${propertyId}/systems`, {
+    expected_version: 1,
+    category_key: 'heating_cooling',
+  });
+  const saved: string[] = [];
+  await page.route('**/api/v1/properties/*/equipment/*/identification', async (route) => {
+    const body = route.request().postData() ?? '';
+    if (body.includes('SN-BAD')) return route.abort('connectionreset');
+    if (route.request().method() === 'POST') saved.push(/(FX|SN)-\w+/.exec(body)?.[0] ?? body);
+    return route.continue();
+  });
+  const items = async () => {
+    const twin = await api<{
+      equipment: {
+        category_key: string;
+        identifiers: { model: string | null; serial: string | null };
+      }[];
+    }>(owner, 'GET', `/properties/${propertyId}/twin`);
+    return twin.body.data?.equipment
+      .map(({ category_key: kind, identifiers: { model, serial } }) =>
+        [kind, model, serial].join(' '),
+      )
+      .sort();
+  };
+  await page.goto(`/property/onboard/equipment?property=${propertyId}`);
+  const model = page.getByLabel('Model number (optional)');
+  const serial = page.getByLabel('Serial number (optional)');
+  const failed = page.locator('section.state');
+  const add = async () => {
+    await page.getByRole('button', { name: 'Add equipment' }).click();
+  };
+
+  await model.fill('FX-100');
+  await serial.fill('SN-BAD1');
+  await add();
+  await expect(failed).toBeVisible();
+  expect(await items()).toEqual(['furnace FX-100 ']);
+  // only the number that is missing goes out, and to the same item
+  await serial.fill('SN-201');
+  await add();
+  await expect(serial).toHaveValue('');
+  expect(await items()).toEqual(['furnace FX-100 SN-201']);
+  expect(saved).toEqual(['FX-100', 'SN-201']);
+
+  // the next one is another item; a number already saved for it may be corrected too
+  await model.fill('FX-200');
+  await serial.fill('SN-BAD2');
+  await add();
+  await expect(failed).toBeVisible();
+  await model.fill('FX-201');
+  await serial.fill('SN-202');
+  await add();
+  await expect(serial).toHaveValue('');
+  expect(await items()).toEqual(['furnace FX-100 SN-201', 'furnace FX-201 SN-202']);
+
+  // another type is another item, also after a failure
+  await model.fill('FX-300');
+  await serial.fill('SN-BAD3');
+  await add();
+  await expect(failed).toBeVisible();
+  await page.getByLabel('Type of equipment').selectOption('air_conditioner');
+  await serial.fill('SN-203');
+  await add();
+  await expect(serial).toHaveValue('');
+  expect(await items()).toEqual([
+    'air_conditioner FX-300 SN-203',
+    'furnace FX-100 SN-201',
+    'furnace FX-201 SN-202',
+    'furnace FX-300 ',
+  ]);
+});
+
 test('AC-07: skipping the equipment step writes nothing after the creation', async ({
   page,
   signInAs,
