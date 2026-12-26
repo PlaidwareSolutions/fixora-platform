@@ -20,7 +20,7 @@ import {
   COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE,
   COMMERCE_PAYEE_SETUP_FINISHED,
 } from '../../domain/errors/commerce-application-errors.js';
-import { heldItemOf } from './held-asks.js';
+import { hasDifferentAnswers, heldItemOf } from './held-asks.js';
 import { type PayeeOnboardingRuntime, requireOutsider } from './payee-onboarding.js';
 import { reasonText } from './reason-text.js';
 import { observed, readId, requireDatabase, requireProviders, userActor } from './runtime.js';
@@ -49,7 +49,7 @@ export interface PayeeOnboardingAddressDto {
 
 const NAME = 'RenewPayeeOnboardingAddress';
 
-/** The company's recorded account, unless a person has an open item about it. */
+/** The company's recorded account, unless a person has, or is about to get, an item about it. */
 async function settledAccount(
   runtime: PayeeOnboardingRuntime,
   tx: Transaction,
@@ -59,7 +59,12 @@ async function settledAccount(
   const { onboardingIntents, payeeReferences } = runtime;
   // no later ask is recorded while a person has the item of an earlier one: the last one tells
   const last = await onboardingIntents.loadLastOnboardingIntent(tx, payeeOrganizationId, provider);
-  if (last !== undefined && (await heldItemOf(runtime, tx, last.operationId)) !== undefined) {
+  if (
+    last !== undefined &&
+    ((await heldItemOf(runtime, tx, last.operationId)) !== undefined ||
+      // a second account is saved and nobody was told yet (G-COM-002-28)
+      (await hasDifferentAnswers(runtime, tx, last.operationId)))
+  ) {
     throw new AppError(COMMERCE_PAYEE_ONBOARDING_HELD);
   }
   const recorded = await payeeReferences.loadPayeeReference(tx, payeeOrganizationId, provider);
