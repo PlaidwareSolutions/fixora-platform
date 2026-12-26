@@ -16,6 +16,7 @@ import type {
   MoneyCallStatus,
   MutatingOperation,
   OnboardPayeeInput,
+  OnboardingAddress,
   PayeeOnboardingAnswer,
   PayeeStatusAnswer,
   PaymentEntry,
@@ -78,7 +79,7 @@ import {
  * They write nothing, so `findPayees` also answers while onboarding is withheld.
  *
  * **Withheld (fail closed):**
- * - `onboardPayee` until the connected-account configuration is decided (`payeeOnboarding`), which
+ * - `onboardPayee` and `createOnboardingAddress` until the connected-account configuration is decided (`payeeOnboarding`), which
  *   carries the negative-balance liability and merchant-of-record questions (P2-O4);
  * - `createPayout` and `getPayoutStatus` unless `payouts: 'enabled'` (G-COM-002-8; P2-D10).
  * - No method submits, updates or closes a dispute (SC-11, OD-W6-13); a source scan holds it.
@@ -969,6 +970,28 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
     });
   }
 
+  /** Stripe's hosted onboarding page of one account (an Account Link); it makes nothing that lasts. */
+  async function onboardingLink(
+    account: string,
+    { refreshUrl, returnUrl }: StripePayeeOnboarding,
+    operation: string,
+    context: ProviderCallContext,
+  ): Promise<OnboardingAddress> {
+    const link = await send(operation, context, () =>
+      stripe.accountLinks.create({
+        account,
+        type: 'account_onboarding',
+        refresh_url: refreshUrl,
+        return_url: returnUrl,
+      }),
+    );
+    const { url, expires_at: expires } = link;
+    if (typeof url !== 'string' || typeof expires !== 'number' || !Number.isSafeInteger(expires)) {
+      throw failure('PROVIDER_INVALID_RESPONSE', operation);
+    }
+    return Object.freeze({ url, expiresAt: new Date(expires * 1000) });
+  }
+
   const payouts: MarketplacePayoutProvider = Object.freeze({
     provider: STRIPE_PROVIDER_NAME,
 
@@ -995,30 +1018,26 @@ export function createStripePaymentProviders(options: StripePaymentProviderOptio
       if (!isAccountId(payeeReference)) throw failure('PROVIDER_INVALID_RESPONSE', operation);
       const occurredAt = createdAt(account, operation);
       // the hosted onboarding page a person opens (OD-W6-21 A); short-lived and CONFIDENTIAL, never
-      // stored by the call record (PC-8). A link that could not be made is asked for again later.
-      let link: Obj | null;
+      // stored by the call record (PC-8). A link that could not be made is asked for again later
+      // (`createOnboardingAddress`).
+      let link: OnboardingAddress | null;
       try {
-        link = await send(operation, context, () =>
-          stripe.accountLinks.create({
-            account: payeeReference,
-            type: 'account_onboarding',
-            refresh_url: onboarding.refreshUrl,
-            return_url: onboarding.returnUrl,
-          }),
-        );
+        link = await onboardingLink(payeeReference, onboarding, operation, context);
       } catch {
         link = null;
       }
-      const url = link?.url;
-      const expires = link?.expires_at;
-      return Object.freeze({
-        payeeReference,
-        onboarding:
-          typeof url === 'string' && typeof expires === 'number' && Number.isSafeInteger(expires)
-            ? Object.freeze({ url, expiresAt: new Date(expires * 1000) })
-            : null,
-        occurredAt,
-      });
+      return Object.freeze({ payeeReference, onboarding: link, occurredAt });
+    },
+
+    async createOnboardingAddress(
+      input: { readonly payeeReference: string },
+      context: ProviderCallContext,
+    ): Promise<OnboardingAddress> {
+      const operation = 'createOnboardingAddress';
+      if (onboarding === null || !isAccountId(input.payeeReference)) {
+        throw failure('PROVIDER_REJECTED', operation);
+      }
+      return onboardingLink(input.payeeReference, onboarding, operation, context);
     },
 
     async getPayeeStatus(
