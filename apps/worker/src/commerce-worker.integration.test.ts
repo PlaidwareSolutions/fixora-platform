@@ -385,7 +385,8 @@ describe('FIX-COM-004 Part 1: the Commerce consumers and the sweep in fixora-wor
     });
     expect(ran).toMatchObject({
       outcome: 'partial',
-      summary: { answer_failed: 2, evaluation_examined: 0 },
+      // one list each: payments, payouts, customer records and company accounts (G-COM-002-28)
+      summary: { answer_failed: 4, evaluation_examined: 0 },
     });
   });
 
