@@ -40,9 +40,10 @@ G-COM-002-20 part 3 is another matter: a report that names no request at all.
 - **A payment check that hangs tells nobody.** The scheduler gives a job no timeout, so a run that waits for ever on the database never ends and is never counted. It stands beside line Z-54 of the readiness checklist. The provider job is covered: its queue ends it after 3 minutes, and that counts.
 - **A count that could not be set back** stays until the next good look, so a person may hear of that payout too early. A log line and the count `evaluation_count_not_cleared` say so.
 - **A fault of Fixora's own while it reads one unknown call or sets up one payout** (`read_failed`, `failed`) counts for no check. The charge without a payout reaches a person after a day.
-- **A large backlog closes a record later:** with more than 100 waiting payouts it closes when all of them were looked at, not at the first good run.
+- **A large backlog closes a record later:** with more than 100 waiting payouts it closes when all of them were looked at, not at the first good run. A restart in the middle starts that walk again, so a worker that restarts often closes the record later still (L-3).
+- **One line has no test of its own** (L-2; older than this change): that a run the worker's stop cut short does not end the walk, in `payout-evaluation.ts`. The worker does not call such a run a good one either way.
 - **A check that works now and then** (one run in six) starts the count again each time.
-- **The provider's silence is seen only when a check asks it something.** A failed card, charge or `READ` is not counted. When nothing is left to ask, or only a refused charge that a person has, an open record stays until the next answer.
+- **The provider's silence is seen only when a check asks it something.** A failed card, charge or `READ` is not counted. When nothing is left to ask, or only a refused charge that a person has, an open record stays until the next answer. The same holds while the provider answers but cannot name its fee yet for a charge older than a day (second review, L-1): that answer counts as nothing, so the record can stand although the provider works again. Staff cannot close it. It errs to the safe side; to correct it, such an answer must count as one.
 - **The record shows as "First failed" the moment staff were told,** not the first failure at least two hours earlier. The runbook says so to staff; the page does not.
 - **The list is read by staff; no e-mail or call goes out** (OD-W11-22).
 

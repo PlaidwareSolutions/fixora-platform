@@ -35,6 +35,8 @@ const files = readdirSync(migrations).filter(
     name.endsWith('_commerce-early-dispute.sql') ||
     // G-COM-005-9: a second person sends a release again (migration 0153)
     name.endsWith('_commerce-payout-release-repeat.sql') ||
+    // G-COM-005-5: the staff checks of a payment's disputes (migration 0161)
+    name.endsWith('_commerce-dispute-checks.sql') ||
     // G-COM-002-31: the failures in a row of a scheduled check (migration 0162)
     name.endsWith('_commerce-check-failures.sql'),
 );

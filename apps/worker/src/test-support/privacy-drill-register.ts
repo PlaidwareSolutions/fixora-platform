@@ -132,6 +132,7 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     set: { provider_customer_reference: 'cus_{code}' },
   }),
   'commerce.customer_reference_intents': leaves([id({ open: COMMERCE })]),
+  'commerce.dispute_checks': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
   'commerce.disputes': linked(PAYMENT, COMMERCE),
   'commerce.payee_amounts': linked(PAYMENT, COMMERCE),
   'commerce.payee_onboarding_intents': none(ORGANIZATION, { asked_by_user_id: STAFF }),
@@ -408,7 +409,10 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Platform
   'platform.audit_events': leaves([id({ kept: FD14_3 }), words({ open: AUDIT_WORDS })], {
     set: { resource_type: 'user', resource_id: '{person}' },
-    exempt: { before_summary: 'states and counts', after_summary: 'states and counts' },
+    exempt: {
+      before_summary: 'states, counts and the times a technician can work',
+      after_summary: 'states, counts and the times a technician can work',
+    },
   }),
   'platform.event_redeliveries': none(TECHNICAL, { requested_by_user_id: STAFF }),
   'platform.feature_flag_rollouts': none(CATALOGUE, {

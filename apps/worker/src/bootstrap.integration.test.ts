@@ -555,6 +555,8 @@ describe('fixora-worker bootstrap against real services', () => {
         'commerce-provider-call-read-attempt',
         // G-COM-005-2 (migration 0149)
         'commerce-provider-event-fact-sweep-failure',
+        // G-COM-005-5: the staff checks of a payment's disputes
+        'commerce-dispute-check',
         // FIX-COM-002 Part 3 (P3-D15): the payee references and the release intents
         'commerce-payee-provider-reference',
         'commerce-payout-release-intent',
@@ -1273,6 +1275,44 @@ describe('fixora-worker bootstrap against real services', () => {
       messages.indexOf('fixora-worker stopped'),
     );
     expect(messages.at(-1)).toBe('fixora-worker stopped');
+  });
+
+  test('G-PROD-006-2: a started worker does not publish a restarted event past the 30 days: it parks it again', async () => {
+    if (admin === undefined) throw new Error('the suite did not start');
+    const id = randomUUID();
+    await admin.rows(
+      `INSERT INTO platform.outbox_events (id, event_type, event_version, aggregate_type, aggregate_id, payload_json, metadata_json, occurred_at, recorded_at, correlation_id, causation_id, market_id, actor_type, actor_id)
+       VALUES ($1, 'fixora.trust_risk.claim_closed', 2, 'Claim', $2, '{}', '{}', now() - interval '31 days', now() - interval '31 days', $2, NULL, NULL, 'user', $2) RETURNING id`,
+      [id, randomUUID()],
+    );
+    // the trace of having been parked and restarted
+    await admin.rows(
+      `INSERT INTO platform.job_failures (job_type, job_id, last_error_code, attempt_count, first_failed_at, last_failed_at, correlation_id, status, resolved_at)
+       VALUES ('outbox-dispatch', $1, 'OUTBOX_PUBLISH_TIMEOUT', 10, now(), now(), 'c', 'resolved', now()) RETURNING id`,
+      [id],
+    );
+    try {
+      const controller = new AbortController();
+      await startWorker({
+        source: SOURCE(),
+        signal: controller.signal,
+        sink: createMemorySink(),
+        consumerQueuePrefix: `gprod0062-${randomUUID().slice(0, 8)}`,
+        onTick: (result) => {
+          // an earlier test may have left another due row, and the queue may not be up at the first tick
+          if (result.claimed > 0) controller.abort();
+        },
+      });
+      expect(
+        await admin.rows(
+          'SELECT published_at, last_error FROM platform.outbox_events WHERE id = $1 AND parked_at IS NOT NULL',
+          [id],
+        ),
+      ).toEqual([{ published_at: null, last_error: 'EVENT_RESTART_EXPIRED' }]);
+    } finally {
+      await admin.rows('DELETE FROM platform.outbox_events WHERE id = $1', [id]);
+      await admin.rows('DELETE FROM platform.job_failures WHERE job_id = $1', [id]);
+    }
   });
 
   test('G-PROD-005-1: a started worker removes an old finished job from a queue nobody works on, and keeps a recent one', async () => {

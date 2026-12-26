@@ -92,7 +92,7 @@ the check, not about one payment (only `PROVIDER_REFUSED` can come from one), an
 
 | Job type | What it means | What to do |
 | --- | --- | --- |
-| `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, steps 1 and 2 above. Refused: a wrong or withdrawn key, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question |
+| `commerce-check-provider-answers` | the provider answered no question (`PROVIDER_NOT_ANSWERING`), or refused every one (`PROVIDER_REFUSED`) | Not answering: the provider is down, steps 1 and 2 above. Refused: a wrong or withdrawn key, or one payment it refuses. When it is one payment, that payment gets its own open item after a day, and the record stays until the provider next answers a question. An answer without the fee, for a charge older than a day, does not close it: if the provider works again and the record stays, tell the engineering lead |
 | `commerce-check-provider-reports` | the provider's reports are not worked through, or the queue does not take the job | Check Redis (`redis-unavailable.md`) and the worker, then tell the engineering lead |
 | `commerce-check-payment-requests` | unfinished requests, or payouts that wait for their check, are not worked through | Check the database (`postgresql-unavailable.md`), then tell the engineering lead |
 
@@ -105,7 +105,7 @@ and that its log still shows new runs.
 
 **Example.** Ali waits for $87 and the payment check has failed since 9:00. At about 11:00 the record appears,
 and shows 11:00 as "First failed". The lead mends the fault at 12:00, the record closes at the next good run
-(about 5 minutes; longer when more than 100 payouts wait), and Ali's payout is checked again.
+(about 5 minutes; longer when more than 100 payouts wait, or when the worker restarts often), and Ali's payout is checked again.
 
 ## Verification
 

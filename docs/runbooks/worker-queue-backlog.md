@@ -54,11 +54,11 @@ lost is sent again within about a minute, on the queue that lost it.
    usual review and release. Do not delete the failure rows. Once the cause is fixed, an event that
    used up its attempts is delivered again to that one consumer with `requestEventRedelivery`
    (`event-redelivery.md`).
-3. **Parked outbox rows:** these events never reached the queue, so no consumer has seen them, and
-   `requestEventRedelivery` refuses them (`EVENT_REDELIVERY_NOT_PUBLISHED`). They stay parked. Only a
-   library function (`retryParked`) exists today, with no route or script (gap G-PROD-006-2; who may
-   use one is the owner's to say). Until one exists, **[owner]** decides whether the affected records are repaired through their owning
-   domain's commands.
+3. **Parked outbox rows:** these events never reached the queue, so usually no consumer has seen them,
+   and `requestEventRedelivery` refuses them (`EVENT_REDELIVERY_NOT_PUBLISHED`). Once the cause is
+   fixed (Redis answers, the worker runs), start each one again with `restartParkedEvent`
+   (`event-redelivery.md`, "Starting a parked event again"). One older than 30 days is refused:
+   **[owner]** decides whether the affected records are repaired through their owning domain's commands.
 4. **The worker is simply behind** (load, a large batch): let it drain. Scaling is **[owner]**
    (spend); worker concurrency is code.
 5. **`ai-media` waiting by design:** diagnosis processing is off in that environment

@@ -469,6 +469,7 @@ async function decide(
     const joined = await applyDisputeFact(runtime, tx, paymentId, fact, {
       source,
       providerEventId: kept.event.id,
+      receivedAt: kept.event.createdAt,
       actor: RUN.actor,
     });
     // a report that closes nothing about a dispute already recorded: the payment shows it, no item
@@ -625,11 +626,6 @@ async function itemOfDispute(
   const paymentId = await runtime.payments.lockPaymentOfCapture(tx, kept.event.provider, disputed);
   if (paymentId === undefined) return null;
   return handDisputeToPerson(runtime, tx, paymentId, {
-    source: {
-      kind: 'PROVIDER_EVENT',
-      providerEventId: kept.event.id,
-      eventId: kept.event.providerEventId,
-    },
     providerEventId: kept.event.id,
     actor: RUN.actor,
   });
