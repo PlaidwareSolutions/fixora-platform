@@ -221,6 +221,7 @@ test('a request made in another tab is on the home page when the person comes ba
     await other.getByTestId('booking-review-button').click();
     await other.getByTestId('booking-send').click();
     await expect(other).toHaveURL(/\/diagnose\/request\?request=[0-9a-f-]{36}$/);
+    const requestId = new URL(other.url()).searchParams.get('request');
     await other.close();
 
     await page.evaluate(() => {
@@ -229,6 +230,15 @@ test('a request made in another tab is on the home page when the person comes ba
     await expect(row).toContainText('Looking for a technician');
     await expect(row).toHaveCount(1);
     await expect(page.getByTestId('stale-notice')).toHaveCount(0);
+
+    // no open request is left behind: a later spec's matching job would take it up
+    data(
+      await api(person, 'POST', `/service-requests/${String(requestId)}/cancel`, {
+        reason_code: 'NO_LONGER_NEEDED',
+      }),
+      200,
+      'cancelServiceRequest',
+    );
   } finally {
     await retireSchedulingFixture();
   }
