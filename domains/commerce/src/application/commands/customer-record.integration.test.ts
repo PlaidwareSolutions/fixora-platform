@@ -31,14 +31,19 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import {
+  type CommandHooks,
   type Job,
+  SEEN_BEFORE,
+  SETTLED_MEANWHILE,
   type World,
   STAFF,
   composeFor,
+  endOf,
   newWorld,
   person,
   seedJob,
   seedPayeeReference,
+  twoPeople,
 } from './application.test-support.js';
 
 /**
@@ -64,6 +69,8 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
   let duringCall: (() => Promise<void>) | undefined;
   /** What happens elsewhere right after the command's own n-th transaction from now has committed. */
   let afterTransaction: { left: number; readonly work: () => Promise<unknown> } | undefined;
+  /** What happens elsewhere before the command's transaction that closes this item commits. */
+  let beforeClosing: { readonly itemId: string; readonly work: () => Promise<void> } | undefined;
 
   beforeEach(() => {
     world = newWorld();
@@ -71,6 +78,7 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     insideAtCall = [];
     duringCall = undefined;
     afterTransaction = undefined;
+    beforeClosing = undefined;
     const observed = (name: 'createCustomerReference' | 'findCustomerReferences') => {
       const method = fake.gateway[name].bind(fake.gateway) as (...a: unknown[]) => unknown;
       return async (...args: unknown[]) => {
@@ -88,7 +96,21 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
       findCustomerReferences: observed('findCustomerReferences'),
     }) as unknown as PaymentGateway;
     const transaction: Database['transaction'] = async (work) => {
-      const value = await db().transaction(work);
+      const value = await db().transaction(async (tx) => {
+        const done = await work(tx);
+        if (beforeClosing !== undefined) {
+          const { rows: closed } = await tx.query(
+            "SELECT 1 FROM commerce.reconciliation_items WHERE id = $1 AND status = 'RESOLVED'",
+            [beforeClosing.itemId],
+          );
+          if (closed.length > 0) {
+            const { work: elsewhere } = beforeClosing;
+            beforeClosing = undefined;
+            await elsewhere();
+          }
+        }
+        return done;
+      });
       if (afterTransaction !== undefined && (afterTransaction.left -= 1) === 0) {
         const { work: elsewhere } = afterTransaction;
         afterTransaction = undefined;
@@ -102,6 +124,24 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
 
   const rows = async <R>(sql: string, params: readonly unknown[] = []): Promise<R[]> =>
     inTx(async (tx: Transaction) => (await tx.query(sql, params as never)).rows as R[]);
+  const hooksOf = (itemId: string): CommandHooks => ({
+    duringCall: (work) => {
+      duringCall = work;
+    },
+    afterNextCommit: (work) => {
+      afterTransaction = { left: 1, work };
+    },
+    beforeClosing: (work) => {
+      beforeClosing = { itemId, work };
+    },
+  });
+  const isWaiting = async () =>
+    (
+      await rows(
+        "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%customer_reference_intents%'",
+      )
+    ).length > 0;
+
   const items = (paymentId: string) =>
     rows<{ id: string; kind: string; status: string; resolved_by_user_id: string | null }>(
       `SELECT id, kind, status, resolved_by_user_id FROM commerce.reconciliation_items
@@ -742,29 +782,62 @@ describe('G-COM-002-9: RecoverCustomerRecord', () => {
     expect((await appRejection(prepare(job, paymentId))).code).toBe('COMMERCE_PAYMENT_ENTRY_HELD');
   });
 
-  test.each(['CONFIRM', 'REPEAT'])(
-    'two people choose %s at the same moment, eight times: one record, one closed item, nobody is told of a conflict',
+  const scripted = (action: 'CONFIRM' | 'REPEAT', reference: string) => {
+    if (action === 'REPEAT') {
+      fake.scripts.createCustomerReference.script(made(reference));
+      return {};
+    }
+    // each of the two people may look once
+    fake.scripts.findCustomerReferences.script(listed(reference), listed(reference));
+    return { providerCreatedAt: MADE_AT.toISOString() };
+  };
+
+  test.each([
+    ['REPEAT', 'while the provider is asked', 'IN_PROGRESS'],
+    ['REPEAT', 'after their own checks, once the first has finished', 'RECORDED'],
+    ['REPEAT', 'while the first is storing the answer', SETTLED_MEANWHILE],
+    ['REPEAT', 'after the first has finished', SEEN_BEFORE],
+    // looking blocks nobody: both confirm the same record, and it is stored once
+    ['CONFIRM', 'while the provider is asked', 'RECORDED'],
+    ['CONFIRM', 'after their own checks, once the first has finished', 'RECORDED'],
+    ['CONFIRM', 'while the first is storing the answer', SETTLED_MEANWHILE],
+    ['CONFIRM', 'after the first has finished', SEEN_BEFORE],
+  ] as const)(
+    'two people choose %s, the second %s: one record, one closed item',
+    async (action, when, told) => {
+      const one = await held();
+      const more = scripted(action, one.reference);
+      const ask = () => one.recover(action, more);
+      expect(await twoPeople(when, ask, hooksOf(one.itemId), isWaiting)).toEqual([
+        'RECORDED',
+        told,
+      ]);
+      // the lost first request, and one more only for a repeat
+      expect(fake.scripts.createCustomerReference.callCount).toBe(action === 'REPEAT' ? 2 : 1);
+      await settled(one);
+    },
+  );
+
+  test.each(['CONFIRM', 'REPEAT'] as const)(
+    'two people choose %s at the same moment, eight times: every order is one of those four',
     async (action) => {
       for (let round = 0; round < 8; round += 1) {
         const one = await held();
         const before = fake.scripts.createCustomerReference.callCount;
-        const more = action === 'CONFIRM' ? { providerCreatedAt: MADE_AT.toISOString() } : {};
-        if (action === 'CONFIRM') {
-          fake.scripts.findCustomerReferences.script(listed(one.reference), listed(one.reference));
-        } else {
-          fake.scripts.createCustomerReference.script(made(one.reference));
-        }
-        const both = await Promise.allSettled([
-          one.recover(action, more),
-          one.recover(action, more),
+        const more = scripted(action, one.reference);
+        const both = await Promise.all([
+          endOf(one.recover(action, more)),
+          endOf(one.recover(action, more)),
         ]);
-        const said = both.map((end) =>
-          end.status === 'fulfilled'
-            ? end.value.result
-            : (end.reason as { details?: { reason?: string } }).details?.reason,
-        );
-        expect(said).toContain('RECORDED');
-        for (const word of said) expect(['RECORDED', 'IN_PROGRESS', 'RESOLVED']).toContain(word);
+        expect(both).toContain('RECORDED');
+        both.splice(both.indexOf('RECORDED'), 1);
+        expect(both).toHaveLength(1);
+        expect([
+          'RECORDED',
+          SETTLED_MEANWHILE,
+          SEEN_BEFORE,
+          ...(action === 'REPEAT' ? ['IN_PROGRESS'] : []),
+        ]).toContainEqual(both[0]);
         expect(fake.scripts.createCustomerReference.callCount - before).toBe(
           action === 'REPEAT' ? 1 : 0,
         );

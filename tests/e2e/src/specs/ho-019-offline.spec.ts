@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { DESKTOP, PHONE, axe, structural } from '../harness/a11y-baseline.js';
 import {
   API_ORIGIN,
   FIXTURE_ADDRESS,
@@ -49,6 +50,23 @@ function keptKeys(page: Page): Promise<string[]> {
   }, KEPT_PATH);
 }
 
+/**
+ * FIX-HO-020 AC-1 on the pages the worker draws itself and on the kept copy inside a screen: the
+ * agreed checks at 320 and 1280. The worker's pages hold no navigation (there is nowhere to go
+ * without a connection), so the check for a named `nav` does not apply to them.
+ */
+async function accessible(page: Page, what: string, drawnByWorker = true): Promise<void> {
+  for (const size of [PHONE, DESKTOP]) {
+    await page.setViewportSize(size);
+    expect(await axe(page), what).toEqual([]);
+    const problems = await structural(page, size === PHONE);
+    expect(
+      problems.filter((p) => !(drawnByWorker && p === 'A4 nav without a name')),
+      what,
+    ).toEqual([]);
+  }
+}
+
 const address = `${FIXTURE_ADDRESS.line1}, ${FIXTURE_ADDRESS.city}`;
 
 test.describe('kept reads offline (OD-W7-20 option A)', () => {
@@ -79,6 +97,7 @@ test.describe('kept reads offline (OD-W7-20 option A)', () => {
       ).toBeVisible();
       await expect(page.getByText(address)).toBeVisible();
       expect(await page.locator('script').count()).toBe(0);
+      await accessible(page, 'the kept summary');
 
       // its link to the kept history, and the history itself
       await page.getByRole('link', { name: 'Service history kept on this device' }).click();
@@ -87,12 +106,14 @@ test.describe('kept reads offline (OD-W7-20 option A)', () => {
       await expect(
         page.getByText('No completed work is recorded for this home yet.'),
       ).toBeVisible();
+      await accessible(page, 'the kept history');
 
       // the homes kept on this device
       await page.goto('/property').catch(() => undefined);
       await expect(page.getByRole('list', { name: 'Homes kept on this device' })).toContainText(
         FIXTURE_ADDRESS.line1,
       );
+      await accessible(page, 'the homes kept on this device');
 
       // any other page: the plain offline page, nothing of the person
       for (const path of [
@@ -103,6 +124,7 @@ test.describe('kept reads offline (OD-W7-20 option A)', () => {
         await page.goto(path).catch(() => undefined);
         await expect(page.getByText('Fixora needs a connection to show this page.')).toBeVisible();
         await expect(page.getByText(FIXTURE_ADDRESS.line1)).toHaveCount(0);
+        await accessible(page, `the plain offline page for ${path}`);
       }
     } finally {
       await context.setOffline(false);
@@ -148,6 +170,7 @@ test.describe('kept reads offline (OD-W7-20 option A)', () => {
       await expect(kept).toContainText('may be out of date');
       await expect(kept).toContainText(FIXTURE_ADDRESS.line1);
       await expect(kept.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await accessible(page, 'the kept copy inside the screen', false);
     } finally {
       await context.unroute(unreachable);
     }

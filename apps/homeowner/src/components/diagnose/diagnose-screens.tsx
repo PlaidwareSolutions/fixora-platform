@@ -106,7 +106,12 @@ function StartScreen() {
   if (result.phase === 'loading' || none) return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Start a diagnosis"
+      />
     );
   }
   const items = pickerItems(properties ?? []);
