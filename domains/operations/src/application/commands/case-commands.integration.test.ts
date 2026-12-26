@@ -741,10 +741,12 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
       expect((await page(queueId, 2, { state: 'OPEN' })).ids).toEqual(incidents);
       expect((await page(queueId, 2, { assignee: 'unassigned' })).ids).toEqual(incidents);
 
-      // a taken incident is still open: it keeps its place, in "my cases" too
+      // a taken incident steps behind the untaken one, still before every other case; "my cases" too
       const who = await take(first.id);
       await take(older[0]?.id ?? '', who);
-      expect((await page(queueId, 2)).ids).toEqual(incidents);
+      for (const order of ['oldest', 'newest']) {
+        expect((await page(queueId, 2, { order })).ids, order).toEqual([second.id, first.id]);
+      }
       expect((await page(queueId, 1, { assignee: 'me' }, who)).ids).toEqual([first.id]);
 
       // resolved: back among the others by its opened time; closed: gone
@@ -761,6 +763,25 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
       expect((await page(queueId, 100)).ids).not.toContain(first.id);
       await take(second.id);
       await end(second.id, 'resolveOpsCase');
+    });
+
+    test('a full page of taken incidents does not hide a new one nobody has taken: it is on the page and first, in both orders', async () => {
+      const taken: string[] = [];
+      for (let n = 0; n < 100; n += 1) {
+        const incident = await safety('INCIDENT');
+        await take(incident.id);
+        taken.push(incident.id);
+      }
+      const fresh = await safety('INCIDENT');
+      const queueId = fresh.ops_queue_id ?? '';
+      for (const order of ['oldest', 'newest']) {
+        const shown = await page(queueId, 100, { order });
+        expect(shown.more, order).toBe(true);
+        expect(shown.ids, order).toEqual([fresh.id, ...taken.slice(0, 99)]);
+      }
+      await take(fresh.id);
+      for (const id of [...taken, fresh.id]) await end(id, 'resolveOpsCase');
+      for (const id of [...taken, fresh.id]) await end(id, 'closeOpsCase');
     });
 
     test('the queue list counts the incident cases nobody has taken and names the newest; taken, resolved and closed ones leave', async () => {

@@ -605,13 +605,16 @@ export function createOpsCaseRepository(): OpsCaseRepository {
           `EXISTS (${HAS_CURRENT_ASSIGNMENT_SQL} AND a.assignee_user_id = $${String(params.length)})`,
         );
       }
-      // G-OPS-004-10 D-2, D-3: open incident cases first and oldest first among them, whatever the
-      // order asked of the others; before LIMIT, so none waits behind a full page
+      // G-OPS-004-10 D-2 to D-4: open incident cases nobody holds, then the held ones, then all others;
+      // the oldest incident first in each group, whatever the order asked of the others. Before LIMIT,
+      // so an untaken incident can wait only behind older untaken incidents
+      const rank = `CASE WHEN ${IS_UNTAKEN_INCIDENT_SQL} THEN 0
+        WHEN ${IS_OPEN_INCIDENT_SQL} THEN 1 ELSE 2 END`;
       const order =
         filter.newestFirst === true
-          ? `${IS_OPEN_INCIDENT_SQL} DESC, CASE WHEN ${IS_OPEN_INCIDENT_SQL} THEN c.opened_at END,
+          ? `${rank}, CASE WHEN ${IS_OPEN_INCIDENT_SQL} THEN c.opened_at END,
              CASE WHEN ${IS_OPEN_INCIDENT_SQL} THEN c.id END, c.opened_at DESC, c.id DESC`
-          : `${IS_OPEN_INCIDENT_SQL} DESC, c.opened_at, c.id`;
+          : `${rank}, c.opened_at, c.id`;
       const { rows } = await tx.query<CaseRow>(
         `SELECT ${CASE_COLUMNS_OF_C} FROM operations.ops_cases c
          WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $2`,

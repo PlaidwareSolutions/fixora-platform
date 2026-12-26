@@ -102,7 +102,7 @@ export interface QueueCaseOptions {
  * ListOpsQueues, one queue's page: its cases not CLOSED, oldest first. FIX-OPSW-002 D-1: narrowed
  * to one state, to the viewer's current assignment (`me`, from the authenticated actor and never
  * from the request) or to cases with none (`unassigned`), and newest first on `order=newest`.
- * G-OPS-004-10 D-2, D-3: open incident cases come before all others, oldest first, in either order.
+ * G-OPS-004-10 D-2, D-3: open incident cases come before all others in either order, untaken ones first.
  */
 export async function listOpsQueueCases(
   runtime: OperationsRuntime,

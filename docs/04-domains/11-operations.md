@@ -482,4 +482,4 @@ Recorded with `docs/implementation/G-OPS-004-9-plan.md` and the owner's answer o
 
 Recorded with `docs/implementation/G-OPS-004-10-plan.md` and the owner's answer of 2026-12-26. The text above is unchanged and reads together with this note. It adds no severity, stored priority, route, permission, event, job or migration.
 
-- **Section 8, ListOpsQueues.** A queue's page lists the cases about an incident that are neither resolved nor closed before all others, the oldest first, whichever order was asked. Each queue also answers how many of those cases nobody has taken, and when the newest of them was opened.
+- **Section 8, ListOpsQueues.** A queue's page lists the cases about an incident that are neither resolved nor closed before all others, whichever order was asked: first those nobody has taken, then the taken ones, the oldest first in each group. Each queue also answers how many of those cases nobody has taken, and when the newest of them was opened.
