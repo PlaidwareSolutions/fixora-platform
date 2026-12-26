@@ -138,7 +138,7 @@ function ConfirmAnswer({
       {answer === 'approve' ? (
         <ChangePriceStatement change={changePrices.change} where="confirm" />
       ) : null}
-      <p>
+      <p className="actions">
         <button
           type="button"
           data-testid="change-confirm-send"
@@ -151,6 +151,7 @@ function ConfirmAnswer({
           {busy ? 'Sending' : copy.confirm}
         </button>{' '}
         <button
+          className="secondary"
           type="button"
           data-testid="change-confirm-back"
           disabled={busy}
@@ -216,7 +217,7 @@ export function DecisionControls({
         {DECISION_NOT_FOR_RELEASE}
       </p>
       <p>{DECISION_WORDS.explain}</p>
-      <p>
+      <p className="actions">
         {canApprove ? (
           <button
             type="button"
@@ -232,6 +233,7 @@ export function DecisionControls({
         ) : null}{' '}
         {canReject ? (
           <button
+            className="secondary"
             type="button"
             data-testid="change-reject"
             ref={answerButton?.('reject')}
@@ -335,14 +337,21 @@ export function DecisionStepUp() {
 
 export function ChangeInactive({ requestId }: { readonly requestId: string }) {
   return (
-    <section data-testid="change-inactive" aria-labelledby="change-inactive-heading">
+    <section
+      data-testid="change-inactive"
+      aria-labelledby="change-inactive-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="rules" />
       <h2 id="change-inactive-heading">No change to show</h2>
       <p>
         Fixora shows a change to the scope of work here while a technician is assigned to this
         request. The request page shows where it stands.
       </p>
       <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Go to your request</Link>
+        <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
+          Go to your request
+        </Link>
       </p>
     </section>
   );
@@ -350,7 +359,12 @@ export function ChangeInactive({ requestId }: { readonly requestId: string }) {
 
 export function ChangeNoWorkOrder() {
   return (
-    <section data-testid="change-no-work-order" aria-labelledby="change-no-work-order-heading">
+    <section
+      data-testid="change-no-work-order"
+      aria-labelledby="change-no-work-order-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="rules" />
       <h2 id="change-no-work-order-heading">No scope of work yet</h2>
       <p data-testid="change-none">{DECISION_WORDS.none}</p>
     </section>
@@ -361,9 +375,9 @@ export function ChangeUnreadable({ onRetry }: { readonly onRetry: () => void }) 
   return (
     <section data-testid="change-unreadable" aria-labelledby="change-unreadable-heading">
       <h2 id="change-unreadable-heading">We could not show this change</h2>
-      <p>
-        This app could not read what Fixora holds for this visit, so nothing of it is shown.{' '}
-        <button type="button" onClick={onRetry}>
+      <p>This app could not read what Fixora holds for this visit, so nothing of it is shown.</p>
+      <p className="actions">
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>{' '}
         <Link href={ROUTES.support}>Contact support</Link>

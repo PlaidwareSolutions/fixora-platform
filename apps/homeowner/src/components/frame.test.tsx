@@ -16,6 +16,8 @@ vi.mock('next/navigation', () => ({
 import EntryPage from '../app/page';
 import SupportPage from '../app/support/page';
 import { render, scriptedProvider, testServices } from '../lib/test-services';
+import { CaseState } from './diagnose/case-state';
+import { StartView } from './diagnose/diagnose-views';
 import { MenuLabel } from './main-menu';
 import { StateView } from './state-view';
 
@@ -37,13 +39,17 @@ describe('the entry page', () => {
   it('shows neither when nothing is wrong, and marks its undecided words', () => {
     const html = render(testServices(scriptedProvider()).services, <EntryPage />);
     expect(html).not.toContain('data-state=');
-    expect(html).toMatch(/How it works<\/h2><p><strong[^>]*>Placeholder — not for release\./);
+    expect(html).toMatch(
+      /<h2 id="how">[\s\S]*role="note"[\s\S]*Test version: do not use with real data<\/summary><p>Placeholder — not for release\.<\/p>/,
+    );
   });
 });
 
 it('the support page marks its undecided contact words', () => {
   const html = render(testServices().services, <SupportPage />);
-  expect(html).toMatch(/Contact us<\/h2><p><strong[^>]*>Placeholder — not for release\./);
+  expect(html).toMatch(
+    /Contact us<\/h2>[\s\S]*role="note"[\s\S]*Test version: do not use with real data<\/summary><p>Placeholder — not for release\.<\/p>/,
+  );
 });
 
 describe('a state that takes the whole page', () => {
@@ -72,5 +78,44 @@ describe('the Menu button', () => {
     expect(label(2, 1)).toContain(', 2 unread notifications, 1 open service<');
     expect(label(1, undefined)).toContain(', 1 unread notification<');
     expect(label(undefined, 0)).toBe('Menu');
+  });
+});
+
+describe('the diagnosis steps', () => {
+  const words = (state: 'not_found' | 'forbidden') =>
+    renderToStaticMarkup(<CaseState state={state} pageHeading="Progress" />).replace(
+      / data-state="[a-z_]+"/,
+      '',
+    );
+
+  it('without a readable case, say what to do and never that a case exists', () => {
+    expect(words('not_found')).toContain('Start a diagnosis first');
+    expect(words('not_found')).toContain(
+      '<a class="button" href="/diagnose">Start a diagnosis</a>',
+    );
+    expect(words('forbidden')).toBe(words('not_found'));
+  });
+
+  it('another failure keeps its own words and its retry', () => {
+    const html = renderToStaticMarkup(
+      <CaseState state="unavailable" pageHeading="Progress" onRetry={() => undefined} />,
+    );
+    expect(html).toContain('data-state="unavailable"');
+    expect(html).toContain('Try again');
+    expect(html).not.toContain('Start a diagnosis first');
+  });
+
+  it('the start page names the homes without their record status', () => {
+    const html = renderToStaticMarkup(
+      <StartView
+        items={[{ propertyId: 'p1', address: '1 Test Lane', status: 'Draft' }]}
+        selected="p1"
+        onSelect={() => undefined}
+        onStart={() => undefined}
+        busy={false}
+      />,
+    );
+    expect(html).toContain('1 Test Lane');
+    expect(html).not.toContain('Draft');
   });
 });

@@ -106,7 +106,7 @@ export function ActionRefusalView({
         </p>
       ) : null}
       <p>
-        <button type="button" onClick={onBack} data-testid="action-back">
+        <button className="secondary" type="button" onClick={onBack} data-testid="action-back">
           Back to your appointment
         </button>
       </p>
@@ -177,22 +177,25 @@ export function AppointmentPanelView({
       </p>
       <p data-testid="appointment-text">{copy.text}</p>
       {model.window === undefined || model.outcome === 'cancelled' ? null : (
-        <p data-testid="appointment-window">{windowLabel(model.window, model.timeZone)}</p>
+        <p className="when" data-testid="appointment-window">
+          {windowLabel(model.window, model.timeZone)}
+        </p>
       )}
       {stale ? (
-        <p data-testid="appointment-stale">
+        <p className="notice stale" data-testid="appointment-stale">
           {isUnderway(model.outcome)
             ? "We don't have a recent update on this visit. What is shown is the last we received."
             : 'This may be out of date.'}{' '}
-          <button type="button" onClick={onRetry}>
+          <button className="secondary" type="button" onClick={onRetry}>
             Try again
           </button>
         </p>
       ) : null}
       {mode === 'view' ? (
-        <p>
+        <p className="actions">
           {hasReschedule ? (
             <button
+              className="secondary"
               type="button"
               onClick={() => {
                 onMode('reschedule');
@@ -204,6 +207,7 @@ export function AppointmentPanelView({
           ) : null}{' '}
           {hasCancel ? (
             <button
+              className="secondary"
               type="button"
               onClick={() => {
                 onMode('cancel');
@@ -283,7 +287,7 @@ function RescheduleForm({
           </p>
         ))}
       </fieldset>
-      <p>
+      <p className="actions">
         <button
           type="submit"
           aria-disabled={sending || chosen === undefined}
@@ -291,7 +295,13 @@ function RescheduleForm({
         >
           {sending ? 'Sending' : 'Ask for this time'}
         </button>{' '}
-        <button type="button" onClick={onBack} disabled={sending} data-testid="reschedule-back">
+        <button
+          className="secondary"
+          type="button"
+          onClick={onBack}
+          disabled={sending}
+          data-testid="reschedule-back"
+        >
           Keep the current time
         </button>
       </p>
@@ -339,7 +349,7 @@ function CancelForm({
           </p>
         ))}
       </fieldset>
-      <p>
+      <p className="actions">
         <button
           type="submit"
           aria-disabled={sending || picked === undefined}
@@ -347,7 +357,13 @@ function CancelForm({
         >
           {sending ? 'Sending' : 'Confirm cancellation'}
         </button>{' '}
-        <button type="button" onClick={onBack} disabled={sending} data-testid="cancel-back">
+        <button
+          className="secondary"
+          type="button"
+          onClick={onBack}
+          disabled={sending}
+          data-testid="cancel-back"
+        >
           Keep the appointment
         </button>
       </p>

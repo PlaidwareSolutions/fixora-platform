@@ -83,7 +83,12 @@ export function ServiceScopePage({ requestId }: { readonly requestId: string }) 
     <Protected>
       <h1>Scope of work</h1>
       {isUuid(requestId) ? (
-        <ScopeScreen key={requestId} requestId={requestId} />
+        <>
+          <ScopeScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}

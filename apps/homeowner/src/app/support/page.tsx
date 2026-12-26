@@ -1,4 +1,5 @@
 import { AppInfo } from '../../components/pwa/pwa-notices';
+import { TestMark } from '../../components/test-mark';
 
 /**
  * `/support`: the support path. The contact details are not decided yet (placeholder, not for
@@ -19,10 +20,8 @@ export default function SupportPage() {
         <section className="card">
           <span className="icon-chip" data-icon="message" aria-hidden="true" />
           <h2>Contact us</h2>
-          <p>
-            <strong className="chip">Placeholder — not for release.</strong>
-          </p>
           <p>Support contact details are being set up.</p>
+          <TestMark>Placeholder — not for release.</TestMark>
         </section>
         <AppInfo />
       </div>

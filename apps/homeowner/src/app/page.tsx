@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { HousePicture } from '../components/house-picture';
 import { SessionNotice } from '../components/session-notice';
 import { StateView } from '../components/state-view';
+import { TestMark } from '../components/test-mark';
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
 
@@ -62,9 +63,6 @@ export default function EntryPage() {
       {ready ? null : <StateView state="sign_in_unavailable" />}
       <section aria-labelledby="how" className="plain">
         <h2 id="how">How it works</h2>
-        <p>
-          <strong className="chip">Placeholder — not for release.</strong>
-        </p>
         <ul className="grid small steps">
           {STEPS.map(({ icon, title, note }) => (
             <li key={title} className="card">
@@ -74,6 +72,7 @@ export default function EntryPage() {
             </li>
           ))}
         </ul>
+        <TestMark>Placeholder — not for release.</TestMark>
       </section>
     </>
   );
