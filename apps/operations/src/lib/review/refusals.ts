@@ -33,6 +33,8 @@ export type RefusalId =
   | 'guidance_not_approved'
   | 'code_not_approved'
   | 'scope_not_approved'
+  | 'trade_unknown'
+  | 'trades_unavailable'
   | 'figure_refused'
   | 'diy_refused'
   | 'evidence_no_usable_media'
@@ -80,6 +82,8 @@ const BY_CODE: Readonly<Record<string, { id: RefusalId; effect: RefusalEffect }>
   DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED: { id: 'guidance_not_approved', effect: 'keep' },
   DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED: { id: 'code_not_approved', effect: 'keep' },
   DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED: { id: 'scope_not_approved', effect: 'keep' },
+  DIAGNOSIS_TRADE_UNKNOWN: { id: 'trade_unknown', effect: 'keep' },
+  DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE: { id: 'trades_unavailable', effect: 'retry' },
   DIAGNOSIS_ESTIMATE_FIGURE_REFUSED: { id: 'figure_refused', effect: 'keep' },
   DIAGNOSIS_DIY_OUTCOME_REFUSED: { id: 'diy_refused', effect: 'keep' },
   DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT: { id: 'evidence_insufficient', effect: 'refetch' },
@@ -227,6 +231,14 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   scope_not_approved: {
     title: 'Free text for the household is not accepted here',
     body: 'Remove the scope note and send again. Only an approved code is accepted for invited users.',
+  },
+  trade_unknown: {
+    title: 'Fixora does not know that trade',
+    body: 'Choose another trade, or say that none fits. What you typed is kept. Nothing was written.',
+  },
+  trades_unavailable: {
+    title: 'The trade could not be checked right now',
+    body: 'Try again in a moment. What you typed is kept. Nothing was written.',
   },
   figure_refused: {
     title: 'A price, range or estimate figure is not allowed',

@@ -9,6 +9,7 @@ import {
   closeReview,
   completeReview,
   concludeReview,
+  readBookableTrades,
   readEvidence,
   readQueue,
   routeHeldCase,
@@ -157,17 +158,19 @@ describe('the commands send what the contract defines (AC-02, AC-03, AC-10)', ()
     });
   });
 
-  it('conclude: the code, the scope only when typed, no figure field, notes only when typed', async () => {
+  it('conclude: the code, the trade unless none fits, the scope only when typed, no figure field, notes only when typed', async () => {
     const { deps, seen } = await setup([ok(TRANSITION), ok(TRANSITION)]);
     await concludeReview(deps, REVIEW_ID, {
       expectedVersion: 7,
       code: 'CODE_ONE',
+      trade: 'none',
       scopeSummary: '',
       notes: '',
     });
     await concludeReview(deps, REVIEW_ID, {
       expectedVersion: 7,
       code: 'CODE_ONE',
+      trade: 'PLUMBING',
       scopeSummary: 'words',
       notes: 'private',
     });
@@ -176,6 +179,7 @@ describe('the commands send what the contract defines (AC-02, AC-03, AC-10)', ()
     expect(seen[1]?.body).toEqual({
       expected_version: 7,
       recommendation_code: 'CODE_ONE',
+      trade_code: 'PLUMBING',
       scope_content: { summary: 'words' },
       notes: 'private',
     });
@@ -184,6 +188,19 @@ describe('the commands send what the contract defines (AC-02, AC-03, AC-10)', ()
         /price|estimate|amount|cost|figure/,
       );
     }
+  });
+
+  it('the trades to choose from are the ones not retired', async () => {
+    const trade = (trade_code: string, retired_at: string | null) => ({
+      id: KEY,
+      trade_code,
+      retired_at,
+      skills: [],
+    });
+    const { deps } = await setup([
+      ok({ trades: [trade('HVAC', null), trade('OLD', '2026-11-01T00:00:00.000Z')] }),
+    ]);
+    expect(await readBookableTrades(deps)).toMatchObject({ ok: true, data: ['HVAC'] });
   });
 
   it('reads send no body and no key; the evidence read is by case', async () => {
@@ -227,7 +244,13 @@ describe('one key per submission (AC-10; breaks B8, B9)', () => {
       problem(422, 'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED'),
     ]);
     const send = (code: string) =>
-      concludeReview(deps, REVIEW_ID, { expectedVersion: 7, code, scopeSummary: '', notes: '' });
+      concludeReview(deps, REVIEW_ID, {
+        expectedVersion: 7,
+        code,
+        trade: 'none',
+        scopeSummary: '',
+        notes: '',
+      });
     await send('CODE_ONE');
     await send('CODE_ONE');
     await send('CODE_TWO');
@@ -282,6 +305,7 @@ describe('refusals reach the screens as codes, never as server prose (AC-09, AC-
     const result = await concludeReview(deps, REVIEW_ID, {
       expectedVersion: 7,
       code: 'CODE_ONE',
+      trade: 'none',
       scopeSummary: '',
       notes: '',
     });
