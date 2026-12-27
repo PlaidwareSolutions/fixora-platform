@@ -3,7 +3,6 @@
 import { useParams } from 'next/navigation';
 
 import { BriefScreen } from '../../../../components/brief';
-import { JobSteps } from '../../../../components/job-steps';
 import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 
@@ -16,7 +15,6 @@ export default function BriefPage() {
         title="Diagnostic brief"
         lead="What Fixora knows about the problem before you arrive."
       />
-      <JobSteps requestId={params.requestId} current="brief" />
       <BriefScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );

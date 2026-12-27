@@ -15,6 +15,7 @@ import {
 import { ROUTES, findingsPath } from '../lib/routes';
 import { useLoad } from '../lib/use-load';
 import { codeWords } from '../lib/words';
+import { JobSteps } from './job-steps';
 import { StateView } from './state-view';
 
 /**
@@ -256,6 +257,8 @@ export function BriefBody({
       return (
         <>
           <BriefContent brief={answer.brief} />
+          {/* after the safety text, and never beside a brief that says stop */}
+          <JobSteps requestId={requestId} current="brief" />
           <div className="actions">
             <FindingsLink requestId={requestId} main />
             <button type="button" className="quiet" onClick={onRetry} data-testid="refresh-brief">
