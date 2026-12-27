@@ -147,13 +147,12 @@ describe('display (M-16) and wording (OD-W6-12)', () => {
     expect(largest === undefined ? '' : formatAmount(largest.total)).toBe('$90,071,992,547,409.91');
   });
 
-  it('every problem has words, and the price wording is marked not for release', () => {
+  it('every problem has words, and the price wording is marked as not final', () => {
     for (const problem of ['format', 'too_precise', 'too_large', 'zero'] as const) {
       expect(amountProblemWords(problem).length, problem).toBeGreaterThan(10);
     }
     expect(amountProblemWords('too_precise')).toContain('not rounded');
     expect(amountProblemWords('too_precise')).toContain('at most 2 decimal places');
-    expect(PRICE_NOT_FOR_RELEASE).toContain('not for release');
-    expect(PRICE_NOT_FOR_RELEASE).toContain('OD-W6-12');
+    expect(PRICE_NOT_FOR_RELEASE).toBe('(Placeholder)');
   });
 });

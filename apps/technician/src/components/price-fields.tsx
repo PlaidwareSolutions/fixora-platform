@@ -15,14 +15,14 @@ import {
 /**
  * The price parts both scope screens share (FIX-TECH-021 D-6, D-9, D-11). Presentation only: what
  * was understood comes from `readPriceEntry` and what Fixora holds from `readPrice`
- * (`lib/price-entry.ts`); nothing here parses, adds or rounds an amount. Every price sentence
- * carries the not-for-release marker (OD-W6-12).
+ * (`lib/price-entry.ts`); nothing here parses, adds or rounds an amount. Each price card ends with
+ * the quiet mark of wording that is not final (OD-W6-12).
  */
 
 export function NotForRelease({ testId }: { readonly testId: string }) {
   return (
-    <p className="notice" data-testid={testId}>
-      <strong>{PRICE_NOT_FOR_RELEASE}</strong>
+    <p className="placeholder" data-status="not-for-release" data-testid={testId}>
+      <small>{PRICE_NOT_FOR_RELEASE}</small>
     </p>
   );
 }

@@ -153,11 +153,13 @@ describe('the scope-change screen (FIX-TECH-009)', () => {
     expect(html).toContain('based on the current scope (version 1)');
     expect(html).toContain('Work on the change may not start until the homeowner approves it');
     expect(html).not.toMatch(/maxlength/i);
-    // FIX-TECH-021 D-6: the new price, marked not for release
+    // FIX-TECH-021 D-6: the new price, marked as not final
     expect(html).toContain('data-testid="change-labor"');
     expect(html).toContain('data-testid="change-materials"');
     expect(html).toContain('Enter the whole price of the job after the change');
-    expect(html).toContain('Placeholder price wording, not for release (OD-W6-12).');
+    expect(html).toContain('data-status="not-for-release"');
+    expect(html).toContain('(Placeholder)');
+    expect(html).not.toMatch(/not for release|OD-W/);
     expect(html).toContain('Review the change and price');
     expect(html).toContain('data-testid="change-current-price-none"');
     expect(html).not.toMatch(/data-state=|role="status"/);

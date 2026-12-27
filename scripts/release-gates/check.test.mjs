@@ -393,3 +393,27 @@ describe('the homeowner support page, in this repository', () => {
     );
   });
 });
+
+describe('the price wording of the technician app, in this repository', () => {
+  it('still blocks release however quiet its mark is (RG-23)', () => {
+    const out = [];
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
+    const { open, stale, unregistered } = JSON.parse(out.join('\n'));
+    const files = [
+      'apps/technician/src/components/price-fields.tsx',
+      'apps/technician/src/components/scope-change.tsx',
+      'apps/technician/src/components/scope.tsx',
+      'apps/technician/src/lib/price-entry.ts',
+    ];
+    assert.equal(code, 1);
+    const found = open.find(({ id }) => id === 'RG-23')?.found.map(({ file }) => file) ?? [];
+    assert.deepEqual(
+      files.filter((file) => !found.includes(file)),
+      [],
+    );
+    assert.deepEqual(
+      [...stale, ...unregistered].filter(({ file }) => files.includes(file)),
+      [],
+    );
+  });
+});

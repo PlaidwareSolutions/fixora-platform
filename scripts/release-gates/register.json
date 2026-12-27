@@ -1033,7 +1033,11 @@
         },
         {
           "file": "apps/technician/src/components/price-fields.tsx",
-          "text": "<strong>{PRICE_NOT_FOR_RELEASE}</strong>"
+          "text": "<p className=\"placeholder\" data-status=\"not-for-release\" data-testid={testId}>"
+        },
+        {
+          "file": "apps/technician/src/components/price-fields.tsx",
+          "text": "<small>{PRICE_NOT_FOR_RELEASE}</small>"
         },
         {
           "file": "apps/technician/src/components/price-fields.tsx",
@@ -1061,7 +1065,7 @@
         },
         {
           "file": "apps/technician/src/lib/price-entry.ts",
-          "text": "export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';"
+          "text": "export const PRICE_NOT_FOR_RELEASE = '(Placeholder)';"
         }
       ]
     },
