@@ -586,7 +586,20 @@ test('after a try whose reply was lost, the panel does not claim that nothing is
     await page.getByRole('button', { name: save, exact: true }).click();
     await expect(page.locator('section.state')).toBeVisible();
     await expect(page.getByText('Nothing is saved yet')).toHaveCount(0);
+    if (save === 'Save') await expect(page.getByRole('button', { name: save })).toBeFocused();
   }
+  // the reply to adding the item is the one that is lost: the numbers stay in the panel's care
+  await page.route(`${API_ORIGIN}/api/v1/properties/*/equipment`, (route) =>
+    route.request().method() === 'POST' ? route.abort('connectionreset') : route.continue(),
+  );
+  await visit(page, step(at.propertyId));
+  await take(page);
+  await page.getByRole('button', { name: 'Use these numbers' }).click();
+  await expect(panel(page)).toContainText('Nothing is saved yet');
+  await page.getByRole('button', { name: 'Add equipment', exact: true }).click();
+  await expect(page.locator('section.state')).toBeVisible();
+  await expect(panel(page)).toHaveAttribute('data-phase', 'used');
+  await expect(page.getByText('Nothing is saved yet')).toHaveCount(0);
 });
 
 test('switched off, the page says nothing about photos', async ({ page, signInAs }) => {

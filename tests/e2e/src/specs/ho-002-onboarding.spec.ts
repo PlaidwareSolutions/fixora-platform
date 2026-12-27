@@ -130,6 +130,7 @@ async function equipmentStep(page: Page, owner: TestPrincipal) {
   };
   await page.goto(`/property/onboard/equipment?property=${propertyId}`);
   return {
+    propertyId,
     saved,
     items,
     model: page.getByLabel('Model number (optional)'),
@@ -159,6 +160,7 @@ test('AC-07: an item whose number could not be saved is shown as unfinished, and
   await expect(at.kind).toBeDisabled();
   await expect(at.system).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Add equipment' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save the serial number' })).toBeFocused();
   await checkAccessibility();
 
   // empty fields: the press says what to do, and changes nothing
@@ -196,13 +198,60 @@ test('AC-07: a number already saved for an unfinished item may be corrected', as
   await at.serial.fill('SN-BAD2');
   await at.press('Add equipment');
   await expect(at.unfinished).toBeVisible();
+  await expect(at.model).toHaveAccessibleDescription('');
   await at.model.fill('FX-201');
+  await expect(at.model).toHaveAccessibleDescription('Replaces FX-200');
+  await expect(page.getByText('Replaces FX-200')).toBeVisible();
   await at.serial.fill('');
   await expect(page.getByRole('button', { name: 'Save the model number' })).toBeVisible();
   await at.serial.fill('SN-202');
   await at.press('Save');
   await expect(at.fresh).toBeVisible();
   expect(await at.items()).toEqual(['furnace FX-201 SN-202']);
+});
+
+test('AC-07: numbers another device saved for the unfinished item are shown, never replaced without a word', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const at = await equipmentStep(page, owner);
+  await at.model.fill('FX-500');
+  await at.serial.fill('SN-BAD5');
+  await at.press('Add equipment');
+  await expect(at.unfinished).toBeVisible();
+  const twin = await api<{ property: { version: number }; equipment: { equipment_id: string }[] }>(
+    owner,
+    'GET',
+    `/properties/${at.propertyId}/twin`,
+  );
+  let version = twin.body.data?.property.version ?? 0;
+  const equipmentId = twin.body.data?.equipment[0]?.equipment_id ?? '';
+  for (const [type, value] of [
+    ['model', 'FX-OTHER'],
+    ['serial', 'SN-OTHER'],
+  ] as const) {
+    const answer = await api<{ version: number }>(
+      owner,
+      'POST',
+      `/properties/${at.propertyId}/equipment/${equipmentId}/identification`,
+      { expected_version: version, identifier_type: type, value },
+    );
+    version = answer.body.data?.version ?? 0;
+  }
+
+  await at.serial.fill('SN-500');
+  await at.press('Save the serial number');
+  await expect(page.getByTestId('unfinished')).toContainText(
+    'Saved: model number FX-OTHER, serial number SN-OTHER.',
+  );
+  await expect(at.model).toHaveAccessibleDescription('Replaces FX-OTHER');
+  await expect(at.serial).toHaveAccessibleDescription('Replaces SN-OTHER');
+  expect(await at.items()).toEqual(['furnace FX-OTHER SN-OTHER']);
+  await at.model.fill('');
+  await at.press('Save the serial number');
+  await expect(at.fresh).toBeVisible();
+  expect(await at.items()).toEqual(['furnace FX-OTHER SN-500']);
 });
 
 test("AC-07: another unit's numbers never land on the unfinished item: it is left as it is", async ({

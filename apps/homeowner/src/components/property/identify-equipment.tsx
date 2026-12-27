@@ -1,7 +1,7 @@
 'use client';
 
 import type { EquipmentResponse } from '@fixora/api-client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { identifierError, identifierPayload } from '../../lib/onboarding-property/equipment';
@@ -49,6 +49,11 @@ export function IdentifyEquipment({
   const [tried, setTried] = useState(false);
   const [asked, setAsked] = useState(false);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
+  const button = useRef<HTMLButtonElement>(null);
+  // the pressed button is switched off while it saves: after a failure the focus is not lost
+  useEffect(() => {
+    if (notice !== undefined && document.activeElement === document.body) button.current?.focus();
+  }, [notice]);
   const missing = FIELDS.filter(({ type }) => equipment.identifiers[type] === null);
   if (missing.length === 0) return null;
 
@@ -166,7 +171,7 @@ export function IdentifyEquipment({
           onRetry={() => void save()}
         />
       )}
-      <button type="submit" disabled={commands.pending !== undefined}>
+      <button ref={button} type="submit" disabled={commands.pending !== undefined}>
         Save
       </button>
     </form>

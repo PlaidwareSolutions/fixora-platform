@@ -87,6 +87,14 @@ export function EquipmentStepView({
       : only === undefined || others.length > 0
         ? 'Save'
         : `Save the ${NAMES[only]}`;
+  const replaces = (type: NumberType): string | undefined =>
+    pending.includes(type) ? unfinished?.saved[type] : undefined;
+  const replacesNote = (type: NumberType) =>
+    replaces(type) === undefined ? null : (
+      <span id={`equipment-${type}-replaces`} className="help">
+        Replaces {replaces(type)}
+      </span>
+    );
   const added = twin.systems.length > 0 || twin.equipment.length > 0;
   return (
     <>
@@ -211,10 +219,14 @@ export function EquipmentStepView({
                 autoComplete="off"
                 value={values.model}
                 aria-invalid={errors.model === undefined ? undefined : true}
+                aria-describedby={
+                  replaces('model') === undefined ? undefined : 'equipment-model-replaces'
+                }
                 onChange={(event) => {
                   onChange('model', event.target.value);
                 }}
               />
+              {replacesNote('model')}
               {errors.model === undefined ? null : (
                 <span role="alert" className="field-error">
                   {errors.model}
@@ -229,10 +241,14 @@ export function EquipmentStepView({
                 autoComplete="off"
                 value={values.serial}
                 aria-invalid={errors.serial === undefined ? undefined : true}
+                aria-describedby={
+                  replaces('serial') === undefined ? undefined : 'equipment-serial-replaces'
+                }
                 onChange={(event) => {
                   onChange('serial', event.target.value);
                 }}
               />
+              {replacesNote('serial')}
               {errors.serial === undefined ? null : (
                 <span role="alert" className="field-error">
                   {errors.serial}
@@ -248,6 +264,7 @@ export function EquipmentStepView({
           {equipmentNotice}
           <p className="actions">
             <button
+              id="equipment-save"
               className={unfinished === undefined ? 'secondary' : undefined}
               type="submit"
               disabled={busy}

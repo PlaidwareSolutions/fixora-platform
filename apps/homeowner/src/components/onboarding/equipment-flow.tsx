@@ -54,7 +54,7 @@ export function EquipmentFlow() {
   const [lastVersion, setLastVersion] = useState(0);
   // an item that was added while one of its numbers could not be saved: everything goes to it until
   // it is finished or the person says that they are adding another one
-  const [unfinished, setUnfinished] = useState<UnfinishedItem | undefined>(undefined);
+  const [kept, setUnfinished] = useState<UnfinishedItem | undefined>(undefined);
   /** Unfinished items, for the list at once: a new read could fail too, and take the form away. */
   const [created, setCreated] = useState<readonly EquipmentResponse[]>([]);
   // an item whose reply was lost may exist: the same request again answers with it, never with a second
@@ -67,7 +67,13 @@ export function EquipmentFlow() {
   useEffect(() => {
     if (restarted.current) heading.current?.focus();
     restarted.current = false;
-  }, [unfinished]);
+  }, [kept]);
+  // the pressed button is switched off while it saves, or is gone: after a failure the focus is not lost
+  useEffect(() => {
+    if (equipmentNotice === undefined && !nothingTyped) return;
+    if (document.activeElement === document.body)
+      document.getElementById('equipment-save')?.focus();
+  }, [equipmentNotice, nothingTyped]);
   // the label photo of one item: a new one after each item that was added
   const [round, setRound] = useState(0);
 
@@ -102,6 +108,21 @@ export function EquipmentFlow() {
     ],
   };
   const version = Math.max(lastVersion, twin.property.version);
+  // another device may have saved numbers for the item: a read that is new enough says what is saved
+  const reread =
+    twin.property.version >= lastVersion
+      ? access.twin.equipment.find((item) => item.equipment_id === kept?.equipmentId)?.identifiers
+      : undefined;
+  const unfinished: UnfinishedItem | undefined =
+    kept === undefined || reread === undefined
+      ? kept
+      : {
+          ...kept,
+          saved: {
+            ...(reread.model === null ? {} : { model: reread.model }),
+            ...(reread.serial === null ? {} : { serial: reread.serial }),
+          },
+        };
   const systemId =
     unfinished?.systemId ??
     (twin.systems.some((system) => system.system_id === values.systemId)
