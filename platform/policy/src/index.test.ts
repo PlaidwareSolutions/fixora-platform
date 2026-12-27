@@ -37,6 +37,8 @@ describe('the package contract', () => {
       'isUnresolved',
       'noActiveVersionError',
       'readVersion',
+      'undecidedVersionError',
+      'undecidedVersionOf',
       'unresolved',
     ]);
   });

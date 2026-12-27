@@ -103,6 +103,11 @@ const SCOPE_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   error('SERVICE_SCOPE_CHANGE_PENDING'),
   error('SERVICE_SCOPE_CHANGE_NOT_FOUND'),
 ]);
+/** G-SVC-006-1: the two operations that take a price, in both published versions. */
+const PRICE_ERRORS: readonly ErrorDefinition[] = Object.freeze([
+  error('SERVICE_MINIMUM_PRICE_NOT_USABLE'),
+  error('SERVICE_PRICE_BELOW_MINIMUM'),
+]);
 const EVIDENCE_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   error('SERVICE_STORAGE_UNAVAILABLE'),
   error('SERVICE_EVIDENCE_LIMITS_NOT_SET'),
@@ -401,7 +406,7 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       permission: TECHNICIAN_WORK_ORDER_SCOPE,
       audience: 'technician',
       versioned: true,
-      errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
+      errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS, ...PRICE_ERRORS],
       handle: async (request) => {
         // FIX-SVC-006: the technician's price, checked by the command (D-3, D-4)
         // FIX-TECH-021 D-3: retired in place (deprecated; successor confirmScopeV2)
@@ -421,7 +426,7 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
       permission: TECHNICIAN_WORK_ORDER_SCOPE,
       audience: 'technician',
       versioned: true,
-      errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
+      errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS, ...PRICE_ERRORS],
       handle: async (request) => {
         // FIX-SVC-006: the technician's price, checked by the command (D-3, D-4)
         // FIX-TECH-021 D-3: retired in place (deprecated; successor requestScopeChangeV2)
@@ -454,7 +459,7 @@ export function serviceExecutionRoutes(options: ServiceExecutionRoutesOptions): 
         permission: TECHNICIAN_WORK_ORDER_SCOPE,
         audience: 'technician',
         versioned: true,
-        errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS],
+        errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS, ...PRICE_ERRORS],
         handle: async (request) => {
           const body = readBody(request.body, ['expected_version', 'work_description', 'price']);
           const input = {
