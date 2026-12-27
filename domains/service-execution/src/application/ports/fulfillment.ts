@@ -38,6 +38,12 @@ export interface RequestParties {
   readonly serviceRequestId: string;
   readonly propertyId: string;
   readonly requesterUserId: string;
+  /**
+   * G-SVC-006-1: the geography path Fulfillment stored when the request was booked (country, state,
+   * market, region as far as they are known), so a policy version of that area applies to the job.
+   * `null`: the area is not known.
+   */
+  readonly geography: Readonly<Record<string, string>> | null;
 }
 
 export interface ServiceFulfillmentPort {

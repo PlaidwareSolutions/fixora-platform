@@ -33,12 +33,12 @@ export function CreateCompany({ context }: { readonly context: DecisionContext }
   if (!permissions.includes(COMPANY_CREATE_PERMISSION)) return null;
   const valid = companyNameValid(name);
   return (
-    <section aria-labelledby="new-company-title" data-section="new-company">
+    <section className="card single" aria-labelledby="new-company-title" data-section="new-company">
       <h2 id="new-company-title">Create a company</h2>
       {created === undefined ? null : (
-        <p role="status" data-testid="company-created">
-          The company was created. Its identifier is <code>{created}</code>; keep it, no screen
-          finds a company by its name.{' '}
+        <p className="done" role="status" data-testid="company-created">
+          The company was created. Its reference is <code>{created}</code>; keep it, no screen finds
+          a company by its name.{' '}
           <Link href={`/ops/credentials/companies/${created}`}>
             Open company {shortRef(created)}
           </Link>
@@ -91,22 +91,26 @@ export function OpenCompany() {
   const valid = UUID.test(id);
   return (
     <form
-      aria-label="Open a company by identifier"
+      aria-label="Open a company by reference"
       onSubmit={(event) => {
         event.preventDefault();
       }}
     >
       <CheckedField
         id="open-company"
-        label="Company identifier"
+        label="Company reference"
         value={value}
         invalid={value !== '' && !valid}
         error={NOT_AN_IDENTIFIER}
-        hint="The full identifier, as this page shows it when a company is created."
+        hint="The full reference, as this page shows it when a company is created."
         onChange={setValue}
       />
       {valid ? (
-        <Link href={`/ops/credentials/companies/${id}`} data-testid="open-company-by-id">
+        <Link
+          href={`/ops/credentials/companies/${id}`}
+          className="button secondary"
+          data-testid="open-company-by-id"
+        >
           Open company {shortRef(id)}
         </Link>
       ) : null}

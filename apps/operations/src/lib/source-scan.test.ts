@@ -393,8 +393,14 @@ describe('source scans', () => {
     // decides which users the picker lists, never what anyone may do; `seed.contract.test.ts` ties it
     // to the roles the seed grants the case keys.
     // FIX-OPSW-011: Service Execution's close reason `HOMEOWNER_CANCELLED_MID_VISIT` is a reason
-    // code, not a role; its one line is the other allowed match.
-    expect(hits(roleName).sort()).toEqual(['lib/cases/case-api.ts', 'lib/reason-codes.ts']);
+    // code, not a role; its one line is another allowed match.
+    // G-OPS-004-10 D-12: the case tells an agent which entry of the picker to choose, in the picker's own
+    // word. It is text: whether it shows is decided by permissions.
+    expect(hits(roleName).sort()).toEqual([
+      'components/cases/case-workspace.tsx',
+      'lib/cases/case-api.ts',
+      'lib/reason-codes.ts',
+    ]);
     const linesOf = (path: string): string[] =>
       (SOURCES.find((source) => source.path === path)?.text ?? '')
         .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -403,6 +409,9 @@ describe('source scans', () => {
         .map((line) => line.trim());
     expect(linesOf('lib/cases/case-api.ts')).toEqual([
       "export const PICKER_ROLE_KEYS = Object.freeze(['ops_agent', 'platform_admin'] as const);",
+    ]);
+    expect(linesOf('components/cases/case-workspace.tsx')).toEqual([
+      'choose a person marked platform_admin, and tell them yourself: no message is sent.',
     ]);
     expect(linesOf('lib/reason-codes.ts')).toEqual([
       "option('HOMEOWNER_CANCELLED_MID_VISIT', 'Homeowner cancelled mid-visit'),",
@@ -454,11 +463,20 @@ describe('source scans', () => {
     const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     expect(code).not.toBe('');
     expect(code).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|requestIdleCallback/);
+    // the app's timers: the clock on screen, two links that expire, and the one that reads: the home's
+    // own reread (G-OPS-004-10 D-7)
+    expect(hits(/setInterval\(/)).toEqual(['lib/use-now.ts']);
+    expect(hits(/setTimeout\(/).sort()).toEqual([
+      'components/credentials/credential-evidence.tsx',
+      'components/review/evidence-panel.tsx',
+      'lib/queues/use-home-queues.ts',
+    ]);
     // the reader hands over the event's kind only; nothing here reads a version or a resource
     expect(code).not.toMatch(/\.version|\.resource|\.data\b/);
-    // the streams are opened in two places, each through the hook
+    // the streams are opened in three places, each through the hook
     expect(hits(/openStatusStream\(/).sort()).toEqual([
       'components/cases/case-workspace.tsx',
+      'components/queues/queue-overview.tsx',
       'components/queues/queue-page.tsx',
     ]);
   });

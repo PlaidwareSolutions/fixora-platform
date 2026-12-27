@@ -25,6 +25,7 @@ import { ActionPanel } from '../review/action-panel';
 import { SupportReference } from './case-notice';
 import { shortRef } from '../review/labels';
 import { ReasonSelect } from '../reason-select';
+import { Loading } from '../blocks';
 
 /**
  * The case commands of the workspace (FIX-OPSW-010 D-2). Each form is rendered only for what
@@ -169,7 +170,7 @@ export function AssignForm({
       send={() => assignCase(deps, caseId, choice, version)}
       done={(data) => `Case ${ref} is assigned to ${shortRef(choice)}. ${nowIn(data)}`}
     >
-      {staff.state.phase === 'loading' ? <p role="status">Reading the staff list.</p> : null}
+      {staff.state.phase === 'loading' ? <Loading>Reading the staff list.</Loading> : null}
       {staff.state.phase === 'failed' ? (
         <p
           className="notice"
@@ -181,26 +182,28 @@ export function AssignForm({
           be picked. <SupportReference reference={staff.state.refusal.reference} />
         </p>
       ) : null}
-      <label htmlFor="assign-staff">Staff member</label>
-      <select
-        id="assign-staff"
-        value={choice}
-        aria-describedby="assign-staff-hint"
-        onChange={(event) => {
-          setPicked(event.target.value);
-        }}
-      >
-        <option value="">Choose a staff member</option>
-        {members.map((m) => (
-          <option key={m.user_id} value={m.user_id}>
-            {staffLabel(m, userId)}
-          </option>
-        ))}
-      </select>
-      <p id="assign-staff-hint" className="hint">
-        Active holders of the operations staff roles, as the server listed them (the first 50 of
-        each role). The person who holds the case now is not listed.
-      </p>
+      <div className="field">
+        <label htmlFor="assign-staff">Staff member</label>
+        <select
+          id="assign-staff"
+          value={choice}
+          aria-describedby="assign-staff-hint"
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        >
+          <option value="">Choose a staff member</option>
+          {members.map((m) => (
+            <option key={m.user_id} value={m.user_id}>
+              {staffLabel(m, userId)}
+            </option>
+          ))}
+        </select>
+        <p id="assign-staff-hint" className="hint">
+          Active operations staff (the first 50 of each role). The person who holds the case now is
+          not listed.
+        </p>
+      </div>
     </Command>
   );
 }
@@ -250,21 +253,23 @@ export function NoteForm({ context }: { readonly context: CaseContext }) {
       }}
       done={() => `The note is added to case ${ref}.`}
     >
-      <label htmlFor="note-text">Note (staff only)</label>
-      <textarea
-        id="note-text"
-        value={text}
-        maxLength={NOTE_MAX_LENGTH}
-        rows={5}
-        aria-describedby="note-text-hint"
-        onChange={(event) => {
-          setText(event.target.value);
-        }}
-      />
-      <p id="note-text-hint" className="hint">
-        Free text, up to {NOTE_MAX_LENGTH} characters. What you type is kept on this page if sending
-        fails, and nowhere else.
-      </p>
+      <div className="field wide">
+        <label htmlFor="note-text">Note (staff only)</label>
+        <textarea
+          id="note-text"
+          value={text}
+          maxLength={NOTE_MAX_LENGTH}
+          rows={5}
+          aria-describedby="note-text-hint"
+          onChange={(event) => {
+            setText(event.target.value);
+          }}
+        />
+        <p id="note-text-hint" className="hint">
+          Free text, up to {NOTE_MAX_LENGTH} characters. What you type is kept on this page if
+          sending fails, and nowhere else.
+        </p>
+      </div>
     </Command>
   );
 }

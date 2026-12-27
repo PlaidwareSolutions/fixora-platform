@@ -1,3 +1,5 @@
+import { dayText } from '../when';
+
 /**
  * The contract's shapes for what a person types on the partners screen (FIX-MGMT-009 D-6, D-8).
  * Checked here so a value that cannot be accepted is never sent; the server checks each again and
@@ -93,7 +95,7 @@ export const endpointName = (endpoint: {
   readonly url: string;
   readonly created_at: string;
 }): string =>
-  `${endpointOrigin(endpoint.url)} (registered ${endpoint.created_at.slice(0, 10)}, ${shortTag(endpoint.id)})`;
+  `${endpointOrigin(endpoint.url)} (registered ${dayText(endpoint.created_at)}, ${shortTag(endpoint.id)})`;
 
 /** How a credential reference is named: purpose, day registered and a short tag of its id. */
 export const referenceName = (reference: {
@@ -101,4 +103,4 @@ export const referenceName = (reference: {
   readonly purpose: string;
   readonly registered_at: string;
 }): string =>
-  `${reference.purpose}, registered ${reference.registered_at.slice(0, 10)} (${shortTag(reference.id)})`;
+  `${reference.purpose}, registered ${dayText(reference.registered_at)} (${shortTag(reference.id)})`;
