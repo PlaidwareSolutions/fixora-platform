@@ -32,6 +32,12 @@ export type ServicePolicyValues = Readonly<
   Record<string, number | boolean | string | readonly string[]>
 >;
 
+/** A version in force, whatever its area; `values` is `null` while one waits for a decision. */
+export interface ActivePolicyValues {
+  readonly policyVersion: string;
+  readonly values: ServicePolicyValues | null;
+}
+
 /** A preview's answer (ADR-0010 PE-22): the outcome of the active version, with nothing recorded. */
 export type ServicePolicyPreview = Omit<ServicePolicyDecision, 'decisionId'>;
 
@@ -50,4 +56,9 @@ export interface ServicePolicyPort {
   valuesOf(
     decision: Pick<ServicePolicyDecision, 'policyName' | 'policyVersion'>,
   ): Promise<ServicePolicyValues>;
+  /**
+   * Trust & Risk `listActivePolicyValues` (G-SVC-006-1): the versions of a policy in force anywhere, to
+   * learn whether one exists, never to choose one. Absent: the caller cannot know (fail closed).
+   */
+  activeValues?(policyName: string): Promise<readonly ActivePolicyValues[]>;
 }

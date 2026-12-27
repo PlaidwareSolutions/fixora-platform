@@ -46,7 +46,7 @@ no next page, so the page says when older ones may be missing.
 | `/reset-password`       | the page the reset message links to; token read once and removed from the address; `no-referrer` (FIX-HO-021)                                                                                               |
 | `/account/passkeys`     | list, add and remove passkeys; the server's recent sign-in check first (FIX-HO-021)                                                                                                                         |
 | `/account/restricted`   | a suspended or closed account, with the support path                                                                                                                                                        |
-| `/support`              | the support path (placeholder, not for release)                                                                                                                                                             |
+| `/support`              | the support path: example contact details, marked, and what a person can already do                                                                                                                         |
 
 Where `GET /me` sends the person is `src/lib/onboarding.ts` (server data only). The terms step is
 the interim rule of plan D13 (shown while the person belongs to no household) until change request

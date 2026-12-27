@@ -138,6 +138,7 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
     providerCalls,
     payoutCalls,
     captureChecks,
+    disputeChecks,
     paymentEntry,
     payeeOnboarding,
     customerRecords,
@@ -765,6 +766,38 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
       },
     }),
     route({
+      // G-COM-005-5, G-COM-005-8: the provider's own list of the payment's disputes, read after the
+      // commit. A replayed key reads nothing again: staff ask again with a new one
+      method: 'POST',
+      path: '/manage/payments/:paymentId/disputes/check',
+      operationId: 'checkPaymentDisputes',
+      permission: PAYMENT_RECONCILE,
+      audience: 'staff',
+      versioned: true,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        VERSION_CONFLICT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYMENT_NOT_FOUND'),
+        error('COMMERCE_RECONCILIATION_NOT_APPLICABLE'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['expected_version', 'reason']);
+        const result = await commands.checkPaymentDisputes(transactionOf(request), {
+          ...onPayment(request),
+          reason: body.reason,
+        });
+        if (request.afterCommit === undefined) {
+          throw new Error('a dispute check was reached without afterCommit');
+        }
+        request.afterCommit(async () => {
+          await disputeChecks.run(result.checkFollowUp);
+        });
+        return accepted(result.data);
+      },
+    }),
+    route({
       // G-COM-004-9 (plan D-8): the item of a provider report that matches no payment; an item of a
       // payment keeps the route above, which checks the payment first
       method: 'POST',
@@ -988,6 +1021,40 @@ export function commerceRoutes(options: CommerceRoutesOptions | undefined): Rout
         const body = readBody(request.body, ['reason']);
         return created(
           await payeeOnboarding.start({
+            actor: actingUser(request),
+            payeeOrganizationId: pathId(request, 'organizationId', 'organization_id'),
+            reason: body.reason,
+            cancellation: request.signal,
+          }),
+        );
+      },
+    }),
+    route({
+      // G-COM-002-11 (a): another setup address for a company that has its account. Each request asks
+      // the provider anew, so there is no idempotency record to answer the address again from
+      method: 'POST',
+      path: '/manage/payees/:organizationId/onboarding-address',
+      operationId: 'renewPayeeOnboardingAddress',
+      permission: PAYEE_ONBOARD,
+      audience: 'staff',
+      transactional: false,
+      errors: [
+        REQUEST_INVALID,
+        PORT,
+        error('COMMERCE_PROVIDER_NOT_CONFIGURED'),
+        error('COMMERCE_PAYEE_NOT_FOUND'),
+        error('COMMERCE_PAYEE_NOT_ONBOARDED'),
+        error('COMMERCE_PAYEE_ONBOARDING_HELD'),
+        error('COMMERCE_PAYEE_SETUP_FINISHED'),
+        error('COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED'),
+        error('COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE'),
+        error('COMMERCE_WRITE_CONFLICT'),
+        error('COMMERCE_WRITE_REJECTED'),
+      ],
+      handle: async (request) => {
+        const body = readBody(request.body, ['reason']);
+        return created(
+          await payeeOnboarding.renewAddress({
             actor: actingUser(request),
             payeeOrganizationId: pathId(request, 'organizationId', 'organization_id'),
             reason: body.reason,

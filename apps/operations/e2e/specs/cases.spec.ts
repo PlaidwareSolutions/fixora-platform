@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect } from '@playwright/test';
 
+import { expectAccessible } from '../baseline-checks';
 import { CASE_AGENT_ME, CASE_ID, CaseStub, OTHER_ID, ADMIN_ID, AGENT_ID } from '../case-stub';
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 
@@ -274,6 +275,28 @@ test('a queue row links to its case workspace', async ({ page }) => {
   );
 });
 
+test('a case about an incident says so under its title until it is resolved (G-OPS-004-10)', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  cs.caseKind = 'SAFETY';
+  cs.subjectType = 'INCIDENT';
+  await enter(page, cs);
+  await expect(page.getByTestId('urgent-mark')).toHaveText('Urgent: incident');
+  await expect(page.getByTestId('incident-no-access')).toContainText('no message is sent.');
+  // the form and the mark the sentence names are on the same page
+  await expect(page.getByRole('heading', { name: 'Assign to a staff member' })).toBeVisible();
+  await expect(page.locator('#assign-staff option', { hasText: 'platform_admin' })).not.toHaveCount(
+    0,
+  );
+  await expectAccessible(page, 'a case about an incident');
+  cs.state = 'RESOLVED';
+  await page.reload();
+  await expect(page.getByTestId('case-state')).toHaveText('Resolved');
+  await expect(page.getByTestId('urgent-mark')).toHaveCount(0);
+  await expect(page.getByTestId('incident-no-access')).toHaveCount(0);
+});
+
 test('a confirmation started before a re-read that changed the case is dropped, never sent (review M-1)', async ({
   page,
 }) => {
@@ -319,7 +342,7 @@ test('the case shows the server’s measure of its age and reads it again with t
   await enter(page, cs);
   const age = page.locator('[data-section="case-age"]');
   await expect(age.getByTestId('case-age')).toHaveText('3 hours');
-  await expect(age.getByTestId('case-age-measured')).toHaveText('2026-12-01 12:30 UTC');
+  await expect(age.getByTestId('case-age-measured')).toHaveText('1 Dec 2026, 12:30 UTC');
   // age only: no control and no mark of lateness on the case or its age (OD-W8-05 B); the
   // escalation reasons are the only place the words may appear
   await expect(age.locator('button, a, form, input')).toHaveCount(0);
@@ -331,6 +354,6 @@ test('the case shows the server’s measure of its age and reads it again with t
   cs.measuredAt = '2026-12-04T09:00:00.000Z';
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(age.getByTestId('case-age')).toHaveText('3 days');
-  await expect(age.getByTestId('case-age-measured')).toHaveText('2026-12-04 09:00 UTC');
+  await expect(age.getByTestId('case-age-measured')).toHaveText('4 Dec 2026, 09:00 UTC');
   expect(cs.violations).toEqual([]);
 });

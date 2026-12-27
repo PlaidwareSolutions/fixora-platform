@@ -90,6 +90,15 @@ test('320 px with text at 200%: the brand keeps its words whole, the button take
   // two words, two lines at most
   expect(name.height).toBeLessThan(130);
   expect(menu.x + menu.width).toBeLessThanOrEqual(320);
+  // the open menu holds its longest words too, whatever an entry is called
+  await button.click();
+  const entries = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
+  await entries.first().evaluate((el) => (el.textContent = 'Partnerintegrations'));
+  for (const entry of await entries.all()) {
+    const at = await box(entry);
+    expect(at.x + at.width).toBeLessThanOrEqual(320);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test('a button after a field stands clear of it', async ({ page }) => {
@@ -98,4 +107,22 @@ test('a button after a field stands clear of it', async ({ page }) => {
   const field = await box(page.locator('main form input').first());
   const go = await box(page.locator('main form input + button').first());
   expect(go.y - (field.y + field.height)).toBeGreaterThanOrEqual(15);
+});
+
+test('high contrast: a link drawn as a button keeps an edge', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await stub(page, STAFF_ME);
+  await page.goto('/manage');
+  await signInWithEmailCode(page);
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
+  const edge = await page.evaluate(() => {
+    const link = document.createElement('a');
+    link.className = 'button';
+    link.href = '/manage';
+    link.textContent = 'Open';
+    document.querySelector('main')?.append(link);
+    const style = getComputedStyle(link);
+    return { line: style.borderTopStyle, width: style.borderTopWidth };
+  });
+  expect(edge).toEqual({ line: 'solid', width: '1px' });
 });

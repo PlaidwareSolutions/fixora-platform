@@ -13,6 +13,7 @@ import {
 import { CAMPAIGN_SEND_CONSUMER, CONSUMER_NEEDS_PERSON_ACTION } from './consumers.js';
 import { ERASURE_CONSUMERS } from './erasure.js';
 import {
+  SETTINGS,
   STAFF,
   type World,
   actorOf,
@@ -107,6 +108,9 @@ describe('FIX-ENG-007 Part A: promotional delivery from Growth', () => {
       .filter((r) => r.resource_id === eventId && r.action === CONSUMER_NEEDS_PERSON_ACTION)
       .map((r) => r.reason);
 
+  const SENDER = actorOf('engagement.send-notification');
+  const RETRIER = actorOf('engagement.retry-delivery');
+
   test('no promotional template: recorded once for a person, no send and no notice (runs first)', async () => {
     const recipient = newId();
     const event = sendEvent(recipient);
@@ -178,6 +182,13 @@ describe('FIX-ENG-007 Part A: promotional delivery from Growth', () => {
     await runJob(offWorld().worker.sendNotificationJob);
     const [notice] = await noticesFor(recipient);
     expect(notice).toMatchObject({ state: 'FAILED_FINAL', final_reason: 'NOT_ELIGIBLE' });
+    // FIX-VS-011: the default itself refuses, not a later step (an application composed with no mode)
+    const [refused] = (await readAuditEvents(db(), { actorId: SENDER.id })).filter(
+      (r) => r.resource_id === notice?.id,
+    );
+    expect(refused?.after_summary).toMatchObject({
+      eligibility_reason: 'PROMOTIONAL_DELIVERY_OFF',
+    });
     const [send] = await sendsFor(recipient);
     expect(send?.settled_outcome).toBe('REFUSED');
     const events = await readOutboxEvents(db(), { aggregateId: notice?.id ?? '' });
@@ -240,6 +251,174 @@ describe('FIX-ENG-007 Part A: promotional delivery from Growth', () => {
     await runJob(undecidedWorld().worker.sendNotificationJob);
     expect((await noticesFor(recipient))[0]?.state).toBe('FAILED_FINAL');
     expect((await sendsFor(recipient))[0]?.settled_outcome).toBe('REFUSED');
+  });
+
+  const attemptsFor = (id: string) =>
+    inTx((tx: Transaction) => testWorld().app.runtime.notifications.listDeliveryAttempts(tx, id));
+
+  /** One queued promotional notice, sent once and answered FAILED_TRANSIENT, now `RETRYING`. */
+  async function retrying(w: World): Promise<{ id: string; recipient: string }> {
+    const recipient = newId();
+    w.answers.set(recipient, { consent: 'GRANTED', preference: 'ENABLED' });
+    await deliver(db, consumer(w), sendEvent(recipient));
+    const id = (await noticesFor(recipient))[0]?.id ?? '';
+    const uow = <T>(work: (tx: Transaction) => Promise<T>) => inContext(() => inTx(work));
+    await uow((tx) =>
+      w.app.commands.sendMessage(tx, { actor: SENDER, operationId: newId(), notificationId: id }),
+    );
+    const open = (await attemptsFor(id)).at(-1);
+    await uow((tx) =>
+      w.app.commands.recordDeliveryStatus(tx, {
+        actor: SENDER,
+        operationId: newId(),
+        notificationId: id,
+        deliveryAttemptId: open?.id ?? '',
+        outcome: 'FAILED_TRANSIENT',
+      }),
+    );
+    await runJob(w.worker.retryDeliveryJob);
+    expect((await noticesFor(recipient))[0]?.state).toBe('RETRYING');
+    return { id, recipient };
+  }
+  const send = (w: World, id: string) =>
+    inContext(() =>
+      w.app.deliverInApp({ actor: SENDER, operationId: newId(), notificationId: id }),
+    );
+  const retry = (w: World, id: string) =>
+    inContext(() =>
+      w.app.retryDelivery.resendInApp({
+        actor: RETRIER,
+        operationId: newId(),
+        notificationId: id,
+        retryPolicy: SETTINGS.retry.retryPolicy,
+      }),
+    );
+
+  // Constitution section 24: "immediately before delivery" holds for every attempt, not the first only
+  test.each([
+    [
+      'the consent withdrawn',
+      { consent: 'NOT_GRANTED', preference: 'ENABLED' },
+      'CONSENT_NOT_GRANTED',
+    ],
+    [
+      'the preference switched off',
+      { consent: 'GRANTED', preference: 'DISABLED' },
+      'PREFERENCE_NOT_ENABLED',
+    ],
+    ['marketing suppressed', null, 'SUPPRESSED'],
+  ] as const)(
+    'FIX-VS-011: a retry rechecks again: %s after the first attempt ends it NOT_ELIGIBLE, with no second attempt and nobody escalated to',
+    async (_name, answer, reason) => {
+      const w = testWorld();
+      const { id, recipient } = await retrying(w);
+      if (answer === null) {
+        await inContext(() =>
+          inTx((tx) =>
+            w.app.commands.createSuppression(tx, {
+              actor: STAFF,
+              operationId: newId(),
+              userId: recipient,
+              channel: 'IN_APP',
+              reasonCode: 'COMPLAINT',
+            }),
+          ),
+        );
+      } else w.answers.set(recipient, answer);
+      await retry(w, id);
+      expect((await noticesFor(recipient))[0]).toMatchObject({
+        state: 'FAILED_FINAL',
+        final_reason: 'NOT_ELIGIBLE',
+      });
+      expect(await attemptsFor(id)).toHaveLength(1);
+      expect((await sendsFor(recipient))[0]?.settled_outcome).toBe('REFUSED');
+      const last = (await readOutboxEvents(db(), { aggregateId: id })).at(-1);
+      expect(last?.payload_json).toMatchObject({ final: true, escalate: false });
+      const [refused] = (await readAuditEvents(db(), { actorId: RETRIER.id })).filter(
+        (r) => r.resource_id === id && r.action === 'engagement.notification.failed-final',
+      );
+      expect(refused?.after_summary).toMatchObject({ eligibility_reason: reason });
+    },
+  );
+
+  test('FIX-VS-011: a retry whose facts still permit is sent (the three refusals above are live)', async () => {
+    const { id, recipient } = await retrying(testWorld());
+    await retry(testWorld(), id);
+    expect((await noticesFor(recipient))[0]?.state).toBe('DELIVERED');
+    expect(await attemptsFor(id)).toHaveLength(2);
+  });
+
+  test('FIX-VS-011: the promotional policy cannot be read: nothing is sent, the notice stays QUEUED and goes once the policy answers', async () => {
+    let down = true;
+    const w = newWorld(db, {
+      promotionalDelivery: 'TEST',
+      promotionalPolicy: {
+        evaluate: () => (down ? Promise.reject(new Error('the policy is down')) : PERMIT()),
+      },
+    });
+    const recipient = newId();
+    w.answers.set(recipient, { consent: 'GRANTED', preference: 'ENABLED' });
+    await deliver(db, consumer(w), sendEvent(recipient));
+    const id = (await noticesFor(recipient))[0]?.id ?? '';
+    await expect(send(w, id)).rejects.toMatchObject({ code: 'ENGAGEMENT_PORT_UNAVAILABLE' });
+    expect((await noticesFor(recipient))[0]?.state).toBe('QUEUED');
+    expect(await attemptsFor(id)).toEqual([]);
+    down = false;
+    await send(w, id);
+    expect((await noticesFor(recipient))[0]?.state).toBe('DELIVERED');
+  });
+
+  test('FIX-VS-011: two campaigns for one person are decided one after the other, so the second policy read sees the first send', async () => {
+    let reading = 0;
+    let most = 0;
+    const sentWhenRead: number[] = [];
+    const recipient = newId();
+    const w = newWorld(db, {
+      promotionalDelivery: 'TEST',
+      promotionalPolicy: {
+        evaluate: async () => {
+          reading += 1;
+          most = Math.max(most, reading);
+          // long enough for the other send to reach its own read if nothing held it back
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const sent = (await noticesFor(recipient)).filter((n) => n.state !== 'QUEUED');
+          sentWhenRead.push(sent.length);
+          reading -= 1;
+          return PERMIT();
+        },
+      },
+    });
+    w.answers.set(recipient, { consent: 'GRANTED', preference: 'ENABLED' });
+    await deliver(db, consumer(w), sendEvent(recipient));
+    await deliver(db, consumer(w), sendEvent(recipient));
+    const ids = (await noticesFor(recipient)).map((n) => n.id);
+    expect(ids).toHaveLength(2);
+    await Promise.all(ids.map((id) => send(w, id)));
+    expect(most).toBe(1);
+    expect(sentWhenRead).toEqual([0, 1]);
+  });
+
+  test('FIX-VS-011: a template of the campaign that is not marked promotional is never used: recorded for a person, no notice on its channel', async () => {
+    await inContext(() =>
+      inTx(async (tx) => {
+        const { templates } = offWorld().app.runtime;
+        const template = await templates.createTemplate(tx, {
+          templateKey: entry.templateKey,
+          channel: 'EMAIL',
+          messageClass: 'TRANSACTIONAL',
+        });
+        await templates.appendTemplateVersion(tx, template.id, template.version, {
+          subjectText: 'A service notice',
+          bodyText: 'A service notice.',
+        });
+      }),
+    );
+    const recipient = newId();
+    const event = sendEvent(recipient);
+    await deliver(db, consumer(offWorld()), event);
+    expect((await noticesFor(recipient)).map((n) => n.channel)).toEqual(['IN_APP']);
+    expect(await needsPerson(event.event_id)).toEqual(['ENGAGEMENT_TEMPLATE_NOT_CONFIGURED']);
+    await runJob(offWorld().worker.sendNotificationJob);
   });
 
   test("D-14: the erasure pass deletes the person's promotional sends; a send request for a person under erasure creates nothing", async () => {

@@ -10,6 +10,7 @@ import {
   PAYMENT_READINESS_REASONS,
   type ReasonOption,
   TAKEOVER_REASONS,
+  TECHNICIAN_AVAILABILITY_REASONS,
   TECHNICIAN_REJECTION_REASONS,
   TECHNICIAN_SUSPENSION_REASONS,
   WORK_ORDER_CLOSE_REASONS,
@@ -45,6 +46,7 @@ describe('the screen reason lists equal the server lists (founder round 34 item 
     ['marketplace-supply', 'PAYMENT_READINESS_REASONS', PAYMENT_READINESS_REASONS],
     ['marketplace-supply', 'TECHNICIAN_REJECTION_REASONS', TECHNICIAN_REJECTION_REASONS],
     ['marketplace-supply', 'TECHNICIAN_SUSPENSION_REASONS', TECHNICIAN_SUSPENSION_REASONS],
+    ['marketplace-supply', 'TECHNICIAN_AVAILABILITY_REASONS', TECHNICIAN_AVAILABILITY_REASONS],
   ] as const)('%s %s', (domain, name, options) => {
     const server = serverList(domain, name);
     expect(server.length).toBeGreaterThan(0);

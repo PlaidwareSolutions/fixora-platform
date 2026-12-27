@@ -33,6 +33,7 @@ import {
   readEventRedelivery,
   recordJobFailure,
   requestEventRedelivery,
+  restartParkedEvent,
 } from '@fixora/platform-outbox';
 import {
   type EventQueuePublisher,
@@ -515,6 +516,59 @@ describe('FIX-EVT-003B redispatch sweep against real PostgreSQL and Redis', () =
         'SELECT count(*)::text AS n FROM platform.outbox_events',
       );
       expect(outboxAfter).toEqual(outboxBefore);
+    } finally {
+      await run.stop();
+    }
+  });
+
+  test('G-PROD-006-2: a parked event is started again and applied; one whose timed-out publish had arrived is applied once', async () => {
+    const run = parts();
+    try {
+      const owner = await householdOwner();
+      const landed = await appendPropertyCreated(owner.householdId, owner.userId);
+      run.start();
+      // `landed` was applied, but its publish timed out, so the dispatcher never marked it
+      await run.dispatch();
+      await until(async () => (await markers(landed.eventId)).length === 1);
+      // `lost` never reached the queue at all
+      const lost = await appendPropertyCreated(owner.householdId, owner.userId);
+      await loseEveryJob();
+      for (const { eventId } of [lost, landed]) {
+        await ta().rows(
+          "UPDATE platform.outbox_events SET published_at = NULL, parked_at = now(), attempt_count = 3, last_error = 'OUTBOX_PUBLISH_TIMEOUT' WHERE id = $1",
+          [eventId],
+        );
+      }
+      await run.dispatch(); // whatever else is due goes; nothing starts a parked event by itself
+      for (const { eventId } of [lost, landed]) {
+        expect((await settledAt(eventId))?.published_at).toBeNull();
+      }
+      sink.clear();
+      for (const { eventId } of [lost, landed]) {
+        expect(
+          await db().transaction((tx) =>
+            restartParkedEvent(tx, {
+              eventId,
+              now: new Date(),
+              markerWindow: { years: 0, days: 30 },
+            }),
+          ),
+        ).toMatchObject({ outcome: 'restarted' });
+      }
+      expect((await run.dispatch()).published).toBeGreaterThanOrEqual(2);
+      const outcomeOf = (eventId: string) =>
+        sink.records.find((r) => r.message === 'event consumer' && r.event_id === eventId)?.outcome;
+      await until(() =>
+        Promise.resolve(
+          outcomeOf(lost.eventId) !== undefined && outcomeOf(landed.eventId) !== undefined,
+        ),
+      );
+      expect([outcomeOf(lost.eventId), outcomeOf(landed.eventId)]).toEqual([
+        'applied',
+        'duplicate',
+      ]);
+      expect(await grants(lost.propertyId)).toHaveLength(1);
+      expect(await grants(landed.propertyId)).toHaveLength(1);
     } finally {
       await run.stop();
     }

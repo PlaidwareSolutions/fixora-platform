@@ -280,13 +280,6 @@ a.button.secondary {
   }
 }
 
-/* a mark a rule keeps on the page */
-.placeholder {
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 400;
-}
-
 /* forms and choices */
 .form-page {
   max-width: 44rem;
@@ -669,6 +662,12 @@ details.more > summary::after {
 .form-page > button[type='submit'] {
   margin-top: 1.25rem;
 }
+/* the quiet end of a text whose final wording waits */
+.placeholder {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
 /* amounts: the name on the left, the money on the right, the last line is the sum */
 .workspace main dl.amounts {
   margin: 0.75rem 0;
@@ -780,7 +779,7 @@ details.more > summary::after {
   }
 }
 /* text at 200% on the smallest phone: a long word breaks instead of widening the page */
-.workspace main :is(h1, h2, h3, legend, .pick-text, p:not(.actions)) {
+.workspace main :is(h1, h2, h3, legend, .pick-text, p:not(.actions), li, .actions > *) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -801,7 +800,7 @@ details.more > summary::after {
   box-sizing: border-box;
   overflow-wrap: anywhere;
 }
-/* a notification choice is one row: its name and state, and the switch at the end */
+/* a notification choice is one row: its name, state and note in one cell, and the switch at the end */
 [data-testid='preference-choice'] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(50%);
@@ -811,15 +810,22 @@ details.more > summary::after {
 [data-testid='preference-choice'] > * {
   grid-column: 1 / -1;
 }
-[data-testid='preference-choice']:has(> .choice-switch) > .notice-head {
+[data-testid='preference-choice']:has(> .choice-switch) > .choice-text {
   grid-column: 1;
 }
-[data-testid='preference-choice'] > .notice-head {
+.choice-text > .notice-head {
   justify-content: flex-start;
+}
+.workspace main .choice-text > .help {
+  margin: 0.25rem 0 0;
 }
 .workspace main [data-testid='preference-choice'] > .choice-switch {
   grid-area: 1 / 2;
   margin: 0;
+}
+/* two answers of the same weight */
+.actions.even > button {
+  flex: 1 1 12rem;
 }
 /* a phone whose own text setting is very large: the header's links stand under each other and may wrap */
 @media (max-width: 17.99rem) {

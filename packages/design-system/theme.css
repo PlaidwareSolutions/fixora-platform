@@ -517,6 +517,9 @@ header.shell li > button {
 }
 /* high contrast: the bar and the icons keep a shape in the person's own colours */
 @media (forced-colors: active) {
+  a.button {
+    border: 1px solid ButtonText;
+  }
   .has-dock nav::before {
     border: 1px solid CanvasText;
     background: Canvas;

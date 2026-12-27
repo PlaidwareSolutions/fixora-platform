@@ -12,11 +12,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { claimDueEvents, readDispatchFailures, retryParked } from './dispatch.js';
+import { claimDueEvents, parkEvent, readDispatchFailures, retryParked } from './dispatch.js';
 import { createOutboxDispatcher } from './dispatcher.js';
-import { readOpenJobFailures } from './failures.js';
+import { readOpenJobFailures, recordJobFailure } from './failures.js';
 import { readOutboxHealth } from './backlog.js';
 import { type Outbox, type OutboxEventInput, createOutbox } from './outbox.js';
+import { restartParkedEvent } from './restart.js';
 import { createMemoryEventPublisher } from './testing.js';
 
 /**
@@ -299,6 +300,60 @@ describe('FIX-EVT-003 outbox dispatch against a real PostgreSQL', () => {
     // the resolved record keeps the history and, since FIX-DATA-007 (AC-08), its resolution time
     expect(history.rows[0]).toEqual({ status: 'resolved', attempt_count: 2, resolved: true });
     expect(await db().transaction((tx) => retryParked(tx, event.event_id))).toBe(false);
+  });
+
+  test('G-PROD-006-2: a restarted event that grew too old before the queue took it is parked again, not published; an old one that was never parked still goes', async () => {
+    const DAY = 86_400_000;
+    const publisher = createMemoryEventPublisher();
+    const dispatcher = createOutboxDispatcher({
+      database: db(),
+      publisher,
+      logger,
+      settings,
+      now,
+      markerWindow: { years: 0, days: 30 },
+    });
+    const never = await append(8); // recorded first, so past the limit too
+    const restarted = await append(9);
+    clock = Date.parse(restarted.recorded_at) + 1_000;
+    await db().transaction((tx) =>
+      parkEvent(tx, restarted.event_id, { code: 'UNKNOWN', parkedAt: now() }).then(() =>
+        recordJobFailure(tx, {
+          jobType: 'outbox-dispatch',
+          jobId: restarted.event_id,
+          entityType: 'User',
+          entityId: null,
+          code: 'UNKNOWN',
+          attemptCount: 1,
+          failedAt: now(),
+          correlationId: 'c',
+        }),
+      ),
+    );
+    const window = { years: 0, days: 30 };
+    const restart = () =>
+      db().transaction((tx) =>
+        restartParkedEvent(tx, { eventId: restarted.event_id, now: now(), markerWindow: window }),
+      );
+    clock = Date.parse(restarted.recorded_at) + 30 * DAY - 3_600_001; // the last moment it is allowed
+    expect(await restart()).toMatchObject({ outcome: 'restarted' });
+    clock += 1; // the worker was not running until now
+    expect(await dispatcher.tick()).toMatchObject({ claimed: 2, published: 1, parked: 1 });
+    expect(publisher.published.map((e) => e.event_id)).toEqual([never.event_id]);
+    expect(await rowOf(restarted.event_id)).toMatchObject({
+      published_at: null,
+      last_error: 'EVENT_RESTART_EXPIRED',
+      parked_at: now(),
+    });
+    const open = await db().transaction((tx) => readOpenJobFailures(tx, { limit: 10 }));
+    expect(open.map((f) => [f.job_id, f.last_error_code])).toEqual([
+      [restarted.event_id, 'EVENT_RESTART_EXPIRED'],
+    ]);
+    expect(await restart()).toEqual({ outcome: 'expired' });
+    // an event restarted in time is published as any other
+    clock = Date.parse(restarted.recorded_at) + DAY;
+    expect(await restart()).toMatchObject({ outcome: 'restarted' });
+    expect(await dispatcher.tick()).toMatchObject({ claimed: 1, published: 1, parked: 0 });
   });
 
   test('two concurrent dispatchers claim disjoint rows (FOR UPDATE SKIP LOCKED) and every row is published exactly once', async () => {

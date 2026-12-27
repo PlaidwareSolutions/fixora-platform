@@ -231,7 +231,8 @@ export interface OpsCaseRepository {
   ): Promise<boolean>;
   listSignals(tx: Transaction, caseId: string): Promise<readonly OpsCaseSignal[]>;
   /**
-   * FIX-OPS-002 D-2: a queue's cases that are not CLOSED, oldest first, at most `limit`.
+   * FIX-OPS-002 D-2: a queue's cases that are not CLOSED, oldest first, at most `limit`; open incident
+   * cases before all others (G-OPS-004-10 D-2).
    * FIX-OPSW-002 D-1: narrowed by `filter` (one state, a current assignee or none, newest first).
    */
   listOpenCasesForQueue(
@@ -262,6 +263,9 @@ export interface QueueOpenCases {
   readonly oldestOpenedAt: Date;
   /** FIX-OPSW-002 D-2: 0 when no `userId` was given. */
   readonly myCaseCount: number;
+  /** G-OPS-004-10 D-5: open incident cases with no current assignment, and the newest of them. */
+  readonly untakenIncidentCount: number;
+  readonly newestUntakenIncidentOpenedAt: Date | null;
 }
 
 // ManualAction aggregate (decision D-8) ----------------------------------------------------------

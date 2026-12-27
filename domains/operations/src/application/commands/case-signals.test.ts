@@ -21,7 +21,7 @@ const byConsumer = (name: string) => {
 };
 
 describe('FIX-OPS-004 D-2: the case signals', () => {
-  test('exactly the nine signals (five of Part A1, three of Part B, one of FIX-GROW-006), each to its kind', () => {
+  test('exactly the eleven signals (five of Part A1, three of Part B, FIX-GROW-006, G-OPS-004-8, G-OPS-004-9), each to its kind', () => {
     expect(CASE_SIGNALS.map((s) => [s.eventType, s.caseKind, s.consumer])).toEqual([
       [
         CONSUMED_EVENT_TYPES.MANUAL_DISPATCH_REQUIRED,
@@ -42,6 +42,10 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       [CONSUMED_EVENT_TYPES.CLAIM_OPENED, 'COMPLAINT_CLAIM', 'operations.claim-opened'],
       // FIX-GROW-006 (plan D-4): Growth's failed campaign run
       [CONSUMED_EVENT_TYPES.CAMPAIGN_RUN_FAILED, 'CAMPAIGN', 'operations.campaign-run-failed'],
+      // G-OPS-004-8 (plan D-1): Trust & Risk's complaint
+      [CONSUMED_EVENT_TYPES.COMPLAINT_OPENED, 'COMPLAINT_CLAIM', 'operations.complaint-opened'],
+      // G-OPS-004-9 (plan D-1): Trust & Risk's incident
+      [CONSUMED_EVENT_TYPES.INCIDENT_OPENED, 'SAFETY', 'operations.incident-opened'],
     ]);
     // FIX-ENG-007 D-6: NOTIFICATION_FAILED is read at v1 and v2; the others at v1
     for (const s of CASE_SIGNALS) {
@@ -57,6 +61,20 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
     expect(types).not.toContain('fixora.marketplace_supply.technician_suspended');
   });
 
+  test('G-OPS-004-9 D-2: the incident (never its work order); one without its id is refused', () => {
+    const opened = byConsumer('operations.incident-opened');
+    expect(
+      opened.subjectOf({
+        incident_id: ID.toUpperCase(),
+        work_order_id: OTHER,
+        service_request_id: OTHER,
+        reason_code: 'TEST_INCIDENT_REASON',
+      }),
+    ).toEqual({ subjectType: 'INCIDENT', subjectId: ID });
+    expect(() => opened.subjectOf({ work_order_id: OTHER })).toThrow(TypeError);
+    expect(() => opened.subjectOf({ incident_id: 'x', work_order_id: OTHER })).toThrow(TypeError);
+  });
+
   test('D-10, D-23: every consumer is a registered Operations consumer actor (34 for Part A1, 43 for Part B, FIX-GROW-006 its own)', () => {
     const partB = new Set([
       'operations.payment-capture-failed',
@@ -69,8 +87,12 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
         kind: 'consumer',
         owner: 'operations',
       });
-      if (s.consumer === 'operations.campaign-run-failed') {
-        // FIX-GROW-006 D-6: registered after Part B (the number is the registry's at merge)
+      if (
+        s.consumer === 'operations.campaign-run-failed' ||
+        s.consumer === 'operations.complaint-opened' ||
+        s.consumer === 'operations.incident-opened'
+      ) {
+        // FIX-GROW-006 D-6, G-OPS-004-8 D-4, G-OPS-004-9 D-5: after Part B (the number is the registry's at merge)
         expect(entry?.since).toBeGreaterThan(43);
       } else {
         expect(entry?.since).toBe(partB.has(s.consumer) ? 43 : 34);
@@ -89,6 +111,8 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       'operations.payout-failed': { payout_id: ID, payment_id: OTHER },
       'operations.claim-opened': { claim_id: ID, work_order_id: OTHER },
       'operations.campaign-run-failed': { campaign_id: OTHER, campaign_run_id: ID },
+      'operations.complaint-opened': { complaint_id: ID, work_order_id: OTHER },
+      'operations.incident-opened': { incident_id: ID, work_order_id: OTHER },
     };
     for (const s of CASE_SIGNALS) {
       const subject = s.subjectOf(samples[s.consumer]);
@@ -141,6 +165,19 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
     );
   });
 
+  test('G-OPS-004-8 D-1: the complaint (never its work order); one without its id is refused', () => {
+    const opened = byConsumer('operations.complaint-opened');
+    expect(
+      opened.subjectOf({
+        complaint_id: ID.toUpperCase(),
+        work_order_id: OTHER,
+        service_request_id: OTHER,
+        subject_kind: 'TECHNICIAN',
+      }),
+    ).toEqual({ subjectType: 'COMPLAINT', subjectId: ID });
+    expect(() => opened.subjectOf({ work_order_id: OTHER })).toThrow(TypeError);
+  });
+
   test('NOTIFICATION_FAILED: only an escalated (final) failure needs a person', () => {
     const failed = byConsumer('operations.notification-failed');
     expect(failed.subjectOf({ notification_id: ID, escalate: true })).toEqual({
@@ -172,6 +209,8 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       'PAYMENT_CAPTURE_FAILED',
       'PAYOUT_FAILED',
       'CLAIM_OPENED',
+      'COMPLAINT_OPENED',
+      'INCIDENT_OPENED',
     ]) {
       expect(manifest).toMatch(new RegExp(`^  - ${constant}$`, 'm'));
     }

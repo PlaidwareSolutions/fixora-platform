@@ -569,6 +569,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           publisher,
           logger,
           settings,
+          markerWindow: CONSUMER_MARKER_WINDOW, // G-PROD-006-2
           onTick: (result) => {
             recordTick(result); // FIX-OBS-002
             options.onTick?.(result);

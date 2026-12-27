@@ -14,6 +14,7 @@ import {
   storedObjects,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 import type { TestPrincipal } from '../harness/index.js';
 
 /**
@@ -614,4 +615,16 @@ test('N-1: the way in from the intake is a hard navigation, so the camera opens 
   await page.getByRole('button', { name: 'Open the camera' }).click();
   await expect(page.getByTestId('viewfinder')).toBeVisible();
   await expect(page.getByTestId('camera-denied')).toHaveCount(0);
+});
+
+test('text at 200% on the smallest phone: adding photos fits, the guidance list included', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByTestId('guidance')).toBeVisible();
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(received(page)).toHaveCount(1);
+  expect(await largeTextProblems(page)).toEqual([]);
 });

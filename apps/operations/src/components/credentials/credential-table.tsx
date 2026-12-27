@@ -4,10 +4,10 @@ import type { SupplyCredentialResponse } from '@fixora/api-client';
 
 import { credentialOffer, evidenceOffered } from '../../lib/credentials/offer';
 import type { CredentialRefusal } from '../../lib/credentials/refusals';
-import { when } from '../review/labels';
 import { CredentialEvidence } from './credential-evidence';
 import { CredentialDecision, type DecisionContext } from './decision-forms';
-import { CREDENTIAL_KIND, CREDENTIAL_STATUS } from './labels';
+import { CREDENTIAL_KIND, CREDENTIAL_STATUS, CREDENTIAL_TONE } from './labels';
+import { Coded, When } from '../blocks';
 
 /**
  * The credentials of a technician or of a company with the audited document read and the decisions
@@ -34,19 +34,31 @@ export function CredentialTable({
     <section aria-label={title} data-section={testId}>
       <h3>{title}</h3>
       {credentials.length === 0 ? (
-        <p data-testid={`${testId}-none`}>None.</p>
+        <p className="nothing-yet" data-testid={`${testId}-none`}>
+          None.
+        </p>
       ) : (
-        <ul className="credentials">
+        <ul className="plain-rows">
           {credentials.map((credential) => (
             <li key={credential.id} data-credential={credential.id}>
-              <p>
-                <strong>{credentialLabel(credential)}</strong>:{' '}
-                {CREDENTIAL_STATUS[credential.status]}; expires{' '}
-                {credential.expires_at === null ? 'not stated' : when(credential.expires_at)}
-                {credential.decision_reason_code === null
-                  ? ''
-                  : `; decision reason ${credential.decision_reason_code}`}
-                .
+              <p className="title-line">
+                <strong>{credentialLabel(credential)}</strong>
+                <span className="chip" data-tone={CREDENTIAL_TONE[credential.status]}>
+                  {CREDENTIAL_STATUS[credential.status]}
+                </span>
+              </p>
+              <p className="row-note">
+                Expires{' '}
+                {credential.expires_at === null ? (
+                  'not stated'
+                ) : (
+                  <When iso={credential.expires_at} />
+                )}
+                {credential.decision_reason_code === null ? null : (
+                  <>
+                    ; decision reason <Coded code={credential.decision_reason_code} />
+                  </>
+                )}
               </p>
               {evidenceOffered(credential.status) ? (
                 <CredentialEvidence

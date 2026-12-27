@@ -383,6 +383,7 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
     await inTx((tx) =>
       setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: holder.reference }),
     );
+    fake.scripts.findPayees.script(listed(holder.reference));
     expect(await confirm()).toMatchObject({ result: 'CONFLICT' });
     expect((await items(one.company)).map(({ kind, status }) => ({ kind, status }))).toEqual([
       { kind: 'PROVIDER_OUTCOME_UNKNOWN', status: 'RESOLVED' },
@@ -571,8 +572,9 @@ describe('G-COM-002-11: RecoverPayeeAccount', () => {
       setTestPaymentCall(tx, one.operationId, { ANSWERED_BY_A_READ: one.reference }),
     );
     const other = `acct_${randomUUID()}`;
+    fake.scripts.findPayees.script(listed(one.reference));
     afterTransaction = {
-      left: 2,
+      left: 4,
       work: () =>
         inTx(async (tx) => {
           await tx.query(

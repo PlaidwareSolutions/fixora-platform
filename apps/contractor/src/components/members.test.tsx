@@ -32,7 +32,7 @@ describe('the member row (FIX-CON-004)', () => {
     const markup = row();
     expect(markup).toContain('Member abcdef01');
     expect(markup).toContain('Technician');
-    expect(markup).toContain('since 2026-11-01');
+    expect(markup).toContain('since Nov 1, 2026');
     expect(markup).toContain('Remove member abcdef01');
     expect(markup).not.toContain('Yes, remove');
   });
