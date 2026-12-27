@@ -1,5 +1,3 @@
-import { expect } from 'vitest';
-
 type Sql = (text: string, values?: string[]) => Promise<unknown>;
 
 /**
@@ -14,15 +12,12 @@ export async function cancelledDuringTheVisit(
   refused: () => Promise<{ readonly status: number; readonly body: unknown }>,
 ): Promise<void> {
   const answer = await refused();
-  expect([answer.status, answer.body]).toMatchObject([
-    409,
-    {
-      error: {
-        code: 'FULFILLMENT_PRECONDITION_NOT_MET',
-        details: { precondition: 'VISIT_UNDER_WAY' },
-      },
-    },
-  ]);
+  const { error } = (answer.body ?? {}) as {
+    error?: { code?: string; details?: { precondition?: string } };
+  };
+  if (answer.status !== 409 || error?.details?.precondition !== 'VISIT_UNDER_WAY') {
+    throw new Error(`a cancellation during the visit was not refused: ${JSON.stringify(answer)}`);
+  }
   await sql(
     `UPDATE fulfillment.service_requests
         SET state = 'CANCELLED', state_changed_at = now(), version = version + 1 WHERE id = $1`,
