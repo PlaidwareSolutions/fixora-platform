@@ -12,6 +12,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 
 /**
  * FIX-HO-011 against a STUBBED API origin, for the states the real composition cannot reach cheaply
@@ -470,4 +471,14 @@ test('review m4: after work began, a refused later read never brings the arrived
   await expect(page.getByTestId('service-work-failed')).toBeVisible();
   await expect(page.getByTestId('appointment')).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText('has arrived');
+});
+
+test('text at 200% on the smallest phone: the scope page fits', async ({ page, signInAs }) => {
+  await signInAs('homeowner');
+  await install(page);
+  await openScope(page);
+  await expect(page.getByTestId('scope-request-link')).toBeVisible();
+  expect(await largeTextProblems(page)).toEqual([]);
+  // one way back, not two
+  await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
 });

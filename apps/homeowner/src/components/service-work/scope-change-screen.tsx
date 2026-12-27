@@ -223,12 +223,11 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       ) : null}
-      <p>
+      <p className="foot-links">
         <Link href={ROUTES.serviceScope(requestId)} data-testid="change-scope-link">
           See the scope of work
         </Link>{' '}
-        · <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link> ·{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        · <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
   );

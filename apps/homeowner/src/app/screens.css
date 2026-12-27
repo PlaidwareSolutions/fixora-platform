@@ -796,15 +796,22 @@ main:has(.form-page) .test-mark {
   }
 }
 /* text at 200% on the smallest phone: a long word breaks instead of widening the page */
-.workspace main :is(h1, h2, h3, legend, .pick-text, p:not(.actions)) {
+.workspace main :is(h1, h2, h3, legend, .pick-text, p:not(.actions), li, .actions > *) {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.workspace main :is(button, a.button) {
+  max-width: 100%;
 }
 .workspace main fieldset {
   min-width: 0;
 }
 .workspace .split > * {
   min-width: 0;
+}
+/* two answers of the same weight */
+.actions.even > button {
+  flex: 1 1 12rem;
 }
 /* a phone whose own text setting is very large: the header's links stand under each other and may wrap */
 @media (max-width: 17.99rem) {
