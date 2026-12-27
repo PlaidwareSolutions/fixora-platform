@@ -842,7 +842,7 @@ details.more > summary::after {
 [data-testid='consents'] .notice-head {
   justify-content: flex-start;
 }
-/* the calendar: seven days in one row at every width; a dot under a day with a visit */
+/* the calendar: seven days in one row; a dot under a day with a visit */
 .calendar-head {
   display: flex;
   align-items: center;
@@ -865,10 +865,16 @@ details.more > summary::after {
 .calendar-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 0.125rem;
-  margin: 0.75rem 0;
+  margin: 0.75rem -0.875rem;
   padding: 0;
   list-style: none;
+}
+@media (max-width: 21.99rem) {
+  /* the smallest phone: two rows, so that every day stays wide enough to tap (44 px) */
+  .workspace main .calendar-week {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-inline: 0;
+  }
 }
 .workspace main .calendar-week button {
   display: grid;
