@@ -22,8 +22,10 @@
  * and 4 half each of `technician` and `technician-pwa` with `--no-deps`. Those two projects depend
  * on `chromium` in the config only so that `chromium`'s fail-closed specs run before the technician
  * specs activate fixture policies on the ONE shared database; with sharding a dependency would run
- * in full in every part, and on a part's own database there is nothing to order. Part 2 also runs
- * the operations and management browser suites. Before anything runs, every part checks that the
+ * in full in every part, and on a part's own database there is nothing to order. Part 3
+ * also runs the management browser suite and part 4 the operations suite (2026-12-26: both sat in part
+ * 2, which then took 19 to 26 min against 7 to 13 for the others, and a slow runner hit the 30 min
+ * limit). Before anything runs, every part checks that the
  * config's projects and the packages with a `test:e2e` script are exactly the ones assigned here,
  * so a new project or suite fails CI until it is given a part, instead of silently not running.
  *
@@ -52,19 +54,19 @@ export const STAFF_E2E_PACKAGES = Object.freeze([
 ]);
 /** The browser parts: the projects of the main config each runs, its shard, and the staff suites. */
 export const E2E_PARTS = Object.freeze({
-  1: Object.freeze({ projects: ['chromium', 'pwa'], shard: '1/2', noDeps: false, staff: false }),
-  2: Object.freeze({ projects: ['chromium', 'pwa'], shard: '2/2', noDeps: false, staff: true }),
+  1: Object.freeze({ projects: ['chromium', 'pwa'], shard: '1/2', noDeps: false, staff: [] }),
+  2: Object.freeze({ projects: ['chromium', 'pwa'], shard: '2/2', noDeps: false, staff: [] }),
   3: Object.freeze({
     projects: ['technician', 'technician-pwa'],
     shard: '1/2',
     noDeps: true,
-    staff: false,
+    staff: ['@fixora/management-web'],
   }),
   4: Object.freeze({
     projects: ['technician', 'technician-pwa'],
     shard: '2/2',
     noDeps: true,
-    staff: false,
+    staff: ['@fixora/operations-web'],
   }),
 });
 
@@ -158,20 +160,20 @@ export function e2ePlan({ part }) {
   ];
   return [
     task(E2E_PACKAGE, 'test:e2e', extra),
-    ...(spec.staff
-      ? [turbo('run', 'test:e2e', ...STAFF_E2E_PACKAGES.map((name) => `--filter=${name}`))]
+    ...(spec.staff.length > 0
+      ? [turbo('run', 'test:e2e', ...spec.staff.map((name) => `--filter=${name}`))]
       : []),
   ];
 }
 
 /**
  * Findings for the browser assignment: every project of the config in exactly one project group,
- * each group sharded into parts that cover it once, and the staff suites in exactly one part; the
+ * each group sharded into parts that cover it once, and each staff suite in exactly one part; the
  * packages with a `test:e2e` script exactly the main suite and the staff suites.
  */
-export function e2eAssignmentProblems({ configProjects, e2ePackages }) {
+export function e2eAssignmentProblems({ configProjects, e2ePackages, parts = E2E_PARTS }) {
   const problems = [];
-  const assigned = new Set(Object.values(E2E_PARTS).flatMap((spec) => spec.projects));
+  const assigned = new Set(Object.values(parts).flatMap((spec) => spec.projects));
   const config = new Set(configProjects);
   for (const name of config) {
     if (!assigned.has(name)) problems.push(`project "${name}" of ${E2E_CONFIG} is in no CI part`);
@@ -180,7 +182,7 @@ export function e2eAssignmentProblems({ configProjects, e2ePackages }) {
     if (!config.has(name)) problems.push(`CI part project "${name}" is not in ${E2E_CONFIG}`);
   }
   const groups = new Map();
-  for (const spec of Object.values(E2E_PARTS)) {
+  for (const spec of Object.values(parts)) {
     const key = [...spec.projects].sort().join(',');
     const [index, total] = spec.shard.split('/').map(Number);
     const group = groups.get(key) ?? { total, seen: new Set() };
@@ -201,8 +203,9 @@ export function e2eAssignmentProblems({ configProjects, e2ePackages }) {
   if (new Set(allProjects).size !== allProjects.length) {
     problems.push('a project belongs to more than one project group');
   }
-  if (Object.values(E2E_PARTS).filter((spec) => spec.staff).length !== 1) {
-    problems.push('the staff browser suites run in exactly one part');
+  const staff = Object.values(parts).flatMap((spec) => spec.staff);
+  if ([...staff].sort().join(',') !== [...STAFF_E2E_PACKAGES].sort().join(',')) {
+    problems.push('each staff browser suite runs in exactly one part');
   }
   const expected = [E2E_PACKAGE, ...STAFF_E2E_PACKAGES].sort();
   const found = [...e2ePackages].sort();

@@ -119,15 +119,31 @@ describe('the browser parts', () => {
     for (const part of Object.keys(E2E_PARTS)) {
       assert.equal(e2ePlan({ part })[0].pkg, E2E_PACKAGE);
     }
-    // the staff suites once, in part 2
-    const staff = Object.keys(E2E_PARTS).filter((part) => e2ePlan({ part }).length === 2);
-    assert.deepEqual(staff, ['2']);
+    // each staff suite once, beside a half of the technician projects (the shorter parts)
+    const staff = Object.keys(E2E_PARTS).map((part) => e2ePlan({ part })[1]?.args.slice(2));
+    assert.deepEqual(staff, [
+      undefined,
+      undefined,
+      ['--filter=@fixora/management-web'],
+      ['--filter=@fixora/operations-web'],
+    ]);
     assert.throws(() => e2ePlan({ part: '5' }), UsageError);
   });
 
   test('the assignment covers exactly the config projects and the test:e2e packages', () => {
     const e2ePackages = [E2E_PACKAGE, ...STAFF_E2E_PACKAGES];
     assert.deepEqual(e2eAssignmentProblems({ configProjects: E2E_PROJECTS, e2ePackages }), []);
+    // a staff suite in no part, or in two, fails
+    for (const staff of [[], [...STAFF_E2E_PACKAGES]]) {
+      assert.deepEqual(
+        e2eAssignmentProblems({
+          configProjects: E2E_PROJECTS,
+          e2ePackages,
+          parts: { ...E2E_PARTS, 3: { ...E2E_PARTS[3], staff } },
+        }),
+        ['each staff browser suite runs in exactly one part'],
+      );
+    }
     // a new project, or a new browser suite, fails until it is given a part
     assert.ok(
       e2eAssignmentProblems({
