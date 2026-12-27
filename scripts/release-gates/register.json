@@ -1610,7 +1610,7 @@
         },
         {
           "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
-          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known. With no active version for a known area, or a placeholder in Production, no minimum applies.',"
+          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known while a minimum is in force somewhere. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
         }
       ]
     },
