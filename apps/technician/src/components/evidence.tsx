@@ -563,7 +563,7 @@ function CaptureForm({
   );
 }
 
-const NONE: readonly Picked[] = Object.freeze([]);
+const nothingChosen: readonly Picked[] = Object.freeze([]);
 
 /** How many photos of one kind Fixora confirmed, from its own list. */
 function KindCounts({ items }: { readonly items: readonly EvidenceItem[] }) {
@@ -590,7 +590,7 @@ export function EvidenceRegion({
   phase,
   progress,
   picked,
-  more = NONE,
+  more = nothingChosen,
   place,
   kind,
   kindProblem,
@@ -943,7 +943,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const [attempt, setAttempt] = useState<Attempt | undefined>(undefined);
   const [phase, setPhase] = useState<Phase>('idle');
   const [progress, setProgress] = useState<number | null>(null);
-  const [chosen, setChosen] = useState<readonly Picked[]>(NONE);
+  const [chosen, setChosen] = useState<readonly Picked[]>(nothingChosen);
   const [place, setPlace] = useState<Place | undefined>(undefined);
   const picked = chosen[0];
   const [kind, setKind] = useState<EvidenceKind | null>(null);
@@ -957,7 +957,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const mounted = useRef(true);
   const busyRef = useRef(false);
   /** The waiting photos as the sending loop reads them; the state above draws the same list. */
-  const chosenRef = useRef<readonly Picked[]>(NONE);
+  const chosenRef = useRef<readonly Picked[]>(nothingChosen);
   const keyRef = useRef(0);
   /** What the waiting photos of one sending show; unset when no sending is under way. */
   const batchRef = useRef<{ readonly kind: EvidenceKind; readonly done: readonly string[] }>(
@@ -1001,7 +1001,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
   const dropAll = useCallback(() => {
     batchRef.current = undefined;
     setPlace(undefined);
-    keep(NONE);
+    keep(nothingChosen);
   }, [keep]);
 
   /** After any answer: read again, offering no action until the new read has applied. */
