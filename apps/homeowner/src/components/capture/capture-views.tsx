@@ -7,6 +7,7 @@ import type { Refusal } from '../../lib/capture/limits';
 import type { MediaState } from '../../lib/capture/media-state';
 import { ROUTES } from '../../lib/routes';
 import { TestMark } from '../test-mark';
+import { Thumbnail } from './file-preview';
 
 /**
  * Presentational views of capture and upload (FIX-HO-005). They hold no state beyond what the glue
@@ -163,6 +164,8 @@ export type CaptureDevice = 'idle' | 'requesting' | 'live' | 'recording' | 'deni
 
 export interface ItemView {
   readonly id: string;
+  /** The file in this page's memory, for its preview. */
+  readonly blob?: Blob;
   readonly label: string;
   readonly sizeText: string;
   readonly state: MediaState;
@@ -209,16 +212,27 @@ export function refusalText(refusal: Refusal): string {
 
 function ItemRow({
   item,
+  onOpen,
   onRetry,
   onRemove,
 }: {
   readonly item: ItemView;
+  readonly onOpen: (id: string) => void;
   readonly onRetry: (id: string) => void;
   readonly onRemove: (id: string) => void;
 }) {
   const failed = item.state === 'FAILED';
   return (
     <li data-testid="asset" data-state={item.state}>
+      {item.blob === undefined ? null : (
+        <Thumbnail
+          blob={item.blob}
+          label={item.label}
+          onOpen={() => {
+            onOpen(item.id);
+          }}
+        />
+      )}
       <span className="row-text">
         <span className="row-title">{item.label}</span>
         <span className="row-note">{item.sizeText}</span>
@@ -241,7 +255,20 @@ function ItemRow({
           />
         </>
       ) : null}
-      {item.state === 'UPLOADING' ||
+      {item.state === 'SELECTED_OR_CAPTURED' ? (
+        <button
+          type="button"
+          className="secondary"
+          aria-label={`Edit ${item.label}`}
+          onClick={() => {
+            onOpen(item.id);
+          }}
+        >
+          Edit
+        </button>
+      ) : null}
+      {item.state === 'SELECTED_OR_CAPTURED' ||
+      item.state === 'UPLOADING' ||
       item.state === 'UPLOAD_AUTHORIZED' ||
       item.state === 'VALIDATING' ? (
         <>
@@ -249,6 +276,7 @@ function ItemRow({
           <button
             type="button"
             className="secondary"
+            aria-label={`Remove ${item.label}`}
             onClick={() => {
               onRemove(item.id);
             }}
@@ -310,6 +338,8 @@ export function CaptureView({
   onNarrate,
   onStopNarration,
   onFiles,
+  onOpen,
+  onUploadNow,
   onRetry,
   onRemove,
   onRemoveUnfinished,
@@ -340,6 +370,9 @@ export function CaptureView({
   readonly onNarrate: () => void;
   readonly onStopNarration: () => void;
   readonly onFiles: (files: FileList) => void;
+  readonly onOpen: (id: string) => void;
+  /** Sends the files ahead of the case, for a long clip or a slow connection. */
+  readonly onUploadNow: () => void;
   readonly onRetry: (id: string) => void;
   readonly onRemove: (id: string) => void;
   readonly onRemoveUnfinished: (id: string) => void;
@@ -454,7 +487,13 @@ export function CaptureView({
           ) : null}
           <ul aria-label="Your files" className="file-rows" data-testid="assets">
             {items.map((item) => (
-              <ItemRow key={item.id} item={item} onRetry={onRetry} onRemove={onRemove} />
+              <ItemRow
+                key={item.id}
+                item={item}
+                onOpen={onOpen}
+                onRetry={onRetry}
+                onRemove={onRemove}
+              />
             ))}
             {unfinished.map((entry) => (
               <li key={entry.id} data-testid="unfinished">
@@ -471,11 +510,23 @@ export function CaptureView({
               </li>
             ))}
           </ul>
+          {items.some((item) => item.state === 'SELECTED_OR_CAPTURED') ? (
+            <>
+              <p className="help" data-testid="ready-note">
+                Files marked &quot;Ready to send&quot; are only on this device. Open one to look at
+                it, edit it or remove it. They go to Fixora when you send your case, or now if you
+                prefer.
+              </p>
+              <button type="button" className="secondary" onClick={onUploadNow} disabled={sending}>
+                Upload now
+              </button>
+            </>
+          ) : null}
         </section>
         <section className="card send">
           <h2>Send</h2>
           <p>
-            Sending is the last step. After it, files can no longer be added.
+            Sending is the last step. After it, files can no longer be added or changed.
             {unfinished.length > 0 ? ' Remove the unfinished file first.' : ''}
           </p>
           {noEvidenceText === undefined ? null : (

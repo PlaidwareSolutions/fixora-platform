@@ -76,6 +76,8 @@ describe('the capture views show the server wording and nothing assumed', () => 
         onNarrate={noop}
         onStopNarration={noop}
         onFiles={noop}
+        onOpen={noop}
+        onUploadNow={noop}
         onRetry={noop}
         onRemove={noop}
         onRemoveUnfinished={noop}
@@ -106,6 +108,28 @@ describe('the capture views show the server wording and nothing assumed', () => 
     expect(failed).toContain('Not sent');
     expect(failed).not.toContain('Received');
     expect(failed).toContain('Ask for help');
+  });
+
+  it('a file still on the device can be opened, edited and removed; a received one can only be opened', () => {
+    const base = {
+      id: 'a',
+      blob: new Blob(['x'], { type: 'image/png' }),
+      label: 'Photo 1',
+      sizeText: '1 KB',
+      progress: undefined,
+      reason: undefined,
+      retryable: false,
+    };
+    const ready = view({ items: [{ ...base, state: 'SELECTED_OR_CAPTURED' }] });
+    for (const text of ['Open Photo 1', 'Edit Photo 1', 'Remove Photo 1', 'Upload now']) {
+      expect(ready).toContain(text);
+    }
+    expect(ready).toContain('only on this device');
+    const kept = view({ items: [{ ...base, state: 'UPLOADED' }] });
+    expect(kept).toContain('Open Photo 1');
+    for (const text of ['Edit Photo 1', 'Remove Photo 1', 'Upload now']) {
+      expect(kept).not.toContain(text);
+    }
   });
 
   it('offline: a retryable failure offers Resume; the send button is off when told', () => {
