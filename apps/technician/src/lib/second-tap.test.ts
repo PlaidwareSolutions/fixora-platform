@@ -45,7 +45,9 @@ describe('the second half of a double tap', () => {
     expect(isStrayTap(button, { ...answer, touch: false })).toBe(false);
     expect(isStrayTap(button, { ...answer, at: 1001 + SECOND_TAP_MS })).toBe(false);
     expect(isStrayTap({ ...button, on: 'answer' }, answer)).toBe(false);
-    // the dialog closed and the page behind it has a link there
+    // the dialog closed and the page behind it has a button or a link there
+    expect(isStrayTap({ ...button, on: 'answer' }, { ...button, at: 1200 })).toBe(true);
+    expect(isStrayTap({ ...button, on: 'answer' }, { ...button, at: 1600 })).toBe(false);
     expect(isStrayTap({ ...button, on: 'answer' }, link())).toBe(true);
   });
 

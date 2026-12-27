@@ -593,7 +593,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await checkAccessibility();
   });
 
-  test('phone on its side: a double tap on Decline opens the question and never answers it, wherever the dialog lands; a later tap answers', async ({
+  test('phone on its side: a double tap on Decline never answers its question and one on Keep never accepts, wherever the dialog lands; a later tap works', async ({
     browser,
     signInAs,
   }) => {
@@ -644,9 +644,25 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
       await page.waitForTimeout(600);
       await expect(confirm).toBeVisible();
       expect(posts).toEqual([]);
-      await page.touchscreen.tap(x, y); // read, and meant
+      // the other way round: "Keep the offer" closes the dialog and uncovers Accept
+      const keep = page.getByRole('button', { name: 'Keep the offer' });
+      const kept = await keep.boundingBox();
+      if (kept === null) throw new Error('the keep button has no box');
+      const at = { x: kept.x + kept.width / 2, y: kept.y + kept.height / 2 };
+      const style = `[data-testid="accept"]{position:fixed!important;z-index:9;left:${String(at.x - 60)}px;top:${String(at.y - 22)}px;width:120px;height:44px}`;
+      await page.addStyleTag({ content: style });
+      await page.touchscreen.tap(at.x, at.y);
+      await expect(page.getByTestId('accept')).toBeVisible();
+      await page.touchscreen.tap(at.x, at.y);
+      await page.waitForTimeout(600);
+      expect(posts).toEqual([]);
+      await expect(page.getByTestId('accept')).toBeVisible();
+      // read, and meant
+      await page.getByTestId('decline').tap();
+      await page.waitForTimeout(600);
+      await confirm.tap();
       await expect(page.locator('[data-state="declined"]')).toBeVisible();
-      expect(posts).toHaveLength(1);
+      expect(posts.map(({ path }) => path)).toEqual([`/technician/job-offers/${OFFER}/decline`]);
     } finally {
       await context.close();
     }

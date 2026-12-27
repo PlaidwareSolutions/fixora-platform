@@ -5,11 +5,12 @@
  * link that was not there when the person aimed: the screen would be left before it could say what
  * Fixora answered. So a link that is tapped at the place of a button tapped a moment earlier is not
  * followed; half a second later it works. A key press, a tap elsewhere and a later tap are never touched,
- * and a button on the page is never held: each screen already sends one request for a double tap.
+ * and two taps on the page's own buttons are never held: each screen already sends one request for a
+ * double tap.
  *
  * A dialog opens in the middle of the window, so its "Confirm decline" can appear under the finger
- * that has just tapped "Decline". A button of a dialog is therefore held like a link when the tap
- * before it was on a button outside the dialog.
+ * that has just tapped "Decline"; and when "Keep the offer" closes it, "Accept this job" can be the
+ * button uncovered there. A button on the other side of a dialog is therefore held like a link.
  *
  * A mouse is held only while the answer is awaited, or when the browser itself counts a double click:
  * once the answer is on the screen, a separate click on the link that took the button's place is
@@ -41,13 +42,13 @@ const samePlaceAndMoment = (before: Tap, tap: Tap): boolean =>
 
 /**
  * Whether `tap` is the second half of a double tap that began on a button and now meets a link, or
- * the answer of a dialog that opened in between. A link may also follow the answer of a dialog.
+ * a button that a dialog put there by opening or closing in between.
  */
 export function isStrayTap(before: Tap | undefined, tap: Tap): boolean {
   if (before === undefined) return false;
   const moved =
-    (tap.on === 'link' && (before.on === 'button' || before.on === 'answer')) ||
-    (tap.on === 'answer' && before.on === 'button');
+    (before.on === 'button' && (tap.on === 'link' || tap.on === 'answer')) ||
+    (before.on === 'answer' && (tap.on === 'link' || tap.on === 'button'));
   return moved && (tap.touch || tap.waiting || tap.count > 1) && samePlaceAndMoment(before, tap);
 }
 
