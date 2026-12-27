@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isStrayTap, SECOND_TAP_MS, SECOND_TAP_PX, type Tap } from './second-tap';
+import { isStrayTap, nextBefore, SECOND_TAP_MS, SECOND_TAP_PX, type Tap } from './second-tap';
 
 const button: Tap = {
   on: 'button',
@@ -36,5 +36,26 @@ describe('the second half of a double tap', () => {
     expect(isStrayTap(button, link({ ...mouse, count: 2 }))).toBe(true);
     // the answer is on the screen and this is a click of its own: the link is meant
     expect(isStrayTap(button, link(mouse))).toBe(false);
+  });
+
+  it('never answers a dialog that opened under the finger; a tap inside the dialog is never held', () => {
+    const answer = link({ on: 'answer' });
+    expect(isStrayTap(button, answer)).toBe(true);
+    expect(isStrayTap(button, { ...answer, touch: false, count: 2 })).toBe(true);
+    expect(isStrayTap(button, { ...answer, touch: false })).toBe(false);
+    expect(isStrayTap(button, { ...answer, at: 1001 + SECOND_TAP_MS })).toBe(false);
+    expect(isStrayTap({ ...button, on: 'answer' }, answer)).toBe(false);
+    // the dialog closed and the page behind it has a link there
+    expect(isStrayTap({ ...button, on: 'answer' }, link())).toBe(true);
+  });
+
+  it('holds the third tap too, counted from the latest one, also past a tap on plain text', () => {
+    const held = nextBefore(button, link({ at: 1250 }));
+    expect(isStrayTap(held, link({ at: 1510 }))).toBe(true);
+    const text = nextBefore(button, link({ on: 'other', at: 1120 }));
+    expect(isStrayTap(text, link({ at: 1260 }))).toBe(true);
+    // a tap elsewhere is a new one, and so is a tap that was let through
+    expect(isStrayTap(nextBefore(button, link({ on: 'other', y: 500 })), link())).toBe(false);
+    expect(nextBefore(button, link({ at: 1600 })).on).toBe('link');
   });
 });

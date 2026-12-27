@@ -1,23 +1,29 @@
 /**
- * The second half of a double tap never leaves the page. A tap on "Save" replaces the form with a
+ * The second half of a double tap never leaves the page and never answers a question the person has
+ * not read. A tap on "Save" replaces the form with a
  * short message, the page below moves up, and the second tap of a quick double tap can land on a
  * link that was not there when the person aimed: the screen would be left before it could say what
  * Fixora answered. So a link that is tapped at the place of a button tapped a moment earlier is not
  * followed; half a second later it works. A key press, a tap elsewhere and a later tap are never touched,
- * and nothing about a button changes here: each screen already sends one request for a double tap.
+ * and a button on the page is never held: each screen already sends one request for a double tap.
+ *
+ * A dialog opens in the middle of the window, so its "Confirm decline" can appear under the finger
+ * that has just tapped "Decline". A button of a dialog is therefore held like a link when the tap
+ * before it was on a button outside the dialog.
  *
  * A mouse is held only while the answer is awaited, or when the browser itself counts a double click:
  * once the answer is on the screen, a separate click on the link that took the button's place is
  * meant. A finger is always held for the half second, because phones do not reliably count its taps.
  */
 
-/** Longer than any system's double tap, shorter than reading a new page. */
+/** Longer than a phone's or a computer's usual double tap, shorter than reading a new page. */
 export const SECOND_TAP_MS = 500;
 /** How far apart, in CSS pixels, the two taps of one double tap may land. */
 export const SECOND_TAP_PX = 24;
 
 export interface Tap {
-  readonly on: 'button' | 'link' | 'other';
+  /** `answer`: a button inside a dialog. */
+  readonly on: 'button' | 'answer' | 'link' | 'other';
   readonly at: number;
   readonly x: number;
   readonly y: number;
@@ -29,15 +35,31 @@ export interface Tap {
   readonly waiting: boolean;
 }
 
-/** Whether `tap` is the second half of a double tap that began on a button and now meets a link. */
+const samePlaceAndMoment = (before: Tap, tap: Tap): boolean =>
+  tap.at - before.at <= SECOND_TAP_MS &&
+  Math.hypot(tap.x - before.x, tap.y - before.y) <= SECOND_TAP_PX;
+
+/**
+ * Whether `tap` is the second half of a double tap that began on a button and now meets a link, or
+ * the answer of a dialog that opened in between. A link may also follow the answer of a dialog.
+ */
 export function isStrayTap(before: Tap | undefined, tap: Tap): boolean {
-  return (
-    before?.on === 'button' &&
-    tap.on === 'link' &&
-    (tap.touch || tap.waiting || tap.count > 1) &&
-    tap.at - before.at <= SECOND_TAP_MS &&
-    Math.hypot(tap.x - before.x, tap.y - before.y) <= SECOND_TAP_PX
-  );
+  if (before === undefined) return false;
+  const moved =
+    (tap.on === 'link' && (before.on === 'button' || before.on === 'answer')) ||
+    (tap.on === 'answer' && before.on === 'button');
+  return moved && (tap.touch || tap.waiting || tap.count > 1) && samePlaceAndMoment(before, tap);
+}
+
+/**
+ * The tap the next one is compared with. While the same impatient tapping goes on, whether it is held
+ * or lands on plain text, it stays the button's tap, counted from the latest one.
+ */
+export function nextBefore(before: Tap | undefined, tap: Tap): Tap {
+  if (before === undefined) return tap;
+  const sameTapping =
+    isStrayTap(before, tap) || (tap.on === 'other' && samePlaceAndMoment(before, tap));
+  return sameTapping ? { ...before, at: tap.at } : tap;
 }
 
 /** The states in which the screens say "sending": `data-state`, `data-finding-state` and the others. */
@@ -55,7 +77,14 @@ const SENDING = [
 function tapOf(event: MouseEvent, touch: boolean): Tap {
   const control = event.target instanceof Element ? event.target.closest('a[href], button') : null;
   return {
-    on: control === null ? 'other' : control.matches('button') ? 'button' : 'link',
+    on:
+      control === null
+        ? 'other'
+        : !control.matches('button')
+          ? 'link'
+          : control.closest('[role="dialog"]') === null
+            ? 'button'
+            : 'answer',
     at: event.timeStamp,
     x: event.clientX,
     y: event.clientY,
@@ -78,9 +107,8 @@ export function holdStrayTaps(target: Window): () => void {
     if (isStrayTap(before, tap)) {
       event.preventDefault();
       event.stopPropagation();
-      return; // still the same impatient tapping: a third tap is held by the same button tap
     }
-    before = tap;
+    before = nextBefore(before, tap);
   };
   // the press comes before the tap and would take the focus from the message the screen just showed
   const onPress = (event: MouseEvent): void => {

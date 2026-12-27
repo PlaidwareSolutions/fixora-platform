@@ -593,6 +593,65 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await checkAccessibility();
   });
 
+  test('phone on its side: a double tap on Decline opens the question and never answers it, wherever the dialog lands; a later tap answers', async ({
+    browser,
+    signInAs,
+  }) => {
+    const { token } = await signInAs('homeowner');
+    const context = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 667, height: 375 },
+      serviceWorkers: 'block',
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${TECHNICIAN_WEB_ORIGIN}/health`);
+      await page.evaluate(
+        ([key, value]) => {
+          sessionStorage.setItem(key, value);
+        },
+        [FIXTURE_SESSION_KEY, token] as const,
+      );
+      const posts = recordPosts(page);
+      await mockDetail(page, {
+        decline: (route) => answer(route, 200, { data: { offer: offer('DECLINED') } }),
+      });
+      await page.goto(`${TECHNICIAN_WEB_ORIGIN}/offers/${OFFER}`);
+      const confirm = page.getByRole('button', { name: 'Confirm decline' });
+      // where the answer appears on this window
+      await page.getByTestId('decline').tap();
+      const box = await confirm.boundingBox();
+      if (box === null) throw new Error('the answer has no box');
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.getByRole('button', { name: 'Keep the offer' }).tap();
+      await page.waitForTimeout(600);
+      // whatever the scroll position, Decline is put exactly there
+      await page.getByTestId('decline').evaluate(
+        (el, [left, top]) => {
+          el.setAttribute(
+            'style',
+            `position:fixed;z-index:9;left:${String(left - 60)}px;top:${String(top - 22)}px;width:120px;height:44px`,
+          );
+        },
+        [x, y] as const,
+      );
+      await page.touchscreen.tap(x, y);
+      await expect(confirm).toBeVisible();
+      await page.touchscreen.tap(x, y);
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(600);
+      await expect(confirm).toBeVisible();
+      expect(posts).toEqual([]);
+      await page.touchscreen.tap(x, y); // read, and meant
+      await expect(page.locator('[data-state="declined"]')).toBeVisible();
+      expect(posts).toHaveLength(1);
+    } finally {
+      await context.close();
+    }
+  });
+
   test('a lost response is NOT final: the same key is retried, then "not confirmed" waits for the person, who checks with the same key', async ({
     page,
     signInAs,
