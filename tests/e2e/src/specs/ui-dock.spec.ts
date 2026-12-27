@@ -63,6 +63,12 @@ test('the sign-out button covers no other link of the header, at any narrow widt
       await page.setViewportSize({ width, height: 800 });
       expect(await overlaps(page), `${path} at ${String(width)}`).toEqual([]);
     }
+    // the letters of the reader's own device can be wider than the ones this test ran with
+    await page.addStyleTag({ content: 'header.shell * { letter-spacing: 0.04em !important; }' });
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await overlaps(page), `${path} at ${String(width)}, wider letters`).toEqual([]);
+    }
   }
 });
 

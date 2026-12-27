@@ -363,7 +363,9 @@ button.choice[aria-pressed='true'] {
   .not-phone {
     display: none;
   }
-  .workspace header.shell li:not(.dock) > a::before {
+  /* the button too: with its picture, Sign out is wider than the room kept for it beside the name */
+  .workspace header.shell li:not(.dock) > a::before,
+  .workspace header.shell li:not(.dock) > button::before {
     display: none;
   }
 }
