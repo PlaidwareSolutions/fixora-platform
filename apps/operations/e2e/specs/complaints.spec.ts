@@ -79,6 +79,8 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
               open_case_count: 2,
               oldest_opened_at: '2026-11-21T10:00:00.000Z',
               my_case_count: 0,
+              untaken_incident_count: 0,
+              newest_untaken_incident_opened_at: null,
             },
           ],
         },
@@ -97,7 +99,7 @@ test('what is waiting comes first: the complaints queue, for a holder of its key
   );
   await expect(
     page.getByText(
-      'This page cannot list every open complaint. Look them up by work order. Recording one here does not alert anyone or open a case.',
+      'This page cannot list every open complaint. Look them up by work order. Recording one here opens a case in the Complaints and claims queue. No message is sent to anyone.',
     ),
   ).toBeVisible();
   await axe(page);
@@ -322,7 +324,7 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   // an incident nobody looked up must not read as one that needs nothing
   await expect(
     page.getByText(
-      'This page cannot list incidents that need attention. Look them up by work order. Recording one here does not alert anyone or open a case.',
+      'This page cannot list incidents that need attention. Look them up by work order. Recording one here opens a case in the Safety queue. No message is sent to anyone, so tell the person who must act.',
     ),
   ).toBeVisible();
   await page.locator('#incident-lookup').fill(workOrderId(1));
@@ -334,8 +336,15 @@ test('the incidents of a work order, opening one with when it occurred, and its 
   await open.getByLabel('Work order reference').fill(workOrderId(1));
   await open.getByLabel(/Reason code/).fill('FIXTURE_INJURY');
   await open.getByLabel('When it occurred').fill('2026-11-30T08:15');
-  await confirm(page, 'incident-open');
-  await expect(page.getByTestId('opened-incident')).toBeVisible();
+  // before and after: nobody is told by the system, so the person at the screen must do it
+  await open.getByRole('button', { name: 'Review and confirm' }).click();
+  await expect(page.getByTestId('incident-open-statement')).toContainText(
+    'no message is sent to anyone, so tell the person who must act.',
+  );
+  await open.getByRole('button', { name: /^Confirm: / }).click();
+  await expect(page.getByTestId('opened-incident')).toContainText(
+    'No message was sent to anyone, so tell the person who must act.',
+  );
   await expect(rows).toHaveCount(2);
   const body = posts(cs)[0]?.body as Record<string, string>;
   expect(Object.keys(body).sort()).toEqual(['occurred_at', 'reason_code', 'work_order_id']);

@@ -18,7 +18,7 @@ Staff record an incident. `INCIDENT_OPENED` goes out through the outbox, and onl
 - the Safety queue, where the oldest case comes first, so a new one lands at the end of the list;
 - the staff home, which counts the waiting cases of each queue.
 
-This change therefore delivers the case and the count, not the whole answer. The rest is G-OPS-004-10.
+This change therefore delivers the case and the count, not the whole answer. The rest is G-OPS-004-10. The order, the mark and the home notice followed the same day (`docs/implementation/G-OPS-004-10-plan.md`).
 
 ## 3. Decisions
 
