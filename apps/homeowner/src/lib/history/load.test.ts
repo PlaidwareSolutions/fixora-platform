@@ -62,6 +62,15 @@ describe('FIX-HO-015 D-11: the history read', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('when both reads are refused, the answer about the home is the one given', async () => {
+    const refused = (code: string) => ({ ok: false, failure: { kind: 'api', code } });
+    const api = {
+      call: (operation: string) =>
+        Promise.resolve(refused(operation === 'getProperty' ? 'OF_THE_HOME' : 'OF_THE_HISTORY')),
+    } as unknown as Pick<ApiClient, 'call'>;
+    expect(await loadServiceHistory(api, P, 1, C)).toEqual(refused('OF_THE_HOME'));
+  });
+
   it('an unreadable page is said so, never partly shown', async () => {
     const { api } = fake([wireProperty(), historyPage([wireEntry({ trade_code: 7 })])]);
     expect(await loadServiceHistory(api, P, 1, C)).toEqual({
