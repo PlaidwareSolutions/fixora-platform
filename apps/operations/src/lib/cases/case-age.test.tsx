@@ -119,7 +119,7 @@ describe('CaseAgeSection (AC-1, AC-2)', () => {
   it('shows the server’s age and the time the server measured it, with no control', () => {
     const out = html(AGE);
     expect(out).toContain('<dd data-testid="case-age">3 hours</dd>');
-    expect(out).toContain('2026-12-01 12:30 UTC');
+    expect(out).toContain('1 Dec 2026, 12:30 UTC');
     expect(out).not.toMatch(/<button|<form|<a |<input/);
   });
 

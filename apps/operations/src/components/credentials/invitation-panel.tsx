@@ -19,8 +19,9 @@ import { useAction } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
 import { takeFocus } from '../../lib/use-confirm-focus';
 import { ActionPanel } from '../review/action-panel';
-import { shortRef, when } from '../review/labels';
+import { shortRef } from '../review/labels';
 import { type DecisionContext, ONBOARDING_REPORTS, useRefusalHandler } from './decision-forms';
+import { When } from '../blocks';
 
 /**
  * The invitation of a company's first administrator (`inviteToOrganization`; Part 2, P2-4). Its link
@@ -49,7 +50,7 @@ export function LinkPanel({
       <p role="alert">
         This link is shown <strong>only once</strong>. Copy it now and hand it to the person
         directly. Keep it out of chats, tickets and notes: anyone who has it can join the company as
-        its administrator until {when(view.expiresAt)}.
+        its administrator until <When iso={view.expiresAt} />.
       </p>
       {contractorAppOrigin === undefined ? (
         <p data-testid="invitation-path-only">
@@ -58,16 +59,18 @@ export function LinkPanel({
           If you do not know the address, ask your lead; do not guess it.
         </p>
       ) : null}
-      <label htmlFor="invitation-link">Invitation link</label>
-      <input
-        id="invitation-link"
-        readOnly
-        value={link}
-        data-testid="invitation-link"
-        onFocus={(event) => {
-          event.currentTarget.select();
-        }}
-      />
+      <div className="field">
+        <label htmlFor="invitation-link">Invitation link</label>
+        <input
+          id="invitation-link"
+          readOnly
+          value={link}
+          data-testid="invitation-link"
+          onFocus={(event) => {
+            event.currentTarget.select();
+          }}
+        />
+      </div>
       <p>
         <button
           type="button"
@@ -211,7 +214,7 @@ export function InvitationPanel({
   if (!permissions.includes(INVITATION_CREATE_PERMISSION)) return null;
   const mayCancel = permissions.includes(INVITATION_CANCEL_PERMISSION);
   return (
-    <section aria-labelledby="invitation-title" data-section="invitation">
+    <section className="card single" aria-labelledby="invitation-title" data-section="invitation">
       <h2 id="invitation-title">The company’s administrator</h2>
       {view.kind === 'idle' ? (
         <InviteForm context={context} contractorId={contractorId} onInvited={dispatch} />
@@ -233,9 +236,9 @@ export function InvitationPanel({
       ) : null}
       {view.kind === 'done' ? (
         <p role="status" tabIndex={-1} ref={takeFocus} data-testid="invitation-done">
-          Invitation {shortRef(view.invitationId)} is open until {when(view.expiresAt)}. Its link is
-          no longer shown. If it was not copied, or it reached the wrong person, cancel it and
-          create a new one.
+          Invitation {shortRef(view.invitationId)} is open until <When iso={view.expiresAt} />. Its
+          link is no longer shown. If it was not copied, or it reached the wrong person, cancel it
+          and create a new one.
         </p>
       ) : null}
       {view.kind === 'lost' || view.kind === 'done' ? (

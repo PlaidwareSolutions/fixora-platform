@@ -1,6 +1,5 @@
 'use client';
 
-import { StateView } from '@fixora/staff-shell';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -18,12 +17,14 @@ import type { ClaimRefusal } from '../../lib/claims/refusals';
 import { useClaimDeps, useClaimList } from '../../lib/claims/use-claim-data';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
+import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS } from './labels';
+import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
+import { OfflineNotice } from '../offline-notice';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * The claims (FIX-OPSW-009 D-1, D-3): the claims in one state, oldest opened first, as Trust & Risk
@@ -38,21 +39,23 @@ function OpenById() {
   const valid = isUuid(trimmed);
   return (
     <form
-      aria-label="Open a claim by identifier"
+      className="card"
+      aria-label="Open a claim by reference"
       onSubmit={(event) => {
         event.preventDefault();
       }}
     >
+      <h2>Open by reference</h2>
       <CheckedField
         id="open-claim-id"
-        label="Claim identifier"
+        label="Claim reference"
         value={value}
         invalid={value !== '' && !valid}
         error={NOT_AN_IDENTIFIER}
         onChange={setValue}
       />
       {valid ? (
-        <Link href={`/ops/claims/${trimmed}`} data-testid="open-by-id">
+        <Link href={`/ops/claims/${trimmed}`} className="button secondary" data-testid="open-by-id">
           Open claim {shortRef(trimmed)}
         </Link>
       ) : null}
@@ -76,11 +79,11 @@ function OpenClaimForm({
   const inc = incident.trim().toLowerCase();
   if (deps === undefined) return null;
   return (
-    <section aria-labelledby="open-claim-title" data-section="open-claim">
+    <section className="card single" aria-labelledby="open-claim-title" data-section="open-claim">
       <h2 id="open-claim-title">Open a claim</h2>
       {notice === undefined ? null : <ClaimNotice refusal={notice} />}
       {opened === undefined ? null : (
-        <p data-testid="opened-claim">
+        <p className="way-on" data-testid="opened-claim">
           <Link href={`/ops/claims/${encodeURIComponent(opened)}`}>
             Open the new claim {shortRef(opened)}
           </Link>
@@ -110,7 +113,7 @@ function OpenClaimForm({
       >
         <CheckedField
           id="claim-work-order"
-          label="Work order identifier"
+          label="Work order reference"
           value={workOrder}
           invalid={workOrder !== '' && !isUuid(wo)}
           error={NOT_AN_IDENTIFIER}
@@ -118,7 +121,7 @@ function OpenClaimForm({
         />
         <CheckedField
           id="claim-incident"
-          label="Incident identifier (optional, of that work order)"
+          label="Incident reference (optional, of that work order)"
           value={incident}
           invalid={inc !== '' && !isUuid(inc)}
           error={NOT_AN_IDENTIFIER}
@@ -145,107 +148,100 @@ export function ClaimList() {
   const secondFactor =
     blocked ?? (listRefusal?.effect === 'second_factor' ? listRefusal : undefined);
   if (secondFactor !== undefined) {
-    return (
-      <>
-        <StateView state="second_factor_required" reference={secondFactor.reference} />
-        {shell.retryAccess === undefined ? null : (
-          <button type="button" onClick={shell.retryAccess}>
-            Enter the code
-          </button>
-        )}
-      </>
-    );
+    return <SecondFactorNeeded reference={secondFactor.reference} />;
   }
   return (
     <>
-      <h1>Claims</h1>
-      <NotForRealData />
-      <p>
-        <button type="button" onClick={refresh} disabled={busy}>
-          Refresh
-        </button>
-      </p>
-      {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Actions are switched off; the list is read again when you are back
-          online.
-        </p>
-      ) : null}
-      <label htmlFor="claim-status">Show claims that are</label>
-      <select
-        id="claim-status"
-        value={status}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (isClaimStatus(next)) setStatus(next);
-        }}
+      <PageHead
+        title="Claims"
+        lead="Claims of damage, injury or defective work, in one state at a time."
       >
-        {CLAIM_STATUSES.map((value) => (
-          <option key={value} value={value}>
-            {CLAIM_STATUS[value]}
-          </option>
-        ))}
-      </select>
-      {state.phase === 'loading' ? <p role="status">Reading the claims.</p> : null}
+        <RefreshButton busy={busy} onRefresh={refresh} />
+      </PageHead>
+      {offline ? (
+        <OfflineNotice>
+          Actions are switched off; the list is read again when you are back online.
+        </OfflineNotice>
+      ) : null}
+      <div className="field pick">
+        <label htmlFor="claim-status">Show claims that are</label>
+        <select
+          id="claim-status"
+          value={status}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (isClaimStatus(next)) setStatus(next);
+          }}
+        >
+          {CLAIM_STATUSES.map((value) => (
+            <option key={value} value={value}>
+              {CLAIM_STATUS[value]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {state.phase === 'loading' ? <Loading>Reading the claims.</Loading> : null}
       {state.phase === 'failed' ? <ClaimNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' ? (
         <section aria-labelledby="claim-list-title" data-section="claim-list">
           {state.stale === undefined ? null : <ClaimNotice refusal={state.stale} />}
           <h2 id="claim-list-title">Claims {CLAIM_STATUS[status].toLowerCase()}</h2>
           {state.data.claims.length === 0 ? (
-            <p data-testid="claim-list-empty">No claim is in this state.</p>
+            <Empty icon="shield" testId="claim-list-empty">
+              No claim is in this state.
+            </Empty>
           ) : (
-            <table>
-              <caption>Oldest opened first</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Claim</th>
-                  <th scope="col">Work order</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Opened</th>
-                  <th scope="col">Last changed</th>
+            <Records
+              label="Claims in this state"
+              caption="Oldest opened first"
+              columns={['Claim', 'Work order', 'State', 'Opened', 'Last changed']}
+            >
+              {state.data.claims.map((c) => (
+                <tr role="row" key={c.claim_id}>
+                  <RowHead>
+                    <Link
+                      href={`/ops/claims/${c.claim_id}`}
+                      aria-label={`Open claim ${shortRef(c.claim_id)}`}
+                    >
+                      Claim {shortRef(c.claim_id)}
+                    </Link>
+                  </RowHead>
+                  <Cell label="Work order">
+                    <code>{shortRef(c.work_order_id)}</code>
+                  </Cell>
+                  <Cell label="State">
+                    <span className="chip">{CLAIM_STATUS[c.status]}</span>
+                  </Cell>
+                  <Cell label="Opened">
+                    <When iso={c.opened_at} />
+                  </Cell>
+                  <Cell label="Last changed">
+                    <When iso={c.updated_at} />
+                  </Cell>
                 </tr>
-              </thead>
-              <tbody>
-                {state.data.claims.map((c) => (
-                  <tr key={c.claim_id}>
-                    <th scope="row">
-                      <Link
-                        href={`/ops/claims/${c.claim_id}`}
-                        aria-label={`Open claim ${shortRef(c.claim_id)}`}
-                      >
-                        {shortRef(c.claim_id)}
-                      </Link>
-                    </th>
-                    <td>
-                      <code>{shortRef(c.work_order_id)}</code>
-                    </td>
-                    <td>{CLAIM_STATUS[c.status]}</td>
-                    <td>{when(c.opened_at)}</td>
-                    <td>{when(c.updated_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </Records>
           )}
           {state.data.truncated ? (
-            <p data-testid="claim-list-truncated">
+            <p className="help" data-testid="claim-list-truncated">
               More claims are in this state than the 50 shown; the oldest are listed first.
             </p>
           ) : null}
         </section>
       ) : null}
-      <p>
-        The Operations queue of complaint and claim cases is where claims are worked from; each
-        claim case links to its claim.
+      <p className="help">
+        Claims are worked from the Complaints and claims queue on the Operations home; each case
+        there links to its claim.
       </p>
-      <OpenById />
-      {holdsAny(shell.permissions ?? [], CLAIM_OPEN_PERMISSION) ? (
-        // opening does not depend on the list, so only a lost connection switches it off (D-3)
-        <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
-          <OpenClaimForm onBlock={setBlocked} onOpened={refresh} />
-        </ShellContext.Provider>
-      ) : null}
+      <div className="desk">
+        <OpenById />
+        {holdsAny(shell.permissions ?? [], CLAIM_OPEN_PERMISSION) ? (
+          // opening does not depend on the list, so only a lost connection switches it off (D-3)
+          <ShellContext.Provider value={{ ...shell, staleLists: offline, readingAgain: false }}>
+            <OpenClaimForm onBlock={setBlocked} onOpened={refresh} />
+          </ShellContext.Provider>
+        ) : null}
+      </div>
     </>
   );
 }

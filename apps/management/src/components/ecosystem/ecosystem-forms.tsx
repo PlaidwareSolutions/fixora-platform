@@ -8,6 +8,7 @@ import {
   type Outcome as CommonOutcome,
   applied,
 } from '../common/command';
+import { plainName } from '../../lib/plain';
 import { useDraft } from '../../lib/commands/use-draft';
 import type { ActionReportNames } from '../../lib/commands/use-action';
 import type { ManagementOperation } from '../../lib/commands/power-actions';
@@ -71,7 +72,7 @@ function Command<T>(
 }
 
 const after = (status: Pick<IntegrationStatusResponse, 'state' | 'version'>): string =>
-  `It is now ${status.state} (version ${String(status.version)}).`;
+  `It is now ${plainName(status.state).toLowerCase()} (version ${String(status.version)}).`;
 
 function Field({
   id,
@@ -102,7 +103,7 @@ function Field({
           onChange(event.target.value);
         }}
       />
-      <p className="notice" id={`${id}-hint`}>
+      <p className="help" id={`${id}-hint`}>
         {hint}
       </p>
       {problem === undefined ? null : (
@@ -213,7 +214,7 @@ export function GrantEntitlementForm({
   const [key, setKey, resetKey] = useDraft(`${PARTNERS_SCOPE}:grant-key:${partnerId}`);
   const [reason, setReason, resetReason] = useDraft(`${PARTNERS_SCOPE}:grant-reason:${partnerId}`);
   const chosen = open.find((k) => k === key);
-  if (open.length === 0) return <p>Every entitlement on the list is held.</p>;
+  if (open.length === 0) return <p className="help">Every entitlement on the list is held.</p>;
   return (
     <Command
       context={context}
@@ -260,7 +261,7 @@ export function GrantEntitlementForm({
         <option value="">Choose one</option>
         {open.map((k) => (
           <option key={k} value={k}>
-            {k}
+            {plainName(k)}
           </option>
         ))}
       </select>
@@ -293,7 +294,7 @@ export function RevokeEntitlementForm({
       reportAs="revoke_entitlement"
       operation={'revokePartnerEntitlementV2'}
       reason={reason}
-      title={`Revoke ${entitlement.entitlement_key} from ${partnerName}`}
+      title={`Revoke ${plainName(entitlement.entitlement_key)} from ${partnerName}`}
       level={4}
       statement={
         <>
@@ -316,7 +317,7 @@ export function RevokeEntitlementForm({
     >
       <ReasonField
         id={`${id}-input`}
-        label={`Reason code for revoking ${entitlement.entitlement_key}`}
+        label={`Reason code for revoking ${plainName(entitlement.entitlement_key)}`}
         value={reason}
         onChange={setReason}
       />
@@ -350,7 +351,7 @@ export function CreateIntegrationForm({
       statement={
         <>
           <p>
-            This creates a DRAFT integration of {partnerName} with the adapter label{' '}
+            This creates a draft integration of {partnerName} with the label{' '}
             <code data-testid={`${id}-key`}>{key}</code>. Nothing is sent to the partner until it is
             configured, tested and activated.
           </p>
@@ -368,7 +369,7 @@ export function CreateIntegrationForm({
     >
       <Field
         id={`${id}-input`}
-        label={`Adapter label for ${partnerName}`}
+        label={`Integration label for ${partnerName}`}
         hint="Lower-case letters, digits and hyphens; at most 64 characters."
         value={key}
         problem={labelProblem(key)}
@@ -379,6 +380,15 @@ export function CreateIntegrationForm({
 }
 
 type Status = IntegrationStatusResponse;
+
+/** An integration in a statement: its plain name and its key, because two keys may read alike. */
+function Named({ integration }: { readonly integration: Status }) {
+  return (
+    <>
+      {plainName(integration.adapter_key)} (<code>{integration.adapter_key}</code>)
+    </>
+  );
+}
 
 /** `configureIntegration`: DRAFT, FAILED or DISABLED to CONFIGURED. */
 export function ConfigureForm({
@@ -396,13 +406,14 @@ export function ConfigureForm({
       reportAs="configure_integration"
       operation={'configureIntegration'}
       reason={null}
-      title={`Configure ${integration.adapter_key}`}
+      title={`Configure ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
           <p>
-            This moves {integration.adapter_key} from {integration.state} to CONFIGURED. It needs at
-            least one credential reference; it sends nothing to the partner. A test comes next.
+            This moves <Named integration={integration} /> from {plainName(integration.state)} to
+            Configured. It needs at least one credential reference; it sends nothing to the partner.
+            A test comes next.
           </p>
         </>
       }
@@ -432,21 +443,21 @@ export function TestForm({
       reportAs="test_integration"
       operation={'testIntegration'}
       reason={null}
-      title={`Test the connection of ${integration.adapter_key}`}
+      title={`Test the connection of ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
           <p>
-            This asks the partner for a connection test. A pass leaves {integration.adapter_key} in
-            TESTING, ready to activate; a refusal or an unclear answer moves it to FAILED. An
-            unclear answer is never a pass.
+            This asks the partner for a connection test. A pass leaves{' '}
+            <Named integration={integration} /> in Testing, ready to activate; a refusal or an
+            unclear answer moves it to Failed. An unclear answer is never a pass.
           </p>
         </>
       }
       valid
       send={() => testIntegration(context.deps, integration)}
       done={(data, replayed) => ({
-        title: `The test answered ${data.outcome}`,
+        title: `The test answered: ${plainName(data.outcome).toLowerCase()}`,
         detail: `${after(data.integration)}${applied(replayed)}`,
       })}
     />
@@ -469,14 +480,14 @@ export function ActivateForm({
       reportAs="activate_integration"
       operation={'activateIntegration'}
       reason={null}
-      title={`Activate ${integration.adapter_key}`}
+      title={`Activate ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
           <p>
-            This moves {integration.adapter_key} from TESTING to ACTIVE. Deliveries the partner is
-            entitled to start going to its endpoints. The server allows it only on the pass of the
-            last test.
+            This moves <Named integration={integration} /> from Testing to Active. Deliveries the
+            partner is entitled to start going to its endpoints. The server allows it only on the
+            pass of the last test.
           </p>
         </>
       }
@@ -538,13 +549,14 @@ export function ReasonedMoveForm({
       reportAs={`${move}_integration`}
       operation={MOVE_OPERATION[move]}
       reason={reason}
-      title={`${text.verb} ${integration.adapter_key}`}
+      title={`${text.verb} ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
           <p>
-            This moves {integration.adapter_key} from {integration.state} to {text.to} with the
-            reason <code data-testid={`${id}-reason`}>{reason}</code>. {text.effect}
+            This moves <Named integration={integration} /> from {plainName(integration.state)} to{' '}
+            {plainName(text.to)} with the reason <code data-testid={`${id}-reason`}>{reason}</code>.{' '}
+            {text.effect}
           </p>
         </>
       }
@@ -560,7 +572,7 @@ export function ReasonedMoveForm({
     >
       <ReasonField
         id={`${id}-input`}
-        label={`Reason code to ${move} ${integration.adapter_key}`}
+        label={`Reason code to ${move} ${plainName(integration.adapter_key)}`}
         value={reason}
         onChange={setReason}
       />
@@ -585,14 +597,14 @@ export function RegisterEndpointForm({
       reportAs="register_endpoint"
       operation={'registerWebhookEndpoint'}
       reason={null}
-      title={`Register a webhook endpoint for ${integration.adapter_key}`}
+      title={`Register a webhook endpoint for ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
           <p>
             This registers <code data-testid={`${id}-url`}>{url}</code> as a webhook endpoint of{' '}
-            {integration.adapter_key}. The server checks the destination first and refuses an
-            address it does not allow. Afterwards only the scheme and host are shown.
+            <Named integration={integration} />. The server checks the destination first and refuses
+            an address it does not allow. Afterwards only the scheme and host are shown.
           </p>
         </>
       }
@@ -608,7 +620,7 @@ export function RegisterEndpointForm({
     >
       <Field
         id={`${id}-input`}
-        label={`Endpoint address for ${integration.adapter_key}`}
+        label={`Endpoint address for ${plainName(integration.adapter_key)}`}
         hint="An https address with no user name, password, query or fragment."
         value={url}
         problem={addressProblem(url)}
@@ -641,8 +653,9 @@ export function RetireEndpointForm({
       statement={
         <>
           <p>
-            This retires the endpoint {endpointName(endpoint)} of {integration.adapter_key}: nothing
-            more is delivered to it. The server refuses while a signing reference still names it.
+            This retires the endpoint {endpointName(endpoint)} of{' '}
+            <Named integration={integration} />: nothing more is delivered to it. The server refuses
+            while a signing reference still names it.
           </p>
         </>
       }
@@ -683,7 +696,7 @@ export function SendTestDeliveryForm({
       statement={
         <>
           <p>
-            This queues one signed test delivery (WEBHOOK_TEST) of {integration.adapter_key} to the
+            This queues one signed test delivery of <Named integration={integration} /> to the
             endpoint {endpointName(endpoint)}. It is sent like any other delivery, so it may take a
             moment, and it is retried if the partner does not answer. Nothing else changes.
           </p>
@@ -693,7 +706,7 @@ export function SendTestDeliveryForm({
       send={() => sendTestDelivery(context.deps, integration.id, endpoint.id)}
       done={(data, replayed) => ({
         title: 'The test delivery was queued',
-        detail: `Its state is ${data.state}.${applied(replayed)}`,
+        detail: `It is now ${plainName(data.state).toLowerCase()}.${applied(replayed)}`,
       })}
     />
   );
@@ -737,13 +750,14 @@ export function RotateCredentialForm({
       reportAs="rotate_credential"
       operation={'rotateIntegrationCredential'}
       reason={null}
-      title={`Add or retire a credential reference of ${integration.adapter_key}`}
+      title={`Add or retire a credential reference of ${plainName(integration.adapter_key)}`}
       level={4}
       statement={
         <>
           {adding ? (
             <p>
-              This adds a {chosenPurpose} reference
+              This adds a reference for{' '}
+              {chosenPurpose === undefined ? '' : plainName(chosenPurpose).toLowerCase()}
               {chosenPurpose === 'OUTBOUND_SIGNING' && endpoint !== undefined
                 ? ` for ${endpointName(endpoint)}`
                 : ''}{' '}
@@ -757,8 +771,8 @@ export function RotateCredentialForm({
             </p>
           )}
           <p>
-            On an active integration the server refuses to leave a purpose without a reference, and
-            refuses a variable it cannot find.
+            The integration is <Named integration={integration} />. While it is active the server
+            refuses to leave a purpose without a reference, and refuses a variable it cannot find.
           </p>
         </>
       }
@@ -798,7 +812,7 @@ export function RotateCredentialForm({
         <option value="">None: only retire one</option>
         {PURPOSES.map((p) => (
           <option key={p} value={p}>
-            {p}
+            {plainName(p)}
           </option>
         ))}
       </select>
@@ -823,7 +837,7 @@ export function RotateCredentialForm({
       ) : null}
       <Field
         id={`${id}-variable-input`}
-        label={`Railway variable name for ${integration.adapter_key}`}
+        label={`Railway variable name for ${plainName(integration.adapter_key)}`}
         hint="The name of the variable that holds the secret, never the secret: INTEGRATION_SECRET_ then capital words joined by underscores."
         value={variable}
         problem={variableProblem(variable)}
@@ -869,7 +883,7 @@ export function ResolveItemForm({
       reportAs="resolve_item"
       operation={'resolveAttentionItem'}
       reason={code}
-      title={`Resolve this ${kind} item`}
+      title={`Resolve this ${plainName(kind)} item`}
       level={4}
       statement={
         <>
@@ -886,13 +900,13 @@ export function ResolveItemForm({
         resetCode();
         return {
           title: 'The item was resolved',
-          detail: `${data.kind}: ${String(data.resolution_code)}.${applied(replayed)}`,
+          detail: `${plainName(data.kind)}: ${String(data.resolution_code)}.${applied(replayed)}`,
         };
       }}
     >
       <ReasonField
         id={`${id}-input`}
-        label={`Resolution code for this ${kind} item`}
+        label={`Resolution code for this ${plainName(kind)} item`}
         value={code}
         onChange={setCode}
       />

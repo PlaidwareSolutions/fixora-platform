@@ -8,7 +8,7 @@ import type { ReviewDeps } from './review/review-api';
 /**
  * One repeatable read of a screen (FIX-OPSW-006 D-3, shared by FIX-OPSW-002). Read when the screen
  * opens, when the tab becomes visible again, when the browser comes back online and on a refresh;
- * there is no timer (OD-W8-20). A failed re-read keeps what is shown and says so (`stale`), and
+ * there is no timer here (OD-W8-20; the staff home alone adds one, `use-home-queues`). A failed re-read keeps what is shown and says so (`stale`), and
  * actions are switched off until a read answers again. While the browser is offline actions are off
  * too, and coming back online reads again before they return (specification section 11, amendment
  * A-43). Nothing is cached anywhere else.
@@ -43,13 +43,13 @@ export interface ReadReport {
   readonly route: string;
 }
 
-export function useRefreshTriggers(refresh: () => void): boolean {
+export function useRefreshTriggers(refresh: () => void, onSeen = refresh): boolean {
   const [offline, setOffline] = useState(
     () => typeof navigator !== 'undefined' && !navigator.onLine,
   );
   useEffect(() => {
     const onVisible = (): void => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible') onSeen();
     };
     const onOnline = (): void => {
       setOffline(false);
@@ -66,7 +66,7 @@ export function useRefreshTriggers(refresh: () => void): boolean {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [refresh]);
+  }, [refresh, onSeen]);
   return offline;
 }
 
@@ -76,6 +76,8 @@ export function useRead<T, R extends ReadRefusal>(
   read: ((deps: ReviewDeps) => Promise<ReadResult<T, R>>) | undefined,
   report: ReadReport,
   onSuccess?: (data: T) => void,
+  /** The tab coming into view does not start a second read beside one in flight. */
+  joinWhenSeen = false,
 ): ReadState<T, R> {
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T, R>>({ phase: 'loading' });
@@ -93,14 +95,20 @@ export function useRead<T, R extends ReadRefusal>(
     latest.current += 1;
     setTick((value) => value + 1);
   }, []);
-  const offline = useRefreshTriggers(refresh);
+  const reading = useRef(false);
+  const seen = useCallback(() => {
+    if (!joinWhenSeen || !reading.current) refresh();
+  }, [joinWhenSeen, refresh]);
+  const offline = useRefreshTriggers(refresh, seen);
   const { name, route } = report;
 
   useEffect(() => {
     if (deps === undefined || read === undefined) return;
     const run = ++latest.current;
+    reading.current = true;
     void read(deps).then((result) => {
       if (run !== latest.current) return;
+      reading.current = false;
       setAnswered(tick);
       if (result.ok) {
         setState({ phase: 'ready', data: result.data });

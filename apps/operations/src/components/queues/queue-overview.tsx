@@ -1,13 +1,19 @@
 'use client';
 
+import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
 import Link from 'next/link';
+import { useCallback } from 'react';
 
 import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
-import { type OpsQueue, useQueues, useReviewCount } from '../../lib/queues/use-queue-data';
+import { INCIDENT_QUEUE_KEY } from '../../lib/queues/urgent';
+import { useHomeQueues } from '../../lib/queues/use-home-queues';
+import { type OpsQueue, useQueueDeps, useReviewCount } from '../../lib/queues/use-queue-data';
+import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import type { Loaded } from '../../lib/use-read';
-import { when } from '../review/labels';
+import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
+import { IncidentNotice, LastRead } from './incident-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
@@ -27,6 +33,12 @@ export const REVIEW_COUNT_BOUND = 100;
 export const queueHref = (id: string, mine = false): string =>
   `/ops/queues/${id}${mine ? '?assignee=me' : ''}`;
 
+/** The queues with an open case before the empty ones; otherwise the server's own order, not a rank. */
+export const waitingFirst = (queues: readonly OpsQueue[]): readonly OpsQueue[] => [
+  ...queues.filter((queue) => queue.open_case_count > 0),
+  ...queues.filter((queue) => queue.open_case_count === 0),
+];
+
 export function QueueTable({
   queues,
   now,
@@ -35,36 +47,40 @@ export function QueueTable({
   readonly now: Date;
 }) {
   return (
-    <table data-testid="queue-table">
-      <caption>Cases that are not closed, per queue, as the server counted them</caption>
-      <thead>
-        <tr>
-          <th scope="col">Queue</th>
-          <th scope="col">Open cases</th>
-          <th scope="col">Oldest opened</th>
-          <th scope="col">Age of the oldest</th>
+    <Records
+      label="Queues"
+      caption="Cases that are not closed, in each queue"
+      columns={['Queue', 'Open cases', 'Oldest opened', 'Age of the oldest']}
+      testId="queue-table"
+    >
+      {waitingFirst(queues).map((queue) => (
+        <tr role="row" key={queue.id} data-queue={queue.queue_key}>
+          <RowHead>
+            <Link href={queueHref(queue.id)}>{queueLabel(queue.queue_key)}</Link>
+          </RowHead>
+          <Cell label="Open cases">
+            <span data-testid="open-count">{queue.open_case_count}</span>
+          </Cell>
+          <Cell label="Oldest opened">
+            {queue.oldest_opened_at === null ? 'None' : <When iso={queue.oldest_opened_at} />}
+          </Cell>
+          <Cell label="Age of the oldest">
+            {queue.oldest_opened_at === null ? 'None' : ageOf(queue.oldest_opened_at, now)}
+          </Cell>
         </tr>
-      </thead>
-      <tbody>
-        {queues.map((queue) => (
-          <tr key={queue.id} data-queue={queue.queue_key}>
-            <th scope="row">
-              <Link href={queueHref(queue.id)}>{queueLabel(queue.queue_key)}</Link>
-            </th>
-            <td data-testid="open-count">{queue.open_case_count}</td>
-            <td>{queue.oldest_opened_at === null ? 'None' : when(queue.oldest_opened_at)}</td>
-            <td>{queue.oldest_opened_at === null ? 'None' : ageOf(queue.oldest_opened_at, now)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      ))}
+    </Records>
   );
 }
 
 export function MyCases({ queues }: { readonly queues: readonly OpsQueue[] }) {
   const mine = queues.filter((queue) => queue.my_case_count > 0);
   if (mine.length === 0) {
-    return <p data-testid="my-cases-empty">No open case is assigned to you.</p>;
+    return (
+      <Empty icon="inbox" testId="my-cases-empty">
+        No open case is assigned to you.
+      </Empty>
+    );
   }
   return (
     <ul data-testid="my-cases">
@@ -86,7 +102,7 @@ export function QueueSections({
   readonly state: Loaded<readonly OpsQueue[], QueueRefusal>;
   readonly now: Date;
 }) {
-  if (state.phase === 'loading') return <p role="status">Reading the queues.</p>;
+  if (state.phase === 'loading') return <Loading>Reading the queues.</Loading>;
   if (state.phase === 'failed') return <QueueNotice refusal={state.refusal} />;
   return (
     <>
@@ -112,14 +128,23 @@ export function ReviewTile({ state }: { readonly state: Loaded<number, QueueRefu
         ? `${String(REVIEW_COUNT_BOUND)} or more open`
         : `${String(state.data)} open`;
   return (
-    <p data-testid="review-tile">
+    <p className="review-tile" data-testid="review-tile">
+      <span className="icon-chip" data-icon="spark" aria-hidden="true" />
       <Link href="/ops/ai-review">AI review queue</Link>
-      {count === undefined ? null : <span data-testid="review-count"> ({count})</span>}
+      {count === undefined ? null : (
+        <span className="chip" data-testid="review-count">
+          {count}
+        </span>
+      )}
     </p>
   );
 }
 
-/** The live sections: each read runs only for a holder of its key. */
+/**
+ * The live sections: each read runs only for a holder of its key. The home reads its queues again
+ * by itself (G-OPS-004-10 D-7). The stream of the queue incidents open in only makes that sooner where
+ * it exists, so a lost stream is not announced: the page still reads, and says when it last did.
+ */
 export function QueueOverview({
   queues: showQueues,
   reviews: showReviews,
@@ -127,23 +152,59 @@ export function QueueOverview({
   readonly queues: boolean;
   readonly reviews: boolean;
 }) {
-  const queues = useQueues(showQueues);
+  const queues = useHomeQueues(showQueues);
   const reviews = useReviewCount(showReviews);
+  const reading = (showQueues && queues.busy) || (showReviews && reviews.busy);
+  const deps = useQueueDeps();
+  const listened =
+    queues.state.phase === 'ready'
+      ? queues.state.data.find((queue) => queue.queue_key === INCIDENT_QUEUE_KEY)?.id
+      : undefined;
+  const openStream = useCallback(
+    (api: StreamingApiClient, onEvent: (event: StatusStreamEvent) => void) =>
+      api.openStatusStream('streamOpsQueueEvents', {
+        params: { queueId: listened ?? '' },
+        onEvent,
+      }),
+    [listened],
+  );
+  const live = useLiveRefresh({
+    open: useStreamOpener(deps?.api, openStream, listened !== undefined),
+    refresh: queues.refresh,
+    busy: queues.busy,
+    route: '/ops',
+  });
   return (
     <>
-      {showQueues || showReviews ? (
-        <p>
+      <div className="page-head">
+        <div>
+          <h1>Operations</h1>
+          <p className="lead">What is waiting for a person now.</p>
+        </div>
+        {showQueues || showReviews ? (
           <button
+            className="secondary"
             type="button"
-            disabled={(showQueues && queues.busy) || (showReviews && reviews.busy)}
+            // never `disabled`: the home reads by itself, and that would drop the focus (G-OPS-004-10 D-7)
+            aria-disabled={reading}
             onClick={() => {
-              if (showQueues) queues.refresh();
+              if (reading) return;
+              if (showQueues) {
+                queues.refresh();
+                live.reconnect();
+              }
               if (showReviews) reviews.refresh();
             }}
           >
             Refresh
           </button>
-        </p>
+        ) : null}
+      </div>
+      {showQueues ? (
+        <>
+          <IncidentNotice state={queues.state} readAt={queues.readAt} />
+          <LastRead state={queues.state} readAt={queues.readAt} offline={queues.offline} />
+        </>
       ) : null}
       {queues.offline ? (
         <OfflineNotice>The counts are read again when you are back online.</OfflineNotice>

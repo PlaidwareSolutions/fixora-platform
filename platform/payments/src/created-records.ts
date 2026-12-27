@@ -11,6 +11,7 @@ import {
 } from './calls.js';
 import { type CreatedRecord, type RecordOperation, isRecordOperation } from './ports.js';
 import { type RegisteredPaymentProviders, assertRegistered } from './providers.js';
+import { keepListedRecord } from './record-answers.js';
 import { type CallRow, type PaymentCallResult, isOpen, resultOf } from './record.js';
 import {
   LOCK_REFERENCE_SQL,
@@ -127,6 +128,20 @@ export async function findCreatedRecord(
   context: ProviderCallContext,
   options: CreatedRecordOptions = {},
 ): Promise<CreatedRecordSearch> {
+  return (await searchRecords(database, providers, call, context, options, false)).search;
+}
+
+/** The search, and every reference the provider listed. `settledToo`: also when the call has its answer. */
+async function searchRecords(
+  database: Database,
+  providers: RegisteredPaymentProviders,
+  call: RecordCallRequest,
+  context: ProviderCallContext,
+  options: CreatedRecordOptions,
+  settledToo: boolean,
+): Promise<{ readonly search: CreatedRecordSearch; readonly listed: readonly string[] }> {
+  const ended = (search: CreatedRecordSearch, listed: readonly string[] = []) =>
+    Object.freeze({ search: Object.freeze(search), listed });
   assertDatabase(database, 'findCreatedRecord');
   assertRegistered(providers, 'findCreatedRecord');
   if (!isRecordOperation(call.operation)) {
@@ -143,10 +158,10 @@ export async function findCreatedRecord(
     throw new TypeError('findCreatedRecord: no call is recorded under this id');
   }
   if (row.request_fingerprint !== paymentCallFingerprint(providers.provider, call)) {
-    return Object.freeze({ kind: 'MISMATCH' });
+    return ended({ kind: 'MISMATCH' });
   }
-  if (!isOpen(row)) {
-    return database.transaction((tx) => notOpen(tx, row));
+  if (!isOpen(row) && !(settledToo && row.state === 'SUCCEEDED')) {
+    return ended(await database.transaction((tx) => notOpen(tx, row)));
   }
   const query = { operationId, notBefore: row.claimed_at };
   let records: readonly CreatedRecord[] | undefined;
@@ -162,26 +177,21 @@ export async function findCreatedRecord(
   } catch (error) {
     // a defect of Fixora's own still throws
     if (!isProviderFailure(error)) throw error;
-    return Object.freeze({ kind: 'UNREADABLE' });
+    return ended({ kind: 'UNREADABLE' });
   }
-  if (records === undefined) return Object.freeze({ kind: 'UNREADABLE' });
+  if (records === undefined) return ended({ kind: 'UNREADABLE' });
+  const listed = records.map((record) => record.reference);
   const [only] = records;
-  if (only === undefined) return Object.freeze({ kind: 'NONE' });
-  if (records.length > 1) return Object.freeze({ kind: 'SEVERAL' });
+  if (only === undefined) return ended({ kind: 'NONE' });
+  if (records.length > 1) return ended({ kind: 'SEVERAL' }, listed);
   const { reference } = only;
   const taken = await database.transaction(
     async (tx) =>
       (await isTaken(tx, row.provider, reference, operationId)) ||
       (await askHeld(tx, options, reference)),
   );
-  if (taken) {
-    return Object.freeze({ kind: 'TAKEN' });
-  }
-  return Object.freeze({
-    kind: 'FOUND',
-    reference: only.reference,
-    occurredAt: only.occurredAt,
-  });
+  if (taken) return ended({ kind: 'TAKEN' }, listed);
+  return ended({ kind: 'FOUND', reference, occurredAt: only.occurredAt }, listed);
 }
 
 /**
@@ -189,6 +199,10 @@ export async function findCreatedRecord(
  * exactly one, created when the person was told (`seenAt`; a reference is never shown to anyone). By
  * compare-and-set, so an answer that arrived meanwhile stays, and never a reference that another call
  * holds, also when both are recorded at the same moment.
+ *
+ * When the call has its own answer, before the search or since, the provider is still asked: the person
+ * saw a record, and it may be another one. Every listed record that differs from the answer is kept
+ * (`record-answers.ts`, G-COM-002-28), and the outcome says `conflict`.
  */
 export async function confirmCreatedRecord(
   database: Database,
@@ -198,9 +212,18 @@ export async function confirmCreatedRecord(
   context: ProviderCallContext,
   options: CreatedRecordOptions = {},
 ): Promise<ConfirmRecordOutcome> {
-  const search = await findCreatedRecord(database, providers, call, context, options);
+  const { search, listed } = await searchRecords(database, providers, call, context, options, true);
   if (search.kind !== 'FOUND' || search.occurredAt.getTime() !== seenAt.getTime()) {
-    return Object.freeze({ kind: 'NOT_CONFIRMED', search });
+    const settledAs = await database.transaction(async (tx) => {
+      const now = (await tx.query<CallRow>(READ_CALL_SQL, [call.input.operationId])).rows[0];
+      if (now?.state !== 'SUCCEEDED' || search.kind === 'MISMATCH') return undefined;
+      // nothing is known about what the person saw: the answer is not taken as if it were that record
+      if (search.kind === 'UNREADABLE') return search;
+      const others = listed.filter((reference) => reference !== now.provider_reference);
+      for (const reference of others) await keepListedRecord(tx, now.operation_id, reference);
+      return notOpen(tx, now, others[0]);
+    });
+    return Object.freeze({ kind: 'NOT_CONFIRMED', search: settledAs ?? search });
   }
   const { operationId } = call.input;
   return database.transaction(async (tx) => {
@@ -223,6 +246,8 @@ export async function confirmCreatedRecord(
         search: Object.freeze({ kind: 'TAKEN' as const }),
       });
     }
+    // G-COM-002-28: the caller tells a person in a later step, which can be lost
+    if (!settled) await keepListedRecord(tx, operationId, search.reference);
     return Object.freeze(
       settled
         ? { kind: 'RECORDED' as const, result: await resultOf(tx, now, null) }

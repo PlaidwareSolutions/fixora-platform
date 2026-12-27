@@ -6,6 +6,8 @@
  * refuses what could never be activated as shown.
  */
 
+import { whenText } from '../when';
+
 export interface WindowText {
   readonly from: string;
   readonly to: string;
@@ -57,5 +59,4 @@ export function windowOf(window: WindowText, now: number = Date.now()): WindowPa
 }
 
 /** An instant as the screen shows it: UTC, to the minute. */
-export const instantText = (at: string | null, none = 'not set'): string =>
-  at === null ? none : `${at.slice(0, 16).replace('T', ' ')} UTC`;
+export const instantText = whenText;

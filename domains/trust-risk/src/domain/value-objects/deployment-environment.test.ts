@@ -38,6 +38,23 @@ describe('holdsTestValue', () => {
     },
   );
 
+  test('a version that marks itself a placeholder is one, and only the exact mark counts (G-SVC-006-1)', () => {
+    const minimum = { minimumAmountMinor: 5_000, currency: 'USD' };
+    expect(holdsTestValue({ ...minimum, placeholder: true })).toBe(true);
+    expect(holdsTestValue({ ...minimum, placeholder: false })).toBe(false);
+    expect(holdsTestValue({ ...minimum, other: true })).toBe(false);
+  });
+
+  test('a version of a policy with a placeholder mark that waits for a decision is one too (G-SVC-006-1)', () => {
+    const waits = { kind: 'unresolved', decision: 'OD-W6-05' };
+    const minimum = { minimumAmountMinor: 5_000, currency: 'USD', placeholder: false };
+    for (const name of Object.keys(minimum)) {
+      expect(holdsTestValue({ ...minimum, [name]: waits }), name).toBe(true);
+    }
+    // other policies fail closed on an active undecided value and may keep it in force
+    expect(holdsTestValue({ vetoWindowHours: waits })).toBe(false);
+  });
+
   test('no test value: other prefixes, inner matches, other kinds and placeholders', () => {
     expect(holdsTestValue({ outcomeCodes: ['REAL_A', 'A_TEST_B', 'TESTX', 'a_test_b'] })).toBe(
       false,

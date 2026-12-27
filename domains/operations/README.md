@@ -73,8 +73,8 @@ state machines and invariants as rules (FIX-OPS-003), events, consumers and jobs
   never reopened; after `RESOLVED` or `CLOSED` a new one opens. `SLAMonitor` and
   `StaleCaseReminder` compute nothing while no SLA target exists. Plan:
   `docs/implementation/FIX-OPS-004-plan.md`. A complaint staff recorded (`COMPLAINT_OPENED`)
-  opens a `COMPLAINT_CLAIM` case the same way (`docs/implementation/G-OPS-004-8-plan.md`); an incident
-  opens none (G-OPS-004-9, the founder's).
+  opens a `COMPLAINT_CLAIM` case the same way (`docs/implementation/G-OPS-004-8-plan.md`), and
+  an incident (`INCIDENT_OPENED`) a `SAFETY` case (`docs/implementation/G-OPS-004-9-plan.md`).
 
 ## Boundary
 
