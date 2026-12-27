@@ -744,7 +744,7 @@ export function EvidenceBody(props: EvidenceBodyProps) {
       break;
   }
   return (
-    <div className="job-work">
+    <div className="job-work" data-photo-state={phase === 'idle' ? undefined : 'sending'}>
       <div
         aria-live="polite"
         aria-atomic="true"

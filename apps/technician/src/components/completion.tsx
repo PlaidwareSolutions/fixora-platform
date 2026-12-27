@@ -424,7 +424,7 @@ export function CompletionBody(props: CompletionBodyProps) {
               </p>
               {view.status === 'CONDITIONS_NOT_MET' && view.missing.length > 0 ? (
                 <p data-testid="completion-missing">
-                  Still needed: photos of {kindList(view.missing)}.
+                  Still needed: {kindList(view.missing)} photos.
                   {evidence === undefined ? null : (
                     <>
                       {' '}
@@ -454,7 +454,7 @@ export function CompletionBody(props: CompletionBodyProps) {
     }
   }
   return (
-    <div className="job-work">
+    <div className="job-work" data-completion-state={sending ? 'sending' : undefined}>
       <div
         aria-live="polite"
         aria-atomic="true"

@@ -242,7 +242,7 @@ test.describe.serial('FIX-TECH-012 Complete work on the real server', () => {
     const seen = writes(page);
     await page.goto(`/jobs/${job.requestId}/complete`);
     await expect(page.getByTestId('completion-missing')).toContainText(
-      'Still needed: photos of after work.',
+      'Still needed: after work photos.',
     );
     const need = page.getByTestId('completion-need');
     await expect(need).toHaveCount(1);

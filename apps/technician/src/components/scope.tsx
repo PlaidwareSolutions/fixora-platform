@@ -458,10 +458,9 @@ function ScopeForm({
       <h3 id="scope-form-heading">Confirm the scope of work</h3>
       <label htmlFor="scope-input">The work you will do</label>
       <p id="scope-input-help" className="notice">
-        Write the scope as you confirm it on site, from your own findings; revise it here until it
-        is right. Confirming records it with Fixora as a scope version that cannot be edited
-        afterwards, and Fixora checks it live: it is never kept to send later. Text that is not
-        confirmed is lost if you leave this page. Up to {String(MAX_WORK_DESCRIPTION)} characters.
+        Write the work as you agree it on site, from your own findings. A confirmed scope cannot be
+        edited afterwards, and words you do not confirm are lost if you leave this page. Up to{' '}
+        {String(MAX_WORK_DESCRIPTION)} characters.
       </p>
       <textarea
         id="scope-input"

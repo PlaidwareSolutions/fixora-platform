@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppointmentView } from './appointments';
 import { calendarFile } from './calendar-file';
 import type { JobView } from './jobs';
-import { bookedVisits, entryOf, joinVisits, stillBooked, visitsOf } from './visits';
+import { bookedVisits, entryOf, joinVisits, stillBooked, tradeText, visitsOf } from './visits';
 import { UTC_ZONE } from './zoned-time';
 
 const appointment = (id: string, over: Partial<AppointmentView> = {}): AppointmentView => ({
@@ -81,6 +81,11 @@ describe('visits for the schedule and the calendar', () => {
       'late',
     ]);
   });
+  it('a trade reads as words, and HVAC keeps its capitals', () => {
+    expect(tradeText('PLUMBING')).toBe('Plumbing');
+    expect(tradeText('HVAC')).toBe('HVAC');
+  });
+
   it('the calendar copy names the trade and the window, never an address, name, phone or ZIP', () => {
     const [visit] = bookedVisits(joinVisits([appointment('a1')], [job('a1')]));
     if (visit === undefined) throw new Error('no visit');

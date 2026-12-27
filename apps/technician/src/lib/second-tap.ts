@@ -71,6 +71,8 @@ const SENDING = [
   'change-state',
   'task-state',
   'part-state',
+  'photo-state',
+  'completion-state',
 ]
   .map((name) => `main [data-${name}$="sending"]`)
   .join(', ');

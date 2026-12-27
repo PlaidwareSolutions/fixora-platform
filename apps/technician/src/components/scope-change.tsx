@@ -518,10 +518,8 @@ function RequestForm({
       <p id="change-input-help" className="notice">
         Write the whole scope as it should be after the change, not only what is added. Fixora
         records it as a new version based on the current scope
-        {base === null ? '' : ` (version ${String(base.number)})`}, and the homeowner approves or
-        rejects it. Work on the change may not start until the homeowner approves it. A change is
-        requested only while Fixora can check it: it is never kept to send later. Up to{' '}
-        {String(MAX_WORK_DESCRIPTION)} characters.
+        {base === null ? '' : ` (version ${String(base.number)})`}. Work on the change may not start
+        until the homeowner approves it. Up to {String(MAX_WORK_DESCRIPTION)} characters.
       </p>
       {/* review m3: offered only while the form is empty, so it never replaces typed words */}
       {base === null || draft.text.trim() !== '' ? null : (

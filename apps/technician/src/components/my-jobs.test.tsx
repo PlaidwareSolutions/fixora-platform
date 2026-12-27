@@ -24,7 +24,7 @@ const card = (j: JobView, onVisitPage = false) =>
 describe('a job (FIX-TECH-020 D-4)', () => {
   it('shows trade, area and the homeowner windows in UTC; the request id only inside links', () => {
     const out = card(job());
-    expect(out).toContain('PLUMBING');
+    expect(out).toContain('>Plumbing</span>');
     expect(out).toContain('77406');
     expect(out).toContain('data-testid="job-zone">UTC</span>');
     expect(out).toContain('Sat, Jan 5, 2:00 PM</time> to ');
