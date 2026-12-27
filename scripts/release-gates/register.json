@@ -929,7 +929,7 @@
       "code": [
         {
           "file": "apps/homeowner/src/app/support/page.tsx",
-          "text": "<strong>Placeholder — not for release.</strong> Support contact details are being set up. If"
+          "text": "<Placeholder status=\"not-for-release\" />"
         }
       ]
     },
