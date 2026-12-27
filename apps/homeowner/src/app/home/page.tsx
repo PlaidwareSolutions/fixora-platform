@@ -7,6 +7,7 @@ import { Suspense, useEffect } from 'react';
 import { HomeSections } from '../../components/home/home-sections';
 import { Protected } from '../../components/protected';
 import { StateView } from '../../components/state-view';
+import { TourOffer } from '../../components/tour/tour-offer';
 import { useServices } from '../../lib/app-context';
 import { nextRoute } from '../../lib/onboarding';
 import { ROUTES } from '../../lib/routes';
@@ -38,6 +39,7 @@ function Home() {
   return (
     <div className="home">
       <h1 className="home-title">Your home</h1>
+      <TourOffer />
       <Suspense>
         <HomeSections />
       </Suspense>

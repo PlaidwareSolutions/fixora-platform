@@ -49,6 +49,7 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/sign-up',
   '/support',
   '/waitlist',
+  '/welcome',
 ] as const);
 
 /** The route of a path that matches no page (FIX-OBS-002's label for an unknown route). */

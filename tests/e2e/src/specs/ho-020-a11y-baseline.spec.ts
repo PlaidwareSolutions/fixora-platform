@@ -166,6 +166,13 @@ const SCREENS: readonly Screen[] = [
     announces: true,
   },
   {
+    page: '/welcome',
+    state: 'the first step',
+    persona: 'owner',
+    path: () => '/welcome',
+    marker: '[data-testid="tour"][data-step="1"]',
+  },
+  {
     page: '/services',
     state: 'an open case',
     persona: 'owner',

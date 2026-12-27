@@ -86,6 +86,7 @@ for (const how of ['page', 'browser'] as const) {
       `/history?property=${propertyId}`,
       '/waitlist',
       '/calendar',
+      '/welcome',
       '/notifications',
       '/account/privacy',
       '/account/preferences',

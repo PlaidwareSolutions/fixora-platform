@@ -249,6 +249,9 @@ function Account() {
                 {RECORD_WORDS.navLabel}
               </Row>
             ) : null}
+            <Row href={ROUTES.welcome} icon="route">
+              How Fixora works
+            </Row>
             <Row href={ROUTES.support} icon="support">
               Support
             </Row>

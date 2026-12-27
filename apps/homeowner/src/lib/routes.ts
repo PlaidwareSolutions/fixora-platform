@@ -23,6 +23,8 @@ export const ROUTES = Object.freeze({
   home: '/home',
   /** The home page with one of several homes chosen. */
   homeFor: (propertyId: string) => `/home?home=${encodeURIComponent(propertyId)}`,
+  /** How Fixora works, in four short steps: offered once on the home page, kept on the Account page. */
+  welcome: '/welcome',
   /** The open services of every home. */
   services: '/services',
   /** The visits of every home by day. */
