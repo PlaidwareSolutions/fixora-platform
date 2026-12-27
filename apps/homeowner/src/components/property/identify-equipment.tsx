@@ -44,6 +44,9 @@ export function IdentifyEquipment({
   const commands = useCommandBook(onSaved);
   const [values, setValues] = useState({ model: '', serial: '' });
   const [saves, setSaves] = useState(0);
+  // the item is read again after a save; until that arrives, `version` is the old one
+  const [lastVersion, setLastVersion] = useState(0);
+  const [tried, setTried] = useState(false);
   const [asked, setAsked] = useState(false);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
   const missing = FIELDS.filter(({ type }) => equipment.identifiers[type] === null);
@@ -60,7 +63,9 @@ export function IdentifyEquipment({
     setAsked(true);
     setNotice(undefined);
     if (typed.length === 0 || typed.some(({ type }) => errors[type] !== undefined)) return;
-    let expected = version;
+    setTried(true);
+    const start = Math.max(version, lastVersion);
+    let expected = start;
     for (const { type } of typed) {
       const value = values[type].trim();
       const outcome = await commands.run(type, `${String(expected)}|${value}`, (intent) =>
@@ -79,10 +84,11 @@ export function IdentifyEquipment({
           retryAfterMs: outcome.retryAfterMs,
         });
         // what was saved before this one is shown as saved; the rest stays in its field
-        if (expected !== version && outcome.state !== 'conflict') onSaved();
+        if (expected !== start && outcome.state !== 'conflict') onSaved();
         return;
       }
       expected = outcome.data.version;
+      setLastVersion(expected);
       setSaves((count) => count + 1);
       setValues((current) => ({ ...current, [type]: '' }));
     }
@@ -111,6 +117,7 @@ export function IdentifyEquipment({
         wanted={missing.map(({ type }) => type)}
         current={values}
         saved={saves}
+        nothingSaved={!tried}
         onUse={(numbers) => {
           setValues((current) => ({ ...current, ...numbers }));
         }}

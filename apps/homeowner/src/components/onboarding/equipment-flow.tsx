@@ -1,8 +1,8 @@
 'use client';
 
-import { isUuid } from '@fixora/api-client';
+import { type EquipmentResponse, isUuid } from '@fixora/api-client';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
@@ -17,7 +17,11 @@ import { usePropertyAccess } from '../../lib/onboarding-property/use-property-ac
 import { ROUTES } from '../../lib/routes';
 import { LabelPhoto } from '../label-photo/label-photo';
 import { StateView, type ViewState } from '../state-view';
-import { EquipmentStepView, type EquipmentValues } from './equipment-step-view';
+import {
+  EquipmentStepView,
+  type EquipmentValues,
+  type UnfinishedItem,
+} from './equipment-step-view';
 
 interface Notice {
   readonly state: ViewState;
@@ -26,13 +30,7 @@ interface Notice {
   readonly retryAfterMs?: number | undefined;
 }
 
-/** An item that is not finished: a corrected number goes to it, another system or type is another item. */
-interface Progress {
-  readonly signature: string;
-  readonly equipmentId: string | undefined;
-  /** What the server has recorded for it. */
-  readonly saved: { readonly model?: string; readonly serial?: string };
-}
+const NUMBERS = ['model', 'serial'] as const;
 
 /** `/property/onboard/equipment`: system, equipment, optional model and serial (FIX-HO-002 D5). */
 export function EquipmentFlow() {
@@ -54,7 +52,22 @@ export function EquipmentFlow() {
   const [equipmentNotice, setEquipmentNotice] = useState<Notice | undefined>(undefined);
   const [addedAny, setAddedAny] = useState(false);
   const [lastVersion, setLastVersion] = useState(0);
-  const [progress, setProgress] = useState<Progress | undefined>(undefined);
+  // an item that was added while one of its numbers could not be saved: everything goes to it until
+  // it is finished or the person says that they are adding another one
+  const [unfinished, setUnfinished] = useState<UnfinishedItem | undefined>(undefined);
+  /** Unfinished items, for the list at once: a new read could fail too, and take the form away. */
+  const [created, setCreated] = useState<readonly EquipmentResponse[]>([]);
+  // an item whose reply was lost may exist: the same request again answers with it, never with a second
+  const [asked, setAsked] = useState<{ kind: string; version: number } | undefined>(undefined);
+  /** Something failed for this item, so the page cannot know that nothing is saved. */
+  const [tried, setTried] = useState(false);
+  const [nothingTyped, setNothingTyped] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const restarted = useRef(false);
+  useEffect(() => {
+    if (restarted.current) heading.current?.focus();
+    restarted.current = false;
+  }, [unfinished]);
   // the label photo of one item: a new one after each item that was added
   const [round, setRound] = useState(0);
 
@@ -80,11 +93,20 @@ export function EquipmentFlow() {
       />
     );
 
-  const { twin } = access;
+  const known = new Set(access.twin.equipment.map((item) => item.equipment_id));
+  const twin = {
+    ...access.twin,
+    equipment: [
+      ...access.twin.equipment,
+      ...created.filter((item) => !known.has(item.equipment_id)),
+    ],
+  };
   const version = Math.max(lastVersion, twin.property.version);
-  const systemId = twin.systems.some((system) => system.system_id === values.systemId)
-    ? values.systemId
-    : (twin.systems[twin.systems.length - 1]?.system_id ?? '');
+  const systemId =
+    unfinished?.systemId ??
+    (twin.systems.some((system) => system.system_id === values.systemId)
+      ? values.systemId
+      : (twin.systems[twin.systems.length - 1]?.system_id ?? ''));
   const errors = {
     model: identifierError(values.model),
     serial: identifierError(values.serial),
@@ -126,27 +148,79 @@ export function EquipmentFlow() {
     recheck();
   };
 
+  /** The numbers the next press would save. */
+  const pending = NUMBERS.filter((type) => {
+    const value = values[type].trim();
+    return value !== '' && value !== unfinished?.saved[type];
+  });
+
+  const startAnother = (): void => {
+    setUnfinished(undefined);
+    setAsked(undefined);
+    setTried(false);
+    setNothingTyped(false);
+    setEquipmentNotice(undefined);
+    setValues((current) => ({ ...current, model: '', serial: '' }));
+    setRound((current) => current + 1);
+  };
+
   const addEquipment = async (): Promise<void> => {
     setEquipmentNotice(undefined);
+    setNothingTyped(unfinished !== undefined && pending.length === 0);
     if (errors.model !== undefined || errors.serial !== undefined || systemId === '') return;
-    const signature = `${systemId}|${values.equipmentCategory}`;
-    const known = progress?.signature === signature ? progress : undefined;
-    let equipmentId = known?.equipmentId;
-    let saved = known?.saved ?? {};
-    const running = { version };
+    if (unfinished !== undefined && pending.length === 0) return;
+    let item = unfinished;
+    let added: EquipmentResponse | undefined;
+    let running = version;
     const fail = (outcome: Parameters<typeof toNotice>[0]) => {
+      setTried(true);
       setEquipmentNotice(toNotice(outcome));
-      setProgress({ signature, equipmentId, saved });
+      setUnfinished(item);
+      const shown = added;
+      if (shown !== undefined) setCreated((before) => [...before, shown]);
     };
-    if (equipmentId === undefined) {
-      const expected = running.version;
+    if (item === undefined) {
+      const kind = `${systemId}|${values.equipmentCategory}`;
+      const expected = asked?.kind === kind ? asked.version : running;
+      const outcome = await commands.run('equipment', `${String(expected)}|${kind}`, (intent) =>
+        api.call('addEquipment', {
+          params: { propertyId },
+          body: equipmentPayload(expected, systemId, values.equipmentCategory),
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      );
+      if (!alive()) return;
+      if (!outcome.ok) {
+        // refused as out of date: it was not added, and the next press starts from the new version
+        setAsked(outcome.state === 'conflict' ? undefined : { kind, version: expected });
+        setValues((current) => ({ ...current, systemId }));
+        fail(outcome);
+        return;
+      }
+      setAsked(undefined);
+      running = Math.max(running, outcome.data.version);
+      setLastVersion(running);
+      added = outcome.data.equipment;
+      item = {
+        equipmentId: added.equipment_id,
+        systemId,
+        category: values.equipmentCategory,
+        saved: {},
+      };
+      setAddedAny(true);
+    }
+    const { equipmentId } = item;
+    for (const type of pending) {
+      const expected = running;
+      const value = values[type].trim();
       const outcome = await commands.run(
-        'equipment',
-        `${String(expected)}|${signature}`,
+        type,
+        `${String(expected)}|${equipmentId}|${value}`,
         (intent) =>
-          api.call('addEquipment', {
-            params: { propertyId },
-            body: equipmentPayload(expected, systemId, values.equipmentCategory),
+          api.call('identifyEquipment', {
+            params: { propertyId, equipmentId },
+            body: identifierPayload(expected, type, value),
             idempotencyKey: intent.idempotencyKey,
             correlationId: intent.correlationId,
           }),
@@ -156,36 +230,11 @@ export function EquipmentFlow() {
         fail(outcome);
         return;
       }
-      running.version = outcome.data.version;
-      setLastVersion(running.version);
-      equipmentId = outcome.data.equipment.equipment_id;
-      setAddedAny(true);
+      running = outcome.data.version;
+      setLastVersion(running);
+      item = { ...item, saved: { ...item.saved, [type]: value } };
     }
-    const target = equipmentId;
-    for (const type of ['model', 'serial'] as const) {
-      const value = values[type].trim();
-      if (value === '' || value === saved[type]) continue;
-      const expected = running.version;
-      const outcome = await commands.run(type, `${String(expected)}|${target}|${value}`, (intent) =>
-        api.call('identifyEquipment', {
-          params: { propertyId, equipmentId: target },
-          body: identifierPayload(expected, type, value),
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-      );
-      if (!alive()) return;
-      if (!outcome.ok) {
-        fail(outcome);
-        return;
-      }
-      running.version = outcome.data.version;
-      setLastVersion(outcome.data.version);
-      saved = { ...saved, [type]: value };
-    }
-    setProgress(undefined);
-    setValues((current) => ({ ...current, model: '', serial: '' }));
-    setRound((current) => current + 1);
+    startAnother();
     recheck();
   };
 
@@ -229,6 +278,14 @@ export function EquipmentFlow() {
       onAddSystem={() => void addSystem()}
       onAddEquipment={() => void addEquipment()}
       onFinish={finish}
+      unfinished={unfinished}
+      pending={pending}
+      nothingTyped={nothingTyped && pending.length === 0}
+      headingRef={heading}
+      onDifferentItem={() => {
+        restarted.current = true;
+        startAnother();
+      }}
       systemNotice={notice(systemNotice, () => void addSystem())}
       equipmentNotice={notice(equipmentNotice, () => void addEquipment())}
       labelPhoto={
@@ -237,7 +294,8 @@ export function EquipmentFlow() {
           propertyId={propertyId}
           wanted={['model', 'serial']}
           current={values}
-          saved={progress?.equipmentId === undefined ? '' : JSON.stringify(progress)}
+          saved={unfinished === undefined ? '' : JSON.stringify(unfinished)}
+          nothingSaved={!tried}
           onUse={(numbers) => {
             setValues((current) => ({ ...current, ...numbers }));
           }}

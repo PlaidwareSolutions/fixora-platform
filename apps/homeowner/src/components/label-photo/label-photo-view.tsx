@@ -128,9 +128,9 @@ export function LabelPhotoView({
   actions,
 }: {
   readonly phase: LabelPhase;
-  /** Numbers the person typed: they stay, and the panel says so before "Use these numbers". */
-  /** False once the form has saved anything: the panel then says nothing about it. */
+  /** False once the form has tried to save: the panel then says nothing about it. */
   readonly nothingSaved?: boolean;
+  /** Numbers the person typed: they stay, and the panel says so before "Use these numbers". */
   readonly typed?: Readonly<Partial<Record<LabelNumber, string | undefined>>>;
   readonly busy: boolean;
   readonly headingRef?: Ref<HTMLHeadingElement>;

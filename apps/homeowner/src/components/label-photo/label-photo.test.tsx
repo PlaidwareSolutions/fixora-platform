@@ -120,6 +120,7 @@ describe('where the photo is offered', () => {
         wanted={['model']}
         current={{}}
         saved={0}
+        nothingSaved
         onUse={nothing}
         onType={nothing}
       />

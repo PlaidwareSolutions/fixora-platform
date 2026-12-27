@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   FIXTURE_ADDRESS,
   FIXTURE_ZIPS,
+  type TestPrincipal,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -100,11 +101,8 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   expect(reports.some((text) => text.includes('property_created_viewed'))).toBe(true);
 });
 
-test('AC-07: after a number could not be saved, a corrected one goes to the item already added, never to a second one', async ({
-  page,
-  signInAs,
-}) => {
-  const owner = await signInAs('homeowner');
+/** The equipment step of a home with one system; a serial number `SN-BAD…` never reaches the server. */
+async function equipmentStep(page: Page, owner: TestPrincipal) {
   const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
   await api(owner, 'POST', `/properties/${propertyId}/systems`, {
     expected_version: 1,
@@ -126,56 +124,145 @@ test('AC-07: after a number could not be saved, a corrected one goes to the item
     }>(owner, 'GET', `/properties/${propertyId}/twin`);
     return twin.body.data?.equipment
       .map(({ category_key: kind, identifiers: { model, serial } }) =>
-        [kind, model, serial].join(' '),
+        [kind, model ?? '-', serial ?? '-'].join(' '),
       )
       .sort();
   };
   await page.goto(`/property/onboard/equipment?property=${propertyId}`);
-  const model = page.getByLabel('Model number (optional)');
-  const serial = page.getByLabel('Serial number (optional)');
-  const failed = page.locator('section.state');
-  const add = async () => {
-    await page.getByRole('button', { name: 'Add equipment' }).click();
+  return {
+    saved,
+    items,
+    model: page.getByLabel('Model number (optional)'),
+    serial: page.getByLabel('Serial number (optional)'),
+    kind: page.getByLabel('Type of equipment'),
+    system: page.getByLabel('System', { exact: true }),
+    list: page.getByTestId('added-list'),
+    press: (name: string) => page.getByRole('button', { name, exact: true }).click(),
+    unfinished: page.getByRole('heading', { name: 'Finish adding: Furnace' }),
+    fresh: page.getByRole('heading', { name: 'Add equipment', exact: true }),
   };
+}
 
-  await model.fill('FX-100');
-  await serial.fill('SN-BAD1');
-  await add();
-  await expect(failed).toBeVisible();
-  expect(await items()).toEqual(['furnace FX-100 ']);
-  // only the number that is missing goes out, and to the same item
-  await serial.fill('SN-201');
-  await add();
-  await expect(serial).toHaveValue('');
-  expect(await items()).toEqual(['furnace FX-100 SN-201']);
-  expect(saved).toEqual(['FX-100', 'SN-201']);
+test('AC-07: an item whose number could not be saved is shown as unfinished, and a corrected number goes to it', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const at = await equipmentStep(page, await signInAs('homeowner'));
+  await at.model.fill('FX-100');
+  await at.serial.fill('SN-BAD1');
+  await at.press('Add equipment');
+  await expect(at.unfinished).toBeVisible();
+  await expect(at.list).toContainText('Equipment: Furnace');
+  await expect(page.getByTestId('unfinished')).toContainText('Saved: model number FX-100.');
+  await expect(page.getByTestId('unfinished')).toContainText('Still to save: serial number.');
+  await expect(at.kind).toBeDisabled();
+  await expect(at.system).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add equipment' })).toHaveCount(0);
+  await checkAccessibility();
 
-  // the next one is another item; a number already saved for it may be corrected too
-  await model.fill('FX-200');
-  await serial.fill('SN-BAD2');
-  await add();
-  await expect(failed).toBeVisible();
-  await model.fill('FX-201');
-  await serial.fill('SN-202');
-  await add();
-  await expect(serial).toHaveValue('');
-  expect(await items()).toEqual(['furnace FX-100 SN-201', 'furnace FX-201 SN-202']);
+  // empty fields: the press says what to do, and changes nothing
+  await at.model.fill('');
+  await at.serial.fill('');
+  await at.press('Save the serial number');
+  await expect(
+    page.getByText('Type a number to save, or press “Add a different item”.'),
+  ).toBeVisible();
+  await expect(at.unfinished).toBeVisible();
+  expect(await at.items()).toEqual(['furnace FX-100 -']);
 
-  // another type is another item, also after a failure
-  await model.fill('FX-300');
-  await serial.fill('SN-BAD3');
-  await add();
-  await expect(failed).toBeVisible();
-  await page.getByLabel('Type of equipment').selectOption('air_conditioner');
-  await serial.fill('SN-203');
-  await add();
-  await expect(serial).toHaveValue('');
-  expect(await items()).toEqual([
-    'air_conditioner FX-300 SN-203',
-    'furnace FX-100 SN-201',
-    'furnace FX-201 SN-202',
-    'furnace FX-300 ',
+  // a system added in between moves nothing
+  await page.getByLabel('Kind of system').selectOption('plumbing');
+  await at.press('Add system');
+  await expect(at.list).toContainText('Plumbing');
+  await expect(at.unfinished).toBeVisible();
+  await expect(at.system.locator('option:checked')).toHaveText('Heating and cooling');
+  // only what is missing goes out, by the keyboard as well
+  await at.serial.fill('SN-201');
+  await page.keyboard.press('Enter');
+  await expect(at.fresh).toBeVisible();
+  await expect(at.serial).toHaveValue('');
+  await expect(at.kind).toBeEnabled();
+  expect(await at.items()).toEqual(['furnace FX-100 SN-201']);
+  expect(at.saved).toEqual(['FX-100', 'SN-201']);
+});
+
+test('AC-07: a number already saved for an unfinished item may be corrected', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await equipmentStep(page, await signInAs('homeowner'));
+  await at.model.fill('FX-200');
+  await at.serial.fill('SN-BAD2');
+  await at.press('Add equipment');
+  await expect(at.unfinished).toBeVisible();
+  await at.model.fill('FX-201');
+  await at.serial.fill('');
+  await expect(page.getByRole('button', { name: 'Save the model number' })).toBeVisible();
+  await at.serial.fill('SN-202');
+  await at.press('Save');
+  await expect(at.fresh).toBeVisible();
+  expect(await at.items()).toEqual(['furnace FX-201 SN-202']);
+});
+
+test("AC-07: another unit's numbers never land on the unfinished item: it is left as it is", async ({
+  page,
+  signInAs,
+}) => {
+  const at = await equipmentStep(page, await signInAs('homeowner'));
+  await at.model.fill('FX-300');
+  await at.serial.fill('SN-BAD3');
+  await at.press('Add equipment');
+  await expect(at.unfinished).toBeVisible();
+  await page.getByRole('button', { name: 'Add a different item' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(at.fresh).toBeFocused();
+  await expect(at.model).toHaveValue('');
+  await expect(at.serial).toHaveValue('');
+  await expect(page.locator('section.state')).toHaveCount(0);
+  await expect(at.list.getByText('Equipment: Furnace')).toHaveCount(1);
+  await at.model.fill('FX-301');
+  await at.serial.fill('SN-301');
+  await at.press('Add equipment');
+  await expect(at.list.getByText('Equipment: Furnace')).toHaveCount(2);
+  await expect(at.serial).toHaveValue('');
+  await at.kind.selectOption('air_conditioner');
+  await at.press('Add equipment');
+  await expect(at.list).toContainText('Air conditioner');
+  expect(await at.items()).toEqual([
+    'air_conditioner - -',
+    'furnace FX-300 -',
+    'furnace FX-301 SN-301',
   ]);
+});
+
+test('AC-07: an item that was added although the reply was lost is not added again, also after another system', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await equipmentStep(page, await signInAs('homeowner'));
+  let lose = true;
+  await page.route('**/api/v1/properties/*/equipment', async (route) => {
+    if (route.request().method() !== 'POST' || !lose) return route.continue();
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  await at.model.fill('FX-400');
+  await at.serial.fill('SN-400');
+  await at.press('Add equipment');
+  await expect(page.locator('section.state')).toBeVisible();
+  lose = false;
+  // the home has moved on without this page: the first try is refused and rereads, the second one counts
+  await page.getByLabel('Kind of system').selectOption('plumbing');
+  await at.press('Add system');
+  await expect(page.locator('section.state')).toHaveCount(2);
+  await at.press('Add system');
+  await expect(at.list).toContainText('Plumbing');
+  await at.kind.selectOption('air_conditioner'); // another type and back is still the same item
+  await at.kind.selectOption('furnace');
+  await at.press('Add equipment');
+  await expect(at.serial).toHaveValue('');
+  expect(await at.items()).toEqual(['furnace FX-400 SN-400']);
 });
 
 test('AC-07: skipping the equipment step writes nothing after the creation', async ({

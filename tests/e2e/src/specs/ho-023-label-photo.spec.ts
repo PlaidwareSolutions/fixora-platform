@@ -502,9 +502,9 @@ test('once one number is saved and the next one fails, the panel no longer says 
     },
   );
   const equipmentId = await furnace(at);
-  for (const [path, save] of [
-    [`/property/equipment/${equipmentId}?property=${at.propertyId}`, 'Save'],
-    [step(at.propertyId), 'Add equipment'],
+  for (const [path, save, again] of [
+    [`/property/equipment/${equipmentId}?property=${at.propertyId}`, 'Save', 'Save'],
+    [step(at.propertyId), 'Add equipment', 'Save the serial number'],
   ] as const) {
     reply = answer(READ);
     await visit(page, path);
@@ -521,7 +521,7 @@ test('once one number is saved and the next one fails, the panel no longer says 
     await page.getByRole('button', { name: 'Use these numbers' }).click();
     await expect(panel(page)).toContainText('Look twice at the serial number');
     await expect(page.getByText('Nothing is saved yet')).toHaveCount(0);
-    await page.getByRole('button', { name: save, exact: true }).click();
+    await page.getByRole('button', { name: again, exact: true }).click();
     if (save === 'Save') await expect(page.getByTestId('identify-equipment')).toHaveCount(0);
     else {
       await expect(page.getByLabel(/^Serial number/)).toHaveValue('');
@@ -534,6 +534,59 @@ test('once one number is saved and the next one fails, the panel no longer says 
     { model: 'NVC-3614A', serial: 'SYN24H0071938' },
     { model: 'NVC-3614A', serial: 'SYN24H0071938' },
   ]);
+});
+
+test('the next number is saved with the version of the first one, also before the page has read the item again', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  const equipmentId = await furnace(at);
+  await visit(page, `/property/equipment/${equipmentId}?property=${at.propertyId}`);
+  const reread = Promise.withResolvers<undefined>();
+  await page.route(`${API_ORIGIN}/api/v1/properties/*/equipment/*`, async (route) => {
+    if (route.request().method() === 'GET') await reread.promise;
+    await route.continue();
+  });
+  const form = page.getByTestId('identify-equipment');
+  await form.getByLabel('Model number').fill('FX-1');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByLabel('Model number')).toHaveValue('');
+  await form.getByLabel('Serial number').fill('SN-1');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByLabel('Serial number')).toHaveValue('');
+  await expect(page.locator('section.state')).toHaveCount(0);
+  expect(await numbers(at)).toEqual([{ model: 'FX-1', serial: 'SN-1' }]);
+  reread.resolve(undefined);
+  await expect(form).toHaveCount(0);
+});
+
+test('after a try whose reply was lost, the panel does not claim that nothing is saved', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  await reader(page, answer(READ));
+  await page.route(
+    `${API_ORIGIN}/api/v1/properties/*/equipment/*/identification`,
+    async (route) => {
+      if (route.request().method() === 'POST') await route.fetch(); // saved, and nobody hears of it
+      await route.abort('connectionreset');
+    },
+  );
+  const equipmentId = await furnace(at);
+  for (const [path, save] of [
+    [`/property/equipment/${equipmentId}?property=${at.propertyId}`, 'Save'],
+    [step(at.propertyId), 'Add equipment'],
+  ] as const) {
+    await visit(page, path);
+    await take(page);
+    await page.getByRole('button', { name: 'Use these numbers' }).click();
+    await expect(panel(page)).toContainText('Nothing is saved yet');
+    await page.getByRole('button', { name: save, exact: true }).click();
+    await expect(page.locator('section.state')).toBeVisible();
+    await expect(page.getByText('Nothing is saved yet')).toHaveCount(0);
+  }
 });
 
 test('switched off, the page says nothing about photos', async ({ page, signInAs }) => {
@@ -580,6 +633,18 @@ for (const look of [
     await check();
     await take(page);
     await expect(panel(page)).toHaveAttribute('data-phase', 'read');
+    await check();
+    // the item is added, its serial number is not: the unfinished item, with a long number
+    await page.route(
+      `${API_ORIGIN}/api/v1/properties/*/equipment/*/identification`,
+      async (route) => {
+        const second = route.request().postData()?.includes('SYN24H0071936') === true;
+        await (second ? route.abort('connectionreset') : route.continue());
+      },
+    );
+    await page.getByRole('button', { name: 'Use these numbers' }).click();
+    await page.getByRole('button', { name: 'Add equipment', exact: true }).click();
+    await expect(page.getByTestId('unfinished')).toContainText('W'.repeat(60));
     await check();
   });
 }

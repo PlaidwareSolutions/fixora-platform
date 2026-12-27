@@ -29,6 +29,7 @@ export function LabelPhoto({
   wanted,
   current,
   saved,
+  nothingSaved,
   onUse,
   onType,
 }: {
@@ -37,8 +38,10 @@ export function LabelPhoto({
   readonly wanted: readonly LabelNumber[];
   /** What the form's fields hold now. */
   readonly current: LabelNumbers;
-  /** Changes when the form has saved something: then the panel may not say that nothing is saved. */
+  /** Changes when the form has saved something: the numbers in it are no longer new. */
   readonly saved: string | number;
+  /** False after any attempt to save, also a failed one: its reply may be what was lost. */
+  readonly nothingSaved: boolean;
   readonly onUse: (numbers: LabelNumbers) => void;
   /** The person would rather type: the form puts them in its first number. */
   readonly onType: () => void;
@@ -54,7 +57,6 @@ export function LabelPhoto({
   /** What an earlier photo put in the form: the next one may replace it, unlike typed text. */
   const [filled, setFilled] = useState<LabelNumbers>({});
   const [seen, setSeen] = useState(saved);
-  const [atFirst] = useState(saved);
   const running = useRef<AbortController | undefined>(undefined);
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
@@ -234,7 +236,7 @@ export function LabelPhoto({
         {field(library, 'label-library', false)}
         <LabelPhotoView
           phase={shown}
-          nothingSaved={saved === atFirst}
+          nothingSaved={nothingSaved}
           typed={{ model: typed('model'), serial: typed('serial') }}
           busy={busy}
           headingRef={heading}
