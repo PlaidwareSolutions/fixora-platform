@@ -34,7 +34,8 @@ test.afterEach(async () => {
   await scriptSafety('unresolved');
 });
 
-const PLACEHOLDER = 'PLACEHOLDER (not for release)';
+const MARK = '(Placeholder)';
+const SAFETY_TEXT = 'If something feels unsafe';
 
 async function openStatusFromStartScreen(page: Page): Promise<void> {
   await page.goto('/diagnose');
@@ -76,15 +77,14 @@ test('AC-01, AC-03, AC-07: a ready result, reached by clicking from the progress
   const safety = page.getByTestId('result-safety');
   await expect(safety).toBeVisible();
   await expect(safety).toBeFocused();
-  await expect(page.getByTestId('result-safety-text')).toContainText(PLACEHOLDER);
-  await expect(page.getByTestId('result-label')).toContainText(PLACEHOLDER);
+  await expect(page.getByTestId('result-safety-text')).toContainText(MARK);
   await expect(page.getByTestId('result-label')).toContainText('preliminary');
-  await expect(page.getByTestId('result-recommendations')).toContainText(PLACEHOLDER);
-  await expect(page.getByTestId('result-confidence')).toContainText(PLACEHOLDER);
-  await expect(page.getByTestId('result-limitations')).toContainText(PLACEHOLDER);
-  await expect(page.getByTestId('result-next-step')).toContainText(PLACEHOLDER);
-  await expect(page.getByTestId('result-booking')).toContainText('booking');
-  await expect(page.getByTestId('result-reviewed')).toContainText(PLACEHOLDER);
+  await expect(page.getByTestId('result-recommendations')).toContainText('We have a result');
+  await expect(page.getByTestId('result-confidence')).toContainText('incomplete or wrong');
+  await expect(page.getByTestId('result-limitations')).toContainText(MARK);
+  await expect(page.getByTestId('result-next-step')).toContainText('contact support');
+  await expect(page.getByTestId('result-booking')).toContainText('can be booked');
+  await expect(page.getByTestId('result-reviewed')).toContainText('A person on our team');
   // the safety instruction is the first content after the heading, in document order
   const order = await page
     .getByTestId('result-page')
@@ -94,10 +94,10 @@ test('AC-01, AC-03, AC-07: a ready result, reached by clicking from the progress
   expect(order.indexOf('result-safety')).toBeLessThan(order.indexOf('result-label'));
   expect(order.indexOf('result-safety')).toBeLessThan(order.indexOf('result-recommendations'));
   // no price, range or estimate; no booking or close or do-it-yourself control
-  // the decision ids in the placeholder's closing sentence are references, not figures
+  // the emergency number is the one figure the draft holds
   const text = (await page.getByTestId('result-page').innerText())
     .replace(/Last updated.*\n?/, '')
-    .replace(/\(OD-[A-Z0-9, -]*\)/g, '');
+    .replace('call 911', 'call');
   expect(text).not.toMatch(/[$€£]|\d|\b(price|estimate|quote|cost)\b/i);
   await expect(page.getByTestId('result-page').getByRole('button')).toHaveCount(0);
   await checkAccessibility();
@@ -130,7 +130,7 @@ test('AC-02: a case closed with safety guidance shows the stop alone, with no li
   await expect(stop).toBeVisible();
   await expect(stop).toHaveAttribute('role', 'alert');
   await expect(stop).toBeFocused();
-  await expect(stop.getByTestId('safety-notice')).toContainText(PLACEHOLDER);
+  await expect(stop.getByTestId('safety-notice')).toContainText('We cannot continue');
   for (const absent of ['result-page', 'result-safety', 'result-booking', 'result-next-step']) {
     await expect(page.getByTestId(absent)).toHaveCount(0);
   }
@@ -165,7 +165,7 @@ test('AC-04: insufficient evidence is a normal page with the way back to capture
   await page.goto(`/diagnose/result?case=${caseId}`);
   const notReady = page.getByTestId('result-not-ready');
   await expect(notReady).toHaveAttribute('data-step', 'MORE_EVIDENCE');
-  await expect(page.getByTestId('result-not-ready-text')).toContainText(PLACEHOLDER);
+  await expect(page.getByTestId('result-not-ready-text')).toContainText(MARK);
   await expect(page.getByTestId('result-not-ready').getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('result-page')).toHaveCount(0);
   await checkAccessibility();
@@ -260,8 +260,8 @@ test('AC-05, AC-06: another household reads nothing; offline keeps the last resu
     window.dispatchEvent(new Event('online'));
   });
   await expect(page.getByTestId('status-stale')).toBeVisible();
-  await expect(page.getByTestId('result-safety-text')).toContainText(PLACEHOLDER);
-  await expect(page.getByTestId('result-label')).toContainText(PLACEHOLDER);
+  await expect(page.getByTestId('result-safety-text')).toContainText(MARK);
+  await expect(page.getByTestId('result-label')).toContainText('preliminary');
   await checkAccessibility();
   // Back online, the screen re-reads on `online` by itself, so the refresh can remove the
   // Try again button between Playwright's actionability check and the click; the click is a
@@ -350,7 +350,8 @@ test('observability: events carry a closed state and nothing else; no result con
   expect(has('diagnostic_result_next_step', 'support')).toBe(true);
   for (const line of lines) {
     expect(line).not.toContain(caseId);
-    expect(line).not.toContain(PLACEHOLDER);
+    expect(line).not.toContain(MARK);
+    expect(line).not.toContain(SAFETY_TEXT);
     expect(line).not.toContain(principal.token);
   }
   // the case id is the one identifier in an address; nothing about the result is

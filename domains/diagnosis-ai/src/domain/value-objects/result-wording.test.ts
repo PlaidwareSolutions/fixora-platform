@@ -9,9 +9,9 @@ import {
 } from './result-wording.js';
 
 /**
- * FIX-HO-007, amendment A-45: the governed result wording. The placeholder invents no content: every
- * text says it is not for release, claims nothing about what was assessed and holds no figure, and
- * a release composition refuses it.
+ * FIX-HO-007, amendment A-45 and the owner decision of 2026-12-26: the draft result
+ * wording reads as the finished product, claims nothing about what was assessed and holds no figure
+ * but the emergency number, and a release composition refuses it.
  */
 const set = placeholderResultWording();
 const TEXTS = [
@@ -35,14 +35,22 @@ describe('the placeholder result wording', () => {
     expect(set.recommendation_texts).toEqual([]);
   });
 
-  test('every text says it is a placeholder that is not for release', () => {
+  test('the safety and the limits sentences carry the one mark, and no text describes itself', () => {
     expect(TEXTS).toHaveLength(8);
-    for (const text of TEXTS) expect(text).toMatch(/^PLACEHOLDER \(not for release\):/);
+    expect(TEXTS.filter((text) => text.endsWith(' (Placeholder)'))).toEqual([
+      set.limitations_notice,
+      set.safety_instruction,
+    ]);
+    for (const text of TEXTS) {
+      expect(text.replace(/ \(Placeholder\)$/, '')).not.toMatch(
+        /placeholder|for release|counsel|supplied by|\bOD-/i,
+      );
+    }
   });
 
   test('holds no figure, no time and no claim that anything was checked or is safe', () => {
     for (const text of TEXTS) {
-      const sentence = text.replace(/\(OD-[A-Z0-9, -]*\)/, '');
+      const sentence = text.replace('call 911', 'call');
       expect(sentence).not.toMatch(/\d|\$/);
       expect(sentence).not.toMatch(/\b(minute|hour|day|week|second)s?\b/i);
       // round 4, decision 3: no wording implies the safety answers were assessed

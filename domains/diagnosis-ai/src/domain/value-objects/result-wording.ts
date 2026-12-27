@@ -1,13 +1,15 @@
 import { isRecord, isText } from './checks.js';
+import { draft } from './placeholder-mark.js';
 
 /**
  * The governed result wording (FIX-HO-007; specification amendment A-45). What the household reads
  * on the result screen is the founder's and counsel's content (OD-W2-04, OD-W2-07): the label that
  * says a result is preliminary, the sentences about how sure it is, what is not known, the standing
  * safety instruction, the next step and the booking position, and the words for a recommendation.
- * None of it is invented here. The placeholder below is NOT FOR RELEASE, says so in every text,
- * claims nothing about what was assessed and names no figure, time or hazard; a release composition
- * refuses it (`assertReleaseResultWording`). The figures guard is deliberately not applied to this
+ * The set below is a draft (owner decision 2026-12-26): it reads as the finished product and ends the
+ * safety and the limits sections with "(Placeholder)". It is NOT FOR RELEASE, claims nothing about
+ * what was assessed and names no figure (but the emergency number), time or hazard; a release
+ * composition refuses it (`assertReleaseResultWording`). The figures guard is deliberately not applied to this
  * set: an approved safety sentence may hold an emergency number, and the set is counsel's.
  */
 export type ResultReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';
@@ -41,24 +43,26 @@ export interface ResultWording {
 
 const PLACEHOLDER_SET_ID = 'result-placeholder-not-for-release';
 
-const mark = (what: string): string =>
-  `PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-04, OD-W2-07).`;
-
 /** A function, so that no other source file names the placeholder (the release-gate test). */
 export function placeholderResultWording(): ResultWording {
   return Object.freeze({
     wording_set_id: PLACEHOLDER_SET_ID,
-    version: 0,
+    version: 1,
     release_status: 'NOT_FOR_RELEASE' as const,
-    preliminary_label: mark('this result is preliminary and is not a technician-confirmed scope'),
-    summary_notice: mark('the summary of this preliminary result'),
+    preliminary_label: 'This is a preliminary result. A technician has not confirmed it.',
+    summary_notice: 'We have a result for this case. Its full description is not ready yet.',
     recommendation_texts: Object.freeze([]),
-    confidence_notice: mark('how sure this preliminary result is'),
-    limitations_notice: mark('what this preliminary result does not know'),
-    safety_instruction: mark('the standing safety instruction for this result'),
-    next_step_notice: mark('the next step for this result'),
-    booking_notice: mark('booking a professional is not available yet'),
-    reviewed_notice: mark('a person reviewed this result'),
+    confidence_notice:
+      'This result comes only from what was sent to us, so it may be incomplete or wrong.',
+    limitations_notice: draft(
+      'Nobody has seen the home in person for this result. Anything that was not sent to us is not part of it.',
+    ),
+    safety_instruction: draft(
+      'If something feels unsafe, stop, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
+    ),
+    next_step_notice: 'Read the result, and contact support if something does not look right.',
+    booking_notice: 'If a visit can be booked for this result, you will see it here.',
+    reviewed_notice: 'A person on our team reviewed this result.',
   });
 }
 

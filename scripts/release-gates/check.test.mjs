@@ -125,6 +125,30 @@ describe('the unfinished wording of the homeowner app, in this repository', () =
   });
 });
 
+describe("the server's draft wording of a diagnosis, in this repository", () => {
+  it('still blocks release: every draft set and the mark itself are found', () => {
+    const out = [];
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => {} });
+    const { open, stale } = JSON.parse(out.join('\n'));
+    assert.equal(code, 1);
+    const found = open.find(({ id }) => id === 'RG-11').found.map(({ file }) => file);
+    const set = 'domains/diagnosis-ai/src/domain/value-objects/';
+    for (const name of [
+      'intake-questions',
+      'capture-requirements',
+      'result-wording',
+      'status-wording',
+      'placeholder-mark',
+    ]) {
+      assert.ok(found.includes(`${set}${name}.ts`), name);
+    }
+    assert.deepEqual(
+      stale.filter(({ file }) => file?.startsWith(set)),
+      [],
+    );
+  });
+});
+
 describe('release gate check', () => {
   it('lists every open gate, exits 1, and keeps the permanent refusal apart', () => {
     const result = runJson();
@@ -159,6 +183,7 @@ describe('release gate check', () => {
     ['a new undecided value', "export const WINDOW = unresolved('OD-X-01');"],
     ['a new refusing stand-in', 'port: refusingTaxPort,'],
     ['new placeholder wording', 'const text = `Placeholder wording for the receipt`;'],
+    ['a draft sentence with the quiet mark', '<p>Contact us here. (Placeholder)</p>'],
     ['a new deferred decision', "status: 'deferred',"],
     ['a new list nobody configured', 'taxCodes: deps.taxCodes ?? UNCONFIGURED,'],
     ['a new refusal until approval', 'throw new AppError(TAX_TEXT_NOT_APPROVED);'],
