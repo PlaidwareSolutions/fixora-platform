@@ -16,6 +16,11 @@ import {
 import { takesFocus } from '../booking/booking-views';
 
 const noop = () => undefined;
+// G-HO-009-1: written out, not imported, so a changed sentence fails here
+const CANCEL_FREE =
+  'You can cancel until your technician is on the way, and you are not charged for it.';
+const CANCEL_VISIT_ONLY = 'This cancels the visit only: your request stays open.';
+const CANCEL_CLOSED = 'This visit can no longer be cancelled here.';
 const W = { startsAt: '2030-03-01T15:00:00.000Z', endsAt: '2030-03-01T17:00:00.000Z' };
 const PRICE =
   /\$|\bprice|\bcost|\bestimate|\bquote|\bpay(ment|ing)?\b|\bfee\b|\bcharge|\bdeposit|\bfree\b|\bbill|\binvoice|\brefund/i;
@@ -100,6 +105,17 @@ describe('the appointment panel (FIX-HO-009)', () => {
     expect(c.match(/Another reason/g)).toHaveLength(1);
     expect(reasonLabel('toString')).toBe('Another reason');
     expect(reasonLabel('__proto__')).toBe('Another reason');
+  });
+  it('says before the send that cancelling is not charged until the technician is on the way, and what it cancels (G-HO-009-1)', () => {
+    const form = panel(model('scheduled'), 'cancel');
+    expect(form).toContain(`${CANCEL_FREE} ${CANCEL_VISIT_ONLY}`);
+    expect(form.indexOf(CANCEL_FREE)).toBeLessThan(form.indexOf('cancel-send'));
+    for (const o of OUTCOMES) {
+      // from "on the way" on: the promise is gone, and the screen says why the button is
+      const html = panel(model(o), 'cancel');
+      expect(html.includes(CANCEL_FREE), o).toBe(o === 'scheduled');
+      expect(html.includes(CANCEL_CLOSED), o).toBe(o === 'enroute' || o === 'arrived');
+    }
   });
   it('announces pending and confirmed in a polite status region that exists beforehand', () => {
     expect(panel(model('scheduled'))).toMatch(
@@ -237,7 +253,7 @@ describe('action refusals', () => {
 });
 
 describe('no price or payment word', () => {
-  it('in any state', () => {
+  it('in any state, but for the one sentence that a cancellation is not charged (G-HO-009-1)', () => {
     const pages = [
       ...OUTCOMES.flatMap((o) => [
         panel(model(o)),
@@ -247,7 +263,7 @@ describe('no price or payment word', () => {
       ...(['limit', 'time', 'state', 'unavailable', 'other'] as const).map((k) =>
         renderToStaticMarkup(<ActionRefusalView kind={k} onBack={noop} />),
       ),
-    ].map((h) => h.replace(/<[^>]*>/g, ' '));
+    ].map((h) => h.replace(/<[^>]*>/g, ' ').replace(CANCEL_FREE, ''));
     for (const text of pages) expect(PRICE.test(text), text).toBe(false);
   });
 });
