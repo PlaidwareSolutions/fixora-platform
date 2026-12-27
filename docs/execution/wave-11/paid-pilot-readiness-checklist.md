@@ -209,10 +209,10 @@ The register in `docs/progress/COFOUNDER_DEVELOPMENT_PROGRESS.md`; the timing in
 | FD-09 | Quality suspension thresholds (before scaled supply) | Owner | blocking | Open; whether the pilot needs it is OD-W11-13 |
 | FD-10 | Review window and payout release (before payments) | Owner | blocking | Open. A testing rule is in use (OD-W6-07 A); B is due before the paid pilot |
 | FD-11 | Who is the merchant (before payment design) | Owner; CPA; counsel | blocking | Decided as an option (round 18); follow-ups F-1 to F-6 are due before real money, including who carries a lost dispute |
-| FD-12 | Fee, minimum price, cancellation, refund (before paid pilot) | Owner | blocking | The 15% fee, its proportional refund and blocking a quote below the minimum are decided; the minimum and cancellation rules are open |
+| FD-12 | Fee, minimum price, cancellation, refund (before paid pilot) | Owner | blocking | The 15% fee, its proportional refund and blocking a quote below the minimum are decided; cancelling free until the technician is on the way is decided (2026-12-26); the minimum price is a placeholder only, and the later cancellation fee is open |
 | FD-13 | Warranty and insurance wording (before launch) | Counsel | blocking | Rule decided (round 19); wording and the guarantee question are open. RG-18 |
 | FD-14 | Retention, deletion, consent (before beta) | Counsel | blocking | Rules decided; F-1, counsel's review, is due before the beta, and F-3 before the paid pilot |
-| FD-15 | Support hours and incident people (before pilot) | Owner | blocking | Open. RG-20 |
+| FD-15 | Support hours and incident people (before pilot) | Owner | blocking | Open. An incident opens a staff case (2026-12-26); hours, names and paging are open. RG-20 |
 | FD-16 | Day 100, 200 and 300 targets (before launch) | Owner | blocking | Open; whether the pilot is "launch" is OD-W11-13 |
 | FD-17 | Funding after Day 300 (later) | Owner | not checked | Not due before the pilot; nothing to read |
 
@@ -354,7 +354,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
-| Z-1 | G-COM-002-9: a payer can stay on hold after an unclear customer record | Engineering | blocking | "Blocks live keys". A staff command exists for test money. Still open: the sandbox run, nothing found after 23 hours, and two different answers, which no command settles |
+| Z-1 | G-COM-002-9: a payer can stay on hold after an unclear customer record | Engineering | blocking | "Blocks live keys". A staff command exists for test money. Still open: the sandbox run, nothing found after 23 hours, and two different answers, which no command settles: the payer or the company then stays held until an engineer acts. Since G-COM-002-28 that also happens when the first answer arrives during a repeat and differs |
 | Z-2 | G-COM-002-10: a payout the provider never confirms | Engineering | met | Built and merged (FIX-COM-002 plan, Part 13) |
 | Z-3 | G-COM-002-11: no new sign-up link for a contractor whose link lapsed | Engineering | blocking | Due before real payouts. Staff can make a new one for test money. Still open: the Stripe adapter withholds the call, and the sandbox run |
 | Z-4 | G-COM-002-12: a disputed payout can drop out of sight | Owner; engineering | blocking | "Blocks live keys"; one question waits for the owner |
@@ -432,7 +432,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-77 | G-COM-002-25: a refused refund that is later reported as declined can never be asked for again | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". What real Stripe sends is not known |
 | Z-78 | G-COM-002-26: a refund is still sent when the payment becomes disputed after staff asked for it | Engineering | blocking | Built, its own pull request. To be marked met when it merges. "Blocks live keys". A dispute reported after the send cannot be stopped |
 | Z-79 | G-COM-002-27: a charge can land on a job that was taken back during the call, and nobody is told | Engineering | blocking | "Blocks live keys". An item must be opened. Until then staff must notice it, and need two partial refunds to give everything back. Not built |
-| Z-80 | G-COM-002-28: a second, different customer record or company account can go unnoticed when the server stops at the wrong moment | Engineering | blocking | "Blocks live keys". Reproduced in review. No money moves. Not built |
+| Z-80 | G-COM-002-28: a second, different customer record or company account can go unnoticed when the server stops at the wrong moment | Engineering | blocking | "Blocks live keys". No money moves. Built on its branch, not merged: the second one is kept and a person is told, also after a stop. Still open: an answer that never reached Fixora's database; a record staff saw by looking and then did not confirm; a first answer that is kept but that no page shows (register) |
 | Z-81 | OD-COM-002-06: one person can receive a company's setup address and later release its payouts | Owner | blocking | To be answered before live keys. Today one administrator role holds both permissions. Making a new setup address (G-COM-002-11 a) gives one person more chances to receive one |
 | Z-82 | G-COM-005-21: a charge tried twice with different fees, and made after all, cannot be recorded | Engineering | blocking | "Blocks live keys". The contractor is not paid until the fee Stripe really took is read. No wrong amount is recorded |
 | Z-83 | G-COM-005-23: a payout the provider was too busy for stays stuck when whoever released it also asked for a check of its disputes, or closed an item about one | Engineering | blocking | "Blocks live keys". No money moves. The runbook says how to avoid it. No way out is built |
@@ -446,7 +446,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn could never release its payout | Engineering | blocking | "Blocks live keys". Built for test money. Still needed: a way out for a refund Stripe was too busy to take or that was sent twice, and a page button for a declined one |
 | Z-92 | G-COM-005-29: a hold whose answer and report disagree, or whose request number was already used, has no way out | Engineering | blocking | "Blocks live keys". Reproduced. No money moves; the homeowner cannot enter another card, and the alert stays open. Not built |
 | Z-95 | G-COM-005-32: a payout that failed cannot be paid again when Stripe's report beat its answer to the repeat | Engineering | blocking | "Blocks live keys". Retry refuses for good although every attempt answered. No money moves twice; the contractor waits |
-| Z-96 | G-OPS-004-9: a recorded incident, such as an injury, reaches no person | Owner | blocking | Recording one tells nobody and opens no case. What follows an incident is the founder's to decide (OD-RISK-007-02). Not built |
+| Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case that the staff home names first (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built |
 
 ## 14. Refusals that stay
 

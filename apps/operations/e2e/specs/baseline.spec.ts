@@ -107,9 +107,15 @@ async function typeFirst(page: Page, row: ScreenRow): Promise<void> {
 }
 
 /** The record's own text (D-7). None would make every check for it pass on nothing. */
-function recordOf(row: ScreenRow): readonly string[] {
+function recordOf(row: ScreenRow): { shown: readonly string[]; secret: readonly string[] } {
   expect(row.recordText, `${row.page} names text of its record`).not.toHaveLength(0);
-  return row.recordText;
+  const pairs = row.recordText.map((text) =>
+    typeof text === 'string' ? { sent: text, shown: text } : text,
+  );
+  return {
+    shown: pairs.map(({ shown }) => shown),
+    secret: [...new Set(pairs.flatMap(({ sent, shown }) => [sent, shown]))],
+  };
 }
 
 /** The state has arrived and nothing is still being read. */
@@ -194,6 +200,12 @@ for (const row of SCREENS) {
     }) => {
       const seen = record(page);
       const stubs = await openReady(page, row);
+      // the mark of the test version: once, and read without opening anything (rule R-1)
+      const mark = page.getByTestId('r1-notice');
+      await expect(mark).toHaveCount(row.page === '/ops' ? 0 : 1);
+      if (row.page !== '/ops') {
+        await expect(mark.getByText('Test version: do not use with real data')).toBeVisible();
+      }
       await expectAccessible(page, 'ready');
       await expectKeyboard(page);
       await expectReflow(page);
@@ -205,13 +217,13 @@ for (const row of SCREENS) {
       const cookies = (await page.context().cookies()).map((cookie) => cookie.value);
       const { permissions } = (row.me.body as { data: { permissions: string[] } }).data;
       const main = await page.locator('main').innerText();
-      const recordText = recordOf(row);
-      for (const text of recordText) expect(main, 'the record is on the page').toContain(text);
+      const texts = recordOf(row);
+      for (const text of texts.shown) expect(main, 'the record is on the page').toContain(text);
       const secrets = [
         ...stubs.issuedJwts,
         ...cookies,
         ...permissions,
-        ...recordText,
+        ...texts.secret,
         'session-token-test',
         'staff@example.test',
       ];
@@ -251,7 +263,7 @@ for (const row of SCREENS) {
     }) => {
       const stubs = await stub(page, row.me);
       stubs.handler = row.handler();
-      const recordText = recordOf(row);
+      const texts = recordOf(row);
       const nonces = new Set<string>();
       for (let visit = 0; visit < 2; visit += 1) {
         const response = await page.goto(row.path);
@@ -268,7 +280,7 @@ for (const row of SCREENS) {
         expect(headers['x-robots-tag']).toBe('noindex, nofollow');
         const document = (await response?.text()) ?? '';
         expect(document).toContain('<html');
-        for (const text of recordText) expect(document.includes(text), text).toBe(false);
+        for (const text of texts.secret) expect(document.includes(text), text).toBe(false);
         await expect(heading(page, 'Sign in to continue')).toBeVisible();
       }
       expect(nonces.size, 'a nonce of its own for every response').toBe(2);
@@ -746,7 +758,7 @@ test('when the other change removes the action, the focus goes to the refusal an
   // the panel of the same name on another record is not owed that focus
   await page.getByRole('link', { name: 'Back to the claims' }).click();
   await page
-    .getByRole('form', { name: 'Open a claim by identifier' })
+    .getByRole('form', { name: 'Open a claim by reference' })
     .getByRole('textbox')
     .fill(claimId(2));
   await page.getByTestId('open-by-id').click();

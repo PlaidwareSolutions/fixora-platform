@@ -1312,6 +1312,30 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   await checkAccessibility();
 });
 
+test('H-5: the provider answers between the two reads of one refresh: the page still reads the decline by itself', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  // the status was read before the answer (WAITING), the payment after it (every request resolved)
+  const stub = await install(page, {
+    payment: toRaise(),
+    afterRaise: { requests: ['RESOLVED', 'RESOLVED'], raise: 'WAITING' },
+  });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-raise-ask').click();
+  const raise = page.getByTestId('payment-raise');
+  await expect(raise).toHaveAttribute('data-standing', 'WAITING');
+  stub.payment = {
+    ...toRaise(),
+    version: 4,
+    requests: ['RESOLVED', 'RESOLVED'],
+    raise: 'NOT_RAISED',
+  };
+  await expect(raise).toHaveAttribute('data-standing', 'NOT_RAISED', { timeout: 15_000 });
+  await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
+});
+
 test('H-5: an offer that is out of date: the refusal is a changed payment, the page reads again and sends nothing more', async ({
   page,
   signInAs,

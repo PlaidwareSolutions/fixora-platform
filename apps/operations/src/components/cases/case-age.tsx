@@ -3,8 +3,8 @@
 import { ageText } from '../../lib/cases/case-age';
 import type { CaseAge } from '../../lib/cases/case-age';
 import type { CaseRead } from '../../lib/cases/use-case-data';
-import { when } from '../review/labels';
 import { CaseNotice } from './case-notice';
+import { Fact, Loading, When } from '../blocks';
 
 /**
  * The time since the case was opened (FIX-OPSW-013 D-1 to D-3; OD-W8-05 B): the server's own measure, with
@@ -15,26 +15,34 @@ import { CaseNotice } from './case-notice';
 export function CaseAgeSection({ age }: { readonly age: CaseRead<CaseAge> }) {
   const { state } = age;
   return (
-    <section aria-labelledby="case-age-title" data-section="case-age" aria-busy={age.busy}>
+    <section
+      className="card"
+      aria-labelledby="case-age-title"
+      data-section="case-age"
+      aria-busy={age.busy}
+    >
       <h2 id="case-age-title">Time since opened</h2>
-      {state.phase === 'loading' ? <p role="status">Reading the time since opened.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the time since opened.</Loading> : null}
       {state.phase === 'failed' ? <CaseNotice refusal={state.refusal} withAction={false} /> : null}
       {state.phase === 'ready' ? (
         <>
           {state.stale === undefined ? null : (
             <CaseNotice refusal={state.stale} withAction={false} />
           )}
-          <dl>
-            <dt>Since opened</dt>
-            <dd data-testid="case-age">{ageText(state.data.age_seconds)}</dd>
-            <dt>Opened</dt>
-            <dd>{when(state.data.opened_at)}</dd>
-            <dt>Measured by the server</dt>
-            <dd data-testid="case-age-measured">{when(state.data.measured_at)}</dd>
+          <dl className="facts">
+            <Fact label="Since opened" testId="case-age">
+              {ageText(state.data.age_seconds)}
+            </Fact>
+            <Fact label="Opened">
+              <When iso={state.data.opened_at} />
+            </Fact>
+            <Fact label="Measured" testId="case-age-measured">
+              <When iso={state.data.measured_at} />
+            </Fact>
           </dl>
           <p className="hint">
-            Counted by the server from when the case was opened, whatever its state now. No goal for
-            this time has been set, so nothing is marked as late.
+            Counted from when the case was opened, whatever its state now. No goal for this time has
+            been set, so nothing is marked as late.
           </p>
         </>
       ) : null}

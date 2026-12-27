@@ -297,6 +297,7 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 - **Question.** How do queues refresh?
 - **Options.** (A) SSE notices through `@fixora/platform-realtime` that say "something changed", followed by an authoritative refetch; a reconnect always refetches; no polling interval is invented. (B) Polling at an interval the plan names. (C) Manual refresh only.
+- **One exception, 2026-12-26 (the lead).** The staff home reads its queue counts again about every 60 seconds while it is in view, so that a new incident is seen (`docs/implementation/G-OPS-004-10-plan.md` D-7). The interval is an engineering figure, not a response time. Every other staff screen stays without a timer.
 - **Engineering recommendation.** A (FIX-OPSW-001 D7 already refused a timer as "an invented figure").
 - **Placeholder (superseded by the adoption; kept for the record).** C.
 - **Follow-up, not blocking, no owner question now (2026-12-25, review of #863).** A server notice for payment reads would let the payment's page read again by itself after "Check with the provider". Until then the page says to press Refresh.
@@ -1073,15 +1074,22 @@ Raised by `docs/implementation/FIX-OPS-006-plan.md` (2026-12-02). No founder, le
 - **Recommended option taken under the part-owner's standing instruction;** the owner may reopen.
 - **Older complaints** get no case by themselves (plan section 4).
 
-### G-OPS-004-9 A recorded incident reaches no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
+### G-OPS-004-9 A recorded incident reached no person (founder; safety; links OD-RISK-007-02, OD-W5-14, FD-15)
 
-- **Gap.** Staff record an incident, for example an injury during a job. Nobody is told and no queue shows it. It is found only by its work order or its own id.
-- **Why it is not built.** OD-RISK-007-02 ("What follows an open incident", founder) is open and blocks "an incident queue". No approved queue or case kind takes an incident.
-- **What does not decide it.** OD-W5-14 (founder, round 17) says "no consequence, eligibility effect or notification follows". The complaint placeholder OD-W6-15 uses the same words, and there a staff case is read as none of the three (G-OPS-004-8).
-- **Question.** Should recording an incident open a case for staff?
-- **Options.** (A) Yes, in the existing `SAFETY` queue. (B) Yes, in a queue of its own. (C) No: an incident stays a record, and a claim or a complaint carries the follow-up (today's rule, and the recommendation of OD-RISK-007-02 for the alpha).
-- **Engineering recommendation.** A, before real customers. It changes the earlier recommendation, so it is not taken without the founder. A case would still set no severity, no response time and no consequence. A needs no migration; B needs one for its queue.
-- **Until then.** A person who must act on an incident has to be told by hand. Staff can open a `SAFETY` case about the work order (`createOpsCase`). A claim that names the incident also opens a case, but it holds the payout.
+- **Decided 2026-12-26 (a part-owner): a case, yes.** The queue was not named; option A, the engineering recommendation, is used. An injury or safety incident alerts staff on the staff screens and opens a case (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answer 2).
+- **Gap.** Staff record an incident, for example an injury during a job. Nobody was told and no queue showed it.
+- **Remedy (built, `docs/implementation/G-OPS-004-9-plan.md`; HIGH review pending).** Each incident opens one case in the existing `SAFETY` queue. The case holds the incident's id and nothing else about it. It sets no severity, no response time and no consequence.
+- **The options were.** (A) A case in the existing `SAFETY` queue. (B) A case in a queue of its own. (C) No case: an incident stays a record.
+- **On the screens the answer is met** (`docs/implementation/G-OPS-004-10-plan.md`; HIGH review pending): an open incident case comes before all others in its queue, says "Urgent: incident", and is named at the top of the staff home until somebody takes it. Treating every incident as urgent is engineering's reading.
+- **Away from the screens it is not:** nobody is paged (G-OPS-004-10).
+- **Older incidents** get no case by themselves (plan section 4).
+
+### G-OPS-004-10 Nobody is paged for an incident (founder; safety; possible spend; links OD-W8-05, OD-W11-09, FD-15)
+
+- **Gap.** The answer of 2026-12-26 asks for staff to be alerted right away. The staff screens now put an open incident first (`docs/implementation/G-OPS-004-10-plan.md`), but they only reach a person who looks at them. No email, text message or on-call page for staff is approved or built.
+- **An open home page shows it within about a minute.** The worker opens the case, and live notices do not cross from the worker to the API (G-OPSW-014-1), so the home reads its queues again about every 60 seconds while it is in view. A page in a hidden tab, and a computer nobody looks at, show nothing.
+- **Needed from the owner.** Who is told, at which hours and by which channel. A paid paging service is a cost. A severity scale is OD-RISK-007-02.
+- **Until then.** During any real job, a named person has to check the staff home, and whoever records an incident has to tell that person directly.
 
 ## 31. Raised at planning: FIX-OPSW-009 (complaint/claim workbench, Part 1: claims; Part 2: complaints and incidents)
 
@@ -1175,6 +1183,7 @@ Plan: `docs/implementation/FIX-OPSW-014-plan.md`. OD-W8-20 A is adopted (notices
 
 - **Gap.** The notifier is process-local (FIX-API-006 D7). A case the worker's intake opens or links, or a command another API replica served, sends no notice to this process's streams.
 - **What would close it.** The Redis fan-out behind the same port, with the API's Redis connection, in its own change.
+- **Weighs less for incidents since 2026-12-26.** The worker opens every incident case, so its notice does not reach an open home page. The staff home therefore reads its queues again about every 60 seconds (G-OPS-004-10); the queue page and the case do not.
 - **Placeholder (as built).** Such a change is seen at the next `sync` (every reconnect, at the latest when the stream's lifetime ends), on Refresh, on focus and on `online`.
 
 ### G-OPSW-014-2 Live refresh is off until an environment sets its three stream values (owner; plan D-2)

@@ -12,8 +12,8 @@ import {
   POLICY_BLOCKED,
   POLICY_REVIEW_REQUIRED,
   POLICY_SOURCE_UNAVAILABLE,
-  POLICY_UNRESOLVED,
   noActiveVersionError,
+  undecidedVersionError,
 } from './errors.js';
 import { MAX_POLICY_SNAPSHOT_BYTES, frozenJsonCopy, jsonBytes } from './json.js';
 import type { PolicyScope, PolicySource } from './source.js';
@@ -178,11 +178,12 @@ export async function evaluatePolicy<P extends ParameterSpec>(
     throw sourceUnavailable(source, `returned a version that ${reading.reason}`);
   }
   if (reading.kind === 'unresolved') {
-    throw new AppError(POLICY_UNRESOLVED, {
-      cause: new Error(
+    throw undecidedVersionError(
+      reading.version,
+      new Error(
         `policy "${definition.name}" version "${reading.version}" awaits ${reading.decisions.join(', ')}`,
       ),
-    });
+    );
   }
 
   const result: unknown = definition.evaluate(context, reading.values);
