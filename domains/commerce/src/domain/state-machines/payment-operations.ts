@@ -893,7 +893,11 @@ export function openDispute(
     ) {
       return ALREADY_APPLIED;
     }
-    assertMove(payment, operation);
+    // G-COM-005-5: one more dispute of a payment already `DISPUTED` moves no state
+    const further = (
+      PAYMENT_CHILD_OPERATION_STATES.openFurtherDispute as readonly string[]
+    ).includes(payment.state);
+    if (!further) assertMove(payment, operation);
     if (input.captures.length === 0) throw precondition('NO_CAPTURE');
     const amount = requireAmount(input.amount, payment.currency, operation, 'amount');
     if (compare(amount, capturedAmount(payment, input.captures)) > 0) {
@@ -901,7 +905,7 @@ export function openDispute(
     }
     const disputed = requireFactAmount(fact, amount);
     return Object.freeze({
-      ...move(payment, operation, fact),
+      ...(further ? keep(payment) : move(payment, operation, fact)),
       dispute: Object.freeze({
         amount: disputed,
         providerReference: input.providerReference,

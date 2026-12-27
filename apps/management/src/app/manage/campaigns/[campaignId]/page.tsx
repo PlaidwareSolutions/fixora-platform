@@ -30,12 +30,16 @@ export default function CampaignPage() {
   return (
     <CampaignsOnly>
       {campaignId === undefined ? (
-        <>
+        <section className="empty">
+          <span className="icon-chip" data-icon="search" aria-hidden="true" />
           <h1>That is not a campaign link</h1>
-          <p>
-            <Link href="/manage/campaigns">All campaigns</Link>
-          </p>
-        </>
+          <p>The address may be mistyped or cut short.</p>
+          <div className="actions">
+            <Link className="button" href="/manage/campaigns">
+              All campaigns
+            </Link>
+          </div>
+        </section>
       ) : (
         <CampaignScreen key={campaignId} campaignId={campaignId} />
       )}

@@ -29,7 +29,7 @@ import {
   resolvePaymentCall,
 } from './calls.js';
 import { registerPaymentProviders } from './providers.js';
-import { observeProviderFact, readPayeeStatus } from './reads.js';
+import { observeProviderFact, readChargeDisputes, readPayeeStatus } from './reads.js';
 import { type CaptureInput, MUTATING_OPERATIONS, type MutatingOperation } from './ports.js';
 import { COMPLETE_CALL_SQL, INSERT_CLAIM_SQL, LOCK_CALL_SQL, READ_CALL_SQL } from './sql.js';
 import {
@@ -343,6 +343,7 @@ describe('only registered providers are ever called (review C2)', () => {
       getPaymentStatus: () => Promise.resolve({ found: true }),
       getPayoutStatus: () => Promise.resolve({ found: true }),
       getPayeeStatus: () => Promise.resolve({ status: 'ACTIVE', occurredAt: AT }),
+      listDisputes: () => Promise.resolve({ complete: true, disputes: [] }),
     };
     const database = { transaction: () => Promise.reject(new Error('no statement')) } as never;
     const pair = { provider: 'scripted', gateway: shaped, payouts: shaped } as never;
@@ -361,6 +362,9 @@ describe('only registered providers are ever called (review C2)', () => {
       ),
     ).rejects.toThrow(TypeError);
     await expect(readPayeeStatus(pair, { payeeReference: 'acct_1' }, CONTEXT)).rejects.toThrow(
+      TypeError,
+    );
+    await expect(readChargeDisputes(pair, { disputedReference: 'pi_1' }, CONTEXT)).rejects.toThrow(
       TypeError,
     );
     // a copy of registered providers is not registered

@@ -27,13 +27,16 @@ import {
 import type { CaseRead } from '../../lib/cases/use-case-data';
 import { caseCopy } from '../../lib/cases/refusals';
 import { isListed } from '../../lib/reason-codes';
+import { readableCode } from '../../lib/words';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
 import { SupportReference } from './case-notice';
-import { shortRef, when } from '../review/labels';
+import { whenText } from '../../lib/words';
+import { shortRef } from '../review/labels';
 import { ReasonSelect } from '../reason-select';
 import type { CaseContext } from './case-forms';
+import { Coded, Loading, When } from '../blocks';
 
 /**
  * The manual actions of a case (FIX-OPSW-011 D-1 to D-7): what the server recorded, and propose,
@@ -82,7 +85,7 @@ function typedFields(draft: string): Readonly<Record<string, string>> {
  * able to check it against the credential workbench.
  */
 const targetText = (action: OpsManualActionView): string =>
-  `${action.target_type} ${
+  `${readableCode(action.target_type)} ${
     kindEntry(action.action_kind)?.targetLabel === undefined
       ? shortRef(action.target_id)
       : action.target_id
@@ -157,20 +160,22 @@ export function ProposeForm({
   // is ever sent with another
   return (
     <ProposeKind key={entry.kind} context={context} view={view} entry={entry}>
-      <label htmlFor="propose-kind">Kind</label>
-      <select
-        id="propose-kind"
-        value={entry.kind}
-        onChange={(event) => {
-          setPicked(event.target.value);
-        }}
-      >
-        {kinds.map((k) => (
-          <option key={k.kind} value={k.kind}>
-            {k.label}
-          </option>
-        ))}
-      </select>
+      <div className="field">
+        <label htmlFor="propose-kind">Kind</label>
+        <select
+          id="propose-kind"
+          value={entry.kind}
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        >
+          {kinds.map((k) => (
+            <option key={k.kind} value={k.kind}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+      </div>
     </ProposeKind>
   );
 }
@@ -202,10 +207,10 @@ function ProposeKind({
   const targetId = named ? (typed.target ?? '') : view.case.subject_id;
   const targetValid = !named || isRecordId(targetId);
   const input = recordedInputOf(entry, typed);
-  const caseSubject = `${view.case.subject_type} ${shortRef(view.case.subject_id)}`;
+  const caseSubject = `${readableCode(view.case.subject_type)} ${shortRef(view.case.subject_id)}`;
   const subject = named
     ? // a typed target is shown whole: it is the only place the person can check what they typed
-      `${entry.targetType} ${targetValid ? targetId : ''}`
+      `${readableCode(entry.targetType)} ${targetValid ? targetId : ''}`
     : `${caseSubject}, the record this case is about`;
   const recorded =
     input === undefined || entry.input.length === 0
@@ -243,28 +248,30 @@ function ProposeKind({
       {children}
       {named ? (
         <>
-          <label htmlFor="propose-target">{entry.targetLabel}</label>
-          <input
-            id="propose-target"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            value={typed.target ?? ''}
-            aria-describedby="propose-target-hint"
-            onChange={(event) => {
-              setField('target', event.target.value);
-            }}
-          />
+          <div className="field">
+            <label htmlFor="propose-target">{entry.targetLabel}</label>
+            <input
+              id="propose-target"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={typed.target ?? ''}
+              aria-describedby="propose-target-hint"
+              onChange={(event) => {
+                setField('target', event.target.value);
+              }}
+            />
+          </div>
           <p className="hint" id="propose-target-hint">
-            The identifier as the credential workbench shows it, for a credential of {caseSubject}.
-            The server decides whether it may be changed.
+            The reference as the credential workbench shows it, for a credential of {caseSubject}.
+            Fixora decides whether it may be changed.
           </p>
         </>
       ) : (
-        <p className="hint">On {subject}.</p>
+        <p className="hint wide">On {subject}.</p>
       )}
       {entry.input.map((field) => (
-        <div key={field.name}>
+        <div key={field.name} className="field">
           <label htmlFor={`propose-input-${field.name}`}>{field.label}</label>
           <input
             id={`propose-input-${field.name}`}
@@ -307,7 +314,7 @@ function ActionSteps({
           reportAs="authorize"
           reports={STARTED_REPORTS}
           title={`Authorize "${label}" (${ref})`}
-          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, the server refuses the person who proposed it.`}
+          statement={`Authorize "${label}" on ${targetText(action)}, with the reason ${action.reason_code}.${recordedSentence(action)} Where a second person is required, Fixora refuses the person who proposed it.`}
           send={() => authorizeAction(context.deps, context.caseId, action.id, action.version)}
           done={() => `"${label}" is authorized. It waits to be executed.`}
         />
@@ -319,7 +326,7 @@ function ActionSteps({
           reportAs="execute"
           reports={EXECUTION_REPORTS}
           title={`Execute "${label}" (${ref})`}
-          statement={`Execute "${label}" on ${targetText(action)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} The server calls the owning domain once; its answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
+          statement={`Execute "${label}" on ${targetText(action)}.${recordedSentence(action)} ${kindEntry(action.action_kind)?.changes ?? ''} Fixora asks for it once; it can still be refused. The answer is shown when the case is read again. This needs a sign-in from the last 15 minutes.`}
           send={() => executeAction(context.deps, context.caseId, action.id, action.version)}
           done={() =>
             `"${label}" was sent to the owning domain. Its answer is shown below once it is known.`
@@ -348,9 +355,13 @@ export function ManualActionsSection({
     state.phase === 'ready' ? state.data.manual_actions : [],
   );
   return (
-    <section aria-labelledby="manual-actions-title" data-section="manual-actions">
+    <section
+      className="card deeds"
+      aria-labelledby="manual-actions-title"
+      data-section="manual-actions"
+    >
       <h2 id="manual-actions-title">Manual actions</h2>
-      {state.phase === 'loading' ? <p role="status">Reading the manual actions.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the manual actions.</Loading> : null}
       {state.phase === 'failed' ? (
         <p
           className="notice"
@@ -365,14 +376,14 @@ export function ManualActionsSection({
       {state.phase === 'ready' ? (
         <>
           {state.data.manual_actions.length === 0 ? (
-            <p>No manual action has been proposed on this case.</p>
+            <p className="nothing-yet">No manual action has been proposed on this case.</p>
           ) : (
-            <ol data-testid="manual-actions">
+            <ol className="plain-rows" data-testid="manual-actions">
               {state.data.manual_actions.map((a) => (
                 <li key={a.id} data-manual-action={a.id} data-state={a.state}>
                   <p>
                     <strong>{kindLabel(a.action_kind)}</strong> ({shortRef(a.id)}) on{' '}
-                    <code>{targetText(a)}</code>, reason <code>{a.reason_code}</code>
+                    {targetText(a)}, reason <Coded code={a.reason_code} />
                   </p>
                   {recordedInputText(a).length === 0 ? null : (
                     <p data-testid="action-input">
@@ -382,15 +393,15 @@ export function ManualActionsSection({
                   <p data-testid="action-state">{ACTION_STATE_TEXT[a.state]}</p>
                   {a.outcome_code === null ? null : (
                     <p>
-                      Outcome: <code>{a.outcome_code}</code>
+                      Outcome: <Coded code={a.outcome_code} />
                     </p>
                   )}
-                  <p>
-                    Proposed by {shortRef(a.proposed_by_user_id)}, {when(a.proposed_at)}
+                  <p className="row-note">
+                    Proposed by {shortRef(a.proposed_by_user_id)}, <When iso={a.proposed_at} />
                     {a.authorized_by_user_id === null || a.authorized_at === null
                       ? ''
-                      : `; authorized by ${shortRef(a.authorized_by_user_id)}, ${when(a.authorized_at)}`}
-                    {a.finished_at === null ? '' : `; finished ${when(a.finished_at)}`}
+                      : `; authorized by ${shortRef(a.authorized_by_user_id)}, ${whenText(a.authorized_at)}`}
+                    {a.finished_at === null ? '' : `; finished ${whenText(a.finished_at)}`}
                   </p>
                   {context === undefined ? null : (
                     // a re-read that moves the action is a new panel: no confirmation survives it

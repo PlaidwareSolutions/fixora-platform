@@ -19,7 +19,7 @@ describe('the insurance views (FIX-CON-006)', () => {
   it('shows the status and the expiry exactly as the server sent them (AC-01)', () => {
     const markup = renderToStaticMarkup(<InsuranceRows records={[base]} />);
     expect(markup).toContain('data-status="SUBMITTED"');
-    expect(markup).toContain('expires 2031-02-03');
+    expect(markup).toContain('expires Feb 3, 2031');
     expect(markup).not.toMatch(/Verified|approve|<button/i);
   });
 
@@ -46,7 +46,9 @@ describe('the insurance views (FIX-CON-006)', () => {
         records={[{ ...base, status: 'REJECTED', decision_reason_code: 'DOCUMENT_UNREADABLE' }]}
       />,
     );
-    expect(rejected).toContain('<code>DOCUMENT_UNREADABLE</code>');
+    expect(rejected).toContain(
+      'data-code="DOCUMENT_UNREADABLE">Reason: Document unreadable</span>',
+    );
     const stale = renderToStaticMarkup(
       <InsuranceRows records={[{ ...base, status: 'VERIFYING', decision_reason_code: 'STALE' }]} />,
     );
@@ -91,6 +93,22 @@ describe('the insurance views (FIX-CON-006)', () => {
     expect(markup).toContain('Policy number');
     expect(markup).toContain('Policy starts on');
     expect(markup).toContain('The list of required credentials has not been published yet');
+    // FIX-CON-005 D-5: no code is suggested
+    expect(markup).not.toMatch(/<datalist| list=/);
     expect(markup).not.toMatch(/minimum|coverage|limit/i);
+  });
+
+  it('a renewal repeats the code of its own record, as words, and does not ask for it', () => {
+    const markup = renderToStaticMarkup(
+      <RecordInsuranceForm
+        pending={false}
+        renewalCode="GENERAL_LIABILITY"
+        onSubmit={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(markup).toContain('<h2>Renew General liability insurance</h2>');
+    expect(markup).not.toContain('name="code"');
+    expect(markup).toContain('Cancel');
   });
 });

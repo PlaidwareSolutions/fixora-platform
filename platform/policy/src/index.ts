@@ -47,4 +47,6 @@ export {
   POLICY_BASIS_NO_ACTIVE_VERSION,
   isNoActiveVersion,
   noActiveVersionError,
+  undecidedVersionError,
+  undecidedVersionOf,
 } from './errors.js';

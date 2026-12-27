@@ -23,7 +23,7 @@ import { createIntakeFlow, intakeUrl } from '../../lib/diagnose/flow';
 import { createGuard } from '../../lib/diagnose/guard';
 import { type OutcomeView, caseStatusLabel } from '../../lib/diagnose/outcome';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
-import { pickerItems } from '../../lib/property-dashboard/views';
+import { openHomes, pickerItems } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { useLoad } from '../../lib/use-server';
 import { Protected } from '../protected';
@@ -89,7 +89,6 @@ function StartScreen() {
   const flow = useFlow();
   const guard = useRef(createGuard());
   const preselected = useSearchParams().get('property');
-  const linked = preselected !== null && isUuid(preselected) ? preselected : '';
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
@@ -97,7 +96,11 @@ function StartScreen() {
     (correlationId) => api.call('listProperties', { correlationId }),
     'properties',
   );
-  const properties = result.phase === 'success' ? result.data.properties : undefined;
+  const every = result.phase === 'success' ? result.data.properties : undefined;
+  const properties = every === undefined ? undefined : openHomes(every);
+  const archived =
+    every?.some((one) => one.property_id === preselected && one.status === 'ARCHIVED') === true;
+  const linked = preselected !== null && isUuid(preselected) && !archived ? preselected : '';
   const none = properties?.length === 0 && linked === '';
   useEffect(() => {
     // a homeowner with no home is sent to onboarding (Alternative Flows)

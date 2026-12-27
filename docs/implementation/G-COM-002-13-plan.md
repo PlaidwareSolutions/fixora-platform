@@ -55,7 +55,7 @@ A report says a contractor's $400 payout failed. Stripe's own answer to the same
 - **During a rollout a person could be told twice, in one narrow case.** A new instance saves an answer and stops before comparing it. An old instance then handles that request and tells a person, but it knows no mark. If the person closes the item before the new sweep runs, the sweep opens a second one. Nothing is sent and no money moves. It ends when the last old instance stops.
 - **A later report keeps its own item.** When a report disagrees with what another report applied, and the call's own answer disagrees too, a person can get one item for each. They are two statements of the provider.
 - A request that is still open, with an answer that agrees, is left to the sweep of open requests. More than ten pages of those would hide later answers until they are settled.
-- Customer-record and onboarding calls move no money and are not kept here (G-COM-002-9, G-COM-002-11).
+- Customer-record and onboarding calls move no money and are not kept here (G-COM-002-9, G-COM-002-11). *Since G-COM-002-28 a second, different record or account is kept in the same table.*
 
 ## 6. Together with a held second request (G-COM-002-14, pull request #803)
 

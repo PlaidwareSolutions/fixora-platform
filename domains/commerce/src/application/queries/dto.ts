@@ -3,6 +3,7 @@ import type { ClosedCallFinding, ClosedCallRead } from '@fixora/platform-payment
 
 import type {
   Dispute,
+  DisputeCheck,
   FeeSplitRecord,
   Payment,
   PaymentAuthorization,
@@ -131,6 +132,17 @@ export interface DisputeDto {
   readonly resolved_at: string | null;
 }
 
+/**
+ * G-COM-005-5: what the provider showed when staff last asked for every dispute of the payment. Only
+ * `ALL_WON` lets its payout go; any other finding says why not. Never a provider reference.
+ */
+export interface DisputeCheckDto {
+  readonly finding: string;
+  /** False once a later report took an `ALL_WON` away, and for every other finding. */
+  readonly allows_payout: boolean;
+  readonly checked_at: string;
+}
+
 /** FIX-OPSW-008: a payout of the payment, enough to find it; `getPayoutAsStaff` has the rest. */
 export interface PaymentPayoutDto {
   readonly id: string;
@@ -147,6 +159,8 @@ export interface StaffPaymentDto extends PaymentDto {
   readonly intents: readonly IntentDto[];
   readonly reconciliation_items: readonly ReconciliationItemDto[];
   readonly disputes: readonly DisputeDto[];
+  /** Null when nobody asked. */
+  readonly dispute_check: DisputeCheckDto | null;
   readonly payouts: readonly PaymentPayoutDto[];
   /** True when the payment has more payouts than the answer lists. */
   readonly payouts_truncated: boolean;
@@ -179,6 +193,7 @@ export interface StaffPaymentFacts extends PaymentFacts {
   /** By the item's id. */
   readonly itemSubjects: ReadonlyMap<string, ReconciliationItemSubject>;
   readonly disputes: readonly Dispute[];
+  readonly disputeCheck: (DisputeCheck & { readonly stands: boolean }) | null;
   readonly paymentPayouts: readonly Payout[];
   readonly payoutsTruncated: boolean;
   /** What the provider answered to each intent, by its operation id. */
@@ -333,6 +348,14 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
         }),
       ),
     ),
+    dispute_check:
+      facts.disputeCheck === null
+        ? null
+        : Object.freeze({
+            finding: facts.disputeCheck.finding,
+            allows_payout: facts.disputeCheck.stands,
+            checked_at: iso(facts.disputeCheck.startedAt),
+          }),
     payouts: Object.freeze(
       facts.paymentPayouts.map((p) =>
         Object.freeze({

@@ -11,7 +11,7 @@ import type { TechnicianStatus } from './offer';
  */
 export type Window = TechnicianAvailabilityResponse['windows'][number];
 
-/** The contract's bound on the list (`SetAvailabilityRequest.windows.maxItems`). */
+/** The contract's bound on the list (`OverrideAvailabilityRequest.windows.maxItems`). */
 export const MAX_WINDOWS = 200;
 
 /** Not after the end of onboarding: a rejected or inactive technician gets no work. */

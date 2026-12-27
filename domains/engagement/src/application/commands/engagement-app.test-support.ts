@@ -86,10 +86,10 @@ export function newWorld(
     readonly promotionalDelivery?: PromotionalDeliveryMode;
     /** FIX-ENG-007 D-4 step 5: absent, the policy is undecided (`null`). */
     readonly promotionalPolicy?: PromotionalContactPolicyPort;
-    /** FIX-ENG-007 Part B: the unsubscribe links, the opt-out port, the email channel and address. */
+    /** FIX-ENG-007 Part B: the unsubscribe links, the opt-out port, the email channel, address and switch-on. */
     readonly extra?: Pick<
       EngagementApplicationDeps,
-      'unsubscribeLinks' | 'marketingOptOut' | 'emailChannel' | 'deliveryAddress'
+      'unsubscribeLinks' | 'marketingOptOut' | 'emailChannel' | 'deliveryAddress' | 'emailSwitchOn'
     >;
   } = {},
 ): World {

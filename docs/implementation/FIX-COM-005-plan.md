@@ -378,7 +378,7 @@ Tier HIGH. OD-W6-07 option A already says a payout with an open dispute is not e
 | E-5 | A refused or mistaken report | It moves nothing and a person gets one item, as before. The payout is refused while that item is open; when a staff member closes it with a reason (`ResolveReconciliationItem`, audited) the payout can be evaluated again. A report the provider declines is no dispute and never stops a payout. A report whose outcome is unknown (it states no amount) may be a real dispute, so it does stop the payout until its item is closed |
 | E-6 | ADR-0019 PC-7 | The fact is still rebuilt only by `restoreRecordedWebhookFact`, from its one caller, and only with the platform receipt. It now also gives back the stage and the charge the webhook stated |
 | E-7 | Lock order | The sweep takes the kept fact, then the payment. No path takes them the other way round |
-| E-8 | Refunds | `RefundPayment` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `DISPUTE_REPORTED`) while a report names the charge and is not joined. **Usually** the next run joins it and the payment is `DISPUTED`, from which no refund is allowed. **No receipt, or five failures:** the payment stays `CAPTURED`, and refunds wait until a staff member closes the item. **A report the rules refuse:** the sweep concludes it, so refunds are allowed again from then on, while the payout stays refused until the item is closed. Corrected after the third review |
+| E-8 | Refunds | `RefundPayment` is refused (`COMMERCE_PRECONDITION_NOT_MET`, `DISPUTE_REPORTED`) while a report names the charge and is not joined. **Usually** the next run joins it and the payment is `DISPUTED`, from which no refund is allowed. **No receipt, or five failures:** the payment stays `CAPTURED`, and refunds wait until a staff member closes the item. **A report the rules refuse:** the sweep concludes it, so refunds are allowed again from then on, while the payout stays refused until the item is closed. Corrected after the third review. **Superseded 2026-12-25 (G-COM-002-26):** such a report refuses refunds too until its item is closed |
 | E-9 | A sweep that fails | A failure on a kept dispute is recorded (`commerce.provider_event_fact_sweep_failures`, migration 0149) and the next run tries again. **A failure counts only when no counted one is within 30 minutes of it**, before or after, so five take at least two hours when the workers' clocks agree, and at least one hour when two clocks disagree (corrected 2026-12-24, review of #744), and one failure recorded by a clock that was ahead cannot stop the count, and neither a short outage nor two runs at once can use them up; the dispute is still tried on every run. At the fifth, a person gets an item on the payment. Every other kind of fact keeps its limit of one attempt |
 | E-10 | No receipt | The dispute is never applied. The payment gets an item, and E-5 holds the payout until it is closed |
 | E-11 | An item of its own kind (third review) | A dispute Fixora could not record (E-9 at the limit, E-10) opens `DISPUTE_NOT_RECORDED`, not `PROVIDER_FACT_REFUSED`: the dispute may be real. Staff close it only after seeing at the provider that no dispute of the charge is open (`docs/runbooks/payment-dispute-item.md`). The kind is added to `RECONCILIATION_EXCEPTION_CREATED` version 1, as earlier kinds were. **Closing the item can still free the payout of a real dispute:** nothing checks the closer's word; since G-COM-005-4 another person must release |
@@ -544,6 +544,69 @@ At the chosen provider no webhook reports a declined capture (`verifier.ts` maps
 Two findings from the breaking. The payment lock at the send was first held by no test, so an exact one was added. In R-5 the match by payment is not caught when removed: every report joined to the payment also names an attempt or its hold. It is kept as a second line.
 
 **Not proven.** What the chosen provider really does with a second capture on the same hold (G-COM-005-11): every provider answer here is scripted or an example written by hand.
+
+## Disputes that the reports cannot settle (G-COM-005-5, G-COM-005-8, 2026-12-24, its own pull request)
+
+Tier HIGH. **For test money only.** The rule is the amendment of 2026-12-24 in `docs/04-domains/07-commerce.md` with this name. Three rules in it are lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24, not a separate answer; they are looked at again before live keys: the provider's current record may outrank older or same-second reports, only through a staff check (E-24, E-25); whoever asked is refused the release (E-26); test money only.
+
+| ID | Topic | Decision |
+| --- | --- | --- |
+| E-22 | A second dispute | `openDispute` accepts a payment already `DISPUTED` and keeps its state (`openFurtherDispute`). Item and events are those of any dispute |
+| E-23 | An update that says it is closed | The Stripe adapter reads `won`, `lost` and `warning_closed` on an update as the closing (ADR-0021 SC-6, note of 2026-12-24) |
+| E-24 | The check | `CheckPaymentDisputes`: asked in the request, read after the commit, recorded under the payment's lock in `commerce.dispute_checks` (append only). New port read `listDisputes`; a list is complete only when read to its end |
+| E-25 | What a check outranks | Only the reports it saw. The row keeps when the read started and how many reports from before it were known. A report received later is judged by itself; one received earlier and saved later makes the check no longer stand |
+| E-26 | Two people | `closedDisputeItem` also counts whoever asked for any check whose finding was recorded. Read at the release, the retry, the repeat and the start again, and just before the call |
+| E-27 | A report that refuses a payout tells a person | Also when it is a second closing dated before the first. After a check, one rule (`checkStands`, the payout's own): an item is opened when the check stood without the report and does not with it, also for a report that agrees with the win but was saved late. If the report comes in while the provider is being read, there is no check yet to compare: the finding is then `NOT_READ`, which the person who asked reads (review of #826). The staff view answers `allows_payout` from the same rule. A report that names a recorded dispute and no known charge is joined to its payment |
+| E-28 | No event for a check | Nothing outside Commerce acts on it. The ask is audited (`payment.dispute.check`), the finding is on the staff view |
+
+**Order of the locks.** The read runs in no transaction. The finding is recorded under the payment's row lock, which every dispute report joined to a payment takes before its event is inserted (G-COM-005-3).
+
+**Limits.**
+
+- A dispute the provider lists whose report never arrives stays `UNKNOWN_DISPUTE`; only a report can record it.
+- A replayed key reads nothing again, and a process that stops after the commit loses the read. Staff ask again with a new key.
+- A report that arrives after the last check before the call cannot stop that call.
+- A payout withheld by that last check stays `RELEASE_PENDING` until staff start it again (`StartPayoutAgain`, G-COM-005-9), under the same dispute rules.
+- Not run against the Stripe sandbox. Both register entries stay open for that and block live keys.
+- The button is on the staff payment page (FIX-OPSW-008, its own pull request).
+
+**Tests.** `dispute-facts.integration` ("G-COM-005-5: a second dispute, and the staff check of every dispute", real PostgreSQL, scripted provider) unless named otherwise.
+
+| Asked for | Test |
+| --- | --- |
+| A second dispute: recorded, and all must be won | "a second dispute is recorded beside the first ..."; "a second dispute that was lost ..."; "an update of an open second dispute ..." |
+| A changed outcome, or an update at the second of the win, ends through the check | "a changed outcome ends through the check ..."; "... ends through the check" (three forms) |
+| A report while the provider is being read | "a report received while the provider is being read" (four forms) |
+| A report between the check and the release | "a report between the check and the release" (three forms); "a report received before the check and saved after it ..." |
+| A payout refused after a check: somebody is always told (review of #826) | "a report during the read ..." (two); "a report that agrees ..., received before the check and saved after its finding" (two forms); "the first closing of a dispute, received before the check ..."; "the sweep joins a report the check had seen", and "... had not seen"; "a report being saved while the finding is made ..." |
+| Asked again just before the payout is sent | "... between the release and the call to the provider: nothing is sent" (three forms) |
+| Two checks at once | "two checks at once: the one that started last decides ..." |
+| Never paid twice | "one payout is sent after a check, and a second release is refused" |
+| A list with more than one page, one that changes, one that fails | `payments-stripe/adapter.test`, "listDisputes" |
+| A dispute Fixora does not know | the findings other than `ALL_WON`, each refused and shown to staff; `payout-eligibility.test`, "disputeCheckFinding" |
+| No provider reference shown | "no provider reference in the staff view, the audit row or the log" |
+| Who may ask | "who may ask ..."; `apps/api` `commerce-matrix.integration` |
+| The route asks only after its commit, and nobody can send a finding | `apps/api` `routes/commerce.test`, "G-COM-005-5" |
+
+**Broken by hand (45), one at a time, each restored.** The first 36: 34 were caught at once. Nine more after the review of #826, all caught.
+
+- In the rule: a second dispute refused; one win enough; another dispute's reports counted; any finding stands; a report the check did not see; a later report not judged, of an uncovered dispute, of any stage, or not recorded; the same instant counted as before; the check ignored; an open item ignored; an unknown dispute, a missing one, an empty list, an unread list or a loss ignored.
+- In the command: the payer or a member of the paid company may ask; the version not compared; any payment state; no audit row; a failed read keeps the older answer; a part of a list used; whoever asked may release; the first check decides instead of the last.
+- In the reports: one that names only its dispute not joined; a late one after a check, or a second closing, silent; another dispute's reports compared.
+- In the adapter: a long list read once; a dispute listed twice accepted; only the first page read; any inquiry status taken as closed; a list that never ends accepted; the status of an update dropped.
+
+- After the review: the finding made without the payment's lock; a dispute's provider ignored; the finding not corrected for a report during the read; a person told although the payout was refused already; the closing of a win silent; every report counted as seen; the time of the receipt replaced by now; `allows_payout` from the finding alone; the judged report counted twice in the sweep.
+
+Of the first 36, two were not caught at first: another dispute's reports compared, and any inquiry status taken as closed. A test was added for each, and the same break is caught now.
+
+**Joined with the later payout commands (2026-12-25).** No rule of the check changed. Three things follow from the join. E-26 also holds for "send again" (`RepeatPayoutRelease`), for the person who released and the one who repeats, and for "start again" (`StartPayoutAgain`). A payout withheld because of a contradicting report can now start again once a check found every dispute won. The provider port suite covers `listDisputes`: an open dispute is never left out and never shown as won. Tests: "a payout withheld for a contradicting report starts again after a check ..."; ""send again" after a check that ... asked for" (two forms).
+
+**Joined with the refund withdrawal, the recorded charge, the ended hold and the payout reports that name a request (2026-12-25, later).** No rule changed. Each meeting point has a test in `dispute-facts.integration.test.ts`:
+
+- A check never outranks what the provider reported about a payout (G-COM-002-20). A report that names our request only in the payout's own data still stops a start again and "send again" after a check found every dispute won.
+- Withdrawing a refund (G-COM-005-13) ends the refund alone. The dispute stays as doubtful as it was, its items stay open, and whoever withdrew the refund has judged no dispute. A payment that ever had a refund still releases no payout (`REFUND_RECORDED`), also when that refund was withdrawn. That rule is older than both and is unchanged.
+- A dispute reported before a charge that a person records from the provider's record (G-COM-005-12) joins that charge, and the check asks about it.
+- A dispute about a wrong hold that was ended (G-COM-005-15) belongs to no charge of ours. The check is refused (`NOT_DISPUTED`), and the item for an unmatched dispute tells a person.
 
 ## A declined refund may be sent again (OD-COM-003-03, 2026-12-24, its own pull request)
 

@@ -313,6 +313,18 @@ describe('the mapping (SC-6)', () => {
     const stages: readonly [string, Record<string, unknown>, string][] = [
       ['charge.dispute.created', {}, 'OPENED'],
       ['charge.dispute.updated', {}, 'UPDATED'],
+      // SC-6, note of 2026-12-24 (G-COM-005-8): an update that says how the dispute ended is that
+      // closing; any other status, also an unknown or missing one, is still open
+      ['charge.dispute.updated', { status: 'won' }, 'CLOSED_WON'],
+      ['charge.dispute.updated', { status: 'lost' }, 'CLOSED_LOST'],
+      ['charge.dispute.updated', { status: 'warning_closed' }, 'CLOSED_OTHER'],
+      ['charge.dispute.updated', { status: 'under_review' }, 'UPDATED'],
+      ['charge.dispute.updated', { status: 'warning_under_review' }, 'UPDATED'],
+      ['charge.dispute.updated', { status: 'a_new_status' }, 'UPDATED'],
+      ['charge.dispute.updated', { status: null }, 'UPDATED'],
+      // the status of the other types is not read: they say what happened by themselves
+      ['charge.dispute.funds_withdrawn', { status: 'won' }, 'FUNDS_WITHDRAWN'],
+      ['charge.dispute.created', { status: 'won' }, 'OPENED'],
       ['charge.dispute.funds_withdrawn', {}, 'FUNDS_WITHDRAWN'],
       ['charge.dispute.funds_reinstated', {}, 'FUNDS_REINSTATED'],
       ['charge.dispute.closed', { status: 'won' }, 'CLOSED_WON'],

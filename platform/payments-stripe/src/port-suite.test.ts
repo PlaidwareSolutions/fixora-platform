@@ -63,6 +63,18 @@ const searchReplies = (name: 'customer' | 'account', prefix: string) => ({
   PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
 });
 
+/** Stripe's list of a charge's disputes: the first is won, the next still waits for an answer. */
+const disputeList = (count: number): Reply =>
+  ok({
+    object: 'list',
+    has_more: false,
+    data: ['won', 'needs_response'].slice(0, count).map((status, n) => ({
+      id: `dp_Fx000000000${String(n + 1)}`,
+      object: 'dispute',
+      status,
+    })),
+  });
+
 /** Stripe's card error, naming the same intent the good answers name. */
 const DECLINED_FOR_THE_HOLD = error('capture_card_declined');
 
@@ -119,10 +131,20 @@ const REPLIES: Readonly<Record<PortMethod, Partial<Record<PortOutcome, Reply>>>>
     NOT_FOUND: error('not_found'),
     PROVIDER_INVALID_RESPONSE: ok(object('payment_intent_captured', { amount_received: null })),
   },
+  listDisputes: {
+    FOUND: disputeList(1),
+    SEVERAL: disputeList(2),
+    NOT_FOUND: disputeList(0),
+    PROVIDER_INVALID_RESPONSE: ok({ object: 'list', has_more: false, data: null }),
+  },
   findCustomerReferences: searchReplies('customer', 'cus'),
   onboardPayee: {
     ANSWERED: ok(object('account')),
     PROVIDER_INVALID_RESPONSE: ok(object('account', { id: 'cus_Fx0000000001' })),
+  },
+  createOnboardingAddress: {
+    ANSWERED: ok(object('account_link')),
+    PROVIDER_INVALID_RESPONSE: ok(object('account_link', { url: null })),
   },
   getPayeeStatus: {
     ACTIVE: ok(object('account')),
@@ -197,6 +219,7 @@ const references = {
   capture: `${ACCOUNT}/pi_Fx0000000001`,
   refund: `${ACCOUNT}/re_Fx0000000001`,
   payout: `${ACCOUNT}/po_Fx0000000001`,
+  dispute: `${ACCOUNT}/dp_Fx0000000001`,
 };
 
 describe('the Stripe adapter passes the shared port suite', () => {

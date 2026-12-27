@@ -1,3 +1,4 @@
+import { money } from '@fixora/money';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -501,5 +502,30 @@ describe('FIX-TECH-021: the price of a change', () => {
     expect(refused).toContain('an amount of the price');
     expect(refused).toContain('Your amounts are kept below.');
     expect(refused).toContain('value="145.50"');
+  });
+
+  it('G-SVC-006-1: a change priced below the minimum says why; with an unusable minimum it says that nothing was saved', () => {
+    const draft = { text: 'Words', price: { labor: '49.99', materials: '' } };
+    const below = render(ready(view()), {
+      draft,
+      outcome: {
+        kind: 'settled',
+        settled: {
+          kind: 'request_below_minimum',
+          minimum: money(5000n, 'USD'),
+          placeholder: true,
+        },
+      },
+    });
+    expect(below).toContain('The lowest total Fixora accepts for a job is $50.00.');
+    expect(below).toContain('(Placeholder)');
+    expect(below).toContain('value="49.99"');
+    const none = render(ready(view()), {
+      draft,
+      outcome: { kind: 'settled', settled: { kind: 'request_minimum_unusable' } },
+    });
+    expect(none).toContain(
+      'The lowest price for a job needs a correction by Fixora, so nothing was saved.',
+    );
   });
 });

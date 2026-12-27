@@ -270,6 +270,8 @@ type PolicyAnswer = 'PERMIT' | 'DENY' | null;
 describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechecked twice (server side)', () => {
   let api: IdentityApi | undefined;
   let worker: WorkerProcess | undefined;
+  /** The same worker with delivery `test` and nothing else: no fixture composition (test 12b). */
+  let testModeWorker: WorkerProcess | undefined;
   const a = (): IdentityApi => {
     if (api === undefined) throw new Error('api not started');
     return api;
@@ -1362,11 +1364,17 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
       ...createOperationsCaseIntake({ outbox, logger }).consumers,
     ];
     worker = createWorkerProcess({ databaseUrl: testDatabaseUrl(), redisUrl: redisUrl() });
+    testModeWorker = createWorkerProcess({
+      databaseUrl: testDatabaseUrl(),
+      redisUrl: redisUrl(),
+      env: { ENGAGEMENT_PROMOTIONAL_DELIVERY: 'test' },
+    });
   }, 300_000);
 
   afterAll(async () => {
     try {
       await worker?.stop();
+      await testModeWorker?.stop();
     } finally {
       await api?.close();
       await queueKeys();
@@ -2848,6 +2856,89 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
   }, 240_000);
 
   // =================================================================================================
+  test('12b. the real fixora-worker with delivery `test` and no fixture composition (what a wrong variable could start outside production): the full recheck runs and refuses PROMOTIONAL_POLICY_UNDECIDED; nobody is found, nothing is delivered', async () => {
+    scenario = '12b real worker, test mode';
+    const tm = testModeWorker;
+    if (tm === undefined) throw new Error('the suite did not start');
+    // H12 again: consent granted, preference on, nothing suppressed. Only the missing frequency
+    // policy (OD-W9-05) stands between the request and the person
+    const earlier = new Set((await noticesOf(h('H12').userId)).map((n) => n.id));
+    const added = async () => (await noticesOf(h('H12').userId)).filter((n) => !earlier.has(n.id));
+    await launch('C7', 'R5', ['H12']);
+    await runJob(growth.evaluateCampaignAudienceJob, JOB.evaluate, 'the audience job evaluates C7');
+    await runJob(growth.processCampaignRecipientsJob, JOB.process, 'the send job of C7');
+    const [request] = await eventsAbout(EV.SEND_REQUESTED, (await recipient('C7', 'H12')).id);
+    if (request === undefined) throw new Error('no C7 send request');
+    // as in test 12: the dispatcher carries C7's row only (test-only write)
+    await sql(
+      'UPDATE platform.outbox_events SET published_at = coalesce(published_at, now()), redispatch_settled_at = coalesce(redispatch_settled_at, now()) WHERE id <> $1 RETURNING 1',
+      [request.id],
+    );
+    await queueKeys();
+    try {
+      await tm.start();
+      expect(
+        await tm.waitFor(
+          (l) => l.message === 'fixora-worker started: outbox dispatcher running',
+          'the start line',
+        ),
+      ).toMatchObject({ promotional_delivery: 'TEST', fixture_composition: false });
+      note('fixora-worker started in test mode', 'fixora-worker', 'start', 'started');
+      // it finds nobody by itself: no audience source is composed
+      await until(
+        'C7 paused',
+        async () =>
+          (
+            await sql<{ state: string }>('SELECT state FROM growth.campaigns WHERE id = $1', [
+              campaign('C7').id,
+            ])
+          )[0]?.state === 'PAUSED',
+      );
+      expect(
+        (await auditOf('growth.campaign.run_failed', campaign('C7').id)).map(
+          (r) => r.after_summary?.failure_code,
+        ),
+      ).toEqual(['AUDIENCE_SOURCE_UNAVAILABLE']);
+      await until('the C7 notices', async () => (await added()).length === 2);
+      await tm.stop();
+      await tm.start(); // a restart asks for a send run
+      await until('both C7 notices final', async () =>
+        (await added()).every((n) => n.state === 'FAILED_FINAL' || n.state === 'DELIVERED'),
+      );
+      note('fixora-worker restarted; the send job ran', 'fixora-worker', WORKER_JOB.send, 'ran');
+      const reasons: Record<string, unknown> = {};
+      for (const n of await added()) {
+        expect([n.channel, n.state, n.final_reason]).toEqual([
+          n.channel,
+          'FAILED_FINAL',
+          'NOT_ELIGIBLE',
+        ]);
+        reasons[n.channel] = (
+          await auditOf('engagement.notification.refused-promotional', n.id)
+        ).map((x) => x.after_summary?.eligibility_reason);
+        expect(
+          await sql('SELECT 1 FROM engagement.delivery_attempts WHERE notification_id = $1', [
+            n.id,
+          ]),
+        ).toEqual([]);
+      }
+      // the email preference of H12 was never set: its notice is refused one step earlier
+      expect(reasons).toEqual({
+        IN_APP: ['PROMOTIONAL_POLICY_UNDECIDED'],
+        EMAIL: ['PREFERENCE_NOT_ENABLED'],
+      });
+      await until(
+        'the C7 recipient failed',
+        async () => (await recipient('C7', 'H12')).state === 'FAILED',
+      );
+    } finally {
+      await tm.stop();
+      note('fixora-worker stopped', 'fixora-worker', 'stop', 'stopped');
+    }
+    await complete('C7');
+  }, 240_000);
+
+  // =================================================================================================
   test('13. evidence (D-14): every route step has its request log line; each hop leads to exactly its events by its actor; refusals left no event; no token, address or wording in any log or the record', async () => {
     scenario = '13 evidence';
     const lines = requestLines(a().sink);
@@ -2926,7 +3017,11 @@ describe('FIX-VS-011 part 1 step 1a: a lifecycle growth campaign, consent rechec
     for (const p of payloads) expect(JSON.stringify(p.payload)).not.toMatch(/amount|currency/);
     // the run record statement and the leak scan
     const record = JSON.stringify(evidence);
-    const logs = JSON.stringify(a().sink.records) + JSON.stringify(workerSink.records) + w().text();
+    const logs =
+      JSON.stringify(a().sink.records) +
+      JSON.stringify(workerSink.records) +
+      w().text() +
+      (testModeWorker?.text() ?? '');
     for (const text of [record, logs]) {
       expect(text).not.toContain(ADDRESS.line1);
       expect(text).not.toContain('Fixture Heron Lane');

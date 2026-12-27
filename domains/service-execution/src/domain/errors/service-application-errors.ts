@@ -149,6 +149,33 @@ export const SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED = defineError({
     "OD-W7-13: the homeowner's sign-off statement is interim wording pending counsel review; a composition that serves no statement version refuses every homeowner sign-off. The person path of OD-W5-09 is unchanged.",
 });
 
+/**
+ * G-SVC-006-1 (OD-W6-05): it cannot be told which minimum applies, so the price is refused and nothing
+ * is written. No approved amount is not this error: then no minimum applies.
+ */
+export const SERVICE_MINIMUM_PRICE_NOT_USABLE = defineError({
+  code: 'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The minimum job price for this job cannot be read; the price is not accepted.',
+  owner: OWNER,
+  description:
+    'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known while a minimum is in force somewhere. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',
+});
+
+/** G-SVC-006-1 (owner decision of 2026-12-24): the price is below the minimum. Nothing is written. */
+export const SERVICE_PRICE_BELOW_MINIMUM = defineError({
+  code: 'SERVICE_PRICE_BELOW_MINIMUM',
+  category: 'POLICY',
+  status: 422,
+  retryable: false,
+  message: 'The total price is below the minimum job price.',
+  owner: OWNER,
+  description:
+    'details.minimum is the lowest accepted total (a money object) and details.placeholder says whether that amount is only a sample. Exactly the minimum is accepted.',
+});
+
 export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_REQUEST_INVALID,
   SERVICE_IDEMPOTENCY_MISMATCH,
@@ -164,4 +191,6 @@ export const SERVICE_APPLICATION_ERRORS = Object.freeze([
   SERVICE_OUTCOME_CODES_UNCONFIGURED,
   SERVICE_CLOSE_REASONS_UNCONFIGURED,
   SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED,
+  SERVICE_MINIMUM_PRICE_NOT_USABLE,
+  SERVICE_PRICE_BELOW_MINIMUM,
 ]);
