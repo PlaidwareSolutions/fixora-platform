@@ -24,6 +24,7 @@ import {
 import { isDate } from '../../domain/value-objects/checks.js';
 import {
   PAYMENT_READINESS_REASONS,
+  TECHNICIAN_AVAILABILITY_REASONS,
   TECHNICIAN_REJECTION_REASONS,
   TECHNICIAN_SUSPENSION_REASONS,
 } from '../../domain/value-objects/staff-reasons.js';
@@ -742,7 +743,8 @@ function readInstant(value: unknown, field: string): Date {
 
 /**
  * `SetAvailability` by staff, the fallback of FIX-SUP-006: supply intent only (invariant 5); replaces
- * the windows. Refused to a person of the technician's company (`requireIndependentCaller`).
+ * the windows. Refused to a person of the technician's company (`requireIndependentCaller`). It
+ * needs a reason from `TECHNICIAN_AVAILABILITY_REASONS` (owner decision 2026-12-25, statement 3).
  */
 export function setTechnicianAvailability(
   runtime: SupplyRuntime,
@@ -763,7 +765,9 @@ export const SELF_AVAILABILITY_CLOSED: readonly TechnicianStatus[] = ['REJECTED'
 /**
  * `SetAvailability` by the technician themself (FIX-SUP-006; OD-W4-11 A): the same command, refused
  * unless the technician record is the caller's own. The route already resolved the organization only
- * for the caller's own record, so this check is the domain's own guard behind it, not the gate.
+ * for the caller's own record, so this check is the domain's own guard behind it, not the gate. No
+ * reason is asked, and one that is sent is refused as an unknown field: the staff reasons say why
+ * somebody else acted for the technician.
  */
 export function setMyAvailability(
   runtime: SupplyRuntime,
@@ -772,6 +776,25 @@ export function setMyAvailability(
 ): Promise<CommandResult<TechnicianView>> {
   return replaceAvailability(runtime, tx, input, true);
 }
+
+/** The most windows one request may hold, and the most one audit summary lists. */
+const MAX_WINDOWS = 200;
+
+/**
+ * The windows of an audit summary: `start/end` in UTC, in time order. At most `MAX_WINDOWS` are
+ * listed, beside the true count, so a summary stays under the 16 KiB the audit store accepts even if
+ * the store holds more; a larger summary would refuse the change itself.
+ */
+const auditedWindows = (
+  windows: readonly { readonly startsAt: Date; readonly endsAt: Date }[],
+): readonly string[] =>
+  [...windows]
+    .sort(
+      (a, b) =>
+        a.startsAt.getTime() - b.startsAt.getTime() || a.endsAt.getTime() - b.endsAt.getTime(),
+    )
+    .slice(0, MAX_WINDOWS)
+    .map((window) => `${window.startsAt.toISOString()}/${window.endsAt.toISOString()}`);
 
 function replaceAvailability(
   runtime: SupplyRuntime,
@@ -782,9 +805,13 @@ function replaceAvailability(
   const name = 'SetAvailability';
   const actor = assertUserActor(input.actor, name);
   return observed(runtime, name, input.technicianId, async () => {
-    const body = readBody(input.body, ['expected_version', 'windows']);
+    const body = readBody(
+      input.body,
+      ownOnly ? ['expected_version', 'windows'] : ['expected_version', 'windows', 'reason_code'],
+    );
     const expectedVersion = expectedVersionOf(body);
-    if (!Array.isArray(body.windows) || body.windows.length > 200)
+    const reasonCode = ownOnly ? undefined : readReasonCode(body, TECHNICIAN_AVAILABILITY_REASONS);
+    if (!Array.isArray(body.windows) || body.windows.length > MAX_WINDOWS)
       throw requestInvalid(['windows']);
     const windows = Array.from(body.windows as readonly unknown[]).map((raw) => {
       if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
@@ -836,9 +863,20 @@ function replaceAvailability(
       actor: auditActor(actor),
       action: 'technician.availability-set',
       resource: { type: 'technician', id: input.technicianId },
-      // counts and versions only: the windows are supply intent and stay in Supply's own rows
-      before: { window_count: aggregate.availability.length, version: expectedVersion },
-      after: { window_count: windows.length, version: nextVersion },
+      ...(reasonCode === undefined ? {} : { reason: reasonCode }),
+      // the times before and after (owner decision 2026-12-25, statement 3: this replaces the rule of
+      // FIX-SUP-006, "counts and versions only"). The replaced rows are deleted, so without them
+      // nobody could say afterwards which times were changed. The event still carries a count only.
+      before: {
+        window_count: aggregate.availability.length,
+        version: expectedVersion,
+        windows: auditedWindows(aggregate.availability),
+      },
+      after: {
+        window_count: windows.length,
+        version: nextVersion,
+        windows: auditedWindows(windows),
+      },
     });
     await publishEvents(runtime, tx, [
       technicianAvailabilityChangedEvent(

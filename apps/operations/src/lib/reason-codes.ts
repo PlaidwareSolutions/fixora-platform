@@ -4,7 +4,7 @@
  * lists are provisional and may be edited later. The server holds the authority: Fulfillment
  * (`STAFF_DISPATCH_ESCALATION_REASONS`, `STAFF_TAKEOVER_REASONS`) and Supply
  * (`CREDENTIAL_REJECTION_REASONS`, `PAYMENT_READINESS_REASONS`, `TECHNICIAN_REJECTION_REASONS`,
- * `TECHNICIAN_SUSPENSION_REASONS`) and Operations (`ESCALATION_REASONS`) refuse any other code. `reason-codes.contract.test.ts` ties each
+ * `TECHNICIAN_SUSPENSION_REASONS`, `TECHNICIAN_AVAILABILITY_REASONS`) and Operations (`ESCALATION_REASONS`) refuse any other code. `reason-codes.contract.test.ts` ties each
  * list here to the server's, so the screen never offers a code the server refuses.
  *
  * The labels are plain readings of the codes, placeholder text not for release.
@@ -59,6 +59,19 @@ export const TECHNICIAN_SUSPENSION_REASONS: readonly ReasonOption[] = Object.fre
   option('SAFETY_INCIDENT_UNDER_REVIEW', 'Safety incident under review'),
   option('COMPLAINT_UNDER_REVIEW', 'Complaint under review'),
   option('CONTRACTOR_REQUEST', 'Contractor request'),
+]);
+
+/**
+ * Why staff change the times a technician can work. An engineering proposal, not the owner's list:
+ * the owner decided that there is a fixed list, not its codes (owner decision 2026-12-25,
+ * statement 3).
+ */
+export const TECHNICIAN_AVAILABILITY_REASONS: readonly ReasonOption[] = Object.freeze([
+  option('TECHNICIAN_REQUEST', 'Technician asked for it'),
+  option('CONTRACTOR_REQUEST', 'Contractor request'),
+  option('TECHNICIAN_CANNOT_USE_APP', 'Technician cannot use the app'),
+  option('TECHNICIAN_UNREACHABLE', 'Technician cannot be reached'),
+  option('TIMES_ENTERED_IN_ERROR', 'Times were entered in error'),
 ]);
 
 /**

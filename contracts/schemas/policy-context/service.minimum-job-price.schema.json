@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["work_order_id", "placeholder_accepted"],
+  "properties": {
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "placeholder_accepted": {
+      "type": "boolean"
+    }
+  }
+}

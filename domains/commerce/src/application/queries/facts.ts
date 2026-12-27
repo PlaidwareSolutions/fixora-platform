@@ -2,6 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-payments';
 
 import type { PayoutRepository } from '../../domain/aggregates/model.js';
+import { checkStands } from '../../domain/state-machines/dispute-result.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
 import type { PaymentFacts, StaffPaymentFacts } from './dto.js';
@@ -42,6 +43,17 @@ export async function readStaffPaymentFacts(
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   const itemSubjects = await runtime.reconciliation.listItemSubjectsForPayment(tx, paymentId);
   const disputes = await runtime.payments.listDisputes(tx, paymentId);
+  const latest = await runtime.providerEvents.latestDisputeCheck(tx, paymentId);
+  const disputeCheck =
+    latest === null
+      ? null
+      : {
+          ...latest,
+          stands: checkStands(
+            latest,
+            await runtime.providerEvents.listDisputeReports(tx, paymentId),
+          ),
+        };
   const payouts = await runtime.payoutRecords.listPayoutsOfPayment(
     tx,
     paymentId,
@@ -70,6 +82,7 @@ export async function readStaffPaymentFacts(
     items,
     itemSubjects,
     disputes,
+    disputeCheck,
     paymentPayouts: payouts.slice(0, PAYMENT_PAYOUT_LIMIT),
     payoutsTruncated: payouts.length > PAYMENT_PAYOUT_LIMIT,
     answers,

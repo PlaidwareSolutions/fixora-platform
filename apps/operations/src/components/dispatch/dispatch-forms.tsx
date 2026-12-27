@@ -24,6 +24,7 @@ import type { MatchCandidate } from '../../lib/dispatch/use-dispatch-data';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
+import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { requestStateLabel } from './labels';
 
@@ -167,41 +168,45 @@ function AssignDecision({
       id="assign"
       reportAs="assign"
       title="Assign a technician"
-      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''} to the request, with your account as the dispatcher. The server checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
+      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
       valid={UUID.test(technicianId)}
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={(data) =>
         `Technician ${shortRef(technicianId)} is assigned (the request is ${requestStateLabel(data.request.state).toLowerCase()}).`
       }
     >
-      <label htmlFor="assign-technician">Technician</label>
-      <select
-        id="assign-technician"
-        value={choice}
-        onChange={(event) => {
-          setPicked(event.target.value);
-        }}
-      >
-        {open.map((c) => (
-          <option key={c.id} value={c.technician_id}>
-            {`Candidate ${shortRef(c.technician_id)}: rank ${c.rank === null ? 'none' : String(c.rank)}, ${c.eligibility_result}`}
-          </option>
-        ))}
-        <option value={OTHER}>Another technician, by identifier</option>
-      </select>
+      <div className="field">
+        <label htmlFor="assign-technician">Technician</label>
+        <select
+          id="assign-technician"
+          value={choice}
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        >
+          {open.map((c) => (
+            <option key={c.id} value={c.technician_id}>
+              {`Candidate ${shortRef(c.technician_id)}: rank ${c.rank === null ? 'none' : String(c.rank)}, ${readableCode(c.eligibility_result)}`}
+            </option>
+          ))}
+          <option value={OTHER}>Another technician, by reference</option>
+        </select>
+      </div>
       {choice === OTHER ? (
         <>
-          <label htmlFor="assign-technician-id">Technician identifier</label>
-          <input
-            id="assign-technician-id"
-            value={typed}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
-            onChange={(event) => {
-              setTyped(event.target.value);
-            }}
-          />
+          <div className="field">
+            <label htmlFor="assign-technician-id">Technician reference</label>
+            <input
+              id="assign-technician-id"
+              value={typed}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
+              onChange={(event) => {
+                setTyped(event.target.value);
+              }}
+            />
+          </div>
         </>
       ) : null}
     </Decision>
@@ -210,7 +215,7 @@ function AssignDecision({
 
 /** G-OPSW-006-6: said before a takeover by an account that may not see the work orders. */
 const VISIT_HIDDEN =
-  ' Your account may not see the work orders here, so this screen cannot say whether a visit is under way. The server decides.';
+  ' Your account may not see the work orders here, so this screen cannot say whether a visit is under way. Fixora decides.';
 
 export function DispatchDecision({
   context,
@@ -250,7 +255,7 @@ export function DispatchDecision({
           id="generate-candidates"
           reportAs="generate_candidates"
           title="Generate candidates"
-          statement="This asks the server to admit eligible technicians in its order (hard eligibility first, then soonest availability). With no active policy or no eligible technician the server sends the request to manual dispatch and records why."
+          statement="This asks Fixora to admit eligible technicians in its order (hard eligibility first, then soonest availability). With no active policy or no eligible technician Fixora sends the request to manual dispatch and records why."
           send={() => generateCandidates(deps, scope, requestId)}
           done={(data) => matchingOutcome(data, 'Candidates generated')}
         />
@@ -262,7 +267,7 @@ export function DispatchDecision({
           id="offer"
           reportAs="offer"
           title="Offer the job"
-          statement="This offers the job to the next admitted technician in rank order, one at a time. After the policy’s count of offers the server sends the request to manual dispatch instead."
+          statement="This offers the job to the next admitted technician in rank order, one at a time. After the policy’s count of offers Fixora sends the request to manual dispatch instead."
           send={() => offerJob(deps, scope, requestId)}
           done={(data) => matchingOutcome(data, 'Offer')}
         />
@@ -296,7 +301,7 @@ export function DispatchDecision({
           id="take-over"
           reportAs="take_over"
           title="Take over the request"
-          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.${workOrdersHidden ? VISIT_HIDDEN : ''}`}
+          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and Fixora refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.${workOrdersHidden ? VISIT_HIDDEN : ''}`}
           valid={isListed(TAKEOVER_REASONS, reason)}
           send={() => takeOver(deps, scope, requestId, version, reason)}
           done={(data) =>

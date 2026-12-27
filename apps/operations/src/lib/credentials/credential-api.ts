@@ -11,7 +11,7 @@ import {
   type OverrideEligibilityBlockResponse,
   type OrganizationInvitationResponse,
   type OverrideHistoryResponse,
-  type SetAvailabilityRequest,
+  type OverrideAvailabilityRequest,
   type SupplyCredentialResponse,
   type TechnicianActivationReviewResponse,
   type TechnicianAvailabilityResponse,
@@ -497,16 +497,17 @@ export function reviseSkills(
 
 /**
  * The audited staff fallback (FIX-SUP-006; OD-W4-11 A): `windows` is the complete list, at the version
- * it was read. The route asks for no recent sign-in; if it ever does, the refusal is shown as any.
+ * it was read, with why staff change it. The route asks for no recent sign-in; if it ever does, the refusal is shown as any.
  */
 export function overrideAvailability(
   deps: CredentialDeps,
   scope: string,
   technicianId: string,
   expectedVersion: number,
-  windows: SetAvailabilityRequest['windows'],
+  windows: OverrideAvailabilityRequest['windows'],
+  reasonCode: string,
 ): Promise<CredentialResult<TechnicianResponse>> {
-  const body = availabilityBody(expectedVersion, windows);
+  const body = availabilityBody(expectedVersion, windows, reasonCode);
   return submit(deps, `${scope}:availability`, body, (intent) =>
     deps.api.call('overrideTechnicianAvailability', {
       params: { technicianId },

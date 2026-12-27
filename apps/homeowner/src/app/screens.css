@@ -674,6 +674,12 @@ details.more > summary::after {
 .form-page > button[type='submit'] {
   margin-top: 1.25rem;
 }
+/* the quiet end of a text whose final wording waits */
+.placeholder {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
 /* amounts: the name on the left, the money on the right, the last line is the sum */
 .workspace main dl.amounts {
   margin: 0.75rem 0;

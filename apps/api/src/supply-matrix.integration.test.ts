@@ -879,7 +879,11 @@ describe('FIX-SUP-005 the Supply authorization matrix (acceptance criterion 1)',
         return {
           method: 'POST',
           path: `/manage/technicians/${technician.id}/availability`,
-          body: { expected_version: technician.version, windows: [] },
+          body: {
+            expected_version: technician.version,
+            windows: [],
+            reason_code: 'TECHNICIAN_REQUEST',
+          },
           ids: { technicians: [technician.id] },
           allow: [{ label: 'staff', who: c.staff, status: 200 }],
           deny: staffDeny(c),

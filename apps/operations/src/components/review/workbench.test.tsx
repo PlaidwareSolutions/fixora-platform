@@ -96,7 +96,7 @@ describe('WorkbenchBody offers', () => {
     const markup = body({ hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'], usable_media_count: 0 });
     expect(has(markup, 'safety-close')).toBe(true);
     expect(has(markup, 'send-back')).toBe(true);
-    expect(markup).toContain('the server refuses it once its limit is reached');
+    expect(markup).toContain('Fixora refuses it once its limit is reached');
     // the close says it is for a case held for a person, not a refused one
     const withDrafts = body(
       { hold_reasons: ['NO_ACTIVE_SAFETY_POLICY'], usable_media_count: 0 },
@@ -233,7 +233,7 @@ describe('the copy promises only what is offered (MAJOR 2; break D1)', () => {
     expect(text).not.toContain('You may write the result');
     expect(text).not.toContain('close');
     expect(markup).not.toContain('send the case back for more evidence');
-    expect(markup).toContain('the server refuses that once its limit is reached');
+    expect(markup).toContain('Fixora refuses that once its limit is reached');
   });
 
   it('the close of a held case says what the household reads and what is recorded', () => {
@@ -265,13 +265,13 @@ describe('actions are switched off while the server cannot be reached (AC-12; B2
   it('the same form is enabled when the server answers', () => {
     const markup = body({ safety_escalation_recorded: true }, { drafts: ready });
     expect(markup).toMatch(/<button type="button">Review and confirm/);
-    expect(markup).not.toContain('The server cannot be reached');
+    expect(markup).not.toContain('Fixora cannot be reached');
   });
 
   it('the button is disabled and the text says so, and the typed fields stay', () => {
     const markup = body({ safety_escalation_recorded: true }, { degraded: true, drafts: ready });
     expect(markup).toMatch(/<button type="button" disabled="">Review and confirm/);
-    expect(markup).toContain('The server cannot be reached');
+    expect(markup).toContain('Fixora cannot be reached');
     expect(markup).toContain('value="GUIDE_ONE"');
   });
 });
@@ -309,7 +309,7 @@ describe('send-back shows the returns used', () => {
   it('names the count and does not claim the limit', () => {
     const markup = body({ evidence_returns_used: 1 });
     expect(markup).toContain('Sent back 1 time(s) already');
-    expect(markup).toContain('The limit is the server');
+    expect(markup).toContain('The limit is Fixora');
   });
 });
 

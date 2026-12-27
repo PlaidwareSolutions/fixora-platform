@@ -32,6 +32,7 @@ import {
   activeUser,
   startIdentityApi,
 } from '../identity-api.js';
+import { SAMPLE_MINIMUM_PRICE } from '../minimum-price.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from '../supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from '../worker-process.js';
 import { type LoadAddresses, assertLocalLoadRun } from './local-only.js';
@@ -99,6 +100,8 @@ const POLICIES: readonly (readonly [string, Record<string, unknown>])[] = [
       minimumCompletionCount: 0,
     },
   ],
+  // G-SVC-006-1: a sample minimum, marked as a placeholder (OD-W6-05)
+  ['service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE }],
   // test money rules: none of these is a decided value (OD-W6-05, OD-W6-06, OD-W6-07)
   ['commerce.platform-fee', { feeRateBps: 1_000 }],
   ['commerce.refund', { staffRefundsAllowed: true }],

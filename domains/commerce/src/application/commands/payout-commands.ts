@@ -379,6 +379,7 @@ export async function eligibilityFactsOf(
   const disputeReported = await runtime.providerEvents.hasReportedDispute(tx, payment.id);
   const disputeReports =
     disputes.length === 0 ? [] : await runtime.providerEvents.listDisputeReports(tx, payment.id);
+  const disputeCheck = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
   const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
@@ -395,6 +396,7 @@ export async function eligibilityFactsOf(
       disputes,
       disputeReported,
       disputeReports,
+      disputeCheck,
     }),
     workCompletion: completed === undefined ? null : { completedAt: completed.occurredAt },
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },

@@ -1,6 +1,8 @@
 import { basisPoints } from '@fixora/money';
 import * as testing from '@fixora/platform-database/testing';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+
+import type { Transaction } from '@fixora/platform-database';
 
 import {
   PROVIDER,
@@ -15,6 +17,7 @@ import {
   usd,
   useTestDatabase,
 } from './commerce.test-support.js';
+import { checkFailureRepository } from './check-failure-repository.js';
 import { intentRepository } from './intent-repository.js';
 import { operationRepository } from './operation-repository.js';
 import {
@@ -398,6 +401,99 @@ describe('FIX-COM-001: the record repositories', () => {
             'provider_event_fact_sweep_failures_append_only',
           );
         }
+      });
+
+      test('G-COM-002-31: the failures in a row of a check: two at once count one after the other, and a check that works sets them back', async () => {
+        const subject = { check: 'PROVIDER_ANSWERS' } as const;
+        const fail = (minutes: number, errorCode = 'INTERNAL') =>
+          inTx((tx) =>
+            checkFailureRepository.countFailure(tx, subject, {
+              errorCode,
+              failedAt: later(minutes),
+              spacingMs: 10 * 60_000,
+            }),
+          );
+        const clear = () => inTx((tx) => checkFailureRepository.clearFailures(tx, subject));
+        expect(await clear()).toBe(0);
+        // two replicas see the first failure in the same moment
+        const first = await Promise.all([fail(0), fail(1)]);
+        expect(first.map((f) => f.failures)).toEqual([1, 1]);
+        expect(first.filter((f) => f.counted)).toHaveLength(1);
+        expect(await fail(9)).toMatchObject({ failures: 1, counted: false });
+        expect(await fail(12)).toEqual({ failures: 2, counted: true });
+        await expect(fail(30, 'not a code')).rejects.toThrow(/errorCode/);
+        expect(await clear()).toBe(2);
+        expect(await clear()).toBe(0);
+        expect(await fail(13)).toEqual({ failures: 1, counted: true });
+        // a clock that ran ahead does not stop the count until the others catch up
+        expect(await fail(600)).toEqual({ failures: 2, counted: true });
+        expect(await fail(20)).toEqual({ failures: 3, counted: true });
+        // the row exists: one replica has read it and has not written yet when a second one looks
+        let write: () => void = () => undefined;
+        const mayWrite = new Promise<void>((resolve) => {
+          write = resolve;
+        });
+        let read: () => void = () => undefined;
+        const hasRead = new Promise<void>((resolve) => {
+          read = resolve;
+        });
+        const one = inTx((tx) =>
+          checkFailureRepository.countFailure(
+            {
+              ...tx,
+              query: async (sql: string, params?: readonly unknown[]) => {
+                if (sql.includes('UPDATE commerce.check_failures')) {
+                  read();
+                  await mayWrite;
+                }
+                return tx.query(sql, params as never);
+              },
+            } as Transaction,
+            subject,
+            { errorCode: 'INTERNAL', failedAt: later(40), spacingMs: 10 * 60_000 },
+          ),
+        );
+        await hasRead;
+        let done = false;
+        const two = fail(41).finally(() => {
+          done = true;
+        });
+        try {
+          // it waits for the first one's lock; without the lock it would be done before it
+          await vi.waitFor(
+            async () => {
+              const waits = await raw(
+                "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND $1",
+                [true],
+              );
+              expect(waits.rows.length > 0 || done).toBe(true);
+            },
+            { timeout: 10_000 },
+          );
+        } finally {
+          write();
+        }
+        expect(await one).toEqual({ failures: 4, counted: true });
+        expect(await two).toEqual({ failures: 4, counted: false });
+        // a payout names the payout's check only, and no row is deleted
+        const insert = (check: string, payoutId: string | null) =>
+          rejection(
+            raw(
+              'INSERT INTO commerce.check_failures (check_name, payout_id, failures) VALUES ($1, $2, 0)',
+              [check, payoutId],
+            ),
+          );
+        expect(constraintOf(await insert('PAYOUT_ELIGIBILITY', null))).toBe(
+          'check_failures_subject_check',
+        );
+        expect(constraintOf(await insert('PROVIDER_ANSWERS', null))).toBe(
+          'check_failures_subject_key',
+        );
+        expect(
+          constraintOf(
+            await rejection(raw('DELETE FROM commerce.check_failures WHERE $1', [true])),
+          ),
+        ).toBe('check_failures_no_delete');
       });
 
       test("the shape rules are the schema's: an awaiting code with its outcome only, an item where one is named, a settlement on a joined ask only", async () => {

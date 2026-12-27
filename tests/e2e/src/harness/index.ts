@@ -8,6 +8,8 @@ export {
   WEB_ORIGIN,
 } from './ports.js';
 export { CONTRACTOR_ORIGIN } from './contractor.js';
+export { OPERATIONS_ORIGIN, startStaffProvider } from './operations.js';
+export type { StaffProvider } from './operations.js';
 export { HOMEOWNER_ENV, TECHNICIAN_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {

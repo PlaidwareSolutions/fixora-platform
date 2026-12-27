@@ -1,6 +1,6 @@
 import { definePermission } from '@fixora/platform-auth';
 import type { Transaction } from '@fixora/platform-database';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, type ErrorDefinition } from '@fixora/platform-errors';
 import {
   EVENT_REDELIVERY_EVENT_NOT_FOUND,
   EVENT_REDELIVERY_EXPIRED,
@@ -8,6 +8,8 @@ import {
   EVENT_REDELIVERY_NOT_PUBLISHED,
   EVENT_REDELIVERY_PENDING,
   EVENT_REDELIVERY_REQUEST_INVALID,
+  EVENT_RESTART_ERRORS,
+  EVENT_RESTART_REQUEST_INVALID,
   isRedeliveryConsumerName,
 } from '@fixora/platform-outbox';
 import { isRecord } from '@fixora/shared-types';
@@ -16,6 +18,7 @@ import type { JsonValue } from '@fixora/shared-types';
 import type {
   EventRedeliveries,
   EventRedeliveryRequestBody,
+  ParkedEventRestartBody,
 } from '../composition/event-redeliveries.js';
 import {
   API_PREFIX,
@@ -40,6 +43,9 @@ import { JOB_FAILURE_READ } from './platform-records.js';
  * - `GET /manage/event-redeliveries/{redeliveryId}` (`getEventRedelivery`): the request and its
  *   outcome. Permission `job-failure.read` (FIX-PLAT-009: the same people who see the failure);
  *   staff session rules, not a power action. Each read is audited.
+ * - `POST /manage/event-restarts` (`restartParkedEvent`, G-PROD-006-2; owner decision of 2026-12-25,
+ *   statement 2): body `{ event_id, reason }`. An event the dispatcher parked before it reached the
+ *   queue is due again, for every consumer. The same permission, power action and idempotency.
  */
 
 const OWNER = 'G-PLAT-EVT-REDELIVER-1';
@@ -48,7 +54,7 @@ export const EVENT_REDELIVER = definePermission({
   key: 'event.redeliver',
   owner: OWNER,
   description:
-    'Ask the worker to re-deliver one published event to one named consumer, audited with a reason (platform_admin only).',
+    'Ask the worker to re-deliver one published event to one named consumer, or start one parked event again, audited with a reason (platform_admin only).',
 });
 
 /** The permissions this module declares, in the shape the authorization matrix reads. */
@@ -56,7 +62,7 @@ export const EVENT_REDELIVERY_PERMISSIONS = Object.freeze([
   Object.freeze({ permission: EVENT_REDELIVER, resourceType: null }),
 ]);
 
-/** The errors the two routes answer, for the published catalog. */
+/** The errors the routes answer, for the published catalog. */
 export const EVENT_REDELIVERY_ROUTE_ERRORS = Object.freeze([
   EVENT_REDELIVERY_REQUEST_INVALID,
   EVENT_REDELIVERY_EVENT_NOT_FOUND,
@@ -64,6 +70,7 @@ export const EVENT_REDELIVERY_ROUTE_ERRORS = Object.freeze([
   EVENT_REDELIVERY_EXPIRED,
   EVENT_REDELIVERY_PENDING,
   EVENT_REDELIVERY_NOT_FOUND,
+  ...EVENT_RESTART_ERRORS,
 ]);
 
 export interface EventRedeliveryRoutesOptions {
@@ -73,9 +80,13 @@ export interface EventRedeliveryRoutesOptions {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_REASON_LENGTH = 500;
 const BODY_FIELDS: readonly string[] = Object.freeze(['event_id', 'consumer', 'reason']);
+const RESTART_BODY_FIELDS: readonly string[] = Object.freeze(['event_id', 'reason']);
 
-function invalid(fields: readonly string[]): AppError {
-  return new AppError(EVENT_REDELIVERY_REQUEST_INVALID, {
+function invalid(
+  fields: readonly string[],
+  definition: ErrorDefinition = EVENT_REDELIVERY_REQUEST_INVALID,
+): AppError {
+  return new AppError(definition, {
     details: { fields: [...new Set(fields)].sort() },
   });
 }
@@ -91,7 +102,7 @@ function operator(request: ApiRequest): string {
 function transactionOf(request: ApiRequest): Transaction {
   if (request.transaction === undefined) {
     // defineRoute and the pipeline make this unreachable on an idempotent route
-    throw new Error('requestEventRedelivery was reached without its request transaction');
+    throw new Error('an event command route was reached without its request transaction');
   }
   return request.transaction;
 }
@@ -121,6 +132,17 @@ export function readRedeliveryBody(body: unknown): EventRedeliveryRequestBody {
     consumer: consumer as string,
     reason: reason as string,
   });
+}
+
+/** The closed body of a restart: exactly the event and the reason. */
+export function readRestartBody(body: unknown): ParkedEventRestartBody {
+  if (!isRecord(body)) throw invalid(['body'], EVENT_RESTART_REQUEST_INVALID);
+  const bad = Object.keys(body).filter((key) => !RESTART_BODY_FIELDS.includes(key));
+  const { event_id: eventId, reason } = body;
+  if (typeof eventId !== 'string' || !UUID.test(eventId)) bad.push('event_id');
+  if (!isReason(reason)) bad.push('reason');
+  if (bad.length > 0) throw invalid(bad, EVENT_RESTART_REQUEST_INVALID);
+  return Object.freeze({ eventId: (eventId as string).toLowerCase(), reason: reason as string });
 }
 
 function redeliveryIdOf(request: ApiRequest): string {
@@ -172,6 +194,25 @@ export function eventRedeliveryRoutes(options: EventRedeliveryRoutesOptions): Ro
       errors: [EVENT_REDELIVERY_NOT_FOUND],
       handle: async (request) =>
         answer(200, await redeliveries.read(operator(request), redeliveryIdOf(request))),
+    }),
+    defineRoute({
+      method: 'POST',
+      path: `${API_PREFIX}/manage/event-restarts`,
+      operationId: 'restartParkedEvent',
+      auth: 'authenticated',
+      body: 'json',
+      idempotency: 'required',
+      access: staffAccess({ permission: EVENT_REDELIVER }, { powerAction: true }),
+      errors: EVENT_RESTART_ERRORS,
+      handle: async (request) =>
+        answer(
+          200,
+          await redeliveries.restartParked(
+            transactionOf(request),
+            operator(request),
+            readRestartBody(request.body),
+          ),
+        ),
     }),
   ];
 }

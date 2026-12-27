@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONTRACTOR_ORIGIN, contractorServer } from './contractor.js';
+import { operationsServer } from './operations.js';
 import {
   API_ORIGIN,
   CONTROL_ORIGIN,
@@ -149,5 +150,6 @@ export function webServers(): WebServerEntry[] {
       stderr: 'pipe',
     },
     contractorServer(path, log('web-contractor.log')),
+    operationsServer(path, log('web-operations.log')),
   ];
 }
