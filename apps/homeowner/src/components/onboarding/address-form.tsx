@@ -20,22 +20,31 @@ const FIELDS: readonly {
 ];
 
 export function AddressFormView({
+  heading = 'Add your home',
+  lead = 'Tell us where your home is. We use the address to find out whether Fixora serves it.',
+  submitLabel = 'Continue',
+  busyLabel = 'Checking',
   fields,
   errors,
   busy,
-  households,
-  householdId,
+  households = [],
+  householdId = '',
   onHousehold,
   onChange,
   onSubmit,
   children,
 }: {
+  readonly heading?: string;
+  readonly lead?: string;
+  readonly submitLabel?: string;
+  readonly busyLabel?: string;
   readonly fields: AddressFields;
   readonly errors: AddressErrors;
   readonly busy: boolean;
-  readonly households: readonly string[];
-  readonly householdId: string;
-  readonly onHousehold: (id: string) => void;
+  /** The households a new home can go to; a choice is shown when there are several. */
+  readonly households?: readonly string[];
+  readonly householdId?: string;
+  readonly onHousehold?: (id: string) => void;
   readonly onChange: (name: keyof AddressFields, value: string) => void;
   readonly onSubmit: () => void;
   readonly children?: ReactNode;
@@ -49,10 +58,8 @@ export function AddressFormView({
         onSubmit();
       }}
     >
-      <h1 tabIndex={-1}>Add your home</h1>
-      <p className="lead">
-        Tell us where your home is. We use the address to find out whether Fixora serves it.
-      </p>
+      <h1 tabIndex={-1}>{heading}</h1>
+      <p className="lead">{lead}</p>
       {households.length > 1 ? (
         <p>
           <label htmlFor="household">Household</label>
@@ -60,7 +67,7 @@ export function AddressFormView({
             id="household"
             value={householdId}
             onChange={(event) => {
-              onHousehold(event.target.value);
+              onHousehold?.(event.target.value);
             }}
           >
             {households.map((id, index) => (
@@ -100,7 +107,7 @@ export function AddressFormView({
       </div>
       {children}
       <button type="submit" disabled={busy}>
-        {busy ? 'Checking' : 'Continue'}
+        {busy ? busyLabel : submitLabel}
       </button>
     </form>
   );
