@@ -23,9 +23,10 @@
  * on `chromium` in the config only so that `chromium`'s fail-closed specs run before the technician
  * specs activate fixture policies on the ONE shared database; with sharding a dependency would run
  * in full in every part, and on a part's own database there is nothing to order. Part 3
- * also runs the management browser suite and part 4 the operations suite (2026-12-26: both sat in part
- * 2, which then took 19 to 26 min against 7 to 13 for the others, and a slow runner hit the 30 min
- * limit). Before anything runs, every part checks that the
+ * also runs the management browser suite, and parts 2 and 4 half each of the operations suite
+ * (2026-12-26: both suites sat in part 2, which took 19 to 26 min against 7 to 13 for the others and
+ * hit the 30 min limit on a slow runner; the whole operations suite in part 4 still took 22 min).
+ * Before anything runs, every part checks that the
  * config's projects and the packages with a `test:e2e` script are exactly the ones assigned here,
  * so a new project or suite fails CI until it is given a part, instead of silently not running.
  *
@@ -55,18 +56,23 @@ export const STAFF_E2E_PACKAGES = Object.freeze([
 /** The browser parts: the projects of the main config each runs, its shard, and the staff suites. */
 export const E2E_PARTS = Object.freeze({
   1: Object.freeze({ projects: ['chromium', 'pwa'], shard: '1/2', noDeps: false, staff: [] }),
-  2: Object.freeze({ projects: ['chromium', 'pwa'], shard: '2/2', noDeps: false, staff: [] }),
+  2: Object.freeze({
+    projects: ['chromium', 'pwa'],
+    shard: '2/2',
+    noDeps: false,
+    staff: [{ pkg: '@fixora/operations-web', shard: '1/2' }],
+  }),
   3: Object.freeze({
     projects: ['technician', 'technician-pwa'],
     shard: '1/2',
     noDeps: true,
-    staff: ['@fixora/management-web'],
+    staff: [{ pkg: '@fixora/management-web', shard: '1/1' }],
   }),
   4: Object.freeze({
     projects: ['technician', 'technician-pwa'],
     shard: '2/2',
     noDeps: true,
-    staff: ['@fixora/operations-web'],
+    staff: [{ pkg: '@fixora/operations-web', shard: '2/2' }],
   }),
 });
 
@@ -160,15 +166,13 @@ export function e2ePlan({ part }) {
   ];
   return [
     task(E2E_PACKAGE, 'test:e2e', extra),
-    ...(spec.staff.length > 0
-      ? [turbo('run', 'test:e2e', ...spec.staff.map((name) => `--filter=${name}`))]
-      : []),
+    ...spec.staff.map(({ pkg, shard }) => task(pkg, 'test:e2e', [`--shard=${shard}`])),
   ];
 }
 
 /**
  * Findings for the browser assignment: every project of the config in exactly one project group,
- * each group sharded into parts that cover it once, and each staff suite in exactly one part; the
+ * each group sharded into parts that cover it once, and each staff suite's shards once each; the
  * packages with a `test:e2e` script exactly the main suite and the staff suites.
  */
 export function e2eAssignmentProblems({ configProjects, e2ePackages, parts = E2E_PARTS }) {
@@ -204,8 +208,15 @@ export function e2eAssignmentProblems({ configProjects, e2ePackages, parts = E2E
     problems.push('a project belongs to more than one project group');
   }
   const staff = Object.values(parts).flatMap((spec) => spec.staff);
-  if ([...staff].sort().join(',') !== [...STAFF_E2E_PACKAGES].sort().join(',')) {
-    problems.push('each staff browser suite runs in exactly one part');
+  for (const name of STAFF_E2E_PACKAGES) {
+    const shards = staff.filter(({ pkg }) => pkg === name).map(({ shard }) => shard);
+    const all = shards.map((_, at) => `${String(at + 1)}/${String(shards.length)}`);
+    if (shards.length === 0 || [...shards].sort().join(',') !== all.join(',')) {
+      problems.push(`${name} does not run exactly once (shards: ${shards.join(', ') || 'none'})`);
+    }
+  }
+  for (const { pkg } of staff) {
+    if (!STAFF_E2E_PACKAGES.includes(pkg)) problems.push(`"${pkg}" is not a staff browser suite`);
   }
   const expected = [E2E_PACKAGE, ...STAFF_E2E_PACKAGES].sort();
   const found = [...e2ePackages].sort();
