@@ -56,6 +56,11 @@ export default function EntryPage() {
           <strong>The work itself</strong> Findings, scope, photos, parts and tasks in one place.
         </li>
       </ul>
+      <p>
+        <Link className="pill" href={ROUTES.welcome}>
+          See how it works
+        </Link>
+      </p>
       <p className="footnote">
         New here? Your company invites you. Open the link in the email it sent you.
       </p>

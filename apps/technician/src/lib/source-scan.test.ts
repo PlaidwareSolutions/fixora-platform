@@ -13,6 +13,7 @@ import { EARNINGS_OPERATIONS } from './earnings';
 import { EVIDENCE_OPERATIONS } from './evidence';
 import { FINDINGS_OPERATIONS } from './findings';
 import { JOB_OPERATIONS } from './jobs';
+import { NOTIFICATION_OPERATIONS } from './notifications';
 import { OFFER_ACTION_OPERATIONS } from './offer-actions';
 import { PARTS_OPERATIONS } from './parts';
 import { TASKS_OPERATIONS } from './tasks';
@@ -135,6 +136,8 @@ describe('FIX-TECH-001 source scans', () => {
           ...EARNINGS_OPERATIONS,
           // FIX-TECH-017: the Sync Center reads the owner and the job's findings (both already read)
           ...SYNC_OPERATIONS,
+          // the person's own notices, how many are unread, and marking one read
+          ...NOTIFICATION_OPERATIONS,
           'acceptOrganizationInvitation',
           'registerUser',
         ]),
@@ -1397,6 +1400,11 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
     for (const file of files) {
       if (file.endsWith(join('lib', 'offline-replay.ts'))) continue;
       if (file.endsWith(join('lib', 'earnings.ts'))) continue;
+      // the device's word for the line banner and the menu's numbers: it calls back and sends nothing
+      if (file.endsWith(join('lib', 'connectivity.ts'))) {
+        expect(code(file)).not.toMatch(/import |fetch|\.call\(|send/);
+        continue;
+      }
       expect(code(file), file).not.toMatch(/addEventListener\(\s*'online'/);
     }
   });
@@ -1726,6 +1734,7 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
     'components/evidence.tsx',
     'components/findings.tsx',
     'components/job-offer-detail.tsx',
+    'components/notifications.tsx',
     'components/parts.tsx',
     'components/profile-onboarding.tsx',
     'components/scope-change.tsx',

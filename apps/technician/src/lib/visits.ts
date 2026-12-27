@@ -116,3 +116,30 @@ export const stillBooked = (copied: BookedVisit, booked: readonly BookedVisit[])
       v.startsAt === copied.startsAt &&
       v.endsAt === copied.endsAt,
   );
+
+/** A booked visit that was on the last answer and is not on this one. */
+export interface LeftVisit {
+  readonly visit: BookedVisit;
+  /** The same job's visit now, when it was moved to another time. */
+  readonly now: BookedVisit | undefined;
+}
+
+/**
+ * The visits that left the schedule between two answers, or were moved: moving one makes a new
+ * appointment of the same job. One whose window has ended leaves in the ordinary way and is not
+ * named. Why a visit left is not in the answer, so nothing here says why.
+ */
+export function leftVisits(
+  before: readonly BookedVisit[],
+  after: readonly Visit[],
+  nowMs: number,
+): readonly LeftVisit[] {
+  const still = new Set(after.map((v) => v.appointment.id));
+  const booked = bookedVisits(after);
+  return before
+    .filter((v) => !still.has(v.appointment.id) && Date.parse(v.endsAt) > nowMs)
+    .map((visit) => ({
+      visit,
+      now: booked.find((v) => v.appointment.requestId === visit.appointment.requestId),
+    }));
+}

@@ -11,6 +11,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { useServices } from '../lib/app-context';
 import { type TechnicianContext, loadTechnicianContext } from '../lib/context';
+import { navCounts } from '../lib/nav-counts';
 import {
   closedCopy,
   type OfferInbox,
@@ -20,6 +21,7 @@ import {
   hasExpiry,
   loadOffers,
   nextExpiryMs,
+  openCount,
   phaseOf,
   remainingText,
   vanished,
@@ -298,6 +300,7 @@ export function JobOffersScreen() {
       setFailedAt(null);
       setUpdatedAt(at);
       setView({ phase: 'ready', inbox, context: contextRef.current });
+      navCounts.set({ offers: openCount(inbox, at) });
       if (left.length > 0) {
         setGone((previous) => [
           ...left

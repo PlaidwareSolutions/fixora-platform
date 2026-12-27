@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { AppointmentView } from './appointments';
 import { calendarFile } from './calendar-file';
 import type { JobView } from './jobs';
-import { bookedVisits, entryOf, joinVisits, stillBooked, tradeText, visitsOf } from './visits';
+import {
+  bookedVisits,
+  entryOf,
+  joinVisits,
+  leftVisits,
+  stillBooked,
+  tradeText,
+  visitsOf,
+} from './visits';
 import { UTC_ZONE } from './zoned-time';
 
 const appointment = (id: string, over: Partial<AppointmentView> = {}): AppointmentView => ({
@@ -113,5 +121,27 @@ describe('visits for the schedule and the calendar', () => {
     expect(kept.jobs).toBe('read');
     expect(kept.zone.id).toBe('America/Chicago');
     expect(kept.visits[0]).toMatchObject({ tradeCode: 'WATER_HEATER', postalCode: '77406' });
+  });
+});
+
+describe('a visit that left the schedule while the page was open', () => {
+  const NOW = Date.parse('2030-01-05T12:00:00Z');
+  const before = bookedVisits(joinVisits([appointment('a1')], [job('a1')]));
+  it('is named with the zone it was shown in', () => {
+    const [left, ...more] = leftVisits(before, [], NOW);
+    expect(more).toEqual([]);
+    expect(left?.visit.zone.id).toBe('America/Chicago');
+    expect(left?.now).toBeUndefined();
+  });
+  it('a new appointment of the same job is a moved visit, with its new time', () => {
+    const after = joinVisits(
+      [appointment('a2', { startsAt: '2030-01-07T02:00:00Z', endsAt: '2030-01-07T04:00:00Z' })],
+      [],
+    );
+    expect(leftVisits(before, after, NOW)[0]?.now?.startsAt).toBe('2030-01-07T02:00:00Z');
+  });
+  it('one that is still there, or whose window is over, is not named', () => {
+    expect(leftVisits(before, joinVisits([appointment('a1')], []), NOW)).toEqual([]);
+    expect(leftVisits(before, [], Date.parse('2030-01-06T05:00:00Z'))).toEqual([]);
   });
 });

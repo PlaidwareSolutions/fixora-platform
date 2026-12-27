@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
@@ -156,6 +157,11 @@ function Shortcuts() {
           note="Where each completed job stands"
         />
       </div>
+      <p>
+        <Link className="pill" href={ROUTES.welcome} data-testid="replay-tour">
+          Replay introduction
+        </Link>
+      </p>
     </section>
   );
 }

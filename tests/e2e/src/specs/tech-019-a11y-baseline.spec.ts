@@ -67,6 +67,9 @@ const WAVE_5_PAGES = [
   '/home',
   '/sync',
   '/schedule/[appointmentId]',
+  // the pages every technician can open from the menu and the profile
+  '/notifications',
+  '/welcome',
 ];
 
 type Persona = 'accepted' | 'started' | 'fresh' | 'blocked' | 'expired' | 'fitted';
@@ -279,6 +282,25 @@ const SCREENS: readonly Screen[] = [
     path: () => '/sync',
     ready: 'main h1',
     marker: '[data-testid="sync-empty"]',
+  },
+  {
+    page: '/notifications',
+    state: 'nothing received yet',
+    job: 'started',
+    path: () => '/notifications',
+    ready: 'main h1',
+    marker: '[data-testid="notices-empty"], [data-testid="notices"]',
+  },
+  {
+    page: '/welcome',
+    state: 'the second page of the tour',
+    job: 'started',
+    path: () => '/welcome',
+    ready: 'main h1',
+    marker: '[data-testid="tour"][data-page="2"]',
+    after: async (page) => {
+      await page.getByTestId('tour-next').click();
+    },
   },
   // review M-2: the states the first round claimed but did not render
   {

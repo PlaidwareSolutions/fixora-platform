@@ -8,7 +8,7 @@ import { type AppointmentView, stateCopy } from '../lib/appointments';
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { ROUTES } from '../lib/routes';
 import { type VisitsRead, useVisits } from '../lib/use-visits';
-import { type JobsRead, tradeText } from '../lib/visits';
+import { type JobsRead, type LeftVisit, tradeText } from '../lib/visits';
 import { type Zone, UTC_ZONE } from '../lib/zoned-time';
 import { StateView } from './state-view';
 import { TimeRange } from './time-range';
@@ -150,6 +150,43 @@ export function VisitsNote({ jobs }: { readonly jobs: JobsRead }) {
   );
 }
 
+/** What changed on the schedule while it was open, until the person has seen it. */
+export function LeftVisits({
+  left,
+  onDismiss,
+}: {
+  readonly left: readonly LeftVisit[];
+  readonly onDismiss: () => void;
+}) {
+  return (
+    <div className={left.length === 0 ? undefined : 'line-banner'} data-testid="left-visits">
+      <div aria-live="polite">
+        {left.map(({ visit, now }) => (
+          <p key={visit.appointment.id}>
+            <strong>
+              {now === undefined ? 'A visit left your schedule: ' : 'A visit was moved: '}
+            </strong>
+            <TimeRange startsAt={visit.startsAt} endsAt={visit.endsAt} zone={visit.zone} />
+            {now === undefined ? (
+              '. Fixora does not say why here.'
+            ) : (
+              <>
+                {' is now '}
+                <TimeRange startsAt={now.startsAt} endsAt={now.endsAt} zone={now.zone} />.
+              </>
+            )}
+          </p>
+        ))}
+      </div>
+      {left.length === 0 ? null : (
+        <button type="button" className="quiet" onClick={onDismiss}>
+          Got it
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** The schedule: polls the server and shows what it says (TECH-002 pattern). */
 export function AppointmentsScreen() {
   const { reporter } = useServices();
@@ -179,6 +216,7 @@ export function AppointmentsScreen() {
   const { visits, jobs } = view.answer;
   return (
     <>
+      <LeftVisits left={read.left} onDismiss={read.dismissLeft} />
       {freshness}
       {visits.length === 0 ? (
         <section

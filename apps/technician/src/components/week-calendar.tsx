@@ -28,7 +28,13 @@ import {
   weekdayName,
 } from '../lib/week';
 import { clockRangeIn, localDateKey } from '../lib/zoned-time';
-import { ScheduleBlocked, StateChip, VisitsFreshness, VisitsNote } from './appointments';
+import {
+  LeftVisits,
+  ScheduleBlocked,
+  StateChip,
+  VisitsFreshness,
+  VisitsNote,
+} from './appointments';
 import { Sheet } from './sheet';
 import { StateView } from './state-view';
 import { TimeRange } from './time-range';
@@ -362,6 +368,7 @@ export function WeekCalendarScreen() {
   }
   return (
     <>
+      <LeftVisits left={read.left} onDismiss={read.dismissLeft} />
       <VisitsFreshness read={read} />
       <WeekCalendar answer={view.answer} nowMs={Math.max(read.updatedAt, read.failedAt ?? 0)} />
       <VisitsNote jobs={view.answer.jobs} />

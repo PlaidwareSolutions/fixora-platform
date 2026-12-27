@@ -6,6 +6,7 @@ import {
   type EarningsView,
   PAYOUT_STATUS_COPY,
   earningsDisplay,
+  historyOf,
   isEarningsRefusal,
   loadEarnings,
   payoutStatusCopy,
@@ -208,5 +209,31 @@ describe('isEarningsRefusal (review nit 4): the one refusal set of the display a
   it('a failure to answer is not a refusal (the earlier list is kept, marked stale)', () => {
     for (const state of ['unavailable', 'offline'] as const)
       expect(isEarningsRefusal(state)).toBe(false);
+  });
+});
+
+describe('finished jobs as a history', () => {
+  const job = (workOrderId: string, completedAt: string) => ({
+    workOrderId,
+    completedAt,
+    payouts: [],
+  });
+  it('newest first whatever the order, under the month of each', () => {
+    const months = historyOf([
+      job('a', '2030-01-10T18:00:00Z'),
+      job('b', '2030-02-10T18:00:00Z'),
+      job('c', '2030-01-20T18:00:00Z'),
+    ]);
+    expect(months.map((m) => [m.name, m.jobs.map((j) => j.workOrderId)])).toEqual([
+      ['February 2030', ['b']],
+      ['January 2030', ['c', 'a']],
+    ]);
+  });
+  it('a date that does not parse is kept, at the end', () => {
+    const months = historyOf([job('x', 'soon'), job('a', '2030-01-10T18:00:00Z')]);
+    expect(months.map((m) => m.name)).toEqual(['January 2030', 'Date unavailable']);
+  });
+  it('nothing finished is no month', () => {
+    expect(historyOf([])).toEqual([]);
   });
 });

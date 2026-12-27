@@ -20,6 +20,10 @@ export const ROUTES = Object.freeze({
   earnings: '/earnings',
   /** The Sync Center: what this device has not had confirmed by Fixora (FIX-TECH-017). */
   sync: '/sync',
+  /** The person's own notices from Fixora. */
+  notifications: '/notifications',
+  /** What this app does, in three short pages; opened from a link, never by itself. */
+  welcome: '/welcome',
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

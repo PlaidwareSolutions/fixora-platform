@@ -104,6 +104,13 @@ export async function loadOffers(
   return answer;
 }
 
+/** How many offers are open now, for the number in the menu; undefined when the list was refused. */
+export function openCount(inbox: OfferInbox, nowMs: number): number | undefined {
+  return inbox.kind === 'offers'
+    ? inbox.offers.filter((offer) => phaseOf(offer, nowMs) === 'open').length
+    : undefined;
+}
+
 /** Fixed copy of the closed offer states the server can report for an offer that left the list. */
 export const CLOSED_COPY: Readonly<Record<string, string>> = Object.freeze({
   EXPIRED: 'Expired. The time to respond ran out.',
