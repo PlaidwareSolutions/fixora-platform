@@ -70,7 +70,7 @@ export interface World {
   /** What staff were told about the minimum price, in order. */
   readonly priceAlerts: string[];
   /** The version number `minimumPrice` is in force as. */
-  minimumPriceVersion: number;
+  minimumPolicyVersion: number;
   /** FIX-TECH-012 D-3: how many previews the stand-in answered (a preview records no decision). */
   previews: number;
   outcomeCodes: ServiceOutcomeCodes | null;
@@ -209,7 +209,7 @@ export function newWorld(store: TestStore): World {
     minimumPrice: TEST_MINIMUM_PRICE,
     priceDecisions: [],
     priceAlerts: [],
-    minimumPriceVersion: 1,
+    minimumPolicyVersion: 1,
     previews: 0,
     outcomeCodes: null,
     closeReasons: null,
@@ -425,7 +425,7 @@ function withMinimumPrice(world: World, inner: ServicePolicyPort): ServicePolicy
       return Promise.resolve({
         decisionId: randomUUID(),
         policyName: minimumJobPricePolicy.name,
-        policyVersion: `v${String(world.minimumPriceVersion)}`,
+        policyVersion: `v${String(world.minimumPolicyVersion)}`,
         outcome: evaluation.outcome,
         reasonCodes: evaluation.reasons,
       });
@@ -436,7 +436,7 @@ function withMinimumPrice(world: World, inner: ServicePolicyPort): ServicePolicy
           ? []
           : [
               {
-                policyVersion: `v${String(world.minimumPriceVersion)}`,
+                policyVersion: `v${String(world.minimumPolicyVersion)}`,
                 values: { ...world.minimumPrice },
               },
             ],

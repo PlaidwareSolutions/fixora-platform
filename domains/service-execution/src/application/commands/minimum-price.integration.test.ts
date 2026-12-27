@@ -186,7 +186,7 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
       expect(world.priceAlerts).toEqual([`open v1 ${id}`]);
       // an approved amount acts there, and the alert is closed
       world.minimumPrice = minimum();
-      world.minimumPriceVersion = 2;
+      world.minimumPolicyVersion = 2;
       await inTx((tx) => app.commands.startWork(tx, input()));
       expect(await outcomeOf(change(labor(MINIMUM - 1)))).toEqual(below());
       expect(await outcomeOf(change(labor(MINIMUM)))).toEqual({ code: 'ACCEPTED' });

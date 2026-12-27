@@ -209,8 +209,8 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
     currency: 'USD',
     placeholder: false,
   };
-  const approved = (minimumAmountMinor: number) => ({
-    minimumAmountMinor,
+  const approved = (minor: number) => ({
+    minimumAmountMinor: minor,
     currency: 'USD',
     placeholder: false,
   });

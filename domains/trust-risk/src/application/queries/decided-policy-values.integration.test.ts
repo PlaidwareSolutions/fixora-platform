@@ -200,7 +200,8 @@ describe('readDecidedPolicyValues', () => {
     await draftWalk('ACTIVE', { country: 'CA' }, { requiredCredentialCodes: waits });
     const [only, ...others] = await list([POLICY]);
     expect(others).toEqual([]);
-    expect(only).toEqual({ policyVersion: expect.stringMatching(/^v[1-9]\d*$/), values: null });
+    expect(only?.values).toBeNull();
+    expect(only?.policyVersion).toMatch(/^v[1-9]\d*$/);
     await draftWalk('ACTIVE', { country: 'US' });
     const both = await list([POLICY]);
     expect(both.map((v) => v.values?.requiredCredentialCodes ?? null)).toEqual([
