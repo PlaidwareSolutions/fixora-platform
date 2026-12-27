@@ -298,6 +298,55 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     expect(cancelled.status).toBe(200);
   });
 
+  test('G-HO-009-1: until the technician is on the way a homeowner cancels free: no Commerce row, the job stays with its technician; after that it is refused and nothing changes', async () => {
+    const cancel = (appointmentId: string): Promise<CallResult> =>
+      a().call({
+        operationId: 'cancelAppointmentAsHomeowner',
+        method: 'POST',
+        path: `/api/v1/appointments/${appointmentId}/cancel`,
+        principal: owner.principal,
+        key: randomUUID(),
+        body: { reason_code: 'NO_LONGER_NEEDED' },
+      });
+    const tables = await sql<{ name: string }>(
+      "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'commerce' AND table_type = 'BASE TABLE' ORDER BY 1",
+    );
+    expect(tables.length).toBeGreaterThan(5);
+    const commerceRows = async (): Promise<number> => {
+      let total = 0;
+      for (const { name } of tables) {
+        total += Number(
+          (await sql<{ n: string }>(`SELECT count(*) AS n FROM commerce."${name}"`))[0]?.n,
+        );
+      }
+      return total;
+    };
+    const standing = (seeded: Seeded) =>
+      sql<{ visit: string; request: string; ended: boolean }>(
+        `SELECT v.state AS visit, r.state AS request, s.ended_at IS NOT NULL AS ended
+           FROM fulfillment.appointments v
+           JOIN fulfillment.service_requests r ON r.id = v.service_request_id
+           JOIN fulfillment.assignments s ON s.id = v.assignment_id
+          WHERE v.id = $1`,
+        [seeded.appointmentId],
+      );
+    const before = await commerceRows();
+    const booked = await seed();
+    expect((await cancel(booked.appointmentId)).status).toBe(200);
+    expect(await standing(booked)).toEqual([
+      { visit: 'CANCELLED', request: 'SCHEDULED', ended: false },
+    ]);
+    for (const state of ['EN_ROUTE', 'ARRIVED'] as const) {
+      const underway = await seed({ appointment: state });
+      const refused = await cancel(underway.appointmentId);
+      expect([refused.status, refused.code]).toEqual([409, 'FULFILLMENT_INVALID_STATE_TRANSITION']);
+      expect(await standing(underway)).toEqual([
+        { visit: state, request: 'SCHEDULED', ended: false },
+      ]);
+    }
+    expect(await commerceRows()).toBe(before);
+  });
+
   test('the request names its current appointment: none before a visit time, the same one after a cancel; the card needs no address parameter', async () => {
     const unscheduled = await seed({ appointment: null, state: 'ASSIGNED' });
     const before = await get(

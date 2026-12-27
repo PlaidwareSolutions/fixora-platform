@@ -1,0 +1,433 @@
+/* The homeowner screens of the founder's mobile design, on top of the shared glass theme. */
+
+/* a glass row that is one link: picture, words, arrow */
+.glass-row,
+main .service-rows > li > a:only-child {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 72px;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  box-sizing: border-box;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  color: var(--text);
+  text-decoration: none;
+}
+.glass-row::after {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.25rem;
+  border: solid currentcolor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row-text strong {
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+.row-status {
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.row-status.ended {
+  color: var(--ended);
+}
+.row-when {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+:root {
+  --ended: #a4332c;
+  --hero: linear-gradient(135deg, rgb(255 255 255 / 0.86), rgb(154 234 212 / 0.81));
+  --trade-plumbing: #246b9f;
+  --trade-hvac: #13766c;
+  --trade-electrical: #9a5a10;
+}
+
+/* home */
+.home-title {
+  margin: 0.25rem 0 0;
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+}
+.home-address {
+  margin: 0 0 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.home-address select {
+  width: 100%;
+  margin-top: 0.375rem;
+  font-weight: 700;
+}
+.ring {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ring circle {
+  stroke-width: 3;
+}
+.ring .ring-track {
+  stroke: var(--line);
+}
+.ring .ring-done {
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+main .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  gap: 0.625rem;
+  margin: 0.75rem 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+main .tiles > li > a:only-child {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-height: 5.125rem;
+  margin: 0;
+  padding: 0.8125rem 0.125rem;
+  border-radius: 20px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  text-align: center;
+}
+main .tiles > li > a:only-child::after {
+  content: none;
+}
+.tiles svg {
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-trade='PLUMBING'] svg {
+  color: var(--trade-plumbing);
+}
+[data-trade='HVAC'] svg {
+  color: var(--trade-hvac);
+}
+[data-trade='ELECTRICAL'] svg {
+  color: var(--trade-electrical);
+  fill: currentcolor;
+}
+main .service-rows {
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+.part-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* the house comes up as the page opens; the reduced-motion guard of globals.css keeps it still */
+.hero .house {
+  animation: house-in 650ms cubic-bezier(0.215, 0.61, 0.355, 1);
+}
+@keyframes house-in {
+  from {
+    transform: translateY(30px);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ended: #ffb4ab;
+    --hero: linear-gradient(135deg, rgb(38 88 77 / 0.91), rgb(14 54 56 / 0.8));
+    --trade-plumbing: #91ceff;
+    --trade-hvac: #80e2db;
+    --trade-electrical: #ffcd7f;
+  }
+}
+:root[data-theme='dark'] {
+  --ended: #ffb4ab;
+  --hero: linear-gradient(135deg, rgb(38 88 77 / 0.91), rgb(14 54 56 / 0.8));
+  --trade-plumbing: #91ceff;
+  --trade-hvac: #80e2db;
+  --trade-electrical: #ffcd7f;
+}
+
+/* the design's own wash on the hero card */
+.hero {
+  background: var(--hero);
+}
+
+/* account: rows of one glass card, a line between them */
+.menu-rows {
+  margin: 1rem 0;
+  border: 1px solid var(--card-line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.menu-rows > * + * {
+  border-top: 1px solid var(--line);
+}
+.menu-rows > a,
+.menu-rows > .row {
+  display: flex;
+  align-items: center;
+  /* the gaps give way before the words do when the text is enlarged on a small phone */
+  gap: min(1rem, 4vw);
+  min-height: 56px;
+  padding: 0.5rem min(1rem, 5vw);
+  box-sizing: border-box;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.menu-rows > a::after {
+  content: '';
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-right: 0.25rem;
+  border: solid currentcolor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+.menu-rows .ring,
+.row-icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.row-icon,
+.portrait svg {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* a long word breaks inside its row when the text is enlarged */
+.menu-rows .row-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.menu-rows .row-text strong {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.row-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.portrait {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 3.375rem;
+  height: 3.375rem;
+  border-radius: 50%;
+  background: var(--button);
+}
+.portrait svg {
+  width: 1.625rem;
+  height: 1.625rem;
+  stroke: var(--on-accent);
+}
+.menu-rows > .profile-row {
+  padding-block: 1rem;
+}
+.menu-rows > .profile-row strong {
+  font-size: 1.1875rem;
+  font-weight: 800;
+}
+.appearance {
+  padding: 0.875rem 1rem 0.75rem;
+}
+.appearance-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 0 0 0.625rem;
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.25rem, 1fr));
+  padding: 0.25rem;
+  border-radius: 20px;
+  background: var(--quiet);
+}
+.choices label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3125rem;
+  min-height: 44px;
+  margin: 0;
+  border-radius: 16px;
+  font-size: 0.8125rem;
+}
+.choices label:has(:checked) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.choices input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.choices label:has(:focus-visible) {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+.choices svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sign-out {
+  display: flex;
+  justify-content: center;
+}
+.sign-out button {
+  color: var(--ended);
+}
+
+/* the header of a signed-in phone: the logo, the bell and the person; the other links of the menu are
+   rows of the Account page */
+.to-account {
+  display: none;
+}
+@media (min-width: 18rem) and (max-width: 47.99rem) {
+  .has-dock header.shell {
+    flex-wrap: nowrap;
+  }
+  .has-dock header.shell nav {
+    flex-basis: auto;
+  }
+  .has-dock main h1 {
+    margin-top: 0.25rem;
+  }
+  .has-dock header.shell li.menu-only {
+    display: none;
+  }
+  .has-dock .to-account {
+    display: block;
+  }
+  .has-dock header.shell li.bell > a,
+  .has-dock header.shell li.to-account > a {
+    position: relative;
+    width: 44px;
+    padding: 0;
+    overflow: visible;
+    font-size: 0;
+  }
+  .has-dock li.bell > a::before,
+  .has-dock li.to-account > a::before {
+    content: '';
+    width: 1.375rem;
+    height: 1.375rem;
+    background: currentcolor;
+    mask: var(--i-bell) center / contain no-repeat;
+  }
+  .has-dock li.to-account > a::before {
+    mask-image: var(--i-account);
+  }
+  .has-dock header.shell li.to-account > a {
+    border: 4px solid var(--quiet);
+    background: #142e2a;
+    color: #ffffff;
+  }
+  .has-dock li.bell .badge,
+  .has-dock li.dock .badge {
+    position: absolute;
+    top: -0.25rem;
+    right: -0.25rem;
+    min-width: 1.25rem;
+    padding: 0 0.25rem;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: #b3261e;
+    color: #ffffff;
+    font-size: 0.6875rem;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+  .has-dock li.dock .badge {
+    top: 0.125rem;
+    right: 0.5rem;
+  }
+}
+header .dock .badge {
+  margin-left: 0.375rem;
+}
+/* read out, not drawn */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (min-width: 18rem) and (max-width: 47.99rem) {
+  header .dock .badge {
+    margin: 0;
+  }
+}
+/* high contrast: what is chosen and what an icon says keep a shape in the person's own colours */
+@media (forced-colors: active) {
+  .portrait svg {
+    stroke: CanvasText;
+  }
+  .choices label:has(:checked) {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+  .has-dock li.bell > a::before,
+  .has-dock li.to-account > a::before {
+    background: LinkText;
+    forced-color-adjust: none;
+  }
+}
+:root {
+  --i-bell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M6 17V11a6 6 0 0 1 12 0v6l1.500 1.500h-15zM10.500 21h3M12 5V3.500'/%3E%3C/svg%3E");
+}

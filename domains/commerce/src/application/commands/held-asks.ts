@@ -1,8 +1,14 @@
 import { zero } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
-import { isPaymentCallInRepeatWindow, readPaymentCall } from '@fixora/platform-payments';
+import {
+  hasUncomparedRecord,
+  isPaymentCallInRepeatWindow,
+  markRecordsCompared,
+  readPaymentCall,
+} from '@fixora/platform-payments';
 
 import type { CustomerReferenceIntentRepository } from '../../domain/aggregates/model.js';
+import type { CommerceEventActor } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { type ReconciliationKind, closeItem } from './advance.js';
 import { type CommerceRuntime, handOver, requestInvalid } from './runtime.js';
@@ -48,6 +54,26 @@ export const hasOpenConflict = async (
   )) !== undefined;
 
 /**
+ * Whether the ask has two different answers: a person has them, or the second one is saved and nobody
+ * was told yet, because a server stopped (G-COM-002-28). No reference is stored for it then.
+ */
+export const hasDifferentAnswers = async (
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> =>
+  (await hasOpenConflict(runtime, tx, operationId)) || (await hasUncomparedRecord(tx, operationId));
+
+/** Whether a person was told of every different answer and closed the item: nothing is opened again. */
+export const conflictWasClosed = async (
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> =>
+  !(await hasDifferentAnswers(runtime, tx, operationId)) &&
+  runtime.reconciliation.hasItemOfOperation(tx, operationId, 'PROVIDER_ANSWER_CONFLICT');
+
+/**
  * Hands an unclear ask to a person, under the ask's lock the caller holds: one open item naming the
  * call's operation, announced in the item's transaction. An onboarding's item names no payment, which
  * version 2 of `RECONCILIATION_EXCEPTION_CREATED` carries (P15-D3; G-COM-004-9, G-COM-002-11 (b)).
@@ -58,7 +84,10 @@ export async function openHeldItem(
   ask: { readonly operationId: string; readonly paymentId: string | null },
   kind: HeldKind,
   operation: string,
+  actor: CommerceEventActor = PROVIDER_ANSWER_ACTOR,
 ): Promise<void> {
+  // whoever tells a person deals with every different answer saved until now, in the same transaction
+  if (kind === 'PROVIDER_ANSWER_CONFLICT') await markRecordsCompared(tx, ask.operationId);
   // two different answers get their own item beside an open one about the lost answer: whoever is
   // storing a confirmed record at this moment closes that one (G-COM-002-9)
   const known =
@@ -75,7 +104,7 @@ export async function openHeldItem(
     detectedAt: runtime.clock(),
   });
   await runtime.reconciliation.recordItemOperation(tx, item.id, ask.operationId);
-  await handOver(runtime, tx, operation, [], PROVIDER_ANSWER_ACTOR, [
+  await handOver(runtime, tx, operation, [], actor, [
     { kind: 'RECONCILIATION_ITEM_OPENED', reconciliationItemId: item.id },
   ]);
 }

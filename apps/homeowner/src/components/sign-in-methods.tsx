@@ -4,6 +4,7 @@ import type { SignInOutcome, SignInRequest } from '@fixora/auth-client';
 import Link from 'next/link';
 import { type SyntheticEvent, useState } from 'react';
 
+import { PasswordField } from './password-field';
 import { StateView, type ViewState } from './state-view';
 import { usePasskeySupport } from '../lib/account/use-passkey-support';
 import { useServices } from '../lib/app-context';
@@ -68,7 +69,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
   if (provider.methods.length === 0) return <StateView state="sign_in_unavailable" />;
   const offers = new Set(provider.methods);
   return (
-    <>
+    <div className="methods">
       {failure === undefined ? null : <StateView state={failure} />}
       {offers.has('fixture') ? (
         <form onSubmit={submit(() => ({ method: 'fixture', token }))}>
@@ -81,8 +82,12 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             onChange={(e) => {
               setToken(e.target.value);
             }}
+            aria-describedby={`${idPrefix}-fixture-help`}
             required
           />
+          <p className="help" id={`${idPrefix}-fixture-help`}>
+            This is a test version of Fixora. Paste the token of a test person here.
+          </p>
           <button type="submit" disabled={busy}>
             Sign in
           </button>
@@ -107,14 +112,14 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
               Continue
             </button>
             {resent ? <p role="status">We sent a new code to {email}.</p> : null}
-            <p>
-              <button type="button" disabled={busy} onClick={resend}>
+            <div className="actions">
+              <button type="button" className="secondary" disabled={busy} onClick={resend}>
                 Send a new code
-              </button>{' '}
-              <button type="button" disabled={busy} onClick={changeEmail}>
+              </button>
+              <button type="button" className="secondary" disabled={busy} onClick={changeEmail}>
                 Use a different email
               </button>
-            </p>
+            </div>
           </form>
         ) : (
           <form onSubmit={submit(() => ({ method: 'email_code', step: 'send', email }))}>
@@ -151,10 +156,9 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             required
           />
           <label htmlFor={`${idPrefix}-password`}>Password</label>
-          <input
+          <PasswordField
             id={`${idPrefix}-password`}
             name="password"
-            type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => {
@@ -171,7 +175,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
         </form>
       ) : null}
       {offers.has('password') ? (
-        <p>
+        <p className="front-foot">
           New to Fixora? <Link href={ROUTES.signUp}>Create an account with a password</Link>
         </p>
       ) : null}
@@ -179,6 +183,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
         <p key={name}>
           <button
             type="button"
+            className="secondary"
             disabled={busy}
             onClick={() => {
               void run({
@@ -197,6 +202,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
         <p>
           <button
             type="button"
+            className="secondary"
             disabled={busy}
             onClick={() => {
               void run({ method: 'passkey' });
@@ -206,6 +212,6 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
           </button>
         </p>
       ) : null}
-    </>
+    </div>
   );
 }

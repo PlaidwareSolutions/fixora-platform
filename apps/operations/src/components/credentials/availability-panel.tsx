@@ -19,10 +19,11 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { useNow } from '../../lib/use-now';
 import { CheckedField } from '../checked-field';
+import { whenText } from '../../lib/words';
 import { ReasonSelect } from '../reason-select';
-import { when } from '../review/labels';
 import { CredentialNotice } from './credential-notice';
 import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-forms';
+import { Loading } from '../blocks';
 
 /**
  * When a technician can work (FIX-OPSW-007 AC-1; the last staff leg of the runbook). The technician
@@ -30,7 +31,8 @@ import { Decision, type DecisionContext, ONBOARDING_REPORTS } from './decision-f
  * technician cannot. The change replaces the complete list at the version it was read at. Every time
  * is UTC, as in the technician app: no answer names a time zone.
  */
-const span = (window: Window): string => `${when(window.starts_at)} to ${when(window.ends_at)}`;
+const span = (window: Window): string =>
+  `${whenText(window.starts_at)} to ${whenText(window.ends_at)}`;
 
 const PAST_WARNING = {
   over: 'This time is already over.',
@@ -130,7 +132,7 @@ function ChangeAvailability({
         technician cannot.
       </p>
       {listed.length === 0 ? null : (
-        <ul className="credentials" aria-label="Times the technician can work">
+        <ul className="picks wide" aria-label="Times the technician can work">
           {listed.map((window) => (
             <li key={`${window.starts_at}/${window.ends_at}`}>
               <label>
@@ -151,7 +153,7 @@ function ChangeAvailability({
         </ul>
       )}
       {tooMany ? <p className="field-error">The list holds at most {MAX_WINDOWS} times.</p> : null}
-      <div onBlur={leaveField}>
+      <div className="fields wide" onBlur={leaveField}>
         <CheckedField
           id={START_FIELD}
           type="datetime-local"
@@ -174,6 +176,7 @@ function ChangeAvailability({
       </div>
       <button
         type="button"
+        className="secondary fit"
         disabled={typed === undefined}
         onClick={() => {
           if (typed === undefined) return;
@@ -187,7 +190,7 @@ function ChangeAvailability({
       </button>
       {/* Always there, so that a screen reader says the text once, when it appears. Below the button:
           leaving a field by pressing the button must not move the button away from the pointer. */}
-      <p role="status" className="hint" data-testid="availability-past">
+      <p role="status" className="hint wide" data-testid="availability-past">
         {past === undefined ? null : PAST_WARNING[past]}
       </p>
       <ReasonSelect
@@ -195,7 +198,7 @@ function ChangeAvailability({
         value={reasonCode}
         options={TECHNICIAN_AVAILABILITY_REASONS}
         onChange={setReasonCode}
-        hint="Choose why you change the times and the technician does not. The reason is recorded and audited with the change; the server refuses any other reason."
+        hint="Choose why you change the times and the technician does not. The reason is recorded and audited with the change; Fixora refuses any other reason."
       />
     </Decision>
   );
@@ -213,7 +216,7 @@ function Availability({
   const { state, refresh, busy } = useAvailability(technicianId, version);
   const shell = useShell();
   const mayChange = (shell.permissions ?? []).includes(AVAILABILITY_OVERRIDE_PERMISSION);
-  if (state.phase === 'loading') return <p role="status">Reading the times.</p>;
+  if (state.phase === 'loading') return <Loading>Reading the times.</Loading>;
   if (state.phase === 'failed') return <CredentialNotice refusal={state.refusal} />;
   const { windows } = state.data;
   // a list older than the technician just read is on its way out: no change may start from it
@@ -228,9 +231,11 @@ function Availability({
     >
       {state.stale === undefined ? null : <CredentialNotice refusal={state.stale} />}
       {windows.length === 0 ? (
-        <p data-testid="availability-none">No time is set, so the technician is offered no job.</p>
+        <p className="nothing-yet" data-testid="availability-none">
+          No time is set, so the technician is offered no job.
+        </p>
       ) : (
-        <ul aria-label="Times set now" data-testid="availability-now">
+        <ul className="plain-rows" aria-label="Times set now" data-testid="availability-now">
           {windows.map((window) => (
             <li key={`${window.starts_at}/${window.ends_at}`}>{span(window)}</li>
           ))}
@@ -259,7 +264,11 @@ export function AvailabilityPanel(props: {
   readonly version: number;
 }) {
   return (
-    <section aria-labelledby="availability-section-title" data-section="availability">
+    <section
+      className="card single"
+      aria-labelledby="availability-section-title"
+      data-section="availability"
+    >
       <h2 id="availability-section-title">When the technician can work</h2>
       <Availability {...props} />
     </section>

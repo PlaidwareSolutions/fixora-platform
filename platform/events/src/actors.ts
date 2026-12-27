@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 49,
+  version: 50,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1277,6 +1277,16 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 49,
       description:
         "The Operations case intake of COMPLAINT_OPENED v1 (Trust & Risk) (G-OPS-004-8, plan D-1, D-4; OD-W8-15 A): opens a COMPLAINT_CLAIM case about the complaint in its kind's queue, or links the signal to the working case of that kind about that complaint; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing of the complaint and reads no other schema.",
+    }),
+    // G-OPS-004-9 (plan D-5): the intake of a recorded incident (version 50, provisional until merge)
+    Object.freeze({
+      key: 'operations.incident-opened',
+      actor_id: 'b97c8ca6-bac8-4284-989a-c93ec04bf1eb',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 50,
+      description:
+        "The Operations case intake of INCIDENT_OPENED v1 (Trust & Risk) (G-OPS-004-9, plan D-1, D-5; owner answer of 2026-12-26): opens a SAFETY case about the incident in its kind's queue, or links the signal to the working case of that kind about that incident; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, sets no severity, decides nothing of the incident and reads no other schema.",
     }),
   ]),
 });

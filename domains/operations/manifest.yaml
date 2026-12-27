@@ -73,6 +73,8 @@ consumes:
   - CAMPAIGN_RUN_FAILED
   # G-OPS-004-8 (plan D-1; OD-W8-15 A): a complaint staff recorded; also a timeline source
   - COMPLAINT_OPENED
+  # G-OPS-004-9 (plan D-1; owner answer of 2026-12-26): an incident staff recorded; also a timeline source
+  - INCIDENT_OPENED
   - NOTIFICATION_FAILED
   # FIX-OPS-004 Part A1 (OD-W8-14 A, founder round 23; specification amendment of 2026-11-30): further
   # failure signals that end in "a person must act"
@@ -151,7 +153,6 @@ consumes:
   - PAYOUT_RELEASED
   - PAYOUT_PAID
   - RECONCILIATION_EXCEPTION_CREATED
-  - INCIDENT_OPENED
   - COMPLAINT_RESOLVED
   - CLAIM_DECIDED
   - CLAIM_CLOSED

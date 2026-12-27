@@ -124,6 +124,8 @@ describe('the PE-25 policy-context schema contract', () => {
       'fulfillment.scheduling.schema.json',
       // FIX-SVC-002 review M4: the completion evidence conditions (OD-W5-08)
       'service.completion-evidence.schema.json',
+      // G-SVC-006-1: the minimum job price (OD-W6-05); no price is in its context
+      'service.minimum-job-price.schema.json',
       'supply.onboarding.approval.staff-attestation.schema.json',
       'supply.onboarding.documents.staff-attestation.schema.json',
       'supply.onboarding.identity.staff-attestation.schema.json',

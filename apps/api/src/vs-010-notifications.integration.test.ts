@@ -53,6 +53,7 @@ import {
 } from './test-support/identity-api.js';
 import { FIXTURE_CODE, type Person, SupplyWorld } from './test-support/supply-world.js';
 import { type WorkerProcess, createWorkerProcess } from './test-support/worker-process.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
 
 /**
  * FIX-VS-010 Part 1 (plan `docs/implementation/FIX-VS-010-plan.md`): the server-side proof that a
@@ -749,6 +750,8 @@ describe('FIX-VS-010 part 1: transactional notifications end to end (server side
     await activatePolicy('fulfillment.eligibility-freshness', {
       eligibilityFindingMaxAgeSeconds: 300,
     });
+    // G-SVC-006-1: a SAMPLE minimum job price, marked as a placeholder (OD-W6-05), so the journey meets the rule
+    await activatePolicy('service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicy('service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,
