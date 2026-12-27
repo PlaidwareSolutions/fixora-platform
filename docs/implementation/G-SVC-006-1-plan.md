@@ -1,6 +1,6 @@
 # G-SVC-006-1 - Phase 1 plan: a price below the minimum job price is refused
 
-**Work item:** the block decided in `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`, item 2 (OD-W6-05, FD-12), with the answers of 2026-12-26 (`owner-decision-2026-12-26-six-answers.md`, answers 3 and 4, on branch `req/operations-incident-cases` until it merges). Not a catalog requirement. Review tier **HIGH** (money).
+**Work item:** the block decided in `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`, item 2 (OD-W6-05, FD-12), with the answers of 2026-12-26 (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`, answers 3 and 4). Not a catalog requirement. Review tier **HIGH** (money).
 **Branch:** `req/minimum-job-price-placeholder`, from `origin/main` at `75829c44e`.
 **No amount is decided.** This change sets none, in code or in any environment.
 

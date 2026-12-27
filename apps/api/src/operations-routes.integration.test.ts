@@ -484,6 +484,26 @@ describe('FIX-OPS-002 Part 1: the Operations case and queue routes', () => {
     expect(rows).toHaveLength(1);
   });
 
+  test('G-OPS-004-9 D-7: staff open a SAFETY case about an incident by hand; another kind refuses that subject', async () => {
+    const subject = { subject_type: 'INCIDENT', subject_id: randomUUID() };
+    const opened = await call(admin, 'createOpsCase', 'POST', '/cases', {
+      case_kind: 'SAFETY',
+      ...subject,
+    });
+    expect(opened.status).toBe(201);
+    expect(caseOf(opened.data).state).toBe('OPEN');
+    const refused = await call(admin, 'createOpsCase', 'POST', '/cases', {
+      case_kind: 'COMPLAINT_CLAIM',
+      ...subject,
+    });
+    expect(refused.status).toBe(400);
+    const rows = await a().admin.rows(
+      'SELECT case_kind FROM operations.ops_cases WHERE subject_id = $1',
+      [subject.subject_id],
+    );
+    expect(rows).toEqual([{ case_kind: 'SAFETY' }]);
+  });
+
   test('a versioned command without expected_version, an unknown body key or query parameter is refused 400', async () => {
     const opened = caseOf((await create(admin)).data);
     const missing = await call(
