@@ -243,6 +243,7 @@ export const favourable = (): PayoutEligibilityFacts =>
       disputes: Object.freeze([]),
       disputeReported: false,
       disputeReports: [],
+      disputeCheck: null,
     }),
     workCompletion: Object.freeze({ completedAt: T0 }),
     customerSignoff: Object.freeze({ signedOffAt: T1 }),

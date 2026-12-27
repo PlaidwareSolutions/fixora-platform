@@ -7,10 +7,14 @@ import {
   EVENT_REDELIVERY_NOT_FOUND,
   EVENT_REDELIVERY_NOT_PUBLISHED,
   EVENT_REDELIVERY_PENDING,
+  EVENT_RESTART_EVENT_NOT_FOUND,
+  EVENT_RESTART_EXPIRED,
+  EVENT_RESTART_NOT_PARKED,
   type EventRedelivery,
   type MarkerWindow,
   readEventRedelivery,
   requestEventRedelivery,
+  restartParkedEvent,
 } from '@fixora/platform-outbox';
 
 /**
@@ -31,6 +35,10 @@ export const EVENT_REDELIVERY_READ_ACTION = 'event.redelivery.read';
 /** The audit resource type of a request. */
 export const EVENT_REDELIVERY_RESOURCE_TYPE = 'event_redelivery';
 
+/** G-PROD-006-2: the restart of a parked event; the resource is the event itself. */
+export const PARKED_EVENT_RESTART_ACTION = 'event.parked.restart';
+export const OUTBOX_EVENT_RESOURCE_TYPE = 'outbox_event';
+
 export interface EventRedeliveryDto {
   readonly redelivery_id: string;
   readonly event_id: string;
@@ -48,7 +56,23 @@ export interface EventRedeliveryRequestBody {
   readonly reason: string;
 }
 
+export interface ParkedEventRestartBody {
+  readonly eventId: string;
+  readonly reason: string;
+}
+
+export interface ParkedEventRestartDto {
+  readonly event_id: string;
+  readonly restarted_at: string;
+}
+
 export interface EventRedeliveries {
+  /** G-PROD-006-2: makes a parked event due again, with its audit row, in the route's transaction. */
+  restartParked(
+    tx: Transaction,
+    operatorUserId: string,
+    body: ParkedEventRestartBody,
+  ): Promise<ParkedEventRestartDto>;
   /** D-1, D-3: records the request and its audit row in the route's transaction. */
   request(
     tx: Transaction,
@@ -116,6 +140,33 @@ export function createEventRedeliveries(options: EventRedeliveriesOptions): Even
         },
       });
       return redeliveryDto(redelivery);
+    },
+    async restartParked(tx: Transaction, operatorUserId: string, body: ParkedEventRestartBody) {
+      const now = clock();
+      const result = await restartParkedEvent(tx, { eventId: body.eventId, now, markerWindow });
+      switch (result.outcome) {
+        case 'event-not-found':
+          throw new AppError(EVENT_RESTART_EVENT_NOT_FOUND);
+        case 'not-parked':
+          throw new AppError(EVENT_RESTART_NOT_PARKED);
+        case 'expired':
+          throw new AppError(EVENT_RESTART_EXPIRED);
+        case 'restarted':
+          break;
+      }
+      await recordAuditEvent(tx, {
+        actor: { type: 'user', id: operatorUserId },
+        action: PARKED_EVENT_RESTART_ACTION,
+        resource: { type: OUTBOX_EVENT_RESOURCE_TYPE, id: body.eventId },
+        reason: body.reason,
+        before: {
+          status: 'parked',
+          attempt_count: result.attemptCount,
+          last_error_code: result.lastErrorCode,
+        },
+        after: { status: 'pending' },
+      });
+      return Object.freeze({ event_id: body.eventId, restarted_at: now.toISOString() });
     },
     read: (viewerUserId: string, redeliveryId: string) =>
       database.transaction(async (tx) => {

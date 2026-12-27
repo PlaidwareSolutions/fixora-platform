@@ -1,7 +1,6 @@
 'use client';
 
 import { StateView } from '@fixora/staff-shell';
-import Link from 'next/link';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -9,9 +8,10 @@ import { type PaymentDeps, isUuid } from '../../lib/payments/payment-api';
 import type { PaymentRefusal } from '../../lib/payments/refusals';
 import { type PaymentRead, usePaymentDeps } from '../../lib/payments/use-payment-data';
 import { ShellContext, useShell } from '../../lib/shell-context';
-import { NotForRealData } from '../review/not-for-real-data';
 import type { PaymentContext } from './payment-forms';
 import { PaymentNotice } from './payment-notice';
+import { Empty, Loading } from '../blocks';
+import { PageHead, RefreshButton } from '../page-head';
 
 /**
  * What the payment and the payout page share (FIX-OPSW-008 D-10): the read's states, the second factor,
@@ -61,7 +61,7 @@ export function useAnswers(refresh: () => void): {
     done:
       done === undefined ? null : (
         <div ref={answer} tabIndex={-1}>
-          <p role="status" data-testid="done">
+          <p className="done" role="status" data-testid="done">
             {done}
           </p>
         </div>
@@ -92,12 +92,15 @@ export function useAnswers(refresh: () => void): {
 
 export function RecordPage<T>({
   heading,
+  chip,
   recordId,
   noun,
   read,
   children,
 }: {
   readonly heading: string;
+  /** The record's state in the head, once it is read. */
+  readonly chip: (data: T) => string;
   readonly recordId: string;
   readonly noun: 'payment' | 'payout';
   readonly read: PaymentRead<T>;
@@ -122,23 +125,19 @@ export function RecordPage<T>({
   const actionsOff = (state.phase === 'ready' && state.stale !== undefined) || offline;
   return (
     <>
-      <h1>{heading}</h1>
-      <NotForRealData />
-      <p>
-        <Link href="/ops/payments">Back to the payments</Link>
-      </p>
-      <p>
-        <button
-          type="button"
-          disabled={busy && valid}
-          onClick={() => {
+      <PageHead
+        title={heading}
+        back={{ href: '/ops/payments', label: 'Back to the payments' }}
+        state={state.phase === 'ready' ? chip(state.data) : undefined}
+      >
+        <RefreshButton
+          busy={busy && valid}
+          onRefresh={() => {
             shell.retryAccess?.();
             refresh();
           }}
-        >
-          Refresh
-        </button>
-      </p>
+        />
+      </PageHead>
       {offline ? (
         <p className="notice" role="status" data-testid="offline">
           You are offline. Actions are switched off; the {noun} is read again when you are back
@@ -147,11 +146,11 @@ export function RecordPage<T>({
       ) : null}
       {done}
       {valid ? null : (
-        <p role="status" data-testid="not-found">
+        <Empty icon="search" testId="not-found" announced>
           That is not a {noun} identifier.
-        </p>
+        </Empty>
       )}
-      {valid && state.phase === 'loading' ? <p role="status">Reading the {noun}.</p> : null}
+      {valid && state.phase === 'loading' ? <Loading>Reading the {noun}.</Loading> : null}
       {valid && state.phase === 'failed' ? <PaymentNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' && state.stale !== undefined ? (
         <PaymentNotice refusal={state.stale} />

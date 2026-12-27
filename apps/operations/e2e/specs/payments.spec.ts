@@ -136,7 +136,7 @@ test('the exceptions: open items, cases and a payment by its identifier', async 
   const field = page.getByLabel('Payment identifier');
   await field.fill('not one');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
-  await expect(field).toHaveAccessibleDescription(/not a full identifier/);
+  await expect(field).toHaveAccessibleDescription(/not a full reference/);
   await axe(page);
   await field.fill(paymentId(1));
   await page.getByTestId('open-payment').click();
@@ -439,6 +439,7 @@ test('an unknown outcome: ask the provider, see its answer, and only then confir
   await enter(page, ps, paymentPath(1));
   const ask = `ask-${operationId(1)}`;
   const settle = `confirm-${operationId(1)}`;
+  await expect(panel(page, ask)).toBeVisible();
   await expect(panel(page, settle)).toHaveCount(0);
   await giveReason(page, ask);
   await review(page, ask).click();

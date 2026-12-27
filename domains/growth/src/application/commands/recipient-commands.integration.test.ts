@@ -311,6 +311,52 @@ describe('FIX-GROW-002: the recipient commands', () => {
       });
     });
 
+    describe('FIX-VS-011: the reads take longer than the freshness bound allows', () => {
+      /** The policy read takes longer than the bound: the first time, or every time. */
+      async function slowPolicy(slowReads: number, onSlow: (userId: string) => void) {
+        let ahead = 0;
+        setUp({
+          consentFreshness: TEST_FRESHNESS,
+          clock: () => new Date(Date.now() + ahead),
+        });
+        const { r } = await eligible();
+        let reads = 0;
+        Object.defineProperty(h.scripted, 'frequency', {
+          get: () => {
+            reads += 1;
+            if (reads <= slowReads) {
+              ahead += TEST_FRESHNESS.maxReadAgeMs + 1;
+              onSlow(r.userId);
+            }
+            return PERMIT;
+          },
+        });
+        return r;
+      }
+
+      test('the consent is read again, and a withdrawal in between suppresses', async () => {
+        const r = await slowPolicy(1, (userId) => {
+          h.scripted.contact.set(`${userId}/in_app`, {
+            consent: 'NOT_GRANTED',
+            preference: 'ENABLED',
+          });
+        });
+        expect((await send(r.id)).data).toMatchObject({
+          state: 'SUPPRESSED',
+          reason_code: 'CONSENT_NOT_GRANTED',
+        });
+        expect(h.scripted.calls.filter((c) => c === 'contact:in_app')).toHaveLength(2);
+      });
+
+      test('a second read that is too old as well sends nothing: refused, still ELIGIBLE', async () => {
+        const r = await slowPolicy(9, () => undefined);
+        expect((await appRejection(send(r.id))).details).toMatchObject({
+          precondition: 'CONSENT_READ_STALE',
+        });
+        expect((await h.app.queries.getRecipientStatus(r.id)).state).toBe('ELIGIBLE');
+      });
+    });
+
     test('review m-3: a pause started during the port reads waits for the send request to commit', async () => {
       setUp({ consentFreshness: TEST_FRESHNESS });
       const { run, r } = await eligible();

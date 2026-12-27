@@ -16,7 +16,7 @@ network call. It is built to **ADR-0019 (Accepted by the owner on 2026-11-25, wi
 ## The ports
 
 `PaymentGateway` (`createCustomerReference`, `createPaymentEntry`, `authorize`, `adjustAuthorization`,
-`releaseAuthorization`, `capture`, `refund`, `getPaymentStatus`) and `MarketplacePayoutProvider` (`onboardPayee`,
+`releaseAuthorization`, `capture`, `refund`, `getPaymentStatus`, `listDisputes`) and `MarketplacePayoutProvider` (`onboardPayee`,
 `getPayeeStatus`, `createPayout`, `getPayoutStatus`): the section 41 names plus `createPaymentEntry`,
 the provider's own card entry (a provider-hosted page or provider-hosted fields; no Fixora page reads
 card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`; amounts are `Money`
@@ -24,7 +24,9 @@ card data). Each method takes a Fixora-shaped input and a `ProviderCallContext`;
 provider's idempotency key (ADR-0019 PC-1). No port type names a card number, security code, bank
 account, tax identifier or secret (a scan holds it). A concrete adapter arrives with Part 2.
 Two more reads, `findCustomerReferences` and `findPayees`, list the records that carry an operation id
-(G-COM-002-9, below).
+(G-COM-002-9, below). `createOnboardingAddress` answers another setup address for a payee's account that
+exists (G-COM-002-11 a). It leaves nothing behind, so it carries no operation id and is not a recorded
+call: `askOnboardingAddress` asks once each time.
 
 Direct charges (ADR-0021 SC-2 option A; G-COM-002-1): `createCustomerReference` names the payee's
 account (`payeeReference`, SC-3 item 1), on which the customer is created, and the hosted-fields
@@ -87,6 +89,12 @@ await database.transaction(async (tx) => readPaymentCall(tx, call.input.operatio
   call with the reference and, since 0159, the amount it named, compared or not (G-COM-002-19), and
   `findCallOfAnswer` the call that named a provider object (G-COM-002-20). The time it was saved also ends the wait that
   `readPaymentCallStanding` reports: from then on the call can answer nothing more.
+- **A second, different customer or payee reference** is kept in the same table (G-COM-002-28,
+  `src/record-answers.ts`), in the transaction that saw it: an answer the call's record does not show, or
+  a record a person confirmed while the call was answered with another. An ordinary answer is not kept
+  twice. `confirmCreatedRecord` reads the list again when the call was answered, and keeps what differs. `hasUncomparedRecord` tells whether one waits, `listUncomparedRecords` gives them to the domain's
+  sweep, and `markRecordsCompared` is called in the transaction that tells a person. An answer that came
+  while the request was on its way again counts once the call is settled with another reference.
 
 ## Provider facts
 

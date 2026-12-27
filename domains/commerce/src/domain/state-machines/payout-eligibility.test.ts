@@ -16,6 +16,7 @@ import {
   refund,
   usd,
 } from './fixtures.test-support.js';
+import { disputeCheckFinding } from './dispute-result.js';
 import {
   ELIGIBILITY_REASONS,
   type EligibilityReason,
@@ -45,6 +46,7 @@ const records = (overrides: Partial<NonNullable<PayoutEligibilityFacts['paymentR
   disputes: [],
   disputeReported: false,
   disputeReports: [],
+  disputeCheck: null,
   ...overrides,
 });
 
@@ -278,11 +280,13 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
     minutes: number,
     overrides: Partial<DisputeReport> = {},
   ): DisputeReport => ({
+    id: 'a report',
     stage,
     providerReference: won.providerReference,
     occurredAt: at(minutes),
     recorded: true,
     itemOpen: false,
+    receivedAt: at(minutes),
     ...overrides,
   });
   const HELD = [report('OPENED', 0), report('CLOSED_WON', 10)];
@@ -319,7 +323,10 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
     ['the homeowner won', { disputes: [{ ...won, outcome: 'LOST' }] }],
     ['closed another way', { disputes: [{ ...won, outcome: 'OTHER' }] }],
     ['resolved with no outcome', { disputes: [{ ...won, outcome: null }] }],
-    ['a second recorded dispute', { disputes: [won, { ...won, id: OTHER_PAYMENT_ID }] }],
+    [
+      'a second recorded dispute, with no report of its own',
+      { disputes: [won, { ...won, id: OTHER_PAYMENT_ID, providerReference: 'dp_TEST_2' }] },
+    ],
     ['no report at all', { disputeReports: [] }],
     ['no closing report', { disputeReports: [report('OPENED', 0)] }],
     [
@@ -344,6 +351,153 @@ describe('a dispute that ended: only one the homeowner lost, with nothing agains
     ['a report whose stage was not kept', { disputeReports: [...HELD, report(null, 1)] }],
   ])('%s: refused, with both reasons', (_name, overrides) => {
     expect(evaluate(facts(overrides)).reasons).toEqual(BOTH);
+  });
+
+  /** G-COM-005-5: each dispute is judged by its own reports; all of them must have ended `WON`. */
+  describe('two disputes of one payment', () => {
+    const SECOND = 'dp_TEST_2';
+    const alsoWon: Dispute = { ...won, id: OTHER_PAYMENT_ID, providerReference: SECOND };
+    const second = (stage: DisputeReport['stage'], minutes: number) =>
+      report(stage, minutes, { providerReference: SECOND });
+    const two = (second_: Dispute, ...reports: DisputeReport[]) =>
+      facts({ disputes: [won, second_], disputeReports: [...HELD, ...reports] });
+
+    test('both won: refuses nothing, also when the second was opened after the first was won', () => {
+      const reports = [second('OPENED', 15), second('CLOSED_WON', 30)];
+      expect(evaluate(two(alsoWon, ...reports)).reasons).toEqual([]);
+    });
+
+    test.each<readonly [string, Dispute, readonly DisputeReport[]]>([
+      [
+        'the second is open',
+        { ...alsoWon, status: 'OPENED', outcome: null },
+        [second('OPENED', 5)],
+      ],
+      ['the second is lost', { ...alsoWon, outcome: 'LOST' }, [second('CLOSED_LOST', 5)]],
+      ['the second has no closing report of its own', alsoWon, [second('OPENED', 5)]],
+      [
+        "the second is shown open after its own win, though before the first one's",
+        alsoWon,
+        [second('CLOSED_WON', 5), second('UPDATED', 7)],
+      ],
+    ])('%s: refused', (_name, dispute_, reports) => {
+      expect(evaluate(two(dispute_, ...reports)).reasons).toEqual(BOTH);
+    });
+  });
+
+  /** G-COM-005-5, G-COM-005-8: what a staff check of the provider's own list changes. */
+  describe('after a staff check', () => {
+    /** A changed outcome, an update at the second of the win, a report never recorded. */
+    const DOUBT = [
+      ...HELD,
+      report('CLOSED_LOST', 5),
+      report('UPDATED', 10),
+      report('UPDATED', 1, { recorded: false, providerReference: null }),
+    ];
+    const checkOf = (seen: readonly DisputeReport[]) =>
+      ({ finding: 'ALL_WON', startedAt: at(100), knownReports: seen.length }) as const;
+    const check = checkOf(DOUBT);
+    const heldCheck = checkOf(HELD);
+
+    test('all won: what came before it no longer refuses, whatever outcome was recorded', () => {
+      expect(evaluate(facts({ disputeReports: DOUBT })).reasons).toEqual(BOTH);
+      expect(evaluate(facts({ disputeReports: DOUBT, disputeCheck: check })).reasons).toEqual([]);
+      const lost: Dispute = { ...won, outcome: 'LOST' };
+      expect(
+        evaluate(facts({ disputes: [lost], disputeReports: DOUBT, disputeCheck: check })).reasons,
+      ).toEqual([]);
+    });
+
+    test.each(['OPEN', 'LOST', 'OTHER', 'UNKNOWN_DISPUTE', 'MISSING_DISPUTE', 'NOT_READ'] as const)(
+      '%s: refused, also when the reports alone would allow it',
+      (finding) => {
+        expect(evaluate(facts()).reasons).toEqual([]);
+        expect(evaluate(facts({ disputeCheck: { ...heldCheck, finding } })).reasons).toEqual(BOTH);
+      },
+    );
+
+    test.each([
+      ['the money returned', report('FUNDS_REINSTATED', 120)],
+      ['the win again', report('CLOSED_WON', 120)],
+    ])('a later report that agrees (%s) refuses nothing', (_name, later) => {
+      const reports = [...DOUBT, later];
+      expect(evaluate(facts({ disputeReports: reports, disputeCheck: check })).reasons).toEqual([]);
+    });
+
+    test.each<readonly [string, DisputeReport]>([
+      ['open again', report('UPDATED', 120)],
+      // dated by the provider long before the win: it was received after the check
+      ['an old update that came late', report('UPDATED', 1, { receivedAt: at(120) })],
+      ['received at the moment the check started', report('UPDATED', 1, { receivedAt: at(100) })],
+      ['lost', report('CLOSED_LOST', 120)],
+      ['closed another way', report('CLOSED_OTHER', 120)],
+      ['a stage that was not kept', report(null, 120)],
+      [
+        'a win of a dispute the check did not know',
+        report('CLOSED_WON', 120, { providerReference: 'dp_TEST_2' }),
+      ],
+      ['a win that names no dispute', report('CLOSED_WON', 120, { providerReference: null })],
+      ['a win that was not recorded', report('CLOSED_WON', 120, { recorded: false })],
+    ])('a later report (%s) refuses it again', (_name, later) => {
+      const reports = [...DOUBT, later];
+      expect(evaluate(facts({ disputeReports: reports, disputeCheck: check })).reasons).toEqual(
+        BOTH,
+      );
+    });
+
+    test('a report received before the check that it did not see refuses it, whatever the report says', () => {
+      for (const missed of [
+        report('CLOSED_WON', 20),
+        report('OPENED', 20, { providerReference: 'dp_TEST_2' }),
+      ]) {
+        const reports = [...DOUBT, missed];
+        expect(evaluate(facts({ disputeReports: reports, disputeCheck: check })).reasons).toEqual(
+          BOTH,
+        );
+      }
+    });
+
+    test('an item still open refuses it, also one about a report from before the check', () => {
+      const reports = [...HELD, report('UPDATED', 1, { itemOpen: true })];
+      expect(
+        evaluate(facts({ disputeReports: reports, disputeCheck: checkOf(reports) })).reasons,
+      ).toEqual(BOTH);
+    });
+
+    test('a payment with no recorded dispute, or in another state, is not helped by it', () => {
+      expect(evaluate(facts({ disputes: [], disputeCheck: heldCheck })).reasons).toContain(
+        'PAYMENT_NOT_CAPTURED',
+      );
+      expect(
+        evaluate(facts({ payment: payment('REFUNDED'), disputeCheck: heldCheck })).reasons,
+      ).toEqual(BOTH);
+    });
+  });
+
+  describe('disputeCheckFinding: what the provider list proves', () => {
+    const known = new Set(['dp_1', 'dp_2']);
+    const of = (...standings: ('OPEN' | 'WON' | 'LOST' | 'OTHER')[]) =>
+      standings.map((standing, i) => ({ providerReference: `dp_${String(i + 1)}`, standing }));
+    test.each([
+      ['every known dispute, all won', of('WON', 'WON'), 'ALL_WON'],
+      ['a list not read to its end', null, 'NOT_READ'],
+      [
+        'one the provider shows and Fixora does not know',
+        of('WON', 'WON', 'WON'),
+        'UNKNOWN_DISPUTE',
+      ],
+      ['one Fixora knows and the provider does not show', of('WON'), 'MISSING_DISPUTE'],
+      ['no dispute at all', of(), 'MISSING_DISPUTE'],
+      ['one open', of('WON', 'OPEN'), 'OPEN'],
+      ['one lost', of('LOST', 'WON'), 'LOST'],
+      ['one closed another way', of('WON', 'OTHER'), 'OTHER'],
+      ['one lost and one open', of('LOST', 'OPEN'), 'OPEN'],
+    ] as const)('%s', (_name, listed, finding) => {
+      expect(disputeCheckFinding(listed, known)).toBe(finding);
+    });
+    test('an empty list proves nothing, also when Fixora knows of none', () => {
+      expect(disputeCheckFinding([], new Set())).toBe('MISSING_DISPUTE');
+    });
   });
 
   test('any other payment state is not captured, whatever its dispute says', () => {

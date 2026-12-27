@@ -102,6 +102,7 @@ describe('createTrustRiskFacade (D12)', () => {
     expect(Object.keys(facade).sort()).toEqual([
       'evaluatePolicy',
       'getRetentionHolds',
+      'listActivePolicyValues',
       'previewPolicy',
       'readDecidedPolicyValues',
     ]);

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CREDENTIAL_REVIEW_PERMISSION,
+  INCIDENT_READ_PERMISSION,
   OPS_CASE_ASSIGN_PERMISSION,
   OPS_CASE_CLOSE_PERMISSION,
   OPS_CASE_ESCALATE_PERMISSION,
@@ -18,7 +19,14 @@ import { ShellContext, type ShellState } from '../../lib/shell-context';
 import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
 import { CasesOnly } from '../require-permission';
 import { type CaseContext, staffLabel } from './case-forms';
-import { CaseActions, CaseDetails } from './case-workspace';
+import {
+  CaseActions,
+  CaseFacts,
+  CaseAssignments,
+  CaseEscalations,
+  CaseNotes,
+  CaseUrgency,
+} from './case-workspace';
 
 /**
  * The case workspace (FIX-OPSW-010 D-1 to D-7), rendered to static markup: it shows exactly the
@@ -171,6 +179,16 @@ function actionsMarkup(
 
 const offered = (markup: string): string[] =>
   [...markup.matchAll(/data-action="([a-z]+)"/g)].map((m) => m[1] ?? '');
+
+/** What the workspace shows of the case itself, in its columns. */
+const CaseDetails = (props: Parameters<typeof CaseFacts>[0]) => (
+  <>
+    <CaseFacts {...props} />
+    <CaseNotes {...props} />
+    <CaseAssignments {...props} />
+    <CaseEscalations {...props} />
+  </>
+);
 
 describe('which commands are offered (D-2): the key and the state the server answered', () => {
   it.each(STATES)('in %s, with every key, held by another person', (state) => {
@@ -335,7 +353,7 @@ describe('the case as answered (D-1, D-7)', () => {
     const { markup } = markupOf(<CaseDetails view={view} userId={ME} />);
     expect(markup).toContain('data-testid="case-state">Escalated<');
     expect(markup).toContain('data-testid="case-assignee">11111111 (you)<');
-    expect(markup.match(/<tr><td>/g)).toHaveLength(2);
+    expect(markup.match(/<tr role="row"><td/g)).toHaveLength(2);
     expect(markup).toContain('Safety concern (<code>SAFETY_CONCERN</code>)');
     expect(markup).toContain('&lt;img src=x onerror=alert(1)&gt; called the customer');
     expect(markup).not.toContain('<img');
@@ -378,6 +396,54 @@ describe('the case as answered (D-1, D-7)', () => {
     expect(markupOf(<CaseDetails view={base} userId={ME} />).markup).not.toContain(
       'complaint-link',
     );
+  });
+
+  it('links an INCIDENT case to its incident, a route and no call (G-OPS-004-9)', () => {
+    const incidentId = '0c1d2e3f-4a5b-4c6d-8e7f-000000910201';
+    const base = viewOf('OPEN');
+    const view: OpsCaseViewResponse = {
+      ...base,
+      case: { ...base.case, case_kind: 'SAFETY', subject_type: 'INCIDENT', subject_id: incidentId },
+    };
+    const facts = (permissions: readonly string[], shown = view): string =>
+      markupOf(<CaseDetails view={shown} userId={ME} />, { permissions }).markup;
+    const reader = facts([...ALL, INCIDENT_READ_PERMISSION]);
+    expect(reader).toContain(
+      `<a data-testid="incident-link" href="/ops/incidents/${incidentId}">Open the incident</a>`,
+    );
+    expect(reader).not.toContain('incident-no-access');
+    // an operations agent may assign the case, not open the incident (G-OPS-004-10 D-12)
+    const agent = facts(ALL);
+    expect(agent).toContain(
+      'Your account cannot open this incident. Under &#x27;Assign to a staff member&#x27;, choose a person marked platform_admin, and tell them yourself: no message is sent.',
+    );
+    // the words are the ones on the form and in its list
+    expect(staffLabel(member(OTHER, 'platform_admin'), ME)).toMatch(/: platform_admin$/);
+    // only where the form is there: not without the key to assign or to read staff, nor once it ended
+    for (const missing of [OPS_CASE_ASSIGN_PERMISSION, STAFF_USER_READ_PERMISSION]) {
+      const without = facts(ALL.filter((key) => key !== missing));
+      expect(without, missing).not.toContain('incident-');
+    }
+    for (const state of ['RESOLVED', 'CLOSED'] as const) {
+      expect(facts(ALL, { ...view, case: { ...view.case, state } }), state).not.toContain(
+        'incident-',
+      );
+    }
+    expect(agent).not.toContain('incident-link');
+    expect(facts(ALL, base)).not.toContain('incident-');
+  });
+
+  it('marks a case about an open incident in words, and no other case (G-OPS-004-10 D-1)', () => {
+    const about = (subject_type: string, state: CaseState): string => {
+      const base = viewOf(state);
+      return markupOf(<CaseUrgency view={{ ...base, case: { ...base.case, subject_type } }} />)
+        .markup;
+    };
+    for (const state of STATES) {
+      const ended = state === 'RESOLVED' || state === 'CLOSED';
+      expect(about('INCIDENT', state).includes('Urgent: incident'), state).toBe(!ended);
+      expect(about('WORK_ORDER', state), state).toBe('');
+    }
   });
 
   it('links a PAYMENT and a PAYOUT case to its own page, a route and no call (FIX-OPSW-008 D-1)', () => {

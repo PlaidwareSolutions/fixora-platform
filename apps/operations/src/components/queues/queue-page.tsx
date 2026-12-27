@@ -8,7 +8,7 @@ import type {
 } from '@fixora/api-client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 
 import { OPS_CASE_ASSIGN_PERMISSION, holdsAny } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
@@ -29,19 +29,24 @@ import {
 import { type QueueDeps, queueScope, takeCase } from '../../lib/queues/queues-api';
 import type { QueueRefusal } from '../../lib/queues/refusals';
 import { useQueueCases, useQueueDeps } from '../../lib/queues/use-queue-data';
+import { isUrgent } from '../../lib/queues/urgent';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { ShellContext, type ShellState, useShell } from '../../lib/shell-context';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
+import { readableCode } from '../../lib/words';
+import { Cell, Done, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { LiveStatus } from '../live-status';
+import { OfflineNotice } from '../offline-notice';
 import { ConfirmButton } from '../review/confirm-button';
-import { shortRef, when } from '../review/labels';
-import { NotForRealData } from '../review/not-for-real-data';
+import { PageHead, RefreshButton } from '../page-head';
+import { shortRef } from '../review/labels';
+import { UrgentMark } from './incident-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
  * One queue's page (FIX-OPSW-002 D-4 to D-7): the server's page for the filters in the URL, at most
- * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort, no colour and no
- * threshold. "Take" assigns a case to the signed-in person after a confirmation that states what
+ * 100 cases with no paging (G-OPSW-002-1). There is no client-side filter or sort and no threshold; an
+ * open incident case comes first from the server and says so (G-OPS-004-10). "Take" assigns a case to the signed-in person after a confirmation that states what
  * changes (D-5); offline, a stale read or a read in flight switch it off (D-6). Each row links to the
  * case workspace (FIX-OPSW-010 D-6).
  */
@@ -103,27 +108,35 @@ function Row({
   readonly take: TakeContext | undefined;
 }) {
   return (
-    <tr data-case={entry.id}>
-      <th scope="row">
-        <Link href={`/ops/cases/${entry.id}`}>
-          <code>{shortRef(entry.id)}</code>
-        </Link>
-      </th>
-      <td>
-        <code>{entry.case_kind}</code>
-      </td>
-      <td>
-        <code>{entry.subject_type}</code> <code>{shortRef(entry.subject_id)}</code>
-      </td>
-      <td>{caseStateLabel(entry.state)}</td>
-      <td>{when(entry.opened_at)}</td>
-      <td>{ageOf(entry.opened_at, now)}</td>
-      <td>{when(entry.state_changed_at)}</td>
-      <td>
+    <tr role="row" data-case={entry.id}>
+      <RowHead>
+        <Link href={`/ops/cases/${entry.id}`}>{shortRef(entry.id)}</Link>
+        <span className="row-note">{readableCode(entry.case_kind)}</span>
+        {isUrgent(entry) ? <UrgentMark /> : null}
+      </RowHead>
+      <Cell label="About">
+        {readableCode(entry.subject_type)}
+        <span className="row-note">
+          <code>{shortRef(entry.subject_id)}</code>
+        </span>
+      </Cell>
+      <Cell label="State">
+        <span className="chip">{caseStateLabel(entry.state)}</span>
+      </Cell>
+      <Cell label="Opened">
+        <When iso={entry.opened_at} />
+        <span className="row-note">{ageOf(entry.opened_at, now)} old</span>
+      </Cell>
+      <Cell label="Last change">
+        <When iso={entry.state_changed_at} />
+      </Cell>
+      <Cell label="Action">
         {take !== undefined && takeable(entry.state) ? (
           <TakeAction entry={entry} context={take} />
-        ) : null}
-      </td>
+        ) : (
+          'None'
+        )}
+      </Cell>
     </tr>
   );
 }
@@ -168,16 +181,15 @@ function FilterLinks<K extends keyof QueueFilters>({
   ];
   return (
     <li data-filter={name}>
-      {label}:{' '}
-      {choices.map((choice, index) => (
-        <span key={choice.key}>
-          {index === 0 ? null : ' | '}
+      <span className="filter-name">{label}</span>{' '}
+      {choices.map((choice) => (
+        <Fragment key={choice.key}>
           {choice.on ? (
             <strong aria-current="true">{choice.text}</strong>
           ) : (
             <Link href={choice.href}>{choice.text}</Link>
-          )}
-        </span>
+          )}{' '}
+        </Fragment>
       ))}
     </li>
   );
@@ -192,7 +204,7 @@ export function QueueFilterBar({
   readonly base: string;
 }) {
   return (
-    <nav aria-label="Filters (applied by the server)" data-testid="queue-filters">
+    <nav className="filters" aria-label="Filters" data-testid="queue-filters">
       <ul>
         <FilterLinks
           name="state"
@@ -235,35 +247,27 @@ export function QueuePageBody({
 }) {
   return (
     <section aria-labelledby="queue-cases-title" data-section="queue-cases">
-      <h2 id="queue-cases-title">{queueLabel(page.queue.queue_key)}</h2>
+      <div className="section-title">
+        <h2 id="queue-cases-title">Cases that are not closed</h2>
+      </div>
       {page.has_more ? (
         <p role="status" data-testid="has-more">
           Showing the first {page.cases.length} cases. Narrow the filters to see others.
         </p>
       ) : null}
       {page.cases.length === 0 ? (
-        <p data-testid="queue-empty">No case matches these filters.</p>
+        <Empty icon="inbox" testId="queue-empty">
+          No case matches these filters.
+        </Empty>
       ) : (
-        <table>
-          <caption>Cases that are not closed, as the server listed them</caption>
-          <thead>
-            <tr>
-              <th scope="col">Case</th>
-              <th scope="col">Kind</th>
-              <th scope="col">Subject</th>
-              <th scope="col">State</th>
-              <th scope="col">Opened</th>
-              <th scope="col">Age</th>
-              <th scope="col">Last change</th>
-              <th scope="col">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.cases.map((entry) => (
-              <Row key={entry.id} entry={entry} now={now} take={take} />
-            ))}
-          </tbody>
-        </table>
+        <Records
+          label="Cases of the queue"
+          columns={['Case', 'About', 'State', 'Opened', 'Last change', 'Action']}
+        >
+          {page.cases.map((entry) => (
+            <Row key={entry.id} entry={entry} now={now} take={take} />
+          ))}
+        </Records>
       )}
     </section>
   );
@@ -338,38 +342,32 @@ function QueuePageForFilters({
 
   return (
     <>
-      <h1>Queue</h1>
-      <NotForRealData />
-      <p>
-        <Link href="/ops">Back to the Operations home</Link>
-      </p>
-      <QueueFilterBar filters={filters} base={`/ops/queues/${queueId}`} />
-      <p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
+      <PageHead
+        title={
+          state.phase === 'ready' ? `${queueLabel(state.data.queue.queue_key)} queue` : 'Queue'
+        }
+        lead="The cases of one queue that are not closed. Open a case to work on it, or take it from here."
+        back={{ href: '/ops', label: 'Back to the Operations home' }}
+      >
+        <LiveStatus state={live.state} />
+        <RefreshButton
+          busy={busy}
+          onRefresh={() => {
             shell.retryAccess?.();
             refresh();
             live.reconnect();
           }}
-        >
-          Refresh
-        </button>
-      </p>
-      <LiveStatus state={live.state} />
+        />
+      </PageHead>
+      <QueueFilterBar filters={filters} base={`/ops/queues/${queueId}`} />
       {offline ? (
-        <p className="notice" role="status" data-testid="offline">
-          You are offline. Take is switched off; the queue is read again when you are back online.
-        </p>
+        <OfflineNotice>
+          Take is switched off; the queue is read again when you are back online.
+        </OfflineNotice>
       ) : null}
-      {done === undefined ? null : (
-        <p role="status" data-testid="done">
-          {done}
-        </p>
-      )}
+      {done === undefined ? null : <Done>{done}</Done>}
       {notice === undefined ? null : <QueueNotice refusal={notice} />}
-      {state.phase === 'loading' ? <p role="status">Reading the queue.</p> : null}
+      {state.phase === 'loading' ? <Loading>Reading the queue.</Loading> : null}
       {state.phase === 'failed' ? <QueueNotice refusal={state.refusal} /> : null}
       {state.phase === 'ready' ? (
         <>

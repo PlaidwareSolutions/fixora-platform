@@ -88,6 +88,8 @@ export interface StartOptions {
   readonly caches: CacheStorageLike | undefined;
   readonly enabled: boolean;
   readonly reload: () => void;
+  /** Cancels a load that is still pending (`window.stop`). */
+  readonly stopLoading: () => void;
   readonly setTimer?: (callback: () => void, ms: number) => unknown;
 }
 
@@ -135,6 +137,8 @@ export function createUpdateController(options: UpdateControllerOptions): Update
   let reloadedBeforeTakeover = false;
   /** A reload is due but the page entered a critical workflow: it runs when the hold ends. */
   let reloadDeferred = false;
+  /** The first reload is hung and must be replaced: the next reload cancels it first. */
+  let replaceHungLoad = false;
 
   const set = (change: Partial<UpdateSnapshot>): void => {
     const next = { ...snapshot, ...change };
@@ -171,6 +175,14 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     reloaded = true;
     reloadDeferred = false;
     reloadedBeforeTakeover = requested && !snapshot.stale;
+    if (replaceHungLoad) {
+      replaceHungLoad = false;
+      report('error', 'pwa_update_failed', 'reload_retried');
+      // G-HO-018-FLAKE-2: the browser drops a reload identical to one still pending, so the hung one
+      // is cancelled first. Only here, right before the reload: it also cancels every request the
+      // page is sending
+      started.stopLoading();
+    }
     started.reload();
   };
 
@@ -203,9 +215,11 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       // reload: asking for the reload again replaces the hung load with one the new worker serves.
       // A reload that already replaced the page never runs this.
       if (reloadedBeforeTakeover) {
+        // the person may have moved into a critical workflow since: then it waits, like every reload
         reloadedBeforeTakeover = false;
-        report('error', 'pwa_update_failed', 'reload_retried');
-        started?.reload();
+        replaceHungLoad = true;
+        reloaded = false;
+        reloadWhenFree();
         return;
       }
       if (requested) {

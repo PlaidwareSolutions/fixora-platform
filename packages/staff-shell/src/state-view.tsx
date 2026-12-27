@@ -70,6 +70,19 @@ const COPY: Readonly<Record<ScreenState, { readonly title: string; readonly body
   },
 };
 
+/** The picture of a state; the words say it, the picture only helps. */
+const ICON: Readonly<Partial<Record<ScreenState, string>>> = {
+  loading: 'sync',
+  not_available: 'lock',
+  sign_in_required: 'key',
+  signed_out: 'exit',
+  session_expired: 'history',
+  forbidden: 'lock',
+  not_registered: 'account',
+  account_restricted: 'lock',
+  second_factor_required: 'shield',
+};
+
 /** States whose copy points the person to an administrator: the path is a placeholder, not for release. */
 const CONTACT_STATES: ReadonlySet<ScreenState> = new Set([
   'forbidden',
@@ -99,6 +112,7 @@ export function StateView({
       role={loading ? 'status' : 'alert'}
       aria-live="polite"
     >
+      <span className="icon-chip" data-icon={ICON[state] ?? 'alert'} aria-hidden="true" />
       <h1>{copy.title}</h1>
       <p>{copy.body}</p>
       {onRetry === undefined ? null : (
@@ -107,10 +121,10 @@ export function StateView({
         </button>
       )}
       {CONTACT_STATES.has(state) ? (
-        <p className="notice">Who to contact: a placeholder, not for release.</p>
+        <p className="help">Who to contact: a placeholder, not for release.</p>
       ) : null}
       {reference === undefined || loading ? null : (
-        <p>
+        <p className="help">
           Support reference: <code data-testid="support-reference">{reference}</code>
         </p>
       )}

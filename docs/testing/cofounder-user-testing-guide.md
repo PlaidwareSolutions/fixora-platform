@@ -183,7 +183,7 @@ Run on Staging homeowner address. Create at least two homeowners: **H1** (new, s
 | H-84 | Technician assigned | After the technician accepts. | "A technician is assigned". No technician name, photo or phone (by design). | |
 | H-85 | Appointment scheduled | After the technician sets the visit time. | "Your appointment is scheduled" with window in the property's time zone. | |
 | H-86 | Change the time | "Change the time", pick a window, "Ask for this time". | "Fixora confirmed the new time." Technician sees the change. Refusals say nothing was changed. | |
-| H-87 | Cancel the appointment | "Cancel this appointment", choose a reason, "Confirm cancellation". | "Fixora confirmed the cancellation." | |
+| H-87 | Cancel the appointment | "Cancel this appointment", choose a reason, "Confirm cancellation". | The form says that you are not charged until the technician is on the way, and that only the visit is cancelled. Then "Fixora confirmed the cancellation." Once the technician is on the way: no button, and "This visit can no longer be cancelled here." | |
 | H-88 | No technician available | Book when no technician matches. | "No technician is available" or "waiting for a person at Fixora". | |
 | H-89 | On the way / arrived | Technician taps their buttons. | Homeowner sees "Your technician is on the way" (not live tracking) then "has arrived". | |
 | H-90 | Request cancel | Look for a cancel-request button. | Not offered (decision OD-W4-10). Record as N/A. | |
@@ -211,7 +211,7 @@ Run on Staging homeowner address. Create at least two homeowners: **H1** (new, s
 | H-113 | Data export | "Request a copy". | "Your copy is being prepared", then "Your copy is ready" with "Download my copy" (link valid 7 days). Needs recent sign-in. | |
 | H-114 | Request deletion | "Request deletion". | "Your deletion request is recorded. You can cancel it until it is due." Page states nothing is deleted yet. Then "Cancel the deletion request". | |
 | H-115 | Close account | **Use a throwaway account.** "Close my account". | "Your account is closed". Permanent. Cannot sign back into normal use (restricted). | |
-| H-116 | Support | `/support`. | Placeholder text, app version and build id. No contact form. | |
+| H-116 | Support | `/support`. | An example phone number, address and hours, "The support line is not open yet. (Placeholder)", three links to what you can do now, app version and build id. No contact form. | |
 | H-117 | Install prompt | After completing a first task on a phone. | "Add Fixora to your home screen" offer appears once, never during forms. | |
 | H-118 | Update notice | After a new deployment while the app is open. | "Update now / Not now". | |
 
@@ -251,7 +251,7 @@ The administrator gets a one-time invitation link from staff. **Never paste the 
 | C-26 | Last administrator rule | Remove Administrator from the only administrator. | "A company must always have at least one administrator. Make someone else an administrator first." | |
 | C-27 | Company members | `/technicians/members`, Remove, "Yes, remove". | Row disappears. Removed person loses access on next request. | |
 | C-28 | Cannot remove last admin | Remove the only administrator. | "The last administrator cannot be removed. Add another administrator first." | |
-| C-29 | Jobs counts | `/jobs`. | Tables "Assignments" and "Work orders by state" with counts (zeros when none). "Count again" refreshes. Counts only, no list of jobs. | |
+| C-29 | Jobs counts | `/jobs`. | Tables "Assignments" and "Work orders by state" with counts; "Show all states" opens the rows at zero. "Refresh" reads again. Counts only, no list of jobs. | |
 | C-30 | Technician-role person | Sign in as a member who is a technician only. | Only Dashboard in menu, message that technician work is in the technician app. Admin URLs say "You do not have access". | |
 | C-31 | Two companies | A person who administers two companies. | "We could not choose your organization" (switching not built). | |
 | C-32 | Sign-out and redirect | Sign out, open `/team`. | Redirects to sign-in. | |

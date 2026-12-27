@@ -60,6 +60,20 @@ const COPY: Readonly<Record<ViewState, { readonly title: string; readonly body: 
   },
 };
 
+/** The picture of each state; anything not listed is an ordinary problem. */
+const PICTURE: Readonly<Partial<Record<ViewState, string>>> = {
+  loading: 'sync',
+  empty: 'inbox',
+  forbidden: 'lock',
+  account_restricted: 'lock',
+  session_expired: 'lock',
+  not_found: 'search',
+  conflict: 'history',
+  rate_limited: 'history',
+  in_progress: 'history',
+  timeout: 'history',
+};
+
 const RETRYABLE: ReadonlySet<ViewState> = new Set([
   'session_expired',
   'code_expired',
@@ -79,6 +93,7 @@ export function StateView({
   onRetry,
   alwaysRetry = false,
   retryAfterMs,
+  headingLevel = 2,
 }: {
   readonly state: ViewState;
   readonly reference?: string;
@@ -87,7 +102,10 @@ export function StateView({
   readonly alwaysRetry?: boolean;
   /** The wait the server asked for, when it was too long to sit through (shown in seconds). */
   readonly retryAfterMs?: number | undefined;
+  /** 1 where the state is the whole page, so the page still has its one main heading. */
+  readonly headingLevel?: 1 | 2;
 }) {
+  const Heading = headingLevel === 1 ? 'h1' : 'h2';
   const copy = COPY[state];
   const alert = state !== 'loading' && state !== 'empty';
   return (
@@ -97,7 +115,8 @@ export function StateView({
       role={alert ? 'alert' : 'status'}
       aria-live="polite"
     >
-      <h2>{copy.title}</h2>
+      <span className="icon-chip" data-icon={PICTURE[state] ?? 'alert'} aria-hidden="true" />
+      <Heading>{copy.title}</Heading>
       <p>{copy.body}</p>
       {state === 'rate_limited' && retryAfterMs !== undefined ? (
         <p data-testid="retry-wait">
@@ -111,7 +130,7 @@ export function StateView({
         </button>
       ) : null}
       {state !== 'loading' && reference !== undefined ? (
-        <p>
+        <p className="help">
           Support reference: <code data-testid="support-reference">{reference}</code>. Quote it when
           you contact Fixora support.
         </p>

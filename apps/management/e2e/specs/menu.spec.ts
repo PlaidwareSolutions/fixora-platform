@@ -108,3 +108,21 @@ test('a button after a field stands clear of it', async ({ page }) => {
   const go = await box(page.locator('main form input + button').first());
   expect(go.y - (field.y + field.height)).toBeGreaterThanOrEqual(15);
 });
+
+test('high contrast: a link drawn as a button keeps an edge', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await stub(page, STAFF_ME);
+  await page.goto('/manage');
+  await signInWithEmailCode(page);
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
+  const edge = await page.evaluate(() => {
+    const link = document.createElement('a');
+    link.className = 'button';
+    link.href = '/manage';
+    link.textContent = 'Open';
+    document.querySelector('main')?.append(link);
+    const style = getComputedStyle(link);
+    return { line: style.borderTopStyle, width: style.borderTopWidth };
+  });
+  expect(edge).toEqual({ line: 'solid', width: '1px' });
+});

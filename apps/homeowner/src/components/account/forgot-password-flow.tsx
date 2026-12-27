@@ -5,6 +5,7 @@ import { type SyntheticEvent, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
+import { Front } from '../front';
 import { FailureNotice, useStep } from './auth-parts';
 
 /**
@@ -33,30 +34,34 @@ export function ForgotPasswordFlow() {
   };
   if (asked) {
     return (
-      <section data-state="reset_asked" aria-labelledby="forgot-heading">
-        <h1 id="forgot-heading">Check your email</h1>
-        <p role="status">
-          If that address has an account, we sent a message with a link to choose a new password.
-        </p>
-        <p>
-          <button
-            type="button"
-            onClick={() => {
-              setAsked(false);
-            }}
-          >
-            Use a different email
-          </button>
-        </p>
-        <p>
-          <Link href={ROUTES.signIn}>Back to sign in</Link>
-        </p>
-      </section>
+      <Front words="Welcome back.">
+        <section data-state="reset_asked" aria-labelledby="forgot-heading">
+          <h1 id="forgot-heading">Check your email</h1>
+          <p role="status">
+            If that address has an account, we sent a message with a link to choose a new password.
+          </p>
+          <p>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setAsked(false);
+              }}
+            >
+              Use a different email
+            </button>
+          </p>
+          <p className="front-foot">
+            <Link href={ROUTES.signIn}>Back to sign in</Link>
+          </p>
+        </section>
+      </Front>
     );
   }
   return (
-    <>
+    <Front words="Welcome back.">
       <h1>Reset your password</h1>
+      <p className="lead">Tell us your email address and we will send you a link.</p>
       <FailureNotice failure={step.failure} onRetry={step.clear} />
       <form onSubmit={submit}>
         <label htmlFor="forgot-email">Email</label>
@@ -75,9 +80,9 @@ export function ForgotPasswordFlow() {
           Email me a reset link
         </button>
       </form>
-      <p>
+      <p className="front-foot">
         <Link href={ROUTES.signIn}>Back to sign in</Link>
       </p>
-    </>
+    </Front>
   );
 }

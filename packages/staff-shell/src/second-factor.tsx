@@ -189,7 +189,7 @@ export function SecondFactor({ onVerified }: { readonly onVerified: () => void }
           void verify(from, code);
         }}
       />
-      <p className="notice" data-testid="second-factor-support">
+      <p className="help" data-testid="second-factor-support">
         Lost your authenticator app? Your administrator can reset it after checking who you are
         (support path). Who to contact: a placeholder, not for release.
       </p>
@@ -296,6 +296,7 @@ function StepView({
             // a data URL the provider returned; img-src allows data: (security-headers.ts)
             // eslint-disable-next-line @next/next/no-img-element -- an inline data image, never fetched
             <img
+              className="qr"
               src={step.enrolment.qrImage}
               alt="QR code to scan with your authenticator app"
               width={180}
@@ -307,7 +308,7 @@ function StepView({
             <code data-testid="second-factor-secret">{step.enrolment.secret}</code>
           </p>
           {step.enrolment.recoveryCodes.length === 0 ? null : (
-            <section aria-labelledby="recovery-heading">
+            <section className="recovery" aria-labelledby="recovery-heading">
               <h3 id="recovery-heading">Recovery codes</h3>
               <p>
                 Each code works once if you lose your authenticator app. They are shown only now.
@@ -330,7 +331,7 @@ function StepView({
               onCode('enrol', code);
             }}
           />
-          <button type="button" onClick={onCancel}>
+          <button type="button" className="secondary" onClick={onCancel}>
             Cancel setup
           </button>
         </div>

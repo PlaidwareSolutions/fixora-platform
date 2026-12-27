@@ -17,6 +17,9 @@ founder's mobile design: colours for light and dark, the Manrope font (SIL Open 
 wording, route, permission or request depends on it. The bottom bar is the same Main navigation,
 placed by the `dock` class, so every link exists once.
 
+Dark follows the device. An app that lets the person choose sets `data-theme="light"` or `"dark"` on the
+`html` element; without it nothing changes.
+
 ## The workspace layout
 
 `workspace.css`, imported after `theme.css`, is the frame of the signed-in screens and the blocks they are

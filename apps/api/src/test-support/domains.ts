@@ -329,6 +329,7 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
       redeliveries: Object.freeze({
         request: () => Promise.reject(new Error('the route-table stub records no redelivery')),
         read: () => Promise.reject(new Error('the route-table stub reads no redelivery')),
+        restartParked: () => Promise.reject(new Error('the route-table stub restarts no event')),
       }),
     }),
     // FIX-PLAT-009: the route-table stub reads no platform record
