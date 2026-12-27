@@ -277,6 +277,32 @@ test('phone: a failed or waiting read of the profile still leads to the sections
   await expect(page).toHaveURL(/\/earnings$/);
 });
 
+test('phone: a row that has the keyboard focus while the profile loads still has it after the answer', async ({
+  page,
+  signInAs,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs('homeowner');
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await mockContext(page, {
+    self: async (route) => {
+      await held;
+      await answer(route, 200, technician('DOCUMENTS_PENDING'));
+    },
+  });
+  await page.goto('/home');
+  await expect(page.locator('main [data-state="loading"]')).toBeVisible();
+  const row = page.locator('main').getByRole('link', { name: 'Earnings', exact: true });
+  await row.focus();
+  await expect(row).toBeFocused();
+  release();
+  await expect(page.locator('main .split')).toBeVisible();
+  await expect(row).toBeFocused();
+});
+
 test('a technician not found (unclaimed slot) in an organization is the "no profile" state', async ({
   page,
   signInAs,

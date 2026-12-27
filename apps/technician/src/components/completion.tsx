@@ -162,9 +162,13 @@ function Checklist({ view }: { readonly view: CompletionView }) {
   const shown = view.status === 'READY' || view.status === 'CONDITIONS_NOT_MET';
   if (!shown || view.requirements.length === 0) return null;
   return (
-    <section aria-labelledby="completion-needs-heading" data-testid="completion-needs">
+    <section
+      className="profile"
+      aria-labelledby="completion-needs-heading"
+      data-testid="completion-needs"
+    >
       <h2 id="completion-needs-heading">What completion needs</h2>
-      <ul>
+      <ul className="rows">
         {view.requirements.map((r) => (
           <li
             key={r.kind}
@@ -172,8 +176,13 @@ function Checklist({ view }: { readonly view: CompletionView }) {
             data-kind={r.kind}
             data-missing={r.missing ? 'true' : 'false'}
           >
-            {KIND_WORDS[r.kind]} photos: at least {String(r.minimum)}. Fixora holds {String(r.held)}
-            . <strong>{r.missing ? 'Still needed' : 'Done'}</strong>
+            <span className="row-text">
+              {KIND_WORDS[r.kind]} photos: at least {String(r.minimum)}. Fixora holds{' '}
+              {String(r.held)}.
+            </span>{' '}
+            <span className="chip" data-tone={r.missing ? 'wait' : 'good'}>
+              <strong>{r.missing ? 'Still needed' : 'Done'}</strong>
+            </span>
           </li>
         ))}
       </ul>
@@ -201,14 +210,19 @@ function ConfirmPanel({
         Once Fixora records the work as complete you cannot undo it here. The job then waits for the
         homeowner, and its details close for you.
       </p>
-      <p>
+      <div className="actions">
         <button type="button" onClick={handlers.confirm} data-testid="completion-confirm-yes">
           Yes, complete the work
-        </button>{' '}
-        <button type="button" onClick={handlers.cancel} data-testid="completion-confirm-no">
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          onClick={handlers.cancel}
+          data-testid="completion-confirm-no"
+        >
           Not now
         </button>
-      </p>
+      </div>
     </section>
   );
 }
@@ -217,7 +231,7 @@ function Neighbours({ requestId }: { readonly requestId: string }) {
   const scope = scopePath(requestId);
   const evidence = evidencePath(requestId);
   return (
-    <nav aria-label="This job" data-testid="completion-links">
+    <nav aria-label="This job" className="job-links" data-testid="completion-links">
       {scope === undefined ? null : (
         <p>
           <Link href={scope} data-testid="completion-scope-link">
@@ -291,11 +305,16 @@ export function CompletionBody(props: CompletionBodyProps) {
   } = props;
   const busy = sending || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="completion-refresh">
+    <div className="actions">
+      <button
+        type="button"
+        className="quiet"
+        onClick={handlers.reload}
+        data-testid="completion-refresh"
+      >
         Check with Fixora again
       </button>
-    </p>
+    </div>
   );
   const result =
     answer === undefined ? null : (
@@ -310,11 +329,11 @@ export function CompletionBody(props: CompletionBodyProps) {
         <h2 id="completion-result-heading">{answerWords(answer).title}</h2>
         <p>{answerWords(answer).body}</p>
         {canRetry && !busy ? (
-          <p>
+          <div className="actions">
             <button type="button" onClick={handlers.retry} data-testid="completion-retry">
               Try again
             </button>
-          </p>
+          </div>
         ) : null}
       </section>
     );
@@ -374,7 +393,7 @@ export function CompletionBody(props: CompletionBodyProps) {
         const { view } = screen;
         const offer =
           !busy && !rereadFailed && view.canComplete && confirming === undefined ? (
-            <p>
+            <div className="actions">
               <button
                 type="button"
                 onClick={handlers.open}
@@ -383,7 +402,7 @@ export function CompletionBody(props: CompletionBodyProps) {
               >
                 Complete the work
               </button>
-            </p>
+            </div>
           ) : null;
         const evidence = evidencePath(requestId);
         content = (
@@ -394,7 +413,11 @@ export function CompletionBody(props: CompletionBodyProps) {
                 Check with Fixora again.
               </p>
             ) : null}
-            <section aria-labelledby="completion-status-heading" data-testid="completion-status">
+            <section
+              className="profile"
+              aria-labelledby="completion-status-heading"
+              data-testid="completion-status"
+            >
               <h2 id="completion-status-heading">Where completion stands</h2>
               <p data-testid="completion-status-text" data-status={view.status}>
                 {STATUS_WORDS[view.status]}
@@ -431,7 +454,7 @@ export function CompletionBody(props: CompletionBodyProps) {
     }
   }
   return (
-    <>
+    <div className="job-work">
       <div
         aria-live="polite"
         aria-atomic="true"
@@ -445,7 +468,7 @@ export function CompletionBody(props: CompletionBodyProps) {
       {content}
       {busy || completed ? null : <Neighbours requestId={requestId} />}
       {completed && !busy ? (
-        <nav aria-label="After this job" data-testid="completion-links">
+        <nav aria-label="After this job" className="job-links" data-testid="completion-links">
           <p>
             <Link href={ROUTES.jobs} data-testid="back-to-jobs">
               Back to My jobs
@@ -453,7 +476,7 @@ export function CompletionBody(props: CompletionBodyProps) {
           </p>
         </nav>
       ) : null}
-    </>
+    </div>
   );
 }
 

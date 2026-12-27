@@ -338,22 +338,27 @@ function OutcomeView({
             </blockquote>
           </>
         )}
-        <p>
+        <p className="notice">
+          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
+        </p>
+        <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="change-check">
             {outcome.notTaken === true ? 'Try again' : 'Check with Fixora'}
-          </button>{' '}
-          <button type="button" onClick={handlers.forget} data-testid="change-forget">
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.forget}
+            data-testid="change-forget"
+          >
             Forget it on this device
           </button>
-        </p>
+        </div>
         {outcome.reference === undefined ? null : (
           <p>
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
           </p>
         )}
-        <p className="notice">
-          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
-        </p>
       </Result>
     );
   }
@@ -520,11 +525,16 @@ function RequestForm({
       </p>
       {/* review m3: offered only while the form is empty, so it never replaces typed words */}
       {base === null || draft.text.trim() !== '' ? null : (
-        <p>
-          <button type="button" onClick={handlers.copyCurrent} data-testid="change-copy-current">
+        <div className="actions">
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.copyCurrent}
+            data-testid="change-copy-current"
+          >
             Copy the current scope into the form
           </button>
-        </p>
+        </div>
       )}
       <textarea
         id="change-input"
@@ -561,11 +571,11 @@ function RequestForm({
         }}
       />
       {entry.kind === 'unavailable' ? null : (
-        <p>
+        <div className="actions">
           <button type="submit" data-testid="request-change">
             Review the change and price
           </button>
-        </p>
+        </div>
       )}
     </form>
   );
@@ -608,14 +618,19 @@ function ConfirmStep({
         </p>
       )}
       <NotForRelease testId="change-confirm-not-for-release" />
-      <p>
+      <div className="actions">
         <button type="button" onClick={handlers.request} data-testid="change-confirm-yes">
           Yes, request this change and price
-        </button>{' '}
-        <button type="button" onClick={handlers.cancel} data-testid="change-confirm-cancel">
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          onClick={handlers.cancel}
+          data-testid="change-confirm-cancel"
+        >
           Not now
         </button>
-      </p>
+      </div>
     </section>
   );
 }
@@ -696,11 +711,11 @@ function PathForm({
           Choose one before recording it.
         </p>
       ) : null}
-      <p>
+      <div className="actions">
         <button type="submit" data-testid="record-path">
           Record my choice
         </button>
-      </p>
+      </div>
     </form>
   );
 }
@@ -842,6 +857,22 @@ function ClosedRequest({
   );
 }
 
+/** The way back to the scope, also when the changes could not be read. */
+function JobLinks({ requestId }: { readonly requestId: string }) {
+  const scope = scopePath(requestId);
+  return (
+    <nav aria-label="This job" className="job-links">
+      {scope === undefined ? null : (
+        <p>
+          <Link href={scope} data-testid="change-back-to-scope">
+            The scope of this job
+          </Link>
+        </p>
+      )}
+    </nav>
+  );
+}
+
 /** The changes, the request form and the path form, from the server's read. */
 export function ChangeRegion({
   view,
@@ -930,7 +961,6 @@ export function ChangeRegion({
         firstRef={choiceRef ?? null}
       />
     ) : null;
-  const scope = scopePath(requestId);
   return (
     <>
       {conflict ? <ConflictView view={view} draft={draft} reference={outcome.reference} /> : null}
@@ -949,14 +979,8 @@ export function ChangeRegion({
         {!conflict && (busy || pollFailed || !view.canRequest) ? (
           <UnsavedText draft={draft} />
         ) : null}
-        {scope === undefined ? null : (
-          <p>
-            <Link href={scope} data-testid="change-back-to-scope">
-              The scope of this job
-            </Link>
-          </p>
-        )}
       </section>
+      <JobLinks requestId={requestId} />
     </>
   );
 }
@@ -1005,11 +1029,16 @@ export function ChangeBody({
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="change-refresh">
+    <div className="actions">
+      <button
+        type="button"
+        className="quiet"
+        onClick={handlers.reload}
+        data-testid="change-refresh"
+      >
         Read the changes again
       </button>
-    </p>
+    </div>
   );
   const result =
     outcome === undefined ? null : (
@@ -1031,6 +1060,7 @@ export function ChangeBody({
             alwaysRetry
           />
           <UnsavedText draft={draft} />
+          <JobLinks requestId={requestId} />
         </>
       );
       break;
@@ -1596,7 +1626,7 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
   };
 
   return (
-    <>
+    <div className="job-work">
       <ChangeBody
         screen={screen}
         draft={draft}
@@ -1622,6 +1652,6 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
           Back to My jobs
         </Link>
       </p>
-    </>
+    </div>
   );
 }
