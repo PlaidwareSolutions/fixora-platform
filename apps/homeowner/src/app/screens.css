@@ -387,6 +387,10 @@ main .file-rows {
   width: 8rem;
   accent-color: var(--accent);
 }
+/* beside a preview the name keeps room for itself; the buttons go to the next line */
+.file-rows .thumb + .row-text {
+  flex: 1 1 7rem;
+}
 .file-rows .thumb {
   display: grid;
   place-items: center;
@@ -407,12 +411,13 @@ main .file-rows {
   object-fit: cover;
   pointer-events: none;
 }
-.file-window {
+.file-window.card {
   width: min(42rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2rem);
   margin: auto;
   overflow: auto;
-  color: inherit;
+  color: var(--text);
+  background: var(--surface);
 }
 .file-window::backdrop {
   background: rgb(0 0 0 / 0.6);
