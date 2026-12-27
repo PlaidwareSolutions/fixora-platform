@@ -11,6 +11,7 @@ import {
   announcementOf,
   limitsWords,
   retryOffered,
+  noticeWords,
 } from './evidence';
 
 const REQUEST = '99999999-9999-4999-8999-999999999999';
@@ -95,6 +96,58 @@ function render(over: Partial<EvidenceBodyProps> = {}): string {
 }
 const count = (html: string, id: string) => html.split(`data-testid="${id}"`).length - 1;
 
+describe('several photos in a row', () => {
+  const chosen = (key: number) => ({
+    file: new Blob(['x']),
+    contentType: 'image/jpeg',
+    sizeBytes: 2048,
+    key,
+  });
+  it('one chosen photo keeps its words; more are counted, each with its own way off the page', () => {
+    const one = render({ picked: chosen(1) });
+    expect(one).toContain('The photo on this page');
+    expect(one).toContain('Send the photo to Fixora');
+    expect(one).toContain('Remove this photo from this page');
+    const three = render({ picked: chosen(1), more: [chosen(2), chosen(3)] });
+    expect(three).toContain('The 3 photos on this page');
+    expect(three).toContain('Send 3 photos to Fixora');
+    expect(count(three, 'evidence-picked-photo')).toBe(3);
+    expect(three).toContain('Remove photo 3');
+    expect(three).toContain('They are on this page only and are not evidence');
+  });
+  it('while one is sent the page says which; a failure says how many wait, unsent', () => {
+    const going = render({
+      attempt: attempt(),
+      phase: 'uploading',
+      place: { at: 2, of: 3 },
+      picked: chosen(3),
+    });
+    expect(going).toContain('Photo 2 of 3');
+    expect(going).not.toContain('evidence-waiting');
+    const failed = render({
+      attempt: attempt({ failed: { problem: 'upload_failed', fields: [] } }),
+      picked: chosen(2),
+      more: [chosen(3)],
+    });
+    expect(failed).toContain('2 more photos wait on this page and were not sent.');
+  });
+  it('says several are attached only when the server lists every one of them', () => {
+    const notice = { kind: 'attached', evidenceId: E1, before: [E2] } as const;
+    expect(noticeWords(notice, view(), false).body).toContain('does not show all of them yet');
+    expect(noticeWords(notice, view(), true).body).toContain('being read again');
+  });
+  it('a chosen photo never vanishes without a word when adding closes', () => {
+    expect(render({ screen: ready({ canAdd: false }), picked: chosen(1) })).toContain(
+      'It was not sent.',
+    );
+  });
+  it('counts per kind only what the server lists as attached', () => {
+    const html = render();
+    expect(html).toContain('<span>Before work</span> <strong>1</strong>');
+    expect(html).toContain('<span>After work</span> <strong>0</strong>');
+  });
+});
+
 describe('FIX-TECH-010 evidence screen', () => {
   it('can_add_evidence true with limits and a storage origin: the kind choice and both capture controls, accepting exactly the server list', () => {
     const html = render();
@@ -109,7 +162,9 @@ describe('FIX-TECH-010 evidence screen', () => {
     );
     expect(html).toMatch(/id="evidence-file"[^>]*accept="image\/jpeg,image\/png,image\/heic"/);
     expect(html).not.toMatch(/id="evidence-file"[^>]*capture/);
-    expect(html).not.toContain('multiple');
+    // several photos can be chosen at once; the camera takes one at a time
+    expect(html).toMatch(/id="evidence-file"[^>]*multiple/);
+    expect(html).not.toMatch(/id="evidence-camera"[^>]*multiple/);
     expect(html).toContain('for="evidence-camera"');
     expect(html).toContain('for="evidence-file"');
     // the limits are the server's, in words

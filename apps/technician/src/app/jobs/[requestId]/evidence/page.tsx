@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 
 import { EvidenceScreen } from '../../../../components/evidence';
+import { JobSteps } from '../../../../components/job-steps';
 import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 
@@ -12,6 +13,7 @@ export default function EvidencePage() {
   return (
     <Protected>
       <PageHead title="Photos" lead="Photos that show the work, confirmed by Fixora." />
+      <JobSteps requestId={params.requestId} current="photos" />
       <EvidenceScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );

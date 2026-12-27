@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
+import { JobSteps } from '../../../../components/job-steps';
 import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 import { TasksScreen } from '../../../../components/tasks';
@@ -12,6 +13,7 @@ export default function TasksPage() {
   return (
     <Protected>
       <PageHead title="Tasks" lead="What was done on this job." />
+      <JobSteps requestId={params.requestId} current="tasks" />
       <TasksScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );
