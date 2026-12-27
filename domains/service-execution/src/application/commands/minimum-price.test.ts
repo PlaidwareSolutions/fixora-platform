@@ -1,10 +1,14 @@
 import { money } from '@fixora/money';
 import { AppError } from '@fixora/platform-errors';
-import { POLICY_UNRESOLVED, noActiveVersionError } from '@fixora/platform-policy';
+import {
+  POLICY_UNRESOLVED,
+  noActiveVersionError,
+  undecidedVersionError,
+} from '@fixora/platform-policy';
 import type { Transaction } from '@fixora/platform-database';
 import { beforeEach, describe, expect, test } from 'vitest';
 
-import type { ServicePolicyPort } from '../ports/policy.js';
+import type { ActivePolicyValues, ServicePolicyPort } from '../ports/policy.js';
 import { requireMinimumPrice } from './minimum-price.js';
 import type { ServiceRuntime } from './runtime.js';
 
@@ -29,8 +33,10 @@ const port = (fields: Partial<ServicePolicyPort> = {}): ServicePolicyPort => ({
 const AREA = { country: 'US', state: 'US-TX' };
 const tx = {} as Transaction;
 let alerts: string[] = [];
+let openVersions: number[] = [];
 beforeEach(() => {
   alerts = [];
+  openVersions = [];
 });
 const judge = (
   policy: ServicePolicyPort | undefined,
@@ -46,12 +52,13 @@ const judge = (
       clock: () => new Date('2026-12-26T10:00:00Z'),
       fulfillment: { request },
       minimumPriceAlert: {
-        open: (_tx: unknown, alert: { workOrderId: string }) => {
-          alerts.push(`open ${alert.workOrderId}`);
+        openVersions: () => Promise.resolve(openVersions),
+        open: (_tx: unknown, alert: { workOrderId: string; version: number }) => {
+          alerts.push(`open v${String(alert.version)} ${alert.workOrderId}`);
           return Promise.resolve();
         },
-        close: () => {
-          alerts.push('close');
+        close: (_tx: unknown, version: number) => {
+          alerts.push(`close v${String(version)}`);
           return Promise.resolve();
         },
       },
@@ -74,7 +81,7 @@ describe('requireMinimumPrice', () => {
       policy_decision_id: ID,
       minimum_price: 'APPLIED',
     });
-    expect(alerts).toEqual(['close']);
+    expect(alerts).toEqual([]);
   });
 
   test('the policy is asked with the geography of the job, never without it', async () => {
@@ -87,13 +94,14 @@ describe('requireMinimumPrice', () => {
     expect(scopes).toEqual([{ geography: AREA }]);
   });
 
-  test('an unknown area: "no active version" proves nothing and refuses; a failed or empty read is the port error', async () => {
-    const none = port({ evaluate: () => Promise.reject(noActiveVersionError()) });
-    const unknown = () => Promise.resolve({ geography: null });
-    expect(await refusal(judge(none, undefined, false, unknown))).toBe(
-      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
-    );
-    // a version without an area applies everywhere, here too
+  const none = () => Promise.reject(noActiveVersionError());
+  const unknown = () => Promise.resolve({ geography: null });
+  const active = (...versions: ActivePolicyValues[]) => ({
+    activeValues: () => Promise.resolve(versions),
+  });
+  const SAMPLE = { policyVersion: 'v7', values: { ...good, placeholder: true } };
+
+  test('an unknown area: a version without an area applies here too; a failed or empty read is the port error', async () => {
     expect(await refusal(judge(port(), money(4_320n, 'USD'), false, unknown))).toBe(
       'SERVICE_PRICE_BELOW_MINIMUM',
     );
@@ -102,6 +110,31 @@ describe('requireMinimumPrice', () => {
         'SERVICE_PORT_UNAVAILABLE',
       );
     }
+  });
+
+  test('an unknown area with no version for everywhere: accepted unless a minimum is in force somewhere', async () => {
+    const at = (fields: Partial<ServicePolicyPort>, accepts = false) =>
+      refusal(judge(port({ evaluate: none, ...fields }), money(1n, 'USD'), accepts, unknown));
+    const waits = { policyVersion: 'v8', values: null };
+    expect(await at(active())).toBe('ACCEPTED');
+    expect(await at(active(SAMPLE, waits))).toBe('ACCEPTED');
+    // a sample is a minimum where samples are accepted
+    expect(await at(active(SAMPLE), true)).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
+    expect(await at(active(waits), true)).toBe('ACCEPTED');
+    expect(await at(active(SAMPLE, { policyVersion: 'v9', values: good }))).toBe(
+      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+    );
+    // the same when the version for everywhere is a sample
+    const sample = { evaluate: () => Promise.reject(undecidedVersionError('v7')) };
+    expect(await at({ ...sample, ...active(waits) })).toBe('ACCEPTED');
+    expect(await at({ ...sample, ...active({ policyVersion: 'v9', values: good }) })).toBe(
+      'SERVICE_MINIMUM_PRICE_NOT_USABLE',
+    );
+    // no answer is no proof
+    expect(await at({})).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
+    expect(await at({ activeValues: () => Promise.reject(new Error('down')) })).toBe(
+      'SERVICE_PORT_UNAVAILABLE',
+    );
   });
 
   test('a source that cannot answer is the retryable port error, never a pass', async () => {
@@ -121,14 +154,13 @@ describe('requireMinimumPrice', () => {
   test.each([true, false])(
     'no active version means that no minimum applies, whether or not placeholders are accepted (%s)',
     async (accepts) => {
-      const none = port({ evaluate: () => Promise.reject(noActiveVersionError()) });
-      await expect(judge(none, money(1n, 'USD'), accepts)).resolves.toEqual({
+      await expect(judge(port({ evaluate: none }), money(1n, 'USD'), accepts)).resolves.toEqual({
         policy_name: 'service.minimum-job-price',
         policy_version: null,
         policy_decision_id: null,
         minimum_price: 'NONE',
       });
-      expect(alerts).toEqual(['close']);
+      expect(alerts).toEqual([]);
     },
   );
 
@@ -149,18 +181,87 @@ describe('requireMinimumPrice', () => {
     // a policy that lets it through by a wrong wiring changes nothing
     const byWiring = port({ valuesOf: () => Promise.resolve({ ...good, placeholder: true }) });
     await expect(judge(byWiring, money(1n, 'USD'))).resolves.toEqual(ignored);
-    expect(alerts).toEqual([`open ${ID}`, `open ${ID}`]);
+    expect(alerts).toEqual([`open v3 ${ID}`, `open v3 ${ID}`]);
+  });
+
+  test.each([true, false])(
+    'a version whose amount waits for a decision is no minimum either, and is told (placeholders accepted: %s)',
+    async (accepts) => {
+      const waits = port({ evaluate: () => Promise.reject(undecidedVersionError('v4')) });
+      await expect(judge(waits, money(1n, 'USD'), accepts)).resolves.toEqual({
+        policy_name: 'service.minimum-job-price',
+        policy_version: 4,
+        policy_decision_id: null,
+        minimum_price: 'PLACEHOLDER_NOT_APPLIED',
+      });
+      expect(alerts).toEqual([`open v4 ${ID}`]);
+    },
+  );
+
+  test('a placeholder of a narrower area hides no approved minimum of a wider one', async () => {
+    const scopes: unknown[] = [];
+    /** v9 waits in the market, v8 is a sample in the state, v3 is approved everywhere. */
+    const evaluate: ServicePolicyPort['evaluate'] = (request) => {
+      const area = (request.scope as { geography: Record<string, string> }).geography;
+      scopes.push(Object.keys(area));
+      if (area.market !== undefined) return Promise.reject(undecidedVersionError('v9'));
+      return Promise.resolve(
+        area.state === undefined ? decision : { ...decision, policyVersion: 'v8' },
+      );
+    };
+    const layered = port({
+      evaluate,
+      valuesOf: ({ policyVersion }) =>
+        Promise.resolve({ ...good, placeholder: policyVersion === 'v8' }),
+    });
+    // the order of the stored names does not matter
+    const deep = () =>
+      Promise.resolve({
+        geography: { serviceRegion: 'r', market: 'm', state: 'US-TX', country: 'US' },
+      });
+    expect(await refusal(judge(layered, money(4_320n, 'USD'), false, deep))).toBe(
+      'SERVICE_PRICE_BELOW_MINIMUM',
+    );
+    expect(alerts).toEqual([]);
+    scopes.length = 0;
+    await expect(judge(layered, undefined, false, deep)).resolves.toMatchObject({
+      policy_version: 3,
+      minimum_price: 'APPLIED',
+    });
+    expect(scopes.map((names) => (names as string[]).toSorted())).toEqual([
+      ['country', 'market', 'serviceRegion', 'state'],
+      ['country', 'market', 'state'],
+      ['country', 'state'],
+      ['country'],
+    ]);
+    // each version is told once, however often it answered
+    expect(alerts).toEqual([`open v9 ${ID}`, `open v8 ${ID}`]);
+  });
+
+  test('an accepted price closes the record of a version that is no longer in force, and only that one', async () => {
+    openVersions = [7, 6];
+    await judge(port(active(SAMPLE)));
+    expect(alerts).toEqual(['close v6']);
+    // an unread list closes nothing and fails nothing
+    alerts = [];
+    await judge(port({ activeValues: () => Promise.reject(new Error('down')) }));
+    await judge(port());
+    expect(alerts).toEqual([]);
   });
 
   test('a refused price tells nobody and closes nothing', async () => {
     expect(await refusal(judge(port(), money(1n, 'USD')))).toBe('SERVICE_PRICE_BELOW_MINIMUM');
+    openVersions = [6];
+    expect(await refusal(judge(port(active()), money(1n, 'USD')))).toBe(
+      'SERVICE_PRICE_BELOW_MINIMUM',
+    );
     expect(alerts).toEqual([]);
   });
 
-  test('no port, a version that waits for a decision, and any outcome but allow are "not usable"', async () => {
+  test('no port, a resolution fault, and any outcome but allow are "not usable"', async () => {
     expect(await refusal(judge(undefined))).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
-    const waits = () => Promise.reject(new AppError(POLICY_UNRESOLVED));
-    expect(await refusal(judge(port({ evaluate: waits })))).toBe(
+    const fault = () => Promise.reject(new AppError(POLICY_UNRESOLVED));
+    expect(await refusal(judge(port({ evaluate: fault })))).toBe(
       'SERVICE_MINIMUM_PRICE_NOT_USABLE',
     );
     for (const outcome of ['deny', 'review'] as const) {

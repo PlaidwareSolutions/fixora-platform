@@ -5,7 +5,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { runWithContext } from '@fixora/platform-observability';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
-import { MINIMUM_PRICE_ALERT } from './composition/service-execution.js';
+import { MINIMUM_PRICE_ALERT, minimumPriceAlertId } from './composition/service-execution.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
@@ -44,8 +44,8 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
   async function version(
     values: Record<string, unknown>,
     scope: unknown,
-    environment: 'staging' | 'production' = 'staging',
-  ): Promise<void> {
+    environments: { approve?: 'production'; activate?: 'production' } = {},
+  ): Promise<{ id: string; number: number }> {
     const risk = a().risk.commands;
     const created = await inTx((tx) =>
       risk.createPolicyVersion(tx, {
@@ -69,21 +69,33 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
         versionId: created.policy_version_id,
         expectedVersion: validated.version,
         reason: REASON,
-        environment: 'staging',
+        environment: environments.approve ?? 'staging',
         approverIsSoleHolder: false,
         actor: approver,
       }),
     );
-    await inTx((tx) =>
+    const active = await inTx((tx) =>
       risk.activatePolicyVersion(tx, {
-        environment,
+        environment: environments.activate ?? 'staging',
         versionId: approved.policy_version_id,
         expectedVersion: approved.version,
         reason: REASON,
         actor: approver,
       }),
     );
+    versions.set(active.policy_version_id, active.version);
+    return { id: active.policy_version_id, number: Number(active.policy_version.slice(1)) };
   }
+  const versions = new Map<string, number>();
+  const retire = (id: string) =>
+    inTx((tx) =>
+      a().risk.commands.retirePolicyVersion(tx, {
+        versionId: id,
+        expectedVersion: versions.get(id) ?? 0,
+        reason: REASON,
+        actor: approver,
+      }),
+    );
 
   beforeAll(async () => {
     api = await startIdentityApi({
@@ -176,7 +188,7 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
   }
   const alerts = () =>
     world.sql(
-      'SELECT entity_id::text, last_error_code, status FROM platform.job_failures WHERE job_type = $1',
+      'SELECT job_id, entity_id::text, status FROM platform.job_failures WHERE job_type = $1 ORDER BY job_id',
       [MINIMUM_PRICE_ALERT.jobType],
     );
   const confirmAudit = async (id: string) =>
@@ -187,46 +199,85 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
       ),
     );
 
-  test('nothing approved: a known area has no minimum, an unknown area is not read as none', async () => {
-    expect((await confirmAt(TEXAS, 1)).code).toBe('ACCEPTED');
-    for (const scope of [null, { geography: {} }]) {
-      expect((await confirmAt(scope, 1)).code).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
+  const record = (number: number, workOrderId: string, status = 'open') => ({
+    job_id: minimumPriceAlertId(number),
+    entity_id: workOrderId,
+    status,
+  });
+  const WAITS = {
+    minimumAmountMinor: { kind: 'unresolved', decision: 'OD-W6-05' },
+    currency: 'USD',
+    placeholder: false,
+  };
+  const approved = (minimumAmountMinor: number) => ({
+    minimumAmountMinor,
+    currency: 'USD',
+    placeholder: false,
+  });
+
+  test('nothing approved: no minimum applies, whether or not the area is known', async () => {
+    for (const scope of [TEXAS, null, { geography: {} }]) {
+      expect((await confirmAt(scope, 1)).code).toBe('ACCEPTED');
     }
     expect(await alerts()).toEqual([]);
   });
 
-  test('Production refuses to activate a placeholder', async () => {
-    await expect(version({ ...SAMPLE_MINIMUM_PRICE }, {}, 'production')).rejects.toMatchObject({
-      code: 'POLICY_TEST_VALUES_NOT_PERMITTED',
-    });
+  test('Production refuses to approve or activate a placeholder and an amount that waits for a decision', async () => {
+    for (const values of [{ ...SAMPLE_MINIMUM_PRICE }, WAITS]) {
+      for (const step of [{ approve: 'production' }, { activate: 'production' }] as const) {
+        await expect(version(values, {}, step)).rejects.toMatchObject({
+          code: 'POLICY_TEST_VALUES_NOT_PERMITTED',
+        });
+      }
+    }
   });
 
-  test('a placeholder that is active all the same sets no minimum: the price passes, the audit says why and staff see one open record', async () => {
-    await version({ ...SAMPLE_MINIMUM_PRICE }, {});
+  test('either one, active all the same, sets no minimum: the price passes, the audit says why and staff see one open record of the version', async () => {
+    let expected: unknown[] = [];
+    for (const values of [WAITS, { ...SAMPLE_MINIMUM_PRICE }]) {
+      const active = await version(values, {});
+      const first = await confirmAt(TEXAS, 1);
+      const second = await confirmAt(null, 1);
+      expect([first.code, second.code]).toEqual(['ACCEPTED', 'ACCEPTED']);
+      const audit = await confirmAudit(second.id);
+      expect(audit).toContain('PLACEHOLDER_NOT_APPLIED');
+      expect(audit).toContain(`"policy_version":${String(active.number)}`);
+      expect(await alerts()).toEqual([...expected, record(active.number, first.id)]);
+      await retire(active.id);
+      // the version is gone: the next accepted price closes its record
+      expect((await confirmAt(TEXAS, 1)).code).toBe('ACCEPTED');
+      expected = [...expected, record(active.number, first.id, 'resolved')];
+      expect(await alerts()).toEqual(expected);
+    }
+  });
+
+  test('a placeholder for Texas hides no wider approved minimum, and a price elsewhere does not close its record', async () => {
+    const before = await alerts();
+    const texas = await version({ ...SAMPLE_MINIMUM_PRICE }, TEXAS);
+    // no minimum is approved anywhere, so an unknown area has none either
+    expect((await confirmAt(null, 1)).code).toBe('ACCEPTED');
+    const canada = await version(approved(3_000), CANADA);
+    // a minimum exists and nobody can say whether it is the one of this job
+    expect((await confirmAt(null, 9_999)).code).toBe('SERVICE_MINIMUM_PRICE_NOT_USABLE');
     const first = await confirmAt(TEXAS, 1);
     expect(first.code).toBe('ACCEPTED');
-    const second = await confirmAt(TEXAS, 1);
-    expect(second.code).toBe('ACCEPTED');
-    expect(await confirmAudit(second.id)).toContain('PLACEHOLDER_NOT_APPLIED');
-    expect(await alerts()).toEqual([
-      { entity_id: first.id, last_error_code: MINIMUM_PRICE_ALERT.code, status: 'open' },
-    ]);
-  });
+    expect((await confirmAt(CANADA, 2_999)).code).toBe('SERVICE_PRICE_BELOW_MINIMUM');
+    expect((await confirmAt(CANADA, 3_000)).code).toBe('ACCEPTED');
+    expect(await alerts()).toEqual([...before, record(texas.number, first.id)]);
 
-  test('a minimum approved for the country binds its jobs and no others', async () => {
-    await version(
-      { minimumAmountMinor: MINIMUM, currency: 'USD', placeholder: false },
-      { geography: { country: 'US' } },
-    );
-    expect((await confirmAt(TEXAS, 1)).code).toBe('SERVICE_PRICE_BELOW_MINIMUM');
+    const country = await version(approved(MINIMUM), { geography: { country: 'US' } });
     expect((await confirmAt(TEXAS, MINIMUM - 1)).code).toBe('SERVICE_PRICE_BELOW_MINIMUM');
-    expect((await alerts())[0]).toMatchObject({ status: 'open' });
     const exact = await confirmAt(TEXAS, MINIMUM);
     expect(exact.code).toBe('ACCEPTED');
-    expect(await confirmAudit(exact.id)).toContain('"APPLIED"');
-    expect((await alerts())[0]).toMatchObject({ status: 'resolved' });
-    // elsewhere the placeholder is the version of the area, and it still sets no minimum
-    expect((await confirmAt(CANADA, 1)).code).toBe('ACCEPTED');
-    expect((await alerts())[0]).toMatchObject({ status: 'open' });
+    const audit = await confirmAudit(exact.id);
+    expect(audit).toContain('"APPLIED"');
+    expect(audit).toContain(`"policy_version":${String(country.number)}`);
+    // the placeholder is still active, so its one record stays open until it is retired
+    expect(await alerts()).toEqual([...before, record(texas.number, first.id)]);
+    await retire(texas.id);
+    expect((await confirmAt(CANADA, 3_000)).code).toBe('ACCEPTED');
+    expect(await alerts()).toEqual([...before, record(texas.number, first.id, 'resolved')]);
+    await retire(canada.id);
+    await retire(country.id);
   });
 });

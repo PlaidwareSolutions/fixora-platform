@@ -69,6 +69,8 @@ export interface World {
   }[];
   /** What staff were told about the minimum price, in order. */
   readonly priceAlerts: string[];
+  /** The version number `minimumPrice` is in force as. */
+  minimumPriceVersion: number;
   /** FIX-TECH-012 D-3: how many previews the stand-in answered (a preview records no decision). */
   previews: number;
   outcomeCodes: ServiceOutcomeCodes | null;
@@ -207,6 +209,7 @@ export function newWorld(store: TestStore): World {
     minimumPrice: TEST_MINIMUM_PRICE,
     priceDecisions: [],
     priceAlerts: [],
+    minimumPriceVersion: 1,
     previews: 0,
     outcomeCodes: null,
     closeReasons: null,
@@ -321,12 +324,14 @@ export function composeFor(
       },
     },
     minimumPriceAlert: {
+      openVersions: () =>
+        Promise.resolve(world.priceAlerts.at(-1)?.startsWith('open') === true ? [1] : []),
       open: (_tx, alert) => {
-        world.priceAlerts.push(`open ${alert.workOrderId}`);
+        world.priceAlerts.push(`open v${String(alert.version)} ${alert.workOrderId}`);
         return Promise.resolve();
       },
-      close: () => {
-        if (world.priceAlerts.at(-1)?.startsWith('open') === true) world.priceAlerts.push('close');
+      close: (_tx, version) => {
+        world.priceAlerts.push(`close v${String(version)}`);
         return Promise.resolve();
       },
     },
@@ -420,11 +425,22 @@ function withMinimumPrice(world: World, inner: ServicePolicyPort): ServicePolicy
       return Promise.resolve({
         decisionId: randomUUID(),
         policyName: minimumJobPricePolicy.name,
-        policyVersion: 'v1',
+        policyVersion: `v${String(world.minimumPriceVersion)}`,
         outcome: evaluation.outcome,
         reasonCodes: evaluation.reasons,
       });
     },
+    activeValues: () =>
+      Promise.resolve(
+        world.minimumPrice === null
+          ? []
+          : [
+              {
+                policyVersion: `v${String(world.minimumPriceVersion)}`,
+                values: { ...world.minimumPrice },
+              },
+            ],
+      ),
     valuesOf: (decision) => {
       if (decision.policyName !== minimumJobPricePolicy.name) return inner.valuesOf(decision);
       return world.minimumPrice === null

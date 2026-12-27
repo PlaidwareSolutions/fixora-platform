@@ -1,7 +1,7 @@
 import { type Money, compare, isSupportedCurrency, money, toWire } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
-import { isNoActiveVersion } from '@fixora/platform-policy';
+import { isNoActiveVersion, undecidedVersionOf } from '@fixora/platform-policy';
 
 import {
   SERVICE_MINIMUM_PRICE_NOT_USABLE,
@@ -11,6 +11,7 @@ import {
   MINIMUM_JOB_PRICE_POLICY_NAME,
   PLACEHOLDER_NOT_FOR_RELEASE,
 } from '../../policies/minimum-job-price.js';
+import type { ServicePolicyPort } from '../ports/policy.js';
 import { type ServiceRuntime, portUnavailable, requestParties } from './runtime.js';
 
 /**
@@ -21,13 +22,16 @@ import { type ServiceRuntime, portUnavailable, requestParties } from './runtime.
  * `service.minimum-job-price` for the area of the job, never a value of the code:
  *
  * - no active version for the area: nobody has approved an amount, so the price is accepted and the
- *   audit row says `NONE`. With an unknown area that answer proves nothing (a version of the real area
- *   may exist), so the price is refused: `SERVICE_MINIMUM_PRICE_NOT_USABLE`;
- * - a placeholder where the composition accepts none (Production): it is no approved amount, so no
- *   minimum applies either. The audit row names the version and says `PLACEHOLDER_NOT_APPLIED`, and
- *   staff are told, in the same transaction. Its activation in Production is refused by Trust & Risk;
- *   this is the second line;
- * - a version that waits for a decision, is invalid or is in another currency:
+ *   audit row says `NONE`;
+ * - a placeholder is no approved amount: a version whose amount waits for a decision, anywhere, or one
+ *   marked `placeholder` where the composition accepts none (Production). The next wider area is asked,
+ *   so it hides no approved minimum; without one no minimum applies and the audit row names the version
+ *   and says `PLACEHOLDER_NOT_APPLIED`. Either way staff are told, in the same transaction. Trust &
+ *   Risk refuses to approve or activate either in Production; this is the second line;
+ * - an unknown area: a version for everywhere applies here too. Without one the price is accepted only
+ *   when no minimum is in force anywhere; else nobody can say whether it is the one of this job:
+ *   `SERVICE_MINIMUM_PRICE_NOT_USABLE`;
+ * - a version that is invalid or in another currency, or a resolution fault:
  *   `SERVICE_MINIMUM_PRICE_NOT_USABLE`. A fault is never read as "no minimum";
  * - a total below the minimum: `SERVICE_PRICE_BELOW_MINIMUM` with the minimum. Exactly the minimum
  *   is accepted. Whole minor units of one currency are compared, so nothing is rounded;
@@ -37,8 +41,9 @@ import { type ServiceRuntime, portUnavailable, requestParties } from './runtime.
  */
 export interface MinimumPriceApplied {
   readonly policy_name: string;
-  /** Both `null` when no version was active. */
+  /** `null` when no version was active. */
   readonly policy_version: number | null;
+  /** `null` too when the version waits for a decision: Trust & Risk records none for it. */
   readonly policy_decision_id: string | null;
   /** What the version meant for the price; only `APPLIED` is a comparison with a minimum. */
   readonly minimum_price: 'APPLIED' | 'NONE' | 'PLACEHOLDER_NOT_APPLIED';
@@ -74,21 +79,42 @@ interface PricedWork {
   readonly actorUserId: string;
 }
 
-export async function requireMinimumPrice(
+type Geography = Readonly<Record<string, string>>;
+
+/** The levels of a geography path, narrowest first (ADR-0010 PE-3). */
+const LEVELS = ['serviceRegion', 'market', 'state', 'country'] as const;
+
+/** The path without its narrowest level, or `undefined` when nothing is left to leave out. */
+function wider(geography: Geography): Geography | undefined {
+  const narrowest = LEVELS.find((level) => level in geography);
+  if (narrowest === undefined) return undefined;
+  return Object.fromEntries(Object.entries(geography).filter(([level]) => level !== narrowest));
+}
+
+type Answer =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'placeholder'; readonly version: number; readonly decisionId: string | null }
+  | {
+      readonly kind: 'minimum';
+      readonly version: number;
+      readonly decisionId: string;
+      readonly minimum: Money;
+      readonly placeholder: boolean;
+    };
+
+/** What the version in force for `geography` says. Faults throw; only an absent amount is an answer. */
+async function answerFor(
   runtime: ServiceRuntime,
-  tx: Transaction,
+  policy: ServicePolicyPort,
   context: PricedWork,
-  total: Money,
-): Promise<MinimumPriceApplied> {
-  if (runtime.policy === undefined) throw notUsable();
-  const request = await requestParties(runtime, context.serviceRequestId);
-  if (request === null) throw portUnavailable();
+  geography: Geography,
+): Promise<Answer> {
   let decision;
   try {
-    decision = await runtime.policy.evaluate({
+    decision = await policy.evaluate({
       policyName: MINIMUM_JOB_PRICE_POLICY_NAME,
       subject: { type: 'work_order', id: context.workOrderId },
-      scope: { geography: request.geography ?? {} },
+      scope: { geography },
       context: {
         work_order_id: context.workOrderId,
         placeholder_accepted: runtime.acceptPlaceholderValues,
@@ -97,10 +123,10 @@ export async function requireMinimumPrice(
       actor: { type: 'user', id: context.actorUserId },
     });
   } catch (error) {
-    if (isNoActiveVersion(error)) {
-      if (request.geography === null) throw notUsable();
-      await runtime.minimumPriceAlert?.close(tx);
-      return NO_MINIMUM;
+    if (isNoActiveVersion(error)) return { kind: 'none' };
+    const undecided = versionNumberOf(undecidedVersionOf(error) ?? '');
+    if (undecided !== undefined) {
+      return { kind: 'placeholder', version: undecided, decisionId: null };
     }
     if (isAppError(error) && error.code === 'POLICY_UNRESOLVED') throw notUsable();
     throw portUnavailable();
@@ -109,13 +135,7 @@ export async function requireMinimumPrice(
   if (decision.policyName !== MINIMUM_JOB_PRICE_POLICY_NAME) throw portUnavailable();
   const version = versionNumberOf(decision.policyVersion);
   if (version === undefined) throw portUnavailable();
-  const judged = (minimum_price: MinimumPriceApplied['minimum_price']): MinimumPriceApplied =>
-    Object.freeze({
-      policy_name: decision.policyName,
-      policy_version: version,
-      policy_decision_id: decision.decisionId,
-      minimum_price,
-    });
+  const { decisionId } = decision;
   if (decision.outcome !== 'allow') {
     if (
       decision.outcome !== 'deny' ||
@@ -123,12 +143,11 @@ export async function requireMinimumPrice(
     ) {
       throw notUsable();
     }
-    await tellStaff(runtime, tx, context.workOrderId);
-    return judged('PLACEHOLDER_NOT_APPLIED');
+    return { kind: 'placeholder', version, decisionId };
   }
   let values;
   try {
-    values = await runtime.policy.valuesOf(decision);
+    values = await policy.valuesOf(decision);
   } catch {
     throw portUnavailable();
   }
@@ -137,30 +156,115 @@ export async function requireMinimumPrice(
   if (minimum === undefined || typeof placeholder !== 'boolean') throw notUsable();
   // the decided values are judged again here, so a wrong wiring never makes a placeholder a minimum
   if (placeholder && !runtime.acceptPlaceholderValues) {
-    await tellStaff(runtime, tx, context.workOrderId);
-    return judged('PLACEHOLDER_NOT_APPLIED');
+    return { kind: 'placeholder', version, decisionId };
   }
-  if (minimum.currency !== total.currency) throw notUsable();
-  if (compare(total, minimum) < 0) {
-    throw new AppError(SERVICE_PRICE_BELOW_MINIMUM, {
-      details: { minimum: { ...toWire(minimum) }, placeholder },
-    });
-  }
-  await runtime.minimumPriceAlert?.close(tx);
-  return judged('APPLIED');
+  return { kind: 'minimum', version, decisionId, minimum, placeholder };
 }
 
-/** One record on the staff list of failed jobs, and a log line for an operator. */
+/** Refuses unless no minimum is in force in any area: only then has a job of unknown area none. */
+async function requireNoneAnywhere(
+  runtime: ServiceRuntime,
+  policy: ServicePolicyPort,
+): Promise<void> {
+  if (policy.activeValues === undefined) throw notUsable();
+  let versions;
+  try {
+    versions = await policy.activeValues(MINIMUM_JOB_PRICE_POLICY_NAME);
+  } catch {
+    throw portUnavailable();
+  }
+  const sets = versions.some(
+    ({ values }) =>
+      values !== null && (values.placeholder !== true || runtime.acceptPlaceholderValues),
+  );
+  if (sets) throw notUsable();
+}
+
+export async function requireMinimumPrice(
+  runtime: ServiceRuntime,
+  tx: Transaction,
+  context: PricedWork,
+  total: Money,
+): Promise<MinimumPriceApplied> {
+  const { policy } = runtime;
+  if (policy === undefined) throw notUsable();
+  const request = await requestParties(runtime, context.serviceRequestId);
+  if (request === null) throw portUnavailable();
+  const placeholders = new Map<number, string | null>();
+  let area: Geography | undefined = request.geography ?? {};
+  let answer: Answer = { kind: 'none' };
+  while (area !== undefined) {
+    answer = await answerFor(runtime, policy, context, area);
+    if (answer.kind !== 'placeholder') break;
+    if (!placeholders.has(answer.version)) placeholders.set(answer.version, answer.decisionId);
+    area = wider(area);
+  }
+  const judged = (
+    version: number,
+    decisionId: string | null,
+    minimum_price: MinimumPriceApplied['minimum_price'],
+  ): MinimumPriceApplied =>
+    Object.freeze({
+      policy_name: MINIMUM_JOB_PRICE_POLICY_NAME,
+      policy_version: version,
+      policy_decision_id: decisionId,
+      minimum_price,
+    });
+  let result: MinimumPriceApplied;
+  if (answer.kind === 'minimum') {
+    const { minimum, placeholder } = answer;
+    if (minimum.currency !== total.currency) throw notUsable();
+    if (compare(total, minimum) < 0) {
+      throw new AppError(SERVICE_PRICE_BELOW_MINIMUM, {
+        details: { minimum: { ...toWire(minimum) }, placeholder },
+      });
+    }
+    result = judged(answer.version, answer.decisionId, 'APPLIED');
+  } else {
+    if (request.geography === null) await requireNoneAnywhere(runtime, policy);
+    // the version of the job's own area is the one the audit names
+    const [first] = placeholders;
+    result = first === undefined ? NO_MINIMUM : judged(...first, 'PLACEHOLDER_NOT_APPLIED');
+  }
+  await closeSettled(runtime, policy, tx);
+  for (const version of placeholders.keys()) {
+    await tellStaff(runtime, tx, context.workOrderId, version);
+  }
+  return result;
+}
+
+/** Closes the records of placeholders that are no longer in force; an unread list closes nothing. */
+async function closeSettled(
+  runtime: ServiceRuntime,
+  policy: ServicePolicyPort,
+  tx: Transaction,
+): Promise<void> {
+  const alert = runtime.minimumPriceAlert;
+  const open = (await alert?.openVersions(tx)) ?? [];
+  if (alert === undefined || policy.activeValues === undefined || open.length === 0) return;
+  let versions;
+  try {
+    versions = await policy.activeValues(MINIMUM_JOB_PRICE_POLICY_NAME);
+  } catch {
+    return;
+  }
+  const active = new Set(versions.map(({ policyVersion }) => versionNumberOf(policyVersion)));
+  for (const version of open) if (!active.has(version)) await alert.close(tx, version);
+}
+
+/** One record per version on the staff list of failed jobs, and a log line for an operator. */
 async function tellStaff(
   runtime: ServiceRuntime,
   tx: Transaction,
   workOrderId: string,
+  version: number,
 ): Promise<void> {
-  await runtime.minimumPriceAlert?.open(tx, { workOrderId, at: runtime.clock() });
+  await runtime.minimumPriceAlert?.open(tx, { version, workOrderId, at: runtime.clock() });
   try {
     runtime.logger.error('service minimum price is a placeholder and was not applied', {
       aggregate_type: 'WorkOrder',
       aggregate_id: workOrderId,
+      policy_version: version,
       ops_review: true,
     });
   } catch {

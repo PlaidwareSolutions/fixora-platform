@@ -70,6 +70,25 @@ export function isNoActiveVersion(error: unknown): boolean {
   );
 }
 
+/** The version label of each error `undecidedVersionError` made; held here, so no response can carry it. */
+const undecidedVersions = new WeakMap<object, string>();
+
+/** `POLICY_UNRESOLVED` for the applicable version `version`, a value of which awaits a decision. */
+export function undecidedVersionError(version: string, cause?: unknown): AppError {
+  const error = new AppError(POLICY_UNRESOLVED, cause === undefined ? {} : { cause });
+  undecidedVersions.set(error, version);
+  return error;
+}
+
+/**
+ * The label of the version that awaits a decision, when that is the cause of a `POLICY_UNRESOLVED`;
+ * `undefined` for every other cause (no active version, a resolution fault). It stays a fault unless a
+ * caller has a decision that says otherwise, as the minimum job price has (G-SVC-006-1).
+ */
+export function undecidedVersionOf(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null ? undecidedVersions.get(error) : undefined;
+}
+
 /** The source threw something that is not an application error, or returned an invalid version. */
 export const POLICY_SOURCE_UNAVAILABLE = defineError({
   code: 'POLICY_SOURCE_UNAVAILABLE',

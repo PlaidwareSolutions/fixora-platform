@@ -304,6 +304,7 @@ describe('approve (PE-19)', () => {
         { outcomeCodes: ['REAL_LOOKING', 'TEST_HIDDEN'] },
         { label: 'TEST_LABEL' },
         { amount: 5_000, placeholder: true },
+        { amount: { kind: 'unresolved', decision: 'OD-W6-05' }, placeholder: false },
       ]) {
         const error = appError(() =>
           approve(withTest(conditions), {
@@ -388,6 +389,7 @@ describe('activate (PE-16, PE-7)', () => {
         { outcomeCodes: ['REAL_LOOKING', ' test_hidden'] },
         { label: 'Test_Label' },
         { amount: 5_000, placeholder: true },
+        { amount: { kind: 'unresolved', decision: 'OD-W6-05' }, placeholder: false },
       ]) {
         const error = appError(() =>
           activate(approvedWith(conditions), {

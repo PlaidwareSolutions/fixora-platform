@@ -33,8 +33,9 @@ describe('readDecidedPolicyValues', () => {
     if (database === undefined) throw new Error('database not initialised');
     return database;
   };
-  const facade = (allow: readonly string[]) =>
+  const facade = (allow: readonly string[], clock?: () => Date) =>
     createTrustRiskFacade({
+      ...(clock === undefined ? {} : { clock }),
       database: db(),
       declared,
       logger: view.logger,
@@ -62,14 +63,22 @@ describe('readDecidedPolicyValues', () => {
     }
   });
 
-  async function draftWalk(until: 'DRAFT' | 'ACTIVE'): Promise<void> {
+  async function draftWalk(
+    until: 'DRAFT' | 'ACTIVE',
+    geography?: Record<string, string>,
+    fields: Record<string, unknown> = {},
+  ): Promise<void> {
     const ops = operations(view, { declared });
     const creator = newUser();
     let version = await inRequest(db(), (tx) =>
       ops.create.handle(tx, {
         policyName: POLICY,
-        scope: {},
-        values: { requiredCredentialCodes: ['FIXTURE_CODE'], requiredSkillIds: [randomUUID()] },
+        scope: geography === undefined ? {} : { geography },
+        values: {
+          requiredCredentialCodes: ['FIXTURE_CODE'],
+          requiredSkillIds: [randomUUID()],
+          ...fields,
+        },
         actor: creator,
       }),
     );
@@ -179,5 +188,26 @@ describe('readDecidedPolicyValues', () => {
       code: 'POLICY_UNRESOLVED',
     });
     expect(await counts()).toEqual(before);
+  });
+
+  test('G-SVC-006-1: the versions in force are listed with their values, a version that waits for a decision with none, and only for an allowlisted policy', async () => {
+    const list = (allow: readonly string[], clock?: () => Date) =>
+      facade(allow, clock).listActivePolicyValues({ policyName: POLICY });
+    await expect(list([])).rejects.toMatchObject({ code: 'POLICY_UNRESOLVED' });
+    // the first test's draft and the version just retired are not in force
+    await expect(list([POLICY])).resolves.toEqual([]);
+    const waits = { kind: 'unresolved', decision: 'OD-W3-02' };
+    await draftWalk('ACTIVE', { country: 'CA' }, { requiredCredentialCodes: waits });
+    const [only, ...others] = await list([POLICY]);
+    expect(others).toEqual([]);
+    expect(only).toEqual({ policyVersion: expect.stringMatching(/^v[1-9]\d*$/), values: null });
+    await draftWalk('ACTIVE', { country: 'US' });
+    const both = await list([POLICY]);
+    expect(both.map((v) => v.values?.requiredCredentialCodes ?? null)).toEqual([
+      null,
+      ['FIXTURE_CODE'],
+    ]);
+    // before the windows open nothing is in force
+    await expect(list([POLICY], () => new Date('2020-01-01T00:00:00Z'))).resolves.toEqual([]);
   });
 });

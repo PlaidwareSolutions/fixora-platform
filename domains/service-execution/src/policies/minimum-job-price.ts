@@ -9,7 +9,7 @@ import { definePolicy } from '@fixora/platform-policy';
  * is usable; the command compares the price with it. The price is never part of
  * the context, because a recorded decision is readable by staff and a price is not
  * (OD-SVC-006-03 option C). A placeholder version is no approved amount: where the composition
- * accepts none (Production) the policy denies it and the command applies no minimum.
+ * accepts none (Production) the policy denies it and the command asks the next wider area.
  */
 export const contextSchema = {
   type: 'object',

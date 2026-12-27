@@ -1578,7 +1578,7 @@
       "id": "PR-11",
       "class": "protection",
       "title": "A sample minimum job price sets no minimum in Production",
-      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to activate one, and if one is active it sets no minimum and staff are told. With no active version no minimum applies (OUT-01).",
+      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01).",
       "code": [
         {
           "file": "apps/api/src/composition/service-execution.ts",

@@ -183,13 +183,14 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
       const row = JSON.stringify(rows.find((r) => r.action === 'work-order.scope.confirm'));
       expect(row).toMatch(/"minimum_price":"PLACEHOLDER_NOT_APPLIED"/);
       expect(row).toMatch(/"policy_version":1/);
-      expect(world.priceAlerts).toEqual([`open ${id}`]);
+      expect(world.priceAlerts).toEqual([`open v1 ${id}`]);
       // an approved amount acts there, and the alert is closed
       world.minimumPrice = minimum();
+      world.minimumPriceVersion = 2;
       await inTx((tx) => app.commands.startWork(tx, input()));
       expect(await outcomeOf(change(labor(MINIMUM - 1)))).toEqual(below());
       expect(await outcomeOf(change(labor(MINIMUM)))).toEqual({ code: 'ACCEPTED' });
-      expect(world.priceAlerts).toEqual([`open ${id}`, 'close']);
+      expect(world.priceAlerts).toEqual([`open v1 ${id}`, 'close v1']);
     },
   );
 
