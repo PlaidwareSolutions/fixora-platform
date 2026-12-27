@@ -9,7 +9,10 @@ import {
 } from '../../domain/aggregates/dto.js';
 import type { Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
-import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
+import {
+  cancelAppointment,
+  isVisitUnderWay,
+} from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
 import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
@@ -42,8 +45,6 @@ import {
 
 /** The closed first code of the takeover's decision: why the request is back with a person. */
 export const STAFF_TAKEOVER = 'STAFF_TAKEOVER';
-/** The visit states a takeover cannot end (no cancel move; OD-FUL-008-01). */
-const UNDER_WAY: readonly string[] = ['EN_ROUTE', 'ARRIVED'];
 const CANCELLABLE: readonly string[] = ['UNSCHEDULED', 'SCHEDULED', 'CONFIRMED'];
 
 export interface TakeOverServiceRequestInput {
@@ -138,7 +139,7 @@ export async function takeOverServiceRequest(
     );
     // OD-FUL-008-01: a visit under way has no cancel move, and ending the assignment under it is
     // undecided; refused before any write
-    if (visits.some((a) => UNDER_WAY.includes(a.state))) throw precondition('VISIT_UNDER_WAY');
+    if (visits.some(isVisitUnderWay)) throw precondition('VISIT_UNDER_WAY');
 
     const now = runtime.clock();
     // the claim: the request first, under the version read (plan section 5.2 of FIX-FUL-002)

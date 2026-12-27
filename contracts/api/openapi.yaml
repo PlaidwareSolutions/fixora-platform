@@ -20017,7 +20017,7 @@ paths:
     post:
       operationId: cancelServiceRequest
       summary: 'Cancel a service request'
-      description: 'CancelServiceRequest by the person who made it. Open offers are withdrawn and no consequence is applied. Permission service-request.cancel.'
+      description: 'CancelServiceRequest by the person who made it, until the technician is on the way (G-FUL-002-1, OD-W4-10). Open offers are withdrawn, a visit that has not started is cancelled and no consequence is applied. Once a visit of the request is EN_ROUTE or ARRIVED, also after the work, it answers 409 FULFILLMENT_PRECONDITION_NOT_MET with details.precondition VISIT_UNDER_WAY and nothing is written. Permission service-request.cancel.'
       security:
         - bearerAuth: []
       parameters:

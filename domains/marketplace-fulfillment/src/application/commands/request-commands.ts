@@ -9,9 +9,12 @@ import {
   isOrdered,
 } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
-import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
+import {
+  cancelAppointment,
+  isVisitUnderWay,
+} from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
-import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
 import {
   cancelRequest,
@@ -442,6 +445,10 @@ export async function cancelServiceRequest(
     }
     const now = runtime.clock();
     const move = cancelRequest(request);
+    const appointments = await runtime.appointments.listAppointmentsForRequest(tx, requestId);
+    // G-FUL-002-1: free until the technician is on the way; nothing is decided after that (OD-W4-10),
+    // so it is refused before any write. A visit stays ARRIVED after the work, so this holds then too
+    if (appointments.some(isVisitUnderWay)) throw precondition('VISIT_UNDER_WAY');
     // the claim: the request first, under the version read (plan section 5.2)
     const saved = await runtime.requests.saveServiceRequest(tx, move.change);
     const records: TransitionRecord[] = [move.transition];
@@ -461,10 +468,7 @@ export async function cancelServiceRequest(
       await runtime.assignments.endAssignment(tx, ended.end);
       records.push(ended.transition);
     }
-    for (const appointment of await runtime.appointments.listAppointmentsForRequest(
-      tx,
-      requestId,
-    )) {
+    for (const appointment of appointments) {
       if (
         appointment.state !== 'UNSCHEDULED' &&
         appointment.state !== 'SCHEDULED' &&

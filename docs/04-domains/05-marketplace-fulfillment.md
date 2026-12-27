@@ -474,3 +474,11 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 **Recorded by the FIX-OPSW-006 plan (`docs/implementation/FIX-OPSW-006-plan.md`, section 12) under the owner's standing delegation for specification amendments (2026-11-03). The text above is unchanged; no founder, legal or commercial value is set.**
 
 - **Section 8, Queries.** `GetDispatchRequest`: one service request in any state, for dispatch staff (`GET /api/v1/manage/service-requests/{requestId}`, permission `dispatch.exception.read`, two factors and the staff session age). It returns exactly the fields of an entry of `ListOpenDispatchExceptions`: the request id, state, state change time, trade, ZIP code, the recorded reason code and version. No address, name, contact, requester, property or case. It lets a person act on a request the exceptions do not list. Like the exceptions and the candidates, it writes nothing and records no audit row; every command on a request is audited.
+
+# Amendment 2026-12-26: a request cannot be cancelled once the technician is on the way (G-FUL-002-1; sections 7 and 13)
+
+Recommended option taken under the part-owner's standing instruction, not a separate answer (`docs/implementation/G-FUL-002-1-plan.md`). The text above is unchanged and reads together with this note.
+
+- **Section 7, Command contract.** `CancelServiceRequest` is refused while any visit of the request is `EN_ROUTE` or `ARRIVED`, with `FULFILLMENT_PRECONDITION_NOT_MET` (`VISIT_UNDER_WAY`), the answer of the staff takeover. Nothing is written. A visit stays `ARRIVED` after the work, so the refusal holds then too. Every earlier state cancels as before, with the reason recorded and no consequence.
+- **Section 13, Concurrency and Idempotency.** A cancellation and "on the way" at the same moment both claim the request row under the version they read: exactly one succeeds.
+- **Not decided here (OD-W4-10, OD-FUL-008-01).** Who may cancel after that moment and at what cost, and how a visit under way ends when somebody does not come. A visit under way whose technician was suspended has no exit until then.
