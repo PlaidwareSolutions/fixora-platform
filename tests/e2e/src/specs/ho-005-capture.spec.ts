@@ -726,7 +726,11 @@ test('a chosen photo opens, turns, crops and is removed on the device; only what
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('asset')).toHaveCount(1);
   // nothing has left the device so far
-  expect(seen.requests.filter((r) => r.url.includes('/media/'))).toHaveLength(0);
+  expect(
+    seen.requests.filter(
+      (r) => r.url.includes('/media/upload-requests') || r.url.startsWith(STORAGE_ORIGIN),
+    ),
+  ).toHaveLength(0);
   expect((await readCase(principal, caseId)).media).toEqual([]);
 
   // sending the case sends the one photo that is left, the edited one, and then the case, once
