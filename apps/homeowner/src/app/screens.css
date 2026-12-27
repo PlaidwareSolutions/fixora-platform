@@ -917,7 +917,14 @@ details.more > summary::after {
   justify-content: space-between;
   gap: 0.5rem;
 }
+.workspace main .calendar-head > :not(button) {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 .workspace main .calendar-head button {
+  flex: none;
   min-width: 44px;
   padding-inline: 0.75rem;
   font-size: 1.25rem;
