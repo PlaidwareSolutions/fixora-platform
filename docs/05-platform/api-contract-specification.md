@@ -747,3 +747,9 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 18, new route `POST /api/v1/manage/event-restarts`.** `restartParkedEvent`: permission `event.redeliver` (`platform_admin` only), a staff power action, `Idempotency-Key` required, body `{ event_id, reason }`, answered 200 with the event id and the time. It makes one event that the outbox dispatcher parked due again, for every consumer, with one audit row.
 - **Error codes.** `EVENT_RESTART_REQUEST_INVALID` (400), `EVENT_RESTART_EVENT_NOT_FOUND` (404), `EVENT_RESTART_NOT_PARKED` (409), `EVENT_RESTART_EXPIRED` (409).
+
+# Amendment 2026-12-26: G-TECH-020-3 (the time zone on two technician reads)
+
+Recorded under the delegated authority of the engineering lead for spec amendments. The text above is unchanged and reads together with this note (`docs/implementation/G-TECH-020-3-plan.md`).
+
+- **`getMyAvailability`** always answers `time_zone` (an IANA name or null) and `service_area_time_zones` (a sorted list, possibly empty). **`listMyAppointments`** answers `time_zone` on every item. All are additive and optional in the shared schemas. Null means unknown or not one zone, never a default: a client names no zone of its own. Every instant stays UTC.

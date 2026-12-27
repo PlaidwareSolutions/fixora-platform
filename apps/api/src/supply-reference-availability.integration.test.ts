@@ -328,7 +328,14 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       const read = await world.get(person, 'getMyAvailability', path);
       expect([read.status, read.data]).toEqual([
         200,
-        { technician_id: technician.id, version: technician.version, windows: [] },
+        {
+          technician_id: technician.id,
+          version: technician.version,
+          windows: [],
+          // G-TECH-020-3: no service zone yet, so no market and no zone (never a default one)
+          time_zone: null,
+          service_area_time_zones: [],
+        },
       ]);
       const saved = await world.post(person, 'setMyAvailability', path, {
         expected_version: technician.version,

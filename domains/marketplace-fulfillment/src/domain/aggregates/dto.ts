@@ -149,7 +149,8 @@ export const toHomeownerAppointmentDto = (
 /** What the assigned technician may do now (FIX-TECH-004 D3, FIX-TECH-005 D2): the server's words. */
 export interface TechnicianAppointmentDto extends AppointmentDto {
   readonly allowed_actions: readonly VisitAction[];
-  /** FIX-TECH-020: on the technician's single read only; display only. */
+  /** The IANA zone of the request's service region, on the single read (FIX-TECH-020) and on each
+   * item of the list (G-TECH-020-3); `null` when unknown. Display only. */
   readonly time_zone?: string | null;
 }
 

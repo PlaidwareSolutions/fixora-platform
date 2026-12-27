@@ -532,21 +532,49 @@ export async function technicianAppointmentView(
   });
 }
 
+/** The caller's appointments as gathered in the read transaction, before the zone read (G-TECH-020-3). */
+export interface GatheredAppointments {
+  readonly views: readonly TechnicianAppointmentDto[];
+  /** The service region of each appointment's request, in the order of `views`; null when none. */
+  readonly regionIds: readonly (string | null)[];
+}
+
+/**
+ * `ListMyAppointments`, second half (G-TECH-020-3): the zone of each appointment's own service region,
+ * asked AFTER the read transaction closed, one zone read per page. Two appointments in two markets
+ * state two zones; an unknown zone is `null`, never a default.
+ */
+export async function listMyAppointments(
+  gathered: GatheredAppointments,
+  zones?: RegionTimeZonePort,
+): Promise<readonly TechnicianAppointmentDto[]> {
+  const byRegion = await timeZonesByRegion(zones, gathered.regionIds);
+  return Object.freeze(
+    gathered.views.map((view, index) => {
+      const region = gathered.regionIds[index] ?? null;
+      return Object.freeze({
+        ...view,
+        time_zone: region === null ? null : (byRegion.get(region) ?? null),
+      });
+    }),
+  );
+}
+
 /**
  * `ListMyAppointments`: the caller's own appointments of live assignments, soonest first, in the
  * organizations the caller is authorised in (D-8), each with the server's CHEAP words: CANCEL and the
  * two progress marks. RESCHEDULE is never listed here (review M3): its answer needs the policy, the
  * pool and the calendar per row, so the technician's single read is its authority. Three statements
- * per page, whatever its length, and no outside read.
+ * per page, whatever its length, and no outside read (`listMyAppointments` adds the zone afterwards).
  */
-export async function listMyAppointments(
+export async function gatherMyAppointments(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   rows: TechnicianRows,
   /** FIX-FUL-008 GAP-1: the caller's rows in good standing, read before the transaction opened. */
   active: ReadonlySet<string>,
-): Promise<readonly TechnicianAppointmentDto[]> {
-  if (rows.size === 0) return Object.freeze([]);
+): Promise<GatheredAppointments> {
+  if (rows.size === 0) return Object.freeze({ views: [], regionIds: [] });
   const list = await runtime.appointments.listAppointmentsForTechnician(
     tx,
     [...rows.keys()],
@@ -559,6 +587,7 @@ export async function listMyAppointments(
     ...new Set(list.map((a) => a.serviceRequestId)),
   ]);
   const views: TechnicianAppointmentDto[] = [];
+  const regionIds: (string | null)[] = [];
   for (const appointment of list) {
     const assignment = assignments.get(appointment.assignmentId);
     const request = requests.get(appointment.serviceRequestId);
@@ -574,8 +603,9 @@ export async function listMyAppointments(
       },
     );
     views.push(toTechnicianAppointmentDto(appointment, allowed));
+    regionIds.push(request.serviceRegionId);
   }
-  return Object.freeze(views);
+  return Object.freeze({ views, regionIds });
 }
 
 export interface AssignmentPage {

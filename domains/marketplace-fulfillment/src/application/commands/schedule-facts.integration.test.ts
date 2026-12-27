@@ -24,6 +24,7 @@ import { createWorld } from './part-b.test-support.js';
  */
 const REGION = '11111111-2222-4333-8444-555555555555';
 const OTHER_REGION = '11111111-2222-4333-8444-666666666666';
+const DENVER_REGION = '11111111-2222-4333-8444-777777777777';
 const ALL_WORDS: ReadonlySet<VisitAction> = new Set([
   'RESCHEDULE',
   'CANCEL',
@@ -94,9 +95,12 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
     // review m1: the single read states the zone only (no second preview for a length no screen reads)
     expect(read.time_zone).toBe('America/Chicago');
     expect(Object.keys(read)).not.toContain('arrival_window_minutes');
-    // the list rows of the schedule never carry them (the single read is their place)
+    // G-TECH-020-3: a list row states the same zone, and still no arrival length
     const rows = await app.queries.listMyAppointments(t.userId, EVERY_ROW);
-    expect(rows.every((r) => !('arrival_window_minutes' in r) && !('time_zone' in r))).toBe(true);
+    expect(rows.map((r) => [r.id, r.time_zone])).toEqual([
+      [done.data.appointment.id, 'America/Chicago'],
+    ]);
+    expect(rows.every((r) => !('arrival_window_minutes' in r))).toBe(true);
     // the household's shape: no arrival length; the region's zone since FIX-FUL-006 review m7
     const homeowner = await app.queries.getAppointment(
       done.data.appointment.id,
@@ -204,6 +208,78 @@ describe('FIX-TECH-020: the arrival length and the zone a technician is told', (
     const colleague = world.technician();
     const theirs = await app.queries.listMyAssignments(colleague.userId, EVERY_ROW, { limit: 50 });
     expect(theirs.assignments).toEqual([]);
+  });
+
+  test("G-TECH-020-3: each appointment of the list states its own market's zone; no region, an unknown region, a failing or absent port are null", async () => {
+    const t = world.technician();
+    // two markets with different zones, and two appointments that state no zone
+    const start = at('2026-11-12T09:00:00Z');
+    const visits = new Map<string, string | null>();
+    for (const [serviceRegionId, hours, zone] of [
+      [REGION, 0, 'America/Chicago'],
+      [DENVER_REGION, 2, 'America/Denver'],
+      [OTHER_REGION, 4, null],
+      [undefined, 6, null],
+    ] as const) {
+      const job = await world.seedAssigned(
+        t.technicianId,
+        serviceRegionId === undefined ? {} : { serviceRegionId },
+      );
+      const startsAt = new Date(start.getTime() + hours * 3_600_000);
+      const done = await inTx((tx) =>
+        world.build().app.commands.scheduleAppointment(tx, {
+          actor: user(t.userId),
+          operationId: randomUUID(),
+          requestId: job.requestId,
+          windowStartsAt: startsAt,
+          windowEndsAt: new Date(startsAt.getTime() + 120 * 60_000),
+        }),
+      );
+      visits.set(done.data.appointment.id, zone);
+    }
+    let open = 0;
+    const calls: { ids: readonly string[]; open: number }[] = [];
+    const counted: Pick<Database, 'transaction'> = {
+      transaction: (work) =>
+        db().transaction(async (tx) => {
+          open += 1;
+          try {
+            return await work(tx);
+          } finally {
+            open -= 1;
+          }
+        }),
+    };
+    const zones = new Map([
+      [REGION, 'America/Chicago'],
+      [DENVER_REGION, 'America/Denver'],
+    ]);
+    const { app } = world.build({
+      database: counted,
+      regionTimeZones: {
+        timeZonesOf: (ids) => {
+          calls.push({ ids: [...ids].sort(), open });
+          return Promise.resolve(zones);
+        },
+      },
+    });
+    const rows = await app.queries.listMyAppointments(t.userId, EVERY_ROW);
+    expect(new Map(rows.map((r) => [r.id, r.time_zone]))).toEqual(visits);
+    expect(rows.every((r) => r.window_starts_at?.endsWith('Z'))).toBe(true);
+    // one zone read for the whole page, after the read transaction closed
+    expect(calls).toEqual([{ ids: [REGION, DENVER_REGION, OTHER_REGION].sort(), open: 0 }]);
+    // nobody's list asks nothing
+    expect(await app.queries.listMyAppointments(world.technician().userId, EVERY_ROW)).toEqual([]);
+    expect(calls).toHaveLength(1);
+    for (const build of [
+      world.build(),
+      world.build({
+        regionTimeZones: { timeZonesOf: () => Promise.reject(new Error('home down')) },
+      }),
+    ]) {
+      const unknown = await build.app.queries.listMyAppointments(t.userId, EVERY_ROW);
+      expect(unknown.map((r) => r.time_zone)).toEqual([null, null, null, null]);
+    }
   });
 
   describe('bounds (FIX-FUL-007 review M3 kept)', () => {
