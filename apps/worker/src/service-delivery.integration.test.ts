@@ -322,7 +322,13 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
         outbox,
         fulfillment: {
           assignment: (id) => Promise.resolve(assignments.get(id) ?? null),
-          request: () => Promise.resolve(null),
+          request: (id) =>
+            Promise.resolve({
+              serviceRequestId: id,
+              propertyId: randomUUID(),
+              requesterUserId: randomUUID(),
+              geography: { country: 'US' },
+            }),
         },
         technicians: {
           techniciansOfUser: (userId) =>
@@ -334,6 +340,21 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
           ownerOfTechnician: () => Promise.resolve(null),
           isTechnicianOfContractor: () => Promise.resolve(false),
         },
+        // G-SVC-006-1: the sample minimum is in force here
+        policy: {
+          evaluate: ({ policyName }) =>
+            Promise.resolve({
+              decisionId: randomUUID(),
+              policyName,
+              policyVersion: 'v1',
+              outcome: 'allow',
+              reasonCodes: ['PLACEHOLDER_MINIMUM_SET'],
+            }),
+          preview: () => Promise.reject(new Error('not used here')),
+          valuesOf: () =>
+            Promise.resolve({ minimumAmountMinor: 1, currency: 'USD', placeholder: true }),
+        },
+        acceptPlaceholderValues: true,
       });
       const inTx = <T>(work: (tx: Transaction) => Promise<T>) =>
         runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>

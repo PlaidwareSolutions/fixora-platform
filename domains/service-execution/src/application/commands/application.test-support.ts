@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { type Logger, createLogger, createMemorySink } from '@fixora/platform-observability';
 import { noActiveVersionError } from '@fixora/platform-policy';
+import type { WireInteger } from '@fixora/money';
 import type { Outbox } from '@fixora/platform-outbox';
 import type { ObjectStore } from '@fixora/platform-storage';
 
@@ -20,6 +21,7 @@ import {
   type TransitionSink,
   completionEvidencePolicy,
   composeServiceApplication,
+  minimumJobPricePolicy,
   createServiceWorker,
 } from '../../contracts/application.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
@@ -53,6 +55,22 @@ export interface World {
   policyValues: CompletionValues | null;
   /** The decisions the stand-in recorded, newest last. */
   readonly decisions: { decisionId: string; outcome: string; reasonCodes: readonly string[] }[];
+  /**
+   * G-SVC-006-1: the ACTIVE version of `service.minimum-job-price` in this stand-in, or `null` for
+   * none. Test data, never an amount anyone decided. Evaluated by the REAL definition; its
+   * decisions are kept apart, so a suite that counts completion decisions counts only those.
+   */
+  minimumPrice: MinimumPriceValues | null;
+  readonly priceDecisions: {
+    outcome: string;
+    reasonCodes: readonly string[];
+    context: unknown;
+    scope: unknown;
+  }[];
+  /** What staff were told about the minimum price, in order. */
+  readonly priceAlerts: string[];
+  /** The version number `minimumPrice` is in force as. */
+  minimumPolicyVersion: number;
   /** FIX-TECH-012 D-3: how many previews the stand-in answered (a preview records no decision). */
   previews: number;
   outcomeCodes: ServiceOutcomeCodes | null;
@@ -107,6 +125,19 @@ export function barrier(
     });
   };
 }
+
+export interface MinimumPriceValues {
+  readonly minimumAmountMinor: WireInteger;
+  readonly currency: string;
+  readonly placeholder: boolean;
+}
+
+/** One minor unit, marked as the sample it is: every price of the older suites passes. */
+export const TEST_MINIMUM_PRICE: MinimumPriceValues = Object.freeze({
+  minimumAmountMinor: 1,
+  currency: 'USD',
+  placeholder: true,
+});
 
 export interface CompletionValues {
   readonly minimumBeforeCount: number;
@@ -175,6 +206,10 @@ export function newWorld(store: TestStore): World {
     recorded: [],
     policyValues: null,
     decisions: [],
+    minimumPrice: TEST_MINIMUM_PRICE,
+    priceDecisions: [],
+    priceAlerts: [],
+    minimumPolicyVersion: 1,
     previews: 0,
     outcomeCodes: null,
     closeReasons: null,
@@ -236,6 +271,8 @@ export function composeFor(
      * suite passes `null` (the production composition, which serves none).
      */
     readonly signoffStatementVersion?: string | null;
+    /** G-SVC-006-1: false or `'absent'` stands for the production composition. */
+    readonly acceptPlaceholderValues?: boolean | 'absent';
   } = {},
 ): ServiceApplication {
   const sink: TransitionSink = Object.freeze({
@@ -286,49 +323,67 @@ export function composeFor(
         );
       },
     },
-    policy: options.policy ?? {
-      evaluate: (request) => {
-        if (request.policyName !== completionEvidencePolicy.name) {
-          return Promise.reject(new Error('unknown policy'));
-        }
-        if (world.policyValues === null) return Promise.reject(noActiveVersionError());
-        const evaluation = completionEvidencePolicy.evaluate(
-          request.context as never,
-          world.policyValues,
-        );
-        const decision = {
-          decisionId: randomUUID(),
-          policyName: completionEvidencePolicy.name,
-          policyVersion: 'v1',
-          outcome: evaluation.outcome,
-          reasonCodes: evaluation.reasons,
-        };
-        world.decisions.push(decision);
-        return Promise.resolve(decision);
+    minimumPriceAlert: {
+      openVersions: () =>
+        Promise.resolve(world.priceAlerts.at(-1)?.startsWith('open') === true ? [1] : []),
+      open: (_tx, alert) => {
+        world.priceAlerts.push(`open v${String(alert.version)} ${alert.workOrderId}`);
+        return Promise.resolve();
       },
-      // FIX-TECH-012 D-3: the same evaluation, recorded nowhere (no entry in `world.decisions`)
-      preview: (request) => {
-        world.previews += 1;
-        if (request.policyName !== completionEvidencePolicy.name) {
-          return Promise.reject(new Error('unknown policy'));
-        }
-        if (world.policyValues === null) return Promise.reject(noActiveVersionError());
-        const evaluation = completionEvidencePolicy.evaluate(
-          request.context as never,
-          world.policyValues,
-        );
-        return Promise.resolve({
-          policyName: completionEvidencePolicy.name,
-          policyVersion: 'v1',
-          outcome: evaluation.outcome,
-          reasonCodes: evaluation.reasons,
-        });
+      close: (_tx, version) => {
+        world.priceAlerts.push(`close v${String(version)}`);
+        return Promise.resolve();
       },
-      valuesOf: () =>
-        world.policyValues === null
-          ? Promise.reject(new Error('no version'))
-          : Promise.resolve(world.policyValues as never),
     },
+    ...(options.acceptPlaceholderValues === 'absent'
+      ? {}
+      : { acceptPlaceholderValues: options.acceptPlaceholderValues ?? true }),
+    policy: withMinimumPrice(
+      world,
+      options.policy ?? {
+        evaluate: (request) => {
+          if (request.policyName !== completionEvidencePolicy.name) {
+            return Promise.reject(new Error('unknown policy'));
+          }
+          if (world.policyValues === null) return Promise.reject(noActiveVersionError());
+          const evaluation = completionEvidencePolicy.evaluate(
+            request.context as never,
+            world.policyValues,
+          );
+          const decision = {
+            decisionId: randomUUID(),
+            policyName: completionEvidencePolicy.name,
+            policyVersion: 'v1',
+            outcome: evaluation.outcome,
+            reasonCodes: evaluation.reasons,
+          };
+          world.decisions.push(decision);
+          return Promise.resolve(decision);
+        },
+        // FIX-TECH-012 D-3: the same evaluation, recorded nowhere (no entry in `world.decisions`)
+        preview: (request) => {
+          world.previews += 1;
+          if (request.policyName !== completionEvidencePolicy.name) {
+            return Promise.reject(new Error('unknown policy'));
+          }
+          if (world.policyValues === null) return Promise.reject(noActiveVersionError());
+          const evaluation = completionEvidencePolicy.evaluate(
+            request.context as never,
+            world.policyValues,
+          );
+          return Promise.resolve({
+            policyName: completionEvidencePolicy.name,
+            policyVersion: 'v1',
+            outcome: evaluation.outcome,
+            reasonCodes: evaluation.reasons,
+          });
+        },
+        valuesOf: () =>
+          world.policyValues === null
+            ? Promise.reject(new Error('no version'))
+            : Promise.resolve(world.policyValues as never),
+      },
+    ),
     outcomeCodes: { current: () => Promise.resolve(world.outcomeCodes) },
     closeReasons: { current: () => Promise.resolve(world.closeReasons) },
     signoffStatementVersion:
@@ -345,6 +400,54 @@ export function composeFor(
     evidenceLimits: options.limits === false ? null : LIMITS,
     ...(options.outbox === undefined ? { transitions: sink } : { outbox: options.outbox }),
   });
+}
+
+/**
+ * Answers `service.minimum-job-price` from the world and hands every other policy to `inner`, so a
+ * suite that replaces the completion policy still confirms its scopes.
+ */
+function withMinimumPrice(world: World, inner: ServicePolicyPort): ServicePolicyPort {
+  return {
+    ...inner,
+    evaluate: (request) => {
+      if (request.policyName !== minimumJobPricePolicy.name) return inner.evaluate(request);
+      if (world.minimumPrice === null) return Promise.reject(noActiveVersionError());
+      const evaluation = minimumJobPricePolicy.evaluate(
+        request.context as never,
+        world.minimumPrice,
+      );
+      world.priceDecisions.push({
+        outcome: evaluation.outcome,
+        reasonCodes: evaluation.reasons,
+        context: request.context,
+        scope: request.scope,
+      });
+      return Promise.resolve({
+        decisionId: randomUUID(),
+        policyName: minimumJobPricePolicy.name,
+        policyVersion: `v${String(world.minimumPolicyVersion)}`,
+        outcome: evaluation.outcome,
+        reasonCodes: evaluation.reasons,
+      });
+    },
+    activeValues: () =>
+      Promise.resolve(
+        world.minimumPrice === null
+          ? []
+          : [
+              {
+                policyVersion: `v${String(world.minimumPolicyVersion)}`,
+                values: { ...world.minimumPrice },
+              },
+            ],
+      ),
+    valuesOf: (decision) => {
+      if (decision.policyName !== minimumJobPricePolicy.name) return inner.valuesOf(decision);
+      return world.minimumPrice === null
+        ? Promise.reject(new Error('no version'))
+        : Promise.resolve({ ...world.minimumPrice });
+    },
+  };
 }
 
 /** One Fulfillment assignment with its request, homeowner and ACTIVE technician user. */
@@ -386,6 +489,7 @@ export function seedAssignment(
     serviceRequestId: party.requestId,
     propertyId: party.propertyId,
     requesterUserId: party.homeownerUserId,
+    geography: { country: 'US', state: 'US-TX' },
   });
   const access = world.propertyAccess.get(party.homeownerUserId) ?? [];
   world.propertyAccess.set(party.homeownerUserId, [...access, party.propertyId]);

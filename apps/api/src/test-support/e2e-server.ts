@@ -152,6 +152,8 @@ import {
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
+  acceptPlaceholderValues,
+  minimumPriceAlert,
   interimSignoffStatementVersion,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
@@ -174,6 +176,7 @@ import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 import { assertLocalTestRun } from './e2e-guard.js';
 import { E2E_ENTRY_CLIENT_KEY, createE2ePayments } from './e2e-payments.js';
+import { SAMPLE_MINIMUM_PRICE, SAMPLE_MINIMUM_PRICE_REASON } from './minimum-price.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -842,6 +845,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   const activateVersion = (
     policyName: string,
     values: Record<string, unknown>,
+    reason = 'E2E fixture policy',
   ): Promise<{ readonly id: string; readonly version: number }> =>
     inContext(async () => {
       const created = await database.transaction((tx) =>
@@ -865,7 +869,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         risk.approvePolicyVersion(tx, {
           versionId: created.policy_version_id,
           expectedVersion: validated.version,
-          reason: 'E2E fixture policy',
+          reason,
           environment: 'staging',
           approverIsSoleHolder: false,
           actor: policyApprover,
@@ -876,7 +880,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           environment: 'development' as const,
           versionId: approved.policy_version_id,
           expectedVersion: approved.version,
-          reason: 'E2E fixture policy',
+          reason,
           actor: policyApprover,
         }),
       );
@@ -891,6 +895,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   let blocksFixture: { readonly id: string; readonly version: number } | undefined;
   /** FIX-TECH-012: the FIXTURE completion evidence version a spec activated, retired by the spec. */
   let completionFixture: { readonly id: string; readonly version: number } | undefined;
+  // G-SVC-006-1 (OD-W6-05): the test server starts with a sample minimum, so the browser tests
+  // meet the rule; its recorded reason says it is a placeholder
+  await activateVersion(
+    'service.minimum-job-price',
+    { ...SAMPLE_MINIMUM_PRICE },
+    SAMPLE_MINIMUM_PRICE_REASON,
+  );
   const activateFixturePolicy = async (codes: readonly string[]): Promise<void> => {
     await activateVersion(technicianCompliancePolicy.name, {
       requiredCredentialCodes: [...codes],
@@ -962,6 +973,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
     // environment serves (development: served; production would read null, OD-W7-13)
     signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
+    // G-SVC-006-1: as the bootstrap, a sample minimum job price acts outside production
+    acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
+    minimumPriceAlert,
   });
   // FIX-VS-005 Part 2a: the worker side of Service Execution, composed as `fixora-worker` composes it
   // (the outbox sink, the lookups of a Fulfillment instance on the decision pool); its consumers are
