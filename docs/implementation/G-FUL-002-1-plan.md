@@ -2,7 +2,7 @@
 
 **Work item:** a gap found by G-HO-009-1 (pull request #976, gap 5; OD-W4-10). Not a catalog requirement. Review tier **HIGH** (it ends an assignment and stops new charges).
 **Branch:** `req/request-cancel-after-setting-out`, from `origin/main` at `4768fcf9f`.
-**Recommended option taken under the part-owner's standing instruction, not a separate answer.** The owner's answer 5 of 2026-12-26 (`owner-decision-2026-12-26-six-answers.md`, on branch `req/operations-incident-cases` until it merges) says that cancelling is free until the technician is on the way. Nothing is decided for the time after that. The safe option is to refuse.
+**Recommended option taken under the part-owner's standing instruction, not a separate answer.** The owner's answer 5 of 2026-12-26 (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`) says that cancelling is free until the technician is on the way. Nothing is decided for the time after that. The safe option is to refuse.
 
 ## What was wrong
 
@@ -22,13 +22,14 @@
 | D-2 | Every visit of the request counts, not only one of the live assignment | After the work the assignment has ended and the visit stays `ARRIVED`, so this one rule covers "after the work". A takeover cannot leave such a visit behind: it refuses too |
 | D-3 | Every earlier state stays as it is: free, with the reason recorded | The owner's answer |
 | D-4 | The request's own state is judged first, so a closed request answers as before | No change for a caller who cancels twice |
-| D-5 | Setting out and cancelling at the same moment: both write the request row first under the version they read, so one wins and the other gets `VERSION_CONFLICT` (or, if it reads later, the refusal above) | The existing claim; no new lock |
+| D-5 | Setting out and cancelling at the same moment: both write the request row first under the version they read, so one wins and the other gets `VERSION_CONFLICT` (or, if it reads later, the refusal above). The visit's own version is a second guard | The existing claim; no new lock |
 | D-6 | The same key sent again answers what was stored; a cancellation accepted earlier stays accepted | The platform's idempotency, unchanged |
 
 No fee, no money movement, no screen, no migration, no event, no permission.
 
 ## What this changes for others (an owner should know)
 
+- **The record of 2026-12-26 says that what follows once the technician is on the way "stays as it is today, without a fee".** "Today" the API cancelled the whole request at any time, which nobody had looked at when that line was written. This rule changes that one behaviour, takes no fee, and has to be confirmed by an owner.
 - **Founder round 21 looked at this case.** For a homeowner who cancels during the visit, OD-SVC-003-02 listed "(C) The homeowner cannot cancel once the technician has arrived" and the owner chose "(A) Staff close the work order". That close stays built and works for every assignment that has ended. But this rule means that a homeowner can no longer cause the case. If the owner meant a homeowner to be free to cancel in the middle of the work, this rule must be taken back.
 - **A visit under way whose technician was suspended has no exit at all now.** The takeover refuses it (OD-FUL-008-01) and no no-show command exists. Until today a homeowner's cancellation by API could end it. No screen offered that.
 - The provisional close reason `HOMEOWNER_CANCELLED_MID_VISIT` stays for older rows.
