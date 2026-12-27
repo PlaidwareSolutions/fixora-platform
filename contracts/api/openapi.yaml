@@ -43495,6 +43495,7 @@ components:
               COMPLAINT,
               CONTRACTOR,
               DIAGNOSTIC_CASE,
+              INCIDENT,
               NOTIFICATION,
               PAYMENT,
               PAYOUT,
