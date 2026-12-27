@@ -22,7 +22,7 @@ describe('the member line (FIX-CON-011)', () => {
     const markup = line();
     expect(markup).toContain('Member abcdef01');
     expect(markup).toContain('Technician');
-    expect(markup).toContain('since 2026-11-01');
+    expect(markup).toContain('since Nov 1, 2026');
     expect(markup).toContain('Change roles of member abcdef01');
   });
 

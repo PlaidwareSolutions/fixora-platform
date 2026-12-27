@@ -209,6 +209,7 @@ describe('FIX-SUP-005 a contractor cannot decide its own eligibility, by any rou
         (version) => ({
           expected_version: version,
           windows: [{ starts_at: '2030-01-07T15:00:00Z', ends_at: '2030-01-07T19:00:00Z' }],
+          reason_code: 'TECHNICIAN_REQUEST',
         }),
       ),
     },

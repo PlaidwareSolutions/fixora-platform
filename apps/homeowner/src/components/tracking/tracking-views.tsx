@@ -12,6 +12,7 @@ import {
   canChange,
   isUnderway,
 } from '../../lib/tracking/appointment-view';
+import { CANCEL_CLOSED, CANCEL_FREE, CANCEL_VISIT_ONLY } from '../../lib/tracking/cancel-words';
 import type { TechnicianRow } from '../../lib/tracking/technician';
 import { useStepFocus, windowLabel } from '../booking/booking-views';
 
@@ -176,6 +177,7 @@ export function AppointmentPanelView({
               : ''}
       </p>
       <p data-testid="appointment-text">{copy.text}</p>
+      {isUnderway(model.outcome) ? <p data-testid="cancel-closed">{CANCEL_CLOSED}</p> : null}
       {model.window === undefined || model.outcome === 'cancelled' ? null : (
         <p className="when" data-testid="appointment-window">
           {windowLabel(model.window, model.timeZone)}
@@ -332,6 +334,9 @@ function CancelForm({
     >
       <fieldset>
         <legend>Why are you cancelling this appointment?</legend>
+        <p data-testid="cancel-terms">
+          {CANCEL_FREE} {CANCEL_VISIT_ONLY}
+        </p>
         {reasons.map((code) => (
           <p key={code}>
             <label>

@@ -258,8 +258,8 @@ const OWN_COPY: Readonly<Record<PolicyRefusalId, RefusalCopy>> = Object.freeze({
     body: 'Nothing was changed. What you typed is kept.',
   },
   test_values: {
-    title: 'A version with test values cannot be approved or activated here',
-    body: 'Nothing was changed. A version holding test values may be approved and activated in Development and Staging only.',
+    title: 'A version with test or placeholder values cannot be approved or activated here',
+    body: 'Nothing was changed. A version holding test values, or marked as a placeholder, may be approved and activated in Development and Staging only.',
   },
   context_invalid: {
     title: 'The context does not match the policy',

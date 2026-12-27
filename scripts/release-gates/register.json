@@ -1474,6 +1474,10 @@
           "text": "if (settings.appEnv !== 'development') return undefined;"
         },
         {
+          "file": "apps/homeowner/src/lib/sign-in-provider.ts",
+          "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
+        },
+        {
           "file": "apps/management/src/lib/sign-in-provider.ts",
           "text": "if (settings.appEnv !== 'development') return UNAVAILABLE;"
         },
@@ -1528,6 +1532,46 @@
         {
           "file": "domains/diagnosis-ai/src/contracts/application.ts",
           "text": "(options.environment !== 'development' || options.release === true)"
+        }
+      ]
+    },
+    {
+      "id": "PR-11",
+      "class": "protection",
+      "title": "A sample minimum job price sets no minimum in Production",
+      "why": "G-SVC-006-1; OD-W6-05. A version marked as a placeholder is never taken for an approved amount: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active it sets no minimum, hides no approved one of a wider area, and staff are told. With no active version no minimum applies (OUT-01).",
+      "code": [
+        {
+          "file": "apps/api/src/composition/service-execution.ts",
+          "text": "export const acceptPlaceholderValues = (appEnv: AppEnvironment): boolean => appEnv !== 'production';"
+        },
+        {
+          "file": "domains/service-execution/src/policies/minimum-job-price.ts",
+          "text": "'The lowest total a technician may price a job at, in minor units of one currency; a lower price is refused (OD-W6-05). A version marked placeholder is a sample, never an approved amount, and sets no minimum in Production.',"
+        },
+        {
+          "file": "domains/service-execution/src/policies/minimum-job-price.ts",
+          "text": "export const PLACEHOLDER_NOT_FOR_RELEASE = 'PLACEHOLDER_NOT_FOR_RELEASE';"
+        },
+        {
+          "file": "domains/service-execution/src/policies/minimum-job-price.ts",
+          "text": "'PLACEHOLDER_NOT_FOR_RELEASE',"
+        },
+        {
+          "file": "domains/service-execution/src/policies/minimum-job-price.ts",
+          "text": ": { outcome: 'deny', reasons: ['PLACEHOLDER_NOT_FOR_RELEASE'] };"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/minimum-price.ts",
+          "text": "PLACEHOLDER_NOT_FOR_RELEASE,"
+        },
+        {
+          "file": "domains/service-execution/src/application/commands/minimum-price.ts",
+          "text": "!decision.reasonCodes.includes(PLACEHOLDER_NOT_FOR_RELEASE)"
+        },
+        {
+          "file": "domains/service-execution/src/domain/errors/service-application-errors.ts",
+          "text": "'details.ops_review is true: a person corrects or retires the active version of service.minimum-job-price (invalid values or another currency), or the area of the job is not known while a minimum is in force somewhere. With no active version, an amount that waits for a decision, or a placeholder in Production, no minimum applies.',"
         }
       ]
     },
@@ -1592,6 +1636,10 @@
         {
           "file": "domains/service-execution/src/policies/completion-evidence.ts",
           "text": "name: 'service.completion-evidence',"
+        },
+        {
+          "file": "domains/service-execution/src/policies/minimum-job-price.ts",
+          "text": "name: 'service.minimum-job-price',"
         },
         {
           "file": "domains/trust-risk/src/policies/claim-outcomes.ts",

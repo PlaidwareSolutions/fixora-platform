@@ -84,6 +84,7 @@ The run works end to end: the export arrives and expires, a hold stops everythin
 | The facts about the home and serial numbers | `home.facts`, `home.equipment_identifiers` | Decided: FD-14 statement 2 |
 | The payment and the claims | `commerce.payments`, `risk.claim*` | That they are kept is decided (FD-14 statement 2). **For how long is open (F-3)** |
 | The internal ids in the audit record | `platform.audit_events` | That they are kept is decided (FD-14 statement 3). **For how long is open (F-3)** |
+| The times a technician can work, before and after a change, in the audit record | `platform.audit_events` | That they are recorded is decided (owner decision 2026-12-25, statement 3), and rows stay unchanged (FD-14 statement 3). **For how long is open (F-3)** |
 | The reason a person typed, in the audit record | `platform.audit_events` | **Open:** G-PROD-005-2 (new). Statement 3 covers internal ids only |
 | The anonymous account row | `identity.users` | Decided: ADR-0011 |
 | Sent events; solved failures | `platform.outbox_events`; `platform.job_failures` | Decided: FD-14 statement 8, 30 days and one year; gone when the retention run is made |

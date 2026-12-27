@@ -423,6 +423,7 @@ describe('FIX-SUP-002: the Supply commands and queries', () => {
       body: {
         expected_version: s1.data.version,
         windows: [{ starts_at: '2026-12-01T09:00:00Z', ends_at: '2026-12-01T17:00:00Z' }],
+        reason_code: 'TECHNICIAN_REQUEST',
       },
     };
     const v1 = await r().run((tx) =>

@@ -49,7 +49,7 @@ The three erasure runbooks (account, diagnosis media, home waitlist) were not in
 | ID | Gap | Runbooks |
 | --- | --- | --- |
 | G-PROD-006-1 | The audited staff script (`scripts/staff/staff-call.mjs`) has no Production target, so the staff-driven repairs the runbooks name have no Production path yet | messaging, worker backlog |
-| G-PROD-006-2 | **Half built.** A consumer that used up its attempts gets the event again through `requestEventRedelivery` (G-PLAT-EVT-REDELIVER-1, #555). An event the dispatcher parked before publishing has only the library function `retryParked`, with no route or script; who may use one is open (register, G-PROD-006-2) | worker backlog |
+| G-PROD-006-2 | **Built** (`docs/implementation/G-PROD-006-2-plan.md`). A consumer that used up its attempts gets the event again through `requestEventRedelivery` (G-PLAT-EVT-REDELIVER-1, #555). An event the dispatcher parked before publishing is started again through `restartParkedEvent`, with the same right (owner decision of 2026-12-25) | worker backlog |
 | G-PROD-006-3 | **Closed by G-ENG-005-3 (#561).** `fixora-worker` samples `engagement.notification.failed_final` and `.needs_person`, by channel. No alert uses them yet (OD-W11-22) | messaging |
 | G-PROD-006-4 | The authentication provider adapter writes no log line of its own and no authentication metric exists | authentication |
 

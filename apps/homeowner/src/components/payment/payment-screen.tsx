@@ -450,8 +450,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           <DraftWording />
         </>
       ) : null}
-      <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link> ·{' '}
+      <p className="foot-links">
         <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>

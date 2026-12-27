@@ -251,7 +251,7 @@ Part B, the commands, the queries and the facade:
   never a value), `ListPolicyVersions`
   (every state, by number, no values), `GetRetentionHolds` (`held` and the `ACTIVE` holds without
   reasons or actors; any failure throws; the answer is a snapshot with no check-then-act guarantee
-  against a hold placed after it returns, OD-RISK-002-04 and H-15) and `previewPolicy` (the evaluation without persistence;
+  against a hold placed after it returns, OD-RISK-002-04 and H-15) `listActivePolicyValues` (the versions in force of an allowlisted policy, G-SVC-006-1) and `previewPolicy` (the evaluation without persistence;
   on the facade since FIX-FUL-007: its first caller is Fulfillment's visit allowance; behind the staff route `previewPolicy` with `policy.preview` since FIX-RISK-014, which closes the permission half of H-12; it evaluates the version in force, never a draft, G-RISK-014-1). `ListPolicyVersions` is the staff route `listPolicyVersions` (FIX-RISK-014). `policy-health.ts`: `countPoliciesWithActivePlaceholder` and the
   sampler of the gauge `trust_risk.policy.placeholder_active` (D19).
 - `contracts/public.ts` (D7, D12, D19): `createTrustRiskFacade({ database, declared, logger,

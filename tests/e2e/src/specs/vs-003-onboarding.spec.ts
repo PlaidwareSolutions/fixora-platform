@@ -331,6 +331,7 @@ test.describe
     // the technician's licence, on the technician's own screen
     await adminPage.goto(`${CONTRACTOR_ORIGIN}/technicians/${technicianId}`);
     await expect(adminPage.getByTestId('eligibility')).toBeVisible();
+    await adminPage.getByTestId('add-panel').locator('summary').click();
     await adminPage.getByLabel('Credential code').fill(LICENCE_CODE);
     await adminPage.getByLabel('Licence number').fill('FIXTURE-0001');
     await adminPage.getByLabel('Issued by').fill('Fixture Authority');
@@ -338,7 +339,7 @@ test.describe
     await adminPage.getByLabel('Expires on (optional)').fill('2035-01-01');
     await adminPage.getByRole('button', { name: 'Submit credential' }).click();
     await expect(adminPage.getByTestId('credential-row')).toHaveCount(1);
-    await adminPage.getByLabel(`Upload a document for ${LICENCE_CODE}`).setInputFiles(FILE);
+    await adminPage.getByLabel('Upload a document for Fixture trade licence').setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toHaveText(
       'Document received. It has not been reviewed.',
     );
@@ -352,6 +353,7 @@ test.describe
 
     // the company's insurance record
     await adminPage.goto(`${CONTRACTOR_ORIGIN}/insurance`);
+    await adminPage.getByTestId('add-panel').locator('summary').click();
     await adminPage.getByLabel('Insurance code').fill(INSURANCE_CODE);
     await adminPage.getByLabel('Insurance company').fill('Fixture Carrier');
     await adminPage.getByLabel('Policy number').fill('FIXTURE-0001');
@@ -359,7 +361,9 @@ test.describe
     await adminPage.getByLabel('Expires on (optional)').fill('2035-01-01');
     await adminPage.getByRole('button', { name: 'Record insurance' }).click();
     await expect(adminPage.getByTestId('insurance-row')).toHaveCount(1);
-    await adminPage.getByLabel(`Upload a document for ${INSURANCE_CODE}`).setInputFiles(FILE);
+    await adminPage
+      .getByLabel('Upload a document for Fixture liability record')
+      .setInputFiles(FILE);
     await expect(adminPage.getByTestId('upload-received')).toBeVisible();
     await expect(adminPage.getByTestId('insurance-status')).toHaveText('Submitted');
     correlations.insurance = found(
@@ -462,7 +466,7 @@ test.describe
     await adminPage.goto(`${CONTRACTOR_ORIGIN}/technicians/${technicianId}`);
     const panel = adminPage.getByTestId('eligibility');
     await expect(panel).toHaveAttribute('data-eligible', 'false');
-    await expect(panel).toContainText('NO_ACTIVE_REQUIREMENTS');
+    await expect(panel.locator('[data-code="NO_ACTIVE_REQUIREMENTS"]')).toBeVisible();
     const refused = await api(
       company.staff,
       'POST',
@@ -478,9 +482,9 @@ test.describe
     await adminPage.reload();
     // the requirements are now met; the only reason left is that the account is not yet ACTIVE
     const before = adminPage.getByTestId('eligibility');
-    await expect(before).toContainText('TECHNICIAN_NOT_ACTIVE');
-    await expect(before).not.toContainText('NO_ACTIVE_REQUIREMENTS');
-    await expect(before).not.toContainText('CREDENTIAL_NOT_CURRENT');
+    await expect(before.locator('[data-code="TECHNICIAN_NOT_ACTIVE"]')).toBeVisible();
+    await expect(before.locator('[data-code="NO_ACTIVE_REQUIREMENTS"]')).toHaveCount(0);
+    await expect(before.locator('[data-code="CREDENTIAL_NOT_CURRENT"]')).toHaveCount(0);
     const done = await api<{ version: number }>(
       company.staff,
       'POST',
@@ -503,7 +507,7 @@ test.describe
     await adminPage.reload();
     const panel = adminPage.getByTestId('eligibility');
     await expect(panel).toHaveAttribute('data-eligible', 'false');
-    await expect(panel).toContainText('ELIGIBILITY_BLOCKED');
+    await expect(panel.locator('[data-code="ELIGIBILITY_BLOCKED"]')).toBeVisible();
     // the account still says Active: eligibility is computed, not stored on the account
     await expect(adminPage.getByText(/Status:\s*Active/)).toBeVisible();
     // the company's administrator and the technician hold no override permission

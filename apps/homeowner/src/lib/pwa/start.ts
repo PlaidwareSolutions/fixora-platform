@@ -67,6 +67,9 @@ export function startPwa(
     reload: () => {
       window.location.reload();
     },
+    stopLoading: () => {
+      window.stop();
+    },
   });
   let lastCheck = Date.now();
   const onVisible = (): void => {

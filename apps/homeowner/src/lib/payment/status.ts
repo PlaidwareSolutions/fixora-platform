@@ -171,6 +171,8 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   const payment = data.payment;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
-  if (payment.waiting) return PAYMENT_POLL.waitingMs;
+  // H-5: the status and the payment are two reads, so the provider may have answered in between. The
+  // page shows the status read's word, so while that word is "waiting" it is read again soon
+  if (payment.waiting || data.raise?.standing === 'WAITING') return PAYMENT_POLL.waitingMs;
   return MOVING.has(payment.state) ? PAYMENT_POLL.movingMs : undefined;
 }

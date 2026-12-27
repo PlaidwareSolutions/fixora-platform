@@ -214,7 +214,8 @@ export function DecisionControls({
       <p>
         {DECISION_WORDS.explain} <Placeholder status="not-for-release" />
       </p>
-      <p className="actions">
+      {/* neither answer is put forward: both controls look the same and are the same size */}
+      <p className="actions even">
         {canApprove ? (
           <button
             type="button"
@@ -230,7 +231,6 @@ export function DecisionControls({
         ) : null}{' '}
         {canReject ? (
           <button
-            className="secondary"
             type="button"
             data-testid="change-reject"
             ref={answerButton?.('reject')}

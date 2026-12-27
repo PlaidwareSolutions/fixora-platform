@@ -1,12 +1,17 @@
 /**
- * Rule R-1 (`apps/management/README.md`): said on every data screen, so nobody mistakes the build for
- * a live tool. Placeholder text, not for release; removed by the requirement that closes R-1.
+ * Rule R-1 (`apps/management/README.md`): said once on every screen, by the shell, so nobody mistakes
+ * the build for a live tool: under the brand in the side menu, or above the page where the menu is a
+ * button (`screens.css` shows the one that fits). Quiet, but its summary alone says it. Placeholder text,
+ * not for release; removed by the requirement that closes R-1.
  */
-export function NotForRealData() {
+export function NotForRealData({ place }: { readonly place: 'menu' | 'page' }) {
   return (
-    <p className="notice" data-testid="r1-notice">
-      Not released: do not use this with real data. The staff edge binding and its live proof are
-      not done yet (rule R-1). Placeholder text, not for release.
-    </p>
+    <details className="more test-version" data-testid="r1-notice" data-place={place}>
+      <summary>Test version: not for real data</summary>
+      <p>
+        Not released: do not use this with real data. The staff edge binding and its live proof are
+        not done yet (rule R-1). Placeholder text, not for release.
+      </p>
+    </details>
   );
 }
