@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect } from '@playwright/test';
 
+import { expectAccessible } from '../baseline-checks';
 import { CASE_AGENT_ME, CASE_ID, CaseStub, OTHER_ID, ADMIN_ID, AGENT_ID } from '../case-stub';
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 
@@ -272,6 +273,28 @@ test('a queue row links to its case workspace', async ({ page }) => {
     'href',
     '/ops/queues/00000700-0000-4000-8000-000000000000',
   );
+});
+
+test('a case about an incident says so under its title until it is resolved (G-OPS-004-10)', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  cs.caseKind = 'SAFETY';
+  cs.subjectType = 'INCIDENT';
+  await enter(page, cs);
+  await expect(page.getByTestId('urgent-mark')).toHaveText('Urgent: incident');
+  await expect(page.getByTestId('incident-no-access')).toContainText('no message is sent.');
+  // the form and the mark the sentence names are on the same page
+  await expect(page.getByRole('heading', { name: 'Assign to a staff member' })).toBeVisible();
+  await expect(page.locator('#assign-staff option', { hasText: 'platform_admin' })).not.toHaveCount(
+    0,
+  );
+  await expectAccessible(page, 'a case about an incident');
+  cs.state = 'RESOLVED';
+  await page.reload();
+  await expect(page.getByTestId('case-state')).toHaveText('Resolved');
+  await expect(page.getByTestId('urgent-mark')).toHaveCount(0);
+  await expect(page.getByTestId('incident-no-access')).toHaveCount(0);
 });
 
 test('a confirmation started before a re-read that changed the case is dropped, never sent (review M-1)', async ({

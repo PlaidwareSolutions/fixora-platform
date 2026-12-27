@@ -18,6 +18,13 @@ export interface CaseKindEntry {
   readonly subjectTypes: readonly string[];
 }
 
+/**
+ * The subject type of a safety incident's case. While such a case is neither resolved nor closed it is
+ * urgent: first in its queue, and named on the staff home until somebody takes it (G-OPS-004-10 D-1).
+ * Derived from the subject; there is no severity scale and no stored priority.
+ */
+export const INCIDENT_SUBJECT = 'INCIDENT';
+
 const entry = (kind: string, subjectTypes: readonly string[]): CaseKindEntry =>
   Object.freeze({ kind, queueKey: kind, subjectTypes: Object.freeze([...subjectTypes]) });
 
@@ -33,7 +40,7 @@ export const CASE_KINDS: readonly CaseKindEntry[] = Object.freeze([
   entry('NOTIFICATION_FAILURE', ['NOTIFICATION']),
   // Diagnosis and Service Execution: a safety escalation (SAFETY_ESCALATED); Trust & Risk: an
   // incident by reference (INCIDENT_OPENED), never its reason or its job (G-OPS-004-9 D-1, D-2)
-  entry('SAFETY', ['DIAGNOSTIC_CASE', 'WORK_ORDER', 'INCIDENT']),
+  entry('SAFETY', ['DIAGNOSTIC_CASE', 'WORK_ORDER', INCIDENT_SUBJECT]),
   // Trust & Risk: a complaint or a claim (COMPLAINT_OPENED, CLAIM_OPENED)
   entry('COMPLAINT_CLAIM', ['COMPLAINT', 'CLAIM']),
   // Commerce: a declined capture (PAYMENT_CAPTURE_FAILED) or a failed payout (PAYOUT_FAILED); the
