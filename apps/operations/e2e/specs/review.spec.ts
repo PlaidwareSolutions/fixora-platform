@@ -552,6 +552,7 @@ test('another reviewer sees the review read only; losing it between the read and
   await page.goto(open(2));
   const form = panel(page, 'conclude');
   await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
   await press(form, 'Review and confirm').click();
   rs.steal(2);
   await press(form, 'Confirm: Write the result').click();
