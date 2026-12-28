@@ -52,6 +52,7 @@ function build(options: {
       },
     },
     contractorOfTechnician: () => Promise.resolve(randomUUID()),
+    workOfRequests: () => Promise.resolve([]),
     activeTechnicianIdsOfUser: () =>
       options.active instanceof Error
         ? Promise.reject(options.active)

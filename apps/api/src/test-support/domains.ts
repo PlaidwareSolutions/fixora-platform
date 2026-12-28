@@ -109,6 +109,7 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
     contractorOfTechnician: refuse('technician'),
     contractorsOfUser: refuse('technician'),
     activeTechnicianIdsOfUser: refuse('technician'),
+    workOfRequests: refuse('work order'),
     // the real composition over refusing queries: the declared errors are the real definitions
     technicianBrief: composeTechnicianBrief({
       diagnosis: {

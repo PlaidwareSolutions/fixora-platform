@@ -7,6 +7,7 @@ import {
 } from '../value-objects/vocabulary.js';
 import {
   cancelAppointment,
+  endVisitUnderWay,
   confirmAppointment,
   markNoShow,
   markTechnicianArrived,
@@ -255,6 +256,8 @@ const driveAppointment: Record<AppointmentOperation, (s: AppointmentState) => { 
     }).superseded.change,
   cancelAppointment: (s) =>
     cancelAppointment(appointment(s), { request: request('SCHEDULED'), now: NOW }).change,
+  endVisitUnderWay: (s) =>
+    endVisitUnderWay(appointment(s), { request: request('SCHEDULED'), now: NOW }).change,
   markNoShow: (s) =>
     markNoShow(appointment(s), { request: request('SCHEDULED'), now: MUCH_LATER }).change,
 };
