@@ -1032,7 +1032,9 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   useEffect(() => {
     live.current = true;
     // read through a function: `live` changes while a read is awaited, which narrowing cannot see
-    const isLive = (): boolean => live.current;
+    // `live` is shared by every load: an earlier load's late answer is not this one's
+    let mine = true;
+    const isLive = (): boolean => mine && live.current;
     const { correlationId } = createCorrelation();
     const notice = noticeRef.current;
     noticeRef.current = undefined;
@@ -1122,6 +1124,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       show(form);
     })();
     return () => {
+      mine = false;
       live.current = false;
     };
   }, [api, session, reporter, requestId, attempt, show, store]);

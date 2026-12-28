@@ -699,6 +699,90 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(await storedIntents(page)).toEqual([]);
   });
 
+  /** An offer whose acceptance got no answer; every later offer read waits until it is released. */
+  async function unanswered(page: Page, assignmentRead?: (route: Route) => Promise<void>) {
+    let holding = false;
+    const reads: ((state: string) => void)[] = [];
+    await mockDetail(page, {
+      read: async (route) => {
+        if (!holding) return answer(route, 200, { data: offer() });
+        const state = await new Promise<string>((resolve) => {
+          reads.push(resolve);
+        });
+        return answer(route, 200, { data: offer(state) });
+      },
+      accept: (route) => route.abort('failed'),
+      ...(assignmentRead === undefined ? {} : { assignment: assignmentRead }),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    const check = page.getByRole('button', { name: 'Check with Fixora' });
+    await expect(check).toBeVisible();
+    // opened again, the page holds no copy of its own: the device's store is all there is
+    await page.reload();
+    await expect(check).toBeVisible();
+    holding = true;
+    return { reads, check };
+  }
+  /** The stored response goes, as when another tab settled it. */
+  const dropStored = (page: Page) =>
+    page.evaluate((key) => {
+      localStorage.removeItem(key);
+    }, INTENTS_KEY);
+
+  for (const held of ['offer', 'assignment'] as const) {
+    test(`checked twice once the stored response is gone: only the newest read is shown (the older one waits for its ${held})`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      let release = (): void => undefined;
+      let asked = 0;
+      const { reads, check } = await unanswered(page, async (route) => {
+        asked += 1;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return answer(route, 200, { data: assignment() });
+      });
+      await dropStored(page);
+      await check.click();
+      await expect.poll(() => reads.length).toBe(1);
+      if (held === 'assignment') {
+        reads[0]?.('ACCEPTED');
+        await expect.poll(() => asked).toBe(1);
+      }
+      await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+      await check.click();
+      await expect.poll(() => reads.length).toBe(2);
+      reads[1]?.('WITHDRAWN');
+      const newest = page.locator('[data-state="withdrawn"]');
+      await expect(newest).toBeVisible();
+      if (held === 'assignment') release();
+      else reads[0]?.('OFFERED');
+      await page.waitForTimeout(500);
+      await expect(newest).toBeVisible();
+      await expect(page.getByTestId('accept')).toHaveCount(0);
+      await expect(page.getByTestId('assignment')).toHaveCount(0);
+    });
+  }
+
+  test('a second tap on the check while the first still reads asks for nothing more', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const { reads, check } = await unanswered(page);
+    await check.click();
+    await expect.poll(() => reads.length).toBe(1);
+    await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+    await check.click();
+    await page.waitForTimeout(300);
+    expect(reads).toHaveLength(1);
+    reads[0]?.('WITHDRAWN');
+    await expect(page.locator('[data-state="withdrawn"]')).toBeVisible();
+  });
+
   test('the inbox links an open offer to its detail', async ({ page, signInAs }) => {
     await signInAs('homeowner');
     await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, (route) =>

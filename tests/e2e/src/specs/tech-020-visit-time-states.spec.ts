@@ -728,6 +728,54 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(posts).toEqual([]);
   });
 
+  test('checked twice once the stored send is gone: only the newest read is shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let holding = false;
+    const reads: ((body: unknown) => Promise<void>)[] = [];
+    const listing = (extra: Record<string, unknown>) => ({
+      data: { assignments: [job(extra)], next_after: null },
+    });
+    await mock(page, {
+      jobs: async (route) => {
+        if (!holding) return answer(route, 200, listing({}));
+        const body = await new Promise((resolve) => {
+          reads.push(async (value) => {
+            resolve(value);
+            await page.waitForResponse((r) => r.request() === route.request());
+          });
+        });
+        return answer(route, 200, body);
+      },
+      schedule: (route) => route.abort('failed'),
+    });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    const check = page.getByRole('button', { name: 'Check with Fixora' });
+    await expect(check).toBeVisible();
+    // opened again, the page holds no copy of its own: the device's store is all there is
+    await page.reload();
+    await expect(check).toBeVisible();
+    // another tab settled it
+    await page.evaluate((key) => {
+      localStorage.removeItem(key);
+    }, INTENTS_KEY);
+    holding = true;
+    await check.click();
+    await expect.poll(() => reads.length).toBe(1);
+    await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+    await check.click();
+    await expect.poll(() => reads.length).toBe(2);
+    await reads[1]?.(listing({ can_schedule: false }));
+    await expect(page.locator('[data-state="visit_not_schedulable"]')).toBeVisible();
+    await reads[0]?.(listing({}));
+    await page.waitForTimeout(500);
+    await expect(page.locator('[data-state="visit_not_schedulable"]')).toBeVisible();
+    await expect(page.getByTestId('visit-form')).toHaveCount(0);
+  });
+
   test('review 5d: an answer that Fixora could not take it (503) says it was not set, and "Try again" resends the same key', async ({
     page,
     signInAs,
