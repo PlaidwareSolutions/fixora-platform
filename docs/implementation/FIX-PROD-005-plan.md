@@ -162,11 +162,11 @@ Part 2 adds three parts to the same drill. Test code and documents only: no migr
 
 | # | Part | How |
 |---|---|---|
-| P2-1 | **What the copy is made from** | `apps/worker/src/test-support/privacy-drill-copy.ts` names every table that can name a person once: in the copy, or left out and why. The drill makes the whole copy with the real command, consumers and job inside a transaction that is undone, once with and once without the person's rows of one table. The table is in the copy exactly when the two differ. A new table that can name a person needs a line, or the drill fails |
+| P2-1 | **What the copy is made from** | `apps/worker/src/test-support/privacy-drill-copy.ts` names every table that can name a person once: in the copy, or left out and why. The drill makes the whole copy with the real command, consumers and job inside a transaction that is undone, once with and once without the person's rows of one table. The table is in the copy exactly when the two differ. Then the same with **another person's** rows of each table: the copy must not change at all. A new table that can name a person needs a line, or the drill fails |
 | P2-2 | **The logs** | Every line the run logs, at every level, is searched for both people. Only the account id may be found |
 | P2-3 | **After a restore** | The whole database is backed up twice, as rows: before the person closes the account, and while the request waits. After the erasure each backup is put back, with empty queues as `docs/runbooks/postgresql-restore.md` says |
 
-**Limits.** P2-1 covers the tables that name the person directly. The tables that only lead to the person through another id (section 10) are not compared; one of them, `engagement.delivery_attempts`, is in the copy. It cannot compare the tables the run writes itself; their lines are stated, not proven. P2-2 covers the program's own log lines, not what the hosting provider or an outside service logs. P2-3 is a logical backup of the test database; a provider's own backup is FIX-PROD-001's drill.
+**Limits.** P2-1 covers the tables that name the person directly. The tables that only lead to the person through another id (section 10) are not compared; one of them, `engagement.delivery_attempts`, is in the copy. It cannot compare the tables the run writes itself; their lines are stated, not proven. P2-2 covers only the log lines of the steps the drill runs: the commands, the consumers and the jobs. The drill does not start the API program, a sign-in or the AI worker, so their log lines are not checked, and neither is what the hosting provider or an outside service logs. P2-3 is a logical backup of the test database; a provider's own backup is FIX-PROD-001's drill.
 
 ## 13. What Part 2 found (synthetic data)
 
@@ -174,18 +174,18 @@ Part 2 adds three parts to the same drill. Test code and documents only: no migr
 
 | Left out | Tables | Why |
 |---|---|---|
-| Payments; requests and changed appointments; the job, its photos, reports and sign-offs; answers, transcripts and estimates of a diagnosis; complaints, claims and incidents; a technician's own company records; campaigns; invitations, memberships and roles; the audit record; AI evaluation records; a referral somebody else made | 48 | **Open:** G-PROD-005-3 (new). The content was approved in November 2026, before most of these records existed |
+| Payments; requests and changed appointments; the job, its photos, reports and sign-offs; answers, transcripts and estimates of a diagnosis; complaints, claims and incidents; a technician's own company records; campaigns; invitations, memberships and roles; the audit record; AI evaluation records; a referral somebody else made | 48 | **Open:** G-PROD-005-3 (new). The content was approved in November 2026. 27 of the 48 tables were built later; 21 already existed and were not included, among them the requests, the diagnosis answers and transcripts, and the company records |
 | The home's facts, address, history and access | 11 | Shared by the household, so left out (FIX-ID-006 plan, C10). The owner is still to confirm that reading |
 | Typed warranties and maintenance | 2 | Open: G-HOME-009-3 |
 | Notes and manual actions of staff | 2 | Open: OD-W8-07, counsel |
-| Saved answers and failure records | 2 | Technical, gone after 30 days or one year |
+| Saved answers and failure records | 2 | Technical. Saved answers go after 30 days, and a failure record one year after it is resolved. A failure record that is still open never goes by itself |
 
-**The logs are clean** of names, addresses, contacts and typed words. They hold the account id, as the audit record does. How long log lines are kept is open (FD-14 F-4).
+**The logs of the steps the drill runs are clean** of names, addresses, contacts and typed words (limits in section 12). They hold the account id, as the audit record does. How long log lines are kept is open (FD-14 F-4).
 
 **After a restore:**
 
-1. **A backup from before the request brings the whole person back, and nothing erases them again by itself.** The restored database knows of no request. This confirms the gap `postgresql-restore.md` names.
-2. A backup from while the request waited finishes the erasure by itself: the normal steps go on from where they were.
+1. **A backup from before the request brings the whole person back, and nothing erases them again until they ask again.** The restored database knows of no request. This confirms the gap `postgresql-restore.md` names.
+2. A backup from while the request waited finishes the erasure with the normal steps, which go on from where they were.
 3. Asked again, the normal way erases the person a second time. Erased files stay erased; the rows that came back point at files that are gone, and the second erasure takes that well.
 4. A legal hold placed after the backup is lost with it. The second erasure of the drill ran without the hold's record.
 
@@ -208,10 +208,10 @@ The requirement stays IN PROGRESS.
 |---|---|---|---|
 | PostgreSQL | The drill searches every table | Exactly the register's list is left (section 10) | **Blocking:** the open questions of section 10 |
 | Files (R2) | The drill, with a stand-in for the store | Diagnosis files and the copy go; work and credential files stay | **Blocking:** OD-W5-11, OD-W3-09; a run with the real store |
-| Redis | The drill, real Redis | Only finished jobs, at most 30 days | Repository part done |
-| Logs of the program | P2-2 | The account id only | **Blocking:** how long logs are kept (FD-14 F-4); the log service is not chosen |
+| Redis | The drill, real Redis | Only finished jobs, at most 30 days | **Blocking:** a run on Staging. The repository part is done |
+| Logs of the program | P2-2, for the steps the drill runs; not the API program, sign-in or the AI worker | The account id only | **Blocking:** how long logs are kept (FD-14 F-4); the log service is not chosen |
 | Sign-in provider | Read in the code | An erasure removes Fixora's link to the account there. Nothing asks the provider to delete | **Blocking:** counsel brief question 1.4 |
-| AI provider | Read in the code and FD-14 statement 7 | Nothing asks for a deletion; the contract limits how long it keeps data | **Blocking:** the same question |
+| AI provider | Read in the code and FD-14 statement 7 | Nothing asks for a deletion. Statement 7 is a condition for the contract: at most 30 days, except flagged content. It is not evidence, and whether the contract meets it was not checked here | **Blocking:** the same question, and evidence of the contract |
 | E-mail provider | Read in the code | It receives the address and the message. Nothing asks for a deletion | **Blocking:** the same question |
 | Payment provider | Read in the code | It holds a customer record for the payer. Nothing asks for a deletion; payment records may have to be kept (FD-14 F-3) | **Blocking:** the same question, and F-3 |
 | Backups | P2-3 | A restore brings the person back | **Blocking:** OD-DATA-006-05 |
@@ -224,4 +224,4 @@ The requirement stays IN PROGRESS.
 
 ## 16. Verification of Part 2
 
-The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught: a wrong line in the list of the copy; a section of the copy that loses its rows; a log line with an e-mail address; a restore that forgets a table. Rollback: revert; nothing but tests and documents changes.
+The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught: a wrong line in the list of the copy; a section of the copy that loses its rows; a log line with an e-mail address; a restore that forgets a table; another person's rows in the copy, tried on the ten queries of the Home, Diagnosis and Engagement sections that name the person (each break named by its table). The restore check notices a forgotten table only if the run had changed its rows. Rollback: revert; nothing but tests and documents changes.

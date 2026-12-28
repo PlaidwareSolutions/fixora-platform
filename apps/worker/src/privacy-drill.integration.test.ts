@@ -793,10 +793,11 @@ describe('FIX-PROD-005: the privacy drill', () => {
 
   /**
    * The person's whole copy, made inside one transaction with the real commands, consumers and job, in
-   * a file store of its own; `without` first removes the person's rows of one table. Undone at the end.
+   * a file store of its own; `without` first removes the rows of one table: the person's own, or those of
+   * `of`. Undone at the end.
    */
   const undone = new Error('undone on purpose');
-  async function copyOf(person: SyntheticPerson, without?: string): Promise<string> {
+  async function copyOf(person: SyntheticPerson, without?: string, of = person): Promise<string> {
     let copy = '';
     const files = createPrivacyExportStorage(
       createMemoryObjectBytesStore({ bucket: DRILL_BUCKET }),
@@ -806,7 +807,7 @@ describe('FIX-PROD-005: the privacy drill', () => {
         await tx.query('SET LOCAL session_replication_role = replica');
         const removed = await tx.query(
           `DELETE FROM ${without} t WHERE to_jsonb(t)::text LIKE ANY ($1::text[])`,
-          [[person.userId, person.street, person.marker].map((value) => `%${value}%`)],
+          [[of.userId, of.street, of.marker].map((value) => `%${value}%`)],
         );
         expect(removed.rowCount, without).toBeGreaterThan(0);
         await tx.query('SET LOCAL session_replication_role = origin');
@@ -895,6 +896,12 @@ describe('FIX-PROD-005: the privacy drill', () => {
       }
     }
     expect(wrong).toEqual([]);
+    // the other way round: no row of another person changes the copy, whatever its values look like
+    const strangers: string[] = [];
+    for (const table of plantedTables) {
+      if ((await copyOf(me, table, other)) !== whole) strangers.push(table);
+    }
+    expect(strangers, 'tables whose rows of another person are in the copy').toEqual([]);
     await expect(copyOf(me, 'identity.users')).rejects.toThrow('The user account was not found');
   });
 

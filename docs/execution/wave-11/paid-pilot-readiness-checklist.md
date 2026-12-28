@@ -109,7 +109,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-6 | Release order wording in the manifest and the specification | Engineering | met | Amendments of 2026-12-01 in `railway-cloudflare-deployment-manifest.md` and `initial-deployment-specification.md` |
 | H-7 | Whether Production must run the exact tested build | Owner | blocking | OD-W11-07 open |
 | H-8 | Backups, recovery targets, storage protection | Owner; counsel | blocking | OD-W11-05 open. RG-02 |
-| H-9 | Hand-offs of the Staging restore drill | Engineering | blocking | The drill passed on Staging and Development (`docs/runbooks/restore-drill.md`, drill log 2026-11-01); FIX-PROD-001, -004 and -005 have not started |
+| H-9 | Hand-offs of the Staging restore drill | Engineering | blocking | The drill passed on Staging and Development (`docs/runbooks/restore-drill.md`, drill log 2026-11-01). FIX-PROD-005 is IN PROGRESS: its drill shows what a restore does to an erasure (plan section 13). FIX-PROD-001 and -004: see their own rows |
 | H-10 | Testing of retention and deletion (FD-14 F-5) | Engineering | blocking | FIX-PROD-005: the drill runs in CI; Staging and the open questions remain |
 | H-11 | Erasure is switched off | Owner; counsel | blocking | RG-32 |
 | H-12 | One storage key opens the whole bucket | Owner; engineering | blocking | TM-I-03 open in `security-threat-model.md`. RG-04 |
