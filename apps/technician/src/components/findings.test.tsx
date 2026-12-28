@@ -446,6 +446,11 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(html).toContain('Queued words');
     expect(html).toContain('data-testid="finding-send-now"');
     expect(html).toContain('data-testid="finding-forget"');
+    // what forgetting does is read before its button
+    expect(html.indexOf('Forgetting it removes it from this device only')).toBeGreaterThan(-1);
+    expect(html.indexOf('Forgetting it removes it from this device only')).toBeLessThan(
+      html.indexOf('data-testid="finding-send-now"'),
+    );
     expect(html).toContain(
       `Kept since <time dateTime="2030-01-05T15:00:00.000Z">${whenHere('2030-01-05T15:00:00.000Z')}</time> (this device’s clock)`,
     );

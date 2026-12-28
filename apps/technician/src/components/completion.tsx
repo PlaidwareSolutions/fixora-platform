@@ -24,6 +24,7 @@ import {
 import { isOnline } from '../lib/connectivity';
 import { KIND_WORDS } from '../lib/evidence';
 import { findWorkOrder } from '../lib/findings';
+import { useHoldJobSteps } from '../lib/job-steps-hold';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, evidencePath, scopePath } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -304,6 +305,7 @@ export function CompletionBody(props: CompletionBodyProps) {
     openRef,
   } = props;
   const busy = sending || refreshing;
+  useHoldJobSteps(busy || completed);
   const reread = busy ? null : (
     <div className="actions">
       <button

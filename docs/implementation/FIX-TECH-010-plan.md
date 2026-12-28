@@ -220,3 +220,11 @@ Lead rulings on the open questions: H-1 (the storage origin on `technician-web` 
 | Browser, whole technician project (`--no-deps`, database `fixora_test_tech010_e2e`, ports 5520 to 5526) | 222 passed, 0 failed (217 before; 5 new) |
 
 Not run in this round: the chromium and pwa projects, anything deployed. No network use.
+
+## Amendment 2026-12-27: several photos in a row, a small preview, the step list
+
+Engineering amendment under the delegated authority for plan amendments; the text above is unchanged and reads together with it.
+
+- **D-4, `multiple`:** "Choose a photo from this device" now takes up to four files at once (the number the owner's mobile app uses; a screen limit, not a policy value: OD-SVC-002-01 stays open). "Take a photo" still takes one. F2 is unchanged: the photos are sent one after another, each through the whole request, upload and attach, so at most one upload is unconfirmed. A photo that fails stops the sending; the ones behind it stay on the page, unsent, and the page says how many of the sending Fixora already attached.
+- **D-4, no preview:** a chosen photo is shown as a small copy (240 px wide, a `data:` picture, which the Content Security Policy already allows). The copy is for the eye only and stays in the page's memory. "No compression or resizing" is unchanged: what is sent is the photo as the device made it.
+- **D-1, links:** the list of the job's steps above the screen follows the same rule as the links below it. It leads nowhere while a send or a re-read is in flight, on every job screen, and after the completion is confirmed (FIX-TECH-012 D-1).

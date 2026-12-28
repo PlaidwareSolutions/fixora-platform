@@ -141,6 +141,65 @@ describe('several photos in a row', () => {
       'It was not sent.',
     );
   });
+  it('several photos that cannot be added are counted, not called one', () => {
+    const html = render({
+      screen: ready({ canAdd: false }),
+      picked: chosen(1),
+      more: [chosen(2), chosen(3)],
+    });
+    expect(html).toContain('3 photos you chose are still on this page. They were not sent.');
+  });
+  it('after an earlier photo was attached, nothing says that nothing was sent', () => {
+    const place = { at: 3, of: 4 };
+    const offline = render({
+      attempt: attempt({ failed: { problem: 'offline', fields: [] } }),
+      place,
+    });
+    expect(offline).toContain('You are offline, so this photo was not sent');
+    expect(offline).toContain('Fixora already attached 2 photos of this sending.');
+    expect(offline).not.toMatch(/nothing was sent/i);
+    const refused = render({
+      attempt: attempt({ failed: { problem: 'file_refused', fields: [], local: true } }),
+      place: { at: 2, of: 4 },
+    });
+    expect(refused).toContain('This photo was not sent: this device');
+    expect(refused).toContain('Fixora already attached 1 photo of this sending.');
+    expect(refused).not.toMatch(/nothing was sent/i);
+    // the first photo of a sending: nothing was sent is the truth
+    const first = render({
+      attempt: attempt({ failed: { problem: 'offline', fields: [] } }),
+      place: { at: 1, of: 4 },
+    });
+    expect(first).toContain(PROBLEM_TITLES.offline);
+    expect(count(first, 'evidence-attached-before')).toBe(0);
+  });
+  it('what is said aloud counts the photos too', () => {
+    const place = { at: 2, of: 3 };
+    expect(announcementOf('uploading', attempt(), undefined, place)).toMatch(/^Photo 2 of 3\. /);
+    expect(
+      announcementOf(
+        'idle',
+        attempt({ failed: { problem: 'offline', fields: [] } }),
+        undefined,
+        place,
+      ),
+    ).toBe('Photo 2 of 3. You are offline, so this photo was not sent');
+    expect(
+      announcementOf('idle', undefined, { kind: 'attached', evidenceId: E1, before: [E2, E3] }),
+    ).toBe('Fixora confirmed 3 photos are attached.');
+  });
+  it('photos that were not taken are counted, for both reasons at once', () => {
+    const both = noticeWords({ kind: 'no_type', count: 1, over: 1 }, view(), false);
+    expect(both.title).toBe('This file cannot be sent');
+    expect(both.body).toContain('1 more was left out. Up to 4 can wait on this page at a time.');
+    expect(noticeWords({ kind: 'no_type', count: 2, over: 0 }, view(), false)).toEqual({
+      title: '2 files cannot be sent',
+      body: 'This device did not say what type of files they are, so they cannot be sent. Choose photos saved by the camera.',
+    });
+    expect(noticeWords({ kind: 'too_many', over: 3 }, view(), false).body).toContain(
+      '3 more were left out.',
+    );
+  });
   it('counts per kind only what the server lists as attached', () => {
     const html = render();
     expect(html).toContain('<span>Before work</span> <strong>1</strong>');

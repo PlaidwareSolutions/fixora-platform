@@ -35,6 +35,7 @@ import {
   withSlot,
 } from '../lib/evidence';
 import { findWorkOrder } from '../lib/findings';
+import { useHoldJobSteps } from '../lib/job-steps-hold';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, partsPath, scopePath } from '../lib/routes';
 import { whenHere } from '../lib/time';
@@ -97,10 +98,13 @@ export type Notice =
   | { readonly kind: 'work_order_changed' }
   /** The device's camera gave no photo (closed, or blocked). */
   | { readonly kind: 'no_photo' }
-  /** More photos were chosen than can wait here at once; the first ones were kept. */
-  | { readonly kind: 'too_many' }
-  /** The device named no type for the file, so the contract's request cannot be made. */
-  | { readonly kind: 'no_type' };
+  /** More photos were chosen than can wait here at once; the first ones were kept, `over` were not. */
+  | { readonly kind: 'too_many'; readonly over: number }
+  /**
+   * The device named no type for `count` files, so the contract's request cannot be made; `over`
+   * more were left out because no more can wait here.
+   */
+  | { readonly kind: 'no_type'; readonly count: number; readonly over: number };
 
 export interface EvidenceHandlers {
   readonly choose: (kind: EvidenceKind) => void;
@@ -170,6 +174,20 @@ export function limitsWords(limits: EvidenceLimits): string {
   return `Fixora takes ${limits.allowedContentTypes.map(typeWords).join(', ')} photos of up to ${sizeWords(limits.maxSizeBytes)} each.`;
 }
 
+/**
+ * The title of a problem, true for the whole sending: after earlier photos were attached, being
+ * offline did not mean that nothing was sent.
+ */
+export function problemTitle(problem: Problem, attachedBefore: number): string {
+  return problem === 'offline' && attachedBefore > 0
+    ? 'You are offline, so this photo was not sent'
+    : PROBLEM_TITLES[problem];
+}
+
+/** How many photos of this sending Fixora attached before the one on the page. */
+const attachedBeforeOf = (place: Place | undefined): number =>
+  place === undefined ? 0 : place.at - 1;
+
 const PHASE_WORDS: Readonly<Record<Exclude<Phase, 'idle'>, string>> = Object.freeze({
   requesting: 'Asking Fixora for an upload. The photo is not attached yet.',
   uploading: 'Sending the photo. It is not attached yet.',
@@ -181,10 +199,19 @@ export function announcementOf(
   phase: Phase,
   attempt: Attempt | undefined,
   notice: Notice | undefined,
+  place?: Place,
 ): string {
-  if (phase !== 'idle') return PHASE_WORDS[phase];
-  if (attempt?.failed !== undefined) return PROBLEM_TITLES[attempt.failed.problem];
-  if (notice?.kind === 'attached') return 'Fixora confirmed the photo is attached.';
+  const which = place === undefined ? '' : `Photo ${String(place.at)} of ${String(place.of)}. `;
+  if (phase !== 'idle') return `${which}${PHASE_WORDS[phase]}`;
+  if (attempt?.failed !== undefined) {
+    return `${which}${problemTitle(attempt.failed.problem, attachedBeforeOf(place))}`;
+  }
+  if (notice?.kind === 'attached') {
+    const count = 1 + (notice.before?.length ?? 0);
+    return count === 1
+      ? 'Fixora confirmed the photo is attached.'
+      : `Fixora confirmed ${String(count)} photos are attached.`;
+  }
   return '';
 }
 
@@ -239,6 +266,7 @@ function AttemptPanel({
   readonly waiting: number;
 }) {
   const failed: Failed | undefined = attempt.failed;
+  const attachedBefore = attachedBeforeOf(place);
   const state = phase !== 'idle' ? phase : failed === undefined ? 'waiting' : failed.problem;
   return (
     <section
@@ -251,7 +279,7 @@ function AttemptPanel({
     >
       <h2 id="evidence-attempt-heading">
         {failed !== undefined
-          ? PROBLEM_TITLES[failed.problem]
+          ? problemTitle(failed.problem, attachedBefore)
           : place === undefined
             ? 'Your photo'
             : `Photo ${String(place.at)} of ${String(place.of)}`}
@@ -290,9 +318,17 @@ function AttemptPanel({
           </p>
           {failed.local === true ? (
             <p data-testid="evidence-refused-here">
-              Nothing was sent: this device checked it against what Fixora takes.
+              {attachedBefore === 0 ? 'Nothing was sent' : 'This photo was not sent'}: this device
+              checked it against what Fixora takes.
             </p>
           ) : null}
+          {attachedBefore === 0 ? null : (
+            <p data-testid="evidence-attached-before">
+              {attachedBefore === 1
+                ? 'Fixora already attached 1 photo of this sending. Do not take it again.'
+                : `Fixora already attached ${String(attachedBefore)} photos of this sending. Do not take them again.`}
+            </p>
+          )}
           {failed.problem === 'file_refused' && limits !== null ? (
             <p data-testid="evidence-limits-refused">{limitsWords(limits)}</p>
           ) : null}
@@ -407,6 +443,17 @@ function CaptureForm({
   const chosen = picked === undefined ? [] : [picked, ...more];
   const accept = limits.allowedContentTypes.join(',');
   const cameraRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  /** The place in the list of the photo just removed: its button is gone, so the focus moves on. */
+  const removedRef = useRef<number>(undefined);
+  useEffect(() => {
+    const at = removedRef.current;
+    if (at === undefined) return;
+    removedRef.current = undefined;
+    const buttons = formRef.current?.querySelectorAll<HTMLElement>('.photo-list button') ?? [];
+    const next = buttons[Math.min(at, buttons.length - 1)];
+    (next ?? formRef.current?.querySelector<HTMLElement>('h2'))?.focus();
+  }, [picked, more]);
   // the camera closed with no photo (or was blocked): the `cancel` event of the file input
   useEffect(() => {
     const input = cameraRef.current;
@@ -421,6 +468,7 @@ function CaptureForm({
   }, [handlers]);
   return (
     <form
+      ref={formRef}
       className="card"
       data-testid="evidence-form"
       aria-labelledby="evidence-form-heading"
@@ -430,7 +478,9 @@ function CaptureForm({
         handlers.send();
       }}
     >
-      <h2 id="evidence-form-heading">Add a photo</h2>
+      <h2 id="evidence-form-heading" tabIndex={-1}>
+        Add a photo
+      </h2>
       <p className="notice" data-testid="evidence-limits">
         {limitsWords(limits)} A photo is evidence only once Fixora attaches it.
       </p>
@@ -534,6 +584,7 @@ function CaptureForm({
                   type="button"
                   className="quiet"
                   onClick={() => {
+                    removedRef.current = index;
                     handlers.remove(index);
                   }}
                   data-testid="evidence-picked-remove"
@@ -643,7 +694,9 @@ export function EvidenceRegion({
         </p>
         {picked === undefined ? null : (
           <p className="notice" data-testid="evidence-unsent">
-            A photo you chose is still on this page. It was not sent.
+            {more.length === 0
+              ? 'A photo you chose is still on this page. It was not sent.'
+              : `${String(1 + more.length)} photos you chose are still on this page. They were not sent.`}
           </p>
         )}
       </>
@@ -706,6 +759,9 @@ export function EvidenceRegion({
   );
 }
 
+const leftOut = (count: number): string =>
+  count === 1 ? '1 more was left out.' : `${String(count)} more were left out.`;
+
 /**
  * What the notice says (review n7). After an attach the list is the server's read: the notice says
  * the photo is listed only when the read lists it as attached, says the list is being read again
@@ -747,7 +803,7 @@ export function noticeWords(
   if (notice.kind === 'work_order_changed') {
     return {
       title: 'This job now has another work order',
-      body: 'The photo that was on this page was for the earlier one and was removed from this page; nothing was attached to the new one. Take or choose the photo again.',
+      body: 'Any photo that was on this page was for the earlier one and was removed from this page; nothing was attached to the new one. Take or choose it again.',
     };
   }
   if (notice.kind === 'no_photo') {
@@ -759,13 +815,22 @@ export function noticeWords(
   if (notice.kind === 'too_many') {
     return {
       title: `Up to ${String(MAX_CHOSEN)} photos at a time`,
-      body: `The first ${String(MAX_CHOSEN)} are on this page. Send them, then choose the others.`,
+      body: `The first ${String(MAX_CHOSEN)} are on this page. ${leftOut(notice.over)} Send these, then choose the others.`,
     };
   }
-  return {
-    title: 'This file cannot be sent',
-    body: 'This device did not say what type of file it is, so it cannot be sent. Choose a photo saved by the camera.',
-  };
+  const also =
+    notice.over === 0
+      ? ''
+      : ` ${leftOut(notice.over)} Up to ${String(MAX_CHOSEN)} can wait on this page at a time.`;
+  return notice.count === 1
+    ? {
+        title: 'This file cannot be sent',
+        body: `This device did not say what type of file it is, so it cannot be sent. Choose a photo saved by the camera.${also}`,
+      }
+    : {
+        title: `${String(notice.count)} files cannot be sent`,
+        body: `This device did not say what type of files they are, so they cannot be sent. Choose photos saved by the camera.${also}`,
+      };
 }
 
 /** The links to the neighbouring screens; drawn only when no send or re-read is in flight. */
@@ -823,6 +888,7 @@ export interface EvidenceBodyProps {
 export function EvidenceBody(props: EvidenceBodyProps) {
   const { screen, requestId, phase, handlers, refreshing = false, rereadFailed = false } = props;
   const busy = phase !== 'idle' || refreshing;
+  useHoldJobSteps(busy);
   const reread = busy ? null : (
     <div className="actions">
       <button
@@ -898,7 +964,7 @@ export function EvidenceBody(props: EvidenceBodyProps) {
         data-testid="evidence-live"
         style={VISUALLY_HIDDEN}
       >
-        {announcementOf(phase, props.attempt, props.notice)}
+        {announcementOf(phase, props.attempt, props.notice, props.place)}
       </div>
       {content}
       {busy ? null : <Neighbours requestId={requestId} />}
@@ -1030,6 +1096,8 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
       if (!isOnline()) {
         setAttempt(withFailure(start, { problem: 'offline', fields: [] }));
         focusSoon();
+        // photos of the same sending attached just before are Fixora's now: read the list again
+        if ((batchRef.current?.done.length ?? 0) > 0) reread();
         return;
       }
       busyRef.current = true;
@@ -1315,11 +1383,13 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         return Object.freeze({ file, contentType: file.type, sizeBytes: file.size, key });
       });
       keep([...chosenRef.current, ...added]);
-      if (usable.length < files.length) {
-        setNotice({ kind: 'no_type' });
+      const untyped = files.length - usable.length;
+      const over = usable.length - added.length;
+      if (untyped > 0) {
+        setNotice({ kind: 'no_type', count: untyped, over });
         focusSoon();
-      } else if (usable.length > added.length) {
-        setNotice({ kind: 'too_many' });
+      } else if (over > 0) {
+        setNotice({ kind: 'too_many', over });
         focusSoon();
       } else {
         setNotice(undefined);
@@ -1375,11 +1445,14 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       // the photo that could not be attached goes; the ones waiting behind it stay on the page
+      // photos attached before it may be missing from a list whose last read failed
+      const sentBefore = (batchRef.current?.done.length ?? 0) > 0;
       linkRef.current = undefined;
       batchRef.current = undefined;
       setPlace(undefined);
       setAttempt(undefined);
       setNotice(undefined);
+      if (sentBefore) reread();
     },
     reload: () => {
       setScreen({ phase: 'loading' });
