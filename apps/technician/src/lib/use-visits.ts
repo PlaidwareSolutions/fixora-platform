@@ -10,11 +10,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useServices } from './app-context';
 import { type ScheduleAnswer, loadAppointments } from './appointments';
-import { type JobView, loadMyJobs } from './jobs';
+import { loadMyJobs } from './jobs';
 import { POLL_INTERVAL_MS } from './offers';
 import { type Poller, createPoller } from './poller';
 import { isExpiredAnswer } from './use-load';
-import { type VisitsAnswer, visitsOf } from './visits';
+import { type HeldJobs, NO_JOBS_YET, type VisitsAnswer, nextJobs, visitsOf } from './visits';
 
 export type VisitsPhase =
   | { readonly phase: 'loading' }
@@ -42,13 +42,13 @@ type Listed =
 /**
  * The visits, polled while the page is visible (the TECH-002 pattern), for the schedule and the
  * calendar. The appointments are shown as soon as they answer; the job list is read beside them and
- * added when it arrives, and its last good answer is kept when a later read of it fails.
+ * added when it arrives. Its last good answer is kept, and said to be, when a later read of it fails;
+ * it is dropped when the server refuses the list.
  */
 export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
   const { api, session, reporter } = useServices();
   const [listed, setView] = useState<Listed>({ phase: 'loading' });
-  const [jobs, setJobs] = useState<readonly JobView[] | undefined>(undefined);
-  const [jobsFailed, setJobsFailed] = useState(false);
+  const [jobs, setJobs] = useState<HeldJobs>(NO_JOBS_YET);
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const [failedAt, setFailedAt] = useState<number | null>(null);
@@ -69,10 +69,7 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
           () => loadMyJobs(api, correlationId),
           isExpiredAnswer,
         );
-        if (!live) return;
-        const known = own.ok && own.data.kind === 'jobs';
-        setJobsFailed(!known);
-        if (known) setJobs(own.data.jobs);
+        if (live) setJobs((held) => nextJobs(held, own));
       } finally {
         reading = false;
       }
@@ -132,9 +129,9 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
             answer:
               listed.answer.kind === 'refused'
                 ? { kind: 'refused' }
-                : visitsOf(listed.answer.appointments, jobs, jobsFailed ? 'failed' : 'waiting'),
+                : visitsOf(listed.answer.appointments, jobs),
           },
-    [listed, jobs, jobsFailed],
+    [listed, jobs],
   );
   return { view, refresh, refreshing, updatedAt, failedAt };
 }

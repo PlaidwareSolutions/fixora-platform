@@ -20,7 +20,7 @@ export function DoneFlow() {
     return (
       <section role="status" data-testid="access-pending">
         <p>Your home is saved. We are still finishing setting up access.</p>
-        <button type="button" onClick={recheck}>
+        <button className="secondary" type="button" onClick={recheck}>
           Check again
         </button>
       </section>

@@ -18,6 +18,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 
 /**
  * FIX-HO-013 against a STUBBED API origin (plan D-16), for the states a real server is hard to bring
@@ -1382,4 +1383,16 @@ test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more
   const all = posts(stub, '/adjust-authorization');
   expect(all).toHaveLength(before + 1);
   expect(new Set(all.map((s) => s.key))).toEqual(new Set([RAISE_3]));
+});
+
+test('text at 200% on the smallest phone: the payment page fits, with one way back', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  await page.goto(`/service/${REQUEST}/payment`);
+  await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
+  await expect(page.getByTestId('payment-price')).toBeVisible();
+  expect(await largeTextProblems(page)).toEqual([]);
 });

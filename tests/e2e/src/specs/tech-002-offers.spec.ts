@@ -268,6 +268,51 @@ test('a refused list whose status read fails is a retryable error, never "No tec
   expect(seen).toContain('/api/v1/technician/job-offers');
 });
 
+for (const explained of [true, false]) {
+  test(`a list refused after a good read takes every offer off the page, the closed ones too (reason ${explained ? 'known' : 'not readable'})`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let lists = 0;
+    await mockInbox(page, {
+      status: 'SUSPENDED',
+      list: (route) => {
+        lists += 1;
+        if (lists === 1)
+          return answer(route, 200, { data: { offers: [offer('o-1', 60), offer('o-2', 60)] } });
+        if (lists === 2) return answer(route, 200, { data: { offers: [offer('o-1', 60)] } });
+        return lists === 3
+          ? answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED'))
+          : answer(route, 200, { data: { offers: [] } });
+      },
+    });
+    if (!explained) {
+      await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, (route) =>
+        route.request().method() === 'GET'
+          ? answer(route, 503, error('DATABASE_UNAVAILABLE'))
+          : route.fallback(),
+      );
+    }
+    await page.goto('/offers');
+    await expect(page.getByTestId('offer-list').getByRole('article')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('gone-list').getByRole('article')).toHaveCount(1);
+    await expect(page.getByTestId('offer-list').getByRole('article')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(
+      page.locator(`[data-state="${explained ? 'offers_blocked' : 'unavailable'}"]`),
+    ).toBeVisible();
+    await expect(page.getByTestId('offer-list')).toHaveCount(0);
+    await expect(page.getByTestId('gone-list')).toHaveCount(0);
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+    // once the list is read again, nothing from before the refusal comes back as a closed offer
+    await page.getByRole('button', { name: explained ? 'Refresh' : 'Try again' }).click();
+    await expect(page.locator('[data-state="empty"]')).toBeVisible();
+    await expect(page.getByTestId('gone-list')).toHaveCount(0);
+  });
+}
+
 test('a failed refresh keeps the last list, says so, and a later good answer clears it', async ({
   page,
   signInAs,

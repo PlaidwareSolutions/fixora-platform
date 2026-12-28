@@ -51,7 +51,7 @@ export function KeptReadPanel({
       ))}
       {mode === 'offline' ? (
         <p>
-          <button type="button" onClick={onRetry}>
+          <button className="secondary" type="button" onClick={onRetry}>
             {KEPT_WORDS.tryAgain}
           </button>
         </p>

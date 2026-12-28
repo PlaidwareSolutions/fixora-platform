@@ -510,3 +510,9 @@ Recommended option taken under the part-owner's standing instruction; the text a
 ## Amendment 2026-12-26: section 5, times chosen by tapping (mobile design transfer)
 
 Recommended option taken under the part-owner's standing instruction; the text above is unchanged and reads together with it. On `/schedule/[appointmentId]` a technician moves a visit by choosing one of the starts that fit a homeowner window, their own availability and the arrival length the server states, the same rule as the first visit time (FIX-TECH-020); the old and the new window are shown before sending. Times are typed in UTC only when those lists cannot be read. The server's answer stays final in every case.
+
+## Amendment 2026-12-27: section 5, starts that fit, and what a refused list leaves
+
+Recorded under the delegated authority of the engineering lead for spec amendments; the text above is unchanged and reads together with it. For a first visit time and for a moved visit the technician's own appointments are taken out of the shared times first, and each free stretch then offers its earliest and latest start and the half-hour marks between, so a gap between two visits is offered from its own first minute. In time that is already open the finer marks (five minutes, then one) are used only when no half-hour mark fits before the end. A start is always a whole minute ahead of the device's clock; one that passes while the page is open is taken away and is never sent. The server's answer stays final.
+
+On `/schedule` and `/calendar` the trade, ZIP and time zone of an earlier job list leave the page when Fixora refuses that list. When a later read of it only fails they stay, and the page says they are from an earlier read. On `/offers` a refused list takes every offer off the page, those that had closed included.

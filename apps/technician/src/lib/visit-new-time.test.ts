@@ -62,6 +62,24 @@ describe('the times a visit can move to', () => {
     });
   });
 
+  it('only the time it has fits: said only when no other minute does', () => {
+    const home = [{ startsAt: at('09:00'), endsAt: at('11:20') }];
+    const held = visit('mine', '09:20', '11:20');
+    const from = (time: string) =>
+      times(newTimeOf(held, home, [day], 120, UTC_ZONE, [held], Date.parse(at(time))));
+    expect(from('09:05')).toEqual(['09:10', '09:15']);
+    expect(from('09:17')).toEqual(['09:18', '09:19']);
+    expect(from('09:19')).toEqual(['none']);
+  });
+
+  it('the gap between two other appointments is a time to move to', () => {
+    const home = [{ startsAt: at('10:00'), endsAt: at('15:00') }];
+    const others = [visit('before', '09:10', '11:10'), visit('after', '13:10', '15:10')];
+    expect(times(newTimeOf(mine, home, [day], 120, UTC_ZONE, [mine, ...others], NOW))).toEqual([
+      '11:10',
+    ]);
+  });
+
   it('a failed read is unknown, never "no time"', async () => {
     const call = vi.fn(() =>
       Promise.resolve({
