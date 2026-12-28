@@ -1,5 +1,5 @@
 import type { AuditEventInput } from '@fixora/platform-audit';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import {
   SYSTEM_ACTORS,
@@ -102,6 +102,8 @@ export interface FulfillmentRuntime {
   /** FIX-FUL-006: the zone of a service region (the booking blocks' wall clock); absent: no zone, no booking. */
   readonly regionTimeZones?: RegionTimeZonePort | undefined;
   readonly transitions: TransitionSink;
+  /** Where a refusal that rolls back leaves its one record (`own-household-flag.ts`): never the request pool. */
+  readonly refusals: Pick<Database, 'transaction'> | undefined;
   readonly systemActors: SystemActorRegistry | undefined;
   readonly logger: Logger;
   readonly counter: Counter;

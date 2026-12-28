@@ -163,6 +163,8 @@ describe('FIX-FUL-009 the worker Fulfillment ports on a decision pool of one con
     tradeCode: 'PLUMBING',
     serviceRegionId: null,
     postalCode: ZIP,
+    requesterUserId: randomUUID(),
+    propertyId: randomUUID(),
   });
 
   beforeAll(async () => {
@@ -340,6 +342,66 @@ describe('FIX-FUL-009 the worker Fulfillment ports on a decision pool of one con
     } finally {
       await admin.rows('ALTER TABLE risk.policy_versions_probe RENAME TO policy_versions');
       await admin.rows('ALTER TABLE risk.eligibility_blocks_probe RENAME TO eligibility_blocks');
+    }
+  });
+
+  test('nobody is matched with a job of their own household: the real memberships and homes are read, and an unreadable one is no answer', async () => {
+    const ports = portsOn(d());
+    if (admin === undefined) throw new Error('not initialised');
+    const outcomeFor = async (over: { requesterUserId?: string; propertyId?: string }) => {
+      const asked = { ...request(), ...over };
+      const [one] = await held(() => ports.pool.assess(asked));
+      const again = await held(() => ports.pool.assessOne(asked, world.technicianId));
+      expect(again?.finding.blocks).toEqual(one?.finding.blocks);
+      return one?.finding.blocks;
+    };
+    const resident = randomUUID();
+    for (const id of [world.userId, resident]) {
+      await sql("INSERT INTO identity.users (id, status) VALUES ($1, 'PENDING_VERIFICATION')", [
+        id,
+      ]);
+    }
+    const home = async () => {
+      const householdId = String(
+        (await sql('INSERT INTO identity.households DEFAULT VALUES RETURNING id'))[0]?.id,
+      );
+      const propertyId = randomUUID();
+      // a household with members keeps an owner
+      await sql(
+        "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'owner')",
+        [householdId, resident],
+      );
+      await sql(
+        "INSERT INTO identity.property_access_grants (property_id, grantee_type, household_id) VALUES ($1, 'household', $2)",
+        [propertyId, householdId],
+      );
+      return { householdId, propertyId };
+    };
+    const other = await home();
+    expect(await outcomeFor({ requesterUserId: world.userId })).toEqual(['OWN_HOUSEHOLD']);
+    for (const role of ['owner', 'member']) {
+      const own = await home();
+      expect(await outcomeFor({ propertyId: own.propertyId }), role).toEqual([]);
+      await sql(
+        'INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, $3)',
+        [own.householdId, world.userId, role],
+      );
+      expect(await outcomeFor({ propertyId: own.propertyId }), role).toEqual(['OWN_HOUSEHOLD']);
+      expect(await outcomeFor({ propertyId: other.propertyId }), role).toEqual([]);
+      // a home the household no longer holds
+      await sql(
+        'UPDATE identity.property_access_grants SET revoked_at = now() WHERE property_id = $1',
+        [own.propertyId],
+      );
+      expect(await outcomeFor({ propertyId: own.propertyId }), role).toEqual([]);
+    }
+    await admin.rows('ALTER TABLE identity.household_members RENAME TO household_members_probe');
+    try {
+      await expect(held(() => ports.pool.assessOne(request(), world.technicianId))).rejects.toThrow(
+        'independence',
+      );
+    } finally {
+      await admin.rows('ALTER TABLE identity.household_members_probe RENAME TO household_members');
     }
   });
 
