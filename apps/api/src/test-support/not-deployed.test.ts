@@ -1,8 +1,9 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { NOOP_TELEMETRY, createLogger, createMemorySink } from '@fixora/platform-observability';
+import ts from 'typescript';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { diagnosisRoutesForTests } from './diagnosis-api.js';
@@ -16,16 +17,49 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, '..');
 const LOCAL = 'postgres://u@127.0.0.1:5432/x_test';
 
-const isTestOnly = (path: string): boolean =>
-  path.startsWith('test-support/') || /\.(test|test-support)\.ts$/.test(path);
+const TEST_ONLY = /(^|\/)test-support(\/|$)|\.(test|test-support)\.ts$/;
+/** What a module would have to name to reach this folder or a domain's fakes. */
+const NAMES_IT = /test-support|\/testing\b/;
 
-function sources(directory = SRC): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return sources(path);
-    return entry.name.endsWith('.ts') ? [relative(SRC, path)] : [];
-  });
+/** The program `pnpm build` compiles: every file it takes in, however an import is written. */
+function builtProgram(root = resolve(SRC, '..')): readonly ts.SourceFile[] {
+  const config = ts.getParsedCommandLineOfConfigFile(
+    join(root, 'tsconfig.build.json'),
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (problem) => {
+        throw new Error(ts.flattenDiagnosticMessageText(problem.messageText, ' '));
+      },
+    },
+  );
+  if (config === undefined) throw new Error('tsconfig.build.json cannot be read');
+  return ts
+    .createProgram(config.fileNames, config.options)
+    .getSourceFiles()
+    .filter((file) => file.fileName.startsWith(`${SRC}/`));
 }
+
+/** The texts of a module's code, comments left out: a path in a variable is one of them too. */
+function textsNaming(file: ts.SourceFile): string[] {
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isStringLiteralLike(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)) &&
+      NAMES_IT.test(node.text)
+    ) {
+      found.push(node.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+const parsed = (code: string): ts.SourceFile =>
+  ts.createSourceFile('x.ts', code, ts.ScriptTarget.Latest);
 
 const compose = (databaseUrl?: string) =>
   diagnosisRoutesForTests({
@@ -40,16 +74,27 @@ const compose = (databaseUrl?: string) =>
   });
 
 describe('the test compositions are not part of a deployed API', () => {
-  test('no module the API is built from names this folder or a testing entry', () => {
-    const built = sources().filter((path) => !isTestOnly(path));
-    expect(built).toContain('main.ts');
-    expect(built).toContain('composition/diagnosis.ts');
-    const reaching = built.filter((path) =>
-      /\b(?:from|import|require)\s*\(?\s*['"`][^'"`\n]*(?:test-support|\/testing\b)/.test(
-        readFileSync(join(SRC, path), 'utf8'),
-      ),
-    );
-    expect(reaching).toEqual([]);
+  test('what the build takes in holds no test file, and nothing in its code names this folder or a testing entry', () => {
+    const built = builtProgram();
+    const paths = built.map((file) => relative(SRC, file.fileName));
+    expect(paths).toContain('main.ts');
+    expect(paths).toContain('composition/diagnosis.ts');
+    expect(paths.filter((path) => TEST_ONLY.test(path))).toEqual([]);
+    expect(built.flatMap(textsNaming)).toEqual([]);
+  }, 60_000);
+
+  test.each([
+    `import(/* x */ "./test-support/identity-api.js")`,
+    "const path = './test-support/identity-api.ts'; await import(path);",
+    'await import(`./test-support/${name}.js`);',
+    "export * from '@fixora/platform-storage/testing';",
+    "require('./test-support/e2e-guard.js')",
+  ])('the search sees %s', (code) => {
+    expect(textsNaming(parsed(code))).toHaveLength(1);
+  });
+
+  test('the search does not take a comment for code', () => {
+    expect(textsNaming(parsed('// see `./test-support/x`\nexport const a = 1;'))).toEqual([]);
   });
 
   test('the build leaves this folder out, and the service starts the built main', () => {

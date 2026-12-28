@@ -19,7 +19,7 @@ import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/te
 import type { Loaded } from '../../lib/use-read';
 import { OperationsHome } from '../operations-home';
 import { QueuesOnly } from '../require-permission';
-import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile } from './queue-overview';
+import { QueueSections, REVIEW_COUNT_BOUND, ReviewTile, reviewCountAge } from './queue-overview';
 import { QueueWaiting } from './waiting-in-queue';
 import { IncidentNotice, LastRead } from './incident-notice';
 import { QueuePageBody, type TakeContext, takeContextFor } from './queue-page';
@@ -160,14 +160,33 @@ describe('the home’s queue sections (D-2, D-3)', () => {
     expect(failed).toContain('href="/ops/ai-review"');
     expect(failed).toContain('Number not known');
     expect(failed).toContain('The number of open AI reviews is not known');
-    expect(failed).toContain('role="alert"');
     expect(failed).toContain('Read the number again');
+    // the alert holds the sentences only: a changed button or reference is not said again
+    const alert = /<div role="alert">(.*?)<\/div>/.exec(failed)?.[1] ?? '';
+    expect(alert).toContain('The number of open AI reviews is not known');
+    expect(alert).not.toMatch(/button|ref-1/);
     expect(failed).toContain('ref-1');
     expect(failed).not.toMatch(/data-testid="review-count"|\d+ open/);
     const stale = markupOf(<ReviewTile state={ready(4, refusal)} />);
     expect(stale).toContain('4 open when last read');
     expect(stale).toContain('The number of open AI reviews may be out of date');
     expect(markupOf(<ReviewTile state={ready(4)} />)).not.toMatch(/when last read|role="alert"/);
+  });
+
+  it('G-OPSW-015-5: the count says when it was read, unless it was read with the queues beside it', () => {
+    const count = '2026-12-01T11:27:01.000Z';
+    expect(reviewCountAge(count, '2026-12-01T11:27:03.000Z', false)).toBeUndefined();
+    expect(reviewCountAge(count, '2026-12-01T11:27:03.000Z', true)).toBe(count);
+    expect(reviewCountAge(count, '2026-12-01T11:32:52.000Z', false)).toBe(count);
+    expect(reviewCountAge('2026-12-01T11:40:00.000Z', '2026-12-01T11:32:52.000Z', false)).toBe(
+      '2026-12-01T11:40:00.000Z',
+    );
+    expect(reviewCountAge(count, undefined, false)).toBe(count);
+    expect(reviewCountAge(undefined, count, true)).toBeUndefined();
+    const old = markupOf(
+      <ReviewTile state={ready(4)} readAt={count} queuesReadAt="2026-12-01T11:32:52.000Z" />,
+    );
+    expect(old).toContain('Read 1 Dec 2026, 11:27:01 UTC');
   });
 
   it('G-OPS-004-10 D-10: what could not be checked is said, never shown as none', () => {
