@@ -2,16 +2,19 @@
 
 import {
   type ApiFailure,
+  type ApiResult,
   type ClientState,
   classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { useServices, useSessionStatus } from '../../lib/app-context';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { isExpiredAnswer } from '../../lib/commands';
-import { CONSENT_WORDING } from '../../lib/privacy/copy';
+import { confirmPress, mayHaveWorked, readBack } from '../../lib/onboarding-property/press';
+import { CHANGE_NOT_CONFIRMED, CONSENT_WORDING } from '../../lib/privacy/copy';
+import { consentIs, deletionAsked, deletionCancelled, exportAsked } from '../../lib/privacy/holds';
 import { useLoad } from '../../lib/use-server';
 import { wordingVersion } from '../../lib/wording-version';
 import { StateView } from '../state-view';
@@ -25,7 +28,8 @@ interface Failure {
 /**
  * `/account/privacy` (FIX-ID-006 Part A). Reads the effective consents, their history, the account
  * and the deletion request from the server; every change is a server command with its own
- * `Idempotency-Key` kept across retries of the same action. Closing and asking for deletion need a
+ * `Idempotency-Key`, shared by the tries of one press, and is called done only once the state read
+ * afterwards says so (`press.ts`). Closing and asking for deletion need a
  * sign-in from the last 15 minutes (ADR-0014): a refused answer shows the "sign in again" step and
  * changes nothing; the client never decides recency itself. Nothing is stored in the browser.
  */
@@ -60,38 +64,98 @@ export function PrivacyFlow() {
     deletion.retry();
   };
   const commands = useCommandBook(reload);
-  // what the server holds was read again: a later request is a new one, never the replay of an old
-  const { forget } = commands;
-  const deletionRead = deletion.result.phase === 'success' ? deletion.result.data : undefined;
-  const exportRead = dataExport.result.phase === 'success' ? dataExport.result.data : undefined;
-  useEffect(() => {
-    if (deletionRead !== undefined) forget('request-deletion', 'cancel-deletion');
-  }, [deletionRead, forget]);
-  useEffect(() => {
-    if (exportRead !== undefined) forget('request-export');
-  }, [exportRead, forget]);
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
   const [stepUp, setStepUp] = useState(false);
   const [notice, setNotice] = useState<string | undefined>(undefined);
+  // the read after an answer: no other press meanwhile
+  const [settling, setSettling] = useState<string | undefined>(undefined);
+  const pending = commands.pending ?? settling;
   // set from the server's own answer to the closure: a closed account may read nothing but itself
   const [closedNow, setClosedNow] = useState(false);
 
-  const requestExport = async () => {
+  /**
+   * One press: a command whose repeat changes nothing on the server, so each press has a key of its
+   * own (a kept key would only bring back the answer of an earlier press). "Done" is said only when
+   * the server's state, read afterwards, is what was asked for: an answer may be the repeat of a try
+   * whose effect was undone on another device meanwhile, and a try without an answer may have worked.
+   */
+  async function press<T, S>({
+    step,
+    done,
+    send,
+    read,
+    holds,
+    after,
+  }: {
+    readonly step: string;
+    readonly done: string;
+    readonly send: Parameters<typeof commands.run<T>>[2];
+    readonly read: (correlationId: string) => Promise<ApiResult<S>>;
+    readonly holds: (held: S) => boolean;
+    /** Reads what the page shows again. */
+    readonly after: () => void;
+  }): Promise<void> {
     setFailure(undefined);
     setStepUp(false);
     setNotice(undefined);
-    const outcome = await commands.run('request-export', 'request-export', (intent) =>
-      api.call('requestDataExport', {
-        idempotencyKey: intent.idempotencyKey,
-        correlationId: intent.correlationId,
-      }),
-    );
-    if (outcome.ok) {
-      setNotice('Your request for a copy of your data is recorded.');
-      dataExport.retry();
-    } else if (outcome.state === 'session_expired') setStepUp(true);
-    else setFailure({ state: outcome.state, failure: outcome.failure });
-  };
+    commands.forget(step);
+    setSettling(step);
+    const outcome = await commands.run(step, step, send);
+    const settled = await confirmPress(outcome, () => readBack(session, read, holds));
+    setSettling(undefined);
+    if (settled === 'done') setNotice(done);
+    else if (settled === 'unconfirmed') setNotice(CHANGE_NOT_CONFIRMED);
+    // a stale sign-in is a session_expired answer: the session controller flags it and the in-place
+    // sign-in panel appears; the action is chosen again afterwards
+    else if (!outcome.ok && outcome.state === 'session_expired') setStepUp(true);
+    else if (!outcome.ok) setFailure({ state: outcome.state, failure: outcome.failure });
+    if (outcome.ok || mayHaveWorked(outcome)) after();
+  }
+  const readDeletion = (correlationId: string) =>
+    api.call('getAccountDeletionStatus', { correlationId });
+  const requestDeletion = (after: () => void) =>
+    press({
+      step: 'request-deletion',
+      done: 'Your deletion request is recorded.',
+      send: (intent) =>
+        api.call('requestAccountDeletion', {
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      read: readDeletion,
+      holds: deletionAsked,
+      after,
+    });
+  const cancelDeletion = (done: string, after: () => void) =>
+    press({
+      step: 'cancel-deletion',
+      done,
+      send: (intent) =>
+        api.call('cancelAccountDeletion', {
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      read: readDeletion,
+      holds: deletionCancelled,
+      after,
+    });
+  const requestExport = () =>
+    press({
+      step: 'request-export',
+      done: 'Your request for a copy of your data is recorded.',
+      send: (intent) =>
+        api.call('requestDataExport', {
+          idempotencyKey: intent.idempotencyKey,
+          correlationId: intent.correlationId,
+        }),
+      read: (correlationId) => api.call('getPrivacyExportStatus', { correlationId }),
+      holds: exportAsked(
+        dataExport.result.phase === 'success'
+          ? dataExport.result.data.request?.export_id
+          : undefined,
+      ),
+      after: dataExport.retry,
+    });
   const downloadExport = async () => {
     setFailure(undefined);
     setStepUp(false);
@@ -136,43 +200,13 @@ export function PrivacyFlow() {
       );
     }
     if (deletion.result.phase !== 'success') return <StateView state="loading" />;
-    const cancelClosed = async () => {
-      setFailure(undefined);
-      setNotice(undefined);
-      const outcome = await commands.run('cancel-deletion', 'cancel-deletion', (intent) =>
-        api.call('cancelAccountDeletion', {
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-      );
-      if (outcome.ok) {
-        setNotice('Your deletion request was cancelled. Your account stays closed.');
-        deletion.retry();
-      } else setFailure({ state: outcome.state, failure: outcome.failure });
-    };
-    const requestClosed = async () => {
-      setFailure(undefined);
-      setNotice(undefined);
-      setStepUp(false);
-      const outcome = await commands.run('request-deletion', 'request-deletion', (intent) =>
-        api.call('requestAccountDeletion', {
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-      );
-      if (outcome.ok) {
-        setNotice('Your deletion request is recorded.');
-        deletion.retry();
-      } else if (outcome.state === 'session_expired') setStepUp(true);
-      else setFailure({ state: outcome.state, failure: outcome.failure });
-    };
     return (
       <PrivacyView
         consents={[]}
         history={[]}
         accountStatus="CLOSED"
         deletion={deletion.result.data.request}
-        pending={commands.pending}
+        pending={pending}
         stepUp={stepUp && status === 'session_expired'}
         notice={notice}
         {...exportProps}
@@ -184,8 +218,13 @@ export function PrivacyFlow() {
         onGrant={() => undefined}
         onWithdraw={() => undefined}
         onClose={() => undefined}
-        onRequestDeletion={() => void requestClosed()}
-        onCancelDeletion={() => void cancelClosed()}
+        onRequestDeletion={() => void requestDeletion(deletion.retry)}
+        onCancelDeletion={() =>
+          void cancelDeletion(
+            'Your deletion request was cancelled. Your account stays closed.',
+            deletion.retry,
+          )
+        }
       />
     );
   }
@@ -218,38 +257,35 @@ export function PrivacyFlow() {
   const accountStatus = context.account_status;
   const version = context.version;
 
-  async function act<T>(
-    step: string,
-    done: string,
-    send: Parameters<typeof commands.run<T>>[2],
-    { closes = false, repeats = false }: { closes?: boolean; repeats?: boolean } = {},
-  ): Promise<void> {
+  const close = async (): Promise<void> => {
     setFailure(undefined);
     setStepUp(false);
     setNotice(undefined);
-    const outcome = await commands.run(step, step, send);
-    // giving or withdrawing twice changes nothing on the server, but a kept key would only repeat an
-    // old answer after the consent moved the other way: each press is a request of its own
-    if (repeats) commands.forget(step);
+    // closing is final: a repeated answer of an earlier try stays true, so this step keeps its key
+    const outcome = await commands.run('close', 'close', (intent) =>
+      api.call('closeOwnAccount', {
+        body: { expected_version: version ?? 1 },
+        idempotencyKey: intent.idempotencyKey,
+        correlationId: intent.correlationId,
+      }),
+    );
     if (outcome.ok) {
-      setNotice(done);
-      if (closes) {
-        setClosedNow(true);
-        deletion.retry();
-      } else reload();
+      setNotice('Your account is closed.');
+      setClosedNow(true);
+      deletion.retry();
       return;
     }
-    // a stale sign-in is a session_expired answer: the session controller flags it and the in-place
-    // sign-in panel appears; the action is chosen again afterwards
     if (outcome.state === 'session_expired') setStepUp(true);
     else setFailure({ state: outcome.state, failure: outcome.failure });
-  }
+    // it may have worked: a closed account is then shown as closed
+    if (mayHaveWorked(outcome)) reload();
+  };
 
   const consent = (verb: 'grant' | 'withdraw', type: string) =>
-    act(
-      `${verb}:${type}`,
-      verb === 'grant' ? 'The consent was recorded.' : 'The consent was withdrawn.',
-      (intent) =>
+    press({
+      step: `${verb}:${type}`,
+      done: verb === 'grant' ? 'The consent was recorded.' : 'The consent was withdrawn.',
+      send: (intent) =>
         api.call(verb === 'grant' ? 'grantConsent' : 'withdrawConsent', {
           params: { consentType: type },
           // a grant is recorded with the words it was given under; a withdrawal needs none
@@ -258,8 +294,10 @@ export function PrivacyFlow() {
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
         }),
-      { repeats: true },
-    );
+      read: (correlationId) => api.call('getEffectiveConsent', { correlationId }),
+      holds: consentIs(type, verb === 'grant' ? 'GRANTED' : 'WITHDRAWN'),
+      after: reload,
+    });
 
   return (
     <PrivacyView
@@ -267,7 +305,7 @@ export function PrivacyFlow() {
       history={history.result.data.history}
       accountStatus={accountStatus}
       deletion={deletion.result.data.request}
-      pending={commands.pending}
+      pending={pending}
       stepUp={stepUp && status === 'session_expired'}
       notice={notice}
       {...exportProps}
@@ -284,35 +322,9 @@ export function PrivacyFlow() {
       }
       onGrant={(type) => void consent('grant', type)}
       onWithdraw={(type) => void consent('withdraw', type)}
-      onClose={() =>
-        void act(
-          'close',
-          'Your account is closed.',
-          (intent) =>
-            api.call('closeOwnAccount', {
-              body: { expected_version: version ?? 1 },
-              idempotencyKey: intent.idempotencyKey,
-              correlationId: intent.correlationId,
-            }),
-          { closes: true },
-        )
-      }
-      onRequestDeletion={() =>
-        void act('request-deletion', 'Your deletion request is recorded.', (intent) =>
-          api.call('requestAccountDeletion', {
-            idempotencyKey: intent.idempotencyKey,
-            correlationId: intent.correlationId,
-          }),
-        )
-      }
-      onCancelDeletion={() =>
-        void act('cancel-deletion', 'Your deletion request was cancelled.', (intent) =>
-          api.call('cancelAccountDeletion', {
-            idempotencyKey: intent.idempotencyKey,
-            correlationId: intent.correlationId,
-          }),
-        )
-      }
+      onClose={() => void close()}
+      onRequestDeletion={() => void requestDeletion(reload)}
+      onCancelDeletion={() => void cancelDeletion('Your deletion request was cancelled.', reload)}
     />
   );
 }

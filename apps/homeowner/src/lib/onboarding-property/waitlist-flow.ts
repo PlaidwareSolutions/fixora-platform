@@ -1,3 +1,8 @@
+import type { ApiFailure } from '@fixora/api-client';
+
+import type { Failure } from './out-state';
+import { type PressOutcome, confirmPress } from './press';
+
 /**
  * The pure rules of the waitlist actions (FIX-HO-002 D6, D7). No I/O: the screens pass the calls in.
  */
@@ -27,6 +32,69 @@ export function joinRecovery(code: string | undefined): JoinRecovery {
     default:
       return 'fail';
   }
+}
+
+export type JoinResult =
+  /** The server's list, read after the press, holds an entry for this ZIP code. */
+  | { readonly kind: 'joined' }
+  /** An answer said so and the server's state does not (or could not be read). */
+  | { readonly kind: 'unconfirmed'; readonly step: 'grant' | 'join' }
+  | {
+      readonly kind: 'failed';
+      readonly step: 'grant' | 'join';
+      readonly recovery: JoinRecovery;
+      readonly failure: Failure;
+    };
+
+const failed = (
+  step: 'grant' | 'join',
+  outcome: Extract<PressOutcome<unknown>, { readonly ok: false }>,
+): JoinResult => {
+  const failure: ApiFailure = outcome.failure;
+  return {
+    kind: 'failed',
+    step,
+    recovery:
+      step === 'grant' ? 'fail' : joinRecovery(failure.kind === 'api' ? failure.code : undefined),
+    failure: { state: outcome.state, failure, retryAfterMs: outcome.retryAfterMs },
+  };
+};
+
+/**
+ * One press of "Join": the consent (unless it is on record), then the entry. The consent may be
+ * withdrawn and the entry left on another device between two tries, so neither is taken from a
+ * repeated answer: the server's state decides. A consent that was withdrawn meanwhile is asked for
+ * again, never given again by itself.
+ */
+export async function joinPress(steps: {
+  /** `undefined` when the consent is already on record. */
+  readonly grant: (() => Promise<PressOutcome<unknown>>) | undefined;
+  readonly consentHeld: () => Promise<boolean | undefined>;
+  /** The consent is on record: said before the entry is asked for. */
+  readonly granted: () => void;
+  readonly join: () => Promise<PressOutcome<unknown>>;
+  readonly entryHeld: () => Promise<boolean | undefined>;
+  /** Whether the screen is still this person's: nothing more is sent once it is not. */
+  readonly alive: () => boolean;
+}): Promise<JoinResult | undefined> {
+  if (steps.grant !== undefined) {
+    const outcome = await steps.grant();
+    if (!steps.alive()) return undefined;
+    // a first answer needs no read: the join itself is refused without the consent
+    if (!outcome.ok || outcome.replayed) {
+      const settled = await confirmPress(outcome, steps.consentHeld);
+      if (!steps.alive()) return undefined;
+      if (settled !== 'done')
+        return outcome.ok ? { kind: 'unconfirmed', step: 'grant' } : failed('grant', outcome);
+    }
+    steps.granted();
+  }
+  const outcome = await steps.join();
+  if (!steps.alive()) return undefined;
+  const settled = await confirmPress(outcome, steps.entryHeld);
+  if (!steps.alive()) return undefined;
+  if (settled === 'done') return { kind: 'joined' };
+  return outcome.ok ? { kind: 'unconfirmed', step: 'join' } : failed('join', outcome);
 }
 
 export interface WithdrawProgress {

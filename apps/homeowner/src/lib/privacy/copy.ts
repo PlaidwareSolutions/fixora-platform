@@ -104,3 +104,7 @@ export const EXPORT_COPY = Object.freeze({
   expired: 'Your earlier copy is no longer available. You can request a new one.',
   unavailable: 'Requesting a copy is not available yet.',
 });
+
+/** An answer said that a change was made, and the server's state read afterwards does not say so. */
+export const CHANGE_NOT_CONFIRMED =
+  'We could not confirm this change. This page shows what Fixora holds now.';

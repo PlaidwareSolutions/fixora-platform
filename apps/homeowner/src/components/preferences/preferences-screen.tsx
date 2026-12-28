@@ -10,9 +10,9 @@ import {
   type Change,
   changePayload,
   changeStep,
+  pressChange,
   rereads,
   sendChange,
-  settleChange,
 } from '../../lib/preferences/change';
 import { type Confirming, confirmHolds } from '../../lib/preferences/confirm';
 import { type FocusTarget, PREFERENCES_HEADING_ID, applyFocus } from '../../lib/preferences/focus';
@@ -124,16 +124,14 @@ function PreferencesScreen() {
     return changeOnce(
       guard.current,
       {
-        send: async (target) => {
-          const press = () =>
-            commands.run(changeStep(target), changePayload(target), (intent) =>
-              sendChange(api, target, intent),
-            );
-          const outcome = await press();
-          // a replayed answer tells of an earlier try, and the choice may have moved since: the value
-          // confirmed now is sent under a key of its own
-          return settleChange(outcome.ok && outcome.replayed ? await press() : outcome, target);
-        },
+        send: (target) =>
+          pressChange(
+            () =>
+              commands.run(changeStep(target), changePayload(target), (intent) =>
+                sendChange(api, target, intent),
+              ),
+            target,
+          ),
         alive: () => alive.current,
         sending: setSending,
         begin: (target) => {
@@ -155,6 +153,8 @@ function PreferencesScreen() {
             setNotice({ kind: 'refused' });
           } else if (result.kind === 'unreadable') {
             setNotice({ kind: 'unreadable_answer' });
+          } else if (result.kind === 'unconfirmed') {
+            setNotice({ kind: 'unconfirmed' });
           } else {
             setFailure(choiceKey(target), {
               state: result.state,

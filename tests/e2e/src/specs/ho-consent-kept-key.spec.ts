@@ -42,8 +42,48 @@ const consent = async (principal: TestPrincipal, type: string): Promise<string |
   return answer.body.data?.consents.find((row) => row.consent_type === type)?.status;
 };
 
-const grant = (principal: TestPrincipal, type: string) =>
-  api(principal, 'POST', `/me/consents/${type}/grant`, {});
+/** Gives or withdraws a consent as another device does, and makes sure that the server holds it. */
+async function elsewhere(
+  principal: TestPrincipal,
+  verb: 'grant' | 'withdraw',
+  type: string,
+): Promise<void> {
+  expect((await api(principal, 'POST', `/me/consents/${type}/${verb}`, {})).status).toBe(200);
+  expect(await consent(principal, type)).toBe(verb === 'grant' ? 'GRANTED' : 'WITHDRAWN');
+}
+
+/**
+ * The first try of the next press works, `meanwhile` happens on another device, and no answer comes:
+ * the page tries again by itself with the same key and gets the old answer.
+ */
+async function changeBetweenTries(
+  page: Page,
+  url: string,
+  meanwhile: () => Promise<void>,
+): Promise<() => number> {
+  let tries = 0;
+  await page.route(url, async (route) => {
+    if (['GET', 'OPTIONS'].includes(route.request().method())) return route.fallback();
+    tries += 1;
+    if (tries > 1) return route.fallback();
+    expect((await route.fetch()).ok()).toBe(true);
+    await meanwhile();
+    return route.abort('failed');
+  });
+  return () => tries;
+}
+
+const NOT_CONFIRMED = 'We could not confirm this change. This page shows what Fixora holds now.';
+
+async function toWaitlistOffer(page: Page): Promise<void> {
+  await page.goto('/property/onboard');
+  await page.getByLabel('Street address').fill(FIXTURE_ADDRESS.line1);
+  await page.getByLabel('City').fill(FIXTURE_ADDRESS.city);
+  await page.getByLabel('State (two letters)').fill(FIXTURE_ADDRESS.region_code);
+  await page.getByLabel('ZIP code').fill(FIXTURE_ZIPS.uncovered);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Contact me when Fixora serves my area').check();
+}
 
 test('privacy page: withdrawing again after the consent was given again elsewhere really withdraws', async ({
   page,
@@ -51,17 +91,65 @@ test('privacy page: withdrawing again after the consent was given again elsewher
 }) => {
   const principal = await signInAs('homeowner');
   await createHouseholdFor(principal);
-  await grant(principal, 'media_capture');
+  await elsewhere(principal, 'grant', 'media_capture');
   await page.goto('/account/privacy');
   await loseFirstAnswer(page, '**/me/consents/media_capture/withdraw');
   const withdraw = page.getByRole('button', { name: 'Withdraw Photos and video' });
+  const state = page.getByTestId('consent-state-media_capture');
   await withdraw.click();
-  await expect(page.locator('.state')).toBeVisible();
+  // no readable answer, but the state read afterwards says that it worked
+  await expect(page.getByText('The consent was withdrawn.')).toBeVisible();
+  await expect(state).toHaveText('Withdrawn');
   expect(await consent(principal, 'media_capture')).toBe('WITHDRAWN');
-  await grant(principal, 'media_capture');
+  await elsewhere(principal, 'grant', 'media_capture');
+  // another change on the page reads everything again
+  await page.getByRole('button', { name: 'Give Marketing messages' }).click();
+  await expect(state).toHaveText('Given');
   await withdraw.click();
-  await expect(page.getByTestId('consent-state-media_capture')).toHaveText('Withdrawn');
+  await expect(state).toHaveText('Withdrawn');
   expect(await consent(principal, 'media_capture')).toBe('WITHDRAWN');
+});
+
+test('privacy page: a consent given again between two tries of one press is not said to be withdrawn', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await elsewhere(principal, 'grant', 'media_capture');
+  await page.goto('/account/privacy');
+  const tries = await changeBetweenTries(page, '**/me/consents/media_capture/withdraw', () =>
+    elsewhere(principal, 'grant', 'media_capture'),
+  );
+  await page.getByRole('button', { name: 'Withdraw Photos and video' }).click();
+  await expect(page.getByText(NOT_CONFIRMED)).toBeVisible();
+  await expect(page.getByTestId('consent-state-media_capture')).toHaveText('Given');
+  await expect(page.getByText('The consent was withdrawn.')).toHaveCount(0);
+  expect(tries()).toBe(2);
+  expect(await consent(principal, 'media_capture')).toBe('GRANTED');
+});
+
+test('privacy page: a deletion request cancelled between two tries of one press is not said to be recorded', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await page.goto('/account/privacy');
+  const tries = await changeBetweenTries(page, '**/me/deletion-request', async () => {
+    expect((await api(principal, 'POST', '/me/deletion-request/cancel', {})).status).toBe(200);
+  });
+  await page.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(page.getByText(NOT_CONFIRMED)).toBeVisible();
+  await expect(page.getByText('Your deletion request is recorded.')).toHaveCount(0);
+  await expect(page.getByTestId('deletion-state')).toHaveCount(0);
+  expect(tries()).toBe(2);
+  // the next press is a request of its own
+  await page.getByRole('button', { name: 'Request deletion' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Your deletion request is recorded.' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('deletion-state')).toContainText('recorded');
 });
 
 test('privacy page: a deletion request asked, cancelled and asked again is really recorded', async ({
@@ -73,9 +161,10 @@ test('privacy page: a deletion request asked, cancelled and asked again is reall
   await page.goto('/account/privacy');
   await loseFirstAnswer(page, '**/me/deletion-request*');
   await page.getByRole('button', { name: 'Request deletion' }).click();
-  await expect(page.locator('.state')).toBeVisible();
-  // another change on the page reads everything again, and the request is there
-  await page.getByRole('button', { name: 'Give Photos and video' }).click();
+  // no readable answer, but the state read afterwards says that it is recorded
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Your deletion request is recorded.' }),
+  ).toBeVisible();
   await expect(page.getByTestId('deletion-state')).toContainText('recorded');
   await page.getByRole('button', { name: 'Cancel the deletion request' }).click();
   await expect(page.getByTestId('deletion-state')).toHaveCount(0);
@@ -89,13 +178,7 @@ test('waitlist page: withdrawing again after the consent was given again elsewhe
 }) => {
   const principal = await signInAs('homeowner');
   await createHouseholdFor(principal);
-  await page.goto('/property/onboard');
-  await page.getByLabel('Street address').fill(FIXTURE_ADDRESS.line1);
-  await page.getByLabel('City').fill(FIXTURE_ADDRESS.city);
-  await page.getByLabel('State (two letters)').fill(FIXTURE_ADDRESS.region_code);
-  await page.getByLabel('ZIP code').fill(FIXTURE_ZIPS.uncovered);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Contact me when Fixora serves my area').check();
+  await toWaitlistOffer(page);
   await page.getByRole('button', { name: 'Join the waitlist' }).click();
   await expect(page.getByTestId('waitlist-joined')).toBeVisible();
   await page.goto('/waitlist');
@@ -103,10 +186,80 @@ test('waitlist page: withdrawing again after the consent was given again elsewhe
   await page.getByRole('button', { name: /Withdraw/ }).click();
   await expect(page.getByTestId('withdraw-step')).toContainText('could not confirm');
   expect(await consent(principal, 'waitlist')).toBe('WITHDRAWN');
-  await grant(principal, 'waitlist');
+  await elsewhere(principal, 'grant', 'waitlist');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByTestId('withdraw-step')).toHaveCount(0);
   await expect.poll(() => consent(principal, 'waitlist')).toBe('WITHDRAWN');
+});
+
+test('joining the waitlist: an entry left between two tries of one press is not said to be there', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  const entries = async (): Promise<readonly { waitlist_entry_id: string }[]> =>
+    (await api<{ entries: { waitlist_entry_id: string }[] }>(principal, 'GET', '/waitlist-entries'))
+      .body.data?.entries ?? [];
+  await toWaitlistOffer(page);
+  const tries = await changeBetweenTries(page, '**/api/v1/waitlist-entries', async () => {
+    const [entry] = await entries();
+    await api(principal, 'POST', `/waitlist-entries/${entry?.waitlist_entry_id ?? ''}/leave`, {});
+    expect(await entries()).toEqual([]);
+  });
+  const join = page.getByRole('button', { name: 'Join the waitlist' });
+  await join.click();
+  await expect(page.getByTestId('join-unconfirmed')).toBeVisible();
+  await expect(page.getByTestId('waitlist-joined')).toHaveCount(0);
+  expect(tries()).toBe(2);
+  expect(await entries()).toEqual([]);
+  await checkAccessibility();
+  await join.click();
+  await expect(page.getByTestId('waitlist-joined')).toBeVisible();
+  expect(await entries()).toHaveLength(1);
+});
+
+test('joining the waitlist: a consent withdrawn between two tries of one press is not given again', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await toWaitlistOffer(page);
+  await changeBetweenTries(page, '**/me/consents/waitlist/grant', () =>
+    elsewhere(principal, 'withdraw', 'waitlist'),
+  );
+  await page.getByRole('button', { name: 'Join the waitlist' }).click();
+  await expect(page.getByTestId('join-unconfirmed')).toBeVisible();
+  await expect(page.getByLabel('Contact me when Fixora serves my area')).not.toBeChecked();
+  await expect(page.getByTestId('waitlist-joined')).toHaveCount(0);
+  expect(await consent(principal, 'waitlist')).toBe('WITHDRAWN');
+});
+
+test('preferences page: a choice changed back between two tries of one press stays as it is', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await page.goto('/account/preferences');
+  const choice = page
+    .locator('[data-testid="preference-choice"][data-topic="service_updates"]')
+    .first();
+  const before = (await choice.getAttribute('data-enabled')) === 'true';
+  const path = `/me/communication-preferences/${String(await choice.getAttribute('data-channel'))}/service_updates`;
+  const tries = await changeBetweenTries(page, `**${path}`, async () => {
+    expect((await api(principal, 'PUT', path, { enabled: before })).status).toBe(200);
+  });
+  await choice.getByTestId('preference-toggle').click();
+  await choice.getByTestId('preference-confirm-send').click();
+  await expect(page.getByTestId('preference-outcome')).toHaveText(
+    'This app could not confirm your change. This page now shows what Fixora holds.',
+  );
+  await expect(choice).toHaveAttribute('data-enabled', String(before));
+  // the same press is not sent once more
+  expect(tries()).toBe(2);
 });
 
 test('preferences page: a choice changed back elsewhere is really changed by the next press', async ({
