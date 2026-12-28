@@ -280,3 +280,14 @@ The two faults found in the homeowner app (G-HO-018-FLAKE-3 and G-HO-018-FLAKE-4
 | The page told the update controller that it is critical a moment after it was shown, so a due reload could fall in between | `PwaNotices` tells it in a layout effect, together with the page | `tech-015-update-pwa.spec.ts` "a due reload never runs on a critical page, not even in the moment that page appears" |
 
 Neither clean-up (the worker's, the page's) touches device storage: queued changes and stored sends stay (T-SW-11d, T-UP-11b, and the browser tests "the switch-off and work that was not sent").
+
+**How to switch off and on again:**
+
+- **Off:** set `SERVICE_WORKER_ENABLED` to `false` in the newest build and deploy that. **Never an older build.** On every page load `local-state.ts` removes each stored record its build does not know, so an older build would delete work that was not sent. The deployed build must know the same stored records as the one it replaces.
+- **On:** set it back to `true` and deploy. Open tabs need not be closed first. If a tab still hangs, closing every tab of the app ends it.
+
+| Fault | Change | Test that fails without the change |
+| --- | --- | --- |
+| Switched on again while a page from before the switch-off was still open, the next loads of another tab hung: the browser brought the old registration back, the old worker active and the switched-off one waiting, and looked for nothing newer. The next load went to the old worker, which was stopped under it | A page that finds a worker waiting when it registers asks for the newest build at once; it takes the switched-off one's place and waits for "Update now" like every build | `update-controller.test.ts` T-UP-15; `tech-015-update-pwa.spec.ts` "switched on again while a page from before is still open" |
+
+Rejected: a new script address for each switch-on. It works too, but somebody has to change it by hand every time.

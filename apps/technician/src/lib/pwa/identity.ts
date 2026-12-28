@@ -21,7 +21,8 @@ export const SUPPORTED_API_CONTRACT_RANGE = '>=1.0.0 <2.0.0';
  * app's caches, intercepts nothing and unregisters itself. That happens on the browser's own update
  * check (any navigation), so it works even when a broken worker stops the page's scripts from
  * running; a page that does run also unregisters any registration it finds. Never a runtime flag
- * (no flag store, owner 2026-11-02).
+ * (no flag store, owner 2026-11-02). Switch off with the newest build only, never an older one: a page
+ * load removes stored work its build does not know (`local-state.ts`; plan 9.9).
  */
 export const SERVICE_WORKER_ENABLED = true;
 
