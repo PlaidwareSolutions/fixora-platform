@@ -213,6 +213,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 **Open (fails closed). A founder item:** the refusal narrows round 17's "from `ASSIGNED`/`SCHEDULED`", and the answer depends on OD-W4-10 (no-show and cancellation).
 
+**Engineering reading of 2026-12-28 (G-FUL-002-1 step 1; recommended option taken under the part-owner's standing instruction; the owner may overrule it).** Statement 4 of the direction asks for a path, and step 1 builds the smallest one. The takeover keeps refusing a visit under way. A second staff command, `endVisitUnderWay`, ends such a visit while the work has not started, and gives the request back to a person; it also closes a job whose "stop" staff already confirmed. It uses the reasons of round 34 item 4 only, records no no-show, and charges nothing. **Still open here:** how a visit ends after the work started, and everything OD-W4-10 asks about no-shows and costs.
+
 - **Question.** Round 17 decided the staff takeover from `ASSIGNED` or `SCHEDULED`. A `SCHEDULED` request can hold a visit that is already `EN_ROUTE` or `ARRIVED`, and the appointment machine has no cancel move from those states (FIX-FUL-003 D-5). What happens to a takeover then?
 - **What happens today, plainly.** A technician suspended after marking en route leaves the request **stuck**: the technician cannot mark arrived (GAP-1), the takeover refuses `VISIT_UNDER_WAY`, no `markNoShow` command exists and the en-route visit has no cancel move. The request is listed for a person (`ListOpenDispatchExceptions`), but **no operation resolves it**.
 - **Blocks.** Resolving any request whose visit is under way when its technician must be replaced; nothing on the exit journey.
@@ -237,6 +239,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) A follow-up requirement adds `TECHNICIAN_DEACTIVATED` to the catalog, publishes it from Supply through the outbox and consumes it in Fulfillment exactly as the suspension is consumed (idempotent, its own exception reason). (B) Fulfillment's exception list reads Supply's status at query time (a cross-domain read on a polled list).
 - **Recommendation.** A (lead item; a catalog addition is a specification amendment, not a founder value).
 - **Placeholder until decided.** Staff learn of a deactivated assignee out of band; the takeover then resolves the request as for a suspension.
+- **Built 2026-12-28 (G-FUL-002-1 step 1; engineering, under the part-owner's standing instruction).** The visibility half of option B: a list of its own, `listVisitsForStaff`, reads Supply's status when staff open it, so a deactivated technician's live job is shown with the step to take. `ListOpenDispatchExceptions` is unchanged. Option A, the event, stays open: nothing alerts anybody by itself.
 
 ### OD-FUL-RET-01 (founder with counsel) Retention of Fulfillment records (requests, availability windows, offers, candidates, decisions, assignments, dispatch attempts, appointments and reschedules, ETA records and technician operational positions): how long each is kept and what an account deletion does to them
 

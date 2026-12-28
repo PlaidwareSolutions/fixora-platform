@@ -83,6 +83,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'Appointment:rescheduleAppointment': 'APPOINTMENT_RESCHEDULED',
   'Appointment:cancelAppointment': 'APPOINTMENT_CANCELLED',
   'Appointment:markNoShow': NO_EVENT,
+  // G-FUL-002-1 step 1: a visit staff ended is a cancelled visit, announced like every other one
+  'Appointment:endVisitUnderWay': 'APPOINTMENT_CANCELLED',
   'Assignment:endAssignment': NO_EVENT,
 });
 
