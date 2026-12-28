@@ -137,7 +137,11 @@ export function createSegment(
 
 type Versioned = Pick<GrowthCampaignResponse, 'id' | 'version'>;
 
-/** A version whose outcome is not known is sent again as it was, so it is never added twice. */
+/**
+ * A version whose outcome is not known is sent again as it was, so the same press repeated adds no
+ * second one. Another reason is another request: once the campaign was read again it can add a second
+ * version, also when the first was added. The page lists the versions there are.
+ */
 export function createCampaignVersion(
   deps: CommandDeps,
   campaign: Versioned,
