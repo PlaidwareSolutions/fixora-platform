@@ -73,7 +73,7 @@ interface Keys {
   readonly resolve: boolean;
 }
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
+export function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
   return <OutcomeNotice outcome={outcome} copyOf={ecosystemRefusalCopy} />;
 }
 
