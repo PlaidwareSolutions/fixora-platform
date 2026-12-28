@@ -285,7 +285,11 @@
         },
         {
           "file": "apps/operations/src/components/review/not-for-real-data.tsx",
-          "text": "routes and the staff session transport is not decided (rule R-1). Placeholder text, not for"
+          "text": "review routes and the staff session transport is not decided (rule R-1). Placeholder text,"
+        },
+        {
+          "file": "apps/operations/src/components/review/not-for-real-data.tsx",
+          "text": "not for release."
         },
         {
           "file": "packages/staff-shell/src/second-factor.tsx",
@@ -293,7 +297,7 @@
         },
         {
           "file": "packages/staff-shell/src/state-view.tsx",
-          "text": "<p className=\"notice\">Who to contact: a placeholder, not for release.</p>"
+          "text": "<p className=\"help\">Who to contact: a placeholder, not for release.</p>"
         }
       ],
       "settings": [
@@ -1171,7 +1175,7 @@
       "title": "How long records are kept is undecided for many record types",
       "who": "Counsel, with the CPA; owner",
       "stage": "unpaid beta and paid pilot",
-      "why": "FD-14; OD-W3-09, OD-W5-11, OD-W6-14, OD-W7-14, OD-W8-12, OD-FUL-RET-01, OD-SUP-RET-01. Records are kept until decided.",
+      "why": "FD-14; OD-W3-09, OD-W5-11, OD-W6-14, OD-W7-14, OD-W8-12, OD-FUL-RET-01, OD-SUP-RET-01. Records are kept until decided. Each class names in the registry what it waits for (`blockedBy`); for some, the AI label reads among them, engineering first finds out whether a decision already covers them (G-DIAG-RET-1, G-ID-RET-1; checklist line Z-13).",
       "code": [
         {
           "file": "domains/commerce/src/application/commands/erasure-held-report.ts",
@@ -1186,7 +1190,7 @@
         {
           "file": "platform/retention/src/registry.ts",
           "text": "status: 'deferred',",
-          "count": 19
+          "count": 20
         },
         {
           "file": "platform/retention/src/registry.ts",
@@ -1788,11 +1792,11 @@
         },
         {
           "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production the server refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
+          "text": "'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',"
         },
         {
           "file": "apps/operations/src/components/claims/claim-forms.tsx",
-          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; the server refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
+          "text": "statement=\"This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone.\""
         },
         {
           "file": "apps/operations/src/components/review/action-forms.tsx",
