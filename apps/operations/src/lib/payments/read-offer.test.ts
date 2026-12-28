@@ -155,12 +155,17 @@ describe('a hold of another amount than asked (G-COM-005-15)', () => {
 
 describe('the hold of an ended job that the provider refused to free (G-COM-004-1)', () => {
   const freeing = (overrides: Partial<PaymentIntent>): StaffPaymentResponse => {
-    const {
-      command: _command,
-      asked_by_user_id: _asker,
-      refund_id: _refund,
-      ...request
-    } = intent({ ...closed, provider_answer: answer('NOT_APPLIED'), ...overrides });
+    const whole = intent({ ...closed, provider_answer: answer('NOT_APPLIED'), ...overrides });
+    const request = {
+      operation_id: whole.operation_id,
+      amount: whole.amount,
+      asked_at: whole.asked_at,
+      resolution: whole.resolution,
+      resolved_at: whole.resolved_at,
+      reconciliation_item_id: whole.reconciliation_item_id,
+      provider_read: whole.provider_read,
+      provider_answer: whole.provider_answer,
+    };
     return payment({
       state: 'AUTHORIZED',
       intents: [],

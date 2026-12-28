@@ -49,7 +49,7 @@ function subjectOf(
   if (stateOf(payment) === 'VOID_PENDING') {
     const request = requestsOf(payment).find((i) => i.command === 'ReleaseAuthorization');
     // open, it is asked about or sent again (`callOffer`)
-    if (request === undefined || request.resolution === null || !wasSent(request)) return undefined;
+    if (!request?.resolution || !wasSent(request)) return undefined;
     // "declined" says that the hold was charged: no read of it takes that back
     return request.provider_answer.status === 'DECLINED'
       ? undefined
