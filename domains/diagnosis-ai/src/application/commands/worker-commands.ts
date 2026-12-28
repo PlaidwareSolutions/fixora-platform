@@ -448,6 +448,11 @@ export async function publishPreliminaryResult(
         (latestAnalysis === undefined ||
           (humanResult.completedAt?.getTime() ?? 0) >=
             latestAnalysis.analysis.recordedAt.getTime());
+      // G-HO-004-1: only a person may publish a result for a case its safety check does not allow
+      if (!human) {
+        const check = await runtime.app.findLatestSafetyCheck(tx, aggregate.case.id);
+        if (check?.allowsResult !== true) throw new AppError(DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED);
+      }
       let scopeCreated: PreliminaryScope | undefined;
       const recommendation = await runtime.results.addRecommendation(tx, {
         diagnosticCaseId: aggregate.case.id,

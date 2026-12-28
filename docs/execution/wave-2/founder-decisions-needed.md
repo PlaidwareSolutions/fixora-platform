@@ -119,6 +119,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-04 Safety rules, review thresholds and do-it-yourself guidance (FD-03, FD-04, founder; counsel for wording)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Emergencies and safety incidents need a path, and safety escalation comes first in the order of work. Which answers stop a case, the thresholds and the wording stay open. G-HO-004-1 below is the first step (C-14).
+
 **Partly decided 2026-11-05 (section 1): no DIY in Wave 2, how an escalated case ends, and refused cases. The hazard list, the review thresholds and the wording stay open.**
 
 - **Question.** Which conditions always stop automation (gas smell, smoke, arcing, active flooding, possible structural problems are given only as examples in the business plan section 4.5), when must a person review, and is any "you may fix this yourself" guidance allowed at all?
@@ -135,6 +137,7 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
   2. Nobody is alerted. No event, notice or staff record follows from an answer (`domains/diagnosis-ai/src/application/commands/case-commands.ts` line 165 writes the answer and nothing else).
   3. The reviewer does not see the answers. The review reads carry none (`domains/diagnosis-ai/src/application/queries/dto.ts` lines 179 to 207), and `apps/operations/src/components/review/` shows none. The AI request carries the question's key and the answer (`apps/ai-worker/src/analysis/orchestrator.ts` line 374), and no rule depends on it.
   Until it is built, the two safety prompts are sentences to read and understand, with the general advice to leave and call 911 or the gas company; no hazard question is asked. Needed: the answers as policy input (with the founder's and counsel's list of answers that stop a case), the answers on the staff review screen, and a decision on who is alerted. A separate piece of work; checklist line Z-97.
+  **Update 2026-12-28, the cautious part is built** (`docs/implementation/G-HO-004-1-plan.md`, amendment A-58): a yes to a safety question, and a safety question with no readable answer, always bring the case to a person, before the others and whatever the policy or a model says; the staff home shows a notice while a case with a yes waits; and the reviewer reads the questions and the answers first. **Still the owner's and counsel's, so the beta stays blocked:** which answers stop a case, what the household is then told, the final questions and wording (with the sentence "Nobody is alerted"), whether somebody is paged (G-OPS-004-10), whether an answer changed after the case was sent may ever release it (until decided: never, a person decides), and whether staff should learn of an answer that was changed before the case was sent. The line numbers above are those of 2026-12-26.
 - **Recommendation.** Option A for the internal alpha and the invited beta: with no active policy the system already fails closed to human review, so nothing needs inventing. The hazard list, if the founder wants it automatic, is data in an approved policy version, drafted by engineering from the business-plan examples and approved by the founder.
 
 ### OD-W2-05 Who reviews cases, and with what tool (founder; sequence change)
@@ -271,6 +274,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Blocks.** Seeing evidence in the application.
   - **Who.** Owner (deployment variable and manifest, FIX-OPSW-005 hand-off H-11).
   - **Recommendation.** Name exactly the one origin per environment; no wildcard.
+  - **2026-12-28.** The recommended option taken under the part-owner's standing instruction, now that the host is known: the storage endpoint of `deploy/cloudflare/r2/<environment>.json`, in the manifests of Development and Staging. Live once a person applies it (FIX-OPSW-005 plan, H-11).
 - **OD-OPSW-005-02 A reviewer read of the approved lists.**
   - **Question.** Should the Diagnosis domain serve the approved guidance references and recommendation codes to a reviewer, so the screen offers a choice instead of a typed value?
   - **Why it matters.** Today a reviewer types a reference or a code and learns of an unapproved one from the refusal; the production composition supplies neither list yet (counsel's).
@@ -283,6 +287,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Question (b), founder.** What happens to a review whose named reviewer is gone, since no operation reassigns a review? And should `completeHumanReview` check the named reviewer? It does not today: another administrator can complete or send back a review through the API.
   - **Blocks.** (a) invited users (hand-off H-13f); (b) a clean ending for a stranded review (H-13b, H-13e).
   - **Recommendation.** (a) Decide with counsel before invited users; until then the screen says what really happens. (b) A hand-over by a second administrator with a reason, audited, and the named-reviewer check as the other two commands have it; neither built.
+  - **2026-12-28.** One part of (b) is built as the recommended option taken under the part-owner's standing instruction: a review whose named reviewer is **not independent of the case** (they asked for it, or belong to its household) can be taken over by an independent reviewer, audited (Diagnosis amendment A-57). A reviewer who is gone, and the named-reviewer check on `completeHumanReview`, are not built and stay as recorded here.
   - **2026-11-07.** (b) adopted by the lead under the owner's standing auto-adopt rule (not a founder answer; not built). (a) stays open for the founder and counsel, and is now a question in the counsel brief (section 10).
   - **2026-11-11 (round 14).** Counsel approved the implemented default (round 14, 2026-11-11): question (a), the household wording and record for a close with no safety concern, is approved as implemented (OD-OPSW-005-03 (a) DECIDED on that basis). Counsel-approved template and recommendation-code lists for invited users are still to come and stay fail-closed.
 

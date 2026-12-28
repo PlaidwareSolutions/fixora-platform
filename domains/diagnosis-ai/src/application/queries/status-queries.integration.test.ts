@@ -23,6 +23,7 @@ import {
   STATUS_STEPS,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
 import {
@@ -33,6 +34,7 @@ import {
   registerVersions,
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { confirmed } from '../commands/safety-answers.test-support.js';
 
 /**
  * FIX-HO-006, amendments A-32 and A-33, on a real PostgreSQL through the real commands: every step
@@ -109,6 +111,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       telemetry,
       governance: { settings, mediaLimits: LIMITS },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
       audit: recordAuditEvent,
@@ -140,11 +143,13 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
   async function draft(ctx = newProperty()): Promise<Held> {
     const userId = newId();
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: user(userId),
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     return { caseId: created.data.diagnostic_case_id, version: created.data.version, userId, ctx };
   }

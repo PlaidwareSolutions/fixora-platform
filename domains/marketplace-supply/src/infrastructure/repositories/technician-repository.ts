@@ -347,6 +347,22 @@ export function createTechnicianRepository(): TechnicianRepository {
       return Object.freeze(rows.map((row) => row.id));
     },
 
+    async listActiveTechnicianIdsAmong(tx: Transaction, technicianIds: readonly string[]) {
+      const operation = 'listActiveTechnicianIdsAmong';
+      assertTransaction(tx, operation);
+      assertThat(
+        Array.isArray(technicianIds) && technicianIds.every(isUuid),
+        operation,
+        'technicianIds',
+        'lowercase uuids',
+      );
+      const { rows } = await tx.query<{ id: string }>(
+        "SELECT id FROM supply.technicians WHERE id = ANY($1::uuid[]) AND status = 'ACTIVE' ORDER BY id",
+        [[...technicianIds]],
+      );
+      return Object.freeze(rows.map((row) => row.id));
+    },
+
     async isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean> {
       const operation = 'isTechnicianOf';
       assertTransaction(tx, operation);

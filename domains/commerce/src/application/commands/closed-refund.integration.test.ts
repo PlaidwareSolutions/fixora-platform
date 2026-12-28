@@ -454,13 +454,27 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       expect(await refused(of, () => confirm(of, String(read?.id)))).toEqual(
         notApplicable('NOTHING_TO_CONFIRM'),
       );
+      // the money may have gone back: a person is told, and no other refund goes out meanwhile
+      expect(await kindsOf(of)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+        'PROVIDER_DECLINED:OPEN',
+      ]);
+      fake.scripts.getPaymentStatus.script(shows(of, 'SUCCEEDED', over));
+      await look(of);
+      expect(await kindsOf(of)).toHaveLength(2);
     });
 
-    test('shown as not paid, still pending, or a read the provider did not answer', async () => {
+    test('still pending: nothing to confirm, and a person is told', async () => {
+      const of = await declined();
+      fake.scripts.getPaymentStatus.script(shows(of, 'PENDING'));
+      expect(await look(of)).toMatchObject({ reconciliationKind: 'CONFIRMATION_REQUIRED' });
+      expect((await readOf(of))?.found).toBe('NOTHING');
+    });
+
+    test('shown as not paid, or a read the provider did not answer', async () => {
       const of = await declined();
       for (const [shown, found] of [
         [shows(of, 'DECLINED'), 'DECLINED'],
-        [shows(of, 'PENDING'), 'NOTHING'],
         [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), 'NOTHING'],
       ] as const) {
         fake.scripts.getPaymentStatus.script(shown);
@@ -573,7 +587,7 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       });
     });
 
-    test('another refund asked before the read is not sent; it goes out once the first is recorded', async () => {
+    test('another refund asked before the read is not sent, also once the first is recorded; asked again, it is', async () => {
       const of = await declined();
       const second = followUpOf(await more(of));
       const readId = await seenPaid(of);
@@ -584,7 +598,15 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
       });
       expect(fake.scripts.refund.callCount).toBe(1);
       await confirm(of, readId);
-      expect(await app.providerCalls.advance(second)).toMatchObject({ kind: 'APPLIED' });
+      // it was asked for on the word that the first took nothing, and that word was wrong
+      expect(await app.providerCalls.advance(second)).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+        resolved: true,
+      });
+      expect(fake.scripts.refund.callCount).toBe(1);
+      expect(await app.providerCalls.advance(followUpOf(await more(of)))).toMatchObject({
+        kind: 'APPLIED',
+      });
       expect(fake.scripts.refund.callCount).toBe(2);
     });
 
@@ -1023,6 +1045,41 @@ describe('G-COM-005-13: a refund paid after its request was closed', () => {
         expect(done.map((d) => d.status).sort()).toEqual(['fulfilled', 'rejected']);
         expect(completions()).toHaveLength(1);
         expect((await refundOf(of))?.status).toBe('COMPLETED');
+      }
+    });
+
+    test('a confirmation and a new refund of everything that was free before: never more than was charged', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const of = await declined();
+        const newRefund = async (amount: bigint, version: number) =>
+          inTx((tx) =>
+            app.commands.refundPayment(tx, {
+              actor: person(OTHER_STAFF),
+              paymentId: of.paymentId,
+              expectedVersion: version,
+              amount: { amount_minor: Number(amount), currency: 'USD' },
+              reason: 'nothing of the work was done',
+            }),
+          );
+        const readId = await seenPaid(of);
+        const version = await versionOf(of.paymentId);
+        const rest = of.job.price.amountMinor - FIFTY.amountMinor;
+        expect((await appRejection(newRefund(rest, version))).details).toEqual({
+          precondition: 'EARLIER_REQUEST_UNDECIDED',
+        });
+        const [confirmed, asked] = await Promise.allSettled([
+          confirm(of, readId, { version }),
+          newRefund(rest, version),
+        ]);
+        // the refund shown as paid holds the new one back until it is recorded
+        expect([confirmed.status, asked.status]).toEqual(['fulfilled', 'rejected']);
+        const recorded = await versionOf(of.paymentId);
+        await appRejection(newRefund(rest + 1n, recorded));
+        await expect(newRefund(rest, recorded)).resolves.toBeDefined();
+        const refunds = (await paymentOf(of.paymentId)).refunds;
+        expect(refunds.reduce((sum, r) => sum + r.amount.amount_minor, 0)).toBe(
+          Number(of.job.price.amountMinor),
+        );
       }
     });
 

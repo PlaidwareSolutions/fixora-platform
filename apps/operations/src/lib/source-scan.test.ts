@@ -257,6 +257,7 @@ describe('source scans', () => {
         'lib/review/review-api.ts:completeHumanReview',
         'lib/review/review-api.ts:concludeHeldCaseWithResult',
         'lib/review/review-api.ts:getDiagnosticEvidence',
+        'lib/review/review-api.ts:getSafetyAnswers',
         'lib/review/review-api.ts:listHeldCases',
         'lib/review/review-api.ts:listHumanReviewQueue',
         'lib/review/review-api.ts:routeHeldCaseToReview',

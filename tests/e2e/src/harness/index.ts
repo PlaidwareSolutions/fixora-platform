@@ -26,6 +26,8 @@ export {
   failProvider,
   mintPrincipal,
   renewPrincipal,
+  SAFETY_QUESTION,
+  askSafetyQuestion,
   scriptSafety,
   restoreProvider,
   rowsByCorrelation,
@@ -58,6 +60,7 @@ export type { ApiAnswer } from './home-fixtures.js';
 export {
   GUIDANCE,
   allowedInReview,
+  answerSafetyQuestions,
   concludedCase,
   finishReview,
   readyCase,

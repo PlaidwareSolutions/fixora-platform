@@ -25,6 +25,7 @@ import { stepOperationId } from '../../domain/value-objects/operation-ids.js';
 import type { CaseTransitionResponse } from '../queries/dto.js';
 import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
 import type { CommandResult } from './command-types.js';
+import { requireIndependentReviewer } from './reviewer-independence.js';
 import {
   diagnosticResultReadyEvent,
   humanReviewCompletedEvent,
@@ -149,6 +150,7 @@ export async function concludeHeldCaseWithResult(
     if (review === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
     const aggregate = await loadCaseOrNotFound(runtime, tx, review.diagnosticCaseId);
     await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
+    await requireIndependentReviewer(runtime, aggregate.case, actor.userId);
     const concluded = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,

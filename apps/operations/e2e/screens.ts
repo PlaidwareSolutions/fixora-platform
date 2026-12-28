@@ -242,6 +242,13 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: queues(QUEUE_CASES),
     ready: '[data-testid="queue-table"]',
     read: { match: /^\/api\/v1\/manage\/ops\/queues$/, report: 'queue_list_load_failed' },
+    otherReads: [
+      {
+        match: /^\/api\/v1\/manage\/diagnostic-reviews$/,
+        report: 'review_count_load_failed',
+        admission: 1,
+      },
+    ],
     empty: { handler: queues([]), marker: '[data-testid="my-cases-empty"]' },
     noAction: 'it shows counts and links',
     recordText: [{ sent: '2026-11-11', shown: '11 Nov 2026' }],
@@ -322,8 +329,14 @@ export const SCREENS: readonly ScreenRow[] = [
       report: 'review_load_failed',
       admission: 1,
     },
+    otherReads: [{ match: /\/safety-answers$/, report: 'review_load_failed' }],
     empty: { handler: reviews(false), marker: '[data-testid="not-in-queue"]' },
     recordText: ['00000201', { sent: '2026-11-01', shown: '1 Nov 2026' }],
+    // the read of the answers of this case (G-HO-004-1)
+    recordLink: {
+      text: '00000201',
+      path: `/api/v1/manage/diagnostics/${caseId(1)}/safety-answers`,
+    },
   },
   {
     page: '/ops/credentials',

@@ -287,8 +287,9 @@ export function rescheduleAppointment(
 }
 
 /**
- * The technician has set out or is there: no cancel move leaves these states. A staff takeover
- * (OD-FUL-008-01) and the homeowner's cancellation of the request (G-FUL-002-1) are refused then.
+ * The technician has set out or is there. The staff takeover (OD-FUL-008-01) and the homeowner's
+ * cancellation of the request (G-FUL-002-1) are refused then; only `EndVisitUnderWay`, a command of
+ * staff, ends such a visit.
  */
 export const isVisitUnderWay = (appointment: Pick<Appointment, 'state'>): boolean =>
   appointment.state === 'EN_ROUTE' || appointment.state === 'ARRIVED';
@@ -303,6 +304,21 @@ export function cancelAppointment(
   requireOwnRequest(appointment, input.request, 'cancelAppointment', true);
   assertThat(isDate(input.now), 'cancelAppointment', 'now', 'a valid date');
   return appointmentChange(appointment, 'cancelAppointment', to, { cancelledAt: input.now });
+}
+
+/**
+ * `EN_ROUTE|ARRIVED -> CANCELLED`, by staff only (G-FUL-002-1 step 1). The times the technician set out
+ * and arrived stay on the row. No fee, penalty or no-show follows.
+ */
+export function endVisitUnderWay(
+  appointment: Appointment,
+  input: { readonly request: ServiceRequest; readonly now: Date },
+): AppointmentResult {
+  assertAggregate(appointment, 'endVisitUnderWay', 'appointment');
+  const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'endVisitUnderWay');
+  requireOwnRequest(appointment, input.request, 'endVisitUnderWay', true);
+  assertThat(isDate(input.now), 'endVisitUnderWay', 'now', 'a valid date');
+  return appointmentChange(appointment, 'endVisitUnderWay', to, { cancelledAt: input.now });
 }
 
 /**

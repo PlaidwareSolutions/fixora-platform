@@ -614,6 +614,12 @@ describe('FIX-ID-007 organization routes through the API', () => {
     }
     expect(new Set(answers.map((entry) => JSON.stringify(entry))).size).toBe(1);
     expect(answers[0]?.[0]).toBe(422);
+    // OD-SEC-H-S1-01: the person who issued an invitation gets the same refusal for it, and the
+    // link still works for somebody else
+    const issued = await invite(staff, organizationId, ['technician']);
+    const own = await accept(staff, tokenOf(issued));
+    expect([own.status, own.body.error]).toEqual(answers[0]);
+    expect((await accept(await activeUser(a()), tokenOf(issued))).status).toBe(200);
     // a link whose organization Supply no longer knows is the same refusal
     const orphanOrg = await newOrganization();
     const orphan = await invite(staff, orphanOrg, ['technician']);
