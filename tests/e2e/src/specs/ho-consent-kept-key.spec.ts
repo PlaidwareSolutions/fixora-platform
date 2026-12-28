@@ -273,6 +273,44 @@ test('joining the waitlist: no answer and a consent that is not held clears the 
   await expect(page.getByTestId('waitlist-joined')).toBeVisible();
 });
 
+test('joining the waitlist: a consent withdrawn elsewhere after a failed join stays withdrawn when Join is pressed again', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await toWaitlistOffer(page);
+  let grants = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/me/consents/waitlist/grant'))
+      grants += 1;
+  });
+  const entries = '**/api/v1/waitlist-entries';
+  await page.route(entries, (route) =>
+    route.request().method() === 'POST' ? route.abort('failed') : route.fallback(),
+  );
+  await page.getByRole('button', { name: 'Join the waitlist' }).click();
+  // the consent is recorded and the join itself fails
+  const again = page.getByRole('button', { name: 'Try again' });
+  await expect(again).toBeVisible({ timeout: 20_000 });
+  expect(await consent(principal, 'waitlist')).toBe('GRANTED');
+  expect(grants).toBe(1);
+  await elsewhere(principal, 'withdraw', 'waitlist');
+  await page.unroute(entries);
+
+  await again.click();
+  const box = page.getByLabel('Contact me when Fixora serves my area');
+  await expect(box).not.toBeChecked();
+  await expect(page.getByTestId('waitlist-joined')).toHaveCount(0);
+  expect(grants).toBe(1);
+  expect(await consent(principal, 'waitlist')).toBe('WITHDRAWN');
+  // only the person's own new choice gives it again
+  await box.check();
+  await page.getByRole('button', { name: 'Join the waitlist' }).click();
+  await expect(page.getByTestId('waitlist-joined')).toBeVisible();
+  expect(grants).toBe(2);
+});
+
 test('preferences page: a choice changed back between two tries of one press stays as it is', async ({
   page,
   signInAs,

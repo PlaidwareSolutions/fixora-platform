@@ -110,3 +110,55 @@ replaced; it waits for a critical page). The browser cases simulate the hang and
 do not depend on hitting that moment; that the real stall recovers rests on the local probe. The test that failed in CI also now waits until the watching tab shows
 the waiting build before the other tab applies it. No time limit was raised and nothing is retried or
 skipped.
+
+## 6. G-HO-018-FLAKE-3: the switched-off worker did not take over
+
+Seen in CI (`browser (2)`, 2026-12-28): `ho-018-pwa.spec.ts` "switched off (the ops fallback)" still
+found the registration after 5 s. The trace shows that the app had registered `/sw.js` before the
+test registered the switched-off script, so the two did not run into each other. It shows the link
+prefetches of the page in the milliseconds in which the switched-off worker installed.
+
+**Cause (an app fault, homeowner app; the technician app has the same worker code):** the stall of
+section 3. Chromium stops the old worker for the takeover, a request of the open page starts it again,
+and the switched-off worker stays "installed". It deleted the caches and unregistered only when it
+took over. Measured with the real worker script in a Chromium without a debugger, requests sent
+during the takeover: it was held back until the old worker had been idle for 30 s, and 14 of 20 next
+page loads were still answered by the old worker. So the ops fallback could be late for a real person,
+most of all with a page that keeps asking. The old worker never came back after it was removed. A page that
+registers late, after the removal, keeps the registration, but with the switched-off script, which
+intercepts nothing; the next page of the new build removes it.
+
+**Fix:** the switched-off worker deletes the caches and unregisters on install. An unregistered worker
+answers no later page load, also while its takeover is held back (0 of 20 in the same measurement).
+
+**Remaining gap (not new):** an old page that is still open can fill the caches again after this
+clean-up: with public build files, and with the kept home summary (which holds the address) and service
+history, which the page itself writes (`keep()` in `lib/offline/kept-reads.ts`). Closing that page does
+not remove them. The next page load of the new build does, and signing out clears the kept summary and
+history (by reading, not tested here). If the person never returns, they stay on the device. The
+switched-off build also still keeps the summary and history when it shows those pages (by reading);
+a follow-up is to stop that.
+
+**Tests:** two unit cases; a browser case in which the page keeps asking during the takeover. The tests
+that register another script now wait until the app has registered its own on that load.
+
+## 7. G-HO-018-FLAKE-4: a due reload ran just after a critical page appeared
+
+Seen in CI (`browser (2)`, 2026-12-27): "the replacing reload waits while the person is on a critical
+page" loaded the critical page again. Not the cause of section 6.
+
+**Cause (an app fault, homeowner app; the technician app has the same line):** the page told the update
+controller about the hold in an ordinary effect, which React runs a moment after the page is shown. A
+takeover in that moment reloaded the critical page. **Fix:** a layout effect, which runs in the same
+step that shows the page. The browser case now sends the takeover in that very moment.
+
+## 8. A short value looked for in text that holds random ids
+
+`apps/api/src/home-geography.integration.test.ts` (AC-03) failed in CI on 2026-12-28: the refused ZIP
+"9970" is not in the answer, but the random correlation id held these four digits. The answer is now
+searched without `meta.request_id` and `meta.correlation_id`, and everything else of it still is.
+All tests that say "not in the text" for a value of up to six digits or hex letters were read. The same
+chance was in: the audit rows of the same file (2) and its refused coverage; `service-completion-policy`,
+`payout-reads` (apps/api), `minimum-price` (service-execution), `rollback` (marketplace-fulfillment)
+and the browser specs `ho-002-onboarding` and `tech-019-field-telemetry`. They leave the random ids out
+first, as other suites already did.

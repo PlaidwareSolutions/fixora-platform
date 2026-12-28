@@ -123,7 +123,13 @@ describe('G-SVC-006-1: a price below the minimum job price is refused', () => {
     const row = rows.find((r) => r.action === 'work-order.scope.confirm');
     expect(JSON.stringify(row)).toContain('service.minimum-job-price');
     // the amount stays out of the audit summary (FIX-SVC-006 D-11)
-    expect(JSON.stringify(row)).not.toContain(String(MINIMUM));
+    // a random id can hold the same digits by chance, so ids are taken out first
+    expect(
+      JSON.stringify(row).replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
+        '<id>',
+      ),
+    ).not.toContain(String(MINIMUM));
   });
 
   test.each([MINIMUM + 1, Number.MAX_SAFE_INTEGER])('%i is accepted', async (minor) => {
