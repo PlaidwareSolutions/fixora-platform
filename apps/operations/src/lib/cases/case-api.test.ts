@@ -252,13 +252,14 @@ describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the
     finished_at: null,
     version: 1,
   };
-  const commandAnswer = ok({ manual_action: view, case: summary('ASSIGNED', 4) });
+  // a new answer each time: a body is read once
+  const commandAnswer = (): Response => ok({ manual_action: view, case: summary('ASSIGNED', 4) });
 
   it('reads the history, proposes on the case, authorizes and executes the action by its version', async () => {
     const { deps, seen } = await setup([
       ok({ case_id: CASE_ID, manual_actions: [] }),
-      commandAnswer,
-      commandAnswer,
+      commandAnswer(),
+      commandAnswer(),
       json(202, { data: { manual_action: view, case: summary('ASSIGNED', 4) }, meta: META }),
     ]);
     expect((await readManualActions(deps, CASE_ID)).ok).toBe(true);
@@ -298,7 +299,7 @@ describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the
   });
 
   it('sends the recorded input only for a kind that has fields (FIX-OPS-006 D-2)', async () => {
-    const { deps, seen } = await setup([commandAnswer, commandAnswer]);
+    const { deps, seen } = await setup([commandAnswer(), commandAnswer()]);
     const credential = '00000c01-0000-4000-8000-000000000000';
     await proposeAction(
       deps,

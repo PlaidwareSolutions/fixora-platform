@@ -35,7 +35,10 @@ export interface ApiClientOptions {
   readonly credential: CredentialSource;
   readonly fetch?: typeof globalThis.fetch;
   readonly generateId?: IdGenerator;
-  /** The client-side deadline of one request; 15 seconds by default. */
+  /**
+   * The client-side deadline of one request, from sending it to the last byte of its answer's body;
+   * 15 seconds by default.
+   */
   readonly timeoutMs?: number;
   /**
    * Whether the browser attaches its cookies (FIX-SEC-005; ADR-0013 option C): `omit` by default, so
@@ -166,6 +169,24 @@ function retryAfterMs(header: string | null): number | undefined {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : undefined;
 }
 
+/**
+ * The answer's body, or a rejection as soon as `signal` aborts: a body that does not follow the
+ * request's signal (or never ends) is still given up.
+ */
+function readBody(response: Response, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const giveUp = (): void => {
+      reject(new Error('api-client: the request ended before its body'));
+    };
+    if (signal.aborted) {
+      giveUp();
+      return;
+    }
+    signal.addEventListener('abort', giveUp, { once: true });
+    response.text().then(resolve, reject);
+  });
+}
+
 function checkOptions(options: ApiClientOptions): URL {
   let base: URL;
   try {
@@ -244,7 +265,19 @@ export function createApiClient(options: ApiClientOptions): StreamingApiClient {
       controller.abort();
     };
     input.signal?.addEventListener('abort', onAbort, { once: true });
+    // the end of a request without a whole answer; for a write its result is unknown
+    const unanswered = (): ApiError => {
+      const kind = deadline.passed
+        ? 'timeout'
+        : input.signal?.aborted === true
+          ? 'aborted'
+          : 'network';
+      return { ok: false, failure: { kind, correlationId } };
+    };
     let response: Response;
+    let text: string;
+    // the deadline and the caller's signal hold until the body is read, not only until the headers: a
+    // body that stalls or breaks off is no answer, whatever its status said
     try {
       response = await doFetch(url, {
         method: descriptor.method,
@@ -255,13 +288,9 @@ export function createApiClient(options: ApiClientOptions): StreamingApiClient {
         cache: 'no-store',
         redirect: 'error',
       });
+      text = await readBody(response, controller.signal);
     } catch {
-      const kind = deadline.passed
-        ? 'timeout'
-        : input.signal?.aborted === true
-          ? 'aborted'
-          : 'network';
-      return { ok: false, failure: { kind, correlationId } };
+      return unanswered();
     } finally {
       clearTimeout(timer);
       input.signal?.removeEventListener('abort', onAbort);
@@ -272,7 +301,6 @@ export function createApiClient(options: ApiClientOptions): StreamingApiClient {
     const answeredCorrelation = echoed !== null && isUuid(echoed) ? echoed : correlationId;
     let parsed: unknown;
     try {
-      const text = await response.text();
       parsed = text === '' ? undefined : JSON.parse(text);
     } catch {
       return { ok: false, failure: { kind: 'malformed', status: response.status, correlationId } };

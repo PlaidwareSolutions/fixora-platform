@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApiClient } from './client.js';
+import { runCommand } from './command.js';
 import { isUuid } from './ids.js';
 
 const IDENTITY = { app: 'homeowner-web', version: '1.2.3', buildId: 'build-1' };
@@ -268,5 +269,248 @@ describe('createApiClient', () => {
       fetch,
     });
     await expect(client.call('getCurrentUserContext', {})).rejects.toThrow(/bearer token/);
+  });
+});
+
+describe('the deadline and the caller’s signal cover the body', () => {
+  const OK = JSON.stringify({ data: { registered: false }, meta: META });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  interface OpenBody {
+    readonly fetch: typeof fetch;
+    readonly seen: Seen[];
+    /** Sends the rest of the first answer's body and ends it. */
+    readonly finish: (rest: string) => void;
+    /** Breaks the first answer's connection in the middle of its body. */
+    readonly drop: () => void;
+  }
+
+  /**
+   * Answers whose headers and first bytes are there at once while the body stays open. `follows`: the
+   * body errors with the request's signal, as a browser's does; otherwise it ignores it.
+   */
+  function openBody(first: string, status = 200, follows = true): OpenBody {
+    const seen: Seen[] = [];
+    const bodies: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+    const fetchFn = (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      seen.push({ url: url instanceof Request ? url.url : String(url), init: init ?? {} });
+      const stream = new ReadableStream<Uint8Array>({
+        start(body) {
+          bodies.push(body);
+          body.enqueue(encode(first));
+          if (follows) {
+            init?.signal?.addEventListener('abort', () => {
+              body.error(new DOMException('aborted', 'AbortError'));
+            });
+          }
+        },
+      });
+      return Promise.resolve(new Response(stream, { status }));
+    };
+    return {
+      fetch: fetchFn,
+      seen,
+      finish: (rest) => {
+        bodies[0]?.enqueue(encode(rest));
+        bodies[0]?.close();
+      },
+      drop: () => {
+        bodies[0]?.error(new TypeError('terminated'));
+      },
+    };
+  }
+
+  function clientOf(fetchFn: typeof fetch): ReturnType<typeof createApiClient> {
+    return createApiClient({
+      baseUrl: 'https://api.example.test',
+      client: IDENTITY,
+      credential: () => 'abc',
+      fetch: fetchFn,
+    });
+  }
+
+  /** The result once it is there, without waiting for one that never comes. */
+  function watch<T>(work: Promise<T>): { readonly result: () => T | undefined } {
+    const box: { value?: T } = {};
+    void work.then((value) => {
+      box.value = value;
+    });
+    return { result: () => box.value };
+  }
+
+  it.each([
+    ['follows the signal', true],
+    ['ignores the signal', false],
+  ])('ends a stalled body that %s as missing headers end: timeout', async (_name, follows) => {
+    const body = openBody('{"data":', 200, follows);
+    const call = watch(
+      clientOf(body.fetch).call('getCurrentUserContext', { correlationId: CORRELATION }),
+    );
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(call.result()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    // exactly the failure of missing headers: no status, nothing of the answer that did come
+    expect(call.result()).toEqual({
+      ok: false,
+      failure: { kind: 'timeout', correlationId: CORRELATION },
+    });
+    expect(body.seen[0]?.init.signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is one deadline for headers and body, not one for each', async () => {
+    const body = openBody('{"data":');
+    const late: typeof fetch = async (url, init) => {
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
+      return body.fetch(url, init);
+    };
+    const call = watch(clientOf(late).call('getCurrentUserContext', {}));
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(call.result()).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(call.result()).toMatchObject({ ok: false, failure: { kind: 'timeout' } });
+  });
+
+  it('does not repeat a write whose body stalled, and never calls it refused', async () => {
+    // a refusal's status without its body is no answer either
+    for (const status of [200, 409]) {
+      const body = openBody('{', status);
+      const call = watch(
+        clientOf(body.fetch).call('readEquipmentLabel', {
+          params: { propertyId: KEY },
+          body: { purpose: 'HOMEOWNER_EQUIPMENT', photo_base64: 'AAAA' },
+          idempotencyKey: KEY,
+          correlationId: CORRELATION,
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(call.result()).toEqual({
+        ok: false,
+        failure: { kind: 'timeout', correlationId: CORRELATION, singleAttempt: true },
+      });
+      expect(body.seen).toHaveLength(1);
+    }
+  });
+
+  it('is to the runner what missing headers are: the same key on every attempt, handed back at the end', async () => {
+    const body = openBody('{');
+    const client = clientOf(body.fetch);
+    const intent = { idempotencyKey: KEY, correlationId: CORRELATION };
+    const run = watch(
+      runCommand(
+        (next) =>
+          client.call('completeWork', {
+            params: { workOrderId: KEY },
+            body: { expected_version: 1 },
+            idempotencyKey: next.idempotencyKey,
+            correlationId: next.correlationId,
+          }),
+        { intent },
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(run.result()).toMatchObject({ ok: false, state: 'timeout', intent });
+    expect(
+      body.seen.map(({ init }) => (init.headers as Record<string, string>)['idempotency-key']),
+    ).toEqual([KEY, KEY, KEY]);
+  });
+
+  it('takes a body that ends just in time, and clears its timer', async () => {
+    const body = openBody(OK.slice(0, 10));
+    const call = watch(clientOf(body.fetch).call('getCurrentUserContext', {}));
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(vi.getTimerCount()).toBe(1);
+    body.finish(OK.slice(10));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(call.result()).toMatchObject({ ok: true, status: 200, data: { registered: false } });
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(body.seen[0]?.init.signal?.aborted).toBe(false);
+  });
+
+  it.each([
+    ['follows the signal', true],
+    ['ignores the signal', false],
+  ])('ends as aborted when the caller gives up during a body that %s', async (_name, follows) => {
+    const body = openBody('{"data":', 200, follows);
+    const caller = new AbortController();
+    const call = watch(
+      clientOf(body.fetch).call('getCurrentUserContext', {
+        correlationId: CORRELATION,
+        signal: caller.signal,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(call.result()).toBeUndefined();
+    caller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(call.result()).toEqual({
+      ok: false,
+      failure: { kind: 'aborted', correlationId: CORRELATION },
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps a whole but unreadable body malformed, with its status', async () => {
+    const body = openBody('<html>', 502);
+    const call = watch(
+      clientOf(body.fetch).call('getCurrentUserContext', { correlationId: CORRELATION }),
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    body.finish('</html>');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(call.result()).toEqual({
+      ok: false,
+      failure: { kind: 'malformed', status: 502, correlationId: CORRELATION },
+    });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ends a body that breaks off as a lost connection, whatever its status said', async () => {
+    for (const status of [200, 409]) {
+      const body = openBody('{"data":', status);
+      const call = watch(
+        clientOf(body.fetch).call('completeWork', {
+          params: { workOrderId: KEY },
+          body: { expected_version: 1 },
+          idempotencyKey: KEY,
+          correlationId: CORRELATION,
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(1_000);
+      body.drop();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(call.result()).toEqual({
+        ok: false,
+        failure: { kind: 'network', correlationId: CORRELATION },
+      });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(body.seen).toHaveLength(1);
+    }
+  });
+
+  it('leaves no timer and no listener on the caller’s signal, however the call ends', async () => {
+    const answers: (Response | Error)[] = [
+      new Response(OK, { status: 200 }),
+      new Response('<html>', { status: 502 }),
+      new Error('the connection dropped'),
+    ];
+    for (const answer of answers) {
+      const { fetch: fetchFn } = scripted([answer]);
+      const caller = new AbortController();
+      const added = vi.spyOn(caller.signal, 'addEventListener');
+      const removed = vi.spyOn(caller.signal, 'removeEventListener');
+      await clientOf(fetchFn).call('getCurrentUserContext', { signal: caller.signal });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(added).toHaveBeenCalledTimes(1);
+      expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0]?.[1]);
+    }
   });
 });
