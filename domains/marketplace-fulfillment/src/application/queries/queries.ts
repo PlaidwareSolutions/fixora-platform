@@ -57,8 +57,12 @@ import { type LocatedVisit, type RescheduleFacts, visitAllowance } from './visit
  */
 
 const ASSIGNED_STATES: readonly ServiceRequestState[] = ['ASSIGNED', 'SCHEDULED'];
-const CREATED_STATES: readonly ServiceRequestState[] = ['CREATED'];
-/** The terminal marker of a job that failed past its limit (FIX-FUL-004 review item 3). */
+/**
+ * Where a request marked `JOB_FAILED` is listed for the marker: not placed, and in no other source of the
+ * list. `MANUAL_DISPATCH` is always listed, and `OFFERING` whenever no offer is live.
+ */
+const MARKED_STATES: readonly ServiceRequestState[] = ['CREATED', 'MATCHING'];
+/** The marker of a job that failed past its limit (FIX-FUL-004 review item 3). */
 const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
 
 /** A page bound for list queries (input hygiene, not a business value). */
@@ -209,9 +213,9 @@ export async function listOpenDispatchExceptions(
       decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
       limit: LIST_LIMIT,
     })),
-    // a request no state edge can send to a person (CREATED) that a job failed past its limit on
+    // a request a job failed past its limit on and could not send to a person
     ...(await runtime.jobs.listRequestsWithDecision(tx, {
-      states: CREATED_STATES,
+      states: MARKED_STATES,
       decisionCode: JOB_FAILED_REASON_CODE,
       limit: LIST_LIMIT,
     })),

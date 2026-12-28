@@ -164,8 +164,13 @@ async function expectClean(reports: Report[], secrets: readonly string[]): Promi
       expect(ALLOWED, JSON.stringify(report)).toContain(field);
     const text = JSON.stringify(report);
     for (const secret of secrets) expect(text, `${secret} leaked in ${text}`).not.toContain(secret);
+    // a random id can hold the same digits by chance, so ids are taken out first
+    const withoutIds = text.replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+      '<id>',
+    );
     for (const digits of ['297604', '953698']) {
-      expect(text.replace(/\D/g, ''), text).not.toContain(digits);
+      expect(withoutIds.replace(/\D/g, ''), text).not.toContain(digits);
     }
     expect(report.app).toBe('technician');
     expect(report.build).toMatch(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/);
