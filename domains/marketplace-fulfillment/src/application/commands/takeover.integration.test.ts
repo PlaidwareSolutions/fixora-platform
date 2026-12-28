@@ -202,7 +202,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     expect(await listed()).toBeUndefined();
     const stored = await world.loadRequest(visit.requestId);
     const read = await app.queries.getDispatchRequest(visit.requestId);
-    // exactly the seven fields: no address, name, contact, requester, property or case
+    // exactly these fields: no address, name, phone number, requester, property or case
     expect(read).toEqual({
       service_request_id: visit.requestId,
       state: 'SCHEDULED',
@@ -211,6 +211,8 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
       postal_code: stored.postalCode,
       reason: expect.stringMatching(/^[A-Z][A-Z0-9_]*$/) as unknown,
       version: stored.version,
+      // G-FUL-002-1 (Q7a): when staff tried to reach the homeowner; nobody tried here
+      homeowner_contacts: [],
     });
     // a read writes nothing
     const before = await fingerprint(visit.requestId);

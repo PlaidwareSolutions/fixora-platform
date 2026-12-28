@@ -9,7 +9,6 @@ import { createOutbox } from '@fixora/platform-outbox';
 import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
-import type { ContactOutcome } from '../../domain/value-objects/homeowner-contact.js';
 import type { VisitWork } from '../../domain/value-objects/visit-work.js';
 import {
   appRejection,
@@ -96,7 +95,7 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
   };
   const contact = (
     requestId: string,
-    outcome: ContactOutcome | string = 'NOT_REACHED',
+    outcome: string = 'NOT_REACHED',
     call: { channel?: unknown; staff?: string; operationId?: string; app?: App } = {},
   ) =>
     inTx((tx) =>
