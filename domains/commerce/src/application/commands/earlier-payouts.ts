@@ -32,15 +32,42 @@ async function isSettled(tx: Transaction, operationId: string): Promise<boolean>
   return (await listOwnAnswers(tx, operationId)).length === call.attempts;
 }
 
-/** Whether each payout these reports name failed at last and none was ever paid; none unnamed. */
-function everyPayoutFailed(reports: readonly PayoutRequestReport[]): boolean {
+/**
+ * Whether each payout these reports name failed at last and none was ever paid; none unnamed. So must
+ * every payout in `named`, which the request's own answers name: the failure of another one says
+ * nothing about it.
+ */
+function everyPayoutFailed(
+  reports: readonly PayoutRequestReport[],
+  named: readonly string[],
+): boolean {
   const last = new Map<string, PayoutRequestReport['outcome']>();
   for (const { subject, outcome, providerReference } of reports) {
     if (providerReference === null) return false;
     if (subject === 'PAYOUT_PAID' && outcome !== 'DECLINED') return false;
     last.set(providerReference, outcome);
   }
+  if (named.some((providerReference) => !last.has(providerReference))) return false;
   return [...last.values()].every((outcome) => outcome === 'DECLINED');
+}
+
+/**
+ * Whether an attempt of this request may have made a payout that nobody named (G-COM-005-19). The
+ * provider answers a repeated request number with its first result, so one payout stands for every
+ * attempt. Two different payouts show that it did not do so here: each attempt can then have made one
+ * of its own, and more attempts than payouts leave one unexplained.
+ */
+async function attemptUnexplained(
+  tx: Transaction,
+  operationId: string,
+  reports: readonly PayoutRequestReport[],
+): Promise<boolean> {
+  const payouts = new Set(await payoutsNamedByCall(tx, operationId));
+  for (const { providerReference } of reports) {
+    if (providerReference !== null) payouts.add(providerReference);
+  }
+  const call = await readPaymentCallStanding(tx, operationId);
+  return call !== undefined && payouts.size > 1 && call.attempts > payouts.size;
 }
 
 /**
@@ -53,8 +80,9 @@ function everyPayoutFailed(reports: readonly PayoutRequestReport[]): boolean {
  *   report names must have failed, by the last report about that payout, and none may ever have been
  *   reported paid (G-COM-005-19). A report that names no payout speaks against that, and so does an
  *   own answer to any attempt that a payout was made. After several attempts such a failure must have
- *   been reported; one that was declined at its only attempt needs none. The same holds for a call
- *   sent more than once that a report settled while an attempt was out, whose own answer is only kept;
+ *   been reported, also for each payout that an own answer names while it says "declined"; one that was
+ *   declined at its only attempt needs none. The same holds for a call sent more than once that a
+ *   report settled while an attempt was out, whose own answer is only kept;
  * - any other: a payout reported as paid counts as failed only by a later report about that same
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
@@ -79,7 +107,9 @@ async function statementsAllow(
   if (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED' || answeredLate) {
     if (made.size > 0) return false;
     if (call.attempts === 1 && reports.every(({ outcome }) => outcome === 'DECLINED')) return true;
-    return reports.length > 0 && everyPayoutFailed(reports);
+    return (
+      reports.length > 0 && everyPayoutFailed(reports, await payoutsNamedByCall(tx, operationId))
+    );
   }
   const failed = new Set<string>();
   // read at the provider and confirmed by a person, or reported: the record names what failed
@@ -105,24 +135,30 @@ async function statementsAllow(
 }
 
 /**
- * The provider payouts that the calls themselves name, by any kept answer or by their record. The
- * provider's own "paid" and "failed" reports carry no request, so they are recognised by the payout
- * (G-COM-002-20).
+ * The provider payouts that the call itself names, by any kept answer or by its record. The provider's
+ * own "paid" and "failed" reports carry no request, so they are recognised by the payout (G-COM-002-20).
  */
+async function payoutsNamedByCall(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly string[]> {
+  const recorded = await readPaymentCall(tx, operationId);
+  const ofRecord =
+    recorded?.status === 'SUCCEEDED' || recorded?.status === 'DECLINED'
+      ? (recorded.fact?.providerReference ?? null)
+      : null;
+  const ofAnswers = (await listOwnAnswers(tx, operationId)).map((one) => one.providerReference);
+  return [...new Set([ofRecord, ...ofAnswers])].filter((reference) => reference !== null);
+}
+
 async function payoutsNamedByCalls(
   tx: Transaction,
   requests: readonly { readonly operationId: string }[],
 ): Promise<readonly { readonly operationId: string; readonly providerReference: string }[]> {
   const named = [];
   for (const { operationId } of requests) {
-    const recorded = await readPaymentCall(tx, operationId);
-    const ofRecord =
-      recorded?.status === 'SUCCEEDED' || recorded?.status === 'DECLINED'
-        ? (recorded.fact?.providerReference ?? null)
-        : null;
-    const ofAnswers = (await listOwnAnswers(tx, operationId)).map((one) => one.providerReference);
-    for (const providerReference of new Set([ofRecord, ...ofAnswers])) {
-      if (providerReference !== null) named.push({ operationId, providerReference });
+    for (const providerReference of await payoutsNamedByCall(tx, operationId)) {
+      named.push({ operationId, providerReference });
     }
   }
   return named;
@@ -181,8 +217,11 @@ export async function earlierPayoutInTheWay(
   if (reports.some((r) => !earlier.some((request) => request.operationId === r.operationId))) {
     return 'EARLIER_REQUEST_UNDECIDED';
   }
-  for (const { operationId } of unconfirmed) {
+  for (const { operationId } of earlier) {
     const about = reports.filter((r) => r.operationId === operationId);
+    // also when a person confirmed the failure: they read the payouts that were named, not this one
+    if (await attemptUnexplained(tx, operationId, about)) return 'EARLIER_REQUEST_UNDECIDED';
+    if (confirmed.has(operationId)) continue;
     if (!(await statementsAllow(tx, operationId, about))) return 'EARLIER_REQUEST_UNDECIDED';
   }
   if (userId === undefined) return undefined;

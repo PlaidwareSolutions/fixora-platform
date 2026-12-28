@@ -9,7 +9,11 @@ export interface SecurityHeaderOptions {
   readonly apiOrigin: string;
   /** The one storage origin uploads go to (FIX-HO-005); nothing else is added to connect-src. */
   readonly storageOrigin?: string | undefined;
-  /** True only for the capture page: the one page that may use the camera and microphone (m-2). */
+  /**
+   * True only for the capture page: the one page that may use the camera and microphone (m-2), and
+   * the one that may play a clip from its own memory (`media-src blob:`, the preview of a file the
+   * person just recorded or chose; it reaches no network).
+   */
   readonly allowCapture?: boolean;
   readonly provider: {
     readonly connect: readonly string[];
@@ -45,6 +49,7 @@ export function contentSecurityPolicy(options: SecurityHeaderOptions): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
+    ...(options.allowCapture === true ? ["media-src 'self' blob:"] : []),
     `connect-src ${unique([
       "'self'",
       options.apiOrigin,

@@ -21,7 +21,7 @@ function fake(answers: unknown[]) {
 }
 
 describe('FIX-HO-015 D-11: the history read', () => {
-  it('reads the property for its zone, then the first page with no cursor, and says whether there is more', async () => {
+  it('reads the property for its zone and the first page with no cursor, and says whether there is more', async () => {
     const { api, calls } = fake([wireProperty(), historyPage([wireEntry()], WO1)]);
     const answer = await loadServiceHistory(api, P, 1, C);
     expect(calls).toEqual([
@@ -56,9 +56,19 @@ describe('FIX-HO-015 D-11: the history read', () => {
       ok: false,
       failure: { kind: 'network', correlationId: C },
     });
-    const { api: noProperty, calls } = fake([]);
-    expect(await loadServiceHistory(noProperty, P, 1, C)).toMatchObject({ ok: false });
-    expect(calls).toHaveLength(1);
+    // the home's own refusal is the answer, whatever the history said
+    const { api: noProperty, calls } = fake([undefined, historyPage([wireEntry()], WO1)]);
+    expect(await loadServiceHistory(noProperty, P, 3, C)).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('when both reads are refused, the answer about the home is the one given', async () => {
+    const refused = (code: string) => ({ ok: false, failure: { kind: 'api', code } });
+    const api = {
+      call: (operation: string) =>
+        Promise.resolve(refused(operation === 'getProperty' ? 'OF_THE_HOME' : 'OF_THE_HISTORY')),
+    } as unknown as Pick<ApiClient, 'call'>;
+    expect(await loadServiceHistory(api, P, 1, C)).toEqual(refused('OF_THE_HOME'));
   });
 
   it('an unreadable page is said so, never partly shown', async () => {

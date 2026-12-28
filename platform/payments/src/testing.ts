@@ -401,18 +401,19 @@ export async function keepLateTestAnswer(
 }
 
 /**
- * G-COM-005-19: the first attempt answered "pending" and named `reference`. The table refuses to change
- * a kept answer, so its triggers are off for this statement.
+ * G-COM-005-19: the first attempt answered "pending", or `state`, and named `reference`. The table
+ * refuses to change a kept answer, so its triggers are off for this statement.
  */
 export async function nameInFirstTestAnswer(
   tx: Transaction,
   operationId: string,
   reference: string,
+  state: 'PENDING' | 'DECLINED' = 'PENDING',
 ): Promise<void> {
   await tx.query('SET LOCAL session_replication_role = replica');
   const { rowCount } = await tx.query(
-    "UPDATE platform.payment_call_answers SET state = 'PENDING', provider_reference = $2 WHERE operation_id = $1::uuid AND attempt = 1",
-    [operationId, reference],
+    'UPDATE platform.payment_call_answers SET state = $3, provider_reference = $2 WHERE operation_id = $1::uuid AND attempt = 1',
+    [operationId, reference, state],
   );
   await tx.query('SET LOCAL session_replication_role = origin');
   if (rowCount !== 1) throw new Error('nameInFirstTestAnswer: no such answer');
