@@ -656,6 +656,49 @@ describe('G-HO-004-1: a safety answer reaches a person', () => {
       }
     });
 
+    test('a stored allow of an earlier release is read together with what an answer was before', async () => {
+      const media = await processed(CALM);
+      const ready = await processed(CALM);
+      const result = await analysed(
+        { ...ready, version: await step(ready, 'startAnalysis') },
+        'RESULT_READY',
+      );
+      for (const { caseId } of [media, ready]) {
+        const { rows } = await inTx((tx) =>
+          tx.query<{ answer: unknown; outcome: string }>(
+            `UPDATE diagnosis.intake_answers a SET earlier_answers = ARRAY['yes']
+             FROM diagnosis.safety_checks s
+             WHERE a.diagnostic_case_id = $1 AND a.question_key = 'test_hazard_two'
+               AND s.diagnostic_case_id = a.diagnostic_case_id
+             RETURNING a.answer, s.outcome`,
+            [caseId],
+          ),
+        );
+        // the current answer and the stored check both look calm
+        expect(rows).toEqual([{ answer: false, outcome: 'allow' }]);
+      }
+      expect(await codeOf(step(media, 'startAnalysis'))).toBe('DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED');
+      expect(
+        await codeOf(
+          inTx((tx) =>
+            app.commands.publishPreliminaryResult(tx, {
+              actor: worker,
+              operationId: newId(),
+              caseId: ready.caseId,
+              expectedVersion: result.version,
+              recommendationCode: 'TEST_RECOMMENDATION',
+            }),
+          ),
+        ),
+      ).toBe('DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED');
+      expect(await waiting()).toBe(2);
+      const routed = [
+        await route(media),
+        await route({ caseId: ready.caseId, version: result.version }),
+      ];
+      expect(routed.map((r) => r.data.status)).toEqual(['REVIEW_REQUIRED', 'REVIEW_REQUIRED']);
+    });
+
     test('a safety question without an answer at the first submit counts as unclear', async () => {
       const c = await processed(without('test_hazard_one'));
       expect(c.check.outcome).toBe('review');

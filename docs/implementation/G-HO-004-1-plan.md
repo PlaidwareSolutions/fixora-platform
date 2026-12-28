@@ -56,6 +56,7 @@ An answer is returned only to a reviewer of a case under review. The lists, the 
 6. **The owner and counsel (OD-W2-04): may a changed answer ever release a case?** Until that is decided it does not; only a person decides such a case.
 7. **The owner (OD-W2-04): an answer changed before the case is sent for the first time leaves no trace.** The household read the notice at the check before the camera; whether staff should know of the first answer is open.
 8. What an answer was before a change under an earlier release was not kept and cannot be read back.
+9. **Order of a release.** A question about a danger enters the set only when every instance of an older release is gone, and going back to an older release needs that question taken out of the set first. The set in force has no such question, so this release itself has no such order.
 
 ## 7. Tests
 
