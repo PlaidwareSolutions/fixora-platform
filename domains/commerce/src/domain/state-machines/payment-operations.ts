@@ -506,6 +506,24 @@ export function confirmAuthorizationRelease(
 }
 
 /**
+ * The provider refused the release, and its own record shows since that the hold is gone: it lapsed, or
+ * somebody cancelled it there. The caller proves that read, and that nothing ever said that the hold was
+ * charged, under the request's and the payment's lock.
+ */
+export function endRefusedRelease(
+  payment: Payment,
+  input: { readonly standing: Pick<ReleaseStanding, 'chargeRuledOut'> },
+): PaymentResult {
+  const operation = 'endRefusedRelease';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(isRecord(input.standing), operation, 'standing', 'an object');
+  const result = move(payment, operation);
+  if (!input.standing.chargeRuledOut) throw precondition('EARLIER_REQUEST_UNDECIDED');
+  return result;
+}
+
+/**
  * Takes the ask for the release back (the hold was never touched): the payment stands again where it
  * stood before, `CAPTURE_PENDING` once a charge was asked for. Only for a request that was never sent;
  * the caller proves that from the call's record, under the request's lock.

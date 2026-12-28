@@ -617,6 +617,7 @@ test('a hold that is being freed: no charge, the lost answer is asked for; once 
     resolution: null,
     resolved_at,
     reconciliation_item_id: itemId(1),
+    provider_read: null,
     provider_answer,
   };
   ps.payments = [

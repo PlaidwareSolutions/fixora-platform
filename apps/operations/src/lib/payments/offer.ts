@@ -44,7 +44,6 @@ export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequ
           ...payment.hold_release_request,
           command: 'ReleaseAuthorization',
           refund_id: null,
-          provider_read: null,
         },
       ]
     : payment.intents;

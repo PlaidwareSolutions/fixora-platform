@@ -34,6 +34,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'openDispute',
   'requestAuthorizationRelease',
   'confirmAuthorizationRelease',
+  'endRefusedRelease',
   'withdrawReleaseToHold',
   'withdrawReleaseToCharge',
 ] as const);
@@ -81,6 +82,8 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('AUTHORIZED', 'requestAuthorizationRelease', 'VOID_PENDING'),
     row('CAPTURE_PENDING', 'requestAuthorizationRelease', 'VOID_PENDING'),
     row('VOID_PENDING', 'confirmAuthorizationRelease', 'VOIDED'),
+    // the same arrow: the provider refused the release, and a person confirms a read that shows the hold gone
+    row('VOID_PENDING', 'endRefusedRelease', 'VOIDED'),
     // the way back, only while the request was never sent: the work was completed first, or the card may
     // have been charged. The payment stands again where it stood before the ask
     row('VOID_PENDING', 'withdrawReleaseToHold', 'AUTHORIZED'),
@@ -127,6 +130,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
     'ReleaseAuthorization',
     'ReconcilePayment',
   ]),
+  endRefusedRelease: Object.freeze(['ReconcilePayment']),
   withdrawReleaseToHold: Object.freeze(['ReleaseAuthorization', 'ReconcilePayment']),
   withdrawReleaseToCharge: Object.freeze(['ReleaseAuthorization', 'ReconcilePayment']),
 } satisfies Readonly<Record<PaymentOperation, readonly string[]>>);

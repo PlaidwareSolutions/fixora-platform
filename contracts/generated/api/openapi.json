@@ -60134,6 +60134,7 @@
               "resolution",
               "resolved_at",
               "reconciliation_item_id",
+              "provider_read",
               "provider_answer"
             ],
             "additionalProperties": false,
@@ -60173,6 +60174,37 @@
                   "null"
                 ],
                 "format": "uuid"
+              },
+              "provider_read": {
+                "description": "What the latest staff-asked read found once the provider had refused the request: DECLINED says that the hold is gone; null when none was made. It is not a result until a person confirms it by its id.",
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "id",
+                  "found",
+                  "read_at"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "found": {
+                    "type": "string",
+                    "enum": [
+                      "SUCCEEDED",
+                      "DECLINED",
+                      "NOTHING"
+                    ]
+                  },
+                  "read_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
               },
               "provider_answer": {
                 "$ref": "#/components/schemas/ProviderAnswer"
