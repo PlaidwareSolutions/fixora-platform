@@ -68,6 +68,8 @@ interface StoredSend {
 interface OwnedStore {
   list(ownerId: string): readonly StoredSend[];
   hasAny(): boolean;
+  /** A job's store names the send by its key; the appointment and offer stores name its owner. */
+  resolve(subjectId: string, keyOrOwner: string): void;
 }
 
 export interface SyncStores {
@@ -165,25 +167,45 @@ export interface UnconfirmedList {
   readonly others: boolean;
 }
 
+const subjectOf = (entry: StoredSend): string => entry.subjectId ?? entry.offerId ?? '';
+
+const itemKey = (store: StoreKind, entry: StoredSend): string => `${store}:${entry.idempotencyKey}`;
+
+const ownedOf = (stores: SyncStores): readonly [StoreKind, OwnedStore][] => [
+  ['finding', stores.finding],
+  ['scope', stores.scope],
+  ['scope_change', stores.scopeChange],
+  ['part', stores.part],
+  ['task', stores.task],
+  ['action', stores.action],
+  ['offer', stores.offer],
+];
+
+/**
+ * Removes one listed send of the owner from this device, whatever its screen still offers, so no
+ * stored send can stay for ever. It undoes nothing at Fixora. False when it was already gone (another
+ * tab got its answer), or is not this owner's.
+ */
+export function forgetUnconfirmed(stores: SyncStores, ownerId: string, key: string): boolean {
+  for (const [store, kept] of ownedOf(stores)) {
+    const entry = kept.list(ownerId).find((intent) => itemKey(store, intent) === key);
+    if (entry === undefined) continue;
+    const byOwner = store === 'action' || store === 'offer';
+    kept.resolve(subjectOf(entry), byOwner ? ownerId : entry.idempotencyKey);
+    return true;
+  }
+  return false;
+}
+
 /**
  * Every unresolved send of the owner on the device, oldest first, from all seven person-bound stores
  * (the appointment and offer stores are bound since FIX-TECH-OWNER-BIND; G-TECH-017-2 withdrawn).
  */
 export function unconfirmedOf(stores: SyncStores, ownerId: string | undefined): UnconfirmedList {
   const items: UnconfirmedItem[] = [];
-  const subjectOf = (entry: StoredSend): string => entry.subjectId ?? entry.offerId ?? '';
-  const owned: readonly [StoreKind, OwnedStore][] = [
-    ['finding', stores.finding],
-    ['scope', stores.scope],
-    ['scope_change', stores.scopeChange],
-    ['part', stores.part],
-    ['task', stores.task],
-    ['action', stores.action],
-    ['offer', stores.offer],
-  ];
   let hidden = false;
   let others = false;
-  for (const [store, kept] of owned) {
+  for (const [store, kept] of ownedOf(stores)) {
     // read before the owner's list (defensive: every list is read only since second review MINOR-1)
     const held = kept.hasAny();
     if (ownerId === undefined) {
@@ -195,7 +217,7 @@ export function unconfirmedOf(stores: SyncStores, ownerId: string | undefined): 
     for (const intent of own) {
       const subjectId = subjectOf(intent);
       items.push({
-        key: `${store}:${intent.idempotencyKey}`,
+        key: itemKey(store, intent),
         store,
         action: intent.action,
         label: labelOf(store, intent.action),

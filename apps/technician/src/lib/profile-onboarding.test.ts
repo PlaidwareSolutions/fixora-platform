@@ -10,6 +10,7 @@ import {
   PROFILE_ACTION_OPERATIONS,
   awaitsSubmit,
   beginStep,
+  dropFinishedSteps,
   resolvesStep,
   sendStep,
   settleStep,
@@ -233,5 +234,36 @@ describe('the stored intent of a step', () => {
     expect(beginStep(createActionIntentStore(storage), undefined, 'profile_start', 't1', 1)).toBe(
       undefined,
     );
+  });
+});
+
+describe('a stored step the fresh record shows to be over', () => {
+  const kept = (status: string, action: 'profile_start' | 'profile_submit', id = 't1') => {
+    const store = createActionIntentStore(memoryStorage(), { now: () => 1 });
+    beginStep(store, 'user-a', action, id, 1);
+    dropFinishedSteps(store, 'user-a', [technician(status, 3)] as never);
+    return store.list('user-a').length === 1;
+  };
+
+  it('a submit is dropped once the record no longer waits for it, and kept while it does', () => {
+    expect(kept('IDENTITY_PENDING', 'profile_submit')).toBe(false);
+    expect(kept('ACTIVE', 'profile_submit')).toBe(false);
+    expect(kept('PROFILE_STARTED', 'profile_submit')).toBe(true);
+    expect(kept('INVITED', 'profile_submit')).toBe(true);
+  });
+
+  it('a start is dropped once the record is started, and kept before', () => {
+    expect(kept('PROFILE_STARTED', 'profile_start')).toBe(false);
+    expect(kept('IDENTITY_PENDING', 'profile_start')).toBe(false);
+    expect(kept('INVITED', 'profile_start')).toBe(true);
+  });
+
+  it('nothing is dropped for another record, another person, or no owner', () => {
+    expect(kept('IDENTITY_PENDING', 'profile_submit', 't2')).toBe(true);
+    const store = createActionIntentStore(memoryStorage(), { now: () => 1 });
+    beginStep(store, 'user-a', 'profile_submit', 't1', 1);
+    dropFinishedSteps(store, 'user-b', [technician('ACTIVE', 3)] as never);
+    dropFinishedSteps(store, undefined, [technician('ACTIVE', 3)] as never);
+    expect(store.list('user-a')).toHaveLength(1);
   });
 });

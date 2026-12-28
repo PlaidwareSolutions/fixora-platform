@@ -550,3 +550,34 @@ test('profile start: a started record on a later visit offers the submit; a late
   await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
   await expect(page.getByRole('button', { name: 'Submit profile for review' })).toHaveCount(0);
 });
+
+test('profile submit: the answer is lost, the retry finds the account refused, then Fixora shows it submitted: nothing is left to check', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let status = 'PROFILE_STARTED';
+  await mockContext(page, { self: (route) => answer(route, 200, technician(status)) });
+  let lost = true;
+  const sent = await mockSteps(page, {
+    submit: (route) =>
+      lost ? route.abort('failed') : answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+  });
+  const stored = () =>
+    page.evaluate(() => localStorage.getItem('fixora.technician.action-intents.v1') ?? '');
+  await page.goto('/home');
+  await page.getByTestId('profile-submit').click();
+  await expect(page.locator('[data-state="profile_unconfirmed"]')).toBeVisible();
+  lost = false;
+  await page.getByTestId('profile-again').click();
+  await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+  // the refusal says nothing of the first try, so the send and its key are still kept
+  expect(await stored()).toContain('profile_submit');
+  expect(new Set(sent.map((s) => s.key)).size).toBe(1);
+  status = 'IDENTITY_PENDING';
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('technician-status-code')).toHaveText('IDENTITY_PENDING');
+  await expect.poll(stored).not.toContain('profile_submit');
+  await page.goto('/sync');
+  await expect(page.getByTestId('sync-empty')).toBeVisible();
+});

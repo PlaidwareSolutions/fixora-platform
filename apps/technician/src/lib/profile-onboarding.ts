@@ -30,6 +30,9 @@ type Renewal = SendSession;
 /** The status the server holds between the start and the submit (the Supply onboarding machine). */
 export const STARTED_STATUS: TechnicianResponse['status'] = 'PROFILE_STARTED';
 
+/** The status of a slot no one has started. */
+const UNCLAIMED_STATUS: TechnicianResponse['status'] = 'INVITED';
+
 /** Whether the server's record is waiting for the technician's own submit. */
 export function awaitsSubmit(technician: Pick<TechnicianResponse, 'status'>): boolean {
   return technician.status === STARTED_STATUS;
@@ -61,6 +64,31 @@ export function beginStep(
     begun = store.begin(subject, ownerId, action, payload);
   }
   return begun.kind === 'intent' ? begun.intent : undefined;
+}
+
+/**
+ * Drops the owner's stored steps the server's fresh record shows to be over: a submit of a record that
+ * no longer waits for one, a start of a record that is already this person's and started. Both answers
+ * may have been lost, and the screen then has no control left that would ask again. A step the server
+ * still offers, or says nothing about, is kept.
+ */
+export function dropFinishedSteps(
+  store: Pick<ActionIntentStore, 'list' | 'resolve'>,
+  ownerId: OwnerId,
+  mine: readonly Pick<TechnicianResponse, 'id' | 'status'>[],
+): void {
+  const kept = new Set(store.list(ownerId).map((intent) => intent.subjectId));
+  for (const technician of mine) {
+    const over: ProfileAction[] = [];
+    if (technician.status !== UNCLAIMED_STATUS) {
+      over.push('profile_start');
+      if (!awaitsSubmit(technician)) over.push('profile_submit');
+    }
+    for (const action of over) {
+      const subject = subjectOf(action, technician.id);
+      if (kept.has(subject)) store.resolve(subject, ownerId);
+    }
+  }
 }
 
 /** The send of one stored intent: the stored version goes out unchanged, with the stored key, on every retry. */

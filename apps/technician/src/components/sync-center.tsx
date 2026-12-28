@@ -25,6 +25,7 @@ import {
   restartRecords,
   roundOfSendNow,
   deviceSyncStores,
+  forgetUnconfirmed,
   lastTryWords,
   reviewOf,
   toReview,
@@ -68,6 +69,7 @@ export interface SyncSnapshot {
 /**
  * The result of the person's last action on this page. `not_sent`: Send now ran but sent nothing (no
  * owner could be read, or the session changed), review MINOR-3. `removed`: an answer was removed.
+ * `forgotten`: a kept send was dropped from this device.
  */
 export type SendState =
   | 'offline'
@@ -78,6 +80,7 @@ export type SendState =
   | 'nothing_left'
   | 'not_sent'
   | 'removed'
+  | 'forgotten'
   | undefined;
 
 export interface SyncHandlers {
@@ -86,6 +89,8 @@ export interface SyncHandlers {
   readonly askRemove: (operationId: string) => void;
   readonly cancelRemove: () => void;
   readonly remove: (operationId: string) => void;
+  /** Drops one kept send from this device (its list key); nothing is undone at Fixora. */
+  readonly forget: (key: string) => void;
   readonly checkAgain: () => void;
 }
 
@@ -168,13 +173,24 @@ function Waiting({
   );
 }
 
-function Unconfirmed({ list }: { readonly list: UnconfirmedList }) {
+function Unconfirmed({
+  list,
+  confirming,
+  handlers,
+  confirmRef,
+}: {
+  readonly list: UnconfirmedList;
+  readonly confirming: string | undefined;
+  readonly handlers: Pick<SyncHandlers, 'askRemove' | 'cancelRemove' | 'forget'>;
+  readonly confirmRef?: Ref<HTMLDivElement> | undefined;
+}) {
   return (
     <section aria-labelledby="sync-unconfirmed" data-testid="sync-unconfirmed">
       <h2 id="sync-unconfirmed">Sent, but not confirmed by Fixora</h2>
       <p>
         Fixora may or may not have these. The app never sends them again by itself: open each one
-        and use Check with Fixora, which sends the same request again and cannot do it twice.
+        and use Check with Fixora, which sends the same request again and cannot do it twice. If its
+        screen has nothing left to check, you can forget it here.
       </p>
       <ul className="rows">
         {list.items.map((item) => (
@@ -194,6 +210,45 @@ function Unconfirmed({ list }: { readonly list: UnconfirmedList }) {
                   Open it to check with Fixora
                 </Link>
               </>
+            )}{' '}
+            {confirming === item.key ? (
+              <div data-testid="sync-forget-confirm" tabIndex={-1} ref={confirmRef}>
+                <p>
+                  Forget it? This removes it from this device only. If Fixora already took it, it
+                  stays done, so look at its screen before you do it again.
+                </p>
+                <div className="actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handlers.forget(item.key);
+                    }}
+                    data-testid="sync-forget-yes"
+                  >
+                    Forget it
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet"
+                    onClick={handlers.cancelRemove}
+                    data-testid="sync-forget-no"
+                  >
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="quiet"
+                aria-label={`Forget it on this device: ${item.label}`}
+                onClick={() => {
+                  handlers.askRemove(item.key);
+                }}
+                data-testid="sync-forget"
+              >
+                Forget it on this device
+              </button>
             )}
           </li>
         ))}
@@ -496,7 +551,14 @@ export function SyncCenterView(props: SyncViewProps) {
           onSend={handlers.sendNow}
         />
       )}
-      {snapshot.unconfirmed.items.length === 0 ? null : <Unconfirmed list={snapshot.unconfirmed} />}
+      {snapshot.unconfirmed.items.length === 0 ? null : (
+        <Unconfirmed
+          list={snapshot.unconfirmed}
+          confirming={confirming}
+          handlers={handlers}
+          confirmRef={confirmRef}
+        />
+      )}
       {confirmed.length === 0 ? null : <Confirmed answers={confirmed} onRemove={handlers.remove} />}
       <button
         type="button"
@@ -522,7 +584,7 @@ export function toldText(told: SendState): string {
   )
     return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
-  if (told === 'removed') return resultText('removed');
+  if (told === 'removed' || told === 'forgotten') return resultText(told);
   return '';
 }
 
@@ -538,6 +600,8 @@ export function resultText(told: SendState): string {
   if (told === 'not_sent')
     return 'Nothing was sent. The app could not check with Fixora who is signed in. Use Check again when you are connected.';
   if (told === 'removed') return 'Removed from this list.';
+  if (told === 'forgotten')
+    return 'Forgotten on this device. If Fixora already took it, it stays done.';
   return '';
 }
 
@@ -629,10 +693,15 @@ export function SyncCenterScreen() {
     const ownerId = ownerRef.current;
     if (!mounted.current || ownerId === null) return;
     const answers = offline.replayer.answers();
-    setSnapshot(snapshotOf(stores, offline.queue, answers, ownerId));
+    const next = snapshotOf(stores, offline.queue, answers, ownerId);
+    setSnapshot(next);
     // the confirm state closes when what it names is gone
     setConfirming((c) =>
-      c !== undefined && !answers.some((a) => a.operationId === c) ? undefined : c,
+      c !== undefined &&
+      !answers.some((a) => a.operationId === c) &&
+      !next.unconfirmed.items.some((item) => item.key === c)
+        ? undefined
+        : c,
     );
   }, [offline, stores]);
 
@@ -775,6 +844,16 @@ export function SyncCenterScreen() {
       reporter.report({ kind: 'funnel', name: 'sync_answer_removed', route: ROUTE });
       setTold('removed');
       setActed((n) => n + 1);
+    },
+    forget: (key) => {
+      setConfirming(undefined);
+      const ownerId = ownerRef.current;
+      if (typeof ownerId === 'string' && forgetUnconfirmed(stores, ownerId, key)) {
+        reporter.report({ kind: 'funnel', name: 'sync_unconfirmed_forgotten', route: ROUTE });
+        setTold('forgotten');
+        setActed((n) => n + 1);
+      }
+      refresh();
     },
     checkAgain: () => {
       restartRecords({

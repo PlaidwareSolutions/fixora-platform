@@ -19,6 +19,7 @@ import {
   lastTryWords,
   reviewOf,
   toReview,
+  forgetUnconfirmed,
   unconfirmedOf,
   waitingOf,
 } from './sync-center';
@@ -49,11 +50,15 @@ const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
 };
-const none = { list: () => [], hasAny: () => false };
+const none = { list: () => [], hasAny: () => false, resolve: () => undefined };
 /** A person-bound store holding the given entries (of anyone). */
 const holding = (entries: JobIntent<string, unknown>[]) => ({
   list: (owner: string) => entries.filter((e) => e.ownerId === owner),
   hasAny: () => entries.length > 0,
+  resolve: (subjectId: string, key: string) => {
+    const at = entries.findIndex((e) => e.subjectId === subjectId && e.idempotencyKey === key);
+    if (at >= 0) entries.splice(at, 1);
+  },
 });
 const intent = (action: string, ownerId = A, createdAt = 10): JobIntent<string, unknown> => ({
   subjectId: REQUEST,
@@ -407,6 +412,7 @@ describe('second review MINOR-1, MINOR-2: another sign-in’s work and the order
         return held;
       },
       hasAny: () => held.length > 0,
+      resolve: () => undefined,
     };
   };
 
@@ -432,7 +438,11 @@ describe('second review MINOR-1, MINOR-2: another sign-in’s work and the order
   });
 
   it('with no owner known no store is listed at all, even one that ignores the owner', () => {
-    const ignoring = { list: () => [intent('record', A)], hasAny: () => true };
+    const ignoring = {
+      list: () => [intent('record', A)],
+      hasAny: () => true,
+      resolve: () => undefined,
+    };
     expect(unconfirmedOf(stores(deviceLike(), { part: ignoring }), undefined)).toEqual({
       items: [],
       hidden: true,
@@ -471,5 +481,54 @@ describe('second review MINOR-3: only the newest read applies; one re-read per r
     gate.away();
     gate.away();
     expect(gate.back()).toBe(true);
+  });
+});
+
+describe('a kept send can always be forgotten (no send stays on the device for ever)', () => {
+  const full = () => {
+    const storage = deviceLike();
+    const s = stores(storage, {
+      scope: holding([intent('confirm', A, 1)]),
+      scopeChange: holding([intent('request', A, 2)]),
+      part: holding([intent('record', A, 3)]),
+      task: holding([intent('record', A, 4), intent('record', B, 4)]),
+    });
+    s.finding.list(A);
+    createFindingIntentStore(storage, { now: () => 5, generateId: ids() }).begin(
+      REQUEST,
+      A,
+      WORK_ORDER,
+      'record',
+      BODY,
+    );
+    const actions = createActionIntentStore(storage, { now: () => 6, generateId: ids() });
+    actions.begin(`profile_submit:${TECH}`, A, 'profile_submit', { expected_version: 2 });
+    actions.begin(APPOINTMENT, A, 'cancel', {});
+    createIntentStore(storage, { now: () => 7, generateId: ids() }).begin(OFFER, A, 'accept');
+    return s;
+  };
+
+  it('every listed send of every store: that one goes, the others stay', () => {
+    const count = unconfirmedOf(full(), A).items.length;
+    expect(count).toBe(8);
+    for (let n = 0; n < count; n += 1) {
+      const s = full();
+      const keys = unconfirmedOf(s, A).items.map((i) => i.key);
+      expect(forgetUnconfirmed(s, A, keys[n] ?? '')).toBe(true);
+      expect(unconfirmedOf(s, A).items.map((i) => i.key)).toEqual(
+        keys.filter((_, index) => index !== n),
+      );
+    }
+  });
+
+  it('another person’s send, or one already gone, is not touched', () => {
+    const s = full();
+    const mine = unconfirmedOf(s, A).items;
+    const other = unconfirmedOf(s, B).items[0]?.key ?? '';
+    // both people's task entries share a key here: only the caller's own list is looked in
+    expect(forgetUnconfirmed(s, B, mine[0]?.key ?? '')).toBe(false);
+    expect(forgetUnconfirmed(s, A, 'task:gone')).toBe(false);
+    expect(other).not.toBe('');
+    expect(unconfirmedOf(s, A).items).toEqual(mine);
   });
 });

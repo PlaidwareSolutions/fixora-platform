@@ -282,6 +282,37 @@ for (const code of ['IDENTITY_ACCOUNT_RESTRICTED', 'API_ACTOR_NOT_REGISTERED'] a
   });
 }
 
+test('the account refused by a replay, the finding forgotten, the next reading fails: the earlier brief does not come back', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let down = false;
+  await mock(page, {
+    findings: (route) =>
+      down ? answer(route, 503, error('SERVICE_UNAVAILABLE')) : answer(route, 200, findingsBody()),
+    record: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+  });
+  await page.route('**/diagnostic-brief', (route) =>
+    down && route.request().method() === 'GET'
+      ? answer(route, 503, error('SERVICE_UNAVAILABLE'))
+      : route.fallback(),
+  );
+  await page.goto(`/jobs/${REQUEST}/findings`);
+  const brief = page.getByTestId('ai-hypothesis');
+  await expect(brief.getByTestId('ai-preliminary')).toBeVisible();
+  await queuedOffline(page, 'Written offline.');
+  await page.context().setOffline(false);
+  await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+  await expect(brief).toHaveCount(0);
+  down = true;
+  await page.getByTestId('finding-forget').click();
+  await expect(page.locator('[data-state="account_restricted"]')).toHaveCount(0);
+  await expect(brief.getByTestId('ai-failed')).toBeVisible();
+  await expect(brief.getByTestId('ai-preliminary')).toHaveCount(0);
+  expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
+});
+
 test('a second person signed in on the device never sees or sends the first person’s queued finding', async ({
   page,
   signInAs,

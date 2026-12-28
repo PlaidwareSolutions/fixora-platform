@@ -532,3 +532,49 @@ test('second review MINOR-1, MINOR-2: only another person’s finding send on th
   expect(await stored()).toBe(before);
   expect(sent).toEqual([]);
 });
+
+test('a kept send whose screen has nothing left to check can be forgotten: asked first, that one only, nothing sent', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const sent = writes(page);
+  await mock(page);
+  const kept = (subjectId: string, action: string, n: number) => ({
+    subjectId,
+    ownerId: OWNER,
+    action,
+    idempotencyKey: `bbbbbbbb-bbbb-4bbb-8bbb-00000000000${String(n)}`,
+    correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    payload: { expected_version: 1 },
+    createdAt: Date.now() - 60_000 + n,
+  });
+  await seed(page, {
+    'fixora.technician.action-intents.v1': {
+      version: 1,
+      intents: [
+        kept('profile_start:13131313-1313-4313-8313-131313131313', 'profile_start', 1),
+        kept(REQUEST, 'cancel', 2),
+      ],
+    },
+  });
+  await page.goto('/sync');
+  const items = page.getByTestId('sync-unconfirmed-item');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText('Starting your technician profile');
+  await items.nth(0).getByTestId('sync-forget').click();
+  await expect(page.getByTestId('sync-forget-confirm')).toBeFocused();
+  await checkAccessibility();
+  await page.getByTestId('sync-forget-no').click();
+  await expect(items).toHaveCount(2);
+  await items.nth(0).getByTestId('sync-forget').click();
+  await page.getByTestId('sync-forget-yes').click();
+  await expect(items).toHaveCount(1);
+  await expect(items.nth(0)).toContainText('Cancelling an appointment');
+  await expect(page.getByTestId('sync-result')).toBeFocused();
+  await expect(page.getByTestId('sync-result')).toContainText('If Fixora already took it');
+  await page.reload();
+  await expect(items).toHaveCount(1);
+  expect(sent).toEqual([]);
+});

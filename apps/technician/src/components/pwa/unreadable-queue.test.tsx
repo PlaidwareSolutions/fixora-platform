@@ -68,7 +68,7 @@ describe('an entry this build cannot read (final-tip review MINOR-1)', () => {
     const queue = createOfflineQueue(storageOf(JUNK));
     expect(queue.hasAny()).toBe(true);
     expect(queue.hasReadable()).toBe(false);
-    const none = { list: () => [], hasAny: () => false };
+    const none = { list: () => [], hasAny: () => false, resolve: () => undefined };
     const stores = {
       finding: none,
       scope: none,
@@ -95,6 +95,7 @@ describe('an entry this build cannot read (final-tip review MINOR-1)', () => {
           askRemove: noop,
           cancelRemove: noop,
           remove: noop,
+          forget: () => undefined,
           checkAgain: noop,
         }}
       />,

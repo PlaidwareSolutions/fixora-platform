@@ -922,6 +922,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     `findings-brief:${requestId}`,
   );
   const { retry: rereadBrief } = brief;
+  const [wasHidden, setWasHidden] = useState(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -1360,6 +1361,13 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     },
   };
 
+  // The brief read before the server stopped showing the job does not come back with the next screen,
+  // whatever that screen is (a failed read, too): it is read again, and only that answer is shown.
+  const hidden = hidesBrief(screen);
+  if (hidden !== wasHidden) {
+    setWasHidden(hidden);
+    if (!hidden) rereadBrief();
+  }
   const shown = besideBrief(screen, brief.result);
   return (
     <>

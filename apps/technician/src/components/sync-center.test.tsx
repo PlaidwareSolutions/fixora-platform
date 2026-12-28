@@ -29,6 +29,7 @@ const handlers = {
   askRemove: noop,
   cancelRemove: noop,
   remove: noop,
+  forget: noop,
   checkAgain: noop,
 };
 const operation: OfflineOperation = {
@@ -137,8 +138,8 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
     expect(toldText('offline')).toBe('This device is offline, so nothing was sent.');
   });
 
-  it('AC-1: an unconfirmed send is listed with its screen and never with a send control of its own', () => {
-    const out = render({
+  it('AC-1: an unconfirmed send is listed with its screen, never with a send control of its own, and can be forgotten after a confirmation', () => {
+    const over: Partial<SyncViewProps> = {
       snapshot: {
         ...EMPTY,
         unconfirmed: {
@@ -156,12 +157,21 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
           others: false,
         },
       },
-    });
+    };
+    const out = render(over);
     expect(out).toContain('Sent, but not confirmed by Fixora');
     expect(out).toContain('Rescheduling an appointment');
     expect(out).toContain('href="/schedule/x"');
     const group = /data-testid="sync-unconfirmed"[\s\S]*?<\/section>/.exec(out)?.[0] ?? '';
-    expect(group).not.toContain('<button');
+    // its only control drops it from the device
+    expect(group.match(/<button/g)).toHaveLength(1);
+    expect(group).toContain('data-testid="sync-forget"');
+    expect(group).not.toContain('data-testid="sync-forget-confirm"');
+    const asked = render({ ...over, confirming: 'action:k' });
+    expect(asked).toContain('data-testid="sync-forget-confirm"');
+    expect(asked).toContain('If Fixora already took it, it stays done');
+    expect(asked).not.toContain('data-testid="sync-forget"');
+    expect(toldText('forgotten')).toContain('If Fixora already took it, it stays done.');
   });
 
   it('no unsynced item hidden: with no owner known, it says the device holds work it cannot show', () => {
@@ -241,7 +251,7 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
 
   it('the snapshot keeps the owner’s answers only when the owner is known', () => {
     const queue = { list: () => [], hasAny: () => false, hasReadable: () => false };
-    const none = { list: () => [], hasAny: () => false };
+    const none = { list: () => [], hasAny: () => false, resolve: () => undefined };
     const stores = {
       finding: none,
       scope: none,

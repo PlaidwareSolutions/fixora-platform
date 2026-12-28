@@ -52,22 +52,40 @@ const SENDS: Readonly<Record<string, (outcome: never) => boolean>> = {
   'request a change': (o) => resolvesChange(settleRequest(o)),
   'rejection path': (o) => resolvesChange(settlePath(o)),
   completion: (o) => !retriesSameKey(settleCompletion(o, 'w')),
-  photo: (o) => FINAL.has(problemOf(o)?.problem ?? 'unknown'),
 };
+
+const ACCOUNT_ANSWERS: readonly [number, string][] = [
+  [403, 'IDENTITY_ACCOUNT_RESTRICTED'],
+  [403, 'IDENTITY_USER_ERASED'],
+  [403, 'API_ACTOR_NOT_REGISTERED'],
+  [503, 'AUTH_PROVIDER_UNAVAILABLE'],
+];
 
 describe.each(Object.keys(SENDS))('%s', (name) => {
   const gives = SENDS[name] as (outcome: never) => boolean;
 
-  it.each([
-    [403, 'IDENTITY_ACCOUNT_RESTRICTED'],
-    [403, 'IDENTITY_USER_ERASED'],
-    [403, 'API_ACTOR_NOT_REGISTERED'],
-    [503, 'AUTH_PROVIDER_UNAVAILABLE'],
-  ])('%s %s keeps the send and its key', (status, code) => {
+  it.each(ACCOUNT_ANSWERS)('%s %s keeps the send and its key', (status, code) => {
     expect(gives(answered(status, code))).toBe(false);
   });
 
   it('a refusal of the send itself still ends it', () => {
     expect(gives(answered(403, 'AUTH_FORBIDDEN'))).toBe(true);
+  });
+});
+
+/**
+ * A photo keeps no key: each "Try again" is a new upload (FIX-TECH-010 plan, F2). What an
+ * account answer must not do is end the photo, so "Try again" stays.
+ */
+describe('photo: can be tried again', () => {
+  const ended = (status: number, code: string): boolean =>
+    FINAL.has(problemOf(answered(status, code))?.problem ?? 'unknown');
+
+  it.each(ACCOUNT_ANSWERS)('after %s %s', (status, code) => {
+    expect(ended(status, code)).toBe(false);
+  });
+
+  it('but not after a refusal of the photo itself', () => {
+    expect(ended(403, 'AUTH_FORBIDDEN')).toBe(true);
   });
 });

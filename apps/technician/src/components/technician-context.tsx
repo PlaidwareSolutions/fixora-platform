@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { deviceActionIntentStore } from '../lib/action-intents';
 import { useServices } from '../lib/app-context';
 import {
   type TechnicianContext,
   type TechnicianProfile,
   loadTechnicianContext,
 } from '../lib/context';
-import { type ProfileAction, awaitsSubmit } from '../lib/profile-onboarding';
+import { type ProfileAction, awaitsSubmit, dropFinishedSteps } from '../lib/profile-onboarding';
 import type { AccountRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { ONBOARDING_PATH, copyFor, pathIndex } from '../lib/status-copy';
@@ -319,6 +320,16 @@ export function TechnicianContextScreen() {
     setRefused(undefined);
   }, []);
   const viewed = result.phase === 'success';
+  // a step whose answer was lost and that Fixora now shows as done leaves nothing to check
+  const fresh = result.phase === 'success' ? result.data : undefined;
+  useEffect(() => {
+    if (fresh?.kind !== 'profiles') return;
+    dropFinishedSteps(
+      deviceActionIntentStore(),
+      fresh.userId,
+      fresh.profiles.map((profile) => profile.technician),
+    );
+  }, [fresh]);
   useEffect(() => {
     if (viewed)
       reporter.report({ kind: 'funnel', name: 'technician_context_viewed', route: '/home' });
