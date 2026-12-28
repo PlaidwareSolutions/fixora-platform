@@ -21,6 +21,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import { type UserRefusal, userRefusalOf } from './refusals';
 
@@ -122,7 +123,7 @@ export function assignRole(
   userId: string,
   body: AssignRoleRequest,
 ): Promise<UsersResult<RoleAssignmentResponse>> {
-  return submit(deps, userRefusalOf, `${USERS_SCOPE}:assign:${userId}`, body, (intent) =>
+  return submitRepeatable(deps, userRefusalOf, `${USERS_SCOPE}:assign:${userId}`, body, (intent) =>
     deps.api.call('assignRole', { params: { userId }, body, ...keyed(intent) }),
   );
 }
@@ -152,7 +153,7 @@ export function proposeChange(
       ? { kind: 'assign' as const, user_id: proposal.userId, role_key: proposal.roleKey, reason }
       : { kind: 'revoke' as const, role_assignment_id: proposal.assignmentId, reason };
   const target = proposal.kind === 'assign' ? proposal.userId : proposal.assignmentId;
-  return submit(deps, userRefusalOf, `${USERS_SCOPE}:propose:${target}`, body, (intent) =>
+  return submitRepeatable(deps, userRefusalOf, `${USERS_SCOPE}:propose:${target}`, body, (intent) =>
     deps.api.call('proposeRoleChange', { body, ...keyed(intent) }),
   );
 }

@@ -1,4 +1,5 @@
 import type { OpsCaseCommandResponse } from '@fixora/api-client';
+import { repeatable } from '@fixora/staff-shell';
 
 import { existingCaseOf } from '../dispatch/case-link';
 import { UUID } from './bodies';
@@ -18,7 +19,8 @@ export const reviewCaseBody = (subject: CaseSubject, subjectId: string) =>
   ({ case_kind: CREDENTIAL_CASE_KIND, subject_type: subject, subject_id: subjectId }) as const;
 
 export interface ReviewCaseLink {
-  readonly how: 'opened' | 'existing';
+  /** `earlier`: a try of the same press had opened it; what holds of it now is in the case. */
+  readonly how: 'opened' | 'earlier' | 'existing';
   readonly caseId: string;
 }
 
@@ -32,17 +34,17 @@ export async function openReviewCase(
   const key = `${scope}:open-case`;
   let existing: string | undefined;
   let reference = '';
-  const answer = await submit<OpsCaseCommandResponse>(
-    deps,
+  const answer = await repeatable<OpsCaseCommandResponse, CredentialResult<OpsCaseCommandResponse>>(
+    deps.drafts,
     key,
-    body,
     (intent) => {
       reference = intent.correlationId;
       return deps.api.call('createOpsCase', { body, ...keyed(intent) });
     },
-    (failure) => {
-      existing = existingCaseOf(failure);
-    },
+    (send) =>
+      submit(deps, key, body, send, (failure) => {
+        existing = existingCaseOf(failure);
+      }),
   );
   if (answer.ok) {
     // the client does not check a success body: a case that is not an identifier is no link
@@ -50,7 +52,11 @@ export async function openReviewCase(
     if (typeof opened !== 'string' || !UUID.test(opened)) {
       return { ok: false, refusal: { id: 'case_not_opened', effect: 'keep', reference } };
     }
-    return { ok: true, data: { how: 'opened', caseId: opened }, replayed: answer.replayed };
+    return {
+      ok: true,
+      data: { how: answer.replayed ? 'earlier' : 'opened', caseId: opened },
+      replayed: answer.replayed,
+    };
   }
   if (existing !== undefined) {
     // an answer, so this submission is over: the next one has its own key

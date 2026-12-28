@@ -1,9 +1,10 @@
 'use client';
 
+import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
-import type { CommandDeps, CommandResult } from '../../lib/commands/command-api';
+import { type CommandDeps, type CommandResult, REPEATABLE } from '../../lib/commands/command-api';
 import type { Refusal } from '../../lib/commands/refusals';
 import { type ManagementOperation, isPowerAction } from '../../lib/commands/power-actions';
 import { type ActionReportNames, useAction } from '../../lib/commands/use-action';
@@ -95,13 +96,21 @@ export function Command<T, R extends Refusal<string>>({
       onConfirm={() => {
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onOutcome({ kind: 'done', ...done(data, replayed) });
+            const said = done(data, replayed);
+            context.onOutcome({
+              kind: 'done',
+              ...(replayed && REPEATABLE.has(operation)
+                ? { title: 'Already carried out', detail: CARRIED_OUT_BEFORE }
+                : said),
+            });
             context.refresh();
           },
           onRefusal: (refusal) => {
             context.onOutcome({ kind: 'refused', refusal });
             if (refusal.effect === 'second_factor') context.onBlock(refusal);
             else if (refusal.effect === 'refetch') context.refresh();
+            // the answer did not arrive: what holds now is read, not guessed
+            else if (refusal.effect === 'retry' && REPEATABLE.has(operation)) context.refresh();
             else if (refusal.effect === 'step_up') {
               notices.raise('recent_sign_in_required');
               session.markExpired();

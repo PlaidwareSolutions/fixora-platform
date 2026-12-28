@@ -15,6 +15,8 @@ import {
   runCommand,
 } from '@fixora/api-client';
 
+import { repeatable } from '@fixora/staff-shell';
+
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
 import type { ReviewDeps } from '../review/review-api';
@@ -141,6 +143,15 @@ const submit = <T>(
   send: (intent: Intent) => Promise<ApiResult<T>>,
 ): Promise<DispatchResult<T>> => submitCommand(deps, scope, body, send, dispatchRefusalOf);
 
+/** One of the steps the server takes only from the state it needs, so a second run is refused. */
+const step = <T>(
+  deps: DispatchDeps,
+  scope: string,
+  body: unknown,
+  send: (intent: Intent) => Promise<ApiResult<T>>,
+): Promise<DispatchResult<T>> =>
+  repeatable(deps.drafts, scope, send, (watched) => submit(deps, scope, body, watched));
+
 export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,
   correlationId: intent.correlationId,
@@ -155,7 +166,7 @@ export function startMatching(
   requestId: string,
 ): Promise<DispatchResult<ServiceRequestCommandResponse>> {
   const body = emptyBody();
-  return submit(deps, `${scope}:start-matching`, body, (intent) =>
+  return step(deps, `${scope}:start-matching`, body, (intent) =>
     deps.api.call('startMatching', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -166,7 +177,7 @@ export function generateCandidates(
   requestId: string,
 ): Promise<DispatchResult<MatchingResponse>> {
   const body = emptyBody();
-  return submit(deps, `${scope}:generate-candidates`, body, (intent) =>
+  return step(deps, `${scope}:generate-candidates`, body, (intent) =>
     deps.api.call('generateMatchCandidates', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -177,7 +188,7 @@ export function offerJob(
   requestId: string,
 ): Promise<DispatchResult<MatchingResponse>> {
   const body = emptyBody();
-  return submit(deps, `${scope}:offer`, body, (intent) =>
+  return step(deps, `${scope}:offer`, body, (intent) =>
     deps.api.call('offerJob', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -189,7 +200,7 @@ export function escalate(
   reasonCode: string,
 ): Promise<DispatchResult<ServiceRequestCommandResponse>> {
   const body = escalateBody(reasonCode);
-  return submit(deps, `${scope}:escalate`, body, (intent) =>
+  return step(deps, `${scope}:escalate`, body, (intent) =>
     deps.api.call('escalateManualDispatch', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -201,7 +212,7 @@ export function assignTechnician(
   technicianId: string,
 ): Promise<DispatchResult<AssignTechnicianResponse>> {
   const body = assignBody(technicianId);
-  return submit(deps, `${scope}:assign`, body, (intent) =>
+  return step(deps, `${scope}:assign`, body, (intent) =>
     deps.api.call('assignTechnician', { params: { requestId }, body, ...keyed(intent) }),
   );
 }

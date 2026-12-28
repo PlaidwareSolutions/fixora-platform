@@ -10,6 +10,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import { type FlagRefusal, flagRefusalOf } from './refusals';
 
@@ -51,8 +52,13 @@ export function proposeRollout(
     ...(proposal.kind === 'change' ? { rules: proposal.rules } : {}),
     reason,
   };
-  return submit(deps, flagRefusalOf, `${FLAGS_SCOPE}:propose:${flagKey}`, body, (intent) =>
-    deps.api.call('proposeFeatureFlagRollout', { params: { flagKey }, body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    flagRefusalOf,
+    `${FLAGS_SCOPE}:propose:${flagKey}`,
+    body,
+    (intent) =>
+      deps.api.call('proposeFeatureFlagRollout', { params: { flagKey }, body, ...keyed(intent) }),
   );
 }
 

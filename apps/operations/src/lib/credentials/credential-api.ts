@@ -26,6 +26,8 @@ import {
   runCommand,
 } from '@fixora/api-client';
 
+import { repeatable } from '@fixora/staff-shell';
+
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
 import type { ReviewDeps } from '../review/review-api';
@@ -475,8 +477,12 @@ export function placeBlock(
   reason: string,
 ): Promise<CredentialResult<EligibilityBlockResponse>> {
   const body = blockBody(subjectType, subjectId, reason);
-  return submit(deps, `${scope}:place-block:${subjectType}`, body, (intent) =>
-    deps.api.call('createEligibilityBlock', { body, ...keyed(intent) }),
+  const key = `${scope}:place-block:${subjectType}`;
+  return repeatable(
+    deps.drafts,
+    key,
+    (intent) => deps.api.call('createEligibilityBlock', { body, ...keyed(intent) }),
+    (send) => submit(deps, key, body, send),
   );
 }
 

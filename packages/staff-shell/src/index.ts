@@ -19,6 +19,7 @@ export { gate } from './gate.js';
 export type { GateOutcome, RetryKind, ScreenState } from './gate.js';
 export { createDraftStore } from './drafts.js';
 export type { DraftStore } from './drafts.js';
+export { CARRIED_OUT_BEFORE, repeatable } from './repeatable.js';
 export { createNoticeStore } from './notices.js';
 export type { NoticeName, NoticeStore } from './notices.js';
 export { consoleSink, createReporter, silentSink } from './reporting.js';

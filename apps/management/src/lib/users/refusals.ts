@@ -113,6 +113,10 @@ export function userRefusalOf(failure: ApiFailure): UserRefusal {
   const { details } = failure;
   if (refusal.id === 'request_invalid') return { ...refusal, fields: fieldsOf(details) };
   if (refusal.id === 'transition_not_allowed') {
+    // the role is held: a press again after a lost answer, or someone else gave it meanwhile
+    if (details.machine === 'role_assignment' && details.current_state === 'active') {
+      return { ...refusal, because: 'The account has this role already.' };
+    }
     const state = statusOf(has(details, 'current_state') ? details.current_state : undefined);
     return state === undefined
       ? refusal

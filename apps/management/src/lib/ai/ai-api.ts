@@ -16,6 +16,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import { costWords } from './cost';
 import { type Evidence, ofSet } from './evidence';
@@ -199,8 +200,12 @@ export function proposeAiRollout(
           expected_active_rollout_id: activeRolloutId,
           reason,
         };
-  return submit(deps, aiRefusalOf, `${AI_SCOPE}:propose:${proposal.kind}`, body, (intent) =>
-    deps.api.call('proposeAiRollout', { body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    aiRefusalOf,
+    `${AI_SCOPE}:propose:${proposal.kind}`,
+    body,
+    (intent) => deps.api.call('proposeAiRollout', { body, ...keyed(intent) }),
   );
 }
 

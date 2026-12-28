@@ -15,6 +15,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import type { EntitlementKey } from './entitlements';
 import { type EcosystemRefusal, ecosystemRefusalOf } from './refusals';
@@ -168,8 +169,13 @@ export function grantEntitlement(
   reasonCode: string,
 ): Promise<EcosystemResult<EntitlementV2Response>> {
   const body = { entitlement_key: entitlementKey, reason_code: reasonCode };
-  return submit(deps, ecosystemRefusalOf, `${PARTNERS_SCOPE}:grant:${partnerId}`, body, (intent) =>
-    deps.api.call('grantPartnerEntitlementV2', { params: { partnerId }, body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    ecosystemRefusalOf,
+    `${PARTNERS_SCOPE}:grant:${partnerId}`,
+    body,
+    (intent) =>
+      deps.api.call('grantPartnerEntitlementV2', { params: { partnerId }, body, ...keyed(intent) }),
   );
 }
 

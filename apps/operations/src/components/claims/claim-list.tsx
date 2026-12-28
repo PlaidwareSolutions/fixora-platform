@@ -19,6 +19,7 @@ import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
 import { shortRef } from '../review/labels';
 import { CheckedField, NOT_AN_IDENTIFIER } from '../checked-field';
+import { OpenedRecord, type OpenedNow, openedNow } from './opened-record';
 import { ClaimCommand } from './claim-forms';
 import { ClaimNotice } from './claim-notice';
 import { CLAIM_STATUS } from './labels';
@@ -71,7 +72,7 @@ function OpenClaimForm({
   readonly onOpened: () => void;
 }) {
   const deps = useClaimDeps();
-  const [opened, setOpened] = useState<string | undefined>(undefined);
+  const [opened, setOpened] = useState<OpenedNow | undefined>(undefined);
   const [workOrder, setWorkOrder] = useDraft(`${OPEN_SCOPE}:work-order`);
   const [incident, setIncident] = useDraft(`${OPEN_SCOPE}:incident`);
   const [notice, setNotice] = useState<ClaimRefusal | undefined>(undefined);
@@ -83,30 +84,31 @@ function OpenClaimForm({
       <h2 id="open-claim-title">Open a claim</h2>
       {notice === undefined ? null : <ClaimNotice refusal={notice} />}
       {opened === undefined ? null : (
-        <p className="way-on" data-testid="opened-claim">
-          <Link href={`/ops/claims/${encodeURIComponent(opened)}`}>
-            Open the new claim {shortRef(opened)}
-          </Link>
-        </p>
+        <OpenedRecord noun="claim" path="/ops/claims" opened={opened} />
       )}
       <ClaimCommand
         context={{
           onDone: () => undefined,
-          onRefetch: () => undefined,
+          onRefetch: onOpened,
           onBlock,
           onNotice: setNotice,
         }}
         id="claim-open"
+        readBack
         reportAs="open_claim"
         title="Open a claim on a work order"
         statement="This opens a claim of damage, injury or defective work on the work order, optionally naming one of its incidents. No category, amount or text is taken. While the claim is open, the payout of the work order is held (the placeholder rule: any open claim holds the payout); no block, suspension or notification follows."
         valid={isUuid(wo) && (inc === '' || isUuid(inc))}
         send={() => openClaim(deps, wo, inc)}
-        done={(data) => {
-          setWorkOrder('');
-          setIncident('');
+        done={(answer) => {
+          const next = openedNow(answer.record.claim_id, answer, CLAIM_STATUS, ['CLOSED']);
+          // closed since: what was typed stays, so confirming again opens a new one
+          if (next.earlier?.ended !== true) {
+            setWorkOrder('');
+            setIncident('');
+          }
           // a link, not a redirect: the person moves when they choose (no programmatic navigation)
-          setOpened(data.claim_id);
+          setOpened(next);
           onOpened();
           return 'The claim is open.';
         }}
