@@ -496,6 +496,8 @@ describe('the onboarding legs around the review (Part 2)', () => {
     const whole = panel('https://contractor.example.test');
     expect(whole).toContain(`value="https://contractor.example.test${path}"`);
     expect(whole).not.toContain('data-testid="invitation-path-only"');
+    // OD-SEC-H-S1-01: the server refuses the person who made the link
+    expect(whole).toContain('You made this link, so you cannot use it yourself.');
     const alone = panel(undefined);
     expect(alone).toContain(`value="${path}"`);
     expect(alone).toContain('must be opened on the contractor app');
