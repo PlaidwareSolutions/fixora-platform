@@ -39,6 +39,7 @@ import { ROUTES, briefPath } from '../lib/routes';
 import { type NewTime, loadNewTime, startsByDay, windowFor } from '../lib/visit-time';
 import { tradeText } from '../lib/visits';
 import { dayIn, zoneOf } from '../lib/zoned-time';
+import { isReplaced, stateNow, visitAfter } from '../lib/visit-now';
 import { useAhead } from '../lib/use-ahead';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateChip, WindowText } from './appointments';
@@ -238,6 +239,10 @@ function Result({
 const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
   rescheduled: 'Rescheduled. Fixora confirmed it.',
   cancelled: 'Cancelled. Fixora confirmed it.',
+  time_changed: 'The time of this visit was changed since',
+  visit_changed: 'This visit was changed since',
+  no_visit: 'This visit was changed since',
+  unread: 'We could not read the current visit',
   en_route: 'Marked en route. Fixora confirmed it.',
   arrived: 'Marked arrived. Fixora confirmed it.',
   not_allowed: 'Fixora does not allow that step now',
@@ -326,6 +331,44 @@ function SettledView({
             </p>
           </Result>
           <AppointmentCard appointment={settled.appointment} area={area} trade={trade} />
+          {BACK}
+        </>
+      );
+    case 'time_changed':
+    case 'visit_changed':
+      return (
+        <>
+          <Result kind={settled.kind} title={title} focusRef={focusRef}>
+            <p>
+              {settled.kind === 'time_changed' ? 'It is not at the time you asked for. ' : ''}
+              This is the appointment as Fixora now holds it. Nothing was sent again.
+            </p>
+          </Result>
+          <AppointmentCard appointment={settled.appointment} area={area} trade={trade} />
+          <ActionButtons appointment={settled.appointment} handlers={handlers} />
+          {BACK}
+        </>
+      );
+    case 'no_visit':
+      return (
+        <>
+          <Result kind="no_visit" title={title} focusRef={focusRef}>
+            <p>It was replaced, and this job has no visit set now.</p>
+          </Result>
+          {BACK}
+        </>
+      );
+    case 'unread':
+      return (
+        <>
+          <Result kind="unread" title={title} focusRef={focusRef}>
+            <p>Reload to see what Fixora holds now. Nothing is sent again.</p>
+            <p>
+              <button type="button" onClick={reload}>
+                Reload this appointment
+              </button>
+            </p>
+          </Result>
           {BACK}
         </>
       );
@@ -1154,6 +1197,23 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         }
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
+        // whatever the visit then shows, only an answer ends the stored send
+        const resolved = resolvesIntent(settled);
+        if (action === 'reschedule' || action === 'cancel') {
+          const answered =
+            settled.kind === 'rescheduled' || settled.kind === 'cancelled'
+              ? settled.appointment.id
+              : undefined;
+          if (answered !== undefined || settled.kind === 'unconfirmed') {
+            settled =
+              (await visitAfter(
+                api,
+                { action, appointmentId: appointment.id, payload: intent.payload },
+                answered,
+                createCorrelation().correlationId,
+              )) ?? settled;
+          }
+        }
         let current: AppointmentView | undefined = appointment;
         if (settled.kind === 'reread' || isProgressRefusal(settled)) {
           // a refusal or conflict: the server's state of the appointment decides what is shown, never a guess
@@ -1162,19 +1222,18 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
             appointment.id,
             createCorrelation().correlationId,
           );
-          current = again.ok ? again.data : undefined;
+          // a visit that was replaced is not the current one: that is looked up, or not shown
+          const now = again.ok
+            ? await stateNow(api, again.data, createCorrelation().correlationId)
+            : undefined;
+          current = typeof now === 'string' ? undefined : now;
           if (current !== undefined) appointmentRef.current = current;
           settled =
             settled.kind === 'reread'
               ? { kind: 'changed', appointment: current }
               : { kind: settled.kind as 'not_allowed' | 'precondition', appointment: current };
         }
-        if (
-          settled.kind === 'rescheduled' ||
-          settled.kind === 'cancelled' ||
-          settled.kind === 'en_route' ||
-          settled.kind === 'arrived'
-        ) {
+        if (settled.kind === 'en_route' || settled.kind === 'arrived') {
           // FIX-FUL-007: a command's answer names the state it produced but carries no allowance; the
           // technician's own read states what may be done next (a failed read keeps the answer)
           const again = await loadAppointment(
@@ -1186,13 +1245,15 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
-        if (resolvesIntent(settled)) store.resolve(appointment.id, ownerRef.current);
+        if (resolved) store.resolve(appointment.id, ownerRef.current);
         if (settled.kind === 'rescheduled') {
           appointmentRef.current = settled.appointment;
           reporter.report({ kind: 'funnel', name: 'appointment_reschedule_confirmed', route });
         } else if (settled.kind === 'cancelled') {
           appointmentRef.current = settled.appointment;
           reporter.report({ kind: 'funnel', name: 'appointment_cancel_confirmed', route });
+        } else if (settled.kind === 'time_changed' || settled.kind === 'visit_changed') {
+          appointmentRef.current = settled.appointment;
         } else if (settled.kind === 'en_route' || settled.kind === 'arrived') {
           appointmentRef.current = settled.appointment;
           reporter.report({ kind: 'funnel', name: `appointment_${settled.kind}_confirmed`, route });
@@ -1243,11 +1304,27 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         return;
       }
       ownerRef.current = owner.data;
-      const appointment = answer.data;
+      let appointment = answer.data;
+      // read again on request: when the opened visit was replaced, the current one is what is asked
+      // for. A stored send or a queued tap of the opened one comes first: it is said under that one
+      let first: Detail | undefined;
+      if (attempt > 0 && isReplaced(appointment)) {
+        const opened = loadedDetail(appointment, store, owner.data);
+        if (opened.phase === 'ready' && opened.dropped === undefined) {
+          const now = await stateNow(api, appointment, correlationId);
+          if (!isLive()) return;
+          if (typeof now === 'string') {
+            show({ phase: 'settled', appointment: undefined, settled: { kind: now } });
+            return;
+          }
+          appointment = now;
+        } else first = opened;
+      }
       appointmentRef.current = appointment;
       reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
       // FIX-TECH-016 Part 2: a Wave 4 queued tap is deleted here, never sent; nothing is sent on load
-      show(loadedDetail(appointment, store, owner.data));
+      if (first === undefined) show(loadedDetail(appointment, store, owner.data));
+      else show(first);
       // the area is the one thing the appointment does not carry: the assignment read states it
       const assignment = await loadAssignment(api, appointment.requestId, correlationId);
       // read through a function: `live` changes while the read is awaited

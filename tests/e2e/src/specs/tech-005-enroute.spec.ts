@@ -778,6 +778,29 @@ test.describe('FIX-TECH-016 Part 2: both taps refuse offline; nothing is queued 
     expect(posts).toHaveLength(1);
     expect(posts[0]?.key).not.toBe('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
   });
+
+  test('a queued tap of a visit that was replaced, read only on the second try, is still named', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let down = true;
+    await mock(page, {
+      one: (route) =>
+        down
+          ? answer(route, 500, error('INTERNAL_ERROR'))
+          : answer(route, 200, { data: read('RESCHEDULED', {}) }),
+    });
+    await seedWave4QueuedTap(page, 'en_route');
+    await page.goto(`/schedule/${APPT}`);
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await expect(retry).toBeVisible({ timeout: 30_000 });
+    down = false;
+    await retry.click();
+    await expect(page.getByTestId('queued-tap-dropped')).toContainText('It was not sent to Fixora');
+    expect(posts).toEqual([]);
+  });
 });
 
 test.describe('the navigation hand-off is a plain maps link, only when an address was sent', () => {

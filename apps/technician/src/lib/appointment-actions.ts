@@ -157,6 +157,14 @@ export function sendProgress(
 export type Settled =
   | { readonly kind: 'rescheduled'; readonly appointment: AppointmentView }
   | { readonly kind: 'cancelled'; readonly appointment: AppointmentView }
+  /** The visit is not at the time that was asked for: it was moved again since (`visit-now.ts`). */
+  | { readonly kind: 'time_changed'; readonly appointment: AppointmentView }
+  /** The visit was cancelled, closed or replaced since. */
+  | { readonly kind: 'visit_changed'; readonly appointment: AppointmentView }
+  /** The visit was replaced, and the job has none now. */
+  | { readonly kind: 'no_visit' }
+  /** The current visit could not be read, so nothing is said of it. */
+  | { readonly kind: 'unread' }
   | { readonly kind: 'en_route'; readonly appointment: AppointmentView }
   | { readonly kind: 'arrived'; readonly appointment: AppointmentView }
   /** `FULFILLMENT_INVALID_STATE_TRANSITION`: the server does not allow this step in the state it holds; the state is re-read. */

@@ -37,6 +37,7 @@ const CONTRACTOR = '33333333-3333-4333-8333-333333333333';
 const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
 const APPT = '77777777-7777-4777-8777-777777777777';
 const APPT2 = '78787878-7878-4878-8878-787878787878';
+const APPT3 = '79797979-7979-4979-8979-797979797979';
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const CORS = {
   'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
@@ -648,6 +649,213 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     for (const p of posts)
       expect(JSON.parse(p.body ?? '{}')).toEqual({ reason_code: 'SCHEDULING_CONFLICT' });
     expect(await storedIntents(page)).toEqual([]);
+  });
+
+  /** The job as the server lists it, with the visit it has now. */
+  async function serveNow(page: Page, current: () => string): Promise<void> {
+    await page.route(`${API_ORIGIN}/api/v1/technician/assignments*`, (route) =>
+      answer(route, 200, {
+        data: {
+          assignments: [
+            {
+              ...assignment(),
+              current_appointment_id: current(),
+              can_schedule: false,
+              arrival_window_minutes: null,
+              time_zone: null,
+            },
+          ],
+          next_after: null,
+        },
+      }),
+    );
+    await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT3}`, (route) =>
+      answer(route, 200, { data: read('CONFIRMED', ALLOW_BOTH, APPT3, '2030-02-03T16:00:00Z') }),
+    );
+  }
+
+  /**
+   * The server moves the visit to the time that is sent and the other side moves it again; the answer
+   * is lost while `net.up` is false, and the same key then gets the stored answer.
+   */
+  async function movedAgain(page: Page): Promise<{ posts: Posted[]; net: { up: boolean } }> {
+    const posts = recordPosts(page);
+    const net = { up: false };
+    let applied = false;
+    const mine = appointment('RESCHEDULED', {}, APPT2, '2030-02-01T16:00:00Z');
+    await mock(page, {
+      reschedule: (route) => {
+        applied = true;
+        return net.up
+          ? answer(route, 200, { data: { appointment: { ...mine, state: 'CONFIRMED' } } })
+          : route.abort('failed');
+      },
+    });
+    await serveNow(page, () => (applied ? APPT3 : APPT));
+    // `mock` answers a read of the opened visit with the last answer; the server keeps it as replaced
+    await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT}`, (route) =>
+      answer(route, 200, { data: read(applied ? 'RESCHEDULED' : 'SCHEDULED', ALLOW_BOTH) }),
+    );
+    await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT2}`, (route) =>
+      answer(route, 200, { data: { ...mine, allowed_actions: [] } }),
+    );
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('reschedule').click();
+    await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
+    await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+    return { posts, net };
+  }
+  const isShownNow = async (page: Page): Promise<void> => {
+    const now = page.locator('[data-state="time_changed"]');
+    await expect(now).toContainText('It is not at the time you asked for.');
+    await expect(now).toBeFocused();
+    await expect(page.getByTestId('appointment-window')).toContainText('Feb 3, 4:00 PM');
+    await expect(page.getByText('Fixora confirmed it')).toHaveCount(0);
+    await expect(page.getByTestId('reschedule')).toBeVisible();
+  };
+
+  test('a stored answer to a reschedule, and the visit was moved again since: the time it has now', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const { posts, net } = await movedAgain(page);
+    net.up = true;
+    await page.getByTestId('send-reschedule').click();
+    await isShownNow(page);
+    await checkAccessibility();
+    expect(posts).toHaveLength(1);
+    expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('the visit was moved again since, and it is moved once more: the send is for the visit shown, under a new key', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const { posts, net } = await movedAgain(page);
+    net.up = true;
+    await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT3}/reschedule`, (route) =>
+      route.request().method() === 'POST'
+        ? answer(route, 422, error('FULFILLMENT_RESCHEDULE_LIMIT'))
+        : route.fallback(),
+    );
+    await page.getByTestId('send-reschedule').click();
+    await isShownNow(page);
+    expect(posts).toHaveLength(1);
+    await page.getByTestId('reschedule').click();
+    await page.getByLabel('New start (UTC)').fill('2030-02-01T16:00');
+    await page.getByLabel('New end (UTC)').fill('2030-02-01T18:00');
+    expect(posts).toHaveLength(1);
+    await page.getByTestId('send-reschedule').click();
+    await expect(page.locator('[data-state="limit"]')).toBeVisible();
+    expect(posts.map((p) => p.path)).toEqual([
+      `/technician/appointments/${APPT}/reschedule`,
+      `/technician/appointments/${APPT3}/reschedule`,
+    ]);
+    expect(posts[1]?.key).not.toBe(posts[0]?.key);
+  });
+
+  test('the current visit cannot be read after an answer: no time is shown, and Reload looks it up', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const { posts, net } = await movedAgain(page);
+    net.up = true;
+    let down = true;
+    await page.route(`${API_ORIGIN}/api/v1/technician/assignments*`, (route) =>
+      down ? route.abort('failed') : route.fallback(),
+    );
+    await page.getByTestId('send-reschedule').click();
+    const unread = page.locator('[data-state="unread"]');
+    await expect(unread).toContainText('We could not read the current visit');
+    await expect(page.getByTestId('appointment')).toHaveCount(0);
+    await checkAccessibility();
+    down = false;
+    await unread.getByRole('button', { name: 'Reload this appointment' }).click();
+    await expect(page.getByTestId('appointment-window')).toContainText('Feb 3, 4:00 PM');
+    await expect(page.getByTestId('reschedule')).toBeVisible();
+    expect(posts).toHaveLength(1);
+  });
+
+  test('a refused move of a visit that was replaced: its current one is shown, not the replaced one', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let replaced = false;
+    await mock(page, {
+      one: (route) =>
+        answer(route, 200, { data: read(replaced ? 'RESCHEDULED' : 'SCHEDULED', ALLOW_BOTH) }),
+      cancel: (route) => {
+        replaced = true;
+        return answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION'));
+      },
+    });
+    await serveNow(page, () => APPT3);
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('cancel').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('send-cancel').click();
+    await expect(page.locator('[data-state="changed"]')).toContainText(
+      'Its current state is below.',
+    );
+    await expect(page.getByTestId('appointment-window')).toContainText('Feb 3, 4:00 PM');
+  });
+
+  test('no answer to a reschedule, and the current visit cannot be read: it stays "not confirmed"', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await movedAgain(page);
+    await page.route(`${API_ORIGIN}/api/v1/technician/assignments*`, (route) =>
+      route.abort('failed'),
+    );
+    await page.getByTestId('send-reschedule').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    await expect(page.getByTestId('check')).toBeVisible();
+    await expect(page.getByText('as Fixora now holds it')).toHaveCount(0);
+  });
+
+  test('no answer to a reschedule, and the visit was moved again since: it is read, and nothing more is sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const { posts } = await movedAgain(page);
+    await page.getByTestId('send-reschedule').click();
+    await isShownNow(page);
+    // the tries of that one press share a key, which stays stored: only an answer ends it
+    const sent = posts.length;
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(await storedIntents(page)).toHaveLength(1);
+    await page.waitForTimeout(1_000);
+    expect(posts).toHaveLength(sent);
+  });
+
+  test('a stored answer to a cancel, and another visit was set since: that visit is shown, not a cancellation', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+      cancel: (route) => answer(route, 200, { data: { appointment: appointment('CANCELLED') } }),
+    });
+    await serveNow(page, () => APPT3);
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('cancel').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('send-cancel').click();
+    await expect(page.locator('[data-state="visit_changed"]')).toContainText(
+      'This visit was changed since',
+    );
+    await expect(page.getByTestId('appointment-window')).toContainText('Feb 3, 4:00 PM');
+    await expect(page.getByText('Fixora confirmed it')).toHaveCount(0);
   });
 
   test('a reload with an unresolved intent shows "not confirmed" and sends nothing by itself', async ({
