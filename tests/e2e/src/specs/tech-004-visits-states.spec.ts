@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 
 import {
   FIXTURE_SESSION_KEY,
@@ -35,6 +35,17 @@ async function signIn(page: Page, token: string): Promise<void> {
     [FIXTURE_SESSION_KEY, token] as const,
   );
 }
+
+const APPOINTMENTS = '**/api/v1/technician/appointments';
+
+const restricted = (route: Route) =>
+  route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      error: { code: 'IDENTITY_ACCOUNT_RESTRICTED', message: 'x', retryable: false, details: {} },
+    }),
+  });
 
 /** From now on the server does not show the technician their job list. */
 const refuseJobs = (page: Page) =>
@@ -158,6 +169,57 @@ test.describe('the visits beside a slow or failing job list', () => {
     expect(file).toContain('SUMMARY:Fixora • Visit\r\n');
     expect(file).not.toContain('Plumbing');
   });
+
+  for (const [name, beside] of [
+    ['cannot be reached', (route: Route) => route.abort('connectionreset')],
+    ['answers', (route: Route) => route.continue()],
+  ] as const) {
+    test(`the account refused by the job list while the visit list ${name}: no visit stays, whichever lands last`, async ({
+      page,
+    }) => {
+      await signIn(page, visit.technician.token);
+      for (const [path, shown] of [
+        ['/schedule', 'open-appointment'],
+        ['/calendar', 'calendar-visit'],
+      ] as const) {
+        for (const last of ['jobs', 'visits'] as const) {
+          await page.goto(path);
+          await expect(page.getByTestId(shown)).toBeVisible();
+          await expect(page.locator('main')).toContainText('Plumbing');
+          let release = (): void => undefined;
+          const first = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          let landed = 0;
+          await page.route(JOBS, async (route) => {
+            if (last === 'jobs') await first;
+            await restricted(route);
+            landed += 1;
+          });
+          await page.route(APPOINTMENTS, async (route) => {
+            if (last === 'visits') await first;
+            await beside(route);
+            landed += 1;
+          });
+          await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+          await expect.poll(() => landed).toBe(1);
+          await page.waitForTimeout(200);
+          release();
+          await expect.poll(() => landed).toBe(2);
+          await expect(page.getByTestId(shown)).toHaveCount(0);
+          await page.waitForTimeout(200);
+          await expect(page.getByTestId(shown)).toHaveCount(0);
+          await expect(page.getByTestId('copy-visit')).toHaveCount(0);
+          await expect(page.locator('main')).not.toContainText('Plumbing');
+          // shown again by the server, shown again here
+          await page.unroute(JOBS);
+          await page.unroute(APPOINTMENTS);
+          await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+          await expect(page.getByTestId(shown)).toBeVisible();
+        }
+      }
+    });
+  }
 
   test('rescheduling closed and opened again while it reads: the first answer never fills the second', async ({
     page,

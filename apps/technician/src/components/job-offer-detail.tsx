@@ -591,6 +591,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   const [store] = useState<IntentStore>(() => deviceIntentStore());
   const live = useRef(true);
   const sendingRef = useRef(false);
+  /** "Check with Fixora" is reading the offer: a second tap asks nothing, so no older answer lands late. */
+  const checkingRef = useRef(false);
   const offerRef = useRef<DetailOffer | undefined>(undefined);
   /** FIX-TECH-OWNER-BIND: the signed-in person as the server names them; the owner of the stored response. */
   const ownerRef = useRef<string | undefined>(undefined);
@@ -673,14 +675,16 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   useEffect(() => {
     live.current = true;
     // read through a function: `live` changes while a read is awaited, which narrowing cannot see
-    const isLive = (): boolean => live.current;
+    // and `live` is shared by every attempt: an earlier attempt's late answer is not this one's
+    let mine = true;
+    const isLive = (): boolean => mine && live.current;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
         () => loadOffer(api, offerId, correlationId),
         isExpiredAnswer,
       );
-      if (!live.current) return;
+      if (!isLive()) return;
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
@@ -742,16 +746,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       } else if (offer.state === 'ACCEPTED') {
         // accepted already (this tab's earlier answer or the person's other device): the assignment
         // as the server reveals it, or the plain state when it cannot be read
-        show({
-          phase: 'settled',
-          offer,
-          settled: await settleAcceptedRead(api, offer, correlationId),
-        });
+        const settled = await settleAcceptedRead(api, offer, correlationId);
+        if (isLive()) show({ phase: 'settled', offer, settled });
       } else {
         show({ phase: 'settled', offer, settled: settleState(offer.state) });
       }
     })();
     return () => {
+      mine = false;
       live.current = false;
     };
   }, [api, session, reporter, offerId, attempt, run, show, store]);
@@ -827,12 +829,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     // "Check with Fixora": the offer is read again first; the stored response is sent with the SAME
     // key only if the server still offers it (review MAJOR-1), else the server's state is shown
     check: () => {
+      if (checkingRef.current) return;
       const offer = offerRef.current;
       const stored = offer === undefined ? undefined : store.get(offer.id, ownerRef.current);
       if (offer === undefined || stored === undefined || sendingRef.current) {
         setAttempt((n) => n + 1);
         return;
       }
+      checkingRef.current = true;
       void (async () => {
         const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
         // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
@@ -873,7 +877,9 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         } else {
           show({ phase: 'settled', offer: again.data, settled: settleState(again.data.state) });
         }
-      })();
+      })().finally(() => {
+        checkingRef.current = false;
+      });
     },
     reload: () => {
       show({ phase: 'loading' });

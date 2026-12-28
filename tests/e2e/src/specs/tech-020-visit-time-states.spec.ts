@@ -647,6 +647,21 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(posts).toEqual([]);
   });
 
+  test('the account refused by the read of the booked visits: nothing of the job is shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.route(`${API_ORIGIN}/api/v1/technician/appointments`, (route) =>
+      answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    );
+    await page.goto(`/jobs/${REQUEST}/visit-time`);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('visit-date')).toHaveCount(0);
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+  });
+
   test('times in the zone the server states, named; changing the day clears the start', async ({
     page,
     signInAs,

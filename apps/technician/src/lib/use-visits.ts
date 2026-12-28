@@ -13,7 +13,7 @@ import { type ScheduleAnswer, loadAppointments } from './appointments';
 import { loadMyJobs } from './jobs';
 import { POLL_INTERVAL_MS } from './offers';
 import { type Poller, createPoller } from './poller';
-import { isReadRefusal } from './refusal';
+import { accountRefusalOf, createRounds, isReadRefusal } from './refusal';
 import { isExpiredAnswer } from './use-load';
 import { type HeldJobs, NO_JOBS_YET, type VisitsAnswer, nextJobs, visitsOf } from './visits';
 
@@ -32,6 +32,7 @@ export interface VisitsRead {
 }
 
 interface Polled {
+  readonly round: number;
   readonly answer: ApiResult<ScheduleAnswer>;
   readonly correlationId: string;
 }
@@ -44,7 +45,8 @@ type Listed =
  * The visits, polled while the page is visible (the TECH-002 pattern), for the schedule and the
  * calendar. The appointments are shown as soon as they answer; the job list is read beside them and
  * added when it arrives. Its last good answer is kept, and said to be, when a later read of it fails;
- * it is dropped when the server refuses the list.
+ * it is dropped when the server refuses the list. A refusal of the account, heard by either read,
+ * takes both away.
  */
 export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
   const { api, session, reporter } = useServices();
@@ -62,7 +64,14 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
   useEffect(() => {
     let live = true;
     let reading = false;
-    const readJobs = async (correlationId: string): Promise<void> => {
+    const rounds = createRounds();
+    /** The account is refused: neither list, nor an answer still on its way, is shown any more. */
+    const refuseAccount = (state: ClientState, reference: string): void => {
+      rounds.refuse();
+      setJobs(NO_JOBS_YET);
+      setView({ phase: 'error', state, reference });
+    };
+    const readJobs = async (correlationId: string, round: number): Promise<void> => {
       if (reading) return;
       reading = true;
       try {
@@ -70,26 +79,40 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
           () => loadMyJobs(api, correlationId),
           isExpiredAnswer,
         );
-        if (live) setJobs((held) => nextJobs(held, own));
+        if (!live) return;
+        const refusal = accountRefusalOf(own);
+        if (refusal !== undefined) {
+          const { state, reference } = refusal;
+          reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+          refuseAccount(state, reference);
+        } else if (!rounds.isRefused(round)) setJobs((held) => nextJobs(held, own));
       } finally {
         reading = false;
       }
     };
     const load = async (): Promise<Polled> => {
       const { correlationId } = createCorrelation();
-      void readJobs(correlationId);
+      const round = rounds.begin();
+      void readJobs(correlationId, round);
       const answer = await session.withRenewal(
         () => loadAppointments(api, correlationId),
         isExpiredAnswer,
       );
-      return { answer, correlationId };
+      return { answer, correlationId, round };
     };
-    const apply = ({ answer, correlationId }: Polled): void => {
+    const apply = ({ answer, correlationId, round }: Polled): void => {
       const at = Date.now();
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
         setFailedAt(at);
+        const refusal = accountRefusalOf(answer);
+        if (refusal !== undefined) {
+          refuseAccount(refusal.state, refusal.reference);
+          return;
+        }
+        // the refusal already on the page says why there is nothing: a failure does not replace it
+        if (rounds.isRefused(round)) return;
         setView((current) =>
           current.phase === 'ready' && !isReadRefusal(state)
             ? current
@@ -97,6 +120,7 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
         );
         return;
       }
+      if (rounds.isRefused(round)) return;
       setFailedAt(null);
       setUpdatedAt(at);
       setView({ phase: 'ready', answer: answer.data });

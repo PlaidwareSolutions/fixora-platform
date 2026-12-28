@@ -41,7 +41,7 @@ import {
 } from '../lib/parts';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { isReadRefusal } from '../lib/refusal';
+import { accountRefusalOf, isReadRefusal } from '../lib/refusal';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
@@ -1382,6 +1382,11 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
           isExpiredAnswer,
         );
         if (!latest()) return;
+        const refusal = accountRefusalOf(listed);
+        if (refusal !== undefined) {
+          failed(refusal.state, refusal.reference);
+          return;
+        }
         equipment = listed.ok ? listed.data : { kind: 'failed' };
       }
       viewRef.current = view;

@@ -259,6 +259,26 @@ test.describe('"Fitted to" (mocked states)', () => {
     expect(Object.hasOwn(sentBody(posts[0]), 'equipment_id')).toBe(false);
   });
 
+  test('T-M-3b the account refused by the list alone: the parts read before it are not shown either', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let refused = false;
+    await mock(page, {
+      parts: (r) => answer(r, 200, partsBody({ parts: [part(P1)] })),
+      equipment: (r) =>
+        refused ? answer(r, 403, error('IDENTITY_ACCOUNT_RESTRICTED')) : answer(r, 200, MIXED),
+    });
+    await page.goto(`/jobs/${REQUEST}/parts`);
+    await expect(page.getByTestId('parts-list')).toBeVisible();
+    refused = true;
+    await page.getByTestId('parts-refresh').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('parts-list')).toHaveCount(0);
+    await expect(page.getByTestId('part-form')).toHaveCount(0);
+  });
+
   test('T-M-4 a 400 naming equipment_id: the copy names it, the words and the choice are kept, the parts and the list are read again', async ({
     page,
     signInAs,

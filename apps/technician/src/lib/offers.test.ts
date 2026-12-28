@@ -174,6 +174,15 @@ describe('offers that left the list (FIX-TECH-002 D3)', () => {
       ),
     ).toEqual({ kind: 'refused' });
   });
+  it('says when it is the account that is refused, not this offer only', async () => {
+    expect(
+      await loadClosedState(
+        reader({ getJobOffer: api(403, 'IDENTITY_ACCOUNT_RESTRICTED') }),
+        'o1',
+        'c',
+      ),
+    ).toMatchObject({ kind: 'account_refused', state: 'account_restricted' });
+  });
   it('indexes the copy by own keys only', () => {
     expect(closedCopy('__proto__')).toBe(CLOSED_FALLBACK);
     expect(closedCopy('constructor')).toBe(CLOSED_FALLBACK);

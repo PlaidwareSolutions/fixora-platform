@@ -246,6 +246,28 @@ test.describe('Findings (mocked states)', () => {
     expect(briefs).toBeGreaterThan(before);
   });
 
+  test('the account refused by the brief alone: the findings beside it are not shown; "Try again" reads both', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    let refused = true;
+    await page.route('**/diagnostic-brief', (route) =>
+      refused && route.request().method() === 'GET'
+        ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+        : route.fallback(),
+    );
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    await expect(page.getByTestId('findings-scope-link')).toHaveCount(0);
+    refused = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+  });
+
   test('a save refused and the job gone from the list: nothing of the brief stays, the words do', async ({
     page,
     signInAs,

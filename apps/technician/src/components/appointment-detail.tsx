@@ -13,6 +13,7 @@ import {
 } from '../lib/action-intents';
 import {
   CANCEL_REASONS,
+  type Done,
   type Settled,
   type WindowProposal,
   cancelPayload,
@@ -35,6 +36,7 @@ import { loadAssignment } from '../lib/offer-actions';
 import { createOpenings } from '../lib/openings';
 import { loadOwner, ownerAllows } from '../lib/owner';
 import { routeAppointmentTap } from '../lib/offline-taps';
+import { accountRefusalOf, isReadRefusal } from '../lib/refusal';
 import { ROUTES, briefPath } from '../lib/routes';
 import { type NewTime, loadNewTime, startsByDay, windowFor } from '../lib/visit-time';
 import { tradeText } from '../lib/visits';
@@ -252,6 +254,9 @@ const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
   failed: 'Fixora could not answer. See the message on the page.',
 });
 
+const NOT_SHOWN =
+  'Fixora is not showing you this visit any more, so nothing else about it is here. Contact your company or Fixora if you did not expect this.';
+
 /** The settled states, each in its own words; a code never gets a reason it does not prove. */
 function SettledView({
   settled,
@@ -274,6 +279,19 @@ function SettledView({
     ? (SETTLED_TITLES[settled.kind] ?? '')
     : '';
   switch (settled.kind) {
+    case 'done_not_shown':
+      return (
+        <>
+          <Result
+            kind={settled.kind}
+            title={SETTLED_TITLES[settled.done] ?? ''}
+            focusRef={focusRef}
+          >
+            <p>{NOT_SHOWN}</p>
+          </Result>
+          {BACK}
+        </>
+      );
     case 'en_route':
     case 'arrived':
       return (
@@ -447,6 +465,8 @@ const READING: Readonly<Record<NewTime['kind'], string>> = Object.freeze({
   choices: 'The times you can choose are on the page.',
   none: 'There is no other time to choose right now.',
   unknown: 'Type the new time in UTC.',
+  // never drawn: a refusal takes the whole visit off the page
+  refused: '',
 });
 
 /** What the persistent live region says for a state; empty while nothing has changed yet. */
@@ -460,6 +480,9 @@ export function announcementOf(detail: Detail): string {
       // the same words twice are not announced again: every other refusal ends in a no-break space
       return `${OFFLINE_TITLES[detail.action]}. Nothing was sent.${detail.seq % 2 === 0 ? '\u00a0' : ''}`;
     case 'settled':
+      if (detail.settled.kind === 'done_not_shown') {
+        return `${SETTLED_TITLES[detail.settled.done] ?? ''} Fixora is not showing you this visit any more.`;
+      }
       return Object.hasOwn(SETTLED_TITLES, detail.settled.kind)
         ? (SETTLED_TITLES[detail.settled.kind] ?? '')
         : '';
@@ -1012,6 +1035,15 @@ function DetailContent({
   );
 }
 
+/** The step an answer says was done, if it says so. */
+export const doneOf = (settled: Settled): Done | undefined =>
+  settled.kind === 'rescheduled' ||
+  settled.kind === 'cancelled' ||
+  settled.kind === 'en_route' ||
+  settled.kind === 'arrived'
+    ? settled.kind
+    : undefined;
+
 /** Buttons for exactly the actions the server's response allows; none when it states none. */
 export function ActionButtons({
   appointment,
@@ -1091,6 +1123,10 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const ownerRef = useRef<string | undefined>(undefined);
   /** FIX-TECH-016 review MINOR-2: refusals counted, so a repeated one is announced and focused again. */
   const refusalsRef = useRef(0);
+  /** A read beside the visit heard that the account is refused: a later answer brings nothing back. */
+  const refusedRef = useRef<
+    { readonly state: ClientState; readonly reference: string } | undefined
+  >(undefined);
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
   /** Each opening of the reschedule step; an older opening's times never fill a newer one. */
@@ -1102,6 +1138,18 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const show = useCallback((next: Detail) => {
     if (live.current) setDetail(next);
   }, []);
+
+  /** The account is refused: nothing of the visit stays, on the page or for a later answer. */
+  const refuse = useCallback(
+    (refusal: { readonly state: ClientState; readonly reference: string }) => {
+      refusedRef.current = refusal;
+      appointmentRef.current = undefined;
+      setArea(undefined);
+      setTrade(undefined);
+      show({ phase: 'error', ...refusal });
+    },
+    [show],
+  );
 
   /** Reads the visit again from the start: what an earlier read said of the job is not kept. */
   const startOver = useCallback(() => {
@@ -1155,6 +1203,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
         let current: AppointmentView | undefined = appointment;
+        /** The server refused to show the visit after the step: only that the step was done is said. */
+        let hidden = false;
         if (settled.kind === 'reread' || isProgressRefusal(settled)) {
           // a refusal or conflict: the server's state of the appointment decides what is shown, never a guess
           const again = await loadAppointment(
@@ -1183,6 +1233,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
             createCorrelation().correlationId,
           );
           if (again.ok) settled = { kind: settled.kind, appointment: again.data };
+          else hidden = isReadRefusal(classifyFailure(again.failure));
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
@@ -1197,7 +1248,19 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           appointmentRef.current = settled.appointment;
           reporter.report({ kind: 'funnel', name: `appointment_${settled.kind}_confirmed`, route });
         }
-        if (settled.kind === 'unconfirmed') {
+        const done = doneOf(settled);
+        if (done !== undefined && (hidden || refusedRef.current !== undefined)) {
+          appointmentRef.current = undefined;
+          setArea(undefined);
+          setTrade(undefined);
+          show({
+            phase: 'settled',
+            appointment: undefined,
+            settled: { kind: 'done_not_shown', done },
+          });
+        } else if (refusedRef.current !== undefined) {
+          show({ phase: 'error', ...refusedRef.current });
+        } else if (settled.kind === 'unconfirmed') {
           show({ phase: 'unconfirmed', appointment, action });
         } else {
           show({ phase: 'settled', appointment: current, settled });
@@ -1215,6 +1278,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     // `live` is shared by every attempt: an earlier attempt's late answer is not this one's
     let mine = true;
     const isLive = (): boolean => mine && live.current;
+    refusedRef.current = undefined;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
@@ -1252,6 +1316,18 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const assignment = await loadAssignment(api, appointment.requestId, correlationId);
       // read through a function: `live` changes while the read is awaited
       if (!isLive()) return;
+      const refusal = accountRefusalOf(assignment);
+      if (refusal !== undefined) {
+        reporter.report({
+          kind: 'error',
+          name: 'load_failed',
+          route,
+          state: refusal.state,
+          correlationId,
+        });
+        refuse(refusal);
+        return;
+      }
       setArea(assignment.ok ? assignment.data.postalCode : null);
       setTrade(assignment.ok ? assignment.data.tradeCode : undefined);
     })();
@@ -1259,7 +1335,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       mine = false;
       live.current = false;
     };
-  }, [api, session, reporter, appointmentId, attempt, show, store]);
+  }, [api, session, reporter, appointmentId, attempt, show, refuse, store]);
 
   // the controls that had focus are gone once a state replaces them: focus moves to the new state
   const focusKey = focusKeyOf(detail);
@@ -1319,6 +1395,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       ).then((newTime) => {
         // only the opening that asked takes the answer, never one opened after it
         if (!live.current || !isOpen()) return;
+        if (newTime.kind === 'refused') {
+          openings.close();
+          refuse({ state: newTime.state, reference: newTime.reference });
+          return;
+        }
         setDetail((held) =>
           held.phase === 'ready' &&
           held.form === 'reschedule' &&

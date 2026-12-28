@@ -497,3 +497,24 @@ describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows an
     expect(legacy.raw()).not.toContain(KEY);
   });
 });
+
+describe('a step done on a visit the server does not show any more', () => {
+  it.each([
+    ['rescheduled', 'Rescheduled.'],
+    ['cancelled', 'Cancelled.'],
+    ['en_route', 'Marked en route.'],
+    ['arrived', 'Marked arrived.'],
+  ] as const)('%s: confirmed, with nothing of the visit and no button', (done, title) => {
+    const detail: Detail = {
+      phase: 'settled',
+      appointment: undefined,
+      settled: { kind: 'done_not_shown', done },
+    };
+    const out = html(detail);
+    expect(out).toContain(`${title} Fixora confirmed it.`);
+    expect(out).toContain('Fixora is not showing you this visit any more');
+    expect(out).not.toMatch(/77406|<button|data-testid="appointment"/);
+    expect(announcementOf(detail)).toContain(`${title} Fixora confirmed it.`);
+    expect(takesFocus(detail)).toBe(true);
+  });
+});

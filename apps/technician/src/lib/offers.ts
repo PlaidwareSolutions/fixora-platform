@@ -1,11 +1,12 @@
 import {
   type ApiClient,
   type ApiResult,
+  type ClientState,
   type TechnicianOfferResponse,
   classifyFailure,
 } from '@fixora/api-client';
 
-import { isReadRefusal } from './refusal';
+import { accountRefusalOf, isReadRefusal } from './refusal';
 
 /**
  * The job-offer inbox derivation (FIX-TECH-002). Everything shown is what the server's offer
@@ -126,7 +127,9 @@ export type ClosedState =
   | { readonly kind: 'state'; readonly state: string }
   | { readonly kind: 'unreadable' }
   /** The server does not show the offer to the person any more. */
-  | { readonly kind: 'refused' };
+  | { readonly kind: 'refused' }
+  /** The account is refused: no offer is shown any more, not this one only. */
+  | { readonly kind: 'account_refused'; readonly state: ClientState; readonly reference: string };
 
 /** The closed state of an offer that was on screen and left the list, from `getJobOffer`. */
 export async function loadClosedState(
@@ -136,6 +139,8 @@ export async function loadClosedState(
 ): Promise<ClosedState> {
   const answer = await api.call('getJobOffer', { params: { offerId }, correlationId });
   if (answer.ok) return { kind: 'state', state: answer.data.state };
+  const refusal = accountRefusalOf(answer);
+  if (refusal !== undefined) return { kind: 'account_refused', ...refusal };
   return { kind: isReadRefusal(classifyFailure(answer.failure)) ? 'refused' : 'unreadable' };
 }
 

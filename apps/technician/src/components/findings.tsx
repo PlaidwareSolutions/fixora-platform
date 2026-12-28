@@ -37,11 +37,11 @@ import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/
 import type { ReplayResult } from '../lib/offline-replay';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
-import { isReadRefusal } from '../lib/refusal';
+import { isAccountRefusal, isReadRefusal } from '../lib/refusal';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
-import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import { type LoadState, isExpiredAnswer, useLoad } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
@@ -848,6 +848,15 @@ export const hidesBrief = (screen: Screen): boolean =>
   (screen.phase === 'absent' && screen.ended === true) ||
   (screen.phase === 'error' && isReadRefusal(screen.state));
 
+/**
+ * The brief is read beside the findings. When its read hears that the account is refused, that holds
+ * for the findings too, whatever they said a moment earlier; "Try again" reads both.
+ */
+export const besideBrief = (screen: Screen, brief: LoadState<BriefAnswer>): Screen =>
+  screen.phase !== 'error' && brief.phase === 'error' && isAccountRefusal(brief.state)
+    ? { phase: 'error', state: brief.state, reference: brief.failure.correlationId }
+    : screen;
+
 /** Whether an outcome replaced the controls and so should take focus. */
 export function takesFocus(outcome: Outcome | undefined): boolean {
   if (outcome === undefined) return false;
@@ -1318,10 +1327,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     },
   };
 
+  const shown = besideBrief(screen, brief.result);
   return (
     <>
       <FindingsBody
-        screen={screen}
+        screen={shown}
         draft={draft}
         outcome={outcome}
         handlers={handlers}
@@ -1330,7 +1340,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         inputRef={inputRef}
         refreshing={refreshing}
       />
-      {screen.phase === 'ready' && scopeHref !== undefined ? (
+      {shown.phase === 'ready' && scopeHref !== undefined ? (
         <p>
           {/* FIX-TECH-008 D-1: from the findings to the job's scope */}
           <Link href={scopeHref} data-testid="findings-scope-link">
@@ -1338,7 +1348,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           </Link>
         </p>
       ) : null}
-      {hidesBrief(screen) ? null : (
+      {hidesBrief(shown) ? null : (
         <AiHypothesis
           answer={brief.result.phase === 'success' ? brief.result.data : undefined}
           failed={brief.result.phase === 'error'}

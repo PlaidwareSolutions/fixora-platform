@@ -2,6 +2,7 @@ import {
   type ApiClient,
   type ApiResult,
   type AppointmentCommandResponse,
+  type ClientState,
   type CommandOutcome,
   type Intent,
   type RunCommandOptions,
@@ -14,6 +15,7 @@ import { type AppointmentView, loadAppointments, toView } from './appointments';
 import { loadAvailability } from './availability';
 import { loadTechnicianContext } from './context';
 import { type JobWindow, findMyJob } from './jobs';
+import { accountRefusalOf } from './refusal';
 import { type Zone, localDateKey, zoneOf } from './zoned-time';
 
 /**
@@ -307,7 +309,9 @@ export type NewTime =
       readonly reason: Exclude<Offer['kind'], 'starts'> | 'only_current';
     }
   /** A read failed or the server states no arrival length: the times are typed. */
-  | { readonly kind: 'unknown' };
+  | { readonly kind: 'unknown' }
+  /** The account is refused: nothing of the visit is shown any more. */
+  | { readonly kind: 'refused'; readonly state: ClientState; readonly reference: string };
 
 /** The choices, from what the server said. */
 export function newTimeOf(
@@ -342,14 +346,24 @@ export async function loadNewTime(
   correlationId: string,
   nowMs: () => number = Date.now,
 ): Promise<NewTime> {
+  const refused = (answer: ApiResult<unknown>): NewTime | undefined => {
+    const refusal = accountRefusalOf(answer);
+    return refusal === undefined ? undefined : { kind: 'refused', ...refusal };
+  };
   const found = await renewing(() => findMyJob(api, appointment.requestId, correlationId));
+  const noJob = refused(found);
+  if (noJob !== undefined) return noJob;
   if (!found.ok || found.data.kind !== 'found' || found.data.job.arrivalMinutes === null) {
     return { kind: 'unknown' };
   }
   const { job } = found.data;
   const own = await renewing(() => loadOwnAvailability(api, correlationId));
+  const noHours = refused(own);
+  if (noHours !== undefined) return noHours;
   if (!own.ok || own.data.kind === 'none') return { kind: 'unknown' };
   const mine = await loadAppointments(api, correlationId);
+  const noVisits = refused(mine);
+  if (noVisits !== undefined) return noVisits;
   return newTimeOf(
     appointment,
     job.windows,

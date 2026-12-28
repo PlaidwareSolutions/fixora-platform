@@ -153,12 +153,17 @@ export function sendProgress(
   );
 }
 
+/** The answers that say the step was done, each with the appointment as it then is. */
+export type Done = 'rescheduled' | 'cancelled' | 'en_route' | 'arrived';
+
 /** What the screen shows once the server has answered (or could not be reached). */
 export type Settled =
   | { readonly kind: 'rescheduled'; readonly appointment: AppointmentView }
   | { readonly kind: 'cancelled'; readonly appointment: AppointmentView }
   | { readonly kind: 'en_route'; readonly appointment: AppointmentView }
   | { readonly kind: 'arrived'; readonly appointment: AppointmentView }
+  /** The step was done, and the server does not show the visit to the person any more: nothing of it is kept. */
+  | { readonly kind: 'done_not_shown'; readonly done: Done }
   /** `FULFILLMENT_INVALID_STATE_TRANSITION`: the server does not allow this step in the state it holds; the state is re-read. */
   | { readonly kind: 'not_allowed'; readonly appointment?: AppointmentView | undefined }
   /** `FULFILLMENT_PRECONDITION_NOT_MET`: a condition the step depends on is not met; no condition is named. */

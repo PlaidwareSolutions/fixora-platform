@@ -98,4 +98,29 @@ describe('the times a visit can move to', () => {
     ).resolves.toEqual({ kind: 'unknown' });
     expect(call).toHaveBeenCalledTimes(1);
   });
+
+  it('a refusal of the account is said as one, never typed around', async () => {
+    const call = () =>
+      Promise.resolve({
+        ok: false,
+        failure: {
+          kind: 'api',
+          status: 403,
+          code: 'IDENTITY_ACCOUNT_RESTRICTED',
+          message: '',
+          retryable: false,
+          details: {},
+          correlationId: 'c',
+        },
+      });
+    await expect(
+      loadNewTime(
+        { call } as never,
+        (read) => read(),
+        mine,
+        'c',
+        () => NOW,
+      ),
+    ).resolves.toEqual({ kind: 'refused', state: 'account_restricted', reference: 'c' });
+  });
 });

@@ -10,6 +10,7 @@ import { loadAppointments } from '../lib/appointments';
 import { loadOwner, ownerAllows } from '../lib/owner';
 import { type JobView, findMyJob } from '../lib/jobs';
 import { ROUTES } from '../lib/routes';
+import { accountRefusalOf } from '../lib/refusal';
 import { isExpiredAnswer } from '../lib/use-load';
 import {
   type Offer,
@@ -1032,7 +1033,9 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   useEffect(() => {
     live.current = true;
     // read through a function: `live` changes while a read is awaited, which narrowing cannot see
-    const isLive = (): boolean => live.current;
+    // and `live` is shared by every attempt: an earlier attempt's late answer is not this one's
+    let mine = true;
+    const isLive = (): boolean => mine && live.current;
     const { correlationId } = createCorrelation();
     const notice = noticeRef.current;
     noticeRef.current = undefined;
@@ -1103,10 +1106,19 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       }
       // review m5: the technician's own live appointments hide clashing starts (a display hint only:
       // the server judges the overlap; a failed read hides nothing)
-      const mine = await loadAppointments(api, correlationId);
+      const booked = await loadAppointments(api, correlationId);
       if (!isLive()) return;
+      const refusal = accountRefusalOf(booked);
+      if (refusal !== undefined) {
+        const { state, reference } = refusal;
+        reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
+        show({ phase: 'error', state, reference });
+        return;
+      }
       const busy =
-        mine.ok && mine.data.kind === 'appointments' ? busyWindows(mine.data.appointments) : [];
+        booked.ok && booked.data.kind === 'appointments'
+          ? busyWindows(booked.data.appointments)
+          : [];
       const form: Extract<Visit, { phase: 'form' }> = {
         phase: 'form',
         job,
@@ -1122,6 +1134,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       show(form);
     })();
     return () => {
+      mine = false;
       live.current = false;
     };
   }, [api, session, reporter, requestId, attempt, show, store]);

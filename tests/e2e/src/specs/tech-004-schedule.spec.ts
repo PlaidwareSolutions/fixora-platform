@@ -737,6 +737,81 @@ test.describe('reschedule and cancel: only when the response allows, with the in
   });
 });
 
+test.describe('a visit the server does not show any more after a step', () => {
+  const CARD = /77406|Plumbing|Jan 5/;
+
+  for (const [code, status, kept] of [
+    ['FULFILLMENT_ACTOR_NOT_PERMITTED', 403, false],
+    ['IDENTITY_ACCOUNT_RESTRICTED', 403, false],
+    ['DATABASE_UNAVAILABLE', 503, true],
+  ] as const) {
+    test(`cancelled, then the read answers ${code}: the confirmation stays, the visit ${kept ? 'too' : 'does not'}`, async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      let cancelled = false;
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+        cancel: async (route) => {
+          cancelled = true;
+          await answer(route, 200, { data: { appointment: appointment('CANCELLED') } });
+        },
+      });
+      await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT}`, (route) =>
+        cancelled && route.request().method() === 'GET'
+          ? answer(route, status, error(code))
+          : route.fallback(),
+      );
+      await page.goto(`/schedule/${APPT}`);
+      await expect(page.getByTestId('appointment-trade')).toHaveText('Plumbing');
+      await page.getByTestId('cancel').click();
+      await page.getByLabel('I have a scheduling conflict').check();
+      await page.getByTestId('send-cancel').click();
+      const result = page.locator(`[data-state="${kept ? 'cancelled' : 'done_not_shown'}"]`);
+      await expect(result).toContainText('Cancelled. Fixora confirmed it.');
+      await expect(result).toBeFocused();
+      const main = await page.locator('main').innerText();
+      if (kept) expect(main).toMatch(CARD);
+      else {
+        expect(main).not.toMatch(CARD);
+        await expect(result).toContainText('Fixora is not showing you this visit any more');
+        await expect(page.getByTestId('live-region')).toContainText('Cancelled. Fixora confirmed');
+      }
+      expect(await storedIntents(page)).toEqual([]);
+      await checkAccessibility();
+    });
+  }
+
+  test('the account refused by a read beside the visit: the assignment, then the times to choose', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let refused = true;
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+      assignment: (route) =>
+        refused
+          ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+          : answer(route, 200, { data: assignment() }),
+    });
+    await page.route(`${API_ORIGIN}/api/v1/technician/assignments*`, (route) =>
+      answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+    );
+    await page.goto(`/schedule/${APPT}`);
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('appointment')).toHaveCount(0);
+    refused = false;
+    await page.reload();
+    await expect(page.getByTestId('appointment-trade')).toHaveText('Plumbing');
+    await page.getByTestId('reschedule').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    expect(await page.locator('main').innerText()).not.toMatch(CARD);
+  });
+});
+
 test.describe('G-OWNER-BIND-1: reschedule and cancel are not retried under another person after a renewal', () => {
   for (const action of ['reschedule', 'cancel'] as const) {
     test(`${action}: the send answers 401 and the renewal lands on another person: exactly one POST`, async ({

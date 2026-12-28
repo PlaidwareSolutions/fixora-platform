@@ -24,7 +24,7 @@ import {
   remainingText,
   vanished,
 } from '../lib/offers';
-import { isReadRefusal } from '../lib/refusal';
+import { accountRefusalOf, createRounds, isReadRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
@@ -204,6 +204,7 @@ type Phase =
 interface Polled {
   readonly answer: ApiResult<OfferInbox>;
   readonly correlationId: string;
+  readonly round: number;
   /** The server refused the list, though the read that explains the refusal failed. */
   readonly refused?: boolean;
 }
@@ -252,8 +253,10 @@ export function JobOffersScreen() {
 
   // first load, polling while visible, refetch when the page becomes visible again
   useEffect(() => {
+    const rounds = createRounds();
     const load = async (): Promise<Polled> => {
       const { correlationId } = createCorrelation();
+      const round = rounds.begin();
       const answer = await session.withRenewal(
         () => loadOffers(api, correlationId),
         isExpiredAnswer,
@@ -267,18 +270,23 @@ export function JobOffersScreen() {
           if (ctx.ok) contextRef.current = ctx.data;
           // a refusal we cannot explain is not "no technician profile": the self read failed, so
           // the whole answer is a failure (an outage, a timeout or an expired session)
-          else if (refused && contextRef.current === undefined)
-            return { answer: ctx, correlationId, refused: true };
+          else if (
+            (refused && contextRef.current === undefined) ||
+            accountRefusalOf(ctx) !== undefined
+          )
+            return { answer: ctx, correlationId, round, refused: true };
         }
       }
-      return { answer, correlationId };
+      return { answer, correlationId, round };
     };
     /** A refused list takes every offer shown off the page, the ones that had closed included. */
     const forget = (): void => {
       shown.current = [];
       setGone([]);
     };
-    const apply = ({ answer, correlationId, refused = false }: Polled): void => {
+    const apply = ({ answer, correlationId, round, refused = false }: Polled): void => {
+      // the account was refused after this was asked: what it says of the offers is not shown
+      if (rounds.isRefused(round)) return;
       const at = Date.now();
       setNowMs(at);
       if (!answer.ok) {
@@ -320,6 +328,12 @@ export function JobOffersScreen() {
         for (const offer of left) {
           void loadClosedState(api, offer.id, correlationId).then((closed) => {
             if (!pollerRef.current?.isLive()) return;
+            if (closed.kind === 'account_refused') {
+              rounds.refuse();
+              forget();
+              setView({ phase: 'error', state: closed.state, reference: closed.reference });
+              return;
+            }
             setGone((previous) =>
               closed.kind === 'refused'
                 ? previous.filter((p) => p.offer.id !== offer.id)

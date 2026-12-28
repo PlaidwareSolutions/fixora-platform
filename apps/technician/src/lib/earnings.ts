@@ -1,5 +1,7 @@
 import type { ApiClient, ApiResult, ClientState } from '@fixora/api-client';
 
+import { isAccountRefusal } from './refusal';
+
 /**
  * The technician's earnings (FIX-TECH-013 plan D-2, D-8 to D-12). One server read per company the
  * person works for (`getMyEarnings`): the jobs the person completed there and the state of every
@@ -125,7 +127,7 @@ export function isEarningsRefusal(state: ClientState): boolean {
     state === 'forbidden' ||
     state === 'not_found' ||
     state === 'session_expired' ||
-    state === 'account_restricted'
+    isAccountRefusal(state)
   );
 }
 

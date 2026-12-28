@@ -360,6 +360,49 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(posts).toHaveLength(sent);
   });
 
+  test('"Check with Fixora" tapped twice asks once, so an older answer never lands after a refusal', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    let mode: 'shown' | 'held' | 'refused' = 'shown';
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await mockDetail(page, {
+      read: async (route) => {
+        reads += 1;
+        if (mode === 'shown') return answer(route, 200, { data: offer() });
+        if (mode === 'refused') return answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        // the first tap's read is held and then fails; a second one would be refused meanwhile
+        mode = 'refused';
+        await gate;
+        return route.abort('connectionreset');
+      },
+      decline: (route) => route.abort('connectionreset'),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('decline').click();
+    await page.getByRole('button', { name: 'Confirm decline' }).click();
+    const check = page.getByRole('button', { name: 'Check with Fixora' });
+    await expect(check).toBeVisible();
+    const before = reads;
+    mode = 'held';
+    await check.dblclick();
+    await expect.poll(() => reads).toBe(before + 1);
+    await page.waitForTimeout(500);
+    expect(reads).toBe(before + 1);
+    release();
+    // the read that failed is over: the next tap asks again, and is refused for good
+    await expect(async () => {
+      if (await check.isVisible()) await check.click();
+      await expect(page.locator('[data-state="forbidden"]')).toBeVisible({ timeout: 500 });
+    }).toPass();
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+  });
+
   test('FIX-TECH-OWNER-BIND review MINOR-1: the server names another person at "Check with Fixora": nothing is sent, and the stored response is not shown again', async ({
     page,
     signInAs,

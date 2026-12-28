@@ -457,3 +457,26 @@ test('responsive: a narrow screen has no horizontal scroll', async ({ page, sign
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test('the account refused by the read of an offer that left the list: no other offer stays either', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let lists = 0;
+  await mockInbox(page, {
+    list: (route) => {
+      lists += 1;
+      const offers = lists === 1 ? [offer('o-1', 60), offer('o-2', 60)] : [offer('o-1', 60)];
+      return answer(route, 200, { data: { offers } });
+    },
+    one: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+  });
+  await page.goto('/offers');
+  await expect(page.getByTestId('offer-list').getByRole('article')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+  await expect(page.getByTestId('offer-list')).toHaveCount(0);
+  await expect(page.getByTestId('gone-list')).toHaveCount(0);
+  expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+});

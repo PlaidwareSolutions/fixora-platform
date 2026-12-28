@@ -1,6 +1,6 @@
 'use client';
 
-import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
@@ -18,6 +18,7 @@ import {
   watchConnectivity,
   isEarningsRefusal,
 } from '../lib/earnings';
+import { accountRefusalOf } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
@@ -172,13 +173,21 @@ export function EarningsBody({
   );
 }
 
+interface AccountRefusal {
+  readonly state: ClientState;
+  readonly reference: string;
+}
+
 /** One company's earnings: read on open, on reconnect and by hand; the last good answer in memory. */
 export function EarningsPanel({
   contractorId,
   contractorName,
+  onRefused,
 }: {
   readonly contractorId: string;
   readonly contractorName: string | undefined;
+  /** The account is refused: no company's list is shown any more, not this one only. */
+  readonly onRefused: (refusal: AccountRefusal) => void;
 }) {
   const { api, session, reporter } = useServices();
   // each read is one attempt; only the answer of the latest attempt applies (an older answer that
@@ -216,11 +225,13 @@ export function EarningsPanel({
           attempt,
           read: { phase: 'error', state, correlationId: answer.failure.correlationId },
         });
+        const refusal = accountRefusalOf(answer);
+        if (refusal !== undefined) onRefused(refusal);
       });
     return () => {
       live = false;
     };
-  }, [api, session, reporter, contractorId, attempt]);
+  }, [api, session, reporter, contractorId, attempt, onRefused]);
 
   // D-11: a reconnect re-reads (a read only); going offline marks the list on screen stale
   useEffect(
@@ -290,6 +301,20 @@ export function EarningsScreen() {
     (correlationId) => loadTechnicianContext(api, correlationId),
     'earnings-context',
   );
+  const [refused, setRefused] = useState<AccountRefusal>();
+  if (refused !== undefined) {
+    return (
+      <StateView
+        state={refused.state}
+        reference={refused.reference}
+        onRetry={() => {
+          setRefused(undefined);
+          retry();
+        }}
+        alwaysRetry
+      />
+    );
+  }
   if (result.phase === 'loading') return <StateView state="loading" />;
   if (result.phase === 'error') {
     return (
@@ -314,6 +339,7 @@ export function EarningsScreen() {
           key={profile.technician.id}
           contractorId={profile.technician.contractor_id}
           contractorName={profile.contractorName}
+          onRefused={setRefused}
         />
       ))}
       <p>
