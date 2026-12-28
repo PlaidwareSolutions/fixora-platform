@@ -553,6 +553,20 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       ]);
     });
 
+    test('staff ended the visit after the start and sent somebody else: the hold of the first job is decided the same way', async () => {
+      // the work order is not cancelled yet: the job was only taken back from the company
+      const of = await held();
+      scope(of.job, { workOrderState: 'IN_PROGRESS', workStart: 'STARTED' });
+      world.assignmentEnds.set(of.job.serviceRequestId, 'STAFF_TAKEOVER');
+      await check();
+      expect(await itemsOf(of.paymentId)).toContain('HOLD_NOT_RELEASED');
+      await propose(of, 3_000n);
+      const asked = followUpOf(await confirm(of));
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_1', usd(3_000n)));
+      expect(await app.providerCalls.advance(asked)).toMatchObject({ kind: 'APPLIED' });
+      expect(await itemsOf(of.paymentId)).toEqual([]);
+    });
+
     test('never above the hold, nor above the price the homeowner approved; zero is not a charge; all of it is', async () => {
       const of = await kept();
       const { amountMinor } = of.job.price;

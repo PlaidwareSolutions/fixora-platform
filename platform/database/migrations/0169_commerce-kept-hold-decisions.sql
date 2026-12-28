@@ -259,6 +259,12 @@ ALTER TABLE commerce.platform_fees
       basis_minor)
     REFERENCES commerce.payment_authorizations (id, payment_id, currency, scope_version_id,
       amount_minor),
+  -- unchanged; made again only so that a wrong price is still answered by the key of the price: keys are
+  -- checked in the order they were made
+  DROP CONSTRAINT platform_fees_capture_fkey,
+  ADD CONSTRAINT platform_fees_capture_fkey
+    FOREIGN KEY (payment_capture_id, payment_id, currency, basis_minor)
+    REFERENCES commerce.payment_captures (id, payment_id, currency, amount_minor),
   -- a decided charge: exactly the amount, the hold and the scope version that were decided
   ADD CONSTRAINT platform_fees_kept_hold_charge_fkey
     FOREIGN KEY (kept_hold_charge_id, payment_id, currency, payment_authorization_id,
