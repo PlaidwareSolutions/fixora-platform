@@ -2862,6 +2862,7 @@ export type EndVisitUnderWayRequest = {
   readonly expected_version: number;
   readonly next_step: "REPLACE" | "CLOSE";
   readonly reason_code: string;
+  readonly work_started_seen?: boolean;
 };
 
 /** The request as it now is, the assignment that ended, the ids of the visits that were cancelled and the checks that could not be made and were passed over for safety (empty in every other case). */
@@ -2879,7 +2880,7 @@ export type VisitsForStaffResponse = {
   readonly not_read: ReadonlyArray<"TECHNICIAN_STATUS" | "WORK_STATE" | "MORE_JOBS" | "MORE_NOT_CHECKED">;
 };
 
-/** One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet. */
+/** One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. END_VISIT_WORK_STARTED: the work has started; endVisitUnderWay with work_started_seen true ends the visit. */
 export type VisitForStaffResponse = {
   readonly service_request_id: string;
   readonly state: string;
@@ -2888,8 +2889,8 @@ export type VisitForStaffResponse = {
   readonly trade_code: string;
   readonly visit_state: string | null;
   readonly technician_active: boolean | null;
-  readonly work: "NOT_STARTED" | "STARTED" | "STOP_CONFIRMED" | "NOT_KNOWN";
-  readonly step: "TAKE_OVER" | "END_VISIT_REPLACE" | "END_VISIT_CLOSE" | "READ_AGAIN" | "NO_STEP_YET";
+  readonly work: "NOT_STARTED" | "STARTED" | "STOP_CONFIRMED" | "COMPLETED" | "NOT_KNOWN";
+  readonly step: "TAKE_OVER" | "END_VISIT_REPLACE" | "END_VISIT_CLOSE" | "END_VISIT_WORK_STARTED" | "READ_AGAIN";
 };
 
 /** A visit that was ended for safety without one check. ended_by_you: another person has to look at it. */

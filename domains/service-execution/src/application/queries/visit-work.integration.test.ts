@@ -102,6 +102,10 @@ describe('G-FUL-002-1: workOfRequests', () => {
       { assignmentId: one.assignmentId, work: 'NOT_STARTED' },
       { assignmentId: two.assignmentId, work: 'STARTED' },
     ]);
+    for (const state of ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'] as const) {
+      await setState(two.id, state);
+      expect(await workOf(two), state).toBe('COMPLETED');
+    }
     expect(await read()([newId()])).toEqual([]);
     expect(await read()([])).toEqual([]);
   });

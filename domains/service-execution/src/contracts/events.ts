@@ -1,7 +1,7 @@
 /**
  * @fixora/domain-service-execution - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
- * The sixteen canonical events Service Execution publishes (FIX-SVC-004, plan sections 3 and 4;
+ * The seventeen canonical events Service Execution publishes (FIX-SVC-004, plan sections 3 and 4;
  * `WORK_ORDER_CANCELLED` by G-COM-004-1 step 1): their identities, producer and aggregate types, and the TypeScript shapes of their registered payloads,
  * which live in `@fixora/event-types` and are re-exported here so both paths agree. The
  * machine-readable contracts are `contracts/events/service-execution/*.v1.schema.json`, registered in
@@ -32,6 +32,7 @@ export type {
   WorkCompletedPayloadV1,
   WorkOrderAcceptedPayloadV1,
   WorkOrderCancelledPayloadV1,
+  WorkStoppedUnfinishedPayloadV1,
   WorkOrderClosedPayloadV1,
   WorkOrderCreatedPayloadV1,
   WorkStartedPayloadV1,
@@ -82,6 +83,8 @@ export const SERVICE_OUTCOME_RECORDED = identity('SERVICE_OUTCOME_RECORDED');
 export const WORK_ORDER_CLOSED = identity('WORK_ORDER_CLOSED');
 /** G-COM-004-1 step 1 (owner decision 2026-12-24): published on every path into `CANCELLED`. */
 export const WORK_ORDER_CANCELLED = identity('WORK_ORDER_CANCELLED');
+/** G-FUL-002-1 step 3: published once for each work order whose started work stopped unfinished. */
+export const WORK_STOPPED_UNFINISHED = identity('WORK_STOPPED_UNFINISHED');
 
 /** The events of specification section 9, in its order, at the version each is published. */
 export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
@@ -101,6 +104,7 @@ export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   SERVICE_OUTCOME_RECORDED,
   WORK_ORDER_CLOSED,
   WORK_ORDER_CANCELLED,
+  WORK_STOPPED_UNFINISHED,
 ]);
 
 /**
@@ -131,6 +135,9 @@ export const SERVICE_AGGREGATES = Object.freeze({
 /** The events Service Execution consumes, by machine type (Marketplace Fulfillment's, FIX-FUL-004). */
 export const TECHNICIAN_ASSIGNED_EVENT_TYPE = 'fixora.marketplace_fulfillment.technician_assigned';
 export const TECHNICIAN_ARRIVED_EVENT_TYPE = 'fixora.marketplace_fulfillment.technician_arrived';
+/** G-FUL-002-1 step 3: a visit was cancelled, so its assignment may have ended. */
+export const APPOINTMENT_CANCELLED_EVENT_TYPE =
+  'fixora.marketplace_fulfillment.appointment_cancelled';
 /** Customer & Identity's account erasure intent (G-SVC-DEL-1: the held report; ADR-0017). */
 export const ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE =
   'fixora.customer_identity.account_erasure_requested';

@@ -21,7 +21,7 @@ import type { EndVisitNextStep } from './end-visit-commands.js';
 import { createWorld } from './part-b.test-support.js';
 
 /**
- * G-FUL-002-1 step 1 against a real PostgreSQL and the REAL outbox: staff end a visit that nobody else
+ * G-FUL-002-1 steps 1 and 3 against a real PostgreSQL and the REAL outbox: staff end a visit that nobody else
  * can end. Every starting state, the three facts that refuse it (the person is tied to the job, the work
  * has started, a fact cannot be read), the safety exemption and its record, both write orders of each
  * race, and the staff list. Every refusal writes nothing.
@@ -124,6 +124,8 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
     /** The second read, the last step of the command; the same as `work` when absent. */
     readonly workAgain?: VisitWork | null;
     readonly reason?: string;
+    /** `work_started_seen`; absent by default. */
+    readonly seen?: unknown;
     readonly staff?: string;
     readonly version?: unknown;
     readonly operationId?: string;
@@ -140,6 +142,7 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
         expectedVersion: version,
         nextStep: call.step ?? 'REPLACE',
         reasonCode: call.reason ?? 'TECHNICIAN_UNAVAILABLE',
+        ...('seen' in call ? { workStartedSeen: call.seen } : {}),
         readWork: () => {
           const work = reads === 0 || call.workAgain === undefined ? call.work : call.workAgain;
           reads += 1;
@@ -270,16 +273,17 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
       expect(error.details).toEqual({ precondition: 'VISIT_UNDER_WAY' });
     });
 
-    test('the work has started, or its stop is confirmed: refused for every reason, safety included', async () => {
+    test('the work has started and nobody said so, or its stop is confirmed: refused for every reason, safety included', async () => {
       const j = await job('ARRIVED');
       for (const reason of ['TECHNICIAN_UNAVAILABLE', 'SAFETY_CONCERN']) {
         await refused(j, { work: 'STARTED', reason }, PRECONDITION, 'WORK_STARTED');
+        await refused(j, { work: 'STARTED', reason, seen: false }, PRECONDITION, 'WORK_STARTED');
         await refused(j, { work: 'STOP_CONFIRMED', reason }, PRECONDITION, 'STOP_CONFIRMED');
       }
     });
   });
 
-  describe('CLOSE, only after a confirmed stop', () => {
+  describe('CLOSE, before the work starts only after a confirmed stop', () => {
     test.each(['CONFIRMED', 'EN_ROUTE', 'ARRIVED'] as const)(
       '%s: the request and its visit end, with no reassignment',
       async (stage) => {
@@ -312,19 +316,110 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
       const j = await job('ARRIVED');
       const step = 'CLOSE';
       for (const reason of ['TECHNICIAN_UNAVAILABLE', 'SAFETY_CONCERN']) {
-        for (const work of ['NOT_STARTED', 'STARTED'] as const) {
-          await refused(j, { step, work, reason }, PRECONDITION, 'STOP_NOT_CONFIRMED');
+        // saying "the work has started" opens nothing while it has not
+        for (const seen of [undefined, false, true]) {
+          const call = { step, work: 'NOT_STARTED', reason, seen } as const;
+          await refused(j, call, PRECONDITION, 'STOP_NOT_CONFIRMED');
         }
+        await refused(j, { step, work: 'STARTED', reason }, PRECONDITION, 'WORK_STARTED');
         await refused(j, { step, work: null, reason }, UNREADABLE);
         await refused(j, { step, work: 'NOT_KNOWN', reason }, UNREADABLE);
       }
     });
   });
 
+  describe('after the work started (step 3)', () => {
+    const SEEN = { work: 'STARTED', seen: true } as const;
+
+    test('REPLACE: the visit is cancelled, the assignment ends and the request is back with a person', async () => {
+      const j = await job('ARRIVED');
+      const done = await end(j, SEEN);
+      expect(done.data).toMatchObject({
+        request: { state: 'MANUAL_DISPATCH' },
+        ended_assignment: { id: j.assignmentId, end_reason: 'STAFF_TAKEOVER' },
+        cancelled_appointment_ids: [j.visitId],
+        not_checked: [],
+      });
+      expect(await rowsOf(j)).toEqual(REPLACED);
+      const audit = (await readAuditEvents(db(), { actorId: STAFF })).find(
+        (row) => row.resource_id === j.requestId,
+      );
+      expect(audit?.after_summary).toMatchObject({ next_step: 'REPLACE', work: 'STARTED' });
+      const types = (await world.eventsOfRequest(j.requestId)).map((e) => e.event_type);
+      // the event that makes Service Execution look at the work order
+      expect(types.filter((type) => type.includes('.appointment_cancelled'))).toHaveLength(1);
+    });
+
+    test('CLOSE: the job ends, with no reassignment', async () => {
+      const j = await job('ARRIVED');
+      const done = await end(j, { ...SEEN, step: 'CLOSE', reason: 'SAFETY_CONCERN' });
+      expect(done.data).toMatchObject({
+        request: { state: 'CANCELLED' },
+        ended_assignment: { id: j.assignmentId, end_reason: 'REQUEST_CANCELLED' },
+      });
+      expect(await rowsOf(j)).toEqual(CLOSED);
+      const audit = (await readAuditEvents(db(), { actorId: STAFF })).find(
+        (row) => row.resource_id === j.requestId,
+      );
+      expect(audit?.after_summary).toMatchObject({ next_step: 'CLOSE', work: 'STARTED' });
+      const types = (await world.eventsOfRequest(j.requestId)).map((e) => e.event_type);
+      expect(types.some((type) => type.includes('.appointment_cancelled'))).toBe(true);
+      expect(types.some((type) => type.includes('.manual_dispatch_required'))).toBe(false);
+    });
+
+    test('completed work is never ended, for any step, reason or confirmation', async () => {
+      const j = await job('ARRIVED');
+      for (const step of ['REPLACE', 'CLOSE'] as const) {
+        for (const reason of ['TECHNICIAN_UNAVAILABLE', 'SAFETY_CONCERN']) {
+          for (const seen of [undefined, true]) {
+            const call = { step, reason, seen, work: 'COMPLETED' } as const;
+            await refused(j, call, PRECONDITION, 'WORK_COMPLETED');
+          }
+        }
+      }
+    });
+
+    test('what is committed while the visit is being ended refuses it: a completion, a confirmed stop, and a start the person did not see', async () => {
+      const j = await job('ARRIVED');
+      for (const step of ['REPLACE', 'CLOSE'] as const) {
+        const call = { ...SEEN, step, workAgain: 'COMPLETED' } as const;
+        await refused(j, call, PRECONDITION, 'WORK_COMPLETED');
+      }
+      await refused(j, { ...SEEN, workAgain: 'STOP_CONFIRMED' }, PRECONDITION, 'STOP_CONFIRMED');
+      // the person said "started" too early: it had not, and then it did
+      const early = { work: 'NOT_STARTED', seen: true, workAgain: 'STARTED' } as const;
+      await refused(j, early, PRECONDITION, 'WORK_STARTED');
+      // the first read counted; a second one that fails changes nothing
+      const done = await end(j, { ...SEEN, workAgain: null });
+      expect(done.data.not_checked).toEqual([]);
+    });
+
+    test('the confirmation is a yes or a no; anything else is refused', async () => {
+      const j = await job('ARRIVED');
+      for (const seen of ['true', 1, null, {}]) {
+        await refused(j, { work: 'STARTED', seen }, 'FULFILLMENT_REQUEST_INVALID');
+      }
+    });
+
+    test('a check that cannot be made stops CLOSE for every reason; REPLACE goes on for safety only', async () => {
+      const j = await job('ARRIVED');
+      parties.down.add('organizationIdsOfUser');
+      await refused(j, SEEN, UNREADABLE);
+      for (const reason of STAFF_TAKEOVER_REASONS) {
+        await refused(j, { ...SEEN, step: 'CLOSE', reason }, UNREADABLE);
+      }
+      const done = await end(j, { ...SEEN, reason: 'SAFETY_CONCERN' });
+      expect(done.data.not_checked).toEqual(['INDEPENDENCE_NOT_CHECKED']);
+      expect(await rowsOf(j)).toEqual(REPLACED);
+    });
+  });
+
   describe('who may end it', () => {
-    const steps: readonly (readonly [EndVisitNextStep, VisitWork])[] = [
-      ['REPLACE', 'NOT_STARTED'],
-      ['CLOSE', 'STOP_CONFIRMED'],
+    const steps: readonly (readonly [EndVisitNextStep, VisitWork, boolean])[] = [
+      ['REPLACE', 'NOT_STARTED', false],
+      ['CLOSE', 'STOP_CONFIRMED', false],
+      ['REPLACE', 'STARTED', true],
+      ['CLOSE', 'STARTED', true],
     ];
     const propertyOf = async (j: Job) => (await world.loadRequest(j.requestId)).propertyId;
     const ties: readonly (readonly [string, (j: Job, staff: string) => Promise<string>])[] = [
@@ -354,17 +449,20 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
       ],
     ];
 
-    test.each(ties)('%s is refused, for both steps and for safety', async (_who, tie) => {
-      const j = await job('ARRIVED');
-      const staff = await tie(j, randomUUID());
-      for (const [step, work] of steps) {
-        for (const reason of ['CUSTOMER_REQUEST', 'SAFETY_CONCERN']) {
-          await refused(j, { staff, step, work, reason }, FORBIDDEN);
+    test.each(ties)(
+      '%s is refused, for both steps, before and after the start, and for safety',
+      async (_who, tie) => {
+        const j = await job('ARRIVED');
+        const staff = await tie(j, randomUUID());
+        for (const [step, work, seen] of steps) {
+          for (const reason of ['CUSTOMER_REQUEST', 'SAFETY_CONCERN']) {
+            await refused(j, { staff, step, work, seen, reason }, FORBIDDEN);
+          }
         }
-      }
-      // another person at Fixora ends the same visit
-      expect((await end(j)).outcome).toBe('changed');
-    });
+        // another person at Fixora ends the same visit
+        expect((await end(j)).outcome).toBe('changed');
+      },
+    );
 
     test('homes, companies and colleagues of other jobs are no tie', async () => {
       const staff = randomUUID();
@@ -676,7 +774,9 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
         ['CONFIRMED', undefined, 'TAKE_OVER'],
         ['EN_ROUTE', undefined, 'END_VISIT_REPLACE'],
         ['ARRIVED', 'NOT_STARTED', 'END_VISIT_REPLACE'],
-        ['ARRIVED', 'STARTED', 'NO_STEP_YET'],
+        ['ARRIVED', 'STARTED', 'END_VISIT_WORK_STARTED'],
+        // finished: the assignment ends by itself in a moment, and nobody has a step
+        ['ARRIVED', 'COMPLETED', 'READ_AGAIN'],
         ['ARRIVED', 'NOT_KNOWN', 'READ_AGAIN'],
       ] as const;
       for (const [stage, work, step] of steps) {
@@ -700,8 +800,9 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
         });
         expect(answer.not_read).toEqual([]);
         // the version and the step of the list are the ones the command accepts
-        if (step === 'END_VISIT_REPLACE') {
-          await end(j, { version: stored.version });
+        if (step === 'END_VISIT_REPLACE' || step === 'END_VISIT_WORK_STARTED') {
+          const started = work === 'STARTED' ? { work: 'STARTED' as const, seen: true } : {};
+          await end(j, { version: stored.version, ...started });
           expect(entry(await list(known), j)).toBeUndefined();
         }
         world.suspended.delete(j.technicianId);

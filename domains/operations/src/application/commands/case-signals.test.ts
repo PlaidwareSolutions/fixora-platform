@@ -21,7 +21,7 @@ const byConsumer = (name: string) => {
 };
 
 describe('FIX-OPS-004 D-2: the case signals', () => {
-  test('exactly the eleven signals (five of Part A1, three of Part B, FIX-GROW-006, G-OPS-004-8, G-OPS-004-9), each to its kind', () => {
+  test('exactly the twelve signals (five of Part A1, three of Part B, FIX-GROW-006, G-OPS-004-8, G-OPS-004-9, G-FUL-002-1), each to its kind', () => {
     expect(CASE_SIGNALS.map((s) => [s.eventType, s.caseKind, s.consumer])).toEqual([
       [
         CONSUMED_EVENT_TYPES.MANUAL_DISPATCH_REQUIRED,
@@ -46,6 +46,12 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       [CONSUMED_EVENT_TYPES.COMPLAINT_OPENED, 'COMPLAINT_CLAIM', 'operations.complaint-opened'],
       // G-OPS-004-9 (plan D-1): Trust & Risk's incident
       [CONSUMED_EVENT_TYPES.INCIDENT_OPENED, 'SAFETY', 'operations.incident-opened'],
+      // G-FUL-002-1 step 3: Service Execution's work that stopped unfinished
+      [
+        CONSUMED_EVENT_TYPES.WORK_STOPPED_UNFINISHED,
+        'SERVICE_RECOVERY',
+        'operations.work-stopped-unfinished',
+      ],
     ]);
     // FIX-ENG-007 D-6: NOTIFICATION_FAILED is read at v1 and v2; the others at v1
     for (const s of CASE_SIGNALS) {
@@ -90,7 +96,8 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       if (
         s.consumer === 'operations.campaign-run-failed' ||
         s.consumer === 'operations.complaint-opened' ||
-        s.consumer === 'operations.incident-opened'
+        s.consumer === 'operations.incident-opened' ||
+        s.consumer === 'operations.work-stopped-unfinished'
       ) {
         // FIX-GROW-006 D-6, G-OPS-004-8 D-4, G-OPS-004-9 D-5: after Part B (the number is the registry's at merge)
         expect(entry?.since).toBeGreaterThan(43);
@@ -113,6 +120,7 @@ describe('FIX-OPS-004 D-2: the case signals', () => {
       'operations.campaign-run-failed': { campaign_id: OTHER, campaign_run_id: ID },
       'operations.complaint-opened': { complaint_id: ID, work_order_id: OTHER },
       'operations.incident-opened': { incident_id: ID, work_order_id: OTHER },
+      'operations.work-stopped-unfinished': { work_order_id: ID, service_request_id: OTHER },
     };
     for (const s of CASE_SIGNALS) {
       const subject = s.subjectOf(samples[s.consumer]);

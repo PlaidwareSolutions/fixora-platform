@@ -505,3 +505,15 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **An offer ends when no visit can be planned any more (section 7; recommended option taken under the part-owner's standing instruction).** The decided time of an offer (OD-W4-02 A, 2 hours, a value of the matching policy) stays the maximum. An offer ends earlier when the last moment at which an arrival window fits into the homeowner's times comes first: at that moment it can still be accepted, one millisecond later it is over. `expires_at`, and so `JOB_OFFERED` and `JOB_OFFER_EXPIRED`, carry the real end. There is no smallest length: an offer made at the last moment is open for one millisecond, and how much time a technician should have at least is a business value nobody has decided.
 - **The page of the exception list (section 8).** `ListOpenDispatchExceptions` returns at most 50 requests, oldest first, and no total. A request marked `JOB_FAILED` in `CREATED`, which is in no job, has its place before all others, so only fifty such requests that are older can keep it off the page. One in `MATCHING` is still in the jobs and is listed by age like the rest. The staff screen says when the page is full.
 - **What still withdraws a live offer.** A person's `EscalateManualDispatch`, the takeover, the cancellation, the acceptance of another offer, and the consumers of section 10.
+
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (staff end a visit after the work has started)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction: an engineering reading of statements 3 and 4 of the founder direction of 2026-12-28. It changes the amendment of step 1 only where it says so. No event of this domain, migration, fee, reason code or founder value is added.**
+
+- **`EndVisitUnderWay` (section 7).** It takes one more input, `work_started_seen`. Work that has started is ended only when it is `true`; without it the command still refuses with `WORK_STARTED`. Both next steps are possible then:
+  - `REPLACE`: as before the start. Staff close the old work order before a replacement can work.
+  - `CLOSE`: the job ends, as after a confirmed stop.
+- **What it refuses, for every reason.** Completed work (`WORK_COMPLETED`), also when the completion is committed while the visit is being ended. Everything step 1 refuses. The authority, the independence rule and the safety exemption are those of step 1.
+- **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended.
+- **The staff list (section 8).** `NO_STEP_YET` is replaced by `END_VISIT_WORK_STARTED`.
+- **A start in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and Operations opens a case.

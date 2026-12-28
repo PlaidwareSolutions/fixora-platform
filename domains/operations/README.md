@@ -75,6 +75,8 @@ state machines and invariants as rules (FIX-OPS-003), events, consumers and jobs
   `docs/implementation/FIX-OPS-004-plan.md`. A complaint staff recorded (`COMPLAINT_OPENED`)
   opens a `COMPLAINT_CLAIM` case the same way (`docs/implementation/G-OPS-004-8-plan.md`), and
   an incident (`INCIDENT_OPENED`) a `SAFETY` case (`docs/implementation/G-OPS-004-9-plan.md`).
+  Started work that stopped unfinished (`WORK_STOPPED_UNFINISHED`) opens a `SERVICE_RECOVERY` case
+  about the work order (`docs/implementation/G-FUL-002-1-step-3-plan.md`).
 
 ## Boundary
 

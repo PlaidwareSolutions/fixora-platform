@@ -21902,7 +21902,7 @@ paths:
     post:
       operationId: endVisitUnderWay
       summary: 'End a visit that only staff can end'
-      description: 'EndVisitUnderWay (G-FUL-002-1 step 1): staff end the visit of an ASSIGNED or SCHEDULED request under the version they read. next_step REPLACE: the visit is EN_ROUTE or ARRIVED and the work has not started; the visit is cancelled, the assignment ends STAFF_TAKEOVER, the open offers are withdrawn and the request is back in MANUAL_DISPATCH for assignTechnician. next_step CLOSE: staff confirmed the stop after a rejected change, so the work order is over and its visit is not; the visit is cancelled, the assignment ends REQUEST_CANCELLED and the request is CANCELLED. Every other case is 409 FULFILLMENT_PRECONDITION_NOT_MET and writes nothing: VISIT_NOT_UNDER_WAY, WORK_STARTED, STOP_CONFIRMED, STOP_NOT_CONFIRMED. A person who is not independent of the job (its requester, an owner or member of the household, its technician, or anybody of the company of that technician) is 403 FULFILLMENT_ACTOR_NOT_PERMITTED. When the independence or the state of the work cannot be read the answer is 503 FULFILLMENT_PORT_UNAVAILABLE, except for REPLACE with reason_code SAFETY_CONCERN: the visit ends, not_checked names what was not checked, and listVisitsForStaff lists it for a second person. No payment, hold, fee or work order is changed. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the takeover list (founder round 34 item 4), any other code is refused 400 FULFILLMENT_REQUEST_INVALID.'
+      description: 'EndVisitUnderWay (G-FUL-002-1 steps 1 and 3): staff end the visit of an ASSIGNED or SCHEDULED request under the version they read. next_step REPLACE: the visit is EN_ROUTE or ARRIVED; the visit is cancelled, the assignment ends STAFF_TAKEOVER, the open offers are withdrawn and the request is back in MANUAL_DISPATCH for assignTechnician. next_step CLOSE: the work has started, or staff confirmed the stop after a rejected change; the visit is cancelled, the assignment ends REQUEST_CANCELLED and the request is CANCELLED. Work that has started is ended only with work_started_seen true; staff then close its work order (closeWorkOrderAfterAssignmentEnded) before a replacement can work, and an Operations case asks a person to look at the job and its payment. Nothing is released or charged. Every other case is 409 FULFILLMENT_PRECONDITION_NOT_MET and writes nothing: VISIT_NOT_UNDER_WAY, WORK_STARTED (not confirmed as seen), WORK_COMPLETED, STOP_CONFIRMED, STOP_NOT_CONFIRMED. A person who is not independent of the job (its requester, an owner or member of the household, its technician, or anybody of the company of that technician) is 403 FULFILLMENT_ACTOR_NOT_PERMITTED. When the independence or the state of the work cannot be read the answer is 503 FULFILLMENT_PORT_UNAVAILABLE, except for REPLACE with reason_code SAFETY_CONCERN: the visit ends, not_checked names what was not checked, and listVisitsForStaff lists it for a second person. No payment, hold, fee or work order is changed. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the takeover list (founder round 34 item 4), any other code is refused 400 FULFILLMENT_REQUEST_INVALID.'
       security:
         - bearerAuth: []
       parameters:
@@ -41213,6 +41213,9 @@ components:
         expected_version: { type: integer, minimum: 1 }
         next_step: { type: string, enum: [REPLACE, CLOSE] }
         reason_code: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+        work_started_seen:
+          type: boolean
+          description: 'true: the person knows that the work has started. Needed only then; the payment hold stays for a person to decide.'
     EndVisitUnderWayResponse:
       description: 'The request as it now is, the assignment that ended, the ids of the visits that were cancelled and the checks that could not be made and were passed over for safety (empty in every other case).'
       type: object
@@ -41247,7 +41250,7 @@ components:
             type: string
             enum: [TECHNICIAN_STATUS, WORK_STATE, MORE_JOBS, MORE_NOT_CHECKED]
     VisitForStaffResponse:
-      description: 'One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet.'
+      description: 'One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. END_VISIT_WORK_STARTED: the work has started; endVisitUnderWay with work_started_seen true ends the visit.'
       type: object
       required:
         [
@@ -41270,10 +41273,10 @@ components:
         trade_code: { type: string }
         visit_state: { type: [string, 'null'] }
         technician_active: { type: [boolean, 'null'] }
-        work: { type: string, enum: [NOT_STARTED, STARTED, STOP_CONFIRMED, NOT_KNOWN] }
+        work: { type: string, enum: [NOT_STARTED, STARTED, STOP_CONFIRMED, COMPLETED, NOT_KNOWN] }
         step:
           type: string
-          enum: [TAKE_OVER, END_VISIT_REPLACE, END_VISIT_CLOSE, READ_AGAIN, NO_STEP_YET]
+          enum: [TAKE_OVER, END_VISIT_REPLACE, END_VISIT_CLOSE, END_VISIT_WORK_STARTED, READ_AGAIN]
     VisitNotCheckedResponse:
       description: 'A visit that was ended for safety without one check. ended_by_you: another person has to look at it.'
       type: object

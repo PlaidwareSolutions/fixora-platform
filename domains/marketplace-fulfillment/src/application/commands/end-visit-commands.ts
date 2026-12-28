@@ -45,14 +45,16 @@ import {
  * `EndVisitUnderWay` (G-FUL-002-1 step 1; founder direction 2026-12-28, statement 4: "never leave a
  * customer or work order stranded"). A person at Fixora ends a visit that nobody else can end.
  *
- * - `REPLACE`: the visit is on the way or arrived and the work has NOT started. The same writes as the
+ * - `REPLACE`: the visit is on the way or arrived. The same writes as the
  *   takeover: the visit is cancelled, the assignment ends `STAFF_TAKEOVER`, the request goes back to
  *   `MANUAL_DISPATCH`. Its set-out and arrival times stay.
- * - `CLOSE`: only for a job whose "stop" staff already confirmed after a rejected change. Its work order
- *   is over but its visit is not. The assignment ends `REQUEST_CANCELLED` and the request is `CANCELLED`.
+ * - `CLOSE`: the job ends, for work that has started, or whose "stop" staff already confirmed after a
+ *   rejected change. The assignment ends `REQUEST_CANCELLED` and the request is `CANCELLED`.
  *
- * After work has started every other stop is refused (step 3 of the proposal). No payment, hold, fee,
- * event or work order is touched here.
+ * Work that has started is ended only when the person says that they know it (`workStartedSeen`; step
+ * 3). Completed work is never ended. No payment, hold, fee or work order is touched here: the hold stays
+ * for a person to decide (founder direction 2026-12-28, statement 3), and Service Execution tells
+ * Operations that started work stopped (`WORK_STOPPED_UNFINISHED`).
  *
  * Two facts come from outside: whether the person is independent of the job, and whether the work has
  * started. Known and against: always refused. Not readable: refused and retryable, with nothing
@@ -62,9 +64,9 @@ import {
  *
  * The race with the start of the work: Service Execution refuses a start once the assignment has ended,
  * and the state of the work is read a second time as the last step, so a start that was committed in
- * between refuses the ending (`WORK_STARTED`, nothing written). What is left is a start that commits in
- * the instant after that read. Then both stand: the work order is under way with an ended assignment,
- * which staff can close, and a payment asks Service Execution itself.
+ * between refuses the ending (`WORK_STARTED`, nothing written), and a completion as well. What is left is
+ * a start that commits in the instant after that read. Then both stand: the work order is under way with
+ * an ended assignment, a case tells staff, and a payment asks Service Execution itself.
  */
 export const END_VISIT_NEXT_STEPS = Object.freeze(['REPLACE', 'CLOSE'] as const);
 export type EndVisitNextStep = (typeof END_VISIT_NEXT_STEPS)[number];
@@ -86,6 +88,8 @@ export interface EndVisitUnderWayInput {
   readonly nextStep: unknown;
   /** A code of the takeover list (founder round 34 item 4); never free text. */
   readonly reasonCode: string;
+  /** `true`: the person knows that the work has started. Needed only then. */
+  readonly workStartedSeen?: unknown;
   /** What Service Execution says about the work of this request, handed over by the route (ADR-0011 S4). */
   readonly readWork: () => Promise<readonly AssignmentWork[]>;
 }
@@ -98,13 +102,14 @@ export interface EndVisitUnderWayResult extends TakeOverServiceRequestResult {
 const isWorkList = (value: unknown): value is readonly AssignmentWork[] => Array.isArray(value);
 
 /** Refuses a step that does not fit the state of the work. `NOT_KNOWN` is the caller's. */
-function requireStepFits(step: EndVisitNextStep, work: VisitWork): void {
-  if (step === 'CLOSE') {
-    if (work !== 'STOP_CONFIRMED') throw precondition('STOP_NOT_CONFIRMED');
+function requireStepFits(step: EndVisitNextStep, work: VisitWork, startedSeen: boolean): void {
+  if (work === 'COMPLETED') throw precondition('WORK_COMPLETED');
+  if (work === 'STARTED') {
+    if (!startedSeen) throw precondition('WORK_STARTED');
     return;
   }
-  if (work === 'STARTED') throw precondition('WORK_STARTED');
-  if (work === 'STOP_CONFIRMED') throw precondition('STOP_CONFIRMED');
+  if (step === 'CLOSE' && work !== 'STOP_CONFIRMED') throw precondition('STOP_NOT_CONFIRMED');
+  if (step === 'REPLACE' && work === 'STOP_CONFIRMED') throw precondition('STOP_CONFIRMED');
 }
 
 export async function endVisitUnderWay(
@@ -125,6 +130,8 @@ export async function endVisitUnderWay(
   if (!isCode(input.reasonCode) || !STAFF_TAKEOVER_REASONS.includes(input.reasonCode)) {
     throw requestInvalid(['reasonCode']);
   }
+  const seen = input.workStartedSeen;
+  if (seen !== undefined && typeof seen !== 'boolean') throw requestInvalid(['workStartedSeen']);
   // the only case in which a check that cannot be made does not stop the ending
   const mayPassOver = step === 'REPLACE' && input.reasonCode === SAFETY_REASON;
   return observed(runtime, operation, requestId, async () => {
@@ -176,7 +183,7 @@ export async function endVisitUnderWay(
       if (!mayPassOver) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
       notChecked.push(WORK_STATE_NOT_CHECKED);
     } else {
-      requireStepFits(step, work);
+      requireStepFits(step, work, seen === true);
     }
     if (step === 'REPLACE' && !visits.some(isUnderWay)) throw precondition('VISIT_NOT_UNDER_WAY');
 
@@ -188,7 +195,7 @@ export async function endVisitUnderWay(
           action: AUDIT_ACTION,
           auditAfter: { next_step: step, work, not_checked: notChecked },
         })
-      : closeStoppedJob(runtime, tx, { ...facts, reasonCode: input.reasonCode }));
+      : closeJob(runtime, tx, { ...facts, reasonCode: input.reasonCode }));
     for (const code of notChecked) {
       await runtime.attempts.appendAttempt(tx, {
         serviceRequestId: requestId,
@@ -199,9 +206,11 @@ export async function endVisitUnderWay(
       });
     }
     const data = await answer(runtime, tx, requestId);
-    if (step === 'REPLACE' && work !== 'NOT_KNOWN') {
-      // a start committed meanwhile refuses the ending; an unreadable second read refuses nothing
-      requireStepFits(step, await readWork());
+    if (work !== 'NOT_KNOWN') {
+      // what was committed meanwhile refuses the ending (the person has not seen it, and the records
+      // would be wrong); an unreadable second read refuses nothing
+      const now = await readWork();
+      if (now !== work && now !== 'NOT_KNOWN') requireStepFits(step, now, false);
     }
     return { outcome: 'changed', aggregateId: requestId, data };
   });
@@ -234,8 +243,8 @@ async function answer(
   });
 }
 
-/** `CLOSE`: the writes of the homeowner's cancellation, made by staff for a job that is over already. */
-async function closeStoppedJob(
+/** `CLOSE`: the writes of the homeowner's cancellation, made by staff. */
+async function closeJob(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   input: {

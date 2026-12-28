@@ -25,6 +25,8 @@ export const VS_009_SOURCES: Readonly<Record<string, SourceProof>> = Object.free
   'operations.safety-escalated': { provedBy: VS_009_SUITES.others },
   // G-OPS-004-9: a SAFETY case, so it is proved here and never handed on
   'operations.incident-opened': { provedBy: VS_009_SUITES.others },
+  // G-FUL-002-1 step 3: a visit that staff ended after the work had started
+  'operations.work-stopped-unfinished': { provedBy: VS_009_SUITES.others },
   'operations.campaign-run-failed': { provedBy: VS_009_SUITES.others },
   'operations.payment-capture-failed': { handedOnTo: 'FIX-OPSW-008' },
   'operations.payout-failed': { handedOnTo: 'FIX-OPSW-008' },

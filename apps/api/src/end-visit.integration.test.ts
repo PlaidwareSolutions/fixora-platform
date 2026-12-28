@@ -12,7 +12,7 @@ import {
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
 
 /**
- * G-FUL-002-1 step 1 through the real pipeline, PostgreSQL and the real compositions: the staff ending
+ * G-FUL-002-1 steps 1 and 3 through the real pipeline, PostgreSQL and the real compositions: the staff ending
  * of a visit reads the work of the job from Service Execution, the company from Marketplace Supply and
  * the homes and companies of the staff member from Customer & Identity. The work orders here are real and
  * moved by their own routes; the Fulfillment rows are seeded, because no booking route runs. The rules of
@@ -168,8 +168,8 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
     return j;
   }
   const start = (j: Job) => move(j, 'startWork', '/start');
-  /** Work under way, a change the homeowner rejected, the technician's "stop" confirmed by staff. */
-  async function stopped(): Promise<Job> {
+  /** Work under way and a change that waits for the homeowner. */
+  async function changeAsked(): Promise<Job & { readonly reject: () => Promise<unknown> }> {
     const j = await readyToStart();
     done(await start(j));
     const asked = done(
@@ -183,18 +183,25 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       version: number;
       proposed_scope_version_id: string;
     };
-    done(
-      await call(
-        'rejectScopeChange',
-        'POST',
-        `/work-orders/${j.workOrderId}/scope-changes/${change.id}/reject`,
-        owner.principal,
-        {
-          expected_version: change.version,
-          proposed_scope_version_id: change.proposed_scope_version_id,
-        },
-      ),
-    );
+    const reject = async () =>
+      done(
+        await call(
+          'rejectScopeChange',
+          'POST',
+          `/work-orders/${j.workOrderId}/scope-changes/${change.id}/reject`,
+          owner.principal,
+          {
+            expected_version: change.version,
+            proposed_scope_version_id: change.proposed_scope_version_id,
+          },
+        ),
+      );
+    return { ...j, reject };
+  }
+  /** A change the homeowner rejected, and the technician's "stop", not confirmed yet. */
+  async function stopped(): Promise<Job> {
+    const j = await changeAsked();
+    await j.reject();
     done(await move(j, 'recordRejectionPathChoice', '/rejection-path', { choice: 'CANCEL' }));
     return j;
   }
@@ -218,7 +225,7 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
   const end = async (
     j: Job,
     next_step: 'REPLACE' | 'CLOSE',
-    options: { readonly who?: Principal; readonly reason?: string } = {},
+    options: { readonly who?: Principal; readonly reason?: string; readonly seen?: boolean } = {},
   ) =>
     call(
       'endVisitUnderWay',
@@ -229,6 +236,7 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
         expected_version: (await request(j)).version,
         next_step,
         reason_code: options.reason ?? 'TECHNICIAN_UNAVAILABLE',
+        ...(options.seen === undefined ? {} : { work_started_seen: options.seen }),
       },
     );
   const listed = async (j: Job) => {
@@ -241,7 +249,7 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
     );
   };
 
-  test('before the work starts the visit ends and the technician cannot start it; after the start it is refused, safety included', async () => {
+  test('before the work starts the visit ends and the technician cannot start it; after the start it is refused until the person says so, safety included', async () => {
     const first = await readyToStart();
     const ended = done(await end(first, 'REPLACE'));
     expect(ended.data).toMatchObject({
@@ -321,7 +329,13 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       'MANUAL_DISPATCH',
       'IN_PROGRESS',
     ]);
-    // never stranded: it is on the list of work orders whose assignment ended, and staff can close it
+    // never stranded: staff find it on the list and close it. The case that tells them is proven in
+    // `vs-009-other-sources`, and both orders of the two events in Service Execution
+    await closeWorkOrder(j);
+  });
+
+  /** Staff find the work order on the list of ended assignments and close it. */
+  const closeWorkOrder = async (j: Job): Promise<void> => {
     const stranded = done(
       await call(
         'listEndedAssignmentWorkOrders',
@@ -330,11 +344,87 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
         staff.principal,
       ),
     );
-    expect(
-      (stranded.data.work_orders as { work_order_id: string; status: string }[]).find(
-        (row) => row.work_order_id === j.workOrderId,
+    const row = (
+      stranded.data.work_orders as {
+        work_order_id: string;
+        status: string;
+        work_order_version: number;
+      }[]
+    ).find((each) => each.work_order_id === j.workOrderId);
+    expect(row).toMatchObject({ status: 'CLOSABLE' });
+    done(
+      await call(
+        'closeWorkOrderAfterAssignmentEnded',
+        'POST',
+        `/manage/work-orders/${j.workOrderId}/close-after-assignment-ended`,
+        staff.principal,
+        {
+          expected_version: row?.work_order_version,
+          reason_code: (stranded.data.reason_codes as string[])[0],
+        },
       ),
-    ).toMatchObject({ status: 'CLOSABLE' });
+    );
+    const [after] = await sql<{ state: string; work_start: string }>(
+      'SELECT state, work_start FROM service.work_orders WHERE id = $1',
+      [j.workOrderId],
+    );
+    // the payment side can still tell that work was done
+    expect(after).toEqual({ state: 'CANCELLED', work_start: 'STARTED' });
+  };
+
+  test('after the start, in every state of the work: the visit ends, staff close the work order, and "started" stays known', async () => {
+    const states: readonly (readonly [string, () => Promise<Job>])[] = [
+      [
+        'IN_PROGRESS',
+        async () => {
+          const j = await readyToStart();
+          done(await start(j));
+          return j;
+        },
+      ],
+      ['SCOPE_CHANGE_PENDING', changeAsked],
+      [
+        'CUSTOMER_REJECTED',
+        async () => {
+          const j = await changeAsked();
+          await j.reject();
+          return j;
+        },
+      ],
+    ];
+    for (const [state, make] of states) {
+      for (const step of ['REPLACE', 'CLOSE'] as const) {
+        const j = await make();
+        expect((await workOrder(j)).state).toBe(state);
+        await sql("UPDATE supply.technicians SET status = 'SUSPENDED' WHERE id = $1", [
+          j.technicianId,
+        ]);
+        expect(await listed(j)).toMatchObject({ work: 'STARTED', step: 'END_VISIT_WORK_STARTED' });
+        expect(brief(await end(j, step, { seen: false }))[2], state).toBe('WORK_STARTED');
+        const ended = done(await end(j, step, { seen: true }));
+        expect(ended.data).toMatchObject({
+          request: { state: step === 'REPLACE' ? 'MANUAL_DISPATCH' : 'CANCELLED' },
+          not_checked: [],
+        });
+        expect((await workOrder(j)).state).toBe(state);
+        await closeWorkOrder(j);
+      }
+    }
+  });
+
+  test('completed work cannot be ended, also with the confirmation', async () => {
+    const j = await readyToStart();
+    done(await start(j));
+    // the state only: the way to it needs evidence and a policy, proven in Service Execution
+    await sql("UPDATE service.work_orders SET state = 'COMPLETED' WHERE id = $1", [j.workOrderId]);
+    for (const step of ['REPLACE', 'CLOSE'] as const) {
+      expect(brief(await end(j, step, { seen: true, reason: 'SAFETY_CONCERN' }))).toEqual([
+        409,
+        'FULFILLMENT_PRECONDITION_NOT_MET',
+        'WORK_COMPLETED',
+      ]);
+    }
+    expect((await request(j)).state).toBe('SCHEDULED');
   });
 
   test('a stop is closed only once staff confirmed it, and is listed until then', async () => {
@@ -422,6 +512,8 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       { ...good, reason_code: 'NO_SHOW' },
       { ...good, reason_code: null },
       { ...good, note: 'free text' },
+      { ...good, work_started_seen: 'yes' },
+      { ...good, work_started_seen: null },
     ]) {
       const answer = await call('endVisitUnderWay', 'POST', path, staff.principal, wrong);
       expect(brief(answer).slice(0, 2), JSON.stringify(wrong)).toEqual([

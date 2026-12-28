@@ -20,7 +20,7 @@ Step 1 of the proposal in #980. Review tier: HIGH. The behaviour is written in t
 
 ## Limits, on purpose
 
-- **After the work started there is still no path.** That is step 3 and the urgent one. The list says `NO_STEP_YET`.
+- **After the work started there is no path in this step.** That is step 3 (`G-FUL-002-1-step-3-plan.md`), which replaces the list's `NO_STEP_YET`.
 - **The start of the work and the ending can commit in the same moment.** They are writes of two domains. The command reads the state of the work again as its last step, which leaves one instant. In that instant both stand; the work order is on the list of work orders whose assignment ended, and staff close it. `apps/api/src/end-visit.integration.test.ts` shows it.
 - **A money hold that exists stays where it is.** This step does not free it. It cannot be charged after the visit ended, unless the work was completed. When another technician takes the job, a second hold can follow while the first still blocks money on the homeowner's card, until the first one lapses. The later steps that free holds (#910, #912) must not free one when the work had started or when nobody can tell; step 2 keeps that fact.
 - **After `REPLACE` the homeowner's own times may be over.** Nobody can add new times to the request. The homeowner then cancels it and books again.

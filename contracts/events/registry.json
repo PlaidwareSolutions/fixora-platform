@@ -1274,6 +1274,18 @@
       "retention_class": "delivered-outbox-event"
     },
     {
+      "constant": "WORK_STOPPED_UNFINISHED",
+      "event_type": "fixora.service_execution.work_stopped_unfinished",
+      "owner": "service-execution",
+      "version": 1,
+      "classification": "business_fact",
+      "status": "registered",
+      "payload_schema": "service-execution/work_stopped_unfinished.v1.schema.json",
+      "examples": "service-execution/work_stopped_unfinished.v1.examples.json",
+      "pii_classification": "INTERNAL",
+      "retention_class": "delivered-outbox-event"
+    },
+    {
       "constant": "PAYMENT_CREATED",
       "event_type": "fixora.commerce.payment_created",
       "owner": "commerce",

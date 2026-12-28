@@ -24,9 +24,9 @@ import { LIST_LIMIT } from './queries.js';
  * still open. A source that cannot be read is named in `not_read`; the list is never silently short.
  */
 
-/** What staff can do now. `NO_STEP_YET`: the work has started; step 3 of the proposal is not built. */
+/** What staff can do now. `END_VISIT_WORK_STARTED`: with `work_started_seen`, REPLACE or CLOSE. */
 export type VisitStep =
-  'TAKE_OVER' | 'END_VISIT_REPLACE' | 'END_VISIT_CLOSE' | 'READ_AGAIN' | 'NO_STEP_YET';
+  'TAKE_OVER' | 'END_VISIT_REPLACE' | 'END_VISIT_CLOSE' | 'READ_AGAIN' | 'END_VISIT_WORK_STARTED';
 
 export interface VisitForStaffDto {
   readonly service_request_id: string;
@@ -74,7 +74,7 @@ export function stepOf(visitState: AppointmentState | null, work: VisitWork): Vi
   if (work === 'STOP_CONFIRMED') return 'END_VISIT_CLOSE';
   if (visitState === null || !isUnderWay({ state: visitState })) return 'TAKE_OVER';
   if (work === 'NOT_STARTED') return 'END_VISIT_REPLACE';
-  return work === 'STARTED' ? 'NO_STEP_YET' : 'READ_AGAIN';
+  return work === 'STARTED' ? 'END_VISIT_WORK_STARTED' : 'READ_AGAIN';
 }
 
 /** `read` opens a transaction; the two outside facts are read with none open (ADR-0011 P1). */

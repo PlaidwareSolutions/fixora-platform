@@ -39,7 +39,7 @@ Events are FIX-SVC-004's (below). `manifest.yaml` is unchanged.
 
 **FIX-SVC-004: canonical events and consumers** (implementation record
 `docs/implementation/FIX-SVC-004-plan.md`; `WORK_ORDER_CANCELLED`, on every path into `CANCELLED`:
-`docs/implementation/G-COM-004-1-step-1-plan.md`). The sixteen events of specification section 9 are
+`docs/implementation/G-COM-004-1-step-1-plan.md`). The seventeen events of specification section 9 are
 registered at version 1 (`contracts/events/service-execution/`, payload types in
 `@fixora/event-types` re-exported by `./events`). The outbox sink (`outbox-sink.ts`, required by
 the composition) reads the saved rows inside the command's transaction and appends the event each
@@ -56,6 +56,12 @@ section 16 runs in Wave 5 (`deferred.ts`). The operation keys expire after 30 da
 writes one audit row `account-erasure.held` per intent and generation listing every table of the
 retention registry this package owns, held under its class (`erasure-held-report.ts`). It erases nothing
 and reads and writes no `service` row; the erasure half stays open.
+
+**G-FUL-002-1 step 3: work that stopped unfinished** (plan
+`docs/implementation/G-FUL-002-1-step-3-plan.md`). Two more consumers, `service-execution.work-started`
+on this package's own `WORK_STARTED` and `service-execution.visit-cancelled` on Fulfillment's
+`APPOINTMENT_CANCELLED`, publish `WORK_STOPPED_UNFINISHED` once for each work order whose work had
+started and whose assignment ended before the work was completed (`stopped-work-commands.ts`).
 
 **G-SVC-006-1: the minimum job price** (plan `docs/implementation/G-SVC-006-1-plan.md`). Both scope
 commands refuse a total below the active version of `service.minimum-job-price` for the area of the job
@@ -147,7 +153,7 @@ entity classes are **deferred** (OD-W5-11); the idempotency-key class is active 
   variable.
 - `pnpm test:contract`: the public and application entries (commands equal to section 7 as amended,
   queries to section 8 plus A-3, unique error codes, the ten permissions, the required outbox sink,
-  the completion evidence policy) and the sixteen event contracts (`service-events.contract.test.ts`).
+  the completion evidence policy) and the seventeen event contracts (`service-events.contract.test.ts`).
   FIX-SVC-004's integration suites are `service-events.integration.test.ts` (every event in the
   transaction of its command, through the real outbox), `consumers.integration.test.ts` and
   `retention.integration.test.ts`.

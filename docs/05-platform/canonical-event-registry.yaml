@@ -540,6 +540,11 @@ events:
   owner: service-execution
   version: 1
   classification: business_fact
+- constant: WORK_STOPPED_UNFINISHED
+  event_type: fixora.service_execution.work_stopped_unfinished
+  owner: service-execution
+  version: 1
+  classification: business_fact
 - constant: PAYMENT_CREATED
   event_type: fixora.commerce.payment_created
   owner: commerce

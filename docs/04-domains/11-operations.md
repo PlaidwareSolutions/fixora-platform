@@ -483,3 +483,11 @@ Recorded with `docs/implementation/G-OPS-004-9-plan.md` and the owner's answer o
 Recorded with `docs/implementation/G-OPS-004-10-plan.md` and the owner's answer of 2026-12-26. The text above is unchanged and reads together with this note. It adds no severity, stored priority, route, permission, event, job or migration.
 
 - **Section 8, ListOpsQueues.** A queue's page lists the cases about an incident that are neither resolved nor closed before all others, whichever order was asked: first those nobody has taken, then the taken ones, the oldest first in each group. Each queue also answers how many of those cases nobody has taken, and when the newest of them was opened.
+
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (work that stopped unfinished opens a case)
+
+Recorded with `docs/implementation/G-FUL-002-1-step-3-plan.md`. The text above is unchanged and reads together with this note. It adds one consumer and its system actor; no queue, route, permission, event, job, subject type or migration.
+
+- **Consumed events (section 10).** The case intake also consumes `WORK_STOPPED_UNFINISHED` (Service Execution): a `SERVICE_RECOVERY` case about the work order, with the linking rule of Part A1. The event is also on the timeline.
+- **What the person does.** They look at the job and at its payment. The case decides nothing of either, frees no hold and charges nothing.
+- **Not included.** Nobody is paged (G-OPS-004-10).
