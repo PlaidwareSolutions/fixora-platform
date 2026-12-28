@@ -400,6 +400,18 @@ export async function recordProviderWebhook(
   return runWithContext({ correlation_id: runtime.newId() }, run);
 }
 
+/** The request of a held report that names only the provider's refund, when a report joined the two. */
+async function requestOfHeldRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  provider: string,
+  { ask, subject, providerReference }: PaymentProviderFact,
+): Promise<string | null> {
+  if (ask.kind !== 'HELD' || subject !== 'REFUND' || providerReference === null) return null;
+  const input = { provider, providerReference };
+  return (await runtime.providerEvents.findRefundRequestOfReference(tx, input)) ?? null;
+}
+
 async function record(
   runtime: CommerceRuntime,
   events: ProviderEventRepository,
@@ -427,10 +439,11 @@ async function record(
   // record, then the payment. A payout report saves no payment, so its shared lock is enough
   if (intent !== undefined) await runtime.payments.lockPayment(tx, intent.paymentId);
   // G-COM-002-23: a refund about to be sent looks for this report under the payment's lock, also when
-  // the report joins no call yet and only names the request
+  // the report joins no call yet and only names the request, or a refund an earlier report named
   const named = ask.kind === 'HELD' ? heldOperationIdOf(fact) : null;
-  if (named !== null) {
-    const held = await runtime.intents.loadIntent(tx, named);
+  const about = named ?? (await requestOfHeldRefund(runtime, tx, provider, fact));
+  if (about !== null) {
+    const held = await runtime.intents.loadIntent(tx, about);
     if (held !== undefined) await runtime.payments.lockPayment(tx, held.paymentId);
   }
   // FIX-COM-002 Part 5 (G-COM-002-8): a payout fact joins the release's recorded call, not a

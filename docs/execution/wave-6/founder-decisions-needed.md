@@ -707,6 +707,7 @@ Not a founder decision. Example: a job is closed and staff refund Maria $100. Fi
 - **What stays:** the old request stays listed as asked for, and never completes.
 - **Checked in reverse:** the check has one caller. A payout, its repeat, a read and a report from the provider do not pass through it. A payout has a check of its own, which asks about the payout and not about the job's price.
 - **Not known:** nothing here was tried with real Stripe.
+- **Added 2026-12-28, for test money (recommended option taken under the part-owner's standing instruction):** a refund that was asked for before news about an earlier one is not sent after a person dealt with that news. Staff ask for it again. `docs/implementation/G-COM-002-23-refund-news-plan.md`.
 
 ### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
 
@@ -1426,7 +1427,7 @@ Example: Fixora asks for $300, the provider holds $280, and that hold is charged
 **Still open, before live keys:**
 
 - The dispute comes after the payment ended. No new card is held, but the payment itself shows no alert. A person finds the dispute as an unmatched one, about a day later, and may close that item.
-- The dispute comes after the new card was sent to the provider: G-COM-005-24.
+- The dispute comes after the new card was sent to the provider, or at the same moment: G-COM-005-24.
 - The dispute names no payment of the provider's, only the charge made from it (Stripe's `ch_`): Fixora does not recognise the hold.
 
 Owner: the lead.

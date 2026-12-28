@@ -893,6 +893,14 @@ export interface ProviderEventRepository {
     input: { readonly operationId: string; readonly references: readonly string[] },
   ): Promise<boolean>;
   /**
+   * The same reports, without those that were applied: whether one waits for the sweep or for a person,
+   * and when a person last closed the item of one (the database's clock).
+   */
+  refundReportStanding(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<{ readonly unsettled: boolean; readonly settledAt: Date | null }>;
+  /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
    */
@@ -986,6 +994,11 @@ export interface ProviderEventRepository {
   ): Promise<readonly PayoutRequestReport[]>;
   /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */
   findHoldRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
+  /** The refund request that a report names together with this provider refund, the earliest. */
+  findRefundRequestOfReference(
     tx: Transaction,
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;

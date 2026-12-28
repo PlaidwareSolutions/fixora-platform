@@ -1,5 +1,9 @@
 import type { Money } from '@fixora/money';
-import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
+import {
+  PROVIDER_INVALID_RESPONSE,
+  type ProviderCallContext,
+  isProviderFailure,
+} from '@fixora/platform-adapters';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
 import { isProviderReference } from './answers.js';
@@ -52,6 +56,12 @@ export interface KeptClosedCallRead {
   /** The kept read's own id. */
   readonly readId: string;
   readonly finding: ClosedCallFinding;
+  /**
+   * The provider showed something about the call that establishes nothing, and that is not "not done":
+   * done for another amount or under another reference, still pending, or an answer that cannot be read
+   * exactly. The finding is `NOTHING`, as when it showed nothing at all; the owning domain tells a person.
+   */
+  readonly showedOther: boolean;
   /** The stable code of a read the provider did not answer; `null` when it answered. */
   readonly failureCode: string | null;
 }
@@ -186,6 +196,9 @@ export async function readClosedCall(
   // a hold that was charged is not gone, whatever the amount
   const shown = operation === 'authorize' && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
+  const showedOther =
+    failureCode === PROVIDER_INVALID_RESPONSE.code ||
+    (found === null && answer.found && answer.status !== 'DECLINED');
   return database.transaction(async (tx) => {
     const kept = await tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
       operationId,
@@ -196,7 +209,13 @@ export async function readClosedCall(
     ]);
     const readId = kept.rows[0]?.read_id;
     if (readId === undefined) throw new Error(`${where}: the read was not kept`);
-    const read = Object.freeze({ kind: 'READ' as const, readId, finding, failureCode });
+    const read = Object.freeze({
+      kind: 'READ' as const,
+      readId,
+      finding,
+      showedOther,
+      failureCode,
+    });
     await whenKept(tx, read);
     return read;
   });

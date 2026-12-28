@@ -58,6 +58,7 @@ import {
   replacedRefundsStillFailed,
   triedRefundWaits,
 } from './refund-attempts.js';
+import { noRefundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
   handOver,
@@ -1458,7 +1459,10 @@ async function onReadKept(
     const told = await tellOfUnclearHold(runtime, tx, intent, actor, read.readId);
     if (told !== undefined) return told;
   }
-  if (read.finding !== 'SUCCEEDED') {
+  // a refund shown as paid for another amount or under another name, or as still pending: nothing can be
+  // confirmed from it, and the money may have gone back or may yet
+  const other = intent.providerOperation === 'refund' && read.showedOther;
+  if (read.finding !== 'SUCCEEDED' && !other) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
   // recorded meanwhile, by a colleague or a report: nothing is left to confirm
@@ -1472,14 +1476,12 @@ async function onReadKept(
   const open = (await itemsAboutRequest(runtime, tx, intent)).find(
     (i) => i.status === 'OPEN' && AWAITS_PERSON.has(i.kind),
   );
+  const kind = other ? 'PROVIDER_ANSWER_CONFLICT' : 'CONFIRMATION_REQUIRED';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
-    reconciliationKind: 'CONFIRMATION_REQUIRED' as const,
+    reconciliationKind: kind,
     reconciliationItemId:
-      open?.id ??
-      (await openUnlinkedItem(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
-        actor,
-      })),
+      open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
     resolved: true,
   });
 }
@@ -1575,6 +1577,9 @@ async function advanceInContext(
         }
         if (!(await refundsFitTheCharge(runtime, tx, operationId))) throw new RefundRetryBlocked();
         await withholdBehindEarlierRequest(runtime, tx, operationId);
+        if (!(await noRefundNewsSinceAsked(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked();
+        }
       },
     }).catch((error: unknown) =>
       error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked

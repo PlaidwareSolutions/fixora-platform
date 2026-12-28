@@ -17,6 +17,7 @@ import { type Precondition, precondition } from '../../domain/state-machines/com
 import { tookNothing } from './capture-attempts.js';
 import { isHoldReportedCharged, isShownDoneOnly } from './provider-record.js';
 import { wasRefundReported } from './refund-attempts.js';
+import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -147,6 +148,10 @@ export async function earlierRequestInTheWay(
         return 'EARLIER_REQUEST_UNDECIDED';
       }
       if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+      // a report that an ended refund was paid, not looked at yet by the sweep or by a person
+      if (operation === 'refund' && (await readRefundNews(runtime, tx, intent)).unsettled) {
+        return 'EARLIER_REQUEST_UNDECIDED';
+      }
       // G-COM-005-15: a hold Fixora never recorded was reported as charged: a new card could be
       // charged a second time, whatever became of the item
       if (await isHoldReportedCharged(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';

@@ -2544,20 +2544,28 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
     test('an answer that is not exactly that refund counts for nothing, and replaces an earlier finding', async () => {
       const fake = createScriptedPaymentProvider();
       const operationId = await declinedRefund(fake, 're_mine');
-      for (const answered of [
-        shows('PENDING', 're_mine'),
-        shows('SUCCEEDED', 're_mine', null),
-        shows('SUCCEEDED', 're_mine', USD(ASKED + 1n)),
-        shows('SUCCEEDED', 're_mine', USD(ASKED - 1n)),
-        shows('DECLINED', 're_mine', USD(ASKED - 1n)),
-        shows('SUCCEEDED', 're_other'),
-        shows('SUCCEEDED', 're_mine', USD(ASKED), 'CAPTURE'),
-        succeed({ found: false as const }),
-        scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'),
-      ]) {
+      // `true`: the provider showed something that may be money on its way back
+      for (const [answered, showedOther] of [
+        [shows('PENDING', 're_mine'), true],
+        [shows('SUCCEEDED', 're_mine', null), true],
+        [shows('SUCCEEDED', 're_mine', USD(ASKED + 1n)), true],
+        [shows('SUCCEEDED', 're_mine', USD(ASKED - 1n)), true],
+        [shows('DECLINED', 're_mine', USD(ASKED - 1n)), false],
+        [shows('SUCCEEDED', 're_other'), true],
+        [shows('SUCCEEDED', 're_mine', USD(ASKED), 'CAPTURE'), true],
+        [succeed({ found: false as const }), false],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), false],
+      ] as const) {
         fake.scripts.getPaymentStatus.script(shows('SUCCEEDED', 're_mine'), answered);
-        expect(await ask(fake, operationId)).toMatchObject({ finding: 'SUCCEEDED' });
-        expect(await ask(fake, operationId)).toMatchObject({ kind: 'READ', finding: 'NOTHING' });
+        expect(await ask(fake, operationId)).toMatchObject({
+          finding: 'SUCCEEDED',
+          showedOther: false,
+        });
+        expect(await ask(fake, operationId)).toMatchObject({
+          kind: 'READ',
+          finding: 'NOTHING',
+          showedOther,
+        });
         expect(await latest(operationId)).toMatchObject({ finding: 'NOTHING', fact: null });
       }
     });

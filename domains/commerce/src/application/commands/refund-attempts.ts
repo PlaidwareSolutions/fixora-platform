@@ -33,7 +33,7 @@ export async function intentOfRefund(
 }
 
 /** Every provider object a call named: in each of its own answers, and in its record. */
-async function referencesOfCall(tx: Transaction, operationId: string): Promise<string[]> {
+export async function referencesOfCall(tx: Transaction, operationId: string): Promise<string[]> {
   const answers = await listOwnAnswers(tx, operationId);
   const call = await readPaymentCall(tx, operationId);
   let recorded: string | null = null;

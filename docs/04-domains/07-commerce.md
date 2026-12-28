@@ -1060,6 +1060,16 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **A refund whose provider could not be reached counts,** also once its request is closed. That is no refusal. No command frees such an amount yet (G-COM-002-29).
 - **A report is about a refund** also when it names only a reference that another report of that refund named.
 
+# Amendment 2026-12-28: a refund asked for before the news is not sent after it (G-COM-002-23; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/G-COM-002-23-refund-news-plan.md`. No state, arrow, event, permission or table changes. It replaces the last sentence of the third point of the amendment "a refund is always sent".
+
+- **News about an ended refund** is a report that says anything but "declined" about it, or an item about it that does not say it took nothing.
+- **While the news is open** no other refund of the payment is asked for or sent. A report counts as soon as it is recorded, also before the scheduled check has looked at it.
+- **Once a person dealt with it,** a refund that was asked for before is not sent: its request is closed and a person gets `PROVIDER_CALL_NOT_SENT`. Staff ask for it again if it is still meant. One asked for afterwards is sent.
+- **The same when the first refund was recorded as paid** by a confirmed read (G-COM-005-13).
+- **A read that shows the refund** as paid for another amount, under another reference, or as still pending opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before.
+
 # Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)
 
 No state, arrow, event or permission changes.
