@@ -123,6 +123,11 @@ export interface ActionIntentStore {
    */
   resolve(subjectId: string, ownerId: OwnerId, sentKey?: string): void;
   /**
+   * The person forgets the send. False when the device refused the removal, or cannot say whether it
+   * still holds it: it is still kept then, and still shown.
+   */
+  forget(subjectId: string, ownerId: OwnerId, sentKey: string): boolean;
+  /**
    * FIX-TECH-017 S-4 (with FIX-TECH-OWNER-BIND): every stored unresolved send of the owner, oldest
    * first (a Wave 4 queued tap is never returned); nothing for an unknown owner. Nothing is written.
    */
@@ -271,6 +276,27 @@ export function createActionIntentStore(
     }
     return kept?.ownerId === ownerId ? kept : undefined;
   };
+  const resolve = (subjectId: string, ownerId: OwnerId, sentKey?: string): void => {
+    if (!known(ownerId)) return;
+    if (sentKey !== undefined) {
+      const sent = (i: { readonly subjectId: string; readonly idempotencyKey: string }): boolean =>
+        i.subjectId === subjectId && i.idempotencyKey === sentKey;
+      const held = memory.get(subjectId);
+      if (held !== undefined && sent(held)) memory.delete(subjectId);
+      const all = readAll(storage, now());
+      if (all.some(sent))
+        writeAll(
+          storage,
+          all.filter((i) => !sent(i)),
+        );
+      return;
+    }
+    if (memory.get(subjectId)?.ownerId === ownerId) memory.delete(subjectId);
+    writeAll(
+      storage,
+      ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
+    );
+  };
   return Object.freeze({
     get: find,
     begin(subjectId: string, ownerId: OwnerId, action: ActionKind, payload: Payload): Begun {
@@ -303,28 +329,11 @@ export function createActionIntentStore(
       const written = writeAll(storage, readAll(storage, now()));
       return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
-    resolve(subjectId: string, ownerId: OwnerId, sentKey?: string) {
-      if (!known(ownerId)) return;
-      if (sentKey !== undefined) {
-        const sent = (i: {
-          readonly subjectId: string;
-          readonly idempotencyKey: string;
-        }): boolean => i.subjectId === subjectId && i.idempotencyKey === sentKey;
-        const held = memory.get(subjectId);
-        if (held !== undefined && sent(held)) memory.delete(subjectId);
-        const all = readAll(storage, now());
-        if (all.some(sent))
-          writeAll(
-            storage,
-            all.filter((i) => !sent(i)),
-          );
-        return;
-      }
-      if (memory.get(subjectId)?.ownerId === ownerId) memory.delete(subjectId);
-      writeAll(
-        storage,
-        ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
-      );
+    resolve,
+    forget(subjectId: string, ownerId: OwnerId, sentKey: string) {
+      if (memory.unsure(subjectId, sentKey)) return false;
+      resolve(subjectId, ownerId, sentKey);
+      return holds(sentKey) !== true;
     },
     list(ownerId: OwnerId) {
       return Object.freeze(

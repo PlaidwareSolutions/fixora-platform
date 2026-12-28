@@ -12,6 +12,7 @@ import {
 } from '../harness/index.js';
 import {
   anotherTab,
+  deviceAcceptsWrites,
   deviceRefusesWrites,
   expectOldScreenHarmless,
   expectSaidElsewhere,
@@ -512,6 +513,12 @@ test.describe('Findings (mocked states)', () => {
     await expectSaidStillKept(page);
     await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
     await checkAccessibility();
+    // room is made and "Forget it" pressed again: nothing says any more that it is kept
+    await deviceAcceptsWrites(page);
+    await page.getByTestId('finding-forget').click();
+    await expect(page.getByTestId('finding-sent-text')).toHaveCount(0);
+    await expect(page.getByTestId('send-notice')).toHaveCount(0);
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
   });
 
   test('"Forget it on this device" removes the stored send and gives the text back to the form', async ({

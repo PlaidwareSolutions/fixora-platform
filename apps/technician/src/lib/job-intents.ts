@@ -76,6 +76,11 @@ export interface JobIntentStore<Action extends string, Body> {
   /** Removes the job's intent only if its key is `idempotencyKey` (the one answered or forgotten). */
   resolve(subjectId: string, idempotencyKey: string): void;
   /**
+   * The person forgets the send. False when the device refused the removal, or cannot say whether it
+   * still holds it: it is still kept then, and still shown.
+   */
+  forget(subjectId: string, idempotencyKey: string): boolean;
+  /**
    * FIX-TECH-017 S-4: every stored unresolved send of the owner, oldest first. Read only (second
    * review MINOR-1): unlike `get`, it writes nothing, so another person's entry is not returned and is
    * not deleted by it either (it goes at sign-out, or when the signed-in person's `get` reads the
@@ -199,6 +204,17 @@ export function createJobIntentStore<Action extends string, Body>(
     }
     return kept?.ownerId === ownerId ? kept : undefined;
   };
+  const resolve = (subjectId: string, idempotencyKey: string): void => {
+    if (memory.get(subjectId)?.idempotencyKey === idempotencyKey) memory.delete(subjectId);
+    const all = readAll<Action, Body>(kind, storage, now());
+    if (all.some((i) => i.subjectId === subjectId && i.idempotencyKey === idempotencyKey)) {
+      writeAll(
+        kind,
+        storage,
+        all.filter((i) => !(i.subjectId === subjectId && i.idempotencyKey === idempotencyKey)),
+      );
+    }
+  };
   return Object.freeze({
     get: find,
     begin(
@@ -235,16 +251,11 @@ export function createJobIntentStore<Action extends string, Body>(
       memory.keep(subjectId, intent);
       return { kind: 'intent', intent };
     },
-    resolve(subjectId: string, idempotencyKey: string) {
-      if (memory.get(subjectId)?.idempotencyKey === idempotencyKey) memory.delete(subjectId);
-      const all = readAll<Action, Body>(kind, storage, now());
-      if (all.some((i) => i.subjectId === subjectId && i.idempotencyKey === idempotencyKey)) {
-        writeAll(
-          kind,
-          storage,
-          all.filter((i) => !(i.subjectId === subjectId && i.idempotencyKey === idempotencyKey)),
-        );
-      }
+    resolve,
+    forget(subjectId: string, idempotencyKey: string) {
+      if (memory.unsure(subjectId, idempotencyKey)) return false;
+      resolve(subjectId, idempotencyKey);
+      return holds(idempotencyKey) !== true;
     },
     list(ownerId: string) {
       return Object.freeze(

@@ -10,7 +10,11 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { deviceRefusesWrites, expectSaidStillKept } from '../harness/other-tab.js';
+import {
+  deviceAcceptsWrites,
+  deviceRefusesWrites,
+  expectSaidStillKept,
+} from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -360,6 +364,11 @@ test('"Forget it" on a queued finding when the device refuses the removal: the p
   await expectSaidStillKept(page);
   await expect(page.getByTestId('finding-queued-text')).toHaveText(WORDS);
   expect(await storedQueue(page)).toBe(kept);
+  await deviceAcceptsWrites(page);
+  await page.getByTestId('finding-forget').click();
+  await expect(page.getByTestId('finding-queued-text')).toHaveCount(0);
+  await expect(page.getByTestId('send-notice')).toHaveCount(0);
+  expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
 });
 
 test('a queued finding is forgotten in another tab while its replay waits to try again: it does not go out again', async ({

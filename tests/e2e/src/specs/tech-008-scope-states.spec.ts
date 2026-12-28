@@ -9,7 +9,12 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { anotherTab, expectOldScreenHarmless, expectSaidElsewhere } from '../harness/other-tab.js';
+import {
+  anotherTab,
+  expectForgetTellsTheTruth,
+  expectOldScreenHarmless,
+  expectSaidElsewhere,
+} from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
 /**
@@ -290,6 +295,21 @@ test.describe('Scope (mocked states)', () => {
     });
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
     expect(reads).toBeGreaterThan(1);
+  });
+
+  test('"Forget it" on a device that refuses the removal, then allows it: the page says it is still kept only while it is', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { confirm: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expectForgetTellsTheTruth({
+      page,
+      shown: page.getByTestId('scope-sent-text'),
+      forget: page.getByTestId('scope-forget'),
+    });
   });
 
   test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({

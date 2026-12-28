@@ -872,13 +872,13 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         showStored();
         return;
       }
-      store.resolve(requestId, mine.idempotencyKey);
-      if (store.holds(mine.idempotencyKey) !== false) {
+      if (!store.forget(requestId, mine.idempotencyKey)) {
         // the device refused the removal: the send is still kept, and the page says so
         showStored('kept');
         return;
       }
       if (isEmptyDraft(draft)) setDraft(mine.body.description);
+      clearNotice();
       announce(undefined);
       reread();
     },

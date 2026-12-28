@@ -8,7 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectOldScreenHarmless } from '../harness/other-tab.js';
+import { expectForgetTellsTheTruth, expectOldScreenHarmless } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -802,7 +802,11 @@ test.describe('Set the visit time (mocked states)', () => {
     });
     await page.reload();
     await expect(page.getByTestId('visit-orphan-note')).toContainText('no longer in your jobs');
-    await page.getByTestId('visit-forget').click();
+    await expectForgetTellsTheTruth({
+      page,
+      shown: page.getByTestId('visit-orphan-note'),
+      forget: page.getByTestId('visit-forget'),
+    });
     await expect(page.locator('[data-state="visit_absent"]')).toBeVisible();
     const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
     expect(!stored?.includes(REQUEST)).toBe(true);

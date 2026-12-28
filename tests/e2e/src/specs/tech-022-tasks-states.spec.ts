@@ -8,7 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectOldScreenHarmless } from '../harness/other-tab.js';
+import { expectForgetTellsTheTruth, expectOldScreenHarmless } from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
 /**
@@ -346,6 +346,21 @@ test.describe('Tasks (mocked states)', () => {
     await page.getByTestId('record-task').click();
     await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
     await expect(page.getByTestId('tasks-list')).toHaveCount(0);
+  });
+
+  test('"Forget it" on a device that refuses the removal, then allows it: the page says it is still kept only while it is', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('record-task').click();
+    await expectForgetTellsTheTruth({
+      page,
+      shown: page.getByTestId('task-sent-text'),
+      forget: page.getByTestId('task-forget'),
+    });
   });
 
   test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({

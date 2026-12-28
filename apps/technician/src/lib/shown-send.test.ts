@@ -134,6 +134,59 @@ describe.each(Object.entries(STORES))('two tabs of one device: %s', (_name, open
   });
 });
 
+describe('forgetting says the truth', () => {
+  const jobs = (storage: ReturnType<typeof device>) => {
+    const store = createFindingIntentStore(storage, options);
+    return {
+      begin: () => store.begin(REQUEST, A, WORK_ORDER, 'record', BODY),
+      get: () => store.get(REQUEST, A)?.idempotencyKey,
+      forget: (key: string) => store.forget(REQUEST, key),
+    };
+  };
+  const visits = (storage: ReturnType<typeof device>) => {
+    const store = createActionIntentStore(storage, options);
+    return {
+      begin: () => store.begin('visit-1', A, 'cancel', {}),
+      get: () => store.get('visit-1', A)?.idempotencyKey,
+      forget: (key: string) => store.forget('visit-1', A, key),
+    };
+  };
+  const begin = (store: ReturnType<typeof jobs> | ReturnType<typeof visits>): string => {
+    const begun = store.begin();
+    if (begun.kind !== 'intent') throw new Error('expected a send');
+    return begun.intent.idempotencyKey;
+  };
+
+  it.each([
+    ['jobs', jobs],
+    ['visits', visits],
+  ] as const)('%s: a refused or unreadable device still keeps and shows it', (_name, open) => {
+    const storage = device();
+    const store = open(storage);
+    const key = begin(store);
+    storage.state.refusesWrites = true;
+    expect([store.forget(key), store.get()]).toEqual([false, key]);
+    storage.state.refusesWrites = false;
+    storage.state.unreadable = true;
+    expect([store.forget(key), store.get()]).toEqual([false, key]);
+    storage.state.unreadable = false;
+    expect([store.forget(key), store.get()]).toEqual([true, undefined]);
+  });
+
+  it.each([
+    ['jobs', jobs],
+    ['visits', visits],
+  ] as const)('%s: one the device never kept can always be forgotten', (_name, open) => {
+    const storage = device();
+    storage.state.refusesWrites = true;
+    storage.state.unreadable = true;
+    const store = open(storage);
+    const key = begin(store);
+    expect(store.get()).toBe(key);
+    expect([store.forget(key), store.get()]).toEqual([true, undefined]);
+  });
+});
+
 describe('a button means the send its screen shows', () => {
   const one = { idempotencyKey: 'one' };
   it('only the send shown is sent or removed', () => {

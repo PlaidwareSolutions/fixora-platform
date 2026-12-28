@@ -1319,8 +1319,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         showStored();
         return;
       }
-      store.resolve(requestId, mine.idempotencyKey);
-      if (store.holds(mine.idempotencyKey) !== false) {
+      if (!store.forget(requestId, mine.idempotencyKey)) {
         // the device refused the removal: the send is still kept, and the page says so
         showStored('kept');
         return;
@@ -1332,6 +1331,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
           price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
         }));
       }
+      clearNotice();
       announce(undefined);
       reread();
     },

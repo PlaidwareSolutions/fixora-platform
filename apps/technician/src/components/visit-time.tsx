@@ -1212,8 +1212,9 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         if (stillStored(store.get(requestId, ownerRef.current), shownKey) === undefined)
           say('elsewhere');
         else {
-          store.resolve(requestId, ownerRef.current, shownKey);
-          if (store.holds(shownKey) !== false) say('kept');
+          // whatever was said before is over once the device let it go
+          if (store.forget(requestId, ownerRef.current, shownKey)) clearNotice();
+          else say('kept');
         }
       }
       show({ phase: 'loading' });

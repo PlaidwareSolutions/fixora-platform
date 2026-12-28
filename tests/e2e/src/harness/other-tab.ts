@@ -51,9 +51,19 @@ export async function expectSaidElsewhere(page: Page): Promise<void> {
 /** From now on this device lets the app read what it keeps, and change nothing of it. */
 export async function deviceRefusesWrites(page: Page): Promise<void> {
   await page.evaluate(() => {
+    (window as unknown as { wrote?: PropertyDescriptor | undefined }).wrote =
+      Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
     Storage.prototype.setItem = () => {
       throw new DOMException('full', 'QuotaExceededError');
     };
+  });
+}
+
+/** The person made room on the device: it stores again. */
+export async function deviceAcceptsWrites(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const { wrote } = window as unknown as { wrote?: PropertyDescriptor };
+    if (wrote !== undefined) Object.defineProperty(Storage.prototype, 'setItem', wrote);
   });
 }
 
@@ -103,4 +113,25 @@ export async function expectOldScreenHarmless(args: {
   await expectSaidElsewhere(page);
   await page.waitForTimeout(700);
   expect(sent.length).toBe(before);
+}
+
+/**
+ * "Forget it" on a device that first refuses the removal, then allows it: the page says that the send
+ * is still kept only while it is, and forgets it the second time.
+ */
+export async function expectForgetTellsTheTruth(args: {
+  readonly page: Page;
+  readonly shown: Locator;
+  readonly forget: Locator;
+}): Promise<void> {
+  const { page, shown, forget } = args;
+  await expect(shown).toBeVisible();
+  await deviceRefusesWrites(page);
+  await forget.click();
+  await expectSaidStillKept(page);
+  await expect(shown).toBeVisible();
+  await deviceAcceptsWrites(page);
+  await forget.click();
+  await expect(shown).toHaveCount(0);
+  await expect(page.getByTestId('send-notice')).toHaveCount(0);
 }

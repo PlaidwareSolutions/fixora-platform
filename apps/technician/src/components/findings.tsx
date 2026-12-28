@@ -1393,6 +1393,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           return;
         }
         if (draft.text.trim() === '') setDraft(draftOfQueued(kept));
+        clearNotice();
         announce(undefined);
         reread();
         return;
@@ -1402,8 +1403,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         showStored();
         return;
       }
-      store.resolve(requestId, mine.idempotencyKey);
-      if (store.holds(mine.idempotencyKey) !== false) {
+      if (!store.forget(requestId, mine.idempotencyKey)) {
         // the device refused the removal: the send is still kept, and the page says so
         showStored('kept');
         return;
@@ -1411,6 +1411,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       if (mine.action === 'record' && draft.text.trim() === '') {
         setDraft({ text: (mine.body as FindingBody).description, correcting: null });
       }
+      clearNotice();
       announce(undefined);
       reread();
     },

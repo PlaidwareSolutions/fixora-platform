@@ -42,6 +42,11 @@ export interface SendMemory<T extends Send> {
   /** The copy, unless the device kept that send and no longer holds it. */
   get(subject: string): T | undefined;
   delete(subject: string): void;
+  /**
+   * Whether the device kept this very send and cannot say now whether it still does. It cannot be
+   * forgotten then: the copy here is all that shows it.
+   */
+  unsure(subject: string, sendKey: string): boolean;
   /** Deletes every copy that is not wanted. */
   deleteWhere(unwanted: (send: T) => boolean): void;
 }
@@ -66,6 +71,14 @@ export function createSendMemory<T extends Send>(
         return undefined;
       }
       return copy.send;
+    },
+    unsure(subject: string, sendKey: string) {
+      const copy = copies.get(subject);
+      return (
+        copy?.stored === true &&
+        copy.send.idempotencyKey === sendKey &&
+        holds(sendKey) === undefined
+      );
     },
     delete(subject: string) {
       copies.delete(subject);
