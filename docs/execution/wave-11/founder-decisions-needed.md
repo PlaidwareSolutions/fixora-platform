@@ -345,6 +345,13 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 **Added 2026-12-25 (review of the FIX-OPSW-007 availability record).** Since the part-owner's decision of that day, the audit record of a change to a technician's working times also keeps the times before and after. After an erasure they stay beside the anonymous account id. FD-14 statement 3 speaks of internal ids only, and somebody who knows the schedule could match a pattern of times to a person. The rows stay as they are; counsel is asked about these times together with FD-14 F-3. Erasure is still switched off for real people, so nothing waits for this today.
 
+### G-PROD-005-3 What a person's copy of their data must hold (owner, counsel to confirm; raised by the FIX-PROD-005 drill, Part 2)
+
+- **Question.** The content of the copy was approved in November 2026 as it was built then (OD-W2-08). It holds the account, consents, contact addresses, messages, the waitlist, and a list of diagnosis cases and files. Records built since are not in it: requests and appointments, the job and its reports, payments, complaints and claims, the answers and transcripts of a diagnosis, a technician's own company records. Which of them belong in it?
+- **Options.** (A) Every record about the person that the person can already see in an app, one section per area, never another person's details. (B) A, and also the internal records about the person, such as findings and audit rows. (C) Leave the copy as it is and say in it what it does not hold.
+- **Engineering recommendation.** A, one area at a time, each with its own review. Staff notes stay with counsel (OD-W8-07), and the home's shared records follow the household rule (FIX-ID-006 plan, C10).
+- **Placeholder (nothing changes).** The copy stays as it is. The drill keeps the list of what it holds and fails when that changes (`apps/worker/src/test-support/privacy-drill-copy.ts`). The copy is switched off in Production.
+
 ### G-DATA-002-1 A migration whose commit reply is lost is logged as rolled back (lead item; raised by the review of pull request #786)
 
 - **Question.** When the connection is lost after PostgreSQL received the `COMMIT` of a migration, `db:migrate` logs `database migration failed and was rolled back`, although the migration may have been applied (`platform/database/src/migrations/runner.ts`). Older than that pull request. A rerun is safe: it reads the ledger, and a migration and its ledger row commit together.

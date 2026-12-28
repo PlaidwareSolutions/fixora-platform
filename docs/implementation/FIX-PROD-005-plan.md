@@ -1,4 +1,4 @@
-# FIX-PROD-005 Privacy export and deletion drill: plan (Part 1)
+# FIX-PROD-005 Privacy export and deletion drill: plan (Part 1: sections 1 to 11; Part 2: sections 12 to 16)
 
 Requirement: `docs/requirements/wave-11/FIX-PROD-005.md` (Wave 11, P0, tier HIGH: personal data and destructive operations). Part 1 runs on a developer's machine and in CI only. It touches no hosted environment, no provider and no real person.
 
@@ -155,3 +155,73 @@ Each was checked against the code that writes it and the role that may call it. 
 The columns excused as "the program that recorded the row" (`recorded_by` in 6 `home` tables, `risk.fraud_signals`, `risk.payment_facts`) are written with a registered program id. The general subject columns (`subject_id` of staff cases, timeline, findings, blocks and overrides) name a request, order, technician, company, case or payment, never an account.
 
 A staff member can also be a customer. Their staff actions keep their id under D-4, which this drill does not test.
+
+## 12. Part 2: the copy, the logs and the restore
+
+Part 2 adds three parts to the same drill. Test code and documents only: no migration, contract, configuration or running behaviour changes. No period and no legal rule is set.
+
+| # | Part | How |
+|---|---|---|
+| P2-1 | **What the copy is made from** | `apps/worker/src/test-support/privacy-drill-copy.ts` names every table that can name a person once: in the copy, or left out and why. The drill makes the whole copy with the real command, consumers and job inside a transaction that is undone, once with and once without the person's rows of one table. The table is in the copy exactly when the two differ. A new table that can name a person needs a line, or the drill fails |
+| P2-2 | **The logs** | Every line the run logs, at every level, is searched for both people. Only the account id may be found |
+| P2-3 | **After a restore** | The whole database is backed up twice, as rows: before the person closes the account, and while the request waits. After the erasure each backup is put back, with empty queues as `docs/runbooks/postgresql-restore.md` says |
+
+**Limits.** P2-1 covers the tables that name the person directly. The tables that only lead to the person through another id (section 10) are not compared; one of them, `engagement.delivery_attempts`, is in the copy. It cannot compare the tables the run writes itself; their lines are stated, not proven. P2-2 covers the program's own log lines, not what the hosting provider or an outside service logs. P2-3 is a logical backup of the test database; a provider's own backup is FIX-PROD-001's drill.
+
+## 13. What Part 2 found (synthetic data)
+
+**The copy is not complete.** Of the 83 tables with a planted row, 18 feed the copy and 65 do not.
+
+| Left out | Tables | Why |
+|---|---|---|
+| Payments; requests and changed appointments; the job, its photos, reports and sign-offs; answers, transcripts and estimates of a diagnosis; complaints, claims and incidents; a technician's own company records; campaigns; invitations, memberships and roles; the audit record; AI evaluation records; a referral somebody else made | 48 | **Open:** G-PROD-005-3 (new). The content was approved in November 2026, before most of these records existed |
+| The home's facts, address, history and access | 11 | Shared by the household, so left out (FIX-ID-006 plan, C10). The owner is still to confirm that reading |
+| Typed warranties and maintenance | 2 | Open: G-HOME-009-3 |
+| Notes and manual actions of staff | 2 | Open: OD-W8-07, counsel |
+| Saved answers and failure records | 2 | Technical, gone after 30 days or one year |
+
+**The logs are clean** of names, addresses, contacts and typed words. They hold the account id, as the audit record does. How long log lines are kept is open (FD-14 F-4).
+
+**After a restore:**
+
+1. **A backup from before the request brings the whole person back, and nothing erases them again by itself.** The restored database knows of no request. This confirms the gap `postgresql-restore.md` names.
+2. A backup from while the request waited finishes the erasure by itself: the normal steps go on from where they were.
+3. Asked again, the normal way erases the person a second time. Erased files stay erased; the rows that came back point at files that are gone, and the second erasure takes that well.
+4. A legal hold placed after the backup is lost with it. The second erasure of the drill ran without the hold's record.
+
+**So after any restore two lists are needed that the restored database does not hold: who was erased, and what was put on hold, since the backup.** Where such lists live and how long they are kept is part of OD-DATA-006-05 (counsel). Nothing is built for it here.
+
+## 14. Each acceptance criterion today
+
+| Criterion | Met | Can be built in the repository | Needs Staging or Production | Needs the owner or counsel |
+|---|---|---|---|---|
+| 1. The copy is complete against FD-14 and expires | It expires after 7 days, with its files (drill). What it holds is proven (P2-1) | The missing sections, once G-PROD-005-3 is answered | One run with the real file store | What the copy must hold (G-PROD-005-3) |
+| 2. The erasure completes; a hold stops it | In the drill, for a hold on the person | The Trust & Risk half in the worker, switched off by default (section 15) | The run on Staging, after "Switching it on" | Holds on a job (OD-ENG-004-02); the switch itself |
+| 3. An evidence line per store and processor | The lines below | Nothing more | The lines that say so | What counts as proof (OD-W11-14) |
+| 4. The after-restore result is recorded | The result is recorded (section 13) and marked blocking | Re-applying erasures and holds, once the rule is decided | A provider backup (FIX-PROD-001) | The rule (OD-DATA-006-05) |
+
+The requirement stays IN PROGRESS.
+
+**Evidence per store and processor (OD-W11-21, option A).** "Proof" is counsel's column and stays open for every line.
+
+| Store or processor | What was checked | Result | State |
+|---|---|---|---|
+| PostgreSQL | The drill searches every table | Exactly the register's list is left (section 10) | **Blocking:** the open questions of section 10 |
+| Files (R2) | The drill, with a stand-in for the store | Diagnosis files and the copy go; work and credential files stay | **Blocking:** OD-W5-11, OD-W3-09; a run with the real store |
+| Redis | The drill, real Redis | Only finished jobs, at most 30 days | Repository part done |
+| Logs of the program | P2-2 | The account id only | **Blocking:** how long logs are kept (FD-14 F-4); the log service is not chosen |
+| Sign-in provider | Read in the code | An erasure removes Fixora's link to the account there. Nothing asks the provider to delete | **Blocking:** counsel brief question 1.4 |
+| AI provider | Read in the code and FD-14 statement 7 | Nothing asks for a deletion; the contract limits how long it keeps data | **Blocking:** the same question |
+| E-mail provider | Read in the code | It receives the address and the message. Nothing asks for a deletion | **Blocking:** the same question |
+| Payment provider | Read in the code | It holds a customer record for the payer. Nothing asks for a deletion; payment records may have to be kept (FD-14 F-3) | **Blocking:** the same question, and F-3 |
+| Backups | P2-3 | A restore brings the person back | **Blocking:** OD-DATA-006-05 |
+
+## 15. Not in Part 2
+
+- **The Trust & Risk half in the worker.** The requirement's first precondition. `account-erasure.md` makes it a step of the owner's switch-on, and the erasure passes may not be scheduled before OD-ENG-004-02. It can be prepared switched off by default, as a change of its own.
+- New sections of the copy (G-PROD-005-3), deletion at outside processors, any list that survives a restore.
+- The Staging run.
+
+## 16. Verification of Part 2
+
+The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught: a wrong line in the list of the copy; a section of the copy that loses its rows; a log line with an e-mail address; a restore that forgets a table. Rollback: revert; nothing but tests and documents changes.

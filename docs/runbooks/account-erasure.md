@@ -79,6 +79,16 @@ ORDER BY occurred_at;
 
 - Finished queue jobs in Redis keep the account id after an erasure, for at most 30 days after each job ended: the worker's `finished-job-cleanup` removes them every hour (G-PROD-005-1). Runs that keep ending as `failed` or `interrupted` in the worker's logs mean they stay longer; a Redis that does not answer shows as `interrupted`.
 
+## After a restore
+
+A restore can undo an erasure (OD-DATA-006-05, open; the drill of FIX-PROD-005 Part 2, plan section 13). What the drill showed:
+
+- A person whose request is in the backup is erased again by the normal steps.
+- A person whose request is newer than the backup is back, and nothing erases them again by itself.
+- A hold placed after the backup is gone with it.
+
+Until counsel's rule exists, do not let the erasure passes run on a restored database before a person has checked which holds were placed after the backup.
+
 ## What not to do
 
 Edit `identity.deletion_intents`, `identity.deletion_requests` or `risk.deletion_decisions` by hand, or erase a user by hand: the guards refuse the first two and a hold could be lost by the last. A hold is placed through Trust & Risk (`PlaceRetentionHold`).

@@ -78,6 +78,7 @@ import {
   createMemorySink,
   runWithContext,
 } from '@fixora/platform-observability';
+import { type EventConsumer, deliverEvent } from '@fixora/platform-idempotency';
 import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import {
   EVENT_DISPATCH_JOB,
@@ -105,6 +106,7 @@ import { ENGAGEMENT_DELIVERY_SETTINGS } from './engagement-composition.js';
 import { FULFILLMENT_JOB_SETTINGS, FULFILLMENT_RETRY_SETTINGS } from './fulfillment-config.js';
 import { GROWTH_JOB_SETTINGS } from './growth-composition.js';
 import { INTELLIGENCE_JOB_SETTINGS, outboxEventSource } from './intelligence-composition.js';
+import { COPY } from './test-support/privacy-drill-copy.js';
 import {
   type Column,
   createPlanter,
@@ -133,6 +135,7 @@ import {
   searchRedis,
   summary,
 } from './test-support/privacy-drill-search.js';
+import { type Backup, restoreBackup, takeBackup } from './test-support/privacy-drill-restore.js';
 
 /**
  * FIX-PROD-005 Part 1, the privacy drill (`docs/implementation/FIX-PROD-005-plan.md`): one synthetic
@@ -140,6 +143,8 @@ import {
  * account, is held by a legal hold and then erased by every domain's own pass. A search of every
  * table, every Redis key and every stored file then says what is left, and the register must say the
  * same, both ways. Events travel through the real outbox, BullMQ and the worker's consumer router.
+ * Part 2 (plan section 12) adds what the person's copy is made from, the log lines, and what a restored
+ * backup brings back.
  */
 
 const IDENTITY = {
@@ -224,8 +229,10 @@ function unclassified(
   return problems.sort();
 }
 
-describe('FIX-PROD-005 Part 1: the privacy drill', () => {
-  const logger = createLogger({ identity: IDENTITY, sink: createMemorySink(), level: 'info' });
+describe('FIX-PROD-005: the privacy drill', () => {
+  /** Every line the run logs, at every level: the last test searches them. */
+  const logs = createMemorySink();
+  const logger = createLogger({ identity: IDENTITY, sink: logs, level: 'debug' });
   const contracts = loadEventContracts({ repositoryRoot: findRepositoryRoot(process.cwd()) ?? '' });
   const outbox = createOutbox({ contracts });
   const store = createMemoryObjectBytesStore({ bucket: DRILL_BUCKET });
@@ -249,7 +256,7 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
    * The drill's days are in the past, because the database guards a deletion with its own clock: an
    * erasure whose window ends in the future is refused there, whatever the program's clock says.
    */
-  let now = new Date(Date.now() - 60 * DAY);
+  let now = new Date(Date.now() - 120 * DAY);
   let columns: ReadonlyMap<string, readonly Column[]> = new Map();
   let handles:
     | {
@@ -784,6 +791,113 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     expect(timesBefore[1]?.row).toContain('2032-03-04T05:06:07.000Z/2032-03-04T15:16:17.000Z');
   });
 
+  /**
+   * The person's whole copy, made inside one transaction with the real commands, consumers and job, in
+   * a file store of its own; `without` first removes the person's rows of one table. Undone at the end.
+   */
+  const undone = new Error('undone on purpose');
+  async function copyOf(person: SyntheticPerson, without?: string): Promise<string> {
+    let copy = '';
+    const files = createPrivacyExportStorage(
+      createMemoryObjectBytesStore({ bucket: DRILL_BUCKET }),
+    );
+    const work = async (tx: Transaction): Promise<void> => {
+      if (without !== undefined) {
+        await tx.query('SET LOCAL session_replication_role = replica');
+        const removed = await tx.query(
+          `DELETE FROM ${without} t WHERE to_jsonb(t)::text LIKE ANY ($1::text[])`,
+          [[person.userId, person.street, person.marker].map((value) => `%${value}%`)],
+        );
+        expect(removed.rowCount, without).toBeGreaterThan(0);
+        await tx.query('SET LOCAL session_replication_role = origin');
+      }
+      const database = {
+        ...h().database,
+        transaction: <T>(inner: (own: Transaction) => Promise<T>): Promise<T> => inner(tx),
+      };
+      const runtime = { ...exportRuntime, storage: files };
+      const deps = { ...shared(), database, privacyExport: runtime };
+      const requested = await createCustomerIdentityApplication(deps).commands.requestDataExport(
+        tx,
+        {
+          actor: { type: 'user', userId: person.userId },
+        },
+      );
+      const exportId = requested.data.export_id;
+      const worker = createCustomerIdentityWorker({
+        ...deps,
+        accountDeletion: { intervalMs: HOUR, runBoundMs: 60_000 },
+        privacyExportJob: { intervalMs: HOUR, runBoundMs: 60_000 },
+      });
+      const section = {
+        storage: files,
+        storageTimeoutMs: 5_000,
+        exportState: worker.exportSectionState,
+      };
+      const consumers: EventConsumer[] = [
+        createHomeExportConsumer(section),
+        createDiagnosisExportConsumer(section),
+        engagement().privacyExportConsumer(section),
+      ];
+      const at = now.toISOString();
+      const event = {
+        event_id: randomUUID(),
+        event_type: 'fixora.customer_identity.privacy_export_requested',
+        event_version: 1,
+        aggregate_type: 'ExportRequest',
+        aggregate_id: exportId,
+        occurred_at: at,
+        recorded_at: at,
+        actor_type: 'user' as const,
+        actor_id: person.userId,
+        market_id: null,
+        correlation_id: randomUUID(),
+        causation_id: null,
+        payload: { export_id: exportId, user_id: person.userId },
+        metadata: { producer: 'customer-identity', schema: 'drill' },
+      };
+      for (const consumer of consumers) {
+        expect(await deliverEvent(database.transaction, consumer, event)).toMatchObject({
+          outcome: 'applied',
+        });
+      }
+      const job = worker.privacyExportPreparationJob;
+      if (job === undefined) throw new Error('no export job');
+      expect(await job.run(jobContext())).toMatchObject({ summary: { ready: 1 } });
+      const read = async (name: string): Promise<string> =>
+        new TextDecoder('utf-8', { fatal: false }).decode(
+          await files.read(exportId, name, CONTEXT),
+        );
+      // the parts, not the archive: its checksums follow the export's own id
+      const parts = [...(await read('bundle.zip')).matchAll(/"name": "([a-z-]+\.json)"/g)];
+      expect(parts.length).toBeGreaterThan(1);
+      for (const [, name = ''] of parts) copy += (await read(name)).replaceAll(exportId, 'ID');
+      throw undone;
+    };
+    await inTx(work).catch((error: unknown) => {
+      if (error !== undone) throw error;
+    });
+    return copy;
+  }
+
+  test('copy: which tables a person’s copy is made from is exactly what the list says', async () => {
+    const named = lines.flatMap(([table, line]) => (line.person ? [table] : []));
+    expect(Object.keys(COPY).sort()).toEqual(named.sort());
+    const whole = await copyOf(me);
+    expect(await copyOf(me)).toBe(whole); // so that a difference below comes from the table alone
+    const wrong: string[] = [];
+    for (const table of plantedTables) {
+      // without the account there is no copy at all
+      if (table === 'identity.users') continue;
+      const used = (await copyOf(me, table)) !== whole;
+      if (used !== (COPY[table] === 'in the copy')) {
+        wrong.push(`${table}: ${used ? 'in the copy' : 'left out'}, and the list says otherwise`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    await expect(copyOf(me, 'identity.users')).rejects.toThrow('The user account was not found');
+  });
+
   test('export: the bundle holds the person’s data, nothing of the other person, and expires', async () => {
     const app = createCustomerIdentityApplication({ ...shared(), privacyExport: exportRuntime });
     const requested = await inTx((tx) =>
@@ -829,7 +943,12 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     expect([...written].filter((key) => key.includes(exportId))).toEqual([]);
   });
 
+  /** Two backups of the whole database: before the person closes the account, and while they wait. */
+  const backups: { active?: Backup; waiting?: Backup } = {};
+  const backUp = (): Promise<Backup> => inTx(takeBackup);
+
   test('hold: while the person is held nothing is erased anywhere, and a release starts again', async () => {
+    backups.active = await backUp();
     const hold = await inTx((tx) =>
       trustRisk().commands.placeRetentionHold(tx, {
         subject: { type: 'user', id: me.userId },
@@ -867,6 +986,7 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
   });
 
   test('erase: what is left is exactly what the register lists, and the other person is untouched', async () => {
+    backups.waiting = await backUp();
     expect((await passWindow()).cleared).toBeGreaterThan(0);
     const passes = await runErasurePasses();
     for (const [name, count] of Object.entries(passes)) expect(count, name).toBeGreaterThan(0);
@@ -982,5 +1102,83 @@ describe('FIX-PROD-005 Part 1: the privacy drill', () => {
     await runErasurePasses();
     // recorded, not approved: whether this should wait is the owners' question
     expect(await erasedAt(other)).toBeInstanceOf(Date);
+  });
+
+  /** The database goes back to the backup; Redis starts empty, as the restore runbook says. */
+  async function restore(backup: Backup | undefined): Promise<void> {
+    if (backup === undefined) throw new Error('no backup was taken');
+    await inTx((tx) => restoreBackup(tx, backup));
+    expect(await backUp()).toEqual(backup);
+    const { connection, harness, ...rest } = h();
+    await harness.close();
+    handles = {
+      ...rest,
+      connection,
+      harness: createTestQueueHarness({
+        connection,
+        environment: 'development',
+        logger,
+        run: `drill-${randomUUID().slice(0, 8)}`,
+      }),
+    };
+  }
+  const nothingErased = {
+    identity: 0,
+    diagnosis: 0,
+    home: 0,
+    engagement: 0,
+    growth: 0,
+    intelligence: 0,
+  };
+  /** The database and the files; the queues were rebuilt, so what is in Redis depends on the run. */
+  const stored = (places: Expected): Expected =>
+    Object.fromEntries(Object.entries(places).filter(([place]) => !place.startsWith('redis:')));
+
+  test('restore: a backup from before the request brings the person back, and nothing erases them again by itself', async () => {
+    expect(await erasedAt(me)).toBeInstanceOf(Date);
+    await restore(backups.active);
+    // recorded, not approved: what must happen now is counsel's question (OD-DATA-006-05)
+    expect(await erasedAt(me)).toBeNull();
+    const back = await found(me);
+    for (const table of plantedTables) expect(back[table], table).toBeDefined();
+    // the erased files stay erased: the rows that came back point at nothing
+    expect(back['files:diagnostics']).toBeUndefined();
+    now = new Date(now.getTime() + CLOSURE_DELAY + HOUR);
+    expect(await unit(() => identity().accountDeletionJob.run(jobContext()))).toMatchObject({
+      summary: { published: 0 },
+    });
+    await deliverEvents();
+    expect(await runErasurePasses()).toEqual(nothingErased);
+    expect(await erasedAt(me)).toBeNull();
+  });
+
+  test('restore: asked again, the normal way erases the person a second time, the missing files included', async () => {
+    await closeAccount(me);
+    await makeDeletionDue();
+    expect((await passWindow()).cleared).toBeGreaterThan(0);
+    await runErasurePasses();
+    await deliverEvents();
+    expect(await erasedAt(me)).toBeInstanceOf(Date);
+    // the backup is older than the hold, so its record is not in this database
+    const { 'risk.retention_holds': hold, ...left } = stored(expected(() => true));
+    expect(hold).toBeDefined();
+    expect(stored(await found(me))).toEqual(left);
+  });
+
+  test('restore: a backup from while the request was waiting finishes the erasure by itself', async () => {
+    await restore(backups.waiting);
+    expect(await erasedAt(me)).toBeNull();
+    expect((await passWindow()).cleared).toBeGreaterThan(0);
+    await runErasurePasses();
+    await deliverEvents();
+    expect(await erasedAt(me)).toBeInstanceOf(Date);
+    expect(stored(await found(me))).toEqual(stored(expected(() => true)));
+  });
+
+  test('logs: every line of the whole run, at every level, names the person by the account id only', () => {
+    const text = logs.records.map((record) => JSON.stringify(record)).join('\n');
+    expect(logs.records.length).toBeGreaterThan(100);
+    // how long log lines are kept is open (FD-14 F-4)
+    for (const person of [me, other]) expect(kindsIn(person, text)).toEqual(['account id']);
   });
 });
