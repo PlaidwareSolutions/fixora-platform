@@ -129,11 +129,24 @@ export function entryOf(visit: BookedVisit, nowMs: number): CalendarEntry {
   };
 }
 
-/** Whether the visit the person is copying is still booked at the same time. */
-export const stillBooked = (copied: BookedVisit, booked: readonly BookedVisit[]): boolean =>
-  booked.some(
+/** Which visit a person asked to copy. Nothing of its job is held: that comes from the latest answer. */
+export interface CopiedVisit {
+  readonly id: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+}
+
+/**
+ * The visit the person is copying, as the latest answer has it, so what an earlier answer said of
+ * its job is not shown or saved again; undefined once it is no longer booked at the same time.
+ */
+export const stillBooked = (
+  copied: CopiedVisit,
+  booked: readonly BookedVisit[],
+): BookedVisit | undefined =>
+  booked.find(
     (v) =>
-      v.appointment.id === copied.appointment.id &&
+      v.appointment.id === copied.id &&
       v.startsAt === copied.startsAt &&
       v.endsAt === copied.endsAt,
   );

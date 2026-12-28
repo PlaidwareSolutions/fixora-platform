@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import type { Page } from '@playwright/test';
 
 import {
@@ -33,6 +35,23 @@ async function signIn(page: Page, token: string): Promise<void> {
     [FIXTURE_SESSION_KEY, token] as const,
   );
 }
+
+/** From now on the server does not show the technician their job list. */
+const refuseJobs = (page: Page) =>
+  page.route(JOBS, (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: {
+          code: 'FULFILLMENT_ACTOR_NOT_PERMITTED',
+          message: 'x',
+          retryable: false,
+          details: {},
+        },
+      }),
+    }),
+  );
 
 test.describe('the visits beside a slow or failing job list', () => {
   let visit: SeededVisit;
@@ -109,20 +128,7 @@ test.describe('the visits beside a slow or failing job list', () => {
       await expect(page.getByTestId(shown)).toBeVisible();
       await expect(page.locator('main')).toContainText('Plumbing');
       await expect(page.getByTestId('pull-note')).toContainText("each visit's area");
-      await page.route(JOBS, (route) =>
-        route.fulfill({
-          status: 403,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            error: {
-              code: 'FULFILLMENT_ACTOR_NOT_PERMITTED',
-              message: 'x',
-              retryable: false,
-              details: {},
-            },
-          }),
-        }),
-      );
+      await refuseJobs(page);
       await page.getByRole('button', { name: 'Refresh' }).click();
       await expect(page.getByTestId('pull-note')).toContainText('is not showing you your job list');
       await expect(page.getByTestId(shown)).toBeVisible();
@@ -130,6 +136,27 @@ test.describe('the visits beside a slow or failing job list', () => {
       await expect(page.locator('main')).not.toContainText('Central Time');
       await page.unroute(JOBS);
     }
+  });
+
+  test('a job list refused while the copy dialog is open: neither the dialog nor the file names the trade', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    await page.goto('/calendar');
+    await page.getByTestId('copy-visit').click();
+    const dialog = page.getByRole('dialog', { name: 'Copy to phone calendar?' });
+    await expect(dialog).toContainText('Plumbing');
+    await refuseJobs(page);
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.getByTestId('pull-note')).toContainText('is not showing you your job list');
+    await expect(dialog).toContainText('Fixora • Visit');
+    await expect(dialog).not.toContainText('Plumbing');
+    await expect(dialog).not.toContainText('Central Time');
+    const saved = page.waitForEvent('download');
+    await page.getByTestId('save-copy').click();
+    const file = await readFile(await (await saved).path(), 'utf8');
+    expect(file).toContain('SUMMARY:Fixora • Visit\r\n');
+    expect(file).not.toContain('Plumbing');
   });
 
   test('rescheduling closed and opened again while it reads: the first answer never fills the second', async ({

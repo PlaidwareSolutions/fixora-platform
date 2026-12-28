@@ -5,6 +5,7 @@ import type { AppointmentView } from './appointments';
 import { calendarFile } from './calendar-file';
 import type { JobView, JobsAnswer } from './jobs';
 import {
+  type HeldJobs,
   NO_JOBS_YET,
   bookedVisits,
   entryOf,
@@ -15,11 +16,11 @@ import {
 } from './visits';
 import { UTC_ZONE } from './zoned-time';
 
+const WINDOW = { startsAt: '2030-01-06T02:00:00Z', endsAt: '2030-01-06T04:00:00Z' };
 const appointment = (id: string, over: Partial<AppointmentView> = {}): AppointmentView => ({
   id,
   state: 'SCHEDULED',
-  startsAt: '2030-01-06T02:00:00Z',
-  endsAt: '2030-01-06T04:00:00Z',
+  ...WINDOW,
   version: 2,
   requestId: 'REQUEST-ID',
   allowed: [],
@@ -119,14 +120,23 @@ describe('visits for the schedule and the calendar', () => {
     expect(file).not.toMatch(/Elm|Pat|555|77406|LOCATION|VALARM/);
   });
   it('a copy is refused once the visit moved or is gone', () => {
-    const [visit] = bookedVisits(joinVisits([appointment('a1')], []));
-    if (visit === undefined) throw new Error('no visit');
+    const asked = { id: 'a1', ...WINDOW };
     const now = (over: Partial<AppointmentView>) =>
       bookedVisits(joinVisits([appointment('a1', over)], []));
-    expect(stillBooked(visit, now({ version: 9, state: 'CONFIRMED' }))).toBe(true);
-    expect(stillBooked(visit, now({ startsAt: '2030-01-06T03:00:00Z' }))).toBe(false);
-    expect(stillBooked(visit, now({ state: 'CANCELLED' }))).toBe(false);
-    expect(stillBooked(visit, [])).toBe(false);
+    expect(stillBooked(asked, now({ version: 9, state: 'CONFIRMED' }))).toMatchObject(WINDOW);
+    expect(stillBooked(asked, now({ startsAt: '2030-01-06T03:00:00Z' }))).toBeUndefined();
+    expect(stillBooked(asked, now({ state: 'CANCELLED' }))).toBeUndefined();
+    expect(stillBooked(asked, [])).toBeUndefined();
+  });
+  it('a copy says nothing of the job once the job list is refused', () => {
+    const asked = { id: 'a1', ...WINDOW };
+    const saved = (held: HeldJobs) => {
+      const latest = stillBooked(asked, bookedVisits(visitsOf([appointment('a1')], held).visits));
+      if (latest === undefined) throw new Error('no visit');
+      return calendarFile(entryOf(latest, 0), 0) ?? '';
+    };
+    expect(saved({ jobs: [job('a1')], read: 'read' })).toContain('SUMMARY:Fixora • Water heater');
+    expect(saved({ jobs: undefined, read: 'refused' })).toContain('SUMMARY:Fixora • Visit');
   });
 
   it('the visits stand without the job list; a failed later read of it takes nothing away', () => {

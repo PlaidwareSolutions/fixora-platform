@@ -9,6 +9,7 @@ import { ROUTES } from '../lib/routes';
 import { useVisits } from '../lib/use-visits';
 import {
   type BookedVisit,
+  type CopiedVisit,
   type VisitsAnswer,
   COPY_WARNING,
   bookedVisits,
@@ -182,16 +183,16 @@ function saveFile(name: string, content: string): void {
   }, 60_000);
 }
 
+const VISIT_CHANGED = 'This visit changed. Check it here before you copy it.';
+
 function CopySheet({
   visit,
-  booked,
   onClose,
   onDone,
   focusRef,
 }: {
-  readonly visit: BookedVisit;
-  /** The visits as last read: a copy of a visit that changed meanwhile is not made. */
-  readonly booked: readonly BookedVisit[];
+  /** The visit as last read; undefined when it changed meanwhile, and then no copy is made. */
+  readonly visit: BookedVisit | undefined;
   readonly onClose: () => void;
   readonly onDone: (message: string) => void;
   readonly focusRef: RefObject<HTMLElement | null>;
@@ -204,11 +205,15 @@ function CopySheet({
       onDismiss={onClose}
       focusRef={focusRef}
     >
-      <p>
-        <strong>Fixora • {tradeOf(visit)}</strong>
-        <br />
-        <TimeRange startsAt={visit.startsAt} endsAt={visit.endsAt} zone={visit.zone} />
-      </p>
+      {visit === undefined ? (
+        <p>{VISIT_CHANGED}</p>
+      ) : (
+        <p>
+          <strong>Fixora • {tradeOf(visit)}</strong>
+          <br />
+          <TimeRange startsAt={visit.startsAt} endsAt={visit.endsAt} zone={visit.zone} />
+        </p>
+      )}
       <p>{COPY_WARNING}</p>
       <p className="stacked">
         <button
@@ -216,11 +221,9 @@ function CopySheet({
           data-testid="save-copy"
           onClick={() => {
             const now = Date.now();
-            const file = stillBooked(visit, booked)
-              ? calendarFile(entryOf(visit, now), now)
-              : undefined;
-            if (file === undefined) {
-              onDone('This visit changed. Check it here before you copy it.');
+            const file = visit === undefined ? undefined : calendarFile(entryOf(visit, now), now);
+            if (visit === undefined || file === undefined) {
+              onDone(VISIT_CHANGED);
               return;
             }
             saveFile(`fixora-visit-${visit.day}.ics`, file);
@@ -248,8 +251,8 @@ export function WeekCalendar({
   readonly nowMs: number;
 }) {
   const [chosen, setChosen] = useState<string | undefined>(undefined);
-  /** The visit being copied, as it was when the person asked. */
-  const [copying, setCopying] = useState<BookedVisit | undefined>(undefined);
+  /** Which visit is being copied; what is shown and saved of it is the latest answer's. */
+  const [copying, setCopying] = useState<CopiedVisit | undefined>(undefined);
   const [message, setMessage] = useState('');
   const focusRef = useRef<HTMLElement>(null);
   const openedBy = useRef<HTMLElement | null>(null);
@@ -266,7 +269,7 @@ export function WeekCalendar({
     // the button itself: some browsers do not focus a button that is tapped
     openedBy.current = from;
     setMessage('');
-    setCopying(visit);
+    setCopying({ id: visit.appointment.id, startsAt: visit.startsAt, endsAt: visit.endsAt });
   }, []);
   const close = useCallback(() => {
     setCopying(undefined);
@@ -321,8 +324,7 @@ export function WeekCalendar({
       </div>
       {copying === undefined ? null : (
         <CopySheet
-          visit={copying}
-          booked={booked}
+          visit={stillBooked(copying, booked)}
           onClose={close}
           onDone={(text) => {
             close();
