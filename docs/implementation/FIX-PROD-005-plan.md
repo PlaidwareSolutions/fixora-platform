@@ -225,3 +225,26 @@ The requirement stays IN PROGRESS.
 ## 16. Verification of Part 2
 
 The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught: a wrong line in the list of the copy; a section of the copy that loses its rows; a log line with an e-mail address; a restore that forgets a table; another person's rows in the copy, tried on the eleven queries of the Home, Diagnosis and Engagement sections that name the person (each break named by its table). The restore check notices a forgotten table only if the run had changed its rows. Rollback: revert; nothing but tests and documents changes.
+
+## 17. Part 3, PROPOSED: requests, jobs and the person's own problem reports in the copy
+
+**Status: Proposed.** Not to be merged before the owner has agreed to the wider content (G-PROD-005-3, OD-W2-08). Review tier HIGH (personal data across domains). First area only; every other area stays as section 13 says.
+
+| # | Point | Decision |
+|---|---|---|
+| P3-1 | Rule | Only what the person already sees in an app. Never another person's details: no technician, staff member, company or account id, no name, no file, no internal decision |
+| P3-2 | Always in it | The person's **own requests** as they made them (trade, postal code, when) and their **own problem reports** (their words and the time) |
+| P3-3 | Only while the person can still open that home in the app | The request's state and appointments; the job (state, scope versions with their prices, changes and decisions) and, once the work is completed, the current findings, parts and outcome. These are the rules of the app's own reads. Somebody who left a household, or whose account is closed, gets P3-2 only |
+| P3-4 | Another household member's requests | Not in it (round 15, the household rule; only the creator sees the price and the findings) |
+| P3-5 | Two sections | `marketplace-fulfillment.json` and `service-execution.json`, each written by its own domain on `PRIVACY_EXPORT_REQUESTED`, as the three existing ones are |
+| P3-6 | Facts of another domain | Asked for through the composition, inside the writer's own read: which homes the person can open (Customer & Identity) and which requests are theirs (Marketplace Fulfillment). No domain reads another's table |
+| P3-7 | A new table must be placed | A test without a database compares the list of the copy with the tables of the migrations: every table that names a person, or leads to one, is "in the copy" or "left out" with a reason. The drill proves the lines of this area too, linked tables included, and that another person's rows never change the copy. A third answer, "decides what is in it", is for the access grants: they are not in the copy, but they decide whether a job is |
+| P3-8 | Release | Customer & Identity expects the two files from the same change on. Before a deployment no copy may be in preparation (`docs/runbooks/account-erasure.md`, "Deploy check"); one that is fails after its deadline and can be asked for again |
+
+Not in the copy, and said so in the list: photos and files of a job, tasks, sign-offs, the choice after a refused change, the times a person offered when booking, and everything about offers, matching and dispatch. No migration, no route, no new event; two system actors. Their registry version (51) is provisional: it is renumbered if another open change takes it first.
+
+**Open for the owner:** whether a person whose account is closed should still get the job details (P3-3 leaves them out, the narrower reading).
+
+**Tests.** `apps/worker/src/privacy-export-bookings.integration.test.ts` checks both sections field by field: whoever booked, a job still running, another member of the same household, somebody who left, a closed account, and a copy that is no longer wanted. `privacy-export.integration.test.ts` runs the storage and failure cases of the older sections for the new ones as well. The drill gives section 13 new numbers: the tables this part adds are listed as "in the copy" in `privacy-drill-copy.ts`.
+
+**Rollback.** Revert the change; no data is changed. A copy already made keeps its sections until it expires after 7 days. As with the release itself, no copy may be in preparation.

@@ -729,3 +729,11 @@ export function createServiceWorker(options: ServiceWorkerOptions): ServiceWorke
   const runtime = createRuntime(options, sink);
   return Object.freeze({ consumers: createServiceConsumers(runtime) });
 }
+
+// FIX-PROD-005 plan section 17 (proposed): this domain's section of a person's copy of their data
+export {
+  PRIVACY_EXPORT_CONSUMER,
+  PRIVACY_EXPORT_SECTION_FILE,
+  type PrivacyExportSectionDeps,
+  createPrivacyExportConsumer,
+} from '../application/commands/privacy-export-section.js';

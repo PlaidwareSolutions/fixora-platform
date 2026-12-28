@@ -68,6 +68,9 @@ export const EXPORT_SECTION_DOMAINS = Object.freeze([
   'home-intelligence',
   'diagnosis-ai',
   'engagement',
+  // FIX-PROD-005 plan section 17 (proposed): requests, jobs and the person's own problem reports
+  'marketplace-fulfillment',
+  'service-execution',
 ] as const);
 export const IDENTITY_SECTION = 'customer-identity';
 export const EXPORT_FORMAT = 'fixora-privacy-export';
@@ -622,6 +625,22 @@ export const exportSectionState = (
   tx: Transaction,
   exportId: string,
 ): Promise<ExportSectionState> => exportRequestRepository.sectionState(tx, exportId);
+
+/**
+ * For the section writers (FIX-PROD-005 plan section 17): the homes this person can open in the app now,
+ * through an active grant of their own or of a household they belong to. None unless the account is
+ * active, because nobody else can open the app.
+ */
+export async function openHomes(
+  runtime: CommandRuntime,
+  tx: Transaction,
+  userId: string,
+): Promise<ReadonlySet<string>> {
+  const account = await runtime.store.loadAccount(tx, userId);
+  if (account?.user.status !== 'ACTIVE') return new Set();
+  const grants = await applicationRepository.listAccessibleGrants(tx, userId);
+  return new Set(grants.map((grant) => grant.propertyId));
+}
 
 export interface ExportCleanupSummary {
   readonly examined: number;

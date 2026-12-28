@@ -49,11 +49,17 @@ import { connectTestDatabase } from '../../infrastructure/repositories/identity.
 const HOUR = 3_600_000;
 const T0 = new Date('2027-02-01T12:00:00.000Z');
 const CONTEXT = { correlationId: randomUUID(), cancellation: NEVER_CANCELLED };
-const SECTIONS = ['home-intelligence', 'diagnosis-ai', 'engagement'];
+const SECTIONS = [
+  'home-intelligence',
+  'diagnosis-ai',
+  'engagement',
+  'marketplace-fulfillment',
+  'service-execution',
+];
 const FILES = ['bundle.zip', 'customer-identity.json', ...SECTIONS.map((s) => `${s}.json`)];
 const READY_EVENT = 'fixora.customer_identity.privacy_export_ready';
-/** The calls of one complete build: write, three checks, four reads, the bundle, its size. */
-const CALLS = 10;
+/** The calls of one complete build: write, a check and a read per section, Identity's own read, the bundle, its size. */
+const CALLS = 4 + 2 * SECTIONS.length;
 
 type Call = 'write' | 'read' | 'exists' | 'size' | 'remove';
 

@@ -1,12 +1,17 @@
 /**
- * What a person's copy of their data is made from (FIX-PROD-005 Part 2, plan section 12): every table of
- * the drill's register that can name a person, once. The drill proves each answer: it makes the copy with
- * and without the person's rows of that table, and the table is in the copy exactly when the two differ.
+ * What a person's copy of their data is made from (FIX-PROD-005 plan sections 12 and 17): every table of
+ * the drill's register that names a person, or leads to one through another record, once. The drill proves
+ * each answer: it makes the copy with and without the person's rows of that table, and the table is in the
+ * copy, or decides what is in it, exactly when the two differ. `privacy-drill-copy.test.ts` refuses a new table without a line.
  *
  * `left out` is a fact about the program, with the decision or the open question it falls under. No rule
  * about what the copy should hold is set here.
  */
-export type CopyLine = 'in the copy' | { readonly leftOut: string };
+export type CopyLine =
+  | 'in the copy'
+  /** Its rows decide what else is in the copy; they are not in it themselves. */
+  | 'decides what is in it'
+  | { readonly leftOut: string };
 
 const IN = 'in the copy';
 const out = (leftOut: string): CopyLine => ({ leftOut });
@@ -22,20 +27,50 @@ const PROTOCOL = 'steps of an erasure; the copy names the request itself';
 const HOLD = 'a held request reads as waiting, never why (FIX-ID-006, account-erasure runbook)';
 
 export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
+  'commerce.check_failures': out(OPEN),
   'commerce.customer_payment_profile_references': out(OPEN),
   'commerce.customer_reference_intents': out(OPEN),
+  'commerce.dispute_checks': out(OPEN),
+  'commerce.disputes': out(OPEN),
+  'commerce.payee_amounts': out(OPEN),
+  'commerce.payment_authorizations': out(OPEN),
+  'commerce.payment_captures': out(OPEN),
   'commerce.payments': out(OPEN),
+  'commerce.payout_adjustments': out(OPEN),
+  'commerce.payout_claim_holds': out(OPEN),
+  'commerce.payout_release_intents': out(OPEN),
+  'commerce.payout_release_repeats': out(OPEN),
+  'commerce.payouts': out(OPEN),
+  'commerce.platform_fees': out(OPEN),
+  'commerce.processing_fees': out(OPEN),
   'commerce.provider_call_intents': out(OPEN),
+  'commerce.provider_call_read_attempts': out(OPEN),
+  'commerce.provider_event_fact_amounts': out(OPEN),
+  'commerce.provider_event_fact_sweep_failures': out(OPEN),
+  'commerce.provider_event_fact_sweeps': out(OPEN),
+  'commerce.provider_event_facts': out(OPEN),
+  'commerce.provider_events': out(OPEN),
+  'commerce.reconciliation_item_operations': out(OPEN),
+  'commerce.reconciliation_items': out(OPEN),
+  'commerce.refunds': out(OPEN),
+  'commerce.work_order_service_facts': out(OPEN),
 
   // the cases and a list of the files; not the answers, the transcripts or the estimates
+  'diagnosis.ai_analyses': out(OPEN),
+  'diagnosis.ai_hypotheses': out(OPEN),
+  'diagnosis.case_openings': out(OPEN),
   'diagnosis.deletion_intents': out(PROTOCOL),
   'diagnosis.diagnostic_cases': IN,
   'diagnosis.estimate_versions': out(OPEN),
+  'diagnosis.estimates': out(OPEN),
   'diagnosis.human_reviews': out(OPEN),
   'diagnosis.intake_answers': out(OPEN),
   'diagnosis.media_assets': IN,
   'diagnosis.media_use_blocks': out(OPEN),
   'diagnosis.preliminary_scopes': out(OPEN),
+  'diagnosis.recommendations': out(OPEN),
+  'diagnosis.safety_checks': out(OPEN),
+  'diagnosis.safety_findings': out(OPEN),
   'diagnosis.transcripts': out(OPEN),
 
   // names nobody itself: it belongs to a notification, and the copy shows it there
@@ -50,20 +85,33 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'engagement.reviews': IN,
   'engagement.suppressions': IN,
 
+  // the requests the person made and their appointments; nothing about offers, matching or dispatch
   'fulfillment.appointment_reschedules': out(OPEN),
-  'fulfillment.service_requests': out(OPEN),
+  'fulfillment.appointments': IN,
+  'fulfillment.assignments': out(OPEN),
+  'fulfillment.dispatch_attempts': out(OPEN),
+  'fulfillment.eta_records': out(OPEN),
+  'fulfillment.fulfillment_decisions': out(OPEN),
+  'fulfillment.job_offers': out(OPEN),
+  'fulfillment.match_candidates': out(OPEN),
+  'fulfillment.request_availability_windows': out(OPEN),
+  'fulfillment.service_requests': IN,
 
   'growth.campaign_recipients': out(OPEN),
   'growth.erasure_intents': out(PROTOCOL),
   'growth.lifecycle_states': out(OPEN),
 
+  'home.equipment': out(HOUSEHOLD),
   'home.equipment_identifiers': out(HOUSEHOLD),
   'home.fact_disputes': out(HOUSEHOLD),
   'home.fact_provenance': out(HOUSEHOLD),
   'home.facts': out(HOUSEHOLD),
   'home.installed_part_projections': out(HOUSEHOLD),
   'home.maintenance_records': out(HOME_ENTRIES),
+  'home.part_equipment_fact_records': out(HOUSEHOLD),
+  'home.properties': out(HOUSEHOLD),
   'home.property_addresses': out(HOUSEHOLD),
+  'home.property_systems': out(HOUSEHOLD),
   'home.service_history_entries': out(HOUSEHOLD),
   'home.service_history_findings': out(HOUSEHOLD),
   'home.service_history_outcomes': out(HOUSEHOLD),
@@ -81,9 +129,10 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'identity.export_requests': IN,
   'identity.household_invitations': out(OPEN),
   'identity.household_members': IN,
+  'identity.households': out(HOUSEHOLD),
   'identity.organization_invitations': out(OPEN),
   'identity.organization_memberships': out(OPEN),
-  'identity.property_access_grants': out(HOUSEHOLD),
+  'identity.property_access_grants': 'decides what is in it',
   'identity.role_assignments': out(OPEN),
   'identity.role_change_requests': out(OPEN),
   'identity.terms_acceptances': IN,
@@ -97,11 +146,22 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
 
   'operations.internal_notes': out(STAFF_NOTES),
   'operations.manual_actions': out(STAFF_NOTES),
+  'operations.ops_assignments': out(OPEN),
+  'operations.ops_case_signals': out(OPEN),
+  'operations.ops_cases': out(OPEN),
+  'operations.ops_escalations': out(OPEN),
+  'operations.timeline_entries': out(OPEN),
 
   'platform.audit_events': out(OPEN),
   'platform.idempotency_records': out(TECHNICAL),
   'platform.job_failures': out(TECHNICAL),
   'platform.outbox_events': out(TECHNICAL),
+  'platform.payment_call_answer_amounts': out(OPEN),
+  'platform.payment_call_answers': out(OPEN),
+  'platform.payment_closed_call_reads': out(OPEN),
+  'platform.payment_payout_reads': out(OPEN),
+  'platform.payment_provider_call_amounts': out(OPEN),
+  'platform.payment_provider_calls': out(OPEN),
 
   'risk.claim_evidence': out(OPEN),
   'risk.claim_transitions': out(OPEN),
@@ -109,26 +169,50 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'risk.complaint_transitions': out(OPEN),
   'risk.complaints': out(OPEN),
   'risk.deletion_decisions': out(PROTOCOL),
+  'risk.eligibility_blocks': out(OPEN),
+  'risk.fraud_signals': out(OPEN),
   'risk.incidents': out(OPEN),
   'risk.manual_overrides': out(OPEN),
+  'risk.payment_facts': out(OPEN),
   'risk.policy_decisions': out(OPEN),
   'risk.retention_holds': out(HOLD),
+  'risk.risk_findings': out(OPEN),
 
+  // the person's own problem reports, and the jobs as the app shows them to whoever booked
   'service.completion_evidence': out(OPEN),
-  'service.customer_concerns': out(OPEN),
+  'service.customer_concerns': IN,
   'service.customer_signoffs': out(OPEN),
-  'service.installed_parts': out(OPEN),
+  'service.installed_parts': IN,
+  'service.needs_person_records': out(OPEN),
+  'service.refused_completions': out(OPEN),
   'service.rejection_path_choices': out(OPEN),
-  'service.scope_changes': out(OPEN),
-  'service.scope_versions': out(OPEN),
-  'service.service_outcomes': out(OPEN),
-  'service.technician_findings': out(OPEN),
+  'service.scope_changes': IN,
+  'service.scope_confirmations': out(OPEN),
+  'service.scope_version_price_lines': IN,
+  'service.scope_version_prices': IN,
+  'service.scope_versions': IN,
+  'service.service_outcomes': IN,
+  'service.technician_completions': out(OPEN),
+  'service.technician_findings': IN,
+  'service.work_orders': IN,
   'service.work_tasks': out(OPEN),
 
+  'supply.availability': out(OPEN),
+  'supply.background_checks': out(OPEN),
   'supply.contractor_agreement_acceptances': out(OPEN),
   'supply.contractors': out(OPEN),
+  'supply.credentials': out(OPEN),
+  'supply.eligibility_decisions': out(OPEN),
+  'supply.equipment_expertise': out(OPEN),
   'supply.evidence_objects': out(OPEN),
   'supply.insurance_policies': out(OPEN),
+  'supply.job_preferences': out(OPEN),
   'supply.licenses': out(OPEN),
+  'supply.manual_confirmations': out(OPEN),
+  'supply.minimum_tickets': out(OPEN),
+  'supply.service_profiles': out(OPEN),
+  'supply.service_zones': out(OPEN),
+  'supply.technician_skills': out(OPEN),
   'supply.technicians': out(OPEN),
+  'supply.training_records': out(OPEN),
 });
