@@ -9357,7 +9357,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         (refund) => refund.id === refundId,
       );
     /** A person looked at everything that is open about the payment, and closed it. */
-    const lookedAt = async (s: Seeded, by = OTHER_STAFF) => {
+    const lookedAt = async (s: Seeded, by = STAFF) => {
       for (const item of (await app.queries.getPaymentAsStaff(s.payout.paymentId))
         .reconciliation_items) {
         if (item.status !== 'OPEN') continue;
@@ -9424,20 +9424,20 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     };
     const shortly = () => new Promise((resolve) => setTimeout(resolve, 200));
     /** Released by a person and not sent yet. */
-    const releasedAfter = async (how: (typeof HOW)[number]) => {
+    const releasedAfter = async (how: (typeof HOW)[number], by = OTHER_STAFF) => {
       const s = await charged();
       const refund = await tookNothing(s, how);
       await lookedAt(s);
       await evaluate(s.payout.id);
-      return { s, refund, asked: followUpOf(await release(s.payout.id)) };
+      return { s, refund, asked: followUpOf(await release(s.payout.id, by)) };
     };
     const SECOND_PERSON = { details: { precondition: 'SECOND_PERSON_NEEDED' } };
     const NOT_SENT = { reconciliationKind: 'PROVIDER_CALL_NOT_SENT' };
     const reasonsNow = async (s: Seeded) => (await evaluate(s.payout.id)).data.eligibility?.reasons;
     const payoutCalls = () => fake.scripts.createPayout.callCount;
-    const paidOnce = async (s: Seeded) => {
+    const paidOnce = async (s: Seeded, by = OTHER_STAFF) => {
       const before = payoutCalls();
-      const asked = followUpOf(await release(s.payout.id));
+      const asked = followUpOf(await release(s.payout.id, by));
       fake.scripts.createPayout.script(
         succeed({
           status: 'SUCCEEDED',
@@ -9537,16 +9537,17 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         // a person who closes the alert says that somebody looked, not that nothing was paid. The
         // alert about a refund shown as paid cannot be closed: it is recorded instead. Nor can the
         // one about a refund still pending, until the record is clear
+        const closer = randomUUID();
         const pending = name === 'still pending';
         if (pending) await expect(lookedAt(s)).rejects.toThrow();
-        else await lookedAt(s);
+        else await lookedAt(s, closer);
         expect(await reasonsNow(s)).toEqual(reasons);
         // a newer read that shows it as not paid ends the doubt
         await readRefund(s, refund, shows('DECLINED', 're_read'));
-        if (pending) await lookedAt(s);
+        if (pending) await lookedAt(s, closer);
         expect(await reasonsNow(s)).toEqual([]);
         // whoever closed that alert does not also send the payout
-        await expect(release(s.payout.id, OTHER_STAFF)).rejects.toMatchObject(SECOND_PERSON);
+        await expect(release(s.payout.id, closer)).rejects.toMatchObject(SECOND_PERSON);
         await paidOnce(s);
       });
 
@@ -9563,7 +9564,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
     });
 
     /** Closes every open alert about a refund that matches no payment. */
-    const closeUnmatched = async (by: string) => {
+    const closeUnmatched = async (by: string = randomUUID()) => {
       for (const { id, version } of await rows<{ id: string; version: number }>(
         `SELECT id, version FROM commerce.reconciliation_items
           WHERE kind = 'UNMATCHED_REFUND' AND status = 'OPEN'`,
@@ -9586,17 +9587,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await lookedAt(s);
         await reported(refund, { named: false });
         await sweepReports();
-        await closeUnmatched(OTHER_STAFF);
+        const closer = randomUUID();
+        await closeUnmatched(closer);
         expect(await reasonsNow(s)).toEqual([]);
-        await expect(release(s.payout.id, OTHER_STAFF)).rejects.toMatchObject(SECOND_PERSON);
+        await expect(release(s.payout.id, closer)).rejects.toMatchObject(SECOND_PERSON);
         await paidOnce(s);
       });
 
       test('after releasing it: the payout is not sent', async () => {
-        const { s, refund, asked } = await releasedAfter('declined');
+        const releaser = randomUUID();
+        const { s, refund, asked } = await releasedAfter('declined', releaser);
         await reported(refund, { named: false });
         await sweepReports();
-        await closeUnmatched(STAFF);
+        await closeUnmatched(releaser);
         const before = payoutCalls();
         expect(await app.payoutCalls.advance(asked)).toMatchObject(NOT_SENT);
         expect(payoutCalls()).toBe(before);
@@ -9604,20 +9607,21 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
 
       test('releases a payout it never held: no refund, or one asked for later', async () => {
+        const closer = randomUUID();
         const none = await charged();
         const refund = await tookNothing(await charged(), 'declined');
         await reported(refund, { named: false });
         await sweepReports();
-        await closeUnmatched(STAFF);
+        await closeUnmatched(closer);
         await evaluate(none.payout.id);
-        await paidOnce(none);
+        await paidOnce(none, closer);
         const later = await charged();
         const closedAt = world.now;
         world.now = new Date(closedAt.getTime() + 60_000);
         await tookNothing(later, 'declined');
         await lookedAt(later);
         await evaluate(later.payout.id);
-        await paidOnce(later);
+        await paidOnce(later, closer);
       });
     });
 
@@ -9637,7 +9641,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       await tookNothing(s2, 'declined');
       await lookedAt(s2);
       expect(await reasonsNow(s2)).toEqual(['REFUND_RECORDED']);
-      await closeUnmatched(STAFF);
+      await closeUnmatched();
       expect(await reasonsNow(s)).toEqual([]);
       expect(await reasonsNow(s2)).toEqual([]);
     });
