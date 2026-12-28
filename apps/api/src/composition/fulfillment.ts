@@ -62,10 +62,7 @@ export const FULFILLMENT_CANDIDATE_LIST_LIMIT = 200;
 export interface CandidatePoolDeps {
   readonly supply: Pick<
     MarketplaceSupplyFacade,
-    | 'techniciansForTrade'
-    | 'technicianMatchingFacts'
-    | 'evaluateTechnicianEligibility'
-    | 'technicianAffiliation'
+    'techniciansForTrade' | 'technicianMatchingFacts' | 'evaluateTechnicianEligibility'
   >;
   readonly identity: Pick<CustomerIdentityFacade, 'getPropertyAccess'>;
   readonly requirements: Pick<ComplianceRequirementsReader, 'requirementsFor'>;
@@ -115,8 +112,6 @@ export function createEligibilitySources(
         })
       ).state,
     regionKnown: (serviceRegionId: string) => deps.regionKnown(serviceRegionId),
-    userOfTechnician: async (technicianId: string) =>
-      (await deps.supply.technicianAffiliation(technicianId))?.userId ?? null,
     propertyIdsOfUser: async (userId: string) =>
       (await deps.identity.getPropertyAccess(userId)).propertyIds,
     evaluate: (technicianId: string, outside: Parameters<EligibilitySourcesPort['evaluate']>[1]) =>

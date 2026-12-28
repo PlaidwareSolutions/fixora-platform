@@ -129,11 +129,11 @@ export class IndependenceUnavailable extends Error {
 async function independentOfJob(
   sources: EligibilitySourcesPort,
   request: PoolRequest,
-  technicianId: string,
+  userId: string | null,
 ): Promise<boolean> {
   let properties: unknown;
   try {
-    const userId = await sources.userOfTechnician(technicianId);
+    if (userId !== null && typeof userId !== 'string') throw new TypeError('userId');
     if (userId === null) return true;
     if (userId === request.requesterUserId) return false;
     properties = await sources.propertyIdsOfUser(userId);
@@ -181,16 +181,25 @@ export function createCandidatePool(
     const blocks = new Set<EligibilityBlock>(evaluated.reasons.map(blockOfReason));
     if (!facts.skillIds.some((id) => trade.skillIds.includes(id))) blocks.add('TRADE');
     if (facts.availability.length === 0) blocks.add('AVAILABILITY');
-    // asked last and only of a technician who is eligible otherwise: two reads fewer for everybody else
-    if (blocks.size === 0 && !(await independentOfJob(sources, request, technicianId))) {
+    // asked last and only of a technician who is eligible otherwise: one read fewer for everybody else
+    if (
+      blocks.size === 0 &&
+      request.availabilityOnly !== true &&
+      !(await independentOfJob(sources, request, facts.userId))
+    ) {
       blocks.add('OWN_HOUSEHOLD');
     }
-    const eligible = blocks.size === 0;
+    const outcome =
+      blocks.size > 0
+        ? ('INELIGIBLE' as const)
+        : request.availabilityOnly === true
+          ? ('UNDETERMINED' as const)
+          : ('ELIGIBLE' as const);
     return Object.freeze({
       finding: Object.freeze({
         technicianId,
         serviceRequestId: request.serviceRequestId,
-        outcome: eligible ? ('ELIGIBLE' as const) : ('INELIGIBLE' as const),
+        outcome,
         blocks: Object.freeze([...blocks]),
         // stamped at compute time, after every read above (the freshness policy measures from here)
         evaluatedAt: clock(),

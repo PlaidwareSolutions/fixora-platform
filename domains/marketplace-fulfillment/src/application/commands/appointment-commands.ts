@@ -37,8 +37,9 @@ import { isDate } from '../../domain/value-objects/checks.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import { arrivalMinutesOf, calendarClash, schedulingAsk } from './scheduling-context.js';
 import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
-import { requireEligible } from '../../domain/state-machines/eligibility.js';
-import { assessForTechnician } from './offer-commands.js';
+import { findingForTechnician, requireEligible } from '../../domain/state-machines/eligibility.js';
+import { assessNow } from './offer-commands.js';
+import { flagOwnHousehold } from './own-household-flag.js';
 import { CANCEL_REASONS_PROVISIONAL } from './request-commands.js';
 import {
   type Actor,
@@ -147,6 +148,7 @@ export async function availabilityOf(
         postalCode: request.postalCode,
         requesterUserId: request.requesterUserId,
         propertyId: request.propertyId,
+        availabilityOnly: true,
       },
       technicianId,
     );
@@ -320,7 +322,7 @@ export async function scheduleAppointment(
     });
     // a NEW visit needs the technician's current eligibility, as accept does (security review): a
     // stale, unknown or non-ELIGIBLE finding refuses; operational moves on an existing visit do not
-    const assessment = await assessForTechnician(runtime, request, technicianId);
+    const assessment = await assessNow(runtime, request, technicianId);
     const now = runtime.clock();
     const stale = await freshnessRefusal(
       runtime,
@@ -332,7 +334,10 @@ export async function scheduleAppointment(
       now,
     );
     if (stale !== null) throw freshnessError(stale);
-    requireEligible(assessment.finding, { technicianId, serviceRequestId: requestId, now });
+    // refused below, and the technician is not told why; dispatch staff are
+    const finding = findingForTechnician(assessment.finding);
+    if (finding !== assessment.finding) await flagOwnHousehold(runtime, request, assignment);
+    requireEligible(finding, { technicianId, serviceRequestId: requestId, now });
     const refusal = refuseAppointmentWindow({
       window,
       arrivalMinutes: arrival,

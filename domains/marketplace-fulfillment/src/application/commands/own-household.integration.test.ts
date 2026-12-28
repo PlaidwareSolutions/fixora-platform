@@ -6,9 +6,11 @@ import { readOutboxEvents } from '@fixora/platform-outbox/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
+import { STAFF_TAKEOVER_REASONS } from '../../domain/value-objects/staff-reasons.js';
 import type { EligibilitySourcesPort } from '../ports/eligibility-sources.js';
 import { createCandidatePool } from './candidate-assembly.js';
 import { SYSTEM_MATCHING, WIDE } from './part-b.test-support.js';
+import type { WorldOptions } from './part-b.test-support.js';
 import { A_END, A_START, createFixtures, fingerprint, proofWorld } from './proving.test-support.js';
 
 /**
@@ -38,6 +40,9 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
       Promise.resolve({
         technicianId,
         contractorId: randomUUID(),
+        // a user missing from the answer is not "nobody's row"
+        userId:
+          failing === 'user' ? (undefined as never) : (world.userOfTech.get(technicianId) ?? null),
         skillIds: [SKILL],
         availability: WIDE,
         coverage: 'POSTAL_CODE',
@@ -46,10 +51,6 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
       Promise.resolve({ requiredCredentialCodes: [], requiredSkillIds: [] } as never),
     blockState: () => Promise.resolve('CLEAR'),
     regionKnown: () => Promise.resolve(true),
-    userOfTechnician: (technicianId) =>
-      failing === 'user'
-        ? Promise.reject(new Error('source down'))
-        : Promise.resolve(world.userOfTech.get(technicianId) ?? null),
     propertyIdsOfUser: (userId) =>
       failing === 'homes'
         ? Promise.reject(new Error('source down'))
@@ -100,6 +101,44 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
         offerId,
       }),
     );
+  const plan = (requestId: string, userId: string, options: WorldOptions = {}) =>
+    inTx((tx) =>
+      world.build({ pool, ...options }).app.commands.scheduleAppointment(tx, {
+        actor: user(userId),
+        ...command(requestId),
+        windowStartsAt: A_START,
+        windowEndsAt: A_END,
+      }),
+    );
+  /** What dispatch staff see of the request: in the open exceptions, and by its id. */
+  const staffView = async (requestId: string) => ({
+    listed: (await app().queries.listOpenDispatchExceptions())
+      .filter((e) => e.service_request_id === requestId)
+      .map((e) => [e.state, e.reason]),
+    byId: (await app().queries.getDispatchRequest(requestId)).reason,
+  });
+  const flags = async (requestId: string) =>
+    (
+      await db().transaction((tx) =>
+        tx.query<{ technician_id: string; reason_codes: string[] }>(
+          "SELECT technician_id, reason_codes FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = 'ASSIGNED_TECHNICIAN_UNAVAILABLE'",
+          [requestId],
+        ),
+      )
+    ).rows;
+  const takeOver = async (requestId: string) => {
+    const { version } = await world.loadRequest(requestId);
+    return inTx((tx) =>
+      app().commands.takeOverServiceRequest(tx, {
+        actor: user(randomUUID()),
+        ...command(requestId),
+        expectedVersion: version,
+        reasonCode: STAFF_TAKEOVER_REASONS[0] ?? '',
+      }),
+    );
+  };
+  const REFUSED = { code: 'FULFILLMENT_NOT_ELIGIBLE', details: { reason_codes: ['POLICY'] } };
+  const FLAGGED = 'TECHNICIAN_OWN_HOUSEHOLD';
   const refusal = async (work: Promise<unknown>) => {
     try {
       await work;
@@ -212,24 +251,100 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
       expect(await print(requestId)).toBe(before);
     });
 
-    test('cannot plan a new visit for a job they already hold, and is not told why', async () => {
-      const { requestId, offeredTech } = await fixtures.assigned();
+    test('cannot plan a new visit for a job they hold, is not told why, and staff find the job until they take it over', async () => {
+      const { requestId, offeredTech, otherTech } = await fixtures.assigned();
       await join(requestId, offeredTech.technicianId);
-      const before = await print(requestId);
-      expect(
-        await refusal(
-          inTx((tx) =>
-            app().commands.scheduleAppointment(tx, {
-              actor: user(world.userOfTech.get(offeredTech.technicianId) ?? ''),
-              ...command(requestId),
-              windowStartsAt: A_START,
-              windowEndsAt: A_END,
-            }),
-          ),
-        ),
-      ).toEqual({ code: 'FULFILLMENT_NOT_ELIGIBLE', details: { reason_codes: ['POLICY'] } });
-      expect(await print(requestId)).toBe(before);
+      const userId = world.userOfTech.get(offeredTech.technicianId) ?? '';
+      expect((await staffView(requestId)).listed).toEqual([]);
+      const { version } = await world.loadRequest(requestId);
+      expect(await refusal(plan(requestId, userId))).toEqual(REFUSED);
+      // nothing else is written: the job, its assignment and its visits stay as they are
+      expect(await world.loadRequest(requestId)).toMatchObject({ state: 'ASSIGNED', version });
+      expect(await staffView(requestId)).toEqual({
+        listed: [['ASSIGNED', FLAGGED]],
+        byId: FLAGGED,
+      });
+      // once, however often they try, at the same moment included
+      await Promise.all([1, 2, 3].map(() => refusal(plan(requestId, userId))));
+      expect(await flags(requestId)).toEqual([
+        { technician_id: offeredTech.technicianId, reason_codes: [FLAGGED] },
+      ]);
+      await takeOver(requestId);
+      expect((await staffView(requestId)).byId).toBe('STAFF_TAKEOVER');
+      await assign(requestId, otherTech.technicianId);
+      expect((await staffView(requestId)).listed).toEqual([]);
     });
+  });
+
+  describe('telling staff about an assignment that is not independent', () => {
+    const partyWith = async () => {
+      const ctx = await fixtures.assigned();
+      homes.set(ctx.offeredTech.userId, [await homeOf(ctx.requestId)]);
+      return ctx;
+    };
+
+    test('a record that cannot be written leaves the refusal as it is; the next refusal writes it', async () => {
+      const { requestId, offeredTech } = await partyWith();
+      const broken = { transaction: () => Promise.reject(new Error('no connection')) };
+      for (const refusalDatabase of [broken, null]) {
+        expect(await refusal(plan(requestId, offeredTech.userId, { refusalDatabase }))).toEqual(
+          REFUSED,
+        );
+      }
+      expect(await flags(requestId)).toEqual([]);
+      await refusal(plan(requestId, offeredTech.userId));
+      expect(await flags(requestId)).toHaveLength(1);
+    });
+
+    test('a takeover that commits first leaves nothing to tell', async () => {
+      const { requestId, offeredTech } = await partyWith();
+      const late: NonNullable<WorldOptions['refusalDatabase']> = {
+        transaction: async (work, options) => {
+          await takeOver(requestId);
+          return db().transaction(work, options);
+        },
+      };
+      expect(await refusal(plan(requestId, offeredTech.userId, { refusalDatabase: late }))).toEqual(
+        REFUSED,
+      );
+      expect(await flags(requestId)).toEqual([]);
+      expect((await staffView(requestId)).byId).toBe('STAFF_TAKEOVER');
+    });
+
+    test('another refusal is not told as this one, and neither is a check that could not be made', async () => {
+      const { requestId, offeredTech } = await partyWith();
+      failing = 'homes';
+      expect(await refusal(plan(requestId, offeredTech.userId))).toMatchObject({
+        code: 'FULFILLMENT_PORT_UNAVAILABLE',
+      });
+      failing = undefined;
+      const blocked = createCandidatePool(
+        { ...sources, evaluate: () => Promise.resolve({ reasons: ['ELIGIBILITY_BLOCKED'] }) },
+        { clock: () => world.now, listLimit: 10 },
+      );
+      expect(await refusal(plan(requestId, offeredTech.userId, { pool: blocked }))).toEqual(
+        REFUSED,
+      );
+      expect(await flags(requestId)).toEqual([]);
+    });
+  });
+
+  test('a visit that is already agreed goes on: it can be moved, with the check down too', async () => {
+    const { requestId, offeredTech, appointmentId } = await fixtures.scheduled();
+    homes.set(offeredTech.userId, [await homeOf(requestId)]);
+    failing = 'homes';
+    await inTx((tx) =>
+      app().commands.rescheduleAppointment(tx, {
+        actor: user(offeredTech.userId),
+        operationId: randomUUID(),
+        appointmentId: appointmentId ?? '',
+        side: 'TECHNICIAN',
+        windowStartsAt: new Date(A_START.getTime() + 3_600_000),
+        windowEndsAt: new Date(A_END.getTime() + 3_600_000),
+      }),
+    );
+    expect((await world.loadRequest(requestId)).state).toBe('SCHEDULED');
+    expect(await flags(requestId)).toEqual([]);
   });
 
   test('a technician of another household is matched, offered, assigned and accepts as before', async () => {

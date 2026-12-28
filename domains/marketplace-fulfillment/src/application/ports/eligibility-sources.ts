@@ -28,13 +28,15 @@ export interface MatchingArea {
 }
 
 /**
- * Port `TechnicianMatchingFacts` (Supply `GetTechnicianEligibility`): ids, skills, declared availability
+ * Port `TechnicianMatchingFacts` (Supply `GetTechnicianEligibility`): ids, the row's user, skills, declared availability
  * and Supply's own coverage answer for the area: `POSTAL_CODE` (covered), `SERVICE_REGION` (covered if
  * Home Intelligence knows the region), `NONE`; anything else is unknown.
  */
 export interface TechnicianMatchingFacts {
   readonly technicianId: string;
   readonly contractorId: string;
+  /** The user of the technician row, `null` while it has none. */
+  readonly userId: string | null;
   readonly skillIds: readonly string[];
   readonly availability: readonly TimeSpan[];
   readonly coverage: string;
@@ -72,8 +74,6 @@ export interface EligibilitySourcesPort {
   blockState(technicianId: string, contractorId: string): Promise<string>;
   /** Port `ServiceRegion` (Home Intelligence `GetGeographyPath`): whether the id is a known service region. */
   regionKnown(serviceRegionId: string): Promise<boolean>;
-  /** Port `TechnicianAffiliation` (Supply `GetTechnician`): the row's user, `null` while it has none. */
-  userOfTechnician(technicianId: string): Promise<string | null>;
   /**
    * Port `PropertyAccess` (Customer & Identity `GetPropertyAccess`): the properties the user may access
    * now, as an owner or member of the household holding them; the fact Service Execution reads for the

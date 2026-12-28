@@ -70,6 +70,7 @@ const rows = (over: Partial<Rows> = {}): Rows => ({
 function supplyOver(
   get: () => Rows | null,
   extra: Partial<CandidatePoolDeps['supply']> = {},
+  techUser: string | null | undefined = TECH_USER,
 ): CandidatePoolDeps['supply'] {
   return {
     techniciansForTrade: () =>
@@ -82,6 +83,7 @@ function supplyOver(
           : {
               technicianId,
               contractorId: C,
+              userId: techUser as string | null,
               skillIds: r.skillIds,
               availability: r.availability,
               coverage: coverageOfArea(r.zones, area),
@@ -98,14 +100,6 @@ function supplyOver(
       });
       return Promise.resolve({ eligible: result.eligible, reasons: result.reasons });
     },
-    technicianAffiliation: (technicianId) =>
-      Promise.resolve({
-        technicianId,
-        contractorId: C,
-        userId: TECH_USER,
-        status: 'ACTIVE',
-        updatedAt: NOW,
-      } as never),
     ...extra,
   };
 }
@@ -127,27 +121,18 @@ function adapter(
     block?: 'CLEAR' | 'BLOCKED' | 'UNKNOWN' | Error;
     regionKnown?: boolean | Error;
     clock?: () => Date;
-    /** The user of the technician row (`null`: none yet), or a failure. */
-    techUser?: string | null | Error;
+    /** The user of the technician row (`null`: none yet; `undefined`: missing from the answer). */
+    techUser?: string | null | undefined;
     homes?: readonly string[] | Error;
   } = {},
 ) {
   const clock = over.clock ?? (() => NOW);
   return createCandidatePoolAdapter({
-    supply: supplyOver(() => ('rows' in over ? (over.rows ?? null) : rows()), {
-      ...(over.techUser === undefined
-        ? {}
-        : {
-            technicianAffiliation: (technicianId) =>
-              over.techUser instanceof Error
-                ? Promise.reject(over.techUser)
-                : Promise.resolve({
-                    technicianId,
-                    contractorId: C,
-                    userId: over.techUser,
-                  } as never),
-          }),
-    }),
+    supply: supplyOver(
+      () => ('rows' in over ? (over.rows ?? null) : rows()),
+      {},
+      'techUser' in over ? over.techUser : TECH_USER,
+    ),
     identity: {
       getPropertyAccess: (userId) =>
         over.homes instanceof Error
@@ -377,7 +362,7 @@ describe('nobody is matched with a job of their own household (the rule of OD-SV
   });
 
   test.each([
-    ['the user of the technician', { techUser: new Error('down') }],
+    ['the user of the technician', { techUser: 7 as never }],
     ['the homes of the person', { homes: new Error('down') }],
     ['an answer that is no list', { homes: 'all' as never }],
   ])('%s cannot be read: no answer in any mode, never eligible', async (_name, over) => {
@@ -387,13 +372,25 @@ describe('nobody is matched with a job of their own household (the rule of OD-SV
     }
   });
 
-  test('a technician refused for another reason is refused without these two reads', async () => {
+  test('a technician refused for another reason is refused without the read of their homes', async () => {
     const down = new Error('down');
-    const one = await adapter({ rows: rows({ availability: [] }), techUser: down }).assessOne(
-      REQ,
-      T,
-    );
+    const one = await adapter({ rows: rows({ availability: [] }), homes: down }).assessOne(REQ, T);
     expect(one?.finding.blocks).toEqual(['AVAILABILITY']);
+  });
+});
+
+describe('only the availability is asked (moving a visit that is already agreed)', () => {
+  const request = { ...REQ, availabilityOnly: true };
+
+  test('the homes of the person are not read, and the answer never passes as eligible', async () => {
+    const one = await adapter({ homes: new Error('down') }).assessOne(request, T);
+    expect(one?.finding).toMatchObject({ outcome: 'UNDETERMINED', blocks: [] });
+    expect(one?.availability).toEqual(rows().availability);
+  });
+
+  test('a technician refused for another reason stays refused', async () => {
+    const one = await adapter({ rows: rows({ skillIds: [] }) }).assessOne(request, T);
+    expect(one?.finding.outcome).toBe('INELIGIBLE');
   });
 });
 
@@ -433,6 +430,7 @@ describe("the reason table: Supply's reasons onto Fulfillment's blocks", () => {
         Promise.resolve({
           technicianId,
           contractorId: C,
+          userId: TECH_USER,
           skillIds: [SKILL],
           availability: rows().availability,
           coverage: 'MAYBE' as never,

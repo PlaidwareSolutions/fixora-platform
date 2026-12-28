@@ -30,6 +30,12 @@ export interface PoolRequest {
    * (`POLICY` or `ZONE`), as before. Never, in either mode, is an unreadable source a pass.
    */
   readonly rejectUnavailable?: boolean;
+  /**
+   * The caller reads only the technician's availability (moving a visit that is already agreed): whether
+   * they are a party to the job is not asked, and a finding that would be `ELIGIBLE` without that answer
+   * is `UNDETERMINED`, so it can never pass as one.
+   */
+  readonly availabilityOnly?: boolean;
 }
 
 export interface TimeSpan {

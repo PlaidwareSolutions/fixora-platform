@@ -538,6 +538,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
     const fulfillment = composeFulfillmentApplication({
       database,
+      // a refused new visit is told to dispatch staff in a transaction of its own (ADR-0011 P1)
+      refusalDatabase: decisionDatabase,
       logger,
       telemetry,
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
