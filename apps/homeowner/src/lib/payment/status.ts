@@ -53,7 +53,7 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
   AUTH_FAILED: {
     // also a payment that was held and then ended (G-COM-005-14)
     title: 'No card is authorized',
-    text: 'Fixora holds no amount on your card for this payment, and no charge is recorded. You can try again with a card.',
+    text: 'Fixora holds no amount on your card for this payment. Nothing was charged. You can try again with a card.',
     support: true,
   },
   CAPTURE_PENDING: {
