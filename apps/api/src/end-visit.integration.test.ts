@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { PROVISIONAL_CLOSE_REASONS } from '@fixora/domain-service-execution/application';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
@@ -55,7 +56,11 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
   ) => world.sql<R>(text, params);
 
   beforeAll(async () => {
-    api = await startIdentityApi({ sessions: SESSIONS });
+    api = await startIdentityApi({
+      sessions: SESSIONS,
+      // as bootstrap composes it, so that staff can close the work order of an ended visit
+      serviceExecution: { closeReasons: PROVISIONAL_CLOSE_REASONS },
+    });
     world = new SupplyWorld(a());
     await world.start();
     staff = world.reviewer;
