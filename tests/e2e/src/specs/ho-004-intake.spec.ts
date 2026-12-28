@@ -121,6 +121,30 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   await expect(page.getByTestId('outcome-held')).toHaveAttribute('data-outcome', 'review');
 });
 
+test('AC-07: after "Change my answers", saving again runs the check again and shows its outcome', async ({
+  page,
+  signInAs,
+}) => {
+  await setup(signInAs);
+  await startCase(page);
+  await answerIntake(page);
+  await answerSafety(page);
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+  await expect(page.getByTestId('outcome-held')).toBeVisible();
+
+  // the once-per-load check has already run, so only the button can start this one
+  await page.getByRole('button', { name: 'Change my answers' }).click();
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
+  const checked = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/safety-check'),
+  );
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+  await checked;
+  await expect(page.getByTestId('outcome-held')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue to add photos or video' })).toBeVisible();
+});
+
 test('AC-04: a stop appears only when the server returns deny, and it replaces the flow', async ({
   page,
   signInAs,
