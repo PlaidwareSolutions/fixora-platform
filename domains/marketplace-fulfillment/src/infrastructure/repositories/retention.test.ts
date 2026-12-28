@@ -138,9 +138,12 @@ describe('G-FUL-DEL-1: one retention class per fulfillment table', () => {
 
   test('each class carries the classification of its table comment', () => {
     for (const entry of fulfillment) {
-      const comment = new RegExp(
-        `COMMENT ON TABLE ${entry.table.replace('.', '\\.')} IS '([A-Z]+):`,
-      ).exec(sql)?.[1];
+      // the files are in order, and the database keeps the last comment a migration sets
+      const comment = [
+        ...sql.matchAll(
+          new RegExp(`COMMENT ON TABLE ${entry.table.replace('.', '\\.')} IS '([A-Z]+):`, 'g'),
+        ),
+      ].at(-1)?.[1];
       expect(entry.classification, entry.id).toBe(comment);
     }
   });
