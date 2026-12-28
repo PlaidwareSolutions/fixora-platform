@@ -1,4 +1,4 @@
-import type { IntakeQuestionSet } from './intake-questions.js';
+import type { IntakeQuestion, IntakeQuestionSet } from './intake-questions.js';
 
 /**
  * What the answers to the safety questions of a case ask for (gate RG-36, gap G-HO-004-1). It decides
@@ -9,8 +9,11 @@ import type { IntakeQuestionSet } from './intake-questions.js';
  * - `YES`: a safety question answered yes. A key the set in force does not know counts as a question,
  *   so an answer given under an earlier set is never read as harmless.
  * - `UNCLEAR`: a safety question or statement with no answer, or with one that is not yes or no.
- * - A statement (`understood_` in its key) is something the person confirms: yes and no are both
- *   ordinary answers, never a danger. A question of the intake section asks for nothing here.
+ * - A statement is something the person confirms: yes and no are both ordinary answers, never a
+ *   danger. A question that is not about safety asks for nothing here. What a question is, is said by
+ *   its `meaning`; one that does not say it is read as a danger question, in any section.
+ * - A change after the case was sent takes nothing back: the earlier answer counts beside the
+ *   current one. Whether a changed answer may ever release a case is the owner's (OD-W2-04).
  */
 export type SafetyAttention = 'YES' | 'UNCLEAR';
 export type SafetyAnswerKind = 'question' | 'statement' | 'unknown';
@@ -19,6 +22,8 @@ export type SafetyAnswerValue = 'yes' | 'no' | 'unanswered' | 'unreadable';
 export interface StoredAnswer {
   readonly questionKey: string;
   readonly answer: unknown;
+  /** What the answer was before it was changed in a case already sent. */
+  readonly earlier?: readonly SafetyAnswerValue[];
 }
 
 export interface SafetyAnswer {
@@ -27,6 +32,7 @@ export interface SafetyAnswer {
   readonly prompt: string | null;
   readonly kind: SafetyAnswerKind;
   readonly answer: SafetyAnswerValue;
+  readonly earlier: readonly SafetyAnswerValue[];
   readonly attention: SafetyAttention | null;
 }
 
@@ -52,24 +58,25 @@ const calmOutsideTheSet = (questions: SafetyQuestions): readonly string[] => {
 
 /** The keys of a question set by what an answer to them means, for the database's ordering. */
 export interface SafetyAnswerRule {
-  /** Every key of the safety section: each needs a yes or a no. */
+  /** The key of every danger question and statement: each needs a yes or a no. */
   readonly safetyKeys: readonly string[];
-  /** The keys whose yes is harmless: the intake section and the statements. */
+  /** The keys whose yes is harmless: the statements and the questions not about safety. */
   readonly calmKeys: readonly string[];
 }
 
-/** The same reading as the homeowner app's: `understood_` at a word boundary of the key. */
-export const isStatementKey = (key: string): boolean => /(?:^|_)understood_/.test(key);
+/** What a question is; a yes or no question that does not say it is a danger question. */
+function kindOf(q: IntakeQuestion): 'question' | 'statement' | 'other' {
+  if (q.meaning === 'STATEMENT') return 'statement';
+  const other = q.meaning === 'NOT_SAFETY' || (q.answer_type === 'text' && q.section === 'intake');
+  return other ? 'other' : 'question';
+}
 
 export function safetyAnswerRule(set: SafetyQuestions): SafetyAnswerRule {
-  const safety = set.questions.filter((q) => q.section === 'safety').map((q) => q.question_key);
+  const keys = (wanted: (kind: ReturnType<typeof kindOf>) => boolean) =>
+    set.questions.filter((q) => wanted(kindOf(q))).map((q) => q.question_key);
   return Object.freeze({
-    safetyKeys: Object.freeze(safety),
-    calmKeys: Object.freeze([
-      ...set.questions.filter((q) => q.section === 'intake').map((q) => q.question_key),
-      ...safety.filter(isStatementKey),
-      ...calmOutsideTheSet(set),
-    ]),
+    safetyKeys: Object.freeze(keys((kind) => kind !== 'other')),
+    calmKeys: Object.freeze([...keys((kind) => kind !== 'question'), ...calmOutsideTheSet(set)]),
   });
 }
 
@@ -102,21 +109,26 @@ export function readSafetyAnswers(
     prompt: string | null,
     kind: SafetyAnswerKind,
   ): SafetyAnswer => {
-    const answer = valueOf(answers.find((a) => a.questionKey === questionKey));
+    const stored = answers.find((a) => a.questionKey === questionKey);
+    const answer = valueOf(stored);
+    const earlier = Object.freeze([...(stored?.earlier ?? [])]);
+    const [attention = null] = [answer, ...earlier]
+      .map((value) => attentionOf(kind, value))
+      .sort((a, b) => safetyRank(a) - safetyRank(b));
     return Object.freeze({
       questionKey,
       prompt,
       kind,
       answer,
-      attention: attentionOf(kind, answer),
+      earlier,
+      attention,
     });
   };
   const entries = [
-    ...set.questions
-      .filter((q) => q.section === 'safety')
-      .map((q) =>
-        entry(q.question_key, q.prompt, isStatementKey(q.question_key) ? 'statement' : 'question'),
-      ),
+    ...set.questions.flatMap((q) => {
+      const kind = kindOf(q);
+      return kind === 'other' ? [] : [entry(q.question_key, q.prompt, kind)];
+    }),
     ...answers
       .filter((a) => !known.has(a.questionKey))
       .map((a) => entry(a.questionKey, null, 'unknown')),

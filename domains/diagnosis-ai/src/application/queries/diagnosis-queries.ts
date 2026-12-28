@@ -133,10 +133,22 @@ export const getDiagnosticCase = (
 /**
  * `GetIntakeQuestions` (A-17): the governed question set for a case. The case must exist (the route
  * has already authorised the caller on its property); the set is the same for every case until
- * OD-W2-03 defines how it depends on trade and problem, and holds no personal data.
+ * OD-W2-03 defines how it depends on trade and problem, and holds no personal data. What a question
+ * means is the server's own reading and is left out (G-HO-004-1).
  */
 export const getIntakeQuestions = (deps: QueryDeps, caseId: string): Promise<IntakeQuestionSet> =>
-  withCase(deps, caseId, () => Promise.resolve(deps.intakeQuestions));
+  withCase(deps, caseId, () =>
+    Promise.resolve({
+      ...deps.intakeQuestions,
+      questions: deps.intakeQuestions.questions.map((q) => ({
+        question_key: q.question_key,
+        section: q.section,
+        prompt: q.prompt,
+        answer_type: q.answer_type,
+        required: q.required,
+      })),
+    }),
+  );
 
 /**
  * `GetCaptureRequirements` (A-23): what a client needs before and during capture, all of it server
@@ -428,6 +440,7 @@ export function getSafetyAnswers(
           prompt: a.prompt,
           kind: a.kind,
           answer: a.answer,
+          earlier_answers: a.earlier,
           attention: a.attention,
           answered_at: row?.answeredAt.toISOString() ?? null,
           answered_under:
@@ -531,6 +544,7 @@ export function listHumanReviewQueue(
       reviews: entries,
       safety_answers: Object.freeze({
         waiting_count: waiting.count,
+        not_ready_count: waiting.notReady,
         newest_submitted_at: waiting.newestAt?.toISOString() ?? null,
       }),
     });

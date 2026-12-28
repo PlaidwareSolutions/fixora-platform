@@ -34,7 +34,7 @@ const reviews = (count: number): ApiAnswer => ({
   body: {
     data: {
       reviews: Array.from({ length: count }, () => ({})),
-      safety_answers: { waiting_count: 0, newest_submitted_at: null },
+      safety_answers: { waiting_count: 0, not_ready_count: 0, newest_submitted_at: null },
     },
     meta: { request_id: AGENT_ID, correlation_id: AGENT_ID },
   },

@@ -28,6 +28,7 @@ import {
   type SafetyAttention,
   safetyAnswerRule,
   safetyAttention,
+  type SafetyAnswerValue,
 } from '../../domain/value-objects/safety-answers.js';
 import { CASE_STATUSES } from '../../domain/value-objects/vocabulary.js';
 import {
@@ -432,9 +433,13 @@ describe('G-HO-004-1: a safety answer reaches a person', () => {
     const first = (await queue()).safety_answers;
     expect(first.waiting_count).toBe(1);
     expect(first.newest_submitted_at).not.toBeNull();
+    // just sent, there is nothing to open yet; from the next step on a reviewer can take it
+    expect(first.not_ready_count).toBe(1);
     const version = await step(c, 'startMediaProcessing');
+    const ready = { ...first, not_ready_count: 0 };
+    expect((await queue()).safety_answers).toEqual(ready);
     const routed = await route({ caseId: c.caseId, version });
-    expect((await queue()).safety_answers).toEqual(first);
+    expect((await queue()).safety_answers).toEqual(ready);
     await inTx((tx) =>
       app.commands.startHumanReview(tx, {
         actor: user(newId()),
@@ -443,7 +448,11 @@ describe('G-HO-004-1: a safety answer reaches a person', () => {
         body: { expected_version: routed.data.version },
       }),
     );
-    expect((await queue()).safety_answers).toEqual({ waiting_count: 0, newest_submitted_at: null });
+    expect((await queue()).safety_answers).toEqual({
+      waiting_count: 0,
+      not_ready_count: 0,
+      newest_submitted_at: null,
+    });
     expect((await queue()).reviews[0]?.safety_answer_attention).toBe('YES');
   });
 
@@ -485,6 +494,225 @@ describe('G-HO-004-1: a safety answer reaches a person', () => {
     });
   });
 
+  describe('the safety answers of a case stay with it', () => {
+    async function givenBack(c: Case) {
+      const routed = await route(c);
+      const reviewer = user(newId());
+      const reviewId = String(routed.data.review_id);
+      const started = await inTx((tx) =>
+        app.commands.startHumanReview(tx, {
+          actor: reviewer,
+          operationId: newId(),
+          reviewId,
+          body: { expected_version: routed.data.version },
+        }),
+      );
+      await inTx((tx) =>
+        app.commands.completeHumanReview(tx, {
+          actor: reviewer,
+          operationId: newId(),
+          reviewId,
+          body: {
+            expected_version: started.data.case_version,
+            outcome: 'MORE_EVIDENCE_REQUIRED',
+          },
+        }),
+      );
+      const now = await app.queries.getDiagnosticCase(c.caseId);
+      expect(now.status).toBe('DRAFT');
+      return now.version;
+    }
+    const answer = async (c: Case & { readonly userId: string }, key: string, value: unknown) =>
+      (
+        await inTx((tx) =>
+          app.commands.recordIntakeAnswer(tx, {
+            actor: user(c.userId),
+            operationId: newId(),
+            caseId: c.caseId,
+            body: { expected_version: c.version, question_key: key, answer: value },
+          }),
+        )
+      ).data.version;
+
+    /** Whatever the check stored for the case said, the rule is the same. */
+    const FIRST: Readonly<Record<string, () => Promise<Awaited<ReturnType<typeof processed>>>>> = {
+      'the policy allowed it': () => processed(YES),
+      'the policy asked for a person': () => {
+        safety.script(REVIEW);
+        return processed(YES);
+      },
+      'no policy was active': () => {
+        safety.scriptNoActivePolicy();
+        return processed(YES);
+      },
+      'it was stored as allowed before the answers counted': async () => {
+        const c = await processed(CALM);
+        await storeYes(c.caseId);
+        return c;
+      },
+    };
+    for (const [what, first] of Object.entries(FIRST)) {
+      test(`${what}: a person decides the case, at every step`, async () => {
+        const c = await first();
+        safety.script(ALLOW);
+        let version = await givenBack(c);
+        version = await answer({ ...c, version }, 'test_hazard_two', false);
+        const checked = await inTx((tx) =>
+          app.commands.checkCaseSafety(tx, {
+            actor: user(c.userId),
+            operationId: newId(),
+            caseId: c.caseId,
+            body: {},
+            propertyContext: c.context,
+          }),
+        );
+        expect(checked.data.safety_check.outcome).toBe('review');
+        const sent = await submit({ ...c, version });
+        expect(sent.data.safety_check).toMatchObject({ outcome: 'review', allows_result: false });
+        version = await step(
+          { caseId: c.caseId, version: sent.data.version },
+          'startMediaProcessing',
+        );
+        expect(await codeOf(step({ caseId: c.caseId, version }, 'startAnalysis'))).toBe(
+          'DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED',
+        );
+        expect(await waiting()).toBe(1);
+        expect((await app.queries.listHeldCases()).cases[0]).toMatchObject({
+          diagnostic_case_id: c.caseId,
+          safety_answer_attention: 'YES',
+        });
+        const routed = await route({ caseId: c.caseId, version });
+        // the reviewer reads both
+        expect((await readAnswers(c.caseId)).answers[0]).toMatchObject({
+          question_key: 'test_hazard_two',
+          answer: 'no',
+          earlier_answers: ['yes'],
+          attention: 'YES',
+        });
+        // a person can decide it: nothing but the evidence floor (one usable photo) is asked of the case
+        const photo = newId();
+        await inTx((tx) =>
+          tx.query(
+            `INSERT INTO diagnosis.media_assets (id, owner_entity_id, bucket, object_key, content_type,
+               size_bytes, retention_policy, uploaded_by, uploaded_at, verified_at, processing_status)
+             VALUES ($1, $2, 'test-bucket', $3, 'image/jpeg', 5, 'DIAGNOSTIC_RAW_MEDIA', $4, now(), now(), 'PROCESSED')`,
+            [photo, c.caseId, `diagnostics/${c.caseId}/original/${photo}`, c.userId],
+          ),
+        );
+        const reviewer = user(newId());
+        const taken = await inTx((tx) =>
+          app.commands.startHumanReview(tx, {
+            actor: reviewer,
+            operationId: newId(),
+            reviewId: String(routed.data.review_id),
+            body: { expected_version: routed.data.version },
+          }),
+        );
+        const decided = await inTx((tx) =>
+          app.commands.concludeHeldCaseWithResult(tx, {
+            actor: reviewer,
+            operationId: newId(),
+            reviewId: String(routed.data.review_id),
+            body: {
+              expected_version: taken.data.case_version,
+              recommendation_code: 'TEST_RECOMMENDATION',
+            },
+          }),
+        );
+        expect(decided.data.status).toBe('CUSTOMER_DECISION');
+      });
+    }
+
+    test('a late analysis and a late result go to a person as well', async () => {
+      for (const status of ['ANALYZING', 'PRELIMINARY_RESULT_READY'] as const) {
+        const c = await processed(YES);
+        let version = await answer({ ...c, version: await givenBack(c) }, 'test_hazard_two', false);
+        version = (await submit({ ...c, version })).data.version;
+        // the state is forced: no command leads there
+        await inTx((tx) =>
+          tx.query('UPDATE diagnosis.diagnostic_cases SET status = $2 WHERE id = $1', [
+            c.caseId,
+            status,
+          ]),
+        );
+        if (status === 'ANALYZING') {
+          const out = await analysed({ caseId: c.caseId, version }, 'RESULT_READY');
+          expect(out.status).toBe('REVIEW_REQUIRED');
+          continue;
+        }
+        expect(
+          await codeOf(
+            inTx((tx) =>
+              app.commands.publishPreliminaryResult(tx, {
+                actor: worker,
+                operationId: newId(),
+                caseId: c.caseId,
+                expectedVersion: version,
+                recommendationCode: 'TEST_RECOMMENDATION',
+              }),
+            ),
+          ),
+        ).toBe('DIAGNOSIS_SAFETY_CHECK_NOT_ALLOWED');
+      }
+    });
+
+    test('a safety question without an answer at the first submit counts as unclear', async () => {
+      const c = await processed(without('test_hazard_one'));
+      expect(c.check.outcome).toBe('review');
+      const version = await answer({ ...c, version: await givenBack(c) }, 'test_hazard_one', false);
+      const sent = await submit({ ...c, version });
+      expect(sent.data.safety_check.outcome).toBe('review');
+      expect(await heldAs(c.caseId)).toEqual([
+        'SUBMITTED',
+        'UNCLEAR',
+        ['SAFETY_POLICY_REVIEW_REQUIRED'],
+      ]);
+    });
+
+    test('each earlier answer is kept once, as a word; a draft that was never sent keeps none', async () => {
+      const earlier = async (caseId: string) =>
+        (
+          await inTx((tx) =>
+            tx.query<{ question_key: string; earlier_answers: string[] | null }>(
+              'SELECT question_key, earlier_answers FROM diagnosis.intake_answers WHERE diagnostic_case_id = $1 AND earlier_answers IS NOT NULL',
+              [caseId],
+            ),
+          )
+        ).rows;
+      const fresh = await draft(YES);
+      await answer(fresh, 'test_hazard_two', false);
+      expect(await earlier(fresh.caseId)).toEqual([]);
+
+      safety.script(REVIEW);
+      const c = await processed({ ...CALM, placeholder_issue_description: 'first words' });
+      let version = await givenBack(c);
+      // the same answer again is no change; the app sends them all when the household goes on
+      version = await answer({ ...c, version }, 'test_hazard_two', false);
+      expect(await earlier(c.caseId)).toEqual([]);
+      for (const value of [true, false, true, 'text', false]) {
+        version = await answer({ ...c, version }, 'test_hazard_two', value);
+      }
+      await answer({ ...c, version }, 'placeholder_issue_description', 'other words');
+      const rows = await earlier(c.caseId);
+      expect(rows.find((r) => r.question_key === 'test_hazard_two')?.earlier_answers).toEqual([
+        'no',
+        'yes',
+        'unreadable',
+      ]);
+      expect(JSON.stringify(rows)).not.toContain('words');
+    });
+
+    test('an ordinary case given back and sent again goes on', async () => {
+      safety.script(REVIEW);
+      const c = await processed(CALM);
+      const version = await answer({ ...c, version: await givenBack(c) }, PEOPLE, true);
+      safety.script(ALLOW);
+      const sent = await submit({ ...c, version });
+      expect(sent.data.safety_check.outcome).toBe('allow');
+      expect(await waiting()).toBe(0);
+    });
+  });
+
   test('an ordinary case with photos is not held: the people confirmation is no safety answer', async () => {
     const c = await processed({ ...CALM, [PEOPLE]: true });
     expect(c.check.outcome).toBe('allow');
@@ -518,7 +746,17 @@ describe('G-HO-004-1: a safety answer reaches a person', () => {
   });
 
   test('the database and the code agree on what needs a person', async () => {
-    const values: readonly unknown[] = [true, false, 'yes', 1, { a: true }, undefined];
+    // seven, against six keys: every key meets every one of them
+    const EARLIER: readonly (readonly SafetyAnswerValue[] | null)[] = [
+      null,
+      ['yes'],
+      ['no'],
+      ['unanswered'],
+      ['unreadable'],
+      ['no', 'yes'],
+      ['no', 'unanswered'],
+    ];
+    const values: readonly unknown[] = [true, false, 'yes', 1, { a: true }, undefined, false];
     const cases = new Map<string, SafetyAttention | null>();
     for (const one of values) {
       for (const key of [
@@ -538,11 +776,24 @@ describe('G-HO-004-1: a safety answer reaches a person', () => {
           Object.entries(all).filter(([, answer]) => answer !== undefined),
         );
         const c = await draft(answers);
+        const earlier = EARLIER[cases.size % EARLIER.length] ?? null;
+        if (Object.hasOwn(answers, key)) {
+          await inTx((tx) =>
+            tx.query(
+              'UPDATE diagnosis.intake_answers SET earlier_answers = $3 WHERE diagnostic_case_id = $1 AND question_key = $2',
+              [c.caseId, key, earlier],
+            ),
+          );
+        }
         cases.set(
           c.caseId,
           safetyAttention(
             questions,
-            Object.entries(answers).map(([questionKey, answer]) => ({ questionKey, answer })),
+            Object.entries(answers).map(([questionKey, answer]) => ({
+              questionKey,
+              answer,
+              ...(questionKey === key && earlier !== null ? { earlier } : {}),
+            })),
           ),
         );
       }
@@ -555,7 +806,8 @@ describe('G-HO-004-1: a safety answer reaches a person', () => {
       [...cases].filter(([, a]) => a === attention).map(([id]) => id);
     expect(new Set(got.slice(0, want('YES').length))).toEqual(new Set(want('YES')));
     expect(new Set(got)).toEqual(new Set([...want('YES'), ...want('UNCLEAR')]));
-    expect(want('YES')).toHaveLength(2);
+    expect(want('YES').length).toBeGreaterThan(4);
+    expect(want('UNCLEAR').length).toBeGreaterThan(4);
     expect([...cases.values()].filter((a) => a === null).length).toBeGreaterThan(3);
   });
 });

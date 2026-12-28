@@ -54120,11 +54120,17 @@
             "description": "The submitted cases with a yes to a safety question that no reviewer has taken yet, counted beyond the limit of the lists. A number and a time only.",
             "required": [
               "waiting_count",
+              "not_ready_count",
               "newest_submitted_at"
             ],
             "additionalProperties": false,
             "properties": {
               "waiting_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "not_ready_count": {
+                "description": "How many of them no reviewer can open or route yet, because the case is still being taken in.",
                 "type": "integer",
                 "minimum": 0
               },
@@ -54344,6 +54350,7 @@
                 "prompt",
                 "kind",
                 "answer",
+                "earlier_answers",
                 "attention",
                 "answered_at",
                 "answered_under"
@@ -54377,6 +54384,19 @@
                     "unanswered",
                     "unreadable"
                   ]
+                },
+                "earlier_answers": {
+                  "description": "What the answer was before it was changed after the case was first sent. Each counts for attention: a change takes nothing back.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "yes",
+                      "no",
+                      "unanswered",
+                      "unreadable"
+                    ]
+                  }
                 },
                 "attention": {
                   "description": "Why the answer needs a person; null when it does not.",

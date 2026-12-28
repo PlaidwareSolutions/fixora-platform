@@ -65,6 +65,13 @@ export function SafetyAnswerList({ read }: { readonly read: SafetyAnswersRespons
               </>
             )}
           </p>
+          {item.earlier_answers.length === 0 ? null : (
+            <p data-testid="changed-answer">
+              Changed after the case was first sent. Before:{' '}
+              <strong>{item.earlier_answers.map((was) => ANSWER_TEXT[was]).join(', ')}</strong>.
+              {item.attention === null ? null : ' The change takes nothing back.'}
+            </p>
+          )}
           <p className="row-note">
             {item.kind === 'statement' ? 'Something to read and confirm, not a danger. ' : null}
             {item.answered_at === null ? null : (

@@ -2,7 +2,11 @@ import type { JsonValue, QueryRow, Transaction } from '@fixora/platform-database
 
 import type { DiagnosticCase } from '../../domain/aggregates/model.js';
 import { assertThat, isUuid } from '../../domain/value-objects/checks.js';
-import type { SafetyAnswerRule, StoredAnswer } from '../../domain/value-objects/safety-answers.js';
+import type {
+  SafetyAnswerRule,
+  SafetyAnswerValue,
+  StoredAnswer,
+} from '../../domain/value-objects/safety-answers.js';
 import type { CaseStatus } from '../../domain/value-objects/vocabulary.js';
 import { type CaseRow, CASE_COLUMNS, toCase } from './rows.js';
 import { assertLimit, assertTransaction, requireNumber } from './sql.js';
@@ -18,9 +22,12 @@ import { assertLimit, assertTransaction, requireNumber } from './sql.js';
 /** 0: a yes; 1: an answer that is missing or not readable; 2: neither. */
 export const safetyRankSql = (caseId: string, calm: string, safety: string): string => `CASE
     WHEN EXISTS (SELECT 1 FROM diagnosis.intake_answers a WHERE a.diagnostic_case_id = ${caseId}
-      AND a.answer = 'true'::jsonb AND a.question_key <> ALL (${calm}::text[])) THEN 0
+      AND (a.answer = 'true'::jsonb OR 'yes' = ANY (a.earlier_answers))
+      AND a.question_key <> ALL (${calm}::text[])) THEN 0
     WHEN EXISTS (SELECT 1 FROM diagnosis.intake_answers a WHERE a.diagnostic_case_id = ${caseId}
-      AND jsonb_typeof(a.answer) <> 'boolean' AND a.question_key <> ALL (${calm}::text[]))
+      AND (jsonb_typeof(a.answer) <> 'boolean' AND a.question_key <> ALL (${calm}::text[])
+        OR a.earlier_answers && ARRAY['unanswered', 'unreadable']
+          AND (a.question_key = ANY (${safety}::text[]) OR a.question_key <> ALL (${calm}::text[]))))
       OR (SELECT count(*) FROM diagnosis.intake_answers a WHERE a.diagnostic_case_id = ${caseId}
         AND jsonb_typeof(a.answer) = 'boolean' AND a.question_key = ANY (${safety}::text[]))
         < cardinality(${safety}::text[]) THEN 1
@@ -35,7 +42,13 @@ export const WAITING_FOR_A_REVIEWER: readonly CaseStatus[] = Object.freeze([
   'REVIEW_REQUIRED',
 ]);
 
-const SELECT_ANSWERS_SQL = `SELECT question_key, answer FROM diagnosis.intake_answers
+/** Of these, the ones `RouteHeldCaseToReview` does not take yet. */
+export const NOT_READY_FOR_A_REVIEWER: readonly CaseStatus[] = Object.freeze([
+  'SUBMITTED',
+  'ANALYZING',
+]);
+
+const SELECT_ANSWERS_SQL = `SELECT question_key, answer, earlier_answers FROM diagnosis.intake_answers
   WHERE diagnostic_case_id = $1 ORDER BY question_key COLLATE "C"`;
 const LIST_NEEDING_SQL = `SELECT ${CASE_COLUMNS} FROM (
     SELECT c.*, ${safetyRankSql('c.id', '$2', '$3')} AS safety_rank
@@ -43,6 +56,7 @@ const LIST_NEEDING_SQL = `SELECT ${CASE_COLUMNS} FROM (
   ) ranked WHERE safety_rank < 2 ORDER BY safety_rank, created_at, id LIMIT $4`;
 // the time of the submit, which does not move while the case goes on: a new time is a new case
 const WAITING_SQL = `SELECT count(*)::int AS waiting,
+    count(*) FILTER (WHERE c.status = ANY ($4::text[]))::int AS not_ready,
     max(coalesce((SELECT max(s.evaluated_at) FROM diagnosis.safety_checks s
       WHERE s.diagnostic_case_id = c.id), c.created_at)) AS newest_at
   FROM diagnosis.diagnostic_cases c
@@ -52,9 +66,17 @@ export async function answersOf(tx: Transaction, caseId: string): Promise<readon
   assertTransaction(tx, 'answersOf');
   assertThat(isUuid(caseId), 'answersOf', 'caseId', 'a lowercase uuid');
   const { rows } = await tx.query<
-    { readonly question_key: string; readonly answer: JsonValue } & QueryRow
+    {
+      readonly question_key: string;
+      readonly answer: JsonValue;
+      readonly earlier_answers: SafetyAnswerValue[] | null;
+    } & QueryRow
   >(SELECT_ANSWERS_SQL, [caseId]);
-  return rows.map((row) => ({ questionKey: row.question_key, answer: row.answer }));
+  return rows.map((row) => ({
+    questionKey: row.question_key,
+    answer: row.answer,
+    earlier: row.earlier_answers ?? [],
+  }));
 }
 
 /** The cases in `statuses` whose safety answers need a person: a yes first, then the oldest. */
@@ -76,6 +98,8 @@ export async function listCasesNeedingAPerson(
 
 export interface WaitingSafetyAnswers {
   readonly count: number;
+  /** How many of them no reviewer can take yet: nothing has routed them, and no route is open. */
+  readonly notReady: number;
   /** When the newest of them was submitted; `null` when there is none. */
   readonly newestAt: Date | null;
 }
@@ -87,9 +111,22 @@ export async function waitingSafetyAnswers(
 ): Promise<WaitingSafetyAnswers> {
   assertTransaction(tx, 'waitingSafetyAnswers');
   const { rows } = await tx.query<
-    { readonly waiting: number; readonly newest_at: Date | null } & QueryRow
-  >(WAITING_SQL, [[...WAITING_FOR_A_REVIEWER], [...rule.calmKeys], [...rule.safetyKeys]]);
+    {
+      readonly waiting: number;
+      readonly not_ready: number;
+      readonly newest_at: Date | null;
+    } & QueryRow
+  >(WAITING_SQL, [
+    [...WAITING_FOR_A_REVIEWER],
+    [...rule.calmKeys],
+    [...rule.safetyKeys],
+    [...NOT_READY_FOR_A_REVIEWER],
+  ]);
   const row = rows[0];
   if (row === undefined) throw new Error('waitingSafetyAnswers: the count cannot be read');
-  return Object.freeze({ count: requireNumber(row.waiting), newestAt: row.newest_at });
+  return Object.freeze({
+    count: requireNumber(row.waiting),
+    notReady: requireNumber(row.not_ready),
+    newestAt: row.newest_at,
+  });
 }

@@ -21,7 +21,7 @@ No event is added. The existing `routeHeldCaseToReview` rules (permission, versi
 | # | Topic | Adopted | Rejected |
 | --- | --- | --- | --- |
 | D-1 | What needs a person | `YES`: a yes to a safety question, or to a key the set in force does not know. `UNCLEAR`: no answer, or one that is not yes or no | a list of dangerous answers (OD-W2-04) |
-| D-2 | What is not a danger | a statement to confirm (`understood_` in the key), whether the answer is yes or no; the questions about the problem; the confirmation about people in the picture, which is stored with the answers | reading every `true` as a danger: each case with a photo would be one |
+| D-2 | What is not a danger | a statement to confirm, whether the answer is yes or no; the questions about the problem; the confirmation about people in the picture, which is stored with the answers | reading every `true` as a danger: each case with a photo would be one |
 | D-3 | The answers win | the policy's `allow` becomes `review` (reason `SAFETY_ANSWER_NEEDS_PERSON`) at the check before the camera, at the submit, and whenever a stored check is read. A `deny` stays a `deny` | the answers as policy input: that needs the owner's list |
 | D-4 | Cases that exist | the stored check is read together with the answers, so nothing is rewritten and no data is changed by hand | a data migration of append-only checks |
 | D-5 | The policy cannot be read | a case with a yes is taken in as `review` (reason `SAFETY_POLICY_NOT_READ`); any other submit is refused as before | losing the yes with the refusal |
@@ -31,10 +31,15 @@ No event is added. The existing `routeHeldCaseToReview` rules (permission, versi
 | D-9 | The household | no change: the check answers `review`, and the screen shows the existing draft notice (leave the home, call 911 or the gas company; nobody is sent) before anything else | a new text or promise |
 | D-10 | When a read fails | the staff home keeps the last known notice with its age, or says that the answers were not checked; the review page says that they could not be read and offers another try. Never "none" | |
 
+| D-11 | An answer that changes after the case was sent | the earlier answer stays beside the current one, as one of the words yes, no, unanswered or unreadable, and both count in every check. The reviewer reads both. Kept with the answer, so it holds whatever the stored check said, also for a case from before this change | a mark on the safety check: not every case has one; the earlier text itself (privacy) |
+| D-12 | What a question is | each yes or no question of a set says it (`meaning`: `YES_IS_DANGER`, `STATEMENT`, `NOT_SAFETY`). It has to agree with its key, section and answer type, or the set is refused. A question that does not say it is read as a danger question, and the release gate refuses it. It is not sent to a client | a guess from the key or the section |
+| D-13 | A question whose no is the danger | there is no value for it: word it so that the yes is the danger | a reversed reading that a later editor can miss |
+| D-14 | The notice about a case just sent | it says that the case cannot be opened yet, and gives no order to look at it (`not_ready_count`) | |
+
 ## 4. What was added
 
-- Migration `0163_diagnosis-answer-question-set.sql`: two nullable columns on `diagnosis.intake_answers`, the question set and its version an answer was given under. An earlier answer has neither.
-- The operation `getSafetyAnswers` (permission `diagnostic.evidence.read`), the field `safety_answer_attention` on an entry of the review queue and of the held list, and `safety_answers` (`waiting_count`, `newest_submitted_at`) on the queue. No event, error code or permission.
+- Migration `0163_diagnosis-answer-question-set.sql`: three nullable columns on `diagnosis.intake_answers`: the question set and its version an answer was given under, and what the answer was before it was changed in a case already sent (words only). An answer from before the migration has none of them.
+- The operation `getSafetyAnswers` (permission `diagnostic.evidence.read`), the field `safety_answer_attention` on an entry of the review queue and of the held list, and `safety_answers` (`waiting_count`, `not_ready_count`, `newest_submitted_at`) on the queue. No event, error code or permission.
 - `domains/diagnosis-ai/src/domain/value-objects/safety-answers.ts` holds the one rule. The database orders by the same rule, and a test compares the two.
 
 ## 5. Privacy
@@ -48,6 +53,9 @@ An answer is returned only to a reviewer of a case under review. The lists, the 
 3. **Nobody is paged** (G-OPS-004-10). The notice is on the staff home, and only a person who may read the reviews sees it.
 4. A draft that was never sent is not shown to staff. The household has read the notice.
 5. `UNCLEAR` is marked and ordered in the lists; it is not in the notice on the staff home.
+6. **The owner and counsel (OD-W2-04): may a changed answer ever release a case?** Until that is decided it does not; only a person decides such a case.
+7. **The owner (OD-W2-04): an answer changed before the case is sent for the first time leaves no trace.** The household read the notice at the check before the camera; whether staff should know of the first answer is open.
+8. What an answer was before a change under an earlier release was not kept and cannot be read back.
 
 ## 7. Tests
 

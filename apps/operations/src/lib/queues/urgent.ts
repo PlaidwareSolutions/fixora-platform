@@ -73,7 +73,18 @@ export const waitingText = (count: number): string =>
 /** A yes to a safety question that no reviewer has taken yet (G-HO-004-1). No hazard and no severity. */
 export const URGENT_ANSWER = 'Urgent: safety answer';
 
-export const answersWaitingText = (count: number): string =>
-  count === 1
-    ? '1 case has a yes to a safety question and no reviewer has taken it. Look at it first.'
-    : `${String(count)} cases have a yes to a safety question and no reviewer has taken them. Look at them first.`;
+export function answersWaitingText(count: number, notReady: number): string {
+  const has =
+    count === 1
+      ? '1 case has a yes to a safety question and no reviewer has taken it.'
+      : `${String(count)} cases have a yes to a safety question and no reviewer has taken them.`;
+  if (notReady === 0) return `${has} Look at ${count === 1 ? 'it' : 'them'} first.`;
+  // a case that was just sent is in the list, but there is nothing to open yet: no order to do so
+  const still = 'Fixora is still taking';
+  const wait = 'Tell an engineer if that does not change within minutes.';
+  if (notReady < count) {
+    return `${has} Look at them first. ${String(notReady)} cannot be opened yet: ${still} ${notReady === 1 ? 'it' : 'them'} in. ${wait}`;
+  }
+  const it = count === 1 ? 'it' : 'them';
+  return `${has} You cannot open ${it} yet: ${still} ${it} in. ${wait}`;
+}

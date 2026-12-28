@@ -217,6 +217,8 @@ export interface HumanReviewQueueResponse {
    */
   readonly safety_answers: {
     readonly waiting_count: number;
+    /** How many of them no reviewer can open or route yet. */
+    readonly not_ready_count: number;
     /** When the newest of them was submitted; `null` when there is none. */
     readonly newest_submitted_at: string | null;
   };
@@ -238,6 +240,8 @@ export interface SafetyAnswersResponse {
     /** `statement`: something to confirm, never a danger. `unknown`: not in the set in force. */
     readonly kind: SafetyAnswerKind;
     readonly answer: SafetyAnswerValue;
+    /** What it was before a change after the case was first sent; each counts for `attention`. */
+    readonly earlier_answers: readonly SafetyAnswerValue[];
     /** `YES` or `UNCLEAR` when the answer needs a person; `null` otherwise. */
     readonly attention: SafetyAttention | null;
     /** `null` when there is no answer. */

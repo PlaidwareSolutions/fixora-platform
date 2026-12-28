@@ -26,6 +26,7 @@ export function SafetyAnswerNotice({
   const [heard, setHeard] = useState(NOTHING_HEARD);
   const answers = state.phase === 'ready' ? state.data.answers : undefined;
   const count = answers?.waiting_count ?? 0;
+  const notReady = answers?.not_ready_count ?? 0;
   const newest = answers?.newest_submitted_at ?? null;
   // an answer that does not count says nothing, so it neither speaks nor clears what was said
   const next =
@@ -35,7 +36,8 @@ export function SafetyAnswerNotice({
           heard,
           count,
           newest,
-          (n, at) => `${URGENT_ANSWER}. ${answersWaitingText(n)} The newest was sent ${at}.`,
+          (n, at) =>
+            `${URGENT_ANSWER}. ${answersWaitingText(n, notReady)} The newest was sent ${at}.`,
         );
   if (next !== heard) setHeard(next);
   const stale = state.phase === 'ready' && state.stale !== undefined;
@@ -59,7 +61,7 @@ export function SafetyAnswerNotice({
           <div>
             <h2 id="safety-answer-title">{URGENT_ANSWER}</h2>
             <p data-testid="safety-answers-waiting">
-              {answersWaitingText(count)}
+              {answersWaitingText(count, notReady)}
               {newest === null ? null : (
                 <>
                   {' '}

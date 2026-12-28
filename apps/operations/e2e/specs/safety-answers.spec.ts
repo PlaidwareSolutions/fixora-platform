@@ -79,7 +79,7 @@ for (const [who, me] of [
     await expect(notice(page)).toHaveCount(0);
     await expect(unchecked(page)).toHaveCount(0);
 
-    rs.waiting = { waiting_count: 1, newest_submitted_at: SENT };
+    rs.waiting = { waiting_count: 1, not_ready_count: 0, newest_submitted_at: SENT };
     await page.clock.runFor(MINUTE);
     await expect(notice(page)).toContainText('Urgent: safety answer');
     await expect(page.getByTestId('safety-answers-waiting')).toHaveText(
@@ -99,7 +99,7 @@ for (const [who, me] of [
     await expectAccessible(page, 'the safety answers');
     await expect(notice(page).getByRole('link')).toHaveAttribute('href', '/ops/ai-review');
 
-    rs.waiting = { waiting_count: 0, newest_submitted_at: null };
+    rs.waiting = { waiting_count: 0, not_ready_count: 0, newest_submitted_at: null };
     await page.clock.runFor(MINUTE);
     await expect(notice(page)).toHaveCount(0);
     await expect(spoken(page)).toHaveText('');
@@ -111,7 +111,7 @@ test('a known yes stays with its age when the read fails; an unknown one is neve
 }) => {
   expectConsoleErrors(/^Failed to load resource/);
   const rs = new ReviewStub();
-  rs.waiting = { waiting_count: 2, newest_submitted_at: SENT };
+  rs.waiting = { waiting_count: 2, not_ready_count: 0, newest_submitted_at: SENT };
   const world = await openHome(page, rs);
   await expect(notice(page)).toContainText('2 cases have a yes to a safety question');
   world.answer = down;
@@ -121,13 +121,31 @@ test('a known yes stays with its age when the read fails; an unknown one is neve
   await expect(unchecked(page)).toHaveCount(0);
 
   // the other way round: nothing was known, then the read fails
-  rs.waiting = { waiting_count: 0, newest_submitted_at: null };
+  rs.waiting = { waiting_count: 0, not_ready_count: 0, newest_submitted_at: null };
   world.answer = undefined;
   await page.getByRole('button', { name: 'Read the number again' }).click();
   await expect(notice(page)).toHaveCount(0);
   world.answer = down;
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(unchecked(page)).toContainText('There may be a case that is not shown here');
+});
+
+test('a case that cannot be opened yet is said to be so, without an order to look at it', async ({
+  page,
+}) => {
+  const rs = new ReviewStub();
+  rs.waiting = { waiting_count: 1, not_ready_count: 1, newest_submitted_at: SENT };
+  await openHome(page, rs);
+  const line = page.getByTestId('safety-answers-waiting');
+  await expect(line).toContainText('You cannot open it yet: Fixora is still taking it in.');
+  await expect(line).not.toContainText('first');
+
+  rs.waiting = { waiting_count: 3, not_ready_count: 1, newest_submitted_at: SENT };
+  await page.clock.runFor(MINUTE);
+  await expect(line).toContainText('3 cases have a yes');
+  await expect(line).toContainText('Look at them first. 1 cannot be opened yet');
+  await expectAccessible(page, 'the safety answers');
+  await expectReflow(page);
 });
 
 test('an API that does not count the answers is "not checked", never "none"', async ({ page }) => {
@@ -204,6 +222,14 @@ test('the answers are the first thing on the page of the review, with the set th
       answered_under: null,
     }),
     stubAnswer({ answered_under: { question_set_id: 'set-one', question_set_version: 1 } }),
+    stubAnswer({
+      question_key: 'question_three',
+      prompt: 'Is question three so?',
+      kind: 'question',
+      answer: 'no',
+      earlier_answers: ['yes'],
+      attention: 'YES',
+    }),
   ];
   await openReviews(page, rs, `/ops/ai-review/${reviewId(1)}`);
   await expect(page.getByTestId('safety-answers-line')).toContainText(
@@ -214,7 +240,12 @@ test('the answers are the first thing on the page of the review, with the set th
     'safety-answers',
   );
   const items = page.getByTestId('safety-answers').locator('li');
-  await expect(items).toHaveCount(4);
+  await expect(items).toHaveCount(5);
+  await expect(page.getByTestId('changed-answer')).toHaveCount(1);
+  await expect(items.nth(4).getByTestId('changed-answer')).toHaveText(
+    'Changed after the case was first sent. Before: Yes. The change takes nothing back.',
+  );
+  await expect(items.nth(4)).toContainText('Needs a person');
   await expect(items.nth(0)).toContainText('Is question one so?');
   await expect(items.nth(0)).toContainText('Yes');
   await expect(items.nth(0)).toContainText('Needs a person');
@@ -262,7 +293,7 @@ for (const [where, colorScheme] of [
   }, info) => {
     await page.emulateMedia({ colorScheme });
     const rs = new ReviewStub();
-    rs.waiting = { waiting_count: 1, newest_submitted_at: SENT };
+    rs.waiting = { waiting_count: 1, not_ready_count: 0, newest_submitted_at: SENT };
     rs.reviews = [review(1, { attention: 'YES', hold_reasons: ['SAFETY_POLICY_REVIEW_REQUIRED'] })];
     rs.answers = [yes, stubAnswer({})];
     if (where === 'home') await openHome(page, rs);

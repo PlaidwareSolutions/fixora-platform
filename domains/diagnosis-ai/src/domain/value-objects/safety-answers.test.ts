@@ -3,9 +3,9 @@ import { describe, expect, test } from 'vitest';
 import { questionSetWithHazards } from '../../application/commands/safety-answers.test-support.js';
 import { placeholderIntakeQuestionSet } from './intake-questions.js';
 import {
-  isStatementKey,
   readSafetyAnswers,
   safetyAnswerRule,
+  type SafetyAnswerValue,
   safetyAttention,
 } from './safety-answers.js';
 
@@ -34,11 +34,44 @@ describe('the safety answers that need a person', () => {
 
   test('a statement is confirmed or not: neither answer is a danger', () => {
     expect(attention({ ...calm, placeholder_understood_emergency: false })).toBeNull();
-    expect(isStatementKey('understood_x')).toBe(true);
-    // a hazard question is never taken for a statement by a similar word
-    for (const key of ['misunderstood_x', 'understood', 'gas_understoodx']) {
-      expect(isStatementKey(key), key).toBe(false);
+  });
+
+  test('a yes or no question that does not say what it means is a danger question, in any section', () => {
+    const silent = (section: 'intake' | 'safety', question_key = 'gas_smell') => ({
+      ...set,
+      questions: [
+        ...set.questions,
+        { question_key, section, prompt: 'Test?', answer_type: 'yes_no' as const, required: false },
+      ],
+    });
+    for (const section of ['intake', 'safety'] as const) {
+      const at = (answer: unknown) =>
+        safetyAttention(silent(section), stored({ ...calm, gas_smell: answer }));
+      expect([at(true), at(false), at('x')], section).toEqual(['YES', null, 'UNCLEAR']);
+      expect(safetyAnswerRule(silent(section)).calmKeys).not.toContain('gas_smell');
     }
+    // its key alone does not make it a statement
+    expect(
+      safetyAttention(
+        silent('safety', 'understood_gas'),
+        stored({ ...calm, understood_gas: true }),
+      ),
+    ).toBe('YES');
+  });
+
+  test('a change after the case was sent takes nothing back', () => {
+    const changed = (earlier: readonly SafetyAnswerValue[], key = 'test_hazard_one') =>
+      safetyAttention(
+        set,
+        stored(calm).map((a) => (a.questionKey === key ? { ...a, earlier } : a)),
+      );
+    expect(changed(['yes'])).toBe('YES');
+    expect(changed(['no', 'yes'])).toBe('YES');
+    expect(changed(['unanswered'])).toBe('UNCLEAR');
+    expect(changed(['unreadable'])).toBe('UNCLEAR');
+    expect(changed(['no'])).toBeNull();
+    // a statement that was refused and is confirmed now was never a danger
+    expect(changed(['no', 'yes'], 'placeholder_understood_emergency')).toBeNull();
   });
 
   test('no answer, and an answer that is not yes or no, need a person', () => {
@@ -100,7 +133,7 @@ describe('the safety answers that need a person', () => {
   test('the set in force today asks only statements, so its answers are no danger', () => {
     const today = { ...placeholderIntakeQuestionSet(), confirmationKeys: [] };
     const safety = today.questions.filter((q) => q.section === 'safety');
-    expect(safety.every((q) => isStatementKey(q.question_key))).toBe(true);
+    expect(safety.every((q) => q.meaning === 'STATEMENT')).toBe(true);
     expect(
       safetyAttention(today, stored({ ...calm, test_hazard_one: true })),
       'a question of another set',

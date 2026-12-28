@@ -13,6 +13,8 @@ type QuestionSet = NonNullable<
   NonNullable<DiagnosisApplicationOptions['governance']>['intakeQuestions']
 >;
 
+const MEANS = { statement: 'STATEMENT', other: 'NOT_SAFETY' } as const;
+
 export const SAFETY_QUESTION_KEY = 'test_hazard';
 export const SAFETY_QUESTION_PROMPT = 'Test question: is the danger there now?';
 
@@ -48,13 +50,19 @@ export function withSafetyQuestion(
         ...set,
         question_set_id: 'test-with-hazard',
         questions: [
-          ...set.questions,
+          // the API leaves out what a question means; the set in force has these two kinds
+          ...set.questions.map((q) =>
+            q.answer_type === 'text'
+              ? q
+              : { ...q, meaning: q.section === 'safety' ? MEANS.statement : MEANS.other },
+          ),
           {
             question_key: SAFETY_QUESTION_KEY,
             section: 'safety',
             prompt: SAFETY_QUESTION_PROMPT,
             answer_type: 'yes_no',
             required: true,
+            meaning: 'YES_IS_DANGER',
           },
         ],
       });

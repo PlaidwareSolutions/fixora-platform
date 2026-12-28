@@ -50,6 +50,7 @@ export function questionSetWithHazards(): IntakeQuestionSet {
     prompt,
     answer_type: 'yes_no' as const,
     required: true,
+    meaning: 'YES_IS_DANGER' as const,
   });
   return Object.freeze({
     ...base,

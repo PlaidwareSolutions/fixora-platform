@@ -80,6 +80,7 @@ export interface StubAnswer {
   prompt: string | null;
   kind: 'question' | 'statement' | 'unknown';
   answer: 'yes' | 'no' | 'unanswered' | 'unreadable';
+  earlier_answers: StubAnswer['answer'][];
   attention: 'YES' | 'UNCLEAR' | null;
   answered_at: string | null;
   answered_under: { question_set_id: string; question_set_version: number } | null;
@@ -89,6 +90,7 @@ export const stubAnswer = (change: Partial<StubAnswer> = {}): StubAnswer => ({
   prompt: 'Have you read and understood this?',
   kind: 'statement',
   answer: 'yes',
+  earlier_answers: [],
   attention: null,
   answered_at: '2026-11-01T09:00:00.000Z',
   answered_under: { question_set_id: 'set-one', question_set_version: 2 },
@@ -147,10 +149,12 @@ export class ReviewStub {
   /** The safety answers the server states for any case under review. */
   answers: StubAnswer[] = [stubAnswer()];
   /** The cases with a yes no reviewer has taken, as the server counts them. */
-  waiting: { waiting_count: number; newest_submitted_at: string | null } = {
-    waiting_count: 0,
-    newest_submitted_at: null,
-  };
+  waiting: { waiting_count: number; not_ready_count: number; newest_submitted_at: string | null } =
+    {
+      waiting_count: 0,
+      not_ready_count: 0,
+      newest_submitted_at: null,
+    };
   /** How long an evidence link lives. */
   evidenceLifeMs = 120_000;
   readonly requests: Recorded[] = [];

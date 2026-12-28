@@ -19,10 +19,18 @@ import { draft } from './placeholder-mark.js';
  * A key belongs to one statement: an answer is stored under it, so a changed statement gets a new
  * key, never the old one, and a changed text gets the next version of the set. A key with
  * `understood_` is a statement to confirm: the app asks a person who answers No to read it again. A
- * hazard question never gets such a key, because a No there is an answer.
+ * hazard question never gets such a key, because a No there is an answer: the `meaning` of a question
+ * and its key have to agree, and `assertIntakeQuestionSet` refuses a set in which they do not.
  */
 export type IntakeSection = 'intake' | 'safety';
 export type IntakeAnswerType = 'text' | 'yes_no';
+/**
+ * What a yes or no question is, said by whoever writes the set (G-HO-004-1). `YES_IS_DANGER`: a yes
+ * brings the case to a person. `STATEMENT`: something to confirm. `NOT_SAFETY`: about the problem.
+ * There is no value for a question whose NO is the danger: word it so that the yes is. A question
+ * without a value is read as `YES_IS_DANGER`, and no release takes it. Never sent to a client.
+ */
+export type IntakeMeaning = 'YES_IS_DANGER' | 'STATEMENT' | 'NOT_SAFETY';
 export type IntakeOutcome = 'allow' | 'review' | 'deny';
 export type IntakeReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';
 
@@ -32,6 +40,8 @@ export interface IntakeQuestion {
   readonly prompt: string;
   readonly answer_type: IntakeAnswerType;
   readonly required: boolean;
+  /** Every yes or no question says it; a text question has none. */
+  readonly meaning?: IntakeMeaning;
 }
 
 /** The wording the server states for one outcome of the safety check; the client shows it verbatim. */
@@ -62,7 +72,16 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
     prompt: string,
     answer_type: IntakeAnswerType,
     required: boolean,
-  ): IntakeQuestion => Object.freeze({ question_key, section, prompt, answer_type, required });
+    meaning?: IntakeMeaning,
+  ): IntakeQuestion =>
+    Object.freeze({
+      question_key,
+      section,
+      prompt,
+      answer_type,
+      required,
+      ...(meaning === undefined ? {} : { meaning }),
+    });
   return Object.freeze({
     question_set_id: PLACEHOLDER_SET_ID,
     version: 2,
@@ -75,7 +94,14 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
         'text',
         true,
       ),
-      q('placeholder_happened_before', 'intake', 'Has this happened before?', 'yes_no', false),
+      q(
+        'placeholder_happened_before',
+        'intake',
+        'Has this happened before?',
+        'yes_no',
+        false,
+        'NOT_SAFETY',
+      ),
       q(
         'placeholder_anything_else',
         'intake',
@@ -89,6 +115,7 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
         'If there is danger right now, leave the home first, then call 911 or the gas company. Fixora is not an emergency service. Have you read and understood this?',
         'yes_no',
         true,
+        'STATEMENT',
       ),
       q(
         'placeholder_understood_not_watched',
@@ -98,6 +125,7 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
         ),
         'yes_no',
         true,
+        'STATEMENT',
       ),
     ]),
     outcome_notices: Object.freeze([
@@ -121,6 +149,19 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
       }),
     ]),
   });
+}
+
+/** The app's own reading of a statement: `understood_` at a word boundary of the key. */
+const isStatementKey = (key: string): boolean => /(?:^|_)understood_/.test(key);
+
+/** Whether what a question says it is agrees with its key, its section and its answer type. */
+function meaningFits(q: Record<string, unknown>): boolean {
+  if (q.answer_type !== 'yes_no') return q.section === 'intake' && q.meaning === undefined;
+  const statement = isStatementKey(String(q.question_key));
+  if (q.meaning === undefined) return !statement;
+  if (q.meaning === 'NOT_SAFETY') return q.section === 'intake' && !statement;
+  if (q.meaning === 'STATEMENT') return q.section === 'safety' && statement;
+  return q.meaning === 'YES_IS_DANGER' && q.section === 'safety' && !statement;
 }
 
 /** A malformed set is a `TypeError` (a code defect); the message never names a prompt or notice. */
@@ -150,7 +191,8 @@ export function assertIntakeQuestionSet(
       !SECTIONS.includes(item.section as IntakeSection) ||
       !isText(item.prompt, 1000) ||
       !ANSWER_TYPES.includes(item.answer_type as IntakeAnswerType) ||
-      typeof item.required !== 'boolean'
+      typeof item.required !== 'boolean' ||
+      !meaningFits(item)
     ) {
       throw new TypeError(`${operation}: a question is malformed or repeated`);
     }
@@ -178,6 +220,12 @@ export function assertReleaseIntakeQuestions(set: IntakeQuestionSet | undefined)
   if (set.release_status !== 'GOVERNED') {
     throw new Error(
       'assertReleaseIntakeQuestions: the intake question set is marked not for release (OD-W2-03, OD-W2-04)',
+    );
+  }
+  // what a yes means is said for each question, never guessed from its section or its key
+  if (set.questions.some((q) => q.answer_type === 'yes_no' && q.meaning === undefined)) {
+    throw new Error(
+      'assertReleaseIntakeQuestions: a yes or no question does not say what it means (OD-W2-04)',
     );
   }
 }

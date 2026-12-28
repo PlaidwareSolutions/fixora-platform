@@ -2048,6 +2048,7 @@ export type AiRolloutListResponse = {
 export type HumanReviewQueueResponse = {
   readonly safety_answers: {
     readonly waiting_count: number;
+    readonly not_ready_count: number;
     readonly newest_submitted_at: string | null;
   };
   readonly reviews: readonly HumanReviewQueueEntry[];
@@ -2095,6 +2096,7 @@ export type SafetyAnswersResponse = {
     readonly prompt: string | null;
     readonly kind: "question" | "statement" | "unknown";
     readonly answer: "yes" | "no" | "unanswered" | "unreadable";
+    readonly earlier_answers: ReadonlyArray<"yes" | "no" | "unanswered" | "unreadable">;
     readonly attention: "YES" | "UNCLEAR" | null;
     readonly answered_at: string | null;
     readonly answered_under: {

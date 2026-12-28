@@ -189,6 +189,104 @@ describe('G-HO-004-1: an answered safety question reaches a person over HTTP', (
     }
   });
 
+  test('the reviewer reads what an answer was before, over HTTP; the household never does', async () => {
+    const owner = as('owner');
+    const reviewer = as('reviewer');
+    const { caseId } = await sent(true);
+    const params = { diagnosticId: caseId };
+    const read = async () => data(await owner.call('getDiagnosticCase', { params }));
+    const waiting = async () =>
+      data(await reviewer.call('listHumanReviewQueue', {})).safety_answers;
+    // just sent: counted, and said to be not open yet
+    const first = await waiting();
+    expect(first.not_ready_count).toBe(1);
+
+    /** The worker's first step, then the reviewer takes the case in: only then the answers open. */
+    const route = async () => {
+      const media = await asWorker(a(), async (tx) =>
+        a().diagnosis.application.commands.startMediaProcessing(tx, {
+          actor: WORKER_ACTOR,
+          operationId: randomUUID(),
+          caseId,
+          expectedVersion: (await read()).version,
+        }),
+      );
+      expect(await waiting()).toMatchObject({
+        waiting_count: first.waiting_count,
+        not_ready_count: 0,
+      });
+      return data(
+        await reviewer.call('routeHeldCaseToReview', {
+          params,
+          body: { expected_version: media.data.version },
+          ...key(),
+        }),
+      );
+    };
+    const routed = await route();
+    const review = { reviewId: routed.review_id ?? '' };
+    const started = data(
+      await reviewer.call('startHumanReview', {
+        params: review,
+        body: { expected_version: routed.version },
+        ...key(),
+      }),
+    );
+    data(
+      await reviewer.call('completeHumanReview', {
+        params: review,
+        body: { expected_version: started.case_version, outcome: 'MORE_EVIDENCE_REQUIRED' },
+        ...key(),
+      }),
+    );
+    const saved = data(
+      await owner.call('recordIntakeAnswer', {
+        params,
+        body: {
+          expected_version: (await read()).version,
+          question_key: SAFETY_QUESTION_KEY,
+          answer: false,
+        },
+        ...key(),
+      }),
+    );
+    const again = data(
+      await owner.call('submitDiagnosticCase', {
+        params,
+        body: { expected_version: saved.version },
+        ...key(),
+      }),
+    );
+    expect(again.safety_check).toMatchObject({ outcome: 'review', allows_result: false });
+    await route();
+    const answers = data(await reviewer.call('getSafetyAnswers', { params })).answers;
+    expect(answers[0]).toMatchObject({
+      question_key: SAFETY_QUESTION_KEY,
+      answer: 'no',
+      earlier_answers: ['yes'],
+      attention: 'YES',
+    });
+    for (const own of [saved, again, await read()]) {
+      expect(JSON.stringify(own)).not.toContain('earlier');
+    }
+  });
+
+  test('the questions a client reads do not say what an answer means', async () => {
+    const made = data(
+      await as('owner').call('createDiagnosticCase', {
+        body: { property_id: fixtures?.propertyId ?? '' },
+        ...key(),
+      }),
+    );
+    const set = data(
+      await as('owner').call('getIntakeQuestions', {
+        params: { diagnosticId: made.diagnostic_case_id },
+      }),
+    );
+    expect(set.questions.map((q) => q.question_key)).toContain(SAFETY_QUESTION_KEY);
+    expect(set.questions.filter((q) => 'meaning' in q)).toEqual([]);
+  });
+
   test('a yes stays in front of a reviewer when the safety policy cannot be read', async () => {
     a().diagnosis.safety.script(new Error('policy store down'));
     const yes = await sent(true);

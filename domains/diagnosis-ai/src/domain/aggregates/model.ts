@@ -1,4 +1,4 @@
-import type { SafetyAnswerRule } from '../value-objects/safety-answers.js';
+import type { SafetyAnswerRule, SafetyAnswerValue } from '../value-objects/safety-answers.js';
 import type { JsonValue, Transaction } from '@fixora/platform-database';
 
 import type {
@@ -47,6 +47,8 @@ export interface IntakeAnswer {
   readonly answeredAt: Date;
   /** The question set the answer was given under; absent for one recorded before migration `0163`. */
   readonly questionSet?: { readonly id: string; readonly version: number };
+  /** What it was before a change in a case already sent; the repository keeps it (G-HO-004-1). */
+  readonly earlier?: readonly SafetyAnswerValue[];
 }
 
 /** The Data Architecture section 17 metadata of one private object; no bytes and no link (D-12). */

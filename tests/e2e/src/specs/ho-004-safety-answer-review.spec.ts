@@ -105,6 +105,10 @@ test.describe.serial('G-HO-004-1 a yes to a safety question reaches the reviewer
     await expect(staff.getByTestId('safety-answers-waiting')).toContainText(
       '1 case has a yes to a safety question',
     );
+    // it was sent a moment ago: there is nothing to open yet, and the notice says so
+    await expect(staff.getByTestId('safety-answers-waiting')).toContainText(
+      'You cannot open it yet',
+    );
     await notice.getByRole('link').click();
     const held = staff.locator('[data-section="held"] tbody tr');
     await expect(held.first()).toContainText(caseId.slice(0, 8));
