@@ -422,6 +422,9 @@ function QueuedView({
           This corrects one of your earlier findings; the earlier one stays in the history.
         </p>
       )}
+      <p className="notice">
+        Forgetting it removes it from this device only. If Fixora already took it, it stays done.
+      </p>
       <div className="actions">
         <button type="button" onClick={handlers.check} data-testid="finding-send-now">
           Send now
@@ -435,9 +438,6 @@ function QueuedView({
           Forget it on this device
         </button>
       </div>
-      <p className="notice">
-        Forgetting it removes it from this device only. If Fixora already took it, it stays done.
-      </p>
     </Result>
   );
 }
