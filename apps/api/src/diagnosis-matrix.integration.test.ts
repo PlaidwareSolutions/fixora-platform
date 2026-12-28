@@ -252,6 +252,12 @@ const ROUTES: readonly MatrixRoute[] = [
     cells: reviewerCells([409, 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW']),
   },
   {
+    operationId: 'getSafetyAnswers',
+    method: 'GET',
+    path: (c) => `${M}/diagnostics/${c.caseId}/safety-answers`,
+    cells: reviewerCells([409, 'DIAGNOSIS_CASE_NOT_UNDER_REVIEW']),
+  },
+  {
     operationId: 'getAITrace',
     method: 'GET',
     path: (c) => `${M}/diagnostics/${c.caseId}/trace`,
@@ -447,7 +453,7 @@ describe('FIX-DIAG-005: the Diagnosis authorization matrix on the real Authorize
       .map((route) => route.operationId)
       .sort();
     expect(ROUTES.map((r) => r.operationId).sort()).toEqual(running);
-    expect(running).toHaveLength(32);
+    expect(running).toHaveLength(33);
     // every cell is defined for every actor
     for (const route of ROUTES)
       expect(Object.keys(route.cells).sort()).toEqual([...ACTOR_KINDS].sort());

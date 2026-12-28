@@ -753,3 +753,20 @@ button.fit {
     min-width: 0;
   }
 }
+/* the answers to the safety questions, first on the page of a review (G-HO-004-1) */
+.workspace .card.answers-urgent {
+  border: 2px solid #b3402c;
+}
+.answer-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.answer-list p {
+  margin: 0 0 0.15rem;
+}
+[data-testid='safety-answer-mark'] {
+  margin-left: 0.5rem;
+}

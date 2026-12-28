@@ -573,7 +573,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         [ids.scope, ids.workOrder, ids.technician],
       );
       const snapshot = async () => ({
-        // `work_start` (migration 0163) is new to the row: its value is checked after the upgrade
+        // `work_start` (migration 0164) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
           "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],
@@ -693,7 +693,7 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       ];
       for (const [sql, params] of statements) await ta().rows(sql, params);
       const snapshot = async () => ({
-        // `work_start` (migration 0163) is new to the row: its value is checked after the upgrade
+        // `work_start` (migration 0164) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
           "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],

@@ -69,6 +69,8 @@ export const CASE_TRANSITIONS: readonly CaseTransition[] = Object.freeze([
   // its named reviewer. Neither row reaches a result or `ANALYZING`.
   row('MEDIA_PROCESSING', 'routeHeldCaseToReview', 'REVIEW_REQUIRED'),
   row('REVIEWING', 'closeWithSafetyGuidance', 'CLOSED'),
+  // G-HO-004-1: an unpublished result of a case whose safety check no longer allows one goes to a person
+  row('PRELIMINARY_RESULT_READY', 'routeHeldCaseToReview', 'REVIEW_REQUIRED'),
   // FIX-DIAG-007 (amendment A-20): the named reviewer's own preliminary result for a case held for a
   // person (no active policy). The command presents it in the same transaction (`presentResult`).
   row('REVIEWING', 'concludeHeldCaseWithResult', 'PRELIMINARY_RESULT_READY'),
