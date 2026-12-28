@@ -95,14 +95,15 @@ describe('FIX-HO-005: capture and upload through @fixora/api-client', () => {
       'audio_narration',
       'media_capture',
     ]);
+    // draft wording: each card ends with the one mark (owner decision 2026-12-26)
     for (const text of [
-      ...read.data.consents.map((c) => c.purpose_text),
+      read.data.consents.at(-1)?.purpose_text,
       read.data.people_in_frame.text,
       read.data.declined_notice,
       read.data.no_evidence_notice,
-      ...read.data.guidance.map((g) => g.text),
+      read.data.guidance.at(-1)?.text,
     ]) {
-      expect(text).toMatch(/^PLACEHOLDER \(not for release\)/);
+      expect(text).toMatch(/ \(Placeholder\)$/);
     }
     const hidden = await clientFor(stranger).call('getCaptureRequirements', {
       params: { diagnosticId: caseId },

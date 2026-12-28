@@ -1286,7 +1286,9 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
       ].sort(),
     );
     expect(placeholder.presentation.release_status).toBe('NOT_FOR_RELEASE');
-    expect(placeholder.presentation.preliminary_label).toMatch(/^PLACEHOLDER \(not for release\)/);
+    expect(placeholder.presentation.preliminary_label).toBe(
+      placeholderResultWording().preliminary_label,
+    );
     // a code with no governed text reads as the generic summary, never as the raw code
     expect(placeholder.recommendations[0]?.text).toBe(placeholderResultWording().summary_notice);
     expect(placeholder.presentation.reviewed_notice).toBe(
