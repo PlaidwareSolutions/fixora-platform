@@ -36,7 +36,10 @@ async function doneForAnotherAmount(
   );
 }
 
-type Records = Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents' | 'reconciliation'>;
+type Records = Pick<
+  CommerceRuntime,
+  'payments' | 'intents' | 'providerEvents' | 'reconciliation' | 'keptHolds'
+>;
 
 /** What closing an item about a charge by hand would leave. */
 export type ChargeItemClosing =

@@ -36,6 +36,7 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmAuthorizationRelease,
+  withdrawKeptHoldCharge,
   withdrawUnsentRelease,
   confirmCapture,
   endUntakenAuthorization,
@@ -44,18 +45,23 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
-import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
+import {
+  isCaptureAttempt,
+  neverTaken,
+  readCaptureStanding,
+  tookNothing,
+} from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
+import { holdToReadOf, isSaidChargedAfterTheEnd, readStandingOf } from './false-charge.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
+import { KEPT_HOLD_ITEM, endDecisionOf } from './kept-hold-end.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
   isStepRecorded,
   itemsAboutRequest,
-  providerReadStanding,
   repeatsConfirmedRead,
-  wrongHoldReference,
 } from './provider-record.js';
 import {
   countFailedRefundAgain,
@@ -68,6 +74,7 @@ import {
 import { refundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
+  approvedScopeOf,
   handOver,
   mayStillAskFor,
   requireDatabase,
@@ -447,6 +454,22 @@ export async function closeItem(
   });
 }
 
+/** A decided charge was made: the case is decided, so the person who confirmed it closes its item. */
+async function closeKeptHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<void> {
+  if (intent.keptHoldDecisionId === null || intent.askedByUserId === null) return;
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
+    tx,
+    intent.paymentId,
+  );
+  for (const item of items) {
+    if (item.kind === KEPT_HOLD_ITEM) await closeItem(runtime, tx, item.id, intent.askedByUserId);
+  }
+}
+
 /** How the fact reached Commerce, and who confirmed it when it settled a lost answer. */
 export interface Application {
   readonly source: FactSource;
@@ -580,6 +603,8 @@ export async function applyFact(
         fact: evidence,
         appliedAt,
         ...confirmation,
+        // a decided charge of a kept hold takes the amount two people decided, not the whole hold
+        ...(intent.keptHoldDecisionId === null ? {} : { decidedAmount: intent.amount }),
       });
       if (captured.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
       if (compare) return 'DIFFERS';
@@ -600,7 +625,9 @@ export async function applyFact(
         policyName: fee.policyName,
         policyVersion: fee.policyVersion,
         computedAt: appliedAt,
+        keptHoldDecisionId: intent.keptHoldDecisionId,
       });
+      await closeKeptHold(runtime, tx, intent);
       return changeOf(captured.transitions, [
         { kind: 'CAPTURE_CONFIRMED', paymentId: payment.id, paymentCaptureId: recorded.capture.id },
       ]);
@@ -1138,6 +1165,8 @@ async function prepare(
       readonly request: PaymentCallRequest;
       readonly provider: string;
       readonly workOrderId: string;
+      /** The request carries out a staff decision about a kept hold (FIX-COM-005 box 4). */
+      readonly decided: boolean;
     }
   | { readonly kind: 'RECORD'; readonly provider: string }
 > {
@@ -1149,7 +1178,13 @@ async function prepare(
   const request = await requestOf(runtime, tx, intent, payment, paymentMethodReference);
   return request === undefined
     ? { kind: 'RECORD', provider: payment.provider }
-    : { kind: 'CALL', request, provider: payment.provider, workOrderId: payment.workOrderId };
+    : {
+        kind: 'CALL',
+        request,
+        provider: payment.provider,
+        workOrderId: payment.workOrderId,
+        decided: intent.keptHoldDecisionId !== null,
+      };
 }
 
 /**
@@ -1232,13 +1267,15 @@ async function withholdIfNotChargeable(
   operationId: string,
   workOrderId: string,
   run: AdvanceRun,
+  decided: boolean,
 ): Promise<AdvanceOutcome | undefined> {
   const database = requireDatabase(runtime);
-  const recorded = await database.transaction((tx) => readPaymentCall(tx, operationId));
-  const sends = recorded === undefined || (recorded.status === 'NOT_APPLIED' && recorded.retryable);
-  if (!sends) return undefined;
-  const state = await mayStillAskFor(runtime, workOrderId);
+  if (await database.transaction((tx) => callRecordedSince(tx, operationId))) return undefined;
+  const state = decided
+    ? await mayStillChargeKeptHold(runtime, workOrderId)
+    : await mayStillAskFor(runtime, workOrderId);
   if (state === 'CHARGEABLE') return undefined;
+  if (state === 'WITHDRAW') return withdrawDecidedCharge(runtime, operationId, run);
   return database.transaction(async (tx) => {
     const intent = await runtime.intents.lockIntent(tx, operationId);
     if (intent === undefined) throw new Error('advance: the intent vanished');
@@ -1255,8 +1292,86 @@ async function withholdIfNotChargeable(
 }
 
 /**
+ * The same moment for the decided charge of a kept hold (FIX-COM-005 box 4): the job must still have ended
+ * with work started and not completed, with no problem report open. Once the work is completed the ordinary
+ * charge wins, and once a problem report is open nothing is charged: the decision is taken back.
+ */
+async function mayStillChargeKeptHold(
+  runtime: CommerceRuntime,
+  workOrderId: string,
+): Promise<'CHARGEABLE' | 'WITHDRAW' | 'UNKNOWN'> {
+  try {
+    const claims = await runtime.workOrderClaims?.openClaimState(workOrderId);
+    const scope = await approvedScopeOf(runtime, workOrderId);
+    const end = await jobEndOf(runtime, workOrderId);
+    if (claims === 'OPEN' || end === 'COMPLETED_FIRST') return 'WITHDRAW';
+    return claims === 'NONE' && scope?.workStart === 'STARTED' && end === 'WORK_MAY_HAVE_STARTED'
+      ? 'CHARGEABLE'
+      : 'UNKNOWN';
+  } catch {
+    return 'UNKNOWN';
+  }
+}
+
+/**
+ * Takes a decided charge back that the provider certainly never made: the request is closed as withdrawn,
+ * the payment stands again where it stood, and the decision ends as overtaken. The item of the kept hold is
+ * still open, so staff decide again or charge the completed work. In one transaction, under the request's
+ * lock and then the payment's, as `withdrawRelease`.
+ */
+async function withdrawDecidedCharge(
+  runtime: CommerceRuntime,
+  operationId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome> {
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    if (intent.resolution !== null) {
+      return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+    }
+    if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
+    const before = await runtime.payments.lockPayment(tx, intent.paymentId);
+    if (
+      before?.state !== 'CAPTURE_PENDING' ||
+      !(await neverTaken(tx, operationId)) ||
+      (await runtime.providerEvents.hasReportOfCall(tx, operationId))
+    ) {
+      return openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
+        resolve: false,
+        actor: run.actor,
+      });
+    }
+    const others = await otherCaptureAttempts(runtime, tx, intent);
+    const back = withdrawKeptHoldCharge(before, { chargeAskedBefore: others.length > 0 });
+    const opened = await openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
+      resolve: false,
+      actor: run.actor,
+    });
+    await runtime.intents.withdrawIntent(tx, operationId, runtime.clock());
+    await endDecisionOf(runtime, tx, intent, 'OVERTAKEN');
+    const saved = await runtime.payments.savePayment(tx, back.change);
+    await handOver(runtime, tx, intent.command, back.transitions, run.actor);
+    await runtime.audit(tx, {
+      actor: { type: run.actor.type, id: run.actor.id },
+      action: 'payment.kept-hold.charge-taken-back',
+      resource: { type: 'payment', id: before.id },
+      before: { state: before.state, version: before.version },
+      after: {
+        state: saved.state,
+        version: saved.version,
+        operation_id: operationId,
+        kept_hold_decision_id: intent.keptHoldDecisionId,
+      },
+    });
+    return Object.freeze({ ...opened, resolved: true });
+  });
+}
+
+/**
  * G-COM-004-1 step 3: the same moment for a release, the other way round. It is sent only while the job
- * is ended and no work was started. Otherwise nothing is sent and a person gets the item. Work that was
+ * is ended and no work was started, or staff decided to free it although work was (FIX-COM-005 box 4).
+ * Otherwise nothing is sent and a person gets the item. Work that was
  * completed first is charged as usual, and work that was started, or may have been, is not given up by
  * Fixora itself, so in both cases the ask is taken back (`withdrawRelease`); else the
  * request stays open, so their READ asks everything again. When another domain cannot be read, nothing
@@ -1268,6 +1383,7 @@ async function withholdIfJobNotEnded(
   operationId: string,
   workOrderId: string,
   run: AdvanceRun,
+  decided: boolean,
 ): Promise<AdvanceOutcome | undefined> {
   const database = requireDatabase(runtime);
   if (await database.transaction((tx) => callRecordedSince(tx, operationId))) return undefined;
@@ -1278,7 +1394,7 @@ async function withholdIfJobNotEnded(
     if (isAppError(error)) return IN_PROGRESS_ELSEWHERE;
     throw error;
   }
-  if (end === 'ENDED') return undefined;
+  if (end === 'ENDED' || (decided && end === 'WORK_MAY_HAVE_STARTED')) return undefined;
   // a start of the work may still be on its way, so the next run asks again
   if (end === 'JUST_TAKEN_BACK') return IN_PROGRESS_ELSEWHERE;
   return end === 'COMPLETED_FIRST' || end === 'WORK_MAY_HAVE_STARTED'
@@ -1293,20 +1409,25 @@ async function withholdIfJobNotEnded(
  * stood before the ask, so staff can charge the work or settle the charge. A person gets the item and
  * closes it.
  *
- * Only while the call's record shows no attempt at all and no report is about this request. Any attempt,
- * also one that says it did not reach the provider, leaves everything as it is. A claim commits its record
- * under the same lock before it sends, so either it is seen here, or it finds the request closed.
+ * Only while the provider certainly never freed the hold: the call was never made, or the provider itself
+ * answered every attempt with "not done" (`neverTaken`), and no report is about this request. Anything else
+ * leaves everything as it is. A claim commits its record under the same lock before it sends, so either it is
+ * seen here, or it finds the request closed. `closedToo`: a request that ended because the provider refused it
+ * is taken back as well (FIX-COM-005 box 4), for the staff member whose `READ` finds the work completed.
  */
 async function withdrawRelease(
   runtime: CommerceRuntime,
   operationId: string,
   run: AdvanceRun,
+  closedToo = false,
 ): Promise<AdvanceOutcome> {
   const withdrawn = await requireDatabase(runtime).transaction(async (tx) => {
     const intent = await runtime.intents.lockIntent(tx, operationId);
     if (intent === undefined) throw new Error('advance: the intent vanished');
-    if (intent.resolution !== null) return undefined;
-    if ((await readPaymentCall(tx, operationId)) !== undefined) return undefined;
+    if (intent.resolution !== null && !(closedToo && intent.resolution === 'RECONCILIATION')) {
+      return undefined;
+    }
+    if (!(await neverTaken(tx, operationId))) return undefined;
     if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return undefined;
     const before = await runtime.payments.lockPayment(tx, intent.paymentId);
     if (before?.state !== 'VOID_PENDING') return undefined;
@@ -1314,10 +1435,17 @@ async function withdrawRelease(
     const back = withdrawUnsentRelease(before, {
       chargeAsked: intents.some(isCaptureAttempt),
     });
-    const opened = await openReconciliation(runtime, tx, intent, 'HOLD_NOT_RELEASED', {
-      resolve: true,
+    const opened = await openReconciliation(runtime, tx, intent, KEPT_HOLD_ITEM, {
+      resolve: false,
       actor: run.actor,
     });
+    await runtime.intents.withdrawIntent(tx, operationId, runtime.clock());
+    await endDecisionOf(runtime, tx, intent, 'OVERTAKEN');
+    // the request's one item may tell of an earlier try: the hold that stays gets an item of its own
+    const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, before.id);
+    if (!items.some((item) => item.kind === KEPT_HOLD_ITEM && item.status === 'OPEN')) {
+      await openUnlinkedItem(runtime, tx, intent, KEPT_HOLD_ITEM, { actor: run.actor });
+    }
     const saved = await runtime.payments.savePayment(tx, back.change);
     await handOver(runtime, tx, intent.command, back.transitions, run.actor);
     await runtime.audit(tx, {
@@ -1327,9 +1455,41 @@ async function withdrawRelease(
       before: { state: before.state, version: before.version },
       after: { state: saved.state, version: saved.version, operation_id: operationId },
     });
-    return opened;
+    return Object.freeze({ ...opened, resolved: true });
   });
   return withdrawn ?? releaseNotSent(runtime, operationId, run);
+}
+
+/**
+ * A person's `READ` of a release that the provider refused, while the work was completed after all or was
+ * started: the request is taken back, so that staff charge the completed work at the agreed price or decide
+ * about the hold. `undefined`: nothing to take back; the provider's record is asked instead.
+ */
+async function withdrawRefusedRelease(
+  runtime: CommerceRuntime,
+  operationId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome | undefined> {
+  const found = await requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.intents.loadIntent(tx, operationId);
+    if (intent?.providerOperation !== 'releaseAuthorization' || intent.withdrawnAt !== null) {
+      return undefined;
+    }
+    if (intent.resolution !== 'RECONCILIATION') return undefined;
+    const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
+    if (payment?.state !== 'VOID_PENDING' || !(await neverTaken(tx, operationId))) return undefined;
+    return { workOrderId: payment.workOrderId, decided: intent.keptHoldDecisionId !== null };
+  });
+  if (found === undefined) return undefined;
+  let end;
+  try {
+    end = await jobEndOf(runtime, found.workOrderId);
+  } catch (error) {
+    if (isAppError(error)) return undefined;
+    throw error;
+  }
+  const kept = end === 'COMPLETED_FIRST' || (end === 'WORK_MAY_HAVE_STARTED' && !found.decided);
+  return kept ? withdrawRelease(runtime, operationId, run, true) : undefined;
 }
 
 /** Nothing was sent: the item for a person, with the request left open. */
@@ -1459,7 +1619,15 @@ async function earlierAttemptsStillDeclined(
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advance: the intent names no payment');
   const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
-  const standing = await readCaptureStanding(runtime, tx, payment, authorizations, earlier);
+  const standing = await readCaptureStanding(
+    runtime,
+    tx,
+    payment,
+    authorizations,
+    earlier,
+    undefined,
+    intent.keptHoldDecisionId !== null,
+  );
   try {
     requireRetryStillSafe({ standing, authorizations, now: runtime.clock() });
   } catch (error) {
@@ -1646,13 +1814,13 @@ async function askTheRecord(
   const providers = requireProviders(runtime);
   const asked = await database.transaction(async (tx) => {
     const intent = await runtime.intents.loadIntent(tx, operationId);
-    if (intent === undefined || (await providerReadStanding(runtime, tx, intent)) !== 'ASK') {
+    if (intent === undefined || (await readStandingOf(runtime, tx, intent)) !== 'ASK') {
       return undefined;
     }
     const scope = await statusReadScopeOf(runtime, tx, operationId);
     if (intent.providerOperation === 'authorize') {
-      const holdReference = await wrongHoldReference(runtime, tx, intent);
-      if (holdReference === undefined) throw new Error('advance: the wrong hold has no reference');
+      const holdReference = await holdToReadOf(runtime, tx, intent);
+      if (holdReference === undefined) throw new Error('advance: the hold has no reference');
       return { scope: { holdReference } };
     }
     if (
@@ -1716,6 +1884,10 @@ async function onReadKept(
       provider_read_id: read.readId,
     },
   });
+  if (read.finding === 'DECLINED' && intent.providerOperation === 'authorize') {
+    const told = await keepFalseChargeRead(runtime, tx, intent, actor, read.readId);
+    if (told !== undefined) return told;
+  }
   if (read.finding === 'NOTHING' && intent.providerOperation === 'authorize') {
     const told = await tellOfUnclearHold(runtime, tx, intent, actor, read.readId);
     if (told !== undefined) return told;
@@ -1749,7 +1921,7 @@ async function onReadKept(
     });
   }
   // recorded meanwhile, by a colleague or a report: nothing is left to confirm
-  if ((await providerReadStanding(runtime, tx, intent)) !== 'ASK') {
+  if ((await readStandingOf(runtime, tx, intent)) !== 'ASK') {
     return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
   }
   await runtime.payments.lockPayment(tx, intent.paymentId);
@@ -1776,6 +1948,45 @@ async function onReadKept(
   );
   const kind =
     read.finding === 'SUCCEEDED' || pending ? 'CONFIRMATION_REQUIRED' : 'PROVIDER_ANSWER_CONFLICT';
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: kind,
+    reconciliationItemId:
+      open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
+    resolved: true,
+  });
+}
+
+/**
+ * FIX-COM-005 box 4: a person's read shows the hold gone of an ended payment that was said to be charged. It
+ * is kept with who asked, because another person must confirm it, and an item says that it waits.
+ */
+async function keepFalseChargeRead(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  readId: string,
+): Promise<AdvanceOutcome | undefined> {
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (actor.type !== 'user' || !(await isSaidChargedAfterTheEnd(runtime, tx, payment))) {
+    return undefined;
+  }
+  const read = await latestClosedCallRead(tx, intent.operationId);
+  if (read?.id !== readId) return undefined;
+  await runtime.keptHolds.recordFalseChargeRead(tx, {
+    providerReadId: readId,
+    paymentId: intent.paymentId,
+    operationId: intent.operationId,
+    readAt: read.readAt,
+    readByUserId: actor.id,
+  });
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(
+    tx,
+    intent.paymentId,
+  );
+  const open = items.find((item) => item.status === 'OPEN' && item.kind !== KEPT_HOLD_ITEM);
+  const kind = 'CONFIRMATION_REQUIRED';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
     reconciliationKind: kind,
@@ -1863,11 +2074,13 @@ async function advanceInContext(
     prepare(runtime, tx, operationId, options.paymentMethodReference),
   );
   if (prepared.kind === 'RESOLVED') {
-    const about =
-      options.read === true && !recordOnly
-        ? await askTheRecord(runtime, operationId, options.actor ?? PROVIDER_ANSWER_ACTOR)
-        : undefined;
-    return about ?? Object.freeze(prepared);
+    if (options.read !== true || recordOnly) return Object.freeze(prepared);
+    const actor = options.actor ?? PROVIDER_ANSWER_ACTOR;
+    return (
+      (await withdrawRefusedRelease(runtime, operationId, { actor })) ??
+      (await askTheRecord(runtime, operationId, actor)) ??
+      Object.freeze(prepared)
+    );
   }
   if (providers !== undefined && prepared.provider !== providers.provider) {
     throw new TypeError('advancePaymentIntent: the composed provider is not the payment provider');
@@ -1899,8 +2112,20 @@ async function advanceInContext(
       operation === 'refund'
         ? undefined
         : operation === 'releaseAuthorization'
-          ? await withholdIfJobNotEnded(runtime, operationId, prepared.workOrderId, run)
-          : await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
+          ? await withholdIfJobNotEnded(
+              runtime,
+              operationId,
+              prepared.workOrderId,
+              run,
+              prepared.decided,
+            )
+          : await withholdIfNotChargeable(
+              runtime,
+              operationId,
+              prepared.workOrderId,
+              run,
+              prepared.decided,
+            );
     if (withheld !== undefined) return withheld;
     const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {

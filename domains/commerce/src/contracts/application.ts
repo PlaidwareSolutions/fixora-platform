@@ -13,7 +13,11 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { type AuditEventInput, recordAuditEvent } from '@fixora/platform-audit';
+import {
+  type AuditEventInput,
+  recordAuditEvent,
+  revealAuditEventText,
+} from '@fixora/platform-audit';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { NOOP_TELEMETRY, type Logger, type Telemetry } from '@fixora/platform-observability';
 import type { PaymentWebhookFact, RegisteredPaymentProviders } from '@fixora/platform-payments';
@@ -38,6 +42,16 @@ import {
   createPaymentCommand,
   refundPaymentCommand,
 } from '../application/commands/payment-commands.js';
+import {
+  type ConfirmKeptHoldChargeInput,
+  type FreeKeptHoldInput,
+  type KeptHoldDecisionInput,
+  type ProposeKeptHoldChargeInput,
+  confirmKeptHoldChargeCommand,
+  freeKeptHoldCommand,
+  proposeKeptHoldChargeCommand,
+  withdrawKeptHoldChargeCommand,
+} from '../application/commands/kept-holds.js';
 import {
   type RetryDeclinedRefundInput,
   retryDeclinedRefundCommand,
@@ -230,6 +244,7 @@ import {
   type TechnicianWorkPort,
   type TransitionSink,
   type WorkOrderClaimsPort,
+  type WorkRecordsPort,
 } from '../application/ports/ports.js';
 import type {
   PaymentDto,
@@ -264,6 +279,7 @@ import {
 import { checkFailureRepository } from '../infrastructure/repositories/check-failure-repository.js';
 import { consumedFactRepository } from '../infrastructure/repositories/consumed-fact-repository.js';
 import { intentRepository } from '../infrastructure/repositories/intent-repository.js';
+import { keptHoldRepository } from '../infrastructure/repositories/kept-hold-repository.js';
 import { operationRepository } from '../infrastructure/repositories/operation-repository.js';
 import { paymentRepository } from '../infrastructure/repositories/payment-repository.js';
 import {
@@ -412,6 +428,8 @@ export type {
   TransitionSink,
   WorkOrderClaimState,
   WorkOrderClaimsPort,
+  WorkRecord,
+  WorkRecordsPort,
 } from '../application/ports/ports.js';
 // FIX-TECH-013: the technician's earnings read
 export { EARNINGS_JOB_LIMIT };
@@ -488,9 +506,13 @@ export interface CommerceApplicationDeps {
   readonly riskHolds?: PayoutRiskPort;
   /**
    * G-COM-004-3: Trust & Risk's open-claim read of the work order, on the decision pool. Absent: every
-   * payout's claim status is unknown, so nothing is eligible.
+   * payout's claim status is unknown, so nothing is eligible, and no kept hold is charged.
    */
   readonly workOrderClaims?: WorkOrderClaimsPort;
+  /**
+   * FIX-COM-005 box 4: the records of a job, on the decision pool. Absent: no kept hold is charged.
+   */
+  readonly workRecords?: WorkRecordsPort;
   /**
    * FIX-COM-002 Part 11 (P11-D2): Marketplace Supply's `contractorExists`, on the decision pool.
    * Absent: starting a payee's onboarding is unavailable (fail closed).
@@ -528,6 +550,14 @@ export interface CommerceApplication {
     /** FIX-COM-005 (owner's answer of 2026-12-24): a staff member tries a declined charge again. */
     readonly retryDeclinedCapture: Command<CapturePaymentInput>;
     readonly refundPayment: Command<RefundPaymentInput>;
+    /**
+     * FIX-COM-005 box 4: what staff decide about the hold of a job that ended after work was started and
+     * before it was completed: free it, or, by two people, charge a part or all of it.
+     */
+    readonly freeKeptHold: Command<FreeKeptHoldInput>;
+    readonly proposeKeptHoldCharge: Command<ProposeKeptHoldChargeInput>;
+    readonly confirmKeptHoldCharge: Command<ConfirmKeptHoldChargeInput>;
+    readonly withdrawKeptHoldCharge: Command<KeptHoldDecisionInput>;
     /** FIX-COM-005 (OD-COM-003-03): a staff member sends a declined refund again. */
     readonly retryDeclinedRefund: Command<RetryDeclinedRefundInput>;
     /** G-COM-005-13: a staff member withdraws a refund that was never sent. */
@@ -779,16 +809,21 @@ function createRuntime(deps: CommerceApplicationDeps, sink: TransitionSink): Com
     providerEvents: providerEventRepository,
     profiles: customerPaymentProfileRepository,
     payeeReferences: payeeReferenceRepository,
+    keptHolds: keptHoldRepository,
     database: deps.database,
     providers: deps.providers,
     approvedScope: deps.approvedScope,
     parties: deps.parties,
     memberships: deps.memberships,
     policy: deps.policy,
+    workOrderClaims: deps.workOrderClaims,
+    workRecords: deps.workRecords,
     transitions: sink,
     logger: deps.logger.child({ domain: 'commerce' }),
     counter: telemetry.counter(COMMERCE_COMMANDS_COUNTER),
     audit: (tx: Transaction, input: AuditEventInput) => recordAuditEvent(tx, input),
+    auditedReason: async (tx: Transaction, auditId: string) =>
+      (await revealAuditEventText(tx, auditId))?.reason ?? null,
     clock: deps.clock ?? (() => new Date()),
     newId: deps.newId ?? randomUUID,
   });
@@ -818,7 +853,6 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
     payeeReferences: payeeReferenceRepository,
     releaseIntents: payoutReleaseIntentRepository,
     riskHolds: deps.riskHolds,
-    workOrderClaims: deps.workOrderClaims,
   });
   const checkAlertRuntime: CheckAlertRuntime = Object.freeze({
     ...runtime,
@@ -869,6 +903,10 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       capturePayment: (tx, input) => capturePaymentCommand(runtime, tx, input),
       retryDeclinedCapture: (tx, input) => retryDeclinedCaptureCommand(runtime, tx, input),
       refundPayment: (tx, input) => refundPaymentCommand(runtime, tx, input),
+      freeKeptHold: (tx, input) => freeKeptHoldCommand(runtime, tx, input),
+      proposeKeptHoldCharge: (tx, input) => proposeKeptHoldChargeCommand(runtime, tx, input),
+      confirmKeptHoldCharge: (tx, input) => confirmKeptHoldChargeCommand(runtime, tx, input),
+      withdrawKeptHoldCharge: (tx, input) => withdrawKeptHoldChargeCommand(runtime, tx, input),
       retryDeclinedRefund: (tx, input) => retryDeclinedRefundCommand(runtime, tx, input),
       withdrawUnsentRefund: (tx, input) => withdrawUnsentRefundCommand(runtime, tx, input),
       reconcilePayment: (tx, input) => reconcilePaymentCommand(runtime, tx, input),

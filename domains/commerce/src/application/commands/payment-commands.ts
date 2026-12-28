@@ -35,6 +35,7 @@ import { isEndedPaymentCharged } from './ended-payments.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
+import { overtakeProposal } from './kept-hold-end.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
 import {
@@ -361,7 +362,7 @@ export async function decidePolicy(
 }
 
 /** OD-W6-05: the rate of the active fee policy version, or "not configured"; never a default. */
-async function feePolicyOf(
+export async function feePolicyOf(
   runtime: CommerceRuntime,
   payment: Payment,
   actor: UserActor,
@@ -418,6 +419,8 @@ export async function capturePaymentCommand(
       amount: held?.amount ?? price.amount,
     });
     const saved = await runtime.payments.savePayment(tx, asked.change);
+    // the work was completed, so the agreed price is charged and no decision about the hold is needed
+    await overtakeProposal(runtime, tx, paymentId);
     const intent = await recordIntent(runtime, tx, {
       paymentId,
       command: name,
@@ -555,7 +558,7 @@ export interface RefundPaymentInput extends PaymentCommandInput {
   readonly reason: unknown;
 }
 
-function wireAmount(value: unknown, field: string): Money {
+export function wireAmount(value: unknown, field: string): Money {
   try {
     return fromWire(value);
   } catch (error) {
