@@ -192,6 +192,12 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
     const { api } = scripted(answer);
     return settleAccept(await sendAccept(api, session, 'o1', intent, { ...instant, attempts: 2 }));
   };
+  const decline = async (answer: ApiResult<unknown>) => {
+    const { api } = scripted(answer);
+    return settleDecline(
+      await sendDecline(api, session, 'o1', intent, { ...instant, attempts: 2 }),
+    );
+  };
   it('expired and lost-race codes are their own states', async () => {
     expect(await accept(failure(409, 'FULFILLMENT_OFFER_EXPIRED'))).toEqual({ kind: 'expired' });
     expect(await accept(failure(409, 'FULFILLMENT_OFFER_ALREADY_ACCEPTED'))).toEqual({
@@ -243,10 +249,30 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
     expect(resolvesIntent({ kind: 'declined' })).toBe(true);
     expect(resolvesIntent({ kind: 'forbidden' })).toBe(true);
   });
-  it('an unknown failure shows the shared state with the support reference', async () => {
-    expect(await accept(failure(500, 'INTERNAL_UNEXPECTED'))).toEqual({
+  it('an answer that cannot be read is NOT final and keeps the key, for an accept and a decline', async () => {
+    const unreadable: ApiResult<never>[] = [
+      { ok: false, failure: { kind: 'malformed', status: 200, correlationId: 'ref-1' } },
+      { ok: false, failure: { kind: 'aborted', correlationId: 'ref-1' } },
+      failure(500, 'INTERNAL_UNEXPECTED'),
+    ];
+    for (const answer of unreadable) {
+      for (const settled of [await accept(answer), await decline(answer)]) {
+        expect(settled).toEqual({ kind: 'unconfirmed' });
+        expect(resolvesIntent(settled)).toBe(false);
+      }
+    }
+  });
+  it('a 2xx that does not say what came of it is not confirmed either', async () => {
+    for (const data of [{}, { offer: offer({ state: 'ACCEPTED' }) }, { offer: offer() }])
+      expect(await accept(ok(data) as unknown as ApiResult<AcceptJobOfferResponse>)).toEqual({
+        kind: 'unconfirmed',
+      });
+    for (const data of [{}, { offer: offer() }])
+      expect(await decline(ok(data))).toEqual({ kind: 'unconfirmed' });
+  });
+  it('a refused request shows the shared state with the support reference', async () => {
+    expect(await accept(failure(400, 'VALIDATION_FAILED'))).toMatchObject({
       kind: 'failed',
-      state: 'unexpected',
       reference: 'ref-1',
     });
   });

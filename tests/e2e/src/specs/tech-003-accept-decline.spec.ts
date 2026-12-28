@@ -699,6 +699,41 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(await storedIntents(page)).toEqual([]);
   });
 
+  for (const action of ['accept', 'decline'] as const) {
+    test(`an answer to the ${action} that cannot be read is not final: the key stays, and the check reads the offer`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      const done = action === 'accept' ? 'ACCEPTED' : 'DECLINED';
+      let applied = false;
+      const unreadable = (route: Route) => {
+        applied = true;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: CORS,
+          body: '<html>a proxy page</html>',
+        });
+      };
+      await mockDetail(page, {
+        read: (route) => answer(route, 200, { data: offer(applied ? done : 'OFFERED') }),
+        [action]: unreadable,
+      });
+      await page.goto(`/offers/${OFFER}`);
+      await page.getByTestId(action).click();
+      if (action === 'decline') await page.getByRole('button', { name: 'Confirm decline' }).click();
+      await expect(page.locator('[data-state="unconfirmed"]')).toContainText('not final');
+      expect(await storedIntents(page)).toHaveLength(1);
+      expect(posts).toHaveLength(1);
+      await page.getByRole('button', { name: 'Check with Fixora' }).click();
+      await expect(page.locator(`[data-state="${done.toLowerCase()}"]`)).toBeVisible();
+      expect(posts).toHaveLength(1);
+      expect(await storedIntents(page)).toEqual([]);
+    });
+  }
+
   /** An offer whose acceptance got no answer; every later offer read waits until it is released. */
   async function unanswered(page: Page, assignmentRead?: (route: Route) => Promise<void>) {
     let holding = false;
