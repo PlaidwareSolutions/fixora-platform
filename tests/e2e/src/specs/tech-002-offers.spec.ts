@@ -281,9 +281,10 @@ for (const explained of [true, false]) {
         lists += 1;
         if (lists === 1)
           return answer(route, 200, { data: { offers: [offer('o-1', 60), offer('o-2', 60)] } });
-        return lists === 2
-          ? answer(route, 200, { data: { offers: [offer('o-1', 60)] } })
-          : answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED'));
+        if (lists === 2) return answer(route, 200, { data: { offers: [offer('o-1', 60)] } });
+        return lists === 3
+          ? answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED'))
+          : answer(route, 200, { data: { offers: [] } });
       },
     });
     if (!explained) {
@@ -305,6 +306,10 @@ for (const explained of [true, false]) {
     await expect(page.getByTestId('offer-list')).toHaveCount(0);
     await expect(page.getByTestId('gone-list')).toHaveCount(0);
     expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+    // once the list is read again, nothing from before the refusal comes back as a closed offer
+    await page.getByRole('button', { name: explained ? 'Refresh' : 'Try again' }).click();
+    await expect(page.locator('[data-state="empty"]')).toBeVisible();
+    await expect(page.getByTestId('gone-list')).toHaveCount(0);
   });
 }
 
