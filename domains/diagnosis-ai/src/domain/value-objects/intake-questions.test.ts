@@ -127,6 +127,74 @@ describe('assertIntakeQuestionSet', () => {
     }).toThrow(TypeError);
   };
 
+  const withQuestion = (q: Record<string, unknown>) => ({
+    ...good(),
+    questions: [
+      {
+        question_key: 'gas_smell',
+        section: 'safety',
+        prompt: 'Test?',
+        answer_type: 'yes_no',
+        required: true,
+        ...q,
+      },
+    ],
+  });
+  test('what a question means agrees with its key, section and type (G-HO-004-1)', () => {
+    const accepts = (q: Record<string, unknown>) => {
+      try {
+        assertIntakeQuestionSet(withQuestion(q), 't');
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(accepts({ meaning: 'YES_IS_DANGER' })).toBe(true);
+    expect(accepts({ question_key: 'understood_x', meaning: 'STATEMENT' })).toBe(true);
+    expect(accepts({ section: 'intake', meaning: 'NOT_SAFETY' })).toBe(true);
+    for (const [what, q] of Object.entries({
+      'a danger question among the questions about the problem': {
+        section: 'intake',
+        meaning: 'YES_IS_DANGER',
+      },
+      'a danger question with the key of a statement': {
+        question_key: 'understood_gas',
+        meaning: 'YES_IS_DANGER',
+      },
+      'the key of a statement and nothing said': { question_key: 'understood_gas' },
+      'a statement without its key': { meaning: 'STATEMENT' },
+      'a safety question said to be none': { meaning: 'NOT_SAFETY' },
+      'a question whose no is the danger': { meaning: 'NO_IS_DANGER' },
+      'a safety question with a text answer': { answer_type: 'text' },
+      'a text question that says a yes is a danger': {
+        section: 'intake',
+        answer_type: 'text',
+        meaning: 'YES_IS_DANGER',
+      },
+    })) {
+      expect(accepts(q), what).toBe(false);
+    }
+    // a similar word does not make a statement
+    for (const question_key of ['misunderstood_x', 'understood', 'gas_understoodx']) {
+      expect(accepts({ question_key, meaning: 'YES_IS_DANGER' }), question_key).toBe(true);
+    }
+  });
+
+  test('a release takes no yes or no question that does not say what it means', () => {
+    for (const section of ['intake', 'safety']) {
+      const silent = {
+        ...withQuestion({ section }),
+        release_status: 'GOVERNED',
+      } as unknown as IntakeQuestionSet;
+      expect(() => {
+        assertIntakeQuestionSet(silent, 't');
+      }).not.toThrow();
+      expect(() => {
+        assertReleaseIntakeQuestions(silent);
+      }).toThrow(/does not say what it means/);
+    }
+  });
+
   test('refuses malformed sets', () => {
     refuses((s) => (s.questions = []));
     refuses((s) => (s.release_status = 'MAYBE'));

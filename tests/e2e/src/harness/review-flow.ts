@@ -26,6 +26,31 @@ export interface CaseOn {
   readonly equipmentId: string;
 }
 
+/**
+ * The safety questions of the server's set, answered by a household in no danger: a statement is
+ * confirmed, a question gets a no. A case without them needs a person whatever the policy says
+ * (G-HO-004-1).
+ */
+export async function answerSafetyQuestions(
+  principal: TestPrincipal,
+  caseId: string,
+): Promise<void> {
+  const set = await api<{ questions: { question_key: string; section: string }[] }>(
+    principal,
+    'GET',
+    `/diagnostics/${caseId}/intake-questions`,
+  );
+  for (const question of set.body.data?.questions.filter((q) => q.section === 'safety') ?? []) {
+    const now = await api<CaseData>(principal, 'GET', `/diagnostics/${caseId}`);
+    const done = await api(principal, 'POST', `/diagnostics/${caseId}/intake-answers`, {
+      expected_version: now.body.data?.version,
+      question_key: question.question_key,
+      answer: question.question_key.includes('understood_'),
+    });
+    if (done.status !== 200) throw new Error(`answer answered ${String(done.status)}`);
+  }
+}
+
 export async function sentCase(
   principal: TestPrincipal,
   policy: 'unresolved' | 'allow' | 'deny' = 'unresolved',
@@ -40,6 +65,7 @@ export async function sentCase(
   });
   const caseId = made.body.data?.diagnostic_case_id;
   if (made.status !== 201 || caseId === undefined) throw new Error('create case failed');
+  await answerSafetyQuestions(principal, caseId);
   const read = await api<CaseData>(principal, 'GET', `/diagnostics/${caseId}`);
   const sent = await api(principal, 'POST', `/diagnostics/${caseId}/submit`, {
     expected_version: read.body.data?.version,

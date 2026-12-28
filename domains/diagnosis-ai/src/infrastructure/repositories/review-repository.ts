@@ -20,6 +20,7 @@ import {
   isSafetyGuidanceRef,
 } from '../../domain/value-objects/vocabulary.js';
 import { type ReviewRow, REVIEW_COLUMNS, toReview } from './rows.js';
+import { safetyRankSql } from './safety-answer-repository.js';
 import { assertLimit, assertTransaction, translateWriteFailure, write } from './sql.js';
 
 /**
@@ -49,6 +50,10 @@ const LIST_BY_STATUS_SQL = `SELECT ${REVIEW_COLUMNS} FROM diagnosis.human_review
     SELECT 1 FROM diagnosis.diagnostic_cases c
     WHERE c.id = human_reviews.diagnostic_case_id AND c.status = 'CANCELLED')
   ORDER BY requested_at, id LIMIT $2`;
+const LIST_BY_STATUS_SAFETY_FIRST_SQL = LIST_BY_STATUS_SQL.replace(
+  'ORDER BY ',
+  `ORDER BY ${safetyRankSql('human_reviews.diagnostic_case_id', '$3', '$4')}, `,
+);
 
 export function createHumanReviewRepository(): HumanReviewRepository {
   return Object.freeze<HumanReviewRepository>({
@@ -191,14 +196,25 @@ export function createHumanReviewRepository(): HumanReviewRepository {
       return Object.freeze(rows.map(toReview));
     },
 
-    async listReviewsByStatus(tx: Transaction, status, limit): Promise<readonly HumanReview[]> {
+    async listReviewsByStatus(
+      tx: Transaction,
+      status,
+      limit,
+      safetyFirst,
+    ): Promise<readonly HumanReview[]> {
       assertTransaction(tx, 'listReviewsByStatus');
       assertThat(isReviewStatus(status), 'listReviewsByStatus', 'status', 'a known status');
       const rows = (
-        await tx.query<ReviewRow>(LIST_BY_STATUS_SQL, [
-          status,
-          assertLimit(limit, 'listReviewsByStatus'),
-        ])
+        await tx.query<ReviewRow>(
+          safetyFirst === undefined ? LIST_BY_STATUS_SQL : LIST_BY_STATUS_SAFETY_FIRST_SQL,
+          [
+            status,
+            assertLimit(limit, 'listReviewsByStatus'),
+            ...(safetyFirst === undefined
+              ? []
+              : [[...safetyFirst.calmKeys], [...safetyFirst.safetyKeys]]),
+          ],
+        )
       ).rows;
       return Object.freeze(rows.map(toReview));
     },

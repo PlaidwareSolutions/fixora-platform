@@ -1,5 +1,9 @@
 import type { Money } from '@fixora/money';
-import { type ProviderCallContext, isProviderFailure } from '@fixora/platform-adapters';
+import {
+  PROVIDER_INVALID_RESPONSE,
+  type ProviderCallContext,
+  isProviderFailure,
+} from '@fixora/platform-adapters';
 import { type Database, type Transaction, isInsideTransaction } from '@fixora/platform-database';
 
 import { isProviderReference } from './answers.js';
@@ -43,6 +47,13 @@ import {
 export const CLOSED_CALL_FINDINGS = Object.freeze(['SUCCEEDED', 'DECLINED', 'NOTHING'] as const);
 export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
 
+/**
+ * An answer that establishes nothing, and is not "not done": done, but for another amount or under
+ * another reference; not over yet; or one that cannot be read, or is about something else, which says
+ * nothing about the call either way.
+ */
+export type ClosedCallShown = 'PAID_OTHERWISE' | 'PENDING' | 'UNREADABLE';
+
 export type ClosedCallReadOutcome =
   /** No refund, charge or hold is recorded under this id: nothing was read. */
   { readonly kind: 'NOT_RECORDED' } | KeptClosedCallRead;
@@ -52,6 +63,11 @@ export interface KeptClosedCallRead {
   /** The kept read's own id. */
   readonly readId: string;
   readonly finding: ClosedCallFinding;
+  /**
+   * What the provider showed when that establishes nothing and is not "not done"; else `null`. The
+   * finding is `NOTHING`, as when it showed nothing at all; the owning domain tells a person.
+   */
+  readonly showed: ClosedCallShown | null;
   /** The stable code of a read the provider did not answer; `null` when it answered. */
   readonly failureCode: string | null;
 }
@@ -114,6 +130,18 @@ function shownResult(
     reference: answer.providerReference,
     occurredAt: answer.occurredAt,
   };
+}
+
+/** What an answer that does not count showed all the same (`ClosedCallShown`). */
+function shownOtherwise(
+  answer: StatusAnswer,
+  subject: 'REFUND' | 'CAPTURE',
+  failureCode: string | null,
+): ClosedCallShown | null {
+  if (failureCode === PROVIDER_INVALID_RESPONSE.code) return 'UNREADABLE';
+  if (!answer.found || answer.status === 'DECLINED') return null;
+  if (answer.subject !== subject) return 'UNREADABLE';
+  return answer.status === 'PENDING' ? 'PENDING' : 'PAID_OTHERWISE';
 }
 
 /**
@@ -186,6 +214,7 @@ export async function readClosedCall(
   // a hold that was charged is not gone, whatever the amount
   const shown = operation === 'authorize' && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
+  const showed = found === null ? shownOtherwise(answer, subject, failureCode) : null;
   return database.transaction(async (tx) => {
     const kept = await tx.query<{ read_id: string }>(INSERT_CLOSED_CALL_READ_SQL, [
       operationId,
@@ -196,7 +225,13 @@ export async function readClosedCall(
     ]);
     const readId = kept.rows[0]?.read_id;
     if (readId === undefined) throw new Error(`${where}: the read was not kept`);
-    const read = Object.freeze({ kind: 'READ' as const, readId, finding, failureCode });
+    const read = Object.freeze({
+      kind: 'READ' as const,
+      readId,
+      finding,
+      showed,
+      failureCode,
+    });
     await whenKept(tx, read);
     return read;
   });
@@ -266,7 +301,8 @@ export async function latestClosedCallRead(
 
 /**
  * What the provider's record last showed about this call, over all its kept reads: a read that failed or
- * found nothing says nothing against an earlier one. `null` when none ever showed anything. A plain
+ * found nothing says nothing against an earlier one, and neither does one that shows ANOTHER object of
+ * the provider as not done: only "not done" about the same reference takes back "done". `null` when none ever showed anything. A plain
  * `SELECT`, so the claim of another call may ask it too. It is no fact: only `latestClosedCallRead`
  * answers something a person can confirm.
  */
@@ -277,7 +313,7 @@ export async function closedCallLastShown(
   const where = 'closedCallLastShown';
   assertTransaction(tx, where);
   assertOperationId(operationId, where);
-  const { rows } = await tx.query<{ readonly finding: 'SUCCEEDED' | 'DECLINED' }>(
+  const { rows } = await tx.query<{ readonly finding: 'SUCCEEDED' | 'DECLINED' | null }>(
     CLOSED_CALL_LAST_SHOWN_SQL,
     [operationId],
   );

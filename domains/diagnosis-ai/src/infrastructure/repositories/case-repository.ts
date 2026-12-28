@@ -77,16 +77,33 @@ export const UPDATE_CASE_SQL = `UPDATE diagnosis.diagnostic_cases SET status = $
   updated_at = now(), version = version + 1 WHERE id = $1 AND version = $3 RETURNING version`;
 export const SELECT_CASE_VERSION_SQL =
   'SELECT version FROM diagnosis.diagnostic_cases WHERE id = $1';
-const SELECT_ANSWERS_SQL = `SELECT question_key, answer, answered_at FROM diagnosis.intake_answers
+const SELECT_ANSWERS_SQL = `SELECT question_key, answer, answered_at,
+    question_set_id, question_set_version, earlier_answers FROM diagnosis.intake_answers
   WHERE diagnostic_case_id = $1 ORDER BY question_key COLLATE "C"`;
 const SELECT_MEDIA_SQL = `SELECT ${MEDIA_COLUMNS} FROM diagnosis.media_assets
   WHERE owner_entity_id = $1 ORDER BY created_at, id`;
 const SELECT_TRANSCRIPTS_SQL = `SELECT ${TRANSCRIPT_COLUMNS} FROM diagnosis.transcripts
   WHERE diagnostic_case_id = $1 ORDER BY recorded_at, id`;
+const STORED_ANSWER_WORD = `CASE intake_answers.answer
+      WHEN 'true'::jsonb THEN 'yes' WHEN 'false'::jsonb THEN 'no' ELSE 'unreadable' END`;
+const WAS_SENT = `EXISTS (SELECT 1 FROM diagnosis.safety_checks s WHERE s.diagnostic_case_id = $1)`;
+/**
+ * One current answer per question. In a case that has a stored safety check, what is replaced stays
+ * beside it as a word (G-HO-004-1), whatever that check said and whichever release stored it.
+ */
 const UPSERT_ANSWER_SQL = `INSERT INTO diagnosis.intake_answers
-  (diagnostic_case_id, question_key, answer, answered_at) VALUES ($1, $2, $3, $4)
+  (diagnostic_case_id, question_key, answer, answered_at, question_set_id, question_set_version,
+   earlier_answers)
+  VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN ${WAS_SENT} THEN ARRAY['unanswered'] END)
   ON CONFLICT (diagnostic_case_id, question_key)
-  DO UPDATE SET answer = EXCLUDED.answer, answered_at = EXCLUDED.answered_at, updated_at = now()`;
+  DO UPDATE SET answer = EXCLUDED.answer, answered_at = EXCLUDED.answered_at,
+    earlier_answers = CASE WHEN intake_answers.answer IS DISTINCT FROM EXCLUDED.answer
+      AND ${WAS_SENT}
+      AND NOT coalesce(${STORED_ANSWER_WORD} = ANY (intake_answers.earlier_answers), false)
+      THEN array_append(intake_answers.earlier_answers, ${STORED_ANSWER_WORD})
+      ELSE intake_answers.earlier_answers END,
+    question_set_id = EXCLUDED.question_set_id,
+    question_set_version = EXCLUDED.question_set_version, updated_at = now()`;
 const INSERT_MEDIA_SQL = `INSERT INTO diagnosis.media_assets
   (id, owner_entity_id, bucket, object_key, content_type, size_bytes, checksum, retention_policy, uploaded_by)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`;
@@ -364,6 +381,8 @@ export function createDiagnosticCaseRepository(): DiagnosticCaseRepository {
           answer.questionKey,
           jsonParam(answer.answer),
           answer.answeredAt,
+          answer.questionSet?.id ?? null,
+          answer.questionSet?.version ?? null,
         ]);
       }
       for (const change of next.mediaAssets ?? []) {

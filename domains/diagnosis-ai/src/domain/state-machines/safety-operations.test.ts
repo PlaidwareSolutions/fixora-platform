@@ -149,9 +149,24 @@ describe('routeHeldCaseToReview (A-13)', () => {
     ).toBe('DIAGNOSIS_CASE_NOT_HELD');
   });
 
-  test('it is legal only in MEDIA_PROCESSING', () => {
+  test('an unpublished result goes to a person only when its check refuses, never for a bad upload', () => {
+    const c = caseAt('PRELIMINARY_RESULT_READY');
+    const failed = [asset({ processingStatus: 'FAILED' })];
+    const routed = routeHeldCaseToReview(c, {
+      check: { ...ALLOW, allowsResult: false, outcome: 'review' },
+      assets: failed,
+    });
+    expect(routed.state.case.status).toBe('REVIEW_REQUIRED');
+    expect(routed.transition.routeBases).toEqual(['SAFETY_CHECK_NOT_ALLOWED']);
+    expect(routed.transition.reviewRequested).toBe(true);
+    expect(refusal(() => routeHeldCaseToReview(c, { check: ALLOW, assets: failed })).code).toBe(
+      'DIAGNOSIS_CASE_NOT_HELD',
+    );
+  });
+
+  test('it is legal only in MEDIA_PROCESSING and PRELIMINARY_RESULT_READY', () => {
     for (const status of CASE_STATUSES) {
-      if (status === 'MEDIA_PROCESSING') continue;
+      if (status === 'MEDIA_PROCESSING' || status === 'PRELIMINARY_RESULT_READY') continue;
       expect(
         refusal(() => routeHeldCaseToReview(caseAt(status), { check: DENY, assets: [] })).code,
         status,

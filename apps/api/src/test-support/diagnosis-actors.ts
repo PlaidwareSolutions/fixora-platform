@@ -153,6 +153,21 @@ export interface HeldCase {
   readonly version: number;
 }
 
+/**
+ * The two safety statements of the question set, confirmed, as every case of the homeowner app has
+ * them. Without them a case needs a person whatever the policy says (G-HO-004-1). Written past the
+ * API, so the case keeps its version.
+ */
+export async function confirmSafetyStatements(api: IdentityApi, caseId: string): Promise<void> {
+  await api.admin.rows(
+    `INSERT INTO diagnosis.intake_answers (diagnostic_case_id, question_key, answer, answered_at)
+     SELECT $1, key, 'true'::jsonb, now()
+       FROM unnest(ARRAY['placeholder_understood_emergency', 'placeholder_understood_not_watched']) AS key
+     ON CONFLICT DO NOTHING RETURNING id`,
+    [caseId],
+  );
+}
+
 /** A case the owner opened and submitted over HTTP under `policy`, then moved to MEDIA_PROCESSING. */
 export async function mediaProcessingCase(
   api: IdentityApi,
@@ -170,6 +185,7 @@ export async function mediaProcessingCase(
   });
   if (made.status !== 201) throw new Error('create answered ' + made.status.toString());
   const caseId = String(made.data.diagnostic_case_id);
+  await confirmSafetyStatements(api, caseId);
   const submitted = await api.call({
     operationId: 'submitDiagnosticCase',
     method: 'POST',
