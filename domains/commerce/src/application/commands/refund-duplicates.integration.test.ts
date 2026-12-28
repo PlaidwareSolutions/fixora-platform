@@ -19,6 +19,7 @@ import {
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  keepTestClosedCallRead,
   paymentWebhookData,
   recordTestWebhookReceipt,
   scriptedFailure,
@@ -846,11 +847,7 @@ describe('one refund, not two: news about the first one while a second one waits
         if (shown === 'OLD_ROW') {
           await look(first, 'PENDING', reference, FIFTY);
           await look(first, 'DECLINED', reference, FIFTY);
-          await rows(
-            `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at)
-             VALUES ($1, 'NOTHING', clock_timestamp())`,
-            [first.ask.operationId],
-          );
+          await inTx((tx) => keepTestClosedCallRead(tx, first.ask.operationId));
         } else await look(first, shown, reference, FIFTY);
         if (closable) await closeItems(first.paymentId);
         else expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
@@ -864,12 +861,7 @@ describe('one refund, not two: news about the first one while a second one waits
 
     /** A read that is kept without its next step, which counts the refund again and tells a person. */
     const keptAlone = (of: Asked, showed: 'PAID_OTHERWISE' | 'PENDING') =>
-      rows(
-        `INSERT INTO platform.payment_closed_call_reads
-           (operation_id, finding, showed, showed_reference, started_at)
-         VALUES ($1, 'NOTHING', $2, 're_shown', clock_timestamp())`,
-        [of.ask.operationId, showed],
-      );
+      inTx((tx) => keepTestClosedCallRead(tx, of.ask.operationId, showed));
 
     describe('the record alone says that a failed refund was paid for another amount', () => {
       test('no other refund of the payment is asked for', async () => {
@@ -890,14 +882,13 @@ describe('one refund, not two: news about the first one while a second one waits
         const before = calls();
         await keptAlone(first, 'PAID_OTHERWISE');
         await notSent(third, before);
-        const reasons = (
-          await rows<{ reason: string }>(
-            `SELECT after_summary->>'reason_code' AS reason FROM platform.audit_events
-              WHERE action = 'payment.refund.not-sent' AND after_summary->>'operation_id' = $1`,
-            [third.ask.operationId],
-          )
-        ).map((r) => r.reason);
-        expect(reasons).toEqual(['EXCEEDS_CHARGE']);
+        const actorId = COMMERCE_SYSTEM_ACTORS['commerce.provider-answer'];
+        const notSentRows = (await readAuditEvents(db(), { actorId })).filter(
+          (r) =>
+            r.action === 'payment.refund.not-sent' &&
+            (r.after_summary as Record<string, unknown>).operation_id === third.ask.operationId,
+        );
+        expect(notSentRows).toMatchObject([{ after_summary: { reason_code: 'EXCEEDS_CHARGE' } }]);
       });
 
       test('the refund that waits in its place cannot be withdrawn', async () => {
@@ -965,11 +956,7 @@ describe('one refund, not two: news about the first one while a second one waits
       const { first, read } = await sentAgain(FIFTY);
       for (const shown of ['PENDING', 'DECLINED'] as const) await read(shown);
       // as every row older than migration 0166: it does not say what the provider showed
-      await rows(
-        `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at)
-         VALUES ($1, 'NOTHING', clock_timestamp())`,
-        [first.ask.operationId],
-      );
+      await inTx((tx) => keepTestClosedCallRead(tx, first.ask.operationId));
       expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
       await read('DECLINED');
       await closeItems(first.paymentId);
