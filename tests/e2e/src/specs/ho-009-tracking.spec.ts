@@ -746,14 +746,16 @@ test('a request that waits for a person can be cancelled: with a reason, once, a
     requestState: 'MANUAL_DISPATCH',
     current: null,
     requestCancel: ['NO_LONGER_NEEDED', 'OTHER'],
-    posts: [{ status: 503, body: error('DATABASE_UNAVAILABLE') }, { status: 200 }],
+    posts: [{ status: 503, body: error('DATABASE_UNAVAILABLE') }],
   });
   await open(page);
   await page.getByTestId('cancel-request-open').click();
   await expect(page.locator('#cancel-request-heading')).toBeFocused();
   await expect(page.getByTestId('cancel-terms')).toContainText('closes the whole request');
   await checkAccessibility();
-  await page.getByTestId('cancel-send').click();
+  // nothing goes out without a reason, by the keyboard either
+  await expect(page.getByTestId('cancel-send')).toHaveAttribute('aria-disabled', 'true');
+  await page.getByTestId('cancel-send').press('Enter');
   expect(stub.posted).toEqual([]);
   await page.getByLabel('I no longer need this').check();
   await page.getByTestId('cancel-send').click();
@@ -761,6 +763,7 @@ test('a request that waits for a person can be cancelled: with a reason, once, a
   const refused = page.getByTestId('cancel-request-refused');
   await expect(refused).toHaveAttribute('data-kind', 'unclear');
   await checkAccessibility();
+  stub.posts = [{ status: 200 }];
   await refused.getByRole('button', { name: 'Try again' }).click();
   await page.getByLabel('I no longer need this').check();
   await page.getByTestId('cancel-send').click();
