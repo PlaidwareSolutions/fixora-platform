@@ -279,24 +279,21 @@ export function reasonedMove(
   });
 }
 
+/** An endpoint whose outcome is not known is sent again as it was, so it is never added twice. */
 export function registerEndpoint(
   deps: CommandDeps,
   integration: Versioned,
   url: string,
 ): Promise<EcosystemResult<IntegrationStatusResponse>> {
-  const body = { expected_version: integration.version, url };
   const integrationId = integration.id;
-  return submit(
-    deps,
-    ecosystemRefusalOf,
-    `${PARTNERS_SCOPE}:register-endpoint:${integrationId}`,
-    body,
-    (intent) =>
-      deps.api.call('registerWebhookEndpoint', {
-        params: { integrationId },
-        body,
-        ...keyed(intent),
-      }),
+  const scope = `${PARTNERS_SCOPE}:register-endpoint:${integrationId}`;
+  const body = deps.drafts.openBody(scope, { expected_version: integration.version, url });
+  return submit(deps, ecosystemRefusalOf, scope, body, (intent) =>
+    deps.api.call('registerWebhookEndpoint', {
+      params: { integrationId },
+      body,
+      ...keyed(intent),
+    }),
   );
 }
 

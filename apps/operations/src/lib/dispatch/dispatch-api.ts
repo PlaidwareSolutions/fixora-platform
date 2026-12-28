@@ -130,6 +130,7 @@ export async function submitCommand<T, R extends ActionRefusal>(
     return { ok: true, data: outcome.data, replayed: outcome.replayed };
   }
   if (outcome.state === 'aborted') deps.drafts.forgetIntent(scope);
+  else deps.drafts.recordFailure(scope, outcome.failure);
   return { ok: false, refusal: refusalOf(outcome.failure) };
 }
 

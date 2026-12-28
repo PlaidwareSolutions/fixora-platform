@@ -269,6 +269,25 @@ describe('uploadEvidence: one document never becomes two records', () => {
     expect(keysOf(w.sent, 'requestCredentialEvidenceUpload').size).toBe(2);
   });
 
+  it.each([
+    [401, 'AUTH_SESSION_EXPIRED'],
+    [429, 'RATE_LIMITED'],
+  ])('a try turned away before it was read (%s) keeps the attempt', async (status, code) => {
+    // the first run ends unconfirmed; every try of the second is turned away
+    const w = await server({
+      confirm: (n) => (n === 1 ? UNREADABLE : n <= 7 ? apiFailure(status, code) : undefined),
+    });
+    let result = await uploadEvidence(w.deps, CREDENTIAL, PDF());
+    result = await uploadEvidence(w.deps, CREDENTIAL, PDF(), attemptOf(result));
+    expect(result.kind).toBe('refused');
+    for (let runs = 0; result.kind === 'refused' && runs < 6; runs += 1) {
+      result = await uploadEvidence(w.deps, CREDENTIAL, PDF(), attemptOf(result));
+    }
+    expect(result).toEqual({ kind: 'received' });
+    expect([w.records.length, w.puts()]).toEqual([1, 1]);
+    expect(keysOf(w.sent, 'confirmCredentialEvidenceUpload').size).toBe(1);
+  });
+
   it('a clear refusal keeps nothing', async () => {
     const w = await server({ request: () => apiFailure(422, 'SUPPLY_EVIDENCE_LIMIT_EXCEEDED') });
     const result = await uploadEvidence(w.deps, CREDENTIAL, PDF());

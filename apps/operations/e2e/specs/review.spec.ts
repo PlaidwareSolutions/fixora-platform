@@ -966,7 +966,7 @@ test('a command that meets a 503, a 429 or a deadline keeps the text and reuses 
   await press(form, 'Review and confirm').click();
   await press(form, 'Confirm: Complete as result ready').click();
   await expect(refusal(page)).toContainText('Fixora is temporarily unavailable');
-  await expect(refusal(page)).toContainText('applied once');
+  await expect(refusal(page)).toContainText('read the record again first');
   await expect(form.getByLabel(/Private note/)).toHaveValue('a note for a flaky server');
   const attempts = rs.requestsTo(/\/complete$/);
   expect(attempts).toHaveLength(3);

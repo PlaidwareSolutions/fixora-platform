@@ -116,7 +116,7 @@ describe('the credential views (FIX-CON-005)', () => {
       />,
     );
     expect(markup).toContain('We could not confirm whether Fixora received this document.');
-    expect(markup).toContain('not added twice');
+    expect(markup).toContain('try again with the same document');
     expect(markup).toContain('Try again');
     expect(markup).toContain('ref-1');
     expect(markup).not.toMatch(/refused|failed|went wrong/i);

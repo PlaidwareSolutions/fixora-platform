@@ -372,20 +372,28 @@ describe('an answer to a payment step that cannot be read', () => {
     { kind: 'malformed', status: 200, correlationId: 'corr-1' } as const,
     api('SOMETHING_NEW', {}, 500),
   ];
+  const noAnswer = [
+    ...unread,
+    { kind: 'timeout', correlationId: 'corr-1' } as const,
+    { kind: 'network', correlationId: 'corr-1' } as const,
+    api('DATABASE_UNAVAILABLE', {}, 503),
+  ];
   it('is not known, never refused, and never invites a second payment; the record is read again', () => {
     for (const failure of unread) {
       const refusal = paymentRefusalOf(failure);
       expect(refusal).toMatchObject({ id: 'unconfirmed', effect: 'refetch', settled: false });
-      const { title, body } = refusalCopy(refusal);
+    }
+    for (const failure of noAnswer) {
+      const { title, body } = refusalCopy(paymentRefusalOf(failure));
       expect(`${title} ${body}`).not.toMatch(
-        /refused|Nothing was|try again|send(s|ing)? it again/i,
+        /refused|Nothing was|applied once|try again|send(s|ing)? it again/i,
       );
       expect(body).toContain('do not ask for it a second time');
       expect(body).toContain('tell the commerce lead with the reference below');
     }
   });
   it('of a kept refund or payout says that it may have been made', () => {
-    for (const failure of unread) {
+    for (const failure of noAnswer) {
       for (const earlier of ['refund', 'payout'] as const) {
         const { body } = refusalCopy({ ...paymentRefusalOf(failure), earlier });
         expect(body).toMatch(/still has no answer: it may have been (made|sent)/);

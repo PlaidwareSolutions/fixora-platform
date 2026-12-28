@@ -82,10 +82,12 @@ describe('the geography refusals (FIX-MGMT-002 D-6)', () => {
         reference: 'ref-1',
       });
     }
-    const { title, body } = geographyCopy('unconfirmed');
-    expect(`${title} ${body}`).not.toMatch(/refused|Nothing was/);
-    expect(body).toContain('result is not known yet');
-    expect(body).toContain('applied once');
+    for (const id of ['unconfirmed', 'timeout', 'unavailable'] as const) {
+      const { title, body } = geographyCopy(id);
+      expect(`${title} ${body}`).not.toMatch(/refused|Nothing was|applied once/);
+      expect(body).toContain('its result is not known');
+      expect(body).toContain('read the record again first');
+    }
   });
 
   it('every refusal has its own text and none repeats the server prose', () => {

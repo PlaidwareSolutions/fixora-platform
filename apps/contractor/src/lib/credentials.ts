@@ -158,7 +158,7 @@ export const UPLOAD_PROBLEM_COPY: Readonly<Record<UploadProblem, string>> = Obje
 
 /** An upload without a clear answer: Fixora may hold the document already. */
 export const UPLOAD_UNCONFIRMED =
-  'We could not confirm whether Fixora received this document. Check your connection and try again; the same document is not added twice.';
+  'We could not confirm whether Fixora received this document. Check your connection, then try again with the same document before you choose another one.';
 
 /** The line under the list: no promise about who reviews or when (OD-W3-11 is partial). */
 export const REVIEW_NOTE =

@@ -179,7 +179,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   unavailable: {
     title: 'Fixora is temporarily unavailable',
-    body: 'If you were sending something, its result is not known: try again, and the same request is sent again, so it is applied once. What you typed is kept.',
+    body: 'If you were reading a page, try again. If you were sending something, its result is not known: read the record again first, and send it again only if the record does not show it. What you typed is kept.',
   },
   offline: {
     title: 'You are offline',
@@ -187,7 +187,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   timeout: {
     title: 'This is taking too long',
-    body: 'Try again. The same request is sent again, so it is applied once. What you typed is kept.',
+    body: 'If you were reading a page, try again. If you were sending something, its result is not known: read the record again first, and send it again only if the record does not show it. What you typed is kept.',
   },
   rate_limited: {
     title: 'Too many attempts',
@@ -299,7 +299,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   unconfirmed: {
     title: 'Fixora did not answer as expected',
-    body: 'If you were sending something, its result is not known yet: try again, and the same request is sent again, so it is applied once. What you typed is kept. If it keeps happening, contact your administrator with the reference below.',
+    body: 'If you were reading a page, try again. If you were sending something, its result is not known: read the record again first, and send it again only if the record does not show it. What you typed is kept. If it keeps happening, contact your administrator with the reference below.',
   },
   refused: {
     title: 'The server refused this',

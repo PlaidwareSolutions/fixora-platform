@@ -1,4 +1,4 @@
-import type { Intent } from '@fixora/api-client';
+import { type ApiFailure, type Intent, isOutcomeUnknown } from '@fixora/api-client';
 
 /**
  * What the reviewer has typed and the identity of a submission in flight (FIX-OPSW-005 D7, D6;
@@ -23,9 +23,39 @@ export interface DraftStore {
    * the same body, a new one when the body changed, so a retry reuses the key and an edit renews it.
    */
   intentFor(scope: string, fingerprint: string, create: () => Intent): Intent;
+  /**
+   * What to send for a command that adds something. While an earlier submission of the same content in
+   * `scope` has no clear answer, it is that submission's own body: a record read again meanwhile has
+   * another version, and a body with it would be a second request that adds the same thing twice.
+   */
+  openBody<B extends Versioned>(scope: string, body: B): B;
+  /**
+   * How the submission in `scope` ended without a success. No clear answer leaves it open; so does an
+   * answer given before the server looked at the request (the sign-in, the access, the request rate).
+   * Any other refusal says that it was not carried out, so the next one is a new request.
+   */
+  recordFailure(scope: string, failure: ApiFailure): void;
   /** The submission succeeded or was abandoned: its key is not reused. */
   forgetIntent(scope: string): void;
 }
+
+/** A body with the version of the record it was written against. */
+export interface Versioned {
+  readonly expected_version: number;
+}
+
+interface Submission {
+  readonly fingerprint: string;
+  readonly intent: Intent;
+  /** Its outcome is not known. */
+  readonly open: boolean;
+}
+
+/** A refusal given before the server looked at the request, so it says nothing of an earlier try. */
+const isUnread = (failure: ApiFailure): boolean =>
+  failure.kind === 'api' && [401, 403, 429].includes(failure.status);
+
+const contentOf = (body: Versioned): string => JSON.stringify({ ...body, expected_version: 0 });
 
 interface Held<T> {
   readonly epoch: number;
@@ -34,7 +64,7 @@ interface Held<T> {
 
 export function createDraftStore(epoch: () => number): DraftStore {
   const values = new Map<string, Held<string>>();
-  const intents = new Map<string, Held<{ fingerprint: string; intent: Intent }>>();
+  const intents = new Map<string, Held<Submission>>();
   return Object.freeze({
     get(key: string) {
       const held = values.get(key);
@@ -61,8 +91,20 @@ export function createDraftStore(epoch: () => number): DraftStore {
         return held.value.intent;
       }
       const intent = create();
-      intents.set(scope, { epoch: epoch(), value: { fingerprint, intent } });
+      intents.set(scope, { epoch: epoch(), value: { fingerprint, intent, open: false } });
       return intent;
+    },
+    openBody<B extends Versioned>(scope: string, body: B): B {
+      const held = intents.get(scope);
+      if (held?.epoch !== epoch() || !held.value.open) return body;
+      const earlier = JSON.parse(held.value.fingerprint) as B;
+      return contentOf(earlier) === contentOf(body) ? earlier : body;
+    },
+    recordFailure(scope: string, failure: ApiFailure) {
+      const held = intents.get(scope);
+      if (held === undefined || isUnread(failure)) return;
+      const open = isOutcomeUnknown(failure);
+      intents.set(scope, { ...held, value: { ...held.value, open } });
     },
     forgetIntent(scope: string) {
       intents.delete(scope);

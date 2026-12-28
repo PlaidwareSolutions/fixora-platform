@@ -52,6 +52,10 @@ const NOTHING = 'Nothing was changed.';
 /** A charge that may have been made is settled by people, from the provider's own records. */
 const STAYS_WITH_STAFF =
   'It stays with staff: look the payment up in the provider’s own records, then tell the commerce lead what they show. Nothing was changed.';
+/** Said of every request without a clear answer: it may have moved money. */
+const MAY_BE_DONE =
+  'If you were sending something, its result is not known yet: it may have been done, so do not ask for it a second time. Read the record again. If it does not show what you asked for, tell the commerce lead with the reference below. What you typed is kept.';
+const NO_ANSWER: readonly string[] = ['unconfirmed', 'timeout', 'unavailable', 'offline'];
 const READ_AGAIN = 'The record was read again; check what you see before you act.';
 
 /** One text per code. The id is the code in lower case without its prefix. */
@@ -569,10 +573,10 @@ const COPY: Readonly<Record<string, RefusalCopy>> = Object.freeze({
   // the shared texts speak of a list or a case; these screens show one record
   not_found: { title: 'That record was not found', body: 'Check the identifier.' },
   // never "try again": what is asked for a second time could be a second payment
-  unconfirmed: {
-    title: 'Fixora did not answer as expected',
-    body: 'If you were sending something, its result is not known yet: it may have been done, so do not ask for it a second time. Read the record again. If it does not show what you asked for, tell the commerce lead with the reference below.',
-  },
+  unconfirmed: { title: REFUSAL_COPY.unconfirmed.title, body: MAY_BE_DONE },
+  timeout: { title: REFUSAL_COPY.timeout.title, body: MAY_BE_DONE },
+  unavailable: { title: REFUSAL_COPY.unavailable.title, body: MAY_BE_DONE },
+  offline: { title: REFUSAL_COPY.offline.title, body: MAY_BE_DONE },
   refused: {
     title: 'The server refused this',
     body: 'What you typed is kept. Read the record again before you act. If it keeps happening, contact your administrator with the reference below.',
@@ -707,7 +711,7 @@ export function refusalCopy({ id, effect, settled, earlier }: PaymentRefusal): R
   const copy = paymentCopy(id);
   if (earlier === undefined) return copy;
   // a kept request is asked again under its own code, so its own words say what to do
-  if (id === 'unconfirmed') return { title: copy.title, body: STILL_OPEN[earlier] };
+  if (NO_ANSWER.includes(id)) return { title: copy.title, body: STILL_OPEN[earlier] };
   const body = withoutTyped(copy.body);
   if (settled) {
     const { title, body: next } = NOT_DONE[earlier];
