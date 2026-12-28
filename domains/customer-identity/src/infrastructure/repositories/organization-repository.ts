@@ -317,7 +317,7 @@ export const organizationRepository = Object.freeze({
 
   /**
    * Looks an invitation up by the hash of its secret and locks it, and says whether it is for the
-   * person the digest was made of. One stored without a digest (before migration 0166) is for nobody.
+   * person the digest was made of. One stored without a digest (before migration 0167) is for nobody.
    * Neither the hash nor the digest is returned.
    */
   async loadInvitationBySecretHashForUpdate(
