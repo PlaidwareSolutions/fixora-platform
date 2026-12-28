@@ -1,4 +1,4 @@
-import { type ApiFailure, classifyFailure } from '@fixora/api-client';
+import { type ApiFailure, isOutcomeUnknown } from '@fixora/api-client';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
@@ -568,22 +568,19 @@ const COPY: Readonly<Record<string, RefusalCopy>> = Object.freeze({
   ),
   // the shared texts speak of a list or a case; these screens show one record
   not_found: { title: 'That record was not found', body: 'Check the identifier.' },
+  // never "try again": what is asked for a second time could be a second payment
+  unconfirmed: {
+    title: 'Fixora did not answer as expected',
+    body: 'If you were sending something, its result is not known yet: it may have been done, so do not ask for it a second time. Read the record again. If it does not show what you asked for, tell the commerce lead with the reference below.',
+  },
   refused: {
     title: 'The server refused this',
     body: 'What you typed is kept. Read the record again before you act. If it keeps happening, contact your administrator with the reference below.',
   },
 });
 
-/**
- * Whether the attempt that failed this way may still have been carried out: there was no answer, the
- * server failed, or the same request is being worked on. Any other 4xx was refused before anything was
- * written.
- */
-export function mayHaveActed(failure: ApiFailure): boolean {
-  if (failure.kind !== 'api' || failure.status < 400 || failure.status >= 500) return true;
-  const state = classifyFailure(failure);
-  return state === 'in_progress' || state === 'timeout' || state === 'unavailable';
-}
+/** Whether the attempt that failed this way may still have been carried out. */
+export const mayHaveActed = isOutcomeUnknown;
 
 /**
  * The server looks a request code up before Commerce runs: a request that was carried out is answered
@@ -621,7 +618,11 @@ export function paymentRefusalOf(failure: ApiFailure): PaymentRefusal {
       };
     }
   }
-  return { ...refusalOf(failure), settled };
+  const refusal = refusalOf(failure);
+  // money may have moved: the record is read again before anything else is done
+  return refusal.id === 'unconfirmed'
+    ? { ...refusal, effect: 'refetch', settled }
+    : { ...refusal, settled };
 }
 
 /**
@@ -705,6 +706,8 @@ const withoutTyped = (body: string): string =>
 export function refusalCopy({ id, effect, settled, earlier }: PaymentRefusal): RefusalCopy {
   const copy = paymentCopy(id);
   if (earlier === undefined) return copy;
+  // a kept request is asked again under its own code, so its own words say what to do
+  if (id === 'unconfirmed') return { title: copy.title, body: STILL_OPEN[earlier] };
   const body = withoutTyped(copy.body);
   if (settled) {
     const { title, body: next } = NOT_DONE[earlier];

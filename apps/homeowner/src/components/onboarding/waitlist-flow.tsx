@@ -9,6 +9,10 @@ import {
   WAITLIST_CONSENT_TYPE,
   WAITLIST_CONSENT_VERSION,
 } from '../../lib/onboarding-property/waitlist-copy';
+import {
+  type WaitlistStep,
+  waitlistStepText,
+} from '../../lib/onboarding-property/waitlist-failure';
 import { withdrawSequence } from '../../lib/onboarding-property/waitlist-flow';
 import { useLoad } from '../../lib/use-server';
 import { StateView } from '../state-view';
@@ -17,7 +21,7 @@ import { WaitlistView } from './waitlist-view';
 interface Failure {
   readonly state: ClientState;
   readonly failure: ApiFailure;
-  readonly step: 'leave' | 'withdraw-leave' | 'withdraw';
+  readonly step: WaitlistStep;
 }
 
 /** `/waitlist`: Leave per entry, and Withdraw (leave each, then withdraw), FIX-HO-002 D7. */
@@ -133,11 +137,7 @@ export function WaitlistFlow() {
       {failure === undefined ? null : (
         <>
           <p role="alert" data-testid="withdraw-step">
-            {failure.step === 'withdraw'
-              ? 'Your entries were removed, but withdrawing your consent did not finish.'
-              : failure.step === 'withdraw-leave'
-                ? 'We could not remove a waitlist entry, so your consent was not changed.'
-                : 'We could not remove that waitlist entry.'}
+            {waitlistStepText(failure.step, failure.failure)}
           </p>
           <StateView
             state={failure.state}

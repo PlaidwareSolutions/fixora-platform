@@ -156,6 +156,10 @@ export const UPLOAD_PROBLEM_COPY: Readonly<Record<UploadProblem, string>> = Obje
   try_again: 'That upload could not be completed. Choose the file and try again.',
 });
 
+/** An upload without a clear answer: Fixora may hold the document already. */
+export const UPLOAD_UNCONFIRMED =
+  'We could not confirm whether Fixora received this document. Check your connection and try again; the same document is not added twice.';
+
 /** The line under the list: no promise about who reviews or when (OD-W3-11 is partial). */
 export const REVIEW_NOTE =
   'A credential counts only when it shows Verified. Fixora reviews what you submit; submitting or uploading a document does not approve it.';

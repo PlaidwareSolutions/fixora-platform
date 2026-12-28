@@ -357,3 +357,36 @@ test('the case shows the server’s measure of its age and reads it again with t
   await expect(age.getByTestId('case-age-measured')).toHaveText('4 Dec 2026, 09:00 UTC');
   expect(cs.violations).toEqual([]);
 });
+
+test('a note whose answer cannot be read is not called refused; the same request goes again and is applied once', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  const answer = cs.handler;
+  let lose = true;
+  // the server writes the note, and its answer arrives without its content
+  cs.handler = (request) => {
+    const given = answer(request);
+    if (request.method !== 'POST' || !lose) return given;
+    lose = false;
+    return { status: 200, body: {} };
+  };
+  await enter(page, cs);
+  const field = panel(page, 'note').getByLabel('Note (staff only)');
+  await field.fill('Written once.');
+  await confirm(page, 'note', 'Add an internal note');
+  const notice = page.locator('[data-refusal="unconfirmed"]');
+  await expect(notice).toContainText('its result is not known yet');
+  await expect(notice).not.toContainText('refused');
+  await expect(notice.getByTestId('support-reference')).toBeVisible();
+  await expect(field).toHaveValue('Written once.');
+  await axe(page);
+
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.getByTestId('notes')).toContainText('Written once.');
+  await expect(notice).toHaveCount(0);
+  expect(posts(cs)).toHaveLength(2);
+  expect(new Set(posts(cs).map((r) => r.key)).size).toBe(1);
+  expect(cs.notes).toHaveLength(1);
+  expect(cs.violations).toEqual([]);
+});

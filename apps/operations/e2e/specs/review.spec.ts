@@ -721,7 +721,7 @@ test('the missing second factor from the queue read is its own screen, with no s
   await axe(page);
 });
 
-test('an unexpected failure of the queue read is a refusal with a reference, and the lists can be read again', async ({
+test('an unexpected failure of the queue read is no refusal and has a reference, and the lists can be read again', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
@@ -737,7 +737,8 @@ test('an unexpected failure of the queue read is a refusal with a reference, and
     },
   };
   await enter(page, rs);
-  await expect(refusal(page)).toContainText('The server refused this');
+  await expect(refusal(page)).toContainText('Fixora did not answer as expected');
+  await expect(refusal(page)).not.toContainText('refused');
   await expect(page.getByTestId('support-reference')).toBeVisible();
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   await page.getByRole('button', { name: 'Refresh' }).click();

@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { useServices } from '../lib/app-context';
-import { uploadEvidence } from '../lib/credential-upload';
+import { type UploadAttempt, uploadEvidence } from '../lib/credential-upload';
 import {
   CODE_HINT,
   type CredentialForm,
@@ -23,6 +23,7 @@ import {
   type Renewal,
   UPLOAD_OFF_NOTE,
   UPLOAD_PROBLEM_COPY,
+  UPLOAD_UNCONFIRMED,
   type UploadProblem,
   formProblems,
   rejectionCodeOf,
@@ -351,11 +352,28 @@ export type UploadState =
   | { readonly phase: 'idle' }
   | { readonly phase: 'working' }
   | { readonly phase: 'received' }
-  | { readonly phase: 'problem'; readonly problem: UploadProblem }
-  | { readonly phase: 'state'; readonly state: ViewState; readonly reference?: string };
+  | { readonly phase: 'problem'; readonly problem: UploadProblem; readonly attempt?: UploadAttempt }
+  | {
+      readonly phase: 'state';
+      readonly state: ViewState;
+      readonly reference?: string;
+      readonly attempt?: UploadAttempt;
+    }
+  | {
+      readonly phase: 'unconfirmed';
+      readonly reference: string;
+      readonly attempt: UploadAttempt;
+    };
 
 /** The result line of an upload (pure). "Received" is not approval and says so. */
-export function UploadStatus({ state }: { readonly state: UploadState }) {
+export function UploadStatus({
+  state,
+  onRetry,
+}: {
+  readonly state: UploadState;
+  /** Sends the file of an upload without a clear answer again, under the same key. */
+  readonly onRetry?: () => void;
+}) {
   if (state.phase === 'idle') return null;
   if (state.phase === 'working')
     return (
@@ -375,6 +393,22 @@ export function UploadStatus({ state }: { readonly state: UploadState }) {
       <p className="problem" role="alert" data-testid="upload-problem" data-problem={state.problem}>
         {UPLOAD_PROBLEM_COPY[state.problem]}
       </p>
+    );
+  }
+  if (state.phase === 'unconfirmed') {
+    return (
+      <div className="problem" role="alert" data-testid="upload-unconfirmed">
+        <p>{UPLOAD_UNCONFIRMED}</p>
+        {onRetry === undefined ? null : (
+          <button type="button" onClick={onRetry}>
+            Try again
+          </button>
+        )}
+        <p className="help">
+          Support reference: <code data-testid="support-reference">{state.reference}</code>. Quote
+          it when you contact Fixora support.
+        </p>
+      </div>
     );
   }
   return state.reference === undefined ? (
@@ -423,7 +457,7 @@ export function UploadControl({
     if (outcome.state === 'validation') return { phase: 'problem', problem: 'file_not_accepted' };
     return { phase: 'state', state: outcome.state, reference: outcome.failure.correlationId };
   };
-  const run = async (file: File): Promise<void> => {
+  const run = async (file: Blob): Promise<void> => {
     if (file.type === '' || file.size < 1) {
       setState({ phase: 'problem', problem: 'file_not_accepted' });
       return;
@@ -433,15 +467,30 @@ export function UploadControl({
       { api, session, transport: xhrTransport, now: Date.now },
       credentialId,
       file,
+      'attempt' in state ? state.attempt : undefined,
     );
     // another person (or none) now: the screen has started afresh; nothing more to show here
     if (result.kind === 'gone') return;
+    const kept = 'attempt' in result ? { attempt: result.attempt } : {};
     if (result.kind === 'refused') {
-      setState(failure(result.outcome));
+      setState({ ...failure(result.outcome), ...kept });
+      return;
+    }
+    if (result.kind === 'unconfirmed') {
+      const shown = failure(result.outcome);
+      setState(
+        shown.phase === 'problem'
+          ? { ...shown, ...kept }
+          : {
+              phase: 'unconfirmed',
+              reference: result.outcome.failure.correlationId,
+              attempt: result.attempt,
+            },
+      );
       return;
     }
     if (result.kind === 'not_stored') {
-      setState({ phase: 'problem', problem: result.expired ? 'try_again' : 'not_stored' });
+      setState({ phase: 'problem', problem: result.expired ? 'try_again' : 'not_stored', ...kept });
       return;
     }
     setState({ phase: 'received' });
@@ -465,7 +514,16 @@ export function UploadControl({
           if (file !== undefined) void run(file);
         }}
       />
-      <UploadStatus state={state} />
+      <UploadStatus
+        state={state}
+        {...(state.phase === 'unconfirmed'
+          ? {
+              onRetry: () => {
+                void run(state.attempt.file);
+              },
+            }
+          : {})}
+      />
     </div>
   );
 }
