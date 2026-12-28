@@ -207,6 +207,11 @@ describe('loadServices', () => {
   });
 
   it('a refused or unreadable request, visit or work is said, and the row it belongs to stays', async () => {
+    const WINDOW = {
+      window_starts_at: '2026-02-01T15:00:00Z',
+      window_ends_at: '2026-02-01T17:00:00Z',
+    };
+    const visit = (state: string) => ({ id: id(30), service_request_id: id(20), state });
     const answers: Answers = {
       listDiagnosticCases: () => ({ cases: [oneCase(10, '2026-01-01T00:00:00Z')] }),
       listCaseServiceRequests: () => ({
@@ -216,7 +221,7 @@ describe('loadServices', () => {
         ...request(20, 'SCHEDULED', '2026-01-03T00:00:00Z'),
         current_appointment_id: id(30),
       }),
-      getAppointment: () => ({ id: id(30), service_request_id: id(20), state: 'SCHEDULED' }),
+      getAppointment: () => ({ ...visit('SCHEDULED'), ...WINDOW }),
       listWorkOrdersForServiceRequest: () => ({ work_orders: [] }),
     };
     const read = async (over: Answers) => {
@@ -231,6 +236,19 @@ describe('loadServices', () => {
       'visit of another request': {
         getAppointment: () => ({ id: id(30), service_request_id: id(21), state: 'SCHEDULED' }),
       },
+      ...Object.fromEntries(
+        ['SCHEDULED', 'EN_ROUTE', 'ARRIVED'].map((state) => [
+          `${state} without a window`,
+          { getAppointment: () => visit(state) },
+        ]),
+      ),
+      'a window that ends before it starts': {
+        getAppointment: () => ({
+          ...visit('SCHEDULED'),
+          window_starts_at: WINDOW.window_ends_at,
+          window_ends_at: WINDOW.window_starts_at,
+        }),
+      },
       'scheduled with no visit named': {
         getServiceRequest: () => request(20, 'SCHEDULED', '2026-01-03T00:00:00Z'),
       },
@@ -244,6 +262,8 @@ describe('loadServices', () => {
         name,
       ).toEqual([id(20)]);
     }
+    // a visit with no time set yet is an answer
+    expect((await read({ getAppointment: () => visit('UNSCHEDULED') })).notRead).toBe(false);
     // a listed request this app cannot read is a part not read, never only a case without a request
     expect(
       (await read({ listCaseServiceRequests: () => ({ service_requests: [{ id: 'x' }] }) }))
