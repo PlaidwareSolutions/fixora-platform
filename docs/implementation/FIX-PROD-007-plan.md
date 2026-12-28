@@ -26,7 +26,7 @@ The requirement is IN PROGRESS after Part 1 merges; DONE only with Part 2.
 | D-6 | The document and the check agree | Every open gate has one row (`RG-nn`) in the checklist that is not marked met; a missing row, or a row for a gate that does not exist, blocks | Trusting two lists to stay equal |
 | D-7 | Output | File, line, the register's words. Never a code line, a value or a variable's content. No network, no process started, no environment read, no file written | Printing the matched line |
 | D-8 | Exit codes | 0 nothing blocks; 1 something blocks; 2 the check could not read what it needs | Treating an unreadable file as no findings |
-| D-9 | CI | Not a CI check in this part (instruction for Part 1). Its unit tests run with the other script tests and use fixtures only, so a new refusal elsewhere never fails another person's pull request | Requirement step 3 asks for CI: raised as an open point (section 5) |
+| D-9 | CI | Not a CI check in this part (instruction for Part 1). Its unit tests run with the other script tests and use fixtures only, so a new refusal elsewhere never fails another person's pull request | Requirement step 3 asks for CI: raised as an open point (section 5). **Changed 2026-12-28:** see section 8 |
 
 ## 3. What the check reads
 
@@ -41,7 +41,7 @@ Unit tests over fixtures for each rule, and by hand on this repository (recorded
 
 ## 5. Limits and open points
 
-1. **CI (open).** The requirement's step 3 and its second acceptance criterion ask for the check in CI; Part 1 was told not to add it. It exits 1 while any gate is open, so a CI step would have to run it only for unregistered, stale or disagreeing entries, or accept the exit code until the pilot. To be settled with the lead before Part 2; the criterion stays unticked.
+1. **CI (open).** The requirement's step 3 and its second acceptance criterion ask for the check in CI; Part 1 was told not to add it. It exits 1 while any gate is open, so a CI step would have to run it only for unregistered, stale or disagreeing entries, or accept the exit code until the pilot. To be settled with the lead before Part 2; the criterion stays unticked. **Settled 2026-12-28 (section 8):** a test in CI fails on unregistered, stale and disagreeing entries only.
 2. **What the search cannot see.** A refusal that uses none of the searched words, such as a lower-case constant or a rule that lives only in a database; an active policy version (`OUT-01` lists the policies declared); whether a sealed value is right; and whether approved wording has replaced a placeholder that stays in the code for tests. Also not found:
    - an environment map that simply has no Production entry;
    - a switch written as an empty `{}`;
@@ -81,3 +81,28 @@ Eight key rules of the check were each broken once (unregistered finds, extra co
 | The registers were searched, not read | Read item by item, Waves 2 to 12: checklist Z-32 to Z-52, and Z-11 and Z-22 widened |
 
 **Second review (2026-12-24, head `16284d2b4`): approved.** Four low points, settled by the lead: `RG-35` says it needs a hand update, Z-48 names the owner, Z-5 and Z-32 follow the merges and decisions of the day, Z-53 (G-COM-005-7) is new, and the variable-thrown refusal is a named limit.
+
+## 8. The register had drifted, and CI now notices (2026-12-28)
+
+On `main` at `e75cee2e8` the check reported 25 finds not in the register and 4 stale entries. Nothing failed, because only the homeowner and diagnosis wording was tested against the real tree. Each one was read:
+
+| Reported | What it is | Register |
+| --- | --- | --- |
+| 20 in `platform/retention/src/registry.ts` | **One new line, not twenty.** The register held 19 lines `status: 'deferred',`; the 20 equal lines cannot be told apart, so the check names each. The new one is `diagnosis-label-read-call` (`diagnosis.label_read_calls`, FIX-DIAG-013): no period is named, and G-DIAG-RET-1 decides it together with the provider cost record. The other 19 were read as well: each is still deferred and names what it waits for | `RG-31`, 20 lines. Its reason now says that each class names its blocker, and that engineering first finds out for some whether a decision already covers them (checklist line Z-13) |
+| 2 in `apps/operations/.../review/not-for-real-data.tsx`, 1 stale | The same notice of rule R-1, wrapped over two lines when its sentence changed | `RG-10`, the old line replaced by the two new ones |
+| 1 in `packages/staff-shell/src/state-view.tsx`, 1 stale | The same sentence "Who to contact: a placeholder"; only its CSS class changed. There is still no contact | `RG-10`, line replaced |
+| 2 in `apps/operations/.../claims/claim-forms.tsx`, 2 stale | Help texts that say what Production refuses; "the server" became "Fixora". They refuse nobody: the refusal itself is in `claim-commands.ts` and registered as `PR-06` | `N-02`, lines replaced |
+
+None was a false hit and none was resolved. No gate was added or lifted, so the checklist did not change.
+
+**The test:** `scripts/release-gates/register-current.test.mjs` runs in `pnpm workspace:test`, which CI runs through `pnpm test`. It fails on a find nobody registered, on a stale entry and on a disagreement with the checklist, names file and line and says what to do. Open gates do not fail it.
+
+| Change made by hand, undone after | `pnpm workspace:test` |
+| --- | --- |
+| A Production refusal added to `domains/commerce/src/policies/refund.ts` | Fails: not registered, with file and line |
+| The contact sentence of `state-view.tsx` replaced | Fails: `RG-10` stale |
+| Nothing | Passes |
+
+**This reverses D-9 on purpose:** a pull request that adds, lifts or rewords a gate now has to update the register itself. Two pull requests that each add a copy of an equal line, such as a deferred retention class, agree only once the count is right for both.
+
+**The second acceptance criterion stays unticked.** The check runs in CI now, but the search cannot see every way a refusal can be written (section 5, point 2), so "fails when a refusal or placeholder exists that the checklist does not list" is not fully true.
