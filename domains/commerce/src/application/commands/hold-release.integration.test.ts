@@ -512,10 +512,9 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         world.now = before;
       }
       expect(await itemsOf(paymentId)).toEqual([]);
-      const audited = await rows<{ after_summary: unknown }>(
-        `SELECT after_summary FROM platform.audit_events
-          WHERE resource_id = $1 AND action = 'payment.reconciliation-item.resolve'`,
-        [paymentId],
+      const audited = (await readAuditEvents(db(), { actorId: STAFF })).filter(
+        (row) =>
+          row.resource_id === paymentId && row.action === 'payment.reconciliation-item.resolve',
       );
       expect(audited).toMatchObject([
         { after_summary: { state: 'AUTHORIZED', hold_state: 'PRESUMED_EXPIRED' } },
