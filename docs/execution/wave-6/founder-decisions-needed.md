@@ -113,7 +113,7 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 **Decided in part 2026-12-01 (owner, decision card 20:37 UTC): the platform fee on a refund.** On a refund Fixora returns its 15% fee in proportion: a full refund returns all of it, a partial refund returns the same share. Record `docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`; built as ADR-0021 SC-3 item 5 (Stripe's `refund_application_fee`; the returned amount is the provider's). **The rest stays open:** when a homeowner may cancel and what is charged, when a refund is given, who may issue one, whether any refund is automatic, and the payee's share on a refund after payout; the placeholder below stands for them.
 
-**Decided in part 2026-12-26 (a part-owner, answer 5 of the owner record of that day): cancelling is free until the technician is on the way.** Nothing had to be built for it. The record also says that the payment is on hold until then. It can be on hold then: the technician may confirm the scope and price before setting out, and the card may be held from that moment; more often this happens on site (OD-W6-03). **Nothing releases a hold when a visit or a job is cancelled today.** That is step 3 of G-COM-004-1 (#910, #912), which is paused. **No fee was named for a later cancellation**, so none exists and none is mentioned (`docs/implementation/G-HO-009-1-plan.md`).
+**Decided in part 2026-12-26 (a part-owner, answer 5 of the owner record of that day): cancelling is free until the technician is on the way.** Nothing had to be built for it. The record also says that the payment is on hold until then. It can be on hold then: the technician may confirm the scope and price before setting out, and the card may be held from that moment; more often this happens on site (OD-W6-03). **Nothing releases a hold when a visit or a job is cancelled today.** That is step 3 of G-COM-004-1 (#910, #912); its rule was decided on 2026-12-28, see that entry. **No fee was named for a later cancellation**, so none exists and none is mentioned (`docs/implementation/G-HO-009-1-plan.md`).
 
 - **Question.** When may a homeowner cancel and what is charged? When is a refund given, full or partial, and who may issue one (staff only, with what sign-in strength, with a second person above any amount)? Is a refund ever automatic? What happens to the payee's share on a refund after payout?
 - **Blocks.** `RefundPayment` rules and its policy; FIX-COM-005's authorization matrix; live money.
@@ -1016,7 +1016,7 @@ The requirement names media ids as claim evidence. Work media live in `service.c
 
 ### G-COM-004-1 A cancelled work order's payment and hold, handed on from G-SVC-003-02-1 (lead item; raised by the FIX-COM-004 plan, D-12)
 
-**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation comes with release of the hold; once work has started, payment for it is protected. Until a founder answers how the two fit, the release by itself does not merge (C-1, C-8).
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation comes with release of the hold; once work has started, payment for it is protected. How the two fit was open (C-1, C-8) and is **decided 2026-12-28, for test money only (recommended option, confirmed by the part-owner on 2026-12-28; `docs/01-business/founder-decisions/owner-decision-2026-12-28-card-hold-only-before-work.md`):** a hold is released by itself only when work never started, also when the technician was already on the way. In every other case a person decides. Real money stays a separate decision.
 
 Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creating or authorizing a payment, or keeping a hold, for a cancelled work order. A work order reaches `CANCELLED` today (supersession on reassignment after a staff takeover; `ConfirmRejectionPath` with `CANCEL`).
 
@@ -1033,7 +1033,7 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Step 3, first part, built 2026-12-25 (on its branch; `docs/implementation/G-COM-004-1-step-3-plan.md`):** the states `VOID_PENDING` and `VOIDED`, the database rules, the whole release and what the screens show. Nothing starts a release yet; the second part does. So the residual risk stays until both are live.
 
-**Changed 2026-12-28 (founder direction 3; C-8):** a hold is freed by itself only when no work was started. Otherwise a person gets the case. Safe recommended option under the part-owner's standing instruction; the founder's confirmation (F-2) is needed before live keys.
+**Changed 2026-12-28 (founder direction 3; C-8):** a hold is freed by itself only when no work was started. Otherwise a person gets the case. Recommended option, confirmed by the part-owner on 2026-12-28 (F-2; `docs/01-business/founder-decisions/owner-decision-2026-12-28-card-hold-only-before-work.md`). Real money stays a separate decision.
 
 **Left open by step 3:**
 
