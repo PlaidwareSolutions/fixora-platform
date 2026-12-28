@@ -862,6 +862,71 @@ describe('one refund, not two: news about the first one while a second one waits
       },
     );
 
+    /** A read that is kept without its next step, which counts the refund again and tells a person. */
+    const keptAlone = (of: Asked, showed: 'PAID_OTHERWISE' | 'PENDING') =>
+      rows(
+        `INSERT INTO platform.payment_closed_call_reads
+           (operation_id, finding, showed, showed_reference, started_at)
+         VALUES ($1, 'NOTHING', $2, 're_shown', clock_timestamp())`,
+        [of.ask.operationId, showed],
+      );
+
+    describe('the record alone says that a failed refund was paid for another amount', () => {
+      test('no other refund of the payment is asked for', async () => {
+        const { first, second } = await sentAgain(FIFTY);
+        await paid(second, FIFTY);
+        await keptAlone(first, 'PAID_OTHERWISE');
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+        // it would fit beside both: 50, 50 and 10 of 125.50
+        expect(await appRejection(askRefund(first, TEN))).toMatchObject(
+          PRECONDITION('EARLIER_REQUEST_UNDECIDED'),
+        );
+      });
+
+      test('just before the send it counts, so a third refund that no longer fits is closed', async () => {
+        const { first, second } = await sentAgain(FIFTY);
+        await paid(second, FIFTY);
+        const third = await askRefund(first, usd(3_000n));
+        const before = calls();
+        await keptAlone(first, 'PAID_OTHERWISE');
+        await notSent(third, before);
+        const reasons = (
+          await rows<{ reason: string }>(
+            `SELECT after_summary->>'reason_code' AS reason FROM platform.audit_events
+              WHERE action = 'payment.refund.not-sent' AND after_summary->>'operation_id' = $1`,
+            [third.ask.operationId],
+          )
+        ).map((r) => r.reason);
+        expect(reasons).toEqual(['EXCEEDS_CHARGE']);
+      });
+
+      test('the refund that waits in its place cannot be withdrawn', async () => {
+        const { first, second } = await sentAgain(FIFTY);
+        await keptAlone(first, 'PAID_OTHERWISE');
+        const { version } = await paymentOf(first.paymentId);
+        const withdrawn = inTx((tx) =>
+          app.commands.withdrawUnsentRefund(tx, {
+            actor: person(STAFF),
+            paymentId: first.paymentId,
+            refundId: second.refundId,
+            expectedVersion: version,
+            reason: 'not meant any more',
+          }),
+        );
+        expect(await appRejection(withdrawn)).toMatchObject(PRECONDITION('REFUND_REPORTED_PAID'));
+        expect(await statusOf(first.paymentId, second.refundId)).toBe('REQUESTED');
+      });
+    });
+
+    test('one refund paid for another amount, another one pending, and only the first shown as not paid: it still counts', async () => {
+      const { first } = await sentAgain(FIFTY, null);
+      const reference = newReference();
+      await look(first, 'PAID_OTHERWISE', reference, FIFTY);
+      await look(first, 'PENDING', newReference(), FIFTY);
+      await look(first, 'DECLINED', reference, FIFTY);
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+    });
+
     describe.each([
       ['at once', ['PAID_OTHERWISE']],
       ['after it was shown as pending', ['PENDING', 'PAID_OTHERWISE']],
@@ -890,14 +955,7 @@ describe('one refund, not two: news about the first one while a second one waits
         const { first, second } = await sentAgain(FIFTY);
         const before = calls();
         // kept by itself, without the step that counts the first refund again and tells a person
-        for (const each of shown) {
-          await rows(
-            `INSERT INTO platform.payment_closed_call_reads
-               (operation_id, finding, showed, showed_reference, started_at)
-             VALUES ($1, 'NOTHING', $2, 're_shown', clock_timestamp())`,
-            [first.ask.operationId, each],
-          );
-        }
+        for (const each of shown) await keptAlone(first, each);
         expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
         await notSent(second, before);
       });
