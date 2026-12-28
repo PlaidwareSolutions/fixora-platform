@@ -46,7 +46,6 @@ import {
 import { bodyFingerprint, verifyDelivery } from '@fixora/platform-webhooks';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
-import { EXCLUSIVE_LEASE_DEADLINES } from '../config.js';
 import { type ActorResolver, type ResolvedActor, readResolvedActor } from './actor.js';
 import { authenticateRequest } from './authentication.js';
 import { ClientDisconnected, readJsonBody, readRawBody } from './body.js';
@@ -72,6 +71,7 @@ import {
 } from './errors.js';
 import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
+import { EXCLUSIVE_LEASE_DEADLINES } from './lease.js';
 import {
   type CorsLogOutcome,
   type RateLimitLogOutcome,
