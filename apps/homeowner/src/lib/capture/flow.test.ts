@@ -55,6 +55,9 @@ function setup(
     gate?: Promise<void>;
     /** Holds the answer of every upload request until released. */
     requestGate?: Promise<void>;
+    /** Answers a withdrawal of consent, when it likes. */
+    withdraw?: () => Promise<ApiResult<unknown>>;
+    session?: CaptureDeps['session'];
   } = {},
 ) {
   const calls: Call[] = [];
@@ -152,6 +155,9 @@ function setup(
           }),
         );
       }
+      if (operation === 'withdrawConsent' && script.withdraw !== undefined) {
+        return script.withdraw();
+      }
       return Promise.resolve(good({}));
     },
   };
@@ -176,7 +182,7 @@ function setup(
   };
   const deps: CaptureDeps = {
     api: api as never,
-    session: createSessionController({ provider: scriptedProvider() }),
+    session: script.session ?? createSessionController({ provider: scriptedProvider() }),
     reporter: createReporter((report) => reports.push(report)),
     transport,
     now: () => clock,
@@ -491,6 +497,240 @@ describe('the upload of one file (AC-04, AC-05, AC-06)', () => {
     const requests = t.calls.filter((c) => c.operation === 'requestMediaUpload');
     expect(requests.length).toBeGreaterThanOrEqual(2);
     expect(new Set(requests.map((c) => c.key)).size).toBe(1);
+  });
+});
+
+describe('a try without an answer is remembered when a later try is only turned away', () => {
+  const LOST = { kind: 'timeout', correlationId: 'ref-1' } as const;
+  const TURNED_AWAY = [
+    ['a 429 with a long wait', { ...apiFailure(429, 'RATE_LIMITED'), retryAfterMs: 60_000 }],
+    ['a 401', apiFailure(401, 'AUTH_CREDENTIAL_INVALID')],
+    ['a 403', apiFailure(403, 'AUTH_FORBIDDEN')],
+  ] as const;
+
+  it.each(TURNED_AWAY)(
+    'the link request: no answer, then %s; the removed file still frees its place',
+    async (_name, refusal) => {
+      let asked = 0;
+      const t = setup({
+        request: () => {
+          asked += 1;
+          return asked === 1 ? fail(LOST) : asked === 2 ? fail(refusal) : undefined;
+        },
+      });
+      const upload = t.flow.createUpload(CASE, FILE);
+      expect((await upload.run()).ok).toBe(false);
+      expect(asked).toBe(2);
+      expect(upload.placeUnknown).toBe(true);
+      upload.cancel();
+      await upload.discard();
+      expect(t.calls.at(-1)).toMatchObject({
+        operation: 'abandonMediaUpload',
+        params: { assetId: 'asset-1' },
+      });
+      expect(upload.placeUnknown).toBe(false);
+      const requests = t.calls.filter((c) => c.operation === 'requestMediaUpload');
+      expect(new Set(requests.map((c) => c.key)).size).toBe(1);
+    },
+  );
+
+  it.each([
+    ['a 429 with a long wait', TURNED_AWAY[0][1], 'unconfirmed'],
+    // the ended session is said first: signing in is what helps
+    ['a 401', TURNED_AWAY[1][1], 'session'],
+    ['a 403', TURNED_AWAY[2][1], 'unconfirmed'],
+  ] as const)(
+    'the confirmation: no answer, then %s; the file may be held',
+    async (_name, refusal, reason) => {
+      const t = setup({
+        confirm: (i) => (i === 0 ? fail(LOST) : i === 1 ? fail(refusal) : fail(TURNED_AWAY[0][1])),
+      });
+      const upload = t.flow.createUpload(CASE, FILE);
+      expect(await upload.run()).toEqual({ ok: false, reason, retryable: true });
+      expect(t.ops().filter((op) => op === 'confirmMediaUpload')).toHaveLength(2);
+      // a next try that is only turned away does not change it
+      expect(await upload.run()).toMatchObject({ reason: 'unconfirmed' });
+      expect(t.urls).toHaveLength(1);
+    },
+  );
+
+  it('a refusal of the command itself settles it: nothing is held and nothing is asked again', async () => {
+    let asked = 0;
+    const refused = fail(apiFailure(409, 'DIAGNOSIS_CASE_NOT_EDITABLE'));
+    const link = setup({ request: () => (asked++ === 0 ? fail(LOST) : refused) });
+    const upload = link.flow.createUpload(CASE, FILE);
+    expect(await upload.run()).toMatchObject({ reason: 'not_editable' });
+    expect(upload.placeUnknown).toBe(false);
+    const before = link.calls.length;
+    await upload.discard();
+    expect(link.calls).toHaveLength(before);
+
+    const sent = setup({ confirm: (i) => (i === 0 ? fail(LOST) : refused) });
+    expect(await sent.flow.createUpload(CASE, FILE).run()).toMatchObject({
+      reason: 'not_editable',
+      retryable: false,
+    });
+  });
+
+  it('being turned away alone proves nothing is held: it is not "not confirmed"', async () => {
+    const t = setup({ confirm: () => fail(TURNED_AWAY[0][1]) });
+    expect(await t.flow.createUpload(CASE, FILE).run()).toMatchObject({ reason: 'unavailable' });
+  });
+});
+
+describe('freeing what removed files hold', () => {
+  const LOST = { kind: 'timeout', correlationId: 'ref-1' } as const;
+  const DENIED = apiFailure(409, 'DIAGNOSIS_SAFETY_CHECK_DENIED');
+
+  /** A removed file whose link answer was lost, still to be freed; `answer` is what comes next. */
+  async function lostPlace(script: Parameters<typeof setup>[0] = {}) {
+    const next: { answer: ApiFailure | undefined } = { answer: LOST };
+    const t = setup({
+      ...script,
+      request: () => (next.answer === undefined ? undefined : fail(next.answer)),
+    });
+    const upload = t.flow.createUpload(CASE, FILE);
+    await upload.run();
+    upload.cancel();
+    await upload.discard();
+    return { t, next };
+  }
+
+  it('a safety stop met on the way is answered once, and the place is settled', async () => {
+    const { t, next } = await lostPlace();
+    next.answer = DENIED;
+    expect(await t.flow.freeLeftovers(CASE)).toBe('safety_denied');
+    const before = t.calls.length;
+    expect(await t.flow.freeLeftovers(CASE)).toBeUndefined();
+    expect(t.calls).toHaveLength(before);
+  });
+
+  it('the removal itself answers the stop', async () => {
+    let asked = 0;
+    const t = setup({ request: () => fail(asked++ < 3 ? LOST : DENIED) });
+    const upload = t.flow.createUpload(CASE, FILE);
+    await upload.run();
+    upload.cancel();
+    expect(await upload.discard()).toBe('safety_denied');
+  });
+
+  it('an upload that meets the stop while freeing ends with it, and asks for no link of its own', async () => {
+    const { t, next } = await lostPlace();
+    next.answer = DENIED;
+    const before = t.ops().length;
+    const second = t.flow.createUpload(CASE, { ...FILE, localId: 'f2' });
+    expect(await second.run()).toEqual({ ok: false, reason: 'safety_denied', retryable: false });
+    expect(t.ops().slice(before)).toEqual(['requestMediaUpload']);
+  });
+
+  it('a file removed during that wait asks for no link either', async () => {
+    const removed: { cancel: () => void } = { cancel: () => undefined };
+    const { t, next } = await lostPlace({
+      abandon: () => {
+        removed.cancel();
+        return undefined;
+      },
+    });
+    next.answer = undefined;
+    const before = t.ops().length;
+    const second = t.flow.createUpload(CASE, { ...FILE, localId: 'f2' });
+    removed.cancel = () => {
+      second.cancel();
+    };
+    expect(await second.run()).toMatchObject({ reason: 'cancelled' });
+    expect(t.ops().slice(before)).toEqual(['requestMediaUpload', 'abandonMediaUpload']);
+  });
+
+  it('nothing is sent once the person may have changed, and nothing is taken as freed', async () => {
+    let current = true;
+    const bound = {
+      current: () => current,
+      withRenewal: (work: () => Promise<unknown>) => work(),
+    };
+    const session = { ...bound, bind: () => bound } as unknown as CaptureDeps['session'];
+    // the name of the place is known; freeing it had no answer yet
+    let lost = true;
+    const t = setup({
+      session,
+      confirm: () => 'unreadable',
+      abandon: () => (lost ? fail(LOST) : undefined),
+    });
+    const upload = t.flow.createUpload(CASE, FILE);
+    await upload.run();
+    upload.cancel();
+    await upload.discard();
+    lost = false;
+    current = false;
+    const before = t.calls.length;
+    await t.flow.freeLeftovers(CASE);
+    expect(t.calls).toHaveLength(before);
+    // the place is still known to be unfinished
+    current = true;
+    await t.flow.freeLeftovers(CASE);
+    expect(t.ops().slice(before)).toEqual(['abandonMediaUpload']);
+  });
+
+  it('a withdrawal waits for no freeing, and no place is asked for until it has its answer', async () => {
+    let answered: (answer: ApiResult<unknown>) => void = () => undefined;
+    const { t, next } = await lostPlace({
+      withdraw: () =>
+        new Promise((resolve) => {
+          answered = resolve;
+        }),
+    });
+    const before = t.ops().length;
+    const withdrawal = t.flow.withdrawConsent('media_capture');
+    const freed = t.flow.freeLeftovers(CASE);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(t.ops().slice(before)).toEqual(['withdrawConsent']);
+    // after it, the server refuses the replay: nothing was made, nothing is left
+    next.answer = apiFailure(409, 'DIAGNOSIS_MEDIA_CONSENT_REQUIRED');
+    answered(good({}));
+    expect((await withdrawal).ok).toBe(true);
+    await freed;
+    expect(t.ops().slice(before)).toEqual(['withdrawConsent', 'requestMediaUpload']);
+    await t.flow.freeLeftovers(CASE);
+    expect(t.ops().slice(before)).toHaveLength(2);
+  });
+
+  it('a withdrawal that fails does not keep the places from being freed afterwards', async () => {
+    const { t, next } = await lostPlace({
+      withdraw: () => Promise.resolve(fail(apiFailure(403, 'AUTH_FORBIDDEN'))),
+    });
+    next.answer = undefined;
+    const withdrawal = t.flow.withdrawConsent('media_capture');
+    await t.flow.freeLeftovers(CASE);
+    expect((await withdrawal).ok).toBe(false);
+    expect(t.ops().slice(-3)).toEqual([
+      'withdrawConsent',
+      'requestMediaUpload',
+      'abandonMediaUpload',
+    ]);
+  });
+
+  it('a person change while a link request waits for the withdrawal: it is not sent', async () => {
+    let current = true;
+    let answered: (answer: ApiResult<unknown>) => void = () => undefined;
+    const bound = {
+      current: () => current,
+      withRenewal: (work: () => Promise<unknown>) => work(),
+    };
+    const session = { ...bound, bind: () => bound } as unknown as CaptureDeps['session'];
+    const { t } = await lostPlace({
+      session,
+      withdraw: () =>
+        new Promise((resolve) => {
+          answered = resolve;
+        }),
+    });
+    const before = t.ops().length;
+    const withdrawal = t.flow.withdrawConsent('media_capture');
+    const freed = t.flow.freeLeftovers(CASE);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    current = false;
+    answered(good({}));
+    await Promise.all([withdrawal, freed]);
+    expect(t.ops().slice(before)).toEqual(['withdrawConsent']);
   });
 });
 

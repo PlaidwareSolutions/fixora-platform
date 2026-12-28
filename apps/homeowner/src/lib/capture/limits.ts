@@ -39,6 +39,36 @@ export function validateAsset(
   return { ok: true, contentType };
 }
 
+/**
+ * How many files count against the limit: what the case holds and what is still on the page. A file
+ * the case may already hold counts once: by the server's name for it, or, when that name was lost
+ * with an answer, against a place of the case that nothing here accounts for.
+ */
+export function countAssets(
+  media: readonly {
+    readonly asset_id: string;
+    readonly verified: boolean;
+    readonly processing_status: string;
+  }[],
+  /** The files on the page that are not received yet. */
+  files: readonly {
+    readonly assetId?: string | undefined;
+    readonly placeUnknown?: boolean | undefined;
+  }[],
+  /** Places known to belong to something else: a removed file, or an upload of an earlier visit. */
+  others: ReadonlySet<string>,
+): number {
+  const held = media.filter((asset) => asset.processing_status !== 'REJECTED');
+  const ids = new Set(held.map((asset) => asset.asset_id));
+  const named = new Set(files.map((file) => file.assetId));
+  const unnamed = held.filter(
+    ({ asset_id: id, verified }) => !verified && !named.has(id) && !others.has(id),
+  ).length;
+  const here = files.filter((file) => file.assetId === undefined || !ids.has(file.assetId));
+  const lost = here.filter((file) => file.placeUnknown === true).length;
+  return held.length + here.length - Math.min(unnamed, lost);
+}
+
 /** Whether a recording or capture of this family is offered at all, from the server's list. */
 export function allowedFamily(limits: MediaLimits, family: 'video' | 'audio' | 'image'): string[] {
   return limits.allowed_content_types.filter((type) => type.startsWith(`${family}/`));

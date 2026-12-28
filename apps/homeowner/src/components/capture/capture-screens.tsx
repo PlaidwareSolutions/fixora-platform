@@ -2,6 +2,7 @@
 
 import {
   type ApiFailure,
+  type ApiResult,
   type ClientState,
   type DiagnosticCaseResponse,
   type EffectiveConsentResponse,
@@ -29,10 +30,10 @@ import {
   type Recording,
 } from '../../lib/capture/camera';
 import { type FailureReason, type UploadHandle, createCaptureFlow } from '../../lib/capture/flow';
-import { allowedFamily, validateAsset } from '../../lib/capture/limits';
+import { allowedFamily, countAssets, validateAsset } from '../../lib/capture/limits';
 import type { MediaState } from '../../lib/capture/media-state';
 import { previewKind } from '../../lib/capture/preview';
-import { canSubmit, currentStep, microphoneAllowed } from '../../lib/capture/steps';
+import { canSubmit, consentGranted, currentStep, microphoneAllowed } from '../../lib/capture/steps';
 import { xhrTransport } from '../../lib/capture/uploader';
 import { useServices } from '../../lib/app-context';
 import { createIntakeFlow } from '../../lib/diagnose/flow';
@@ -112,6 +113,10 @@ function stageOf(
 }
 
 const LABEL = { photo: 'Photo', video: 'Video', audio: 'Narration' } as const;
+
+/** What is left to know after a withdrawal that did not get through; the files are already gone. */
+const NOT_WITHDRAWN =
+  'We could not confirm that your consent was withdrawn. You can withdraw it again below. Files that Fixora had not received were removed from this page.';
 
 const sizeText = (bytes: number): string =>
   bytes >= 1_000_000
@@ -293,18 +298,17 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     return undefined;
   }, [flow, caseId, alive]);
 
-  /** Reads the consents again; answers the failure when the read did not work. */
-  const refreshConsents = useCallback(async (): Promise<ApiFailure | undefined> => {
+  /** Reads the consents again; no answer when the screen is gone. */
+  const refreshConsents = useCallback(async (): Promise<
+    ApiResult<EffectiveConsentResponse> | undefined
+  > => {
     const fresh = await session.withRenewal(
       () => api.call('getEffectiveConsent', {}),
       (answer) => !answer.ok && answer.failure.kind === 'api' && answer.failure.status === 401,
     );
     if (!alive()) return undefined;
-    if (fresh.ok) {
-      setLatestConsents(fresh.data.consents);
-      return undefined;
-    }
-    return fresh.failure;
+    if (fresh.ok) setLatestConsents(fresh.data.consents);
+    return fresh;
   }, [api, session, alive]);
 
   if (
@@ -491,8 +495,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     await Promise.allSettled(removed.map((item) => item.work ?? Promise.resolve()));
     if (!alive() || removed.some((item) => item.state !== 'REMOVED')) return false;
     // a removal without a clear answer is asked again: an unfinished slot would stop the send
-    await flow.freeLeftovers(caseId);
+    const stop = await flow.freeLeftovers(caseId);
     if (!alive()) return false;
+    if (stop !== undefined) {
+      await heed(stop);
+      return false;
+    }
     for (;;) {
       if (blocked.current) return false;
       const next = itemsRef.current.find((item) => item.state === 'SELECTED_OR_CAPTURED');
@@ -541,18 +549,16 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 
   /** What the case holds and what is still here; a file the case may already hold counts once. */
   const existingCount = (): number => {
-    const held = new Set(
-      current.media
-        .filter((asset) => asset.processing_status !== 'REJECTED')
-        .map((asset) => asset.asset_id),
-    );
-    const here = itemsRef.current.filter(
-      ({ state, handle }) =>
-        state !== 'UPLOADED' &&
-        state !== 'REMOVED' &&
-        (handle?.assetId === undefined || !held.has(handle.assetId)),
-    );
-    return held.size + here.length;
+    const others = new Set(orphanIds);
+    const files: { assetId?: string | undefined; placeUnknown?: boolean | undefined }[] = [];
+    for (const { state, handle, removedAsset } of itemsRef.current) {
+      if (state === 'REMOVED') {
+        if (removedAsset !== undefined) others.add(removedAsset);
+      } else if (state !== 'UPLOADED') {
+        files.push({ assetId: handle?.assetId, placeUnknown: handle?.placeUnknown });
+      }
+    }
+    return countAssets(current.media, files, others);
   };
 
   const addBlob = (blob: Blob): void => {
@@ -794,6 +800,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     if (alive()) setItems([...itemsRef.current]);
   };
 
+  /** Frees what a removed file held on the server; a safety stop met on the way is still shown. */
+  const free = async (item: Item): Promise<void> => {
+    const stop = await item.handle?.discard();
+    if (stop !== undefined && alive()) await heed(stop);
+  };
+
   const withdraw = async (): Promise<void> => {
     await guard.current.run(async () => {
       // stop what is in flight first: a recording, a narration, every upload not yet stored (M-2)
@@ -813,29 +825,38 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         item.handle?.cancel();
         patch(item.id, { state: 'REMOVED' });
       }
-      // only the freeing is waited for: a withdrawal never waits for a slow upload to end
-      await Promise.all(
-        stopped.map((item) => {
-          const freed = item.handle?.discard() ?? Promise.resolve();
-          if (item.work !== undefined) item.work = Promise.allSettled([item.work, freed]);
-          return freed;
-        }),
-      );
-      for (const item of stopped) void forget(item);
-      const outcome = await flow.withdrawConsent('media_capture');
+      // the withdrawal goes out first and waits for nothing: not for a slow upload to end, nor for
+      // what the stopped files held, which is freed next to it
+      const withdrawal = flow.withdrawConsent('media_capture');
+      for (const item of stopped) {
+        // one never sent has nothing to free
+        if (item.work !== undefined) item.work = Promise.allSettled([item.work, free(item)]);
+        void forget(item);
+      }
+      const outcome = await withdrawal;
       if (!alive()) return;
-      if (!outcome.ok) {
+      // read again in either case: a withdrawal without a clear answer may have worked
+      const fresh = await refreshConsents();
+      if (!alive()) return;
+      const withdrawn =
+        outcome.ok || (fresh?.ok === true && !consentGranted(fresh.data.consents, 'media_capture'));
+      if (!withdrawn) {
         blocked.current = false;
+        setNotes((previous) => [
+          ...previous.filter((text) => text !== NOT_WITHDRAWN),
+          NOT_WITHDRAWN,
+        ]);
         fail(outcome.state, outcome.failure, () => {
           setProblem(undefined);
+          void refreshConsents();
         });
         return;
       }
-      // the withdrawal worked and unfinished files are already discarded; if the consents cannot be
-      // read again the person sees a retryable state, not a page that silently ignores files
-      const unread = await refreshConsents();
-      if (unread !== undefined) {
-        fail('unavailable', unread, () => {
+      setNotes([]);
+      // if the consents cannot be read again the person sees a retryable state, not a page that
+      // silently ignores files
+      if (fresh?.ok === false) {
+        fail('unavailable', fresh.failure, () => {
           setProblem(undefined);
           void refreshConsents();
         });
@@ -851,7 +872,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     item.handle?.cancel();
     // one never sent has nothing to stop or to free
     if (item.work !== undefined) {
-      item.work = Promise.allSettled([item.work, item.handle?.discard()]);
+      item.work = Promise.allSettled([item.work, free(item)]);
     }
     patch(id, { state: 'REMOVED' });
     void forget(item);

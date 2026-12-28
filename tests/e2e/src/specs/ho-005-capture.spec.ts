@@ -1205,3 +1205,154 @@ test('a file removed after its link request had no answer leaves nothing behind 
     'REJECTED',
   ]);
 });
+
+test('a file whose link answer was lost counts once against the limit', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  let requests = 0;
+  // the server makes the first place; its answer arrives without its content
+  await page.route(/\/media\/upload-requests$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    requests += 1;
+    const response = await route.fetch();
+    return requests === 1 ? route.fulfill({ response, body: '{}' }) : route.fulfill({ response });
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const input = page.getByLabel('Choose photos or video');
+  await input.setInputFiles(file());
+  await uploadNow(page);
+  await expect(page.getByTestId('asset-state')).toHaveText('Not sent');
+  await input.setInputFiles(file('b.webm'));
+  await uploadNow(page);
+  await expect(received(page)).toHaveCount(1);
+  // the case now holds both: the received one and the place of the first. Two of four are left.
+  await input.setInputFiles([file('c.webm'), file('d.webm')]);
+  await expect(page.getByTestId('asset')).toHaveCount(4);
+  await expect(page.getByTestId('refusals')).toHaveCount(0);
+  await input.setInputFiles(file('e.webm'));
+  await expect(page.getByTestId('refusals').locator('li')).toHaveCount(1);
+  await page.getByTestId('asset-reason').getByRole('button', { name: 'Try again' }).click();
+  await expect(received(page)).toHaveCount(2);
+  await uploadNow(page);
+  await expect(received(page)).toHaveCount(4);
+  expect((await readCase(principal, caseId)).media).toHaveLength(4);
+});
+
+test('a safety stop met while the place of a removed file is freed is shown, and nothing is sent', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const seen = watch(page);
+  let requests = 0;
+  // no try of the first file reaches the server; the tries after them do
+  await page.route(/\/media\/upload-requests$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    requests += 1;
+    return requests === 1 ? route.fulfill({ status: 200, body: '{}' }) : route.fallback();
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  await expect(page.getByTestId('asset-state')).toHaveText('Not sent');
+  await scriptSafety('deny');
+  await page.getByTestId('asset-reason').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByTestId('outcome-stop')).toBeVisible();
+  expect(submits(seen)).toBe(0);
+  expect(requests).toBe(2);
+});
+
+test('a withdrawal goes out while the freeing of a stopped file is still waiting for its answer', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const put = await hold(page, `${STORAGE_ORIGIN}/**`, 'PUT', false);
+  const abandon = await hold(page, '**/media/*/abandon', 'POST', false);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  await put.caught;
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await abandon.caught;
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  const consents = await api<{ consents: { consent_type: string; status: string }[] }>(
+    principal,
+    'GET',
+    '/me/consents',
+  );
+  expect(
+    consents.body.data?.consents.find((row) => row.consent_type === 'media_capture')?.status,
+  ).toBe('WITHDRAWN');
+  put.release();
+  abandon.release();
+  await expect
+    .poll(async () =>
+      (await readCase(principal, caseId)).media.map((asset) => asset.processing_status),
+    )
+    .toEqual(['REJECTED']);
+});
+
+test('withdrawing while a link answer is lost makes no place, and none is left', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  let requests = 0;
+  await page.route(/\/media\/upload-requests$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    requests += 1;
+    return requests === 1 ? route.fulfill({ status: 200, body: '{}' }) : route.fallback();
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  await expect(page.getByTestId('asset-state')).toHaveText('Not sent');
+  const withdrawal = await hold(page, '**/me/consents/media_capture/withdraw', 'POST', false);
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await withdrawal.caught;
+  await page.waitForTimeout(500);
+  // the replay that would learn the name of the place waits for the withdrawal
+  expect(requests).toBe(1);
+  withdrawal.release();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  await expect.poll(() => requests).toBe(2);
+  await page.waitForTimeout(500);
+  expect((await readCase(principal, caseId)).media).toEqual([]);
+});
+
+test('a withdrawal that fails says so: consent is still given, and it can be withdrawn again', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(page.getByTestId('asset')).toHaveCount(1);
+  const withdraw = page.getByRole('button', { name: 'Withdraw my consent for photos and video' });
+  await page.route('**/me/consents/media_capture/withdraw', (route) => route.abort('failed'));
+  await withdraw.click();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('refusals')).toContainText('could not confirm that your consent');
+  await expect(page.getByTestId('asset')).toHaveCount(0);
+  await page.unroute('**/me/consents/media_capture/withdraw');
+  await withdraw.click();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+});
+
+test('a withdrawal that worked although its answer was lost is shown as withdrawn', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.route('**/me/consents/media_capture/withdraw', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const response = await route.fetch();
+    return route.fulfill({ response, body: '{}' });
+  });
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+});
