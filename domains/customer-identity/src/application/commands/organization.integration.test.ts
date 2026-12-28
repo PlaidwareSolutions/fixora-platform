@@ -1056,6 +1056,39 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     valueOf(await accept(other, again.secret));
   });
 
+  test('OD-SEC-H-S1-01: the person who issued an invitation cannot accept it, nothing is written, and the invited person still can', async () => {
+    const organizationId = org();
+    const issuer = (await userAt(h(), 'ACTIVE')).userId;
+    for (const roleKeys of [['contractor_admin'], ['technician']]) {
+      const invitation = await invite(issuer, organizationId, roleKeys);
+      const own = await accept(issuer, invitation.secret);
+      expect(codeOf(own)).toBe('IDENTITY_INVITATION_NOT_VALID');
+      expect(own.tables).toEqual([]);
+      expect(
+        await countOf(
+          'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
+          [issuer],
+        ),
+      ).toBe(0);
+      expect(
+        await countOf(
+          'SELECT count(*)::text AS n FROM identity.organization_invitations WHERE id = $1 AND status = $2',
+          [invitation.id, 'SENT'],
+        ),
+      ).toBe(1);
+      const invited = (await userAt(h(), 'ACTIVE')).userId;
+      expect(valueOf(await accept(invited, invitation.secret)).data.status).toBe('ACCEPTED');
+    }
+  });
+
+  test('OD-SEC-H-S1-01: a member who opens a link they issued is still told that they are already a member', async () => {
+    const { organizationId, administrator } = await organizationWithAdmin();
+    const invitation = await invite(administrator, organizationId, ['technician']);
+    const own = await accept(administrator, invitation.secret);
+    expect(codeOf(own)).toBe('IDENTITY_ORGANIZATION_ALREADY_MEMBER');
+    expect(own.tables).toEqual([]);
+  });
+
   test('account status: a pending, suspended or closed account cannot invite or accept', async () => {
     const operator = (await userAt(h(), 'ACTIVE')).userId;
     const organizationId = org();
