@@ -124,13 +124,16 @@ function PreferencesScreen() {
     return changeOnce(
       guard.current,
       {
-        send: async (target) =>
-          settleChange(
-            await commands.run(changeStep(target), changePayload(target), (intent) =>
+        send: async (target) => {
+          const press = () =>
+            commands.run(changeStep(target), changePayload(target), (intent) =>
               sendChange(api, target, intent),
-            ),
-            target,
-          ),
+            );
+          const outcome = await press();
+          // a replayed answer tells of an earlier try, and the choice may have moved since: the value
+          // confirmed now is sent under a key of its own
+          return settleChange(outcome.ok && outcome.replayed ? await press() : outcome, target);
+        },
         alive: () => alive.current,
         sending: setSending,
         begin: (target) => {

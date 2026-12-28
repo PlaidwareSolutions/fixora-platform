@@ -57,13 +57,17 @@ export function countAssets(
   }[],
   /** Places known to belong to something else: a removed file, or an upload of an earlier visit. */
   others: ReadonlySet<string>,
+  /** Removed files that may hold a place whose name is not known: such a place is theirs first. */
+  unnamedOthers = 0,
 ): number {
   const held = media.filter((asset) => asset.processing_status !== 'REJECTED');
   const ids = new Set(held.map((asset) => asset.asset_id));
   const named = new Set(files.map((file) => file.assetId));
-  const unnamed = held.filter(
-    ({ asset_id: id, verified }) => !verified && !named.has(id) && !others.has(id),
-  ).length;
+  const unnamed = Math.max(
+    0,
+    held.filter(({ asset_id: id, verified }) => !verified && !named.has(id) && !others.has(id))
+      .length - unnamedOthers,
+  );
   const here = files.filter((file) => file.assetId === undefined || !ids.has(file.assetId));
   const lost = here.filter((file) => file.placeUnknown === true).length;
   return held.length + here.length - Math.min(unnamed, lost);

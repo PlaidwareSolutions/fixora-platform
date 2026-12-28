@@ -558,7 +558,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         files.push({ assetId: handle?.assetId, placeUnknown: handle?.placeUnknown });
       }
     }
-    return countAssets(current.media, files, others);
+    return countAssets(current.media, files, others, flow.unnamedLeftovers(caseId));
   };
 
   const addBlob = (blob: Blob): void => {
@@ -838,18 +838,21 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       // read again in either case: a withdrawal without a clear answer may have worked
       const fresh = await refreshConsents();
       if (!alive()) return;
+      // what the server holds now has the last word, also over an answer that said it worked
       const withdrawn =
-        outcome.ok || (fresh?.ok === true && !consentGranted(fresh.data.consents, 'media_capture'));
+        fresh?.ok === true ? !consentGranted(fresh.data.consents, 'media_capture') : outcome.ok;
       if (!withdrawn) {
         blocked.current = false;
         setNotes((previous) => [
           ...previous.filter((text) => text !== NOT_WITHDRAWN),
           NOT_WITHDRAWN,
         ]);
-        fail(outcome.state, outcome.failure, () => {
-          setProblem(undefined);
-          void refreshConsents();
-        });
+        if (!outcome.ok) {
+          fail(outcome.state, outcome.failure, () => {
+            setProblem(undefined);
+            void refreshConsents();
+          });
+        }
         return;
       }
       setNotes([]);

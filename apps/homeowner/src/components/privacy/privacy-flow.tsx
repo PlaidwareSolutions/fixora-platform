@@ -6,7 +6,7 @@ import {
   classifyFailure,
   createCorrelation,
 } from '@fixora/api-client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useServices, useSessionStatus } from '../../lib/app-context';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
@@ -60,6 +60,16 @@ export function PrivacyFlow() {
     deletion.retry();
   };
   const commands = useCommandBook(reload);
+  // what the server holds was read again: a later request is a new one, never the replay of an old
+  const { forget } = commands;
+  const deletionRead = deletion.result.phase === 'success' ? deletion.result.data : undefined;
+  const exportRead = dataExport.result.phase === 'success' ? dataExport.result.data : undefined;
+  useEffect(() => {
+    if (deletionRead !== undefined) forget('request-deletion', 'cancel-deletion');
+  }, [deletionRead, forget]);
+  useEffect(() => {
+    if (exportRead !== undefined) forget('request-export');
+  }, [exportRead, forget]);
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
   const [stepUp, setStepUp] = useState(false);
   const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -212,12 +222,15 @@ export function PrivacyFlow() {
     step: string,
     done: string,
     send: Parameters<typeof commands.run<T>>[2],
-    closes = false,
+    { closes = false, repeats = false }: { closes?: boolean; repeats?: boolean } = {},
   ): Promise<void> {
     setFailure(undefined);
     setStepUp(false);
     setNotice(undefined);
     const outcome = await commands.run(step, step, send);
+    // giving or withdrawing twice changes nothing on the server, but a kept key would only repeat an
+    // old answer after the consent moved the other way: each press is a request of its own
+    if (repeats) commands.forget(step);
     if (outcome.ok) {
       setNotice(done);
       if (closes) {
@@ -245,6 +258,7 @@ export function PrivacyFlow() {
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
         }),
+      { repeats: true },
     );
 
   return (
@@ -280,7 +294,7 @@ export function PrivacyFlow() {
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
             }),
-          true,
+          { closes: true },
         )
       }
       onRequestDeletion={() =>

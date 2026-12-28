@@ -1356,3 +1356,60 @@ test('a withdrawal that worked although its answer was lost is shown as withdraw
   await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
   await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
 });
+
+const mediaConsent = async (principal: TestPrincipal): Promise<string | undefined> => {
+  const answer = await api<{ consents: { consent_type: string; status: string }[] }>(
+    principal,
+    'GET',
+    '/me/consents',
+  );
+  return answer.body.data?.consents.find((row) => row.consent_type === 'media_capture')?.status;
+};
+
+test('withdrawn without an answer, given again and withdrawn again: the consent really ends', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  let withdrawals = 0;
+  await page.route('**/me/consents/media_capture/withdraw', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    withdrawals += 1;
+    const response = await route.fetch();
+    return withdrawals === 1
+      ? route.fulfill({ response, body: '{}' })
+      : route.fulfill({ response });
+  });
+  const withdraw = page.getByRole('button', { name: 'Withdraw my consent for photos and video' });
+  const consentStep = page.getByRole('heading', { name: 'Before you add photos or video' });
+  await withdraw.click();
+  await expect(consentStep).toBeVisible();
+  await page.getByLabel('Allow Fixora to take in photos').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(withdraw).toBeVisible();
+  expect(await mediaConsent(principal)).toBe('GRANTED');
+  await withdraw.click();
+  await expect(consentStep).toBeVisible();
+  expect(await mediaConsent(principal)).toBe('WITHDRAWN');
+});
+
+test('a consent given again elsewhere while a withdrawal was answered is never shown as withdrawn', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const withdrawal = await hold(page, '**/me/consents/media_capture/withdraw', 'POST', true);
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await withdrawal.caught;
+  await grantConsent(principal);
+  withdrawal.release();
+  await expect(page.getByTestId('refusals')).toContainText('could not confirm that your consent');
+  await expect(
+    page.getByRole('heading', { name: 'Add photos or video', exact: true }),
+  ).toBeVisible();
+  // the page takes files again
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(page.getByTestId('asset')).toHaveCount(1);
+});

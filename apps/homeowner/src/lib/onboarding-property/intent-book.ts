@@ -16,6 +16,11 @@ export interface IntentBook {
     payload: string,
     outcome: Pick<CommandOutcome<unknown>, 'ok' | 'intent'> & { readonly state?: string },
   ): void;
+  /**
+   * Drops the kept intent of one step. A kept key answers with what an EARLIER try did: once the
+   * state may have moved since (given, withdrawn, given again), a new press needs a new key.
+   */
+  forget(step: string): void;
   clear(): void;
 }
 
@@ -29,6 +34,9 @@ export function createIntentBook(): IntentBook {
     record(step, payload, outcome) {
       if (outcome.ok || outcome.state === 'aborted') failed.delete(step);
       else failed.set(step, { payload, intent: outcome.intent });
+    },
+    forget(step) {
+      failed.delete(step);
     },
     clear() {
       failed.clear();

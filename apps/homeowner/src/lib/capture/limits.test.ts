@@ -86,6 +86,10 @@ describe('countAssets counts a file once (FIX-HO-005 D9)', () => {
     expect(countAssets([place('a', true)], [lost], none)).toBe(2);
     expect(countAssets([place('b')], [lost, { assetId: 'b' }], none)).toBe(2);
     expect(countAssets([place('o')], [lost], new Set(['o']))).toBe(2);
+    // the place may be that of a removed file whose own link answer was lost
+    expect(countAssets([place('x')], [lost], none, 1)).toBe(2);
+    expect(countAssets([place('x'), place('y')], [lost], none, 1)).toBe(2);
+    expect(countAssets([], [lost], none, 1)).toBe(1);
   });
 });
 

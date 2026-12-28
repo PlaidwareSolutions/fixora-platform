@@ -46,5 +46,9 @@ export function useCommandBook(refetch?: () => void) {
     },
     [owner],
   );
-  return { pending, run };
+  /** Drops the kept key of these steps (see `IntentBook.forget`). */
+  const forget = useCallback((...steps: readonly string[]): void => {
+    for (const step of steps) book.current.forget(step);
+  }, []);
+  return { pending, run, forget };
 }
