@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import type { Refusal } from '../../lib/review/refusals';
 import { type ReviewDeps, readSafetyAnswers } from '../../lib/review/review-api';
 import { Loading, When } from '../blocks';
+import { useServices } from '../../lib/app-context';
 import { safetyAnswerLabel } from './labels';
 import { ReviewNotice } from './review-notice';
 
@@ -101,6 +102,7 @@ export function SafetyAnswersPanel({
   readonly deps: ReviewDeps;
   readonly onBlock: (refusal: Refusal) => void;
 }) {
+  const { reporter } = useServices();
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const caseId = entry.diagnostic_case_id;
@@ -115,13 +117,20 @@ export function SafetyAnswersPanel({
         setState({ phase: 'ready', read: result.data });
         return;
       }
+      reporter.report({
+        kind: 'error',
+        name: 'review_load_failed',
+        route: '/ops/ai-review',
+        state: result.refusal.id,
+        correlationId: result.refusal.reference,
+      });
       if (result.refusal.effect === 'second_factor') onBlock(result.refusal);
       setState({ phase: 'refused', refusal: result.refusal });
     });
     return () => {
       current = false;
     };
-  }, [deps, caseId, attempt, onBlock]);
+  }, [deps, caseId, attempt, onBlock, reporter]);
 
   const label = safetyAnswerLabel(entry);
   return (

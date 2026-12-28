@@ -250,8 +250,14 @@ test('the answers cannot be read: a yes is still said, nothing looks well, and t
   await expect(panel(page).getByRole('alert')).toHaveCount(0);
 });
 
-for (const colorScheme of ['light', 'dark'] as const) {
-  test(`the notice and the answers on a phone and wide, ${colorScheme}: readable, nothing cut off`, async ({
+for (const [where, colorScheme] of [
+  ['home', 'light'],
+  ['home', 'dark'],
+  ['review', 'light'],
+  ['review', 'dark'],
+] as const) {
+  const what = where === 'home' ? 'the notice on the home' : 'the answers on the review page';
+  test(`${what} on a phone and wide, ${colorScheme}: readable, nothing cut off`, async ({
     page,
   }, info) => {
     await page.emulateMedia({ colorScheme });
@@ -259,24 +265,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
     rs.waiting = { waiting_count: 1, newest_submitted_at: SENT };
     rs.reviews = [review(1, { attention: 'YES', hold_reasons: ['SAFETY_POLICY_REVIEW_REQUIRED'] })];
     rs.answers = [yes, stubAnswer({})];
-    await openHome(page, rs);
-    for (const [where, shown] of [
-      ['home', notice(page)],
-      ['review', page.getByTestId('safety-answers')],
+    if (where === 'home') await openHome(page, rs);
+    else await openReviews(page, rs, `/ops/ai-review/${reviewId(1)}`);
+    await expect(
+      where === 'home' ? notice(page) : page.getByTestId('safety-answers'),
+    ).toBeVisible();
+    await expectReflow(page);
+    for (const [name, width] of [
+      ['phone', 375],
+      ['desktop', 1280],
     ] as const) {
-      if (where === 'review') await page.goto(`/ops/ai-review/${reviewId(1)}`);
-      await expect(shown).toBeVisible();
-      await expectReflow(page);
-      for (const [name, width] of [
-        ['phone', 375],
-        ['desktop', 1280],
-      ] as const) {
-        await page.setViewportSize({ width, height: 800 });
-        await expectAccessible(page, `the safety answers, ${where}, ${name}, ${colorScheme}`);
-        await page.screenshot({
-          path: info.outputPath(`answers-${where}-${name}-${colorScheme}.png`),
-        });
-      }
+      await page.setViewportSize({ width, height: 800 });
+      await expectAccessible(page, `the safety answers, ${where}, ${name}, ${colorScheme}`);
+      await page.screenshot({
+        path: info.outputPath(`answers-${where}-${name}-${colorScheme}.png`),
+      });
     }
   });
 }
