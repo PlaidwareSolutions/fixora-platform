@@ -40,8 +40,9 @@ And the card must be free of a charge: no charge was asked for, or each one took
 | --- | --- |
 | Gave no clear answer | Never sent again. A person reads the hold and confirms |
 | Was not reached | A person has it sent again, under the same operation. The 23 hours of G-COM-005-25 do not apply: a second release moves no money |
-| Refused, or says the hold was charged | A person decides. The item cannot be closed while the payment waits |
-| Refused, and later reports that this hold is gone | `VOIDED`. The item can then be closed |
+| Refused | A person asks the provider about the hold; once it shows as gone, a person confirms that: `VOIDED`. The item cannot be closed while the payment waits |
+| Says that the hold was charged | A person decides. The item cannot be closed while the payment waits |
+| Refused, and later reports by itself that this hold is gone | `VOIDED`. The item can then be closed |
 
 ## 4. What starts it (part 3b)
 
@@ -62,7 +63,7 @@ And the card must be free of a charge: no charge was asked for, or each one took
 - **Its case stays in sight.** The `HOLD_NOT_RELEASED` item cannot be closed while the hold is on the card, that is until the payment moved or the hold is older than the provider keeps one (`REQUEST_STUCK`; seven days, ADR-0021). It never closes by itself. Closed after that time, the audit row says `PRESUMED_EXPIRED`; the payment does not become `VOIDED`.
 - **On the way, not started.** A job that ends after the technician set out and before the start frees its hold. Whether something is owed for the way is not decided (F-2).
 - **A few milliseconds.** Work started or completed between the last question and the call is not seen. The hold is then freed although the work is done. Asking in the same transaction is not possible across domains.
-- **A refused release waits for the provider.** The payment stays `VOID_PENDING` and its item stays open until the provider reports that the hold is gone. If no such report comes, or the provider says that the hold was charged, Fixora has no command to settle it. Registered as blocking live keys.
+- **A refused release waits for a person.** The payment stays `VOID_PENDING` and its item stays open. It ends when the provider reports that the hold is gone, or when staff ask the provider about the hold, the answer shows it gone, and a person confirms that (added 2026-12-28; no new release is sent). When the provider says that the hold was charged, Fixora has no command to settle it: nobody charged it through Fixora, and what follows must first be agreed. Registered as blocking live keys.
 - **An attempt that did not reach the provider, and then the work is completed:** the ask is not taken back, because an attempt was made. The hold can no longer be charged in Fixora. Registered with it.
 - **A charge that was held back before it was sent** cannot be asked again once the ask is taken back. That is so without a release too.
 - **To check in the sandbox:** whether Stripe sends `refund.*` events with the release's key when a hold is cancelled. The verifier refuses them today, so Stripe would keep sending them.

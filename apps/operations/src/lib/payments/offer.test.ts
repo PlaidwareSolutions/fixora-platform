@@ -90,6 +90,7 @@ describe('a hold that is being freed (G-COM-004-1 step 3)', () => {
     resolution: null,
     resolved_at: null,
     reconciliation_item_id: 'item',
+    provider_read: null,
     provider_answer: { status: 'UNKNOWN', amount: null, needs_confirmation: false },
   } as const;
   const freeing = payment({

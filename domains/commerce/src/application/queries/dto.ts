@@ -86,6 +86,8 @@ export interface HoldReleaseRequestDto {
   readonly resolution: string | null;
   readonly resolved_at: string | null;
   readonly reconciliation_item_id: string | null;
+  /** What a staff-asked read showed once the provider had refused the request; `DECLINED`: it is gone. */
+  readonly provider_read: IntentDto['provider_read'];
   readonly provider_answer: ProviderAnswerDto;
 }
 
@@ -341,6 +343,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             resolution: release.resolution,
             resolved_at: isoOrNull(release.resolvedAt),
             reconciliation_item_id: release.reconciliationItemId,
+            provider_read: toProviderRead(facts.reads.get(release.operationId)),
             provider_answer: answerTo(facts, release.operationId),
           }),
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),

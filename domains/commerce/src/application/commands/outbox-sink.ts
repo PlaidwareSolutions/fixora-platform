@@ -93,6 +93,7 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payment:withdrawReleaseToHold': NO_EVENT,
   'Payment:withdrawReleaseToCharge': NO_EVENT,
   'Payment:confirmAuthorizationRelease': PAYMENT_AUTHORIZATION_VOIDED,
+  'Payment:endRefusedRelease': PAYMENT_AUTHORIZATION_VOIDED,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded

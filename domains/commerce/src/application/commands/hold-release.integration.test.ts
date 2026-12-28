@@ -226,12 +226,13 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
     operationId: string,
     amount: Money,
     by: CommerceApplication = app,
+    outcome: 'CONFIRMED' | 'DECLINED' = 'CONFIRMED',
   ) => {
     const verified = await verifiedPaymentWebhook(
       `evt_${randomUUID()}`,
       paymentWebhookData({
         subject,
-        outcome: 'CONFIRMED',
+        outcome,
         providerReference: subject === 'CAPTURE' ? 'ch_late' : HOLD,
         amount,
         operationId,
@@ -1046,6 +1047,140 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await report('AUTHORIZATION_RELEASE', operationId, amount ?? job.price);
       expect(await stateOf(paymentId)).toBe('VOID_PENDING');
       expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
+    });
+
+    describe('refused, and nobody reports anything: a person reads the hold and confirms that it is gone', () => {
+      const holdReads = (status: 'SUCCEEDED' | 'DECLINED', job: Job, reference = HOLD) =>
+        succeed({
+          found: true as const,
+          subject: 'CAPTURE' as const,
+          status,
+          providerReference: reference,
+          amount: status === 'SUCCEEDED' ? job.price : null,
+          occurredAt: AT,
+        });
+      const look = async (paymentId: string, operationId: string) =>
+        app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')), {
+          resolverUserId: STAFF,
+        });
+      const readOf = async (paymentId: string) =>
+        (await view(paymentId)).hold_release_request?.provider_read ?? null;
+      const confirmRead = async (paymentId: string, operationId: string, readId?: string) => {
+        const { version } = await view(paymentId);
+        const providerReadId = readId ?? (await readOf(paymentId))?.id;
+        return inTx((tx) =>
+          app.commands.reconcilePayment(tx, {
+            actor: person(STAFF),
+            paymentId,
+            operationId,
+            action: 'CONFIRM',
+            providerReadId,
+            reason: 'cancelled at the provider',
+            expectedVersion: version,
+          }),
+        );
+      };
+      const refusedToFree = () => sent(scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'));
+
+      test('the read alone moves nothing; the confirmation frees the hold in the books, once, and closes the item', async () => {
+        const { job, paymentId, operationId } = await refusedToFree();
+        fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
+        await look(paymentId, operationId);
+        expect(fake.sentInputs('getPaymentStatus')).toEqual([
+          { providerReference: HOLD, subject: 'CAPTURE' },
+        ]);
+        expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+        expect(await readOf(paymentId)).toMatchObject({ found: 'DECLINED' });
+        expect(await itemsOf(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+
+        expect((await confirmRead(paymentId, operationId)).data.result).toBe('APPLIED');
+        expect(await stateOf(paymentId)).toBe('VOIDED');
+        expect(await itemsOf(paymentId)).toEqual([]);
+        expect(events().filter((e) => e === 'payment_authorization_voided')).toHaveLength(1);
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(1);
+        await nothingCharged(paymentId);
+        // a colleague a moment later, and the provider's own report after that
+        const again = await appRejection(confirmRead(paymentId, operationId));
+        expect(again.details).toEqual({ reason: 'RESOLVED' });
+        await report('AUTHORIZATION_RELEASE', operationId, job.price);
+        expect(await stateOf(paymentId)).toBe('VOIDED');
+        expect(events().filter((e) => e === 'payment_authorization_voided')).toHaveLength(1);
+      });
+
+      test.each([
+        ['the hold as charged', (job: Job) => holdReads('SUCCEEDED', job)],
+        ['another hold as gone', (job: Job) => holdReads('DECLINED', job, 'pi_other')],
+        ['nothing', () => succeed({ found: false as const })],
+        ['no answer', () => scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus') as never],
+      ] as const)(
+        'a newer read that shows %s takes the earlier "gone" away, and the item stays',
+        async (_name, shows) => {
+          const { job, paymentId, operationId } = await refusedToFree();
+          fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
+          await look(paymentId, operationId);
+          const older = (await readOf(paymentId))?.id;
+          fake.scripts.getPaymentStatus.script(shows(job));
+          await look(paymentId, operationId);
+          expect(await readOf(paymentId)).toMatchObject({ found: 'NOTHING' });
+          for (const [readId, reason] of [
+            [older, 'READ_REPLACED'],
+            [undefined, 'NOTHING_TO_CONFIRM'],
+          ] as const) {
+            const refused = await appRejection(confirmRead(paymentId, operationId, readId));
+            expect(refused.details).toEqual({ reason });
+          }
+          expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+          expect(await itemsOf(paymentId)).toEqual(['PROVIDER_NOT_APPLIED']);
+        },
+      );
+
+      test('never when the provider answered the release with "it was charged"', async () => {
+        const { job, paymentId, operationId } = await sent(declined(HOLD));
+        fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
+        await look(paymentId, operationId);
+        const refused = await appRejection(confirmRead(paymentId, operationId));
+        expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+      });
+
+      test('never when a report said about the release that the hold was charged', async () => {
+        const { job, paymentId, operationId } = await refusedToFree();
+        await report('AUTHORIZATION_RELEASE', operationId, job.price, app, 'DECLINED');
+        fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
+        await look(paymentId, operationId);
+        const refused = await appRejection(confirmRead(paymentId, operationId));
+        expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+      });
+
+      test('never once a charge of the hold was reported, also after the read', async () => {
+        const { job, paymentId } = await held();
+        const charge = followUpOf(await captureAsk(paymentId));
+        cancelled(job);
+        await app.providerCalls.advance(charge);
+        const operationId = await asked(paymentId);
+        fake.scripts.releaseAuthorization.script(
+          scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+        );
+        await send(operationId);
+        fake.scripts.getPaymentStatus.script(holdReads('DECLINED', job));
+        await look(paymentId, operationId);
+        await report('CAPTURE', charge.operationId, job.price);
+        const refused = await appRejection(confirmRead(paymentId, operationId));
+        expect(refused.details).toEqual({ reason: 'CHARGE_REPORTED' });
+        expect(await stateOf(paymentId)).toBe('VOID_PENDING');
+        expect((await itemsOf(paymentId)).length).toBeGreaterThan(0);
+      });
+
+      test('a release that is done or still open is not read this way', async () => {
+        const done = await held();
+        cancelled(done.job);
+        const freedId = await asked(done.paymentId);
+        fake.scripts.releaseAuthorization.script(freed(done.job.price));
+        await send(freedId);
+        const refused = await appRejection(reconcile(done.paymentId, freedId, 'READ'));
+        expect(refused.details).toEqual({ reason: 'RESOLVED' });
+      });
     });
 
     test('reported gone while a report of a charge is there too: it stays with a person', async () => {

@@ -3,7 +3,7 @@
 import type { StaffPaymentResponse } from '@fixora/api-client';
 
 import { useServices } from '../../lib/app-context';
-import type { PaymentIntent, ProviderRequest } from '../../lib/payments/offer';
+import type { ProviderRequest } from '../../lib/payments/offer';
 import { paymentScope, reconcilePayment } from '../../lib/payments/payment-api';
 import type { ProviderRead } from '../../lib/payments/read-offer';
 import { when } from '../review/labels';
@@ -27,7 +27,7 @@ import {
 interface StepProps {
   readonly context: PaymentContext;
   readonly payment: StaffPaymentResponse;
-  readonly request: PaymentIntent;
+  readonly request: ProviderRequest;
   readonly id: string;
   readonly testId: string;
   /** The closed action name reported; never an id. */

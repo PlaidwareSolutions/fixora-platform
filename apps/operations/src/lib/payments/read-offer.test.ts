@@ -153,6 +153,42 @@ describe('a hold of another amount than asked (G-COM-005-15)', () => {
   });
 });
 
+describe('the hold of an ended job that the provider refused to free (G-COM-004-1)', () => {
+  const freeing = (overrides: Partial<PaymentIntent>): StaffPaymentResponse => {
+    const {
+      command: _command,
+      asked_by_user_id: _asker,
+      refund_id: _refund,
+      ...request
+    } = intent({ ...closed, provider_answer: answer('NOT_APPLIED'), ...overrides });
+    return payment({
+      state: 'AUTHORIZED',
+      intents: [],
+      hold_release: 'PENDING',
+      hold_release_request: request,
+    });
+  };
+  it.each([
+    ['refused, not read', freeing({}), 'release check'],
+    ['shown as gone', freeing({ provider_read: read('DECLINED') }), 'release check confirm'],
+    ['nothing shown', freeing({ provider_read: read('NOTHING') }), 'release check'],
+    ['still open', freeing({ resolution: null, resolved_at: null }), 'nothing'],
+    ['never sent', freeing({ provider_answer: answer('NOT_ASKED') }), 'nothing'],
+    [
+      'the provider says that it was charged',
+      freeing({ provider_answer: answer('DECLINED'), provider_read: read('DECLINED') }),
+      'nothing',
+    ],
+    [
+      'freed',
+      { ...freeing({ provider_read: read('DECLINED') }), hold_release: 'RELEASED' as const },
+      'nothing',
+    ],
+  ])('%s', (_name, data, expected) => {
+    expect(offered(data)).toBe(expected);
+  });
+});
+
 it('the same finding means the opposite for a charge and a hold, and a refund has its own words', () => {
   const words = (command: PaymentIntent['command'], found: ProviderRead['found']) =>
     readInWords(intent({ command, provider_read: read(found) }));

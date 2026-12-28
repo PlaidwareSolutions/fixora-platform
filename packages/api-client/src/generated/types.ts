@@ -3375,6 +3375,11 @@ export type StaffPaymentResponse = {
     readonly resolution: "APPLIED" | "RECONCILIATION" | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
     readonly provider_answer: ProviderAnswer;
   } | null;
   readonly payer_user_id: string;

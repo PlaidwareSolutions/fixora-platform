@@ -37,6 +37,7 @@ import {
   confirmAuthorization,
   confirmAuthorizationAdjustment,
   confirmAuthorizationRelease,
+  endRefusedRelease,
   confirmCapture,
   endUntakenAuthorization,
   endUnchargedPayment,
@@ -174,9 +175,12 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
       const table = (machine as MachineDefinition<string, string>).transitions.map(
         (t) => `${t.from}>${t.to}`,
       );
-      // two operations use one arrow, each for its own reason (G-COM-002-2); no other arrow repeats
+      // two operations use one of these arrows, each for its own reason (G-COM-002-2, G-COM-004-1); no
+      // other arrow repeats
       const shared =
-        machine === (PAYMENT_MACHINE as unknown) ? ['AUTHORIZATION_PENDING>AUTH_FAILED'] : [];
+        machine === (PAYMENT_MACHINE as unknown)
+          ? ['AUTHORIZATION_PENDING>AUTH_FAILED', 'VOID_PENDING>VOIDED']
+          : [];
       expect([...table].sort()).toEqual([...edges, ...shared].sort());
       const states = new Set(edges.flatMap((e) => e.split('>')));
       expect([...machine.states].sort()).toEqual([...states].sort());
@@ -314,6 +318,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
         providerReference: authorization(1).providerReference,
       }),
     }),
+  endRefusedRelease: (p) => endRefusedRelease(p, { standing: { chargeRuledOut: true } }),
   withdrawReleaseToHold: (p) => withdrawUnsentRelease(p, { chargeAsked: false }),
   withdrawReleaseToCharge: (p) => withdrawUnsentRelease(p, { chargeAsked: true }),
   completeRefund: (p) =>

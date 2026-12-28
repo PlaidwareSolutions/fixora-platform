@@ -37,13 +37,16 @@ import {
  * for another amount than asked. Only one thing is looked for: that this hold is gone. The provider
  * reads a cancelled hold as one that was not charged, so the same read answers it.
  *
+ * The same, 2026-12-28 (G-COM-004-1): for the request to free a hold that the provider refused. Only one
+ * thing is looked for here too: that the hold is gone.
+ *
  * Whether the request may be asked about, and who asks, is the owning domain's to decide before it
  * calls this. A raise is never read here.
  */
 
 /**
  * What a read established: the refund paid or the hold charged; the refund not paid or the hold
- * cancelled; or nothing that counts. For a hold's own request only `DECLINED` counts: the hold is gone.
+ * cancelled; or nothing that counts. For the request of a hold, and for one to free it, only `DECLINED` counts: the hold is gone.
  */
 export const CLOSED_CALL_FINDINGS = Object.freeze(['SUCCEEDED', 'DECLINED', 'NOTHING'] as const);
 export type ClosedCallFinding = (typeof CLOSED_CALL_FINDINGS)[number];
@@ -89,9 +92,14 @@ const READ_SUBJECT = Object.freeze({
   capture: 'CAPTURE',
   // the provider's answer about the first hold itself says nothing once the hold is cancelled
   authorize: 'CAPTURE',
+  releaseAuthorization: 'CAPTURE',
 } as const);
 
 type ReadOperation = keyof typeof READ_SUBJECT;
+
+/** Read only to see that the hold is gone, which is no fact about what was asked. */
+const isReadForGone = (operation: string): boolean =>
+  operation === 'authorize' || operation === 'releaseAuthorization';
 
 const isReadOperation = (operation: string | undefined): operation is ReadOperation =>
   operation !== undefined && Object.hasOwn(READ_SUBJECT, operation);
@@ -217,7 +225,7 @@ export async function readClosedCall(
   }
   const found = shownResult(answer, subject, readBy, asked);
   // a hold that was charged is not gone, whatever the amount
-  const shown = operation === 'authorize' && found?.finding === 'SUCCEEDED' ? null : found;
+  const shown = isReadForGone(operation) && found?.finding === 'SUCCEEDED' ? null : found;
   const finding = shown?.finding ?? 'NOTHING';
   const showed = found === null ? shownOtherwise(answer, subject, failureCode) : null;
   return database.transaction(async (tx) => {
@@ -252,7 +260,7 @@ export interface ClosedCallRead {
   readonly readAt: Date;
   /**
    * What it established, for a person to confirm (PC-5a option B: a read is never applied without
-   * one); `null` when it established nothing, and for a hold's own request: that a hold is gone is no
+   * one); `null` when it established nothing, and for the request of a hold or to free it: that a hold is gone is no
    * fact about what was asked, so the owning domain goes by `finding`.
    */
   readonly fact: PaymentProviderFact | null;
@@ -291,7 +299,7 @@ export async function latestClosedCallRead(
     finding: read.finding,
     readAt: read.started_at,
     fact:
-      read.finding === 'NOTHING' || call.operation === 'authorize'
+      read.finding === 'NOTHING' || isReadForGone(call.operation)
         ? null
         : mintPaymentFact({
             subject: READ_SUBJECT[call.operation],

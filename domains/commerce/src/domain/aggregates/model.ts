@@ -970,7 +970,7 @@ export interface ProviderEventRepository {
     options?: { readonly lock?: boolean },
   ): Promise<SweepFact | undefined>;
   /**
-   * G-COM-005-12, G-COM-005-13: every report recorded about a refund or a charge, by the calls it
+   * G-COM-005-12, G-COM-005-13: every report recorded about one of these requests, by the calls it
    * joined or named, or by the provider's reference, applied or not. `storedAt` is the database's own
    * time.
    */
@@ -978,7 +978,7 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: {
       readonly provider: string;
-      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION';
+      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION' | 'AUTHORIZATION_RELEASE';
       readonly operationIds: readonly string[];
       /** `null`: only the reports that joined one of these requests. */
       readonly providerReference: string | null;

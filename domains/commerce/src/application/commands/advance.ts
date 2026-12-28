@@ -1656,7 +1656,12 @@ async function askTheRecord(
       if (holdReference === undefined) throw new Error('advance: the wrong hold has no reference');
       return { scope: { holdReference } };
     }
-    if (intent.providerOperation !== 'capture') return { scope };
+    if (
+      intent.providerOperation !== 'capture' &&
+      intent.providerOperation !== 'releaseAuthorization'
+    ) {
+      return { scope };
+    }
     const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
       (a) => a.id === intent.paymentAuthorizationId,
     );
