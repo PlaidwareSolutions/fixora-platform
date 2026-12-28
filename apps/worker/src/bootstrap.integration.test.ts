@@ -815,6 +815,7 @@ describe('fixora-worker bootstrap against real services', () => {
           signRead: never('signRead'),
           inspect: never('inspect'),
           delete: never('delete'),
+          list: never('list'),
         }) as unknown as ReturnType<
           NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
         >,
