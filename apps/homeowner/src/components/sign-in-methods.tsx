@@ -4,6 +4,14 @@ import type { SignInOutcome, SignInRequest } from '@fixora/auth-client';
 import Link from 'next/link';
 import { type SyntheticEvent, useState } from 'react';
 
+import {
+  CODE_WORDS,
+  EMAIL_WORDS,
+  FieldProblem,
+  PASSWORD_WORDS,
+  problemProps,
+  useFormCheck,
+} from './form-check';
 import { PasswordField } from './password-field';
 import { StateView, type ViewState } from './state-view';
 import { usePasskeySupport } from '../lib/account/use-passkey-support';
@@ -26,6 +34,14 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
   const [resent, setResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ViewState | undefined>(undefined);
+  // one check for every method's form: the field ids are unique, and a check starts anew
+  const fields = useFormCheck({
+    [`${idPrefix}-fixture-token`]: { missing: 'Enter your test sign-in token.' },
+    [`${idPrefix}-code`]: CODE_WORDS,
+    [`${idPrefix}-email`]: EMAIL_WORDS,
+    [`${idPrefix}-password-email`]: EMAIL_WORDS,
+    [`${idPrefix}-password`]: PASSWORD_WORDS,
+  });
   // a passkey control appears only where the browser can use one (FIX-HO-021 D8)
   const passkeyReady = usePasskeySupport();
 
@@ -47,6 +63,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
 
   const submit = (request: () => SignInRequest) => (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!fields.check(event.currentTarget)) return;
     void run(request()).then((outcome) => {
       if (outcome.kind === 'code_sent') setCodeSent(true);
     });
@@ -54,12 +71,14 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
 
   // a new code to the same address, and a way back to a mistyped one (review 17)
   const resend = () => {
+    fields.clear();
     setCode('');
     void run({ method: 'email_code', step: 'send', email }).then((outcome) => {
       if (outcome.kind === 'code_sent') setResent(true);
     });
   };
   const changeEmail = () => {
+    fields.clear();
     setCodeSent(false);
     setResent(false);
     setCode('');
@@ -72,7 +91,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
     <div className="methods">
       {failure === undefined ? null : <StateView state={failure} />}
       {offers.has('fixture') ? (
-        <form onSubmit={submit(() => ({ method: 'fixture', token }))}>
+        <form {...fields.form} onSubmit={submit(() => ({ method: 'fixture', token }))}>
           <label htmlFor={`${idPrefix}-fixture-token`}>Test sign-in token (development only)</label>
           <input
             id={`${idPrefix}-fixture-token`}
@@ -82,9 +101,14 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             onChange={(e) => {
               setToken(e.target.value);
             }}
-            aria-describedby={`${idPrefix}-fixture-help`}
+            {...problemProps(
+              fields.problems,
+              `${idPrefix}-fixture-token`,
+              `${idPrefix}-fixture-help`,
+            )}
             required
           />
+          <FieldProblem id={`${idPrefix}-fixture-token`} problems={fields.problems} />
           <p className="help" id={`${idPrefix}-fixture-help`}>
             Paste your test sign-in token.
           </p>
@@ -95,7 +119,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
       ) : null}
       {offers.has('email_code') ? (
         codeSent ? (
-          <form onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}>
+          <form
+            {...fields.form}
+            onSubmit={submit(() => ({ method: 'email_code', step: 'confirm', code }))}
+          >
             <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
             <input
               id={`${idPrefix}-code`}
@@ -106,8 +133,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
               onChange={(e) => {
                 setCode(e.target.value);
               }}
+              {...problemProps(fields.problems, `${idPrefix}-code`)}
               required
             />
+            <FieldProblem id={`${idPrefix}-code`} problems={fields.problems} />
             <button type="submit" disabled={busy}>
               Continue
             </button>
@@ -122,7 +151,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             </div>
           </form>
         ) : (
-          <form onSubmit={submit(() => ({ method: 'email_code', step: 'send', email }))}>
+          <form
+            {...fields.form}
+            onSubmit={submit(() => ({ method: 'email_code', step: 'send', email }))}
+          >
             <label htmlFor={`${idPrefix}-email`}>Email</label>
             <input
               id={`${idPrefix}-email`}
@@ -133,8 +165,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
               onChange={(e) => {
                 setEmail(e.target.value);
               }}
+              {...problemProps(fields.problems, `${idPrefix}-email`)}
               required
             />
+            <FieldProblem id={`${idPrefix}-email`} problems={fields.problems} />
             <button type="submit" disabled={busy}>
               Email me a code
             </button>
@@ -142,7 +176,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
         )
       ) : null}
       {offers.has('password') ? (
-        <form onSubmit={submit(() => ({ method: 'password', email, password }))}>
+        <form {...fields.form} onSubmit={submit(() => ({ method: 'password', email, password }))}>
           <label htmlFor={`${idPrefix}-password-email`}>Email</label>
           <input
             id={`${idPrefix}-password-email`}
@@ -153,8 +187,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             onChange={(e) => {
               setEmail(e.target.value);
             }}
+            {...problemProps(fields.problems, `${idPrefix}-password-email`)}
             required
           />
+          <FieldProblem id={`${idPrefix}-password-email`} problems={fields.problems} />
           <label htmlFor={`${idPrefix}-password`}>Password</label>
           <PasswordField
             id={`${idPrefix}-password`}
@@ -164,8 +200,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             onChange={(e) => {
               setPassword(e.target.value);
             }}
+            {...problemProps(fields.problems, `${idPrefix}-password`)}
             required
           />
+          <FieldProblem id={`${idPrefix}-password`} problems={fields.problems} />
           <button type="submit" disabled={busy}>
             Sign in with password
           </button>
@@ -176,7 +214,10 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
       ) : null}
       {offers.has('password') ? (
         <p className="front-foot">
-          New to Fixora? <Link href={ROUTES.signUp}>Create an account with a password</Link>
+          New to Fixora?{' '}
+          <Link className="in-text" href={ROUTES.signUp}>
+            Create an account with a password
+          </Link>
         </p>
       ) : null}
       {provider.oauthProviders.map((name) => (

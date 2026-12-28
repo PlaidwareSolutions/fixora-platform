@@ -74,7 +74,10 @@ function StuckAndTurnaround({ data }: { readonly data: Status }) {
     <>
       {data.stuck && data.stuck_notice !== null ? (
         <p data-testid="status-stuck">
-          {data.stuck_notice} <Link href={ROUTES.support}>Get help</Link>
+          {data.stuck_notice}{' '}
+          <Link className="in-text" href={ROUTES.support}>
+            Get help
+          </Link>
         </p>
       ) : null}
       {data.turnaround_notice === null ? null : (

@@ -32,4 +32,13 @@ describe('the password forms', () => {
     expect(markup).toContain('data-state="loading"');
     expect(markup).not.toContain('type="password"');
   });
+
+  it('every form says itself what is missing: none leaves it to the browser (FIX-HO-020 A7)', () => {
+    for (const form of [<SignUpFlow key="up" />, <ForgotPasswordFlow key="forgot" />]) {
+      const markup = render(services, form);
+      expect(markup).toMatch(/<form[^>]* noValidate/i);
+      expect(markup).toContain('required');
+      expect(markup).not.toContain('aria-invalid');
+    }
+  });
 });
