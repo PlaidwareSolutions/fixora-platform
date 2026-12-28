@@ -117,7 +117,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-14 | The AI provider in Production | Engineering; owner | blocking | RG-12, RG-34 |
 | H-15 | The sign-in provider in Production | Owner | blocking | RG-09; terms and prices to be re-read before first use |
 | H-16 | Staff access to real data | Owner; engineering | blocking | Rule R-1 stands (ADR-0015). RG-10 |
-| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-006 and FIX-OPSW-007 (in the repository), FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005 is IN PROGRESS; FIX-OPSW-008 is READY |
+| H-17 | The small set of staff screens needed first | Engineering | blocking | FIX-OPSW-006, FIX-OPSW-007 and FIX-OPSW-008 (in the repository), FIX-OPSW-011 and FIX-SVC-007 are DONE; FIX-SEC-005 is IN PROGRESS |
 | H-18 | Real money waits for Production | Owner | blocking | OD-W6-09. RG-21, RG-22 |
 | H-19 | Counsel and the accountant on money | Counsel; CPA | blocking | Section 8, items 15 to 20 |
 | H-20 | Email and message wording | Counsel | blocking | Section 8, items 10 to 14 |
@@ -327,7 +327,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-OPSW-007 | Staff credentials screen | Engineering | met | DONE in the repository, 2026-12-25; no real staff data before the live proof of FIX-SEC-005, which has its own line |
 | FIX-OPSW-011 | Staff service-exceptions screen | Engineering | met | DONE |
 | FIX-SVC-007 | Service part of that screen | Engineering | met | DONE |
-| FIX-OPSW-008 | Staff payment screen | Engineering | blocking | READY |
+| FIX-OPSW-008 | Staff payment screen | Engineering | met | DONE in the repository, 2026-12-28, for test money; no real staff data before the live proof of FIX-SEC-005, which has its own line |
 
 ## 12. Exit criteria of Wave 11
 

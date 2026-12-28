@@ -2,7 +2,7 @@
 
 **Requirement:** `docs/requirements/wave-8/FIX-OPSW-008.md` (Wave 8, sequence 26 of 30, P1; owner platform; client Operations). Review tier **HIGH** (staff money actions). Independent review and `/security-review` before ready.
 **Branch:** `req/FIX-OPSW-008-payment-workbench`, from `main` at `9a2eb7aad`.
-**Dependencies:** FIX-OPS-004 (Part B included) and FIX-OPSW-011 are DONE. FIX-COM-002, 004 and 005 are IN PROGRESS: the row stays IN PROGRESS until all three are DONE, and only the completing pull request waits for them.
+**Dependencies:** FIX-OPS-004 (Part B included) and FIX-OPSW-011 are DONE. FIX-COM-002, 004 and 005 are DONE too (the last on 2026-12-28).
 **Binding:** rule R-1 (`apps/operations/README.md`: built and proven on stubs, no real data); OD-W6-08 (test money, a sign-in within 15 minutes, a reason, an audit record); OD-W8-04 B (no amount is named, and the screen assumes no second-person rule); OD-W8-24 A; OD-W8-26 A; amendment A-43 (online-required, drafts in memory); Constitution section 15.
 **Values:** none is set. No fee, refund, payout or approval amount is named here.
 
@@ -147,10 +147,10 @@ Steps 1 and 2 of section 4 are built together, on top of #761. Step 3, the compl
 
 ## 4e. What remains before this requirement can be DONE (2026-12-25)
 
-Section 4d merges first, after its base (#884, #885 and #891). Then two things remain:
+**Update 2026-12-28: nothing remains; DONE in pull request #1064.** #884, #885, #891 and #895 are merged, and so are the two points below:
 
-1. **FIX-COM-005 is DONE.** FIX-COM-002 and FIX-COM-004 already are.
-2. **A new setup address for a company** (G-COM-002-11 a): being built as its own change. After "confirm", or a lost answer, a company otherwise has no address and no button makes one.
+1. **FIX-COM-005 is DONE,** like FIX-COM-002 and FIX-COM-004.
+2. **A new setup address for a company** (G-COM-002-11 a): merged with #909.
 
 The pull request that completes the requirement gets its own independent review and `/security-review`. Whether a refund's short window is acceptable with real money (G-OPSW-008-6, Z-57) is decided before live keys; it does not hold this requirement, which is for test money.
 

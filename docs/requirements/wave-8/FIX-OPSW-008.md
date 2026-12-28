@@ -1,6 +1,6 @@
 # FIX-OPSW-008 - Payment/payout exception workbench
 
-**Status:** IN PROGRESS (screens and actions built on stubs, `docs/implementation/FIX-OPSW-008-plan.md` section 4b; waits for FIX-COM-002, 004 and 005 before it can be DONE)
+**Status:** DONE
 **Wave:** 8 - Operations Hardening
 **Sequence:** 26 of 30 (approved, founder round 23 (2026-11-27); see `docs/execution/wave-8/execution-sequence.md`). Waits for FIX-COM-002, 004, 005 (Wave 6). Required before real money (Wave 11), not before the Wave 8 exit (W8-C11).
 **Priority:** P1
@@ -76,8 +76,10 @@ None (client only; drafts and caches follow amendment A-43 and are non-authorita
 
 ## Acceptance Criteria
 
-- [ ] No screen control sets a financial state directly; every action is a server command.
-- [ ] While no money amount is named (OD-W8-04), money actions follow OD-W6-08 as decided in round 18 (test money only, a sign-in within 15 minutes, a reason and an audit record; server refusals shown); the screen assumes no second-person rule for money.
+- [x] No screen control sets a financial state directly; every action is a server command.
+- [x] While no money amount is named (OD-W8-04), money actions follow OD-W6-08 as decided in round 18 (test money only, a sign-in within 15 minutes, a reason and an audit record; server refusals shown); the screen assumes no second-person rule for money.
+
+Evidence, box by box: `docs/implementation/FIX-OPSW-008-plan.md`, section 5. DONE before the Staging proof follows the reading of OD-OPSW-006-01 (a part-owner, 2026-12-25); rule R-1 above still holds.
 
 ## Tests
 
@@ -101,4 +103,4 @@ Register: `docs/execution/wave-8/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the FIX-OPSW-001 and FIX-OPSW-005 records: plan recorded, independent review at tier HIGH (staff authority and protected data), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+As the FIX-OPSW-001 and FIX-OPSW-005 records: plan recorded, independent review at tier HIGH (staff authority and protected data), `/security-review` before ready, CI on the exact head, contracts and docs updated, completion record. DONE is set in the completing pull request (owner decision 2026-11-29).
