@@ -58,6 +58,7 @@ import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 
 /**
  * The scope screen (FIX-TECH-008). The job's scope as Service Execution holds it: the current
@@ -951,6 +952,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   /** The signed-in person as the server names them; the owner of this device's sends. */
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/scope';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -984,11 +986,15 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   }, []);
 
   /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
-  const showStored = useCallback(() => {
-    const now = held();
-    announce(now === undefined ? undefined : { kind: 'pending', intent: now });
-    reread();
-  }, [announce, held, reread]);
+  const showStored = useCallback(
+    (why: SendNoticeKind = 'elsewhere') => {
+      const now = held();
+      announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
+      say(why);
+      reread();
+    },
+    [announce, held, reread, say],
+  );
 
   /**
    * A send heard that the account is refused: nothing of the job stays on the page, and a read still
@@ -1014,6 +1020,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
       sendingRef.current = true;
       // shown at once, so an earlier answer is never left on the page while the person is read
       // again; a refusal drops it
+      clearNotice();
       announce({ kind: 'sending', action: intent.action });
       try {
         // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
@@ -1051,13 +1058,12 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
+          {
+            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
+            gone: showStored,
+          },
         );
         if (gate === undefined) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent
-        if (stillStored(held(), intent.idempotencyKey) === undefined) {
-          showStored();
-          return;
-        }
         const outcomeOf = await sendScopeIntent(api, gate.session, intent);
         // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
@@ -1106,7 +1112,19 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, requestId, store, announce, held, refused, reread, showStored],
+    [
+      api,
+      bound,
+      reporter,
+      requestId,
+      store,
+      announce,
+      held,
+      refused,
+      reread,
+      showStored,
+      clearNotice,
+    ],
   );
 
   useEffect(() => {
@@ -1302,6 +1320,11 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       store.resolve(requestId, mine.idempotencyKey);
+      if (store.holds(mine.idempotencyKey) !== false) {
+        // the device refused the removal: the send is still kept, and the page says so
+        showStored('kept');
+        return;
+      }
       if (mine.action === 'confirm' && draft.text.trim() === '') {
         const sent = mine.body as ConfirmBody;
         setDraft((current) => ({
@@ -1320,6 +1343,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
 
   return (
     <>
+      {sendNotice}
       <ScopeBody
         screen={screen}
         draft={draft}

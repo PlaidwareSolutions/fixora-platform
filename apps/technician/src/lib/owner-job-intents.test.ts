@@ -12,6 +12,14 @@ import { sendScopeChangeIntent } from './scope-change';
 import type { ScopeChangeIntent } from './scope-change-intents';
 import type { ScopeIntent } from './scope-intents';
 
+/** The device keeps the send throughout. */
+const kept = {
+  still: () => true,
+  gone: () => {
+    throw new Error('the send is still kept');
+  },
+};
+
 /**
  * G-OWNER-BIND-2: the four job-intent screens (findings, scope, scope change, parts) send a stored
  * key only through the owner gate. Driven here with each screen's REAL send helper on the REAL
@@ -212,14 +220,14 @@ const plain = {
 describe('G-OWNER-BIND-2: the job-intent refusal at the gate (before any send)', () => {
   it('another person: nothing allowed; the outcome is dropped, the screen loads and reads again', async () => {
     const w = world(A, false);
-    const gate = await ownerAllows(naming(B) as never, plain, A, 'c', w.refusal);
+    const gate = await ownerAllows(naming(B) as never, plain, A, 'c', w.refusal, kept);
     expect(gate).toBeUndefined();
     expect(w.log).toEqual(['forget', 'show:loading', 'reload']);
   });
 
   it('no answer before the send: nothing allowed; the outcome is dropped, the words kept, the ordinary error with its reference, no re-read', async () => {
     const w = world(A, false);
-    const gate = await ownerAllows(naming(null) as never, plain, A, 'c', w.refusal);
+    const gate = await ownerAllows(naming(null) as never, plain, A, 'c', w.refusal, kept);
     expect(gate).toBeUndefined();
     expect(w.log).toEqual(['clear', 'show:error']);
     expect(w.shown).toEqual([
@@ -229,7 +237,7 @@ describe('G-OWNER-BIND-2: the job-intent refusal at the gate (before any send)',
 
   it('the same person: a gate, nothing shown, nothing re-read', async () => {
     const w = world(A, false);
-    const gate = await ownerAllows(naming(A) as never, plain, A, 'c', w.refusal);
+    const gate = await ownerAllows(naming(A) as never, plain, A, 'c', w.refusal, kept);
     expect(gate).toBeDefined();
     expect(w.log).toEqual([]);
   });
@@ -287,7 +295,7 @@ describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read be
   it('expired, renewed, then the re-read fails: nothing allowed, the earlier words dropped, the ordinary error', async () => {
     const w = expiring({ ok: false, failure: OUTAGE });
     await w.session.restore();
-    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal);
+    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal, kept);
     expect(gate).toBeUndefined();
     expect(w.reads()).toBe(2);
     expect(w.restores()).toBe(2); // the page load, then the renewal
@@ -304,7 +312,7 @@ describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read be
       data: { user_id: A, memberships: [] },
     });
     await w.session.restore();
-    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal);
+    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal, kept);
     expect(gate).toBeDefined();
     expect(w.log).toEqual([]);
   });
@@ -313,10 +321,17 @@ describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read be
     const w = expiring({ ok: false, failure: OUTAGE });
     await w.session.restore();
     const seen: string[] = [];
-    const gate = await ownerAllows(w.api, w.session, A, 'c', {
-      other: () => seen.push('other'),
-      failed: (f) => seen.push(`failed:${f.correlationId}`),
-    });
+    const gate = await ownerAllows(
+      w.api,
+      w.session,
+      A,
+      'c',
+      {
+        other: () => seen.push('other'),
+        failed: (f) => seen.push(`failed:${f.correlationId}`),
+      },
+      kept,
+    );
     expect(gate).toBeUndefined();
     expect(seen).toEqual(['failed:ref-500']);
   });
@@ -325,7 +340,7 @@ describe('G-OWNER-BIND-2 second review MAJ-1: a renewal inside the owner read be
 describe.each(SENDS)('G-OWNER-BIND-2 on the real session controller: %s', (_, operation, send) => {
   async function gated(w: ReturnType<typeof world>) {
     await w.session.restore(); // signed in as A
-    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal);
+    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refusal, kept);
     if (gate === undefined) throw new Error('the gate refused the owner');
     return gate;
   }

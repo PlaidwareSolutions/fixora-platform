@@ -1294,6 +1294,9 @@ test.describe('the availability editor (OD-W4-11)', () => {
       shown: page.locator('[data-state="unconfirmed"]'),
       check: page.getByTestId('check'),
     });
+    // what was typed is not lost with the forgotten send: it is back in the editor, not saved
+    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-06T15:00');
+    await expect(page.getByLabel('Window 1 ends (UTC)')).toHaveValue('2030-01-06T19:00');
   });
 
   test('a half-filled row is not sent; a refusal reads neutrally and keeps what was typed; a conflict loads the server list', async ({

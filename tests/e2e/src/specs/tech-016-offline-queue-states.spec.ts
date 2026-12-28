@@ -10,6 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { deviceRefusesWrites, expectSaidStillKept } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -344,6 +345,42 @@ test('another tab forgot the queued finding and kept another one: "Forget it" on
   await expect(page.locator('main')).toContainText('Written in the other tab.');
   expect(await storedQueue(page)).toContain(other);
   expect(posts).toEqual([]);
+});
+
+test('"Forget it" on a queued finding when the device refuses the removal: the page says it is still kept', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mock(page);
+  await queuedOffline(page);
+  const kept = await storedQueue(page);
+  await deviceRefusesWrites(page);
+  await page.getByTestId('finding-forget').click();
+  await expectSaidStillKept(page);
+  await expect(page.getByTestId('finding-queued-text')).toHaveText(WORDS);
+  expect(await storedQueue(page)).toBe(kept);
+});
+
+test('a queued finding is forgotten in another tab while its replay waits to try again: it does not go out again', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const posts = findingPosts(page);
+  await mock(page, {
+    record: async (route) => {
+      await page.evaluate((key) => {
+        localStorage.setItem(key, JSON.stringify({ version: 1, operations: [] }));
+      }, QUEUE_KEY);
+      return answer(route, 503, error('SERVICE_UNAVAILABLE'));
+    },
+  });
+  await queuedOffline(page);
+  await page.context().setOffline(false);
+  await expect.poll(() => posts.length).toBe(1);
+  await page.waitForTimeout(2_500); // both retries would have gone out by now
+  expect(posts).toHaveLength(1);
 });
 
 test('a second person signed in on the device never sees or sends the first person’s queued finding', async ({

@@ -53,6 +53,7 @@ import { Sheet } from './sheet';
 import { StateView } from './state-view';
 import { TimeChoices } from './time-choices';
 import { NoOffer, START_PASSED, StartsPassed, windowRefusalText } from './visit-time';
+import { useSendNotice } from './send-notice';
 
 type Action = 'reschedule' | 'cancel' | 'en_route' | 'arrived';
 /** A stored intent of an appointment (the store also holds availability and profile intents). */
@@ -1144,6 +1145,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
    */
   const readingRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const [attempt, setAttempt] = useState(0);
   /** Each opening of the reschedule step; an older opening's times never fill a newer one. */
   const [openings] = useState(createOpenings);
@@ -1228,21 +1230,24 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
               startOver();
             },
           },
+          {
+            still: () =>
+              stillStored(store.get(appointment.id, intent.ownerId), intent.idempotencyKey) !==
+              undefined,
+            gone: () => {
+              // overtaken: the read under way shows what is kept
+              if (overtaken()) return;
+              say('elsewhere');
+              show({ phase: 'loading' });
+              startOver();
+            },
+          },
         );
         if (gate === undefined) return;
         // overtaken before anything went out: nothing is sent; the step is still kept, and the next
         // read of the visit offers to check it
         if (overtaken()) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent, and
-        // the visit is read again
-        if (
-          stillStored(store.get(appointment.id, intent.ownerId), intent.idempotencyKey) ===
-          undefined
-        ) {
-          show({ phase: 'loading' });
-          startOver();
-          return;
-        }
+        clearNotice();
         show({ phase: 'sending', appointment, action });
         let settled: Settled;
         let refusal: ReturnType<typeof accountRefusalOf>;
@@ -1349,7 +1354,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, refuse, show, startOver, store],
+    [api, bound, reporter, refuse, show, startOver, store, say, clearNotice],
   );
 
   // first load: read the appointment; a stored unresolved intent is shown as "not confirmed" and never resent by itself (D7)
@@ -1535,7 +1540,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           : stillStored(store.get(appointment.id, ownerRef.current), shownKey);
       if (appointment !== undefined && stored !== undefined && isAppointmentAction(stored.action)) {
         void run(appointment, stored.action, stored);
-      } else startOver();
+      } else {
+        if (appointment !== undefined && shownKey !== undefined && stored === undefined)
+          say('elsewhere');
+        startOver();
+      }
     },
     reload: () => {
       openings.close();
@@ -1545,6 +1554,15 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   };
 
   return (
-    <DetailBody detail={detail} area={area} trade={trade} handlers={handlers} focusRef={focusRef} />
+    <>
+      {sendNotice}
+      <DetailBody
+        detail={detail}
+        area={area}
+        trade={trade}
+        handlers={handlers}
+        focusRef={focusRef}
+      />
+    </>
   );
 }

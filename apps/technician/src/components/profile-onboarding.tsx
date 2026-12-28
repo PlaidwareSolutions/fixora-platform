@@ -281,6 +281,7 @@ export function ProfileOnboarding({
   onRefused,
   onSend,
   onOwnerChanged,
+  onSentElsewhere,
   onAccountRefused,
   cardFor,
 }: {
@@ -293,6 +294,8 @@ export function ProfileOnboarding({
   readonly onSend?: () => void;
   /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
   readonly onOwnerChanged?: () => void;
+  /** Another tab answered or forgot this step: the screen says so, over the state it reads again. */
+  readonly onSentElsewhere?: () => void;
   /** The account is refused, by the step or the check before it: no company is shown any more. */
   readonly onAccountRefused?: (refusal: AccountRefusal) => void;
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
@@ -347,16 +350,18 @@ export function ProfileOnboarding({
           intent.ownerId,
           createCorrelation().correlationId,
           stepRefusal(base, show, onOwnerChanged),
+          {
+            still: () =>
+              stillStored(store.get(intent.subjectId, ownerId), intent.idempotencyKey) !==
+              undefined,
+            gone: () => {
+              show({ base, sending: false });
+              onSentElsewhere?.();
+              onOwnerChanged?.();
+            },
+          },
         );
         if (gate === undefined) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent
-        if (
-          stillStored(store.get(intent.subjectId, ownerId), intent.idempotencyKey) === undefined
-        ) {
-          show({ base, sending: false });
-          onOwnerChanged?.();
-          return;
-        }
         onSend?.();
         show({ base, sending: true });
         const settled = settleStep(await sendStep(api, gate.session, id, intent));
@@ -416,7 +421,18 @@ export function ProfileOnboarding({
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, store, ownerId, show, onRefused, onSend, onOwnerChanged],
+    [
+      api,
+      bound,
+      reporter,
+      store,
+      ownerId,
+      show,
+      onRefused,
+      onSend,
+      onOwnerChanged,
+      onSentElsewhere,
+    ],
   );
 
   const focusKey = `${flow.base.kind}:${flow.notice?.kind ?? ''}:${String(flow.sending)}`;

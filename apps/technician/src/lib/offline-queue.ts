@@ -101,8 +101,13 @@ export interface OfflineQueue {
   /** The owner's entry for a job, if any. */
   get(subjectId: string, ownerId: string): OfflineOperation | undefined;
   enqueue(input: EnqueueInput): Enqueued;
-  /** Removes an entry: the server answered it definitively, or the person forgets it. */
+  /** Removes an entry the server answered definitively (never sent again by this tab, whatever the device does). */
   remove(operationId: string): void;
+  /**
+   * The person forgets an entry. False when the device did not let the app remove it: then nothing
+   * was changed, it is still kept and would still be sent.
+   */
+  forget(operationId: string): boolean;
   /** Whether any entry is stored, whoever's (decides whether the owner must be read at all). */
   hasAny(): boolean;
   /**
@@ -309,6 +314,26 @@ export function createOfflineQueue(
       if (!all.some((op) => op.operation_id === operationId)) return;
       save(all.filter((op) => op.operation_id !== operationId));
       notify();
+    },
+    forget(operationId: string) {
+      const keeps = (): boolean | undefined =>
+        storageHolds(storage, OFFLINE_QUEUE_STORAGE_KEY, operationId);
+      if (storage !== undefined && keeps() !== false) {
+        try {
+          const rest = parseAll(storage.getItem(OFFLINE_QUEUE_STORAGE_KEY)).filter(
+            (op) => op.operation_id !== operationId,
+          );
+          storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, serialise(rest));
+        } catch {
+          // refused: asked below whether it is still there
+        }
+        const still = keeps();
+        // a storage that cannot be read may still hold what this tab once saw there
+        if (still === true || (still === undefined && seen.has(operationId))) return false;
+      }
+      memory = memory.filter((op) => op.operation_id !== operationId);
+      notify();
+      return true;
     },
     hasAny() {
       // FIX-TECH-015 lead ruling (session A): kind-agnostic by construction. ANY stored entry counts,

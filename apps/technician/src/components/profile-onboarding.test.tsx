@@ -32,6 +32,7 @@ const offline = {
     get: () => undefined,
     enqueue: () => ({ kind: 'refused' }),
     remove: () => undefined,
+    forget: () => true,
     hasAny: () => false,
     hasReadable: () => false,
     subscribe: () => () => undefined,

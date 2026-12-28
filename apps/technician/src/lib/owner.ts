@@ -134,6 +134,17 @@ export interface OwnerGate {
   readonly stopped: () => boolean;
 }
 
+/**
+ * The stored send as this device keeps it. Another tab may answer, forget or replace it at any moment:
+ * while the person is read again, while the session is renewed, or while a retry waits.
+ */
+export interface KeptSend {
+  /** Whether the device still keeps this very send (`stillStored`): asked right before every attempt. */
+  readonly still: () => boolean;
+  /** It does not: nothing more goes out and nothing of an answer is used; the screen shows what is kept now. */
+  readonly gone: () => void;
+}
+
 /** The answer a dropped retry gives the send helper: not an expiry (so the session is left alone). */
 const DROPPED: ApiResult<never> = Object.freeze({
   ok: false,
@@ -144,7 +155,8 @@ const DROPPED: ApiResult<never> = Object.freeze({
  * The gate every send of a stored key goes through: a gate only when the server names the stored
  * entry's owner right now; otherwise the matching refusal runs and `undefined` is returned, so the
  * caller's only move is to return (nothing is sent). The gate's session re-checks the owner after
- * any renewal, before the helper's retry (G-OWNER-BIND-1).
+ * any renewal, before the helper's retry (G-OWNER-BIND-1). Every attempt, the first one, a retry and
+ * the one after a renewal, goes out only while the device still keeps this send (`KeptSend`).
  */
 export async function ownerAllows(
   api: Pick<ApiClient, 'call'>,
@@ -152,6 +164,7 @@ export async function ownerAllows(
   ownerId: string,
   correlationId: string,
   refuse: OwnerRefusal,
+  kept: KeptSend,
 ): Promise<OwnerGate | undefined> {
   // G-CMD-RETRY-PERSON-1: the owner read, its re-check and the send share ONE binding (the screen's
   // mount binding); once it is stale nothing is read or sent and no refusal runs
@@ -175,7 +188,11 @@ export async function ownerAllows(
     else refuse.failed(who.failure);
   }
   if (who.kind !== 'same') return undefined;
-  let stop: Exclude<OwnerCheck, { kind: 'same' }> | undefined;
+  if (!kept.still()) {
+    kept.gone();
+    return undefined;
+  }
+  let stop: Exclude<OwnerCheck, { kind: 'same' }> | { readonly kind: 'gone' } | undefined;
   const bound: BoundSession = {
     withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> => {
       let renewed = false;
@@ -191,6 +208,11 @@ export async function ownerAllows(
           }
         }
         renewed = true;
+        // the last thing before the request, with nothing awaited in between
+        if (!kept.still()) {
+          stop = { kind: 'gone' };
+          return DROPPED as unknown as T;
+        }
         return call();
       }, isExpired);
     },
@@ -203,7 +225,8 @@ export async function ownerAllows(
       // G-CMD-RETRY-PERSON-1: the person may have changed: nothing of the answer is used
       if (!run.current()) return true;
       if (stop === undefined) return false;
-      if (stop.kind === 'other') refuse.other(stop.ownerId);
+      if (stop.kind === 'gone') kept.gone();
+      else if (stop.kind === 'other') refuse.other(stop.ownerId);
       else (refuse.failedAfterRenewal ?? refuse.failed)(stop.failure);
       return true;
     },

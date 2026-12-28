@@ -34,6 +34,7 @@ import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 import { TimeRange } from './time-range';
+import { useSendNotice } from './send-notice';
 
 /** What the last save attempt came to; the screen never claims more than the code proves. */
 export type Notice =
@@ -394,6 +395,13 @@ export function unsentStage(
   return same ? undefined : 'entry_unsent';
 }
 
+/** The windows of a kept save, as the editor shows them. */
+const rowsOf = (payload: ActionIntent['payload']): readonly DraftRow[] =>
+  (bodyOf(payload)?.windows ?? []).map((w) => ({
+    start: toUtcInput(w.starts_at),
+    end: toUtcInput(w.ends_at),
+  }));
+
 /** One technician's editor: read, edit, send with a stored key, pending until the server confirms. */
 export function AvailabilityEditor({
   technicianId,
@@ -421,6 +429,9 @@ export function AvailabilityEditor({
   const sendingRef = useRef(false);
   const viewRef = useRef<AvailabilityView | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
+  /** The windows of a save forgotten in another tab: typed here, so they stay on the page after the re-read. */
+  const droppedRef = useRef<readonly DraftRow[]>(undefined);
   const route = '/availability';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
   useHoldsUnsent(route, unsentStage(editor, view, draft));
@@ -455,13 +466,18 @@ export function AvailabilityEditor({
           intent.ownerId,
           createCorrelation().correlationId,
           saveRefusal(show, onOwnerChanged),
+          {
+            still: () =>
+              stillStored(store.get(technicianId, ownerId), intent.idempotencyKey) !== undefined,
+            gone: () => {
+              droppedRef.current = rowsOf(intent.payload);
+              say('elsewhere');
+              setAttempt((n) => n + 1);
+            },
+          },
         );
         if (gate === undefined) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent
-        if (stillStored(store.get(technicianId, ownerId), intent.idempotencyKey) === undefined) {
-          setAttempt((n) => n + 1);
-          return;
-        }
+        clearNotice();
         show({ phase: 'sending' });
         const outcome = await sendAvailability(api, gate.session, technicianId, intent);
         const settled: SaveSettled = settleSave(outcome);
@@ -517,7 +533,19 @@ export function AvailabilityEditor({
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged],
+    [
+      api,
+      bound,
+      reporter,
+      show,
+      store,
+      technicianId,
+      ownerId,
+      adopt,
+      onOwnerChanged,
+      say,
+      clearNotice,
+    ],
   );
 
   useEffect(() => {
@@ -539,13 +567,14 @@ export function AvailabilityEditor({
       // a stored unresolved save is shown as "not confirmed" and never resent by itself (D7)
       const stored = store.get(technicianId, ownerId);
       const body = stored?.action === 'availability' ? bodyOf(stored.payload) : undefined;
+      const dropped = droppedRef.current;
+      droppedRef.current = undefined;
       if (stored !== undefined && body !== undefined) {
-        setDraft(
-          body.windows.map((w) => ({ start: toUtcInput(w.starts_at), end: toUtcInput(w.ends_at) })),
-        );
+        setDraft(rowsOf(stored.payload));
         show({ phase: 'unconfirmed', sendKey: stored.idempotencyKey, initial: true });
       } else {
         if (stored !== undefined) store.resolve(technicianId, ownerId, stored.idempotencyKey);
+        if (dropped !== undefined) setDraft(dropped);
         show({ phase: 'ready' });
       }
     })();
@@ -602,7 +631,14 @@ export function AvailabilityEditor({
       const shownKey = editor.phase === 'unconfirmed' ? editor.sendKey : undefined;
       const stored = stillStored(store.get(technicianId, ownerId), shownKey);
       if (stored?.action === 'availability') void run(stored);
-      else setAttempt((n) => n + 1);
+      else {
+        if (shownKey !== undefined) {
+          // what was typed is still in the editor: it stays there after the re-read
+          droppedRef.current = draft;
+          say('elsewhere');
+        }
+        setAttempt((n) => n + 1);
+      }
     },
     reload: () => {
       show({ phase: 'loading' });
@@ -611,7 +647,16 @@ export function AvailabilityEditor({
   };
 
   return (
-    <EditorBody editor={editor} view={view} draft={draft} handlers={handlers} focusRef={focusRef} />
+    <>
+      {sendNotice}
+      <EditorBody
+        editor={editor}
+        view={view}
+        draft={draft}
+        handlers={handlers}
+        focusRef={focusRef}
+      />
+    </>
   );
 }
 

@@ -37,6 +37,8 @@ export function storageHolds(
 export interface SendMemory<T extends Send> {
   /** Keeps a send just begun, after the device was asked to store it. */
   keep(subject: string, send: T): void;
+  /** A send just read from the device: remembered, should the device refuse the next read. */
+  note(subject: string, send: T): void;
   /** The copy, unless the device kept that send and no longer holds it. */
   get(subject: string): T | undefined;
   delete(subject: string): void;
@@ -51,6 +53,10 @@ export function createSendMemory<T extends Send>(
   return Object.freeze({
     keep(subject: string, send: T) {
       copies.set(subject, { send, stored: holds(send.idempotencyKey) === true });
+    },
+    note(subject: string, send: T) {
+      // a send the device never kept lives only here: it is not replaced
+      if (copies.get(subject)?.stored !== false) copies.set(subject, { send, stored: true });
     },
     get(subject: string) {
       const copy = copies.get(subject);

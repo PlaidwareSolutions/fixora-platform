@@ -10,7 +10,13 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectOldScreenHarmless } from '../harness/other-tab.js';
+import {
+  anotherTab,
+  deviceRefusesWrites,
+  expectOldScreenHarmless,
+  expectSaidElsewhere,
+  expectSaidStillKept,
+} from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -467,6 +473,45 @@ test.describe('Findings (mocked states)', () => {
       check: page.getByTestId('finding-check'),
       forget: page.getByTestId('finding-forget'),
     });
+  });
+
+  test('the send is forgotten in another tab while a retry waits: it does not go out again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    await mock(page, {
+      record: async (route) => {
+        await anotherTab(page, INTENTS_KEY, 'forgot');
+        return answer(route, 503, error('SERVICE_UNAVAILABLE'));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expectSaidElsewhere(page);
+    await page.waitForTimeout(2_500); // both retries would have gone out by now
+    expect(posts).toHaveLength(1);
+    await expect(page.getByTestId('finding-sent-text')).toHaveCount(0);
+    // the words are still in the form
+    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+  });
+
+  test('"Forget it" on a device that refuses the removal: the page says it is still kept', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-sent-text')).toBeVisible();
+    await deviceRefusesWrites(page);
+    await page.getByTestId('finding-forget').click();
+    await expectSaidStillKept(page);
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await checkAccessibility();
   });
 
   test('"Forget it on this device" removes the stored send and gives the text back to the form', async ({

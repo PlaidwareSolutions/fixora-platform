@@ -10,6 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { anotherTab, expectSaidElsewhere } from '../harness/other-tab.js';
 
 /**
  * FIX-TECH-001 in the browser. The sign-in, the signed-out redirect, the unregistered state and the
@@ -491,6 +492,44 @@ test('profile start: no answer is not final, and "Try again" sends the same key'
   await page.getByTestId('profile-again').click();
   await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
   expect(new Set(sent.map((s) => s.key)).size).toBe(1);
+});
+
+test('profile start: the step is forgotten in another tab while Fixora is asked who is signed in: it is not sent', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  let tapped = false;
+  await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    if (tapped) {
+      tapped = false;
+      await anotherTab(page, 'fixora.technician.action-intents.v1', 'forgot');
+    }
+    return answer(route, 200, memberships);
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  const sent = await mockSteps(page, {
+    start: (route) => answer(route, 200, slotRecord('PROFILE_STARTED', 2)),
+  });
+  await page.goto('/home');
+  const start = page.getByRole('button', { name: 'Start your technician profile' });
+  await expect(start).toBeVisible();
+  tapped = true;
+  await start.click();
+  await expectSaidElsewhere(page);
+  await page.waitForTimeout(700); // a send would have gone out by now
+  expect(sent).toHaveLength(0);
+  // the step is still offered, and a new tap sends it
+  await start.click();
+  await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
+  await expect(page.getByTestId('send-notice')).toHaveCount(0);
+  expect(sent).toHaveLength(1);
 });
 
 test('G-OWNER-BIND-1: the profile start answers 401 and the renewal lands on another person: exactly one POST', async ({

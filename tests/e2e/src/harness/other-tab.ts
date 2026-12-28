@@ -41,6 +41,29 @@ const keptKeys = (page: Page, storageKey: string): Promise<string[]> =>
     storageKey,
   );
 
+/** The page says that the send was answered or forgotten in another tab, and the focus is there. */
+export async function expectSaidElsewhere(page: Page): Promise<void> {
+  const notice = page.getByTestId('send-notice');
+  await expect(notice).toContainText('answered or forgotten in another tab');
+  await expect(notice).toBeFocused();
+}
+
+/** From now on this device lets the app read what it keeps, and change nothing of it. */
+export async function deviceRefusesWrites(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+}
+
+/** "Forget it" was refused by the device: the page says the send is still kept, and it is. */
+export async function expectSaidStillKept(page: Page): Promise<void> {
+  const notice = page.getByTestId('send-notice');
+  await expect(notice).toContainText('it is still kept here');
+  await expect(notice).toBeFocused();
+}
+
 /**
  * The page shows a send with no answer. In another tab it was forgotten and another one sent, then
  * that one was forgotten too: the buttons of the old page send and remove nothing of it.
@@ -65,16 +88,19 @@ export async function expectOldScreenHarmless(args: {
   await page.waitForTimeout(700); // a send would have gone out by now
   expect(sent.length).toBe(before);
   await expect(shown).toBeVisible();
+  await expectSaidElsewhere(page);
   if (forget !== undefined) {
     await anotherTab(page, storageKey, { key: third });
     await forget.click();
     await page.waitForTimeout(700);
     expect(await keptKeys(page, storageKey)).toEqual([third]);
     await expect(shown).toBeVisible();
+    await expectSaidElsewhere(page);
   }
   await anotherTab(page, storageKey, 'forgot');
   await check.click();
   await expect(shown).toHaveCount(0);
+  await expectSaidElsewhere(page);
   await page.waitForTimeout(700);
   expect(sent.length).toBe(before);
 }

@@ -260,7 +260,10 @@ export function createActionIntentStore(
   const find = (subjectId: string, ownerId: OwnerId): ActionIntent | undefined => {
     if (!known(ownerId)) return undefined;
     const stored = ownEntries(ownerId).find((i) => i.subjectId === subjectId);
-    if (stored !== undefined) return stored;
+    if (stored !== undefined) {
+      memory.note(subjectId, stored);
+      return stored;
+    }
     const kept = memory.get(subjectId);
     if (kept !== undefined && now() - kept.createdAt > ACTION_INTENT_MAX_AGE_MS) {
       memory.delete(subjectId);

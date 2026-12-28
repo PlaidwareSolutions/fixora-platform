@@ -42,6 +42,7 @@ import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 
 /**
  * The tasks screen (FIX-TECH-022). "Tasks recorded on this job" lists every task as the server holds
@@ -578,6 +579,7 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
   const viewRef = useRef<TasksView | undefined>(undefined);
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/tasks';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -612,11 +614,15 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
   }, []);
 
   /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
-  const showStored = useCallback(() => {
-    const now = held();
-    announce(now === undefined ? undefined : { kind: 'pending', intent: now });
-    reread();
-  }, [announce, held, reread]);
+  const showStored = useCallback(
+    (why: SendNoticeKind = 'elsewhere') => {
+      const now = held();
+      announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
+      say(why);
+      reread();
+    },
+    [announce, held, reread, say],
+  );
 
   /**
    * A send heard that the account is refused: nothing of the job stays on the page, and a read still
@@ -638,6 +644,7 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
     async (intent: TaskIntent) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
+      clearNotice();
       announce({ kind: 'sending' });
       try {
         // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
@@ -672,13 +679,12 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
+          {
+            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
+            gone: showStored,
+          },
         );
         if (allowed === undefined) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent
-        if (stillStored(held(), intent.idempotencyKey) === undefined) {
-          showStored();
-          return;
-        }
         const outcomeOf = await sendTask(api, allowed.session, intent);
         const settled = settleTask(outcomeOf);
         // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
@@ -709,7 +715,19 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, requestId, store, announce, held, refused, reread, showStored],
+    [
+      api,
+      bound,
+      reporter,
+      requestId,
+      store,
+      announce,
+      held,
+      refused,
+      reread,
+      showStored,
+      clearNotice,
+    ],
   );
 
   useEffect(() => {
@@ -855,6 +873,11 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       store.resolve(requestId, mine.idempotencyKey);
+      if (store.holds(mine.idempotencyKey) !== false) {
+        // the device refused the removal: the send is still kept, and the page says so
+        showStored('kept');
+        return;
+      }
       if (isEmptyDraft(draft)) setDraft(mine.body.description);
       announce(undefined);
       reread();
@@ -866,17 +889,20 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
   };
 
   return (
-    <TasksBody
-      screen={screen}
-      draft={draft}
-      outcome={outcome}
-      handlers={handlers}
-      requestId={requestId}
-      problem={problem}
-      focusRef={focusRef}
-      inputRef={inputRef}
-      refreshing={refreshing}
-      rereadFailed={rereadFailed}
-    />
+    <>
+      {sendNotice}
+      <TasksBody
+        screen={screen}
+        draft={draft}
+        outcome={outcome}
+        handlers={handlers}
+        requestId={requestId}
+        problem={problem}
+        focusRef={focusRef}
+        inputRef={inputRef}
+        refreshing={refreshing}
+        rereadFailed={rereadFailed}
+      />
+    </>
   );
 }

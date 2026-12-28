@@ -39,6 +39,7 @@ import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
 import { TimeChoices } from './time-choices';
+import { useSendNotice } from './send-notice';
 
 export interface SentWindow {
   readonly startsAt: string;
@@ -949,6 +950,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   /** A refusal that returns the person to the choice: shown as the form's notice on the next load. */
   const noticeRef = useRef<ScheduleSettled | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const route = '/jobs/[requestId]/visit-time';
 
   const show = useCallback((next: Visit) => {
@@ -984,16 +986,19 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
               setAttempt((n) => n + 1);
             },
           },
+          {
+            still: () =>
+              stillStored(store.get(requestId, intent.ownerId), intent.idempotencyKey) !==
+              undefined,
+            gone: () => {
+              say('elsewhere');
+              show({ phase: 'loading' });
+              setAttempt((n) => n + 1);
+            },
+          },
         );
         if (gate === undefined) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent
-        if (
-          stillStored(store.get(requestId, intent.ownerId), intent.idempotencyKey) === undefined
-        ) {
-          show({ phase: 'loading' });
-          setAttempt((n) => n + 1);
-          return;
-        }
+        clearNotice();
         show({ phase: 'sending', zone, sent });
         const settled = settleSchedule(await sendSchedule(api, gate.session, requestId, intent));
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
@@ -1049,7 +1054,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, requestId, show, store],
+    [api, bound, reporter, requestId, show, store, say, clearNotice],
   );
 
   // load: the job from the caller's own list, a stored intent first (never resent by itself), then availability
@@ -1195,11 +1200,22 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     check: () => {
       const stored = stillStored(store.get(requestId, ownerRef.current), shownKey);
       if (stored?.action === 'schedule') void run(stored);
-      else setAttempt((n) => n + 1);
+      else {
+        if (shownKey !== undefined) say('elsewhere');
+        show({ phase: 'loading' });
+        setAttempt((n) => n + 1);
+      }
     },
     // review 5b: the person may drop a send whose job is gone; it undoes nothing on the server
     forget: () => {
-      if (shownKey !== undefined) store.resolve(requestId, ownerRef.current, shownKey);
+      if (shownKey !== undefined) {
+        if (stillStored(store.get(requestId, ownerRef.current), shownKey) === undefined)
+          say('elsewhere');
+        else {
+          store.resolve(requestId, ownerRef.current, shownKey);
+          if (store.holds(shownKey) !== false) say('kept');
+        }
+      }
       show({ phase: 'loading' });
       setAttempt((n) => n + 1);
     },
@@ -1209,5 +1225,10 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     },
   };
 
-  return <VisitBody visit={visit} handlers={handlers} focusRef={focusRef} />;
+  return (
+    <>
+      {sendNotice}
+      <VisitBody visit={visit} handlers={handlers} focusRef={focusRef} />
+    </>
+  );
 }

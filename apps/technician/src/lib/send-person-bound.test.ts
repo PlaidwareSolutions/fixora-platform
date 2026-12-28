@@ -44,6 +44,14 @@ import { sendScopeChangeIntent } from './scope-change';
 import { isExpiredAnswer } from './use-load';
 import { sendSchedule } from './visit-time';
 
+/** The device keeps the send throughout. */
+const kept = {
+  still: () => true,
+  gone: () => {
+    throw new Error('the send is still kept');
+  },
+};
+
 /**
  * G-CMD-RETRY-PERSON-1, technician half (FIX-TECH-CMD-RETRY-PERSON plan sections 0 and 3), on the
  * REAL session controller: a send whose first attempt answers 503 is never retried under another
@@ -399,10 +407,17 @@ describe('G-CMD-RETRY-PERSON-1: one binding per mounted screen, tap or round', (
     const bound = w.session.bind();
     await change('sign_out_then_b', w.session, w.idp);
     const refused: string[] = [];
-    const gate = await ownerAllows(w.backend.api, bound, A, 'c', {
-      other: (id) => refused.push(`other:${id}`),
-      failed: () => refused.push('failed'),
-    });
+    const gate = await ownerAllows(
+      w.backend.api,
+      bound,
+      A,
+      'c',
+      {
+        other: (id) => refused.push(`other:${id}`),
+        failed: () => refused.push('failed'),
+      },
+      kept,
+    );
     expect(gate).toBeUndefined();
     expect(refused).toEqual([]);
   });
@@ -412,10 +427,17 @@ describe('G-CMD-RETRY-PERSON-1: one binding per mounted screen, tap or round', (
       const w = await signedInAsA();
       const bound = w.session.bind();
       const refused: string[] = [];
-      const gate = await ownerAllows(w.backend.api, bound, A, 'c', {
-        other: (id) => refused.push(`other:${id}`),
-        failed: () => refused.push('failed'),
-      });
+      const gate = await ownerAllows(
+        w.backend.api,
+        bound,
+        A,
+        'c',
+        {
+          other: (id) => refused.push(`other:${id}`),
+          failed: () => refused.push('failed'),
+        },
+        kept,
+      );
       if (gate === undefined) throw new Error('the gate refused A');
       const outcome = await sendFinding(w.backend.api, gate.session, job('record', FINDING), {
         sleep: () => change(kind, w.session, w.idp),
@@ -429,10 +451,17 @@ describe('G-CMD-RETRY-PERSON-1: one binding per mounted screen, tap or round', (
 
     it(`the owner gate: ${kind} between the owner read and the send: NO request, stopped()`, async () => {
       const w = await signedInAsA();
-      const gate = await ownerAllows(w.backend.api, w.session.bind(), A, 'c', {
-        other: () => undefined,
-        failed: () => undefined,
-      });
+      const gate = await ownerAllows(
+        w.backend.api,
+        w.session.bind(),
+        A,
+        'c',
+        {
+          other: () => undefined,
+          failed: () => undefined,
+        },
+        kept,
+      );
       if (gate === undefined) throw new Error('the gate refused A');
       await change(kind, w.session, w.idp);
       const outcome = await sendFinding(w.backend.api, gate.session, job('record', FINDING), {});
@@ -444,10 +473,17 @@ describe('G-CMD-RETRY-PERSON-1: one binding per mounted screen, tap or round', (
 
   it('the owner gate on the same person through a renewal during the wait: retried, not stopped', async () => {
     const w = await signedInAsA();
-    const gate = await ownerAllows(w.backend.api, w.session.bind(), A, 'c', {
-      other: () => undefined,
-      failed: () => undefined,
-    });
+    const gate = await ownerAllows(
+      w.backend.api,
+      w.session.bind(),
+      A,
+      'c',
+      {
+        other: () => undefined,
+        failed: () => undefined,
+      },
+      kept,
+    );
     if (gate === undefined) throw new Error('the gate refused A');
     await sendFinding(w.backend.api, gate.session, job('record', FINDING), {
       sleep: () => change('renewal_same', w.session, w.idp),

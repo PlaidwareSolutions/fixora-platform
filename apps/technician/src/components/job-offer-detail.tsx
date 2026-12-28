@@ -41,6 +41,7 @@ import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { Sheet } from './sheet';
 import { StateView } from './state-view';
+import { useSendNotice } from './send-notice';
 
 /** The detail screen's whole state: a function of what the server said, plus what is in flight. */
 export type Detail =
@@ -602,6 +603,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   /** FIX-TECH-016 review MINOR-2: refusals counted, so a repeated one is announced and focused again. */
   const refusalsRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const [attempt, setAttempt] = useState(0);
   const route = '/offers/[offerId]';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -638,15 +640,18 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
               setAttempt((n) => n + 1);
             },
           },
+          {
+            still: () =>
+              stillStored(store.get(offer.id, intent.ownerId), intent.idempotencyKey) !== undefined,
+            gone: () => {
+              say('elsewhere');
+              show({ phase: 'loading' });
+              setAttempt((n) => n + 1);
+            },
+          },
         );
         if (gate === undefined) return;
-        // forgotten or replaced in another tab while the offer or the person was read: nothing is
-        // sent, and the screen is read again
-        if (stillStored(store.get(offer.id, intent.ownerId), intent.idempotencyKey) === undefined) {
-          show({ phase: 'loading' });
-          setAttempt((n) => n + 1);
-          return;
-        }
+        clearNotice();
         show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'
@@ -680,7 +685,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, show, store],
+    [api, bound, reporter, show, store, say, clearNotice],
   );
 
   // first load: read the offer, then reconcile a stored intent against it (D6.4)
@@ -855,6 +860,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           ? undefined
           : stillStored(store.get(offer.id, ownerRef.current), shownKey);
       if (offer === undefined || stored === undefined || sendingRef.current) {
+        if (offer !== undefined && shownKey !== undefined && stored === undefined) say('elsewhere');
         setAttempt((n) => n + 1);
         return;
       }
@@ -914,5 +920,10 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     },
   };
 
-  return <DetailBody detail={detail} nowMs={nowMs} handlers={handlers} focusRef={focusRef} />;
+  return (
+    <>
+      {sendNotice}
+      <DetailBody detail={detail} nowMs={nowMs} handlers={handlers} focusRef={focusRef} />
+    </>
+  );
 }

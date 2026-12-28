@@ -264,14 +264,28 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       if (!same()) break;
       // FIX-TECH-015 review m3: a page whose build was replaced mid-round sends nothing more
       if (options.mayContinue?.() === false) break;
-      const outcome = await sendFinding(
-        guarded,
-        round,
-        findingIntentOf(operation),
-        options.command,
-      );
+      // asked before every attempt, retries and the one after a renewal included: another tab may have
+      // sent or forgotten it since, and it never goes out then
+      const sent = { elsewhere: false };
+      const kept: Caller = {
+        call: ((name: string, input: { readonly correlationId?: string }) => {
+          if (queue.get(operation.subject_id, ownerId)?.operation_id === operation.operation_id)
+            return (guarded.call as (o: string, i: unknown) => Promise<unknown>)(name, input);
+          sent.elsewhere = true;
+          return Promise.resolve({
+            ok: false,
+            failure: { kind: 'aborted', correlationId: input.correlationId ?? '' },
+          });
+        }) as Caller['call'],
+      };
+      const outcome = await sendFinding(kept, round, findingIntentOf(operation), options.command);
       // the session changed during the send: nothing of the answer is applied or kept
       if (!same()) break;
+      if (sent.elsewhere) {
+        // not this tab's to tell: whoever sent or forgot it was told
+        if (tries.delete(operation.operation_id)) changed();
+        continue;
+      }
       const settled = settleFinding(outcome);
       const replay = classifyReplay(settled);
       const route = '/jobs/[requestId]/findings';

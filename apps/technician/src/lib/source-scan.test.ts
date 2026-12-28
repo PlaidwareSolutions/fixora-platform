@@ -1632,6 +1632,18 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     }
   });
 
+  it('every gate asks whether the device still keeps the send it is about to make', () => {
+    const gated = files.filter(
+      (file) => file !== join(SRC, 'lib/owner.ts') && /\bownerAllows\(/.test(code(file)),
+    );
+    expect(gated).toHaveLength(10);
+    for (const file of gated) {
+      expect(code(file), file).toMatch(
+        /still: \(\) =>\s*stillStored\([\s\S]{1,80}?, intent\.idempotencyKey\) !==\s*undefined,\s*gone: /,
+      );
+    }
+  });
+
   it('G-OWNER-BIND-1: every gated send goes out on gate.session and its answer is used only after gate.stopped()', () => {
     const sends: Record<string, readonly string[]> = {
       'components/appointment-detail.tsx': ['sendReschedule', 'sendCancel', 'sendProgress'],
@@ -1686,7 +1698,7 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
       // one gate per screen, on the stored entry's own owner, with the shared refusal
       expect(text.match(/const gate = await ownerAllows\(/g), name).toHaveLength(1);
       expect(text, name).toMatch(
-        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\);\s*if \(gate === undefined\) return;/,
+        /const gate = await ownerAllows\(\s*api,\s*bound,\s*intent\.ownerId,\s*createCorrelation\(\)\.correlationId,\s*refusal,\s*\{\s*still: \(\) => stillStored\(held\(\), intent\.idempotencyKey\) !== undefined,\s*gone: showStored,\s*\},?\s*\);\s*if \(gate === undefined\) return;/,
       );
       expect(text, name).toMatch(/const refusal = jobSendRefusal\(\{/);
       const gate = text.search(/const gate = await ownerAllows\(/);
@@ -1895,7 +1907,11 @@ describe('G-CMD-RETRY-PERSON-1: every send is bound to the person of its mounted
       /const same = \(\): boolean => round\.current\(\) && session\.getState\(\)\.status === 'signed_in';/,
     );
     expect(run).not.toMatch(/epoch/);
-    expect(run).toMatch(/sendFinding\(\s*guarded,\s*round,/);
+    // each attempt first asks the queue whether the finding is still kept, then goes through `guarded`
+    expect(run).toMatch(/sendFinding\(\s*kept,\s*round,/);
+    expect(run).toMatch(
+      /const kept: Caller = \{[\s\S]*?=== operation\.operation_id\)\s*return \(guarded\.call/,
+    );
     expect(replay).toMatch(
       /if \(!round\.current\(\)\) return undefined;\s*const answer = await round\.withRenewal\(/,
     );

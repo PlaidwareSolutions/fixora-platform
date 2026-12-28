@@ -160,7 +160,10 @@ export function createIntentStore(
   const find = (offerId: string, ownerId: OwnerId): PendingIntent | undefined => {
     if (!known(ownerId)) return undefined;
     const stored = ownEntries(ownerId).find((i) => i.offerId === offerId);
-    if (stored !== undefined) return stored;
+    if (stored !== undefined) {
+      memory.note(offerId, stored);
+      return stored;
+    }
     const kept = memory.get(offerId);
     // the memory copy ages like a stored one (the server forgets the key at 30 days either way)
     if (kept !== undefined && now() - kept.createdAt > INTENT_MAX_AGE_MS) {

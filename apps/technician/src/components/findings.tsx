@@ -51,6 +51,7 @@ import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 
 /**
  * The findings screen (FIX-TECH-007). Two regions that never mix (invariant 1): "Your findings", the
@@ -902,6 +903,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   /** Review M1: the signed-in person as the server names them; the owner of this device's sends. */
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const route = '/jobs/[requestId]/findings';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -959,13 +961,18 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   }, []);
 
   /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
-  const showStored = useCallback(() => {
-    const waiting = queuedOp();
-    const now = held();
-    if (waiting !== undefined) announce({ kind: 'queued', operation: waiting });
-    else announce(now === undefined ? undefined : { kind: 'pending', intent: now });
-    reread();
-  }, [announce, held, queuedOp, reread]);
+  const showStored = useCallback(
+    (why: SendNoticeKind = 'elsewhere') => {
+      const waiting = queuedOp();
+      const now = held();
+      if (waiting !== undefined) announce({ kind: 'queued', operation: waiting, initial: true });
+      else
+        announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
+      say(why);
+      reread();
+    },
+    [announce, held, queuedOp, reread, say],
+  );
 
   /**
    * A send heard that the account is refused: nothing of the job stays on the page (the brief goes with
@@ -1017,6 +1024,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       sendingRef.current = true;
       // shown at once, so an earlier answer is never left on the page while the person is read
       // again; a refusal drops it
+      clearNotice();
       announce({ kind: 'sending', action: intent.action });
       try {
         // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
@@ -1051,13 +1059,12 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
+          {
+            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
+            gone: showStored,
+          },
         );
         if (gate === undefined) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent
-        if (stillStored(held(), intent.idempotencyKey) === undefined) {
-          showStored();
-          return;
-        }
         if (intent.action === 'accept') {
           // the lead ruling on G-TECH-007-1: the same discipline as a finding (stored key and body)
           const acceptance = await sendAccept(api, gate.session, intent);
@@ -1118,7 +1125,19 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, requestId, store, announce, held, refused, reread, showStored],
+    [
+      api,
+      bound,
+      reporter,
+      requestId,
+      store,
+      announce,
+      held,
+      refused,
+      reread,
+      showStored,
+      clearNotice,
+    ],
   );
 
   useEffect(() => {
@@ -1308,6 +1327,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           payload: body,
         });
         if (queued.kind === 'refused') return;
+        clearNotice();
         if (queued.kind === 'queued') {
           reporter.report({
             kind: 'funnel',
@@ -1367,7 +1387,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       unsent.release();
       const kept = queuedOp();
       if (kept !== undefined && kept.operation_id === shownQueued) {
-        offline.queue.remove(kept.operation_id);
+        if (!offline.queue.forget(kept.operation_id)) {
+          // the device refused the removal: it is still kept and would still be sent
+          showStored('kept');
+          return;
+        }
         if (draft.text.trim() === '') setDraft(draftOfQueued(kept));
         announce(undefined);
         reread();
@@ -1379,6 +1403,11 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       store.resolve(requestId, mine.idempotencyKey);
+      if (store.holds(mine.idempotencyKey) !== false) {
+        // the device refused the removal: the send is still kept, and the page says so
+        showStored('kept');
+        return;
+      }
       if (mine.action === 'record' && draft.text.trim() === '') {
         setDraft({ text: (mine.body as FindingBody).description, correcting: null });
       }
@@ -1403,6 +1432,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   const shown = besideBrief(screen, brief.result);
   return (
     <>
+      {sendNotice}
       <FindingsBody
         screen={shown}
         draft={draft}

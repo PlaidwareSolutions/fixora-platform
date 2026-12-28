@@ -9,7 +9,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
-import { expectOldScreenHarmless } from '../harness/other-tab.js';
+import { anotherTab, expectOldScreenHarmless, expectSaidElsewhere } from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
 /**
@@ -678,6 +678,28 @@ test.describe('G-OWNER-BIND-2: the person is read again right before a stored sc
     await expect(page.getByTestId('scope-result')).toHaveCount(0);
     await expect(page.locator('main')).not.toContainText(WORDS);
     expect((await stored(page)) ?? '').not.toContain(WORDS);
+  });
+
+  test('the send answers 401 and another tab forgets it during the renewal: it does not go out again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = scopePosts(page);
+    await mock(page, {
+      memberships: membershipsOf(() => PERSON_A),
+      confirm: async (route) => {
+        await anotherTab(page, INTENTS_KEY, 'forgot');
+        return answer(route, 401, error('AUTH_CREDENTIAL_EXPIRED'));
+      },
+    });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expectSaidElsewhere(page);
+    await page.waitForTimeout(1_500);
+    expect(posts).toHaveLength(1);
+    await expect(page.getByTestId('scope-input')).toHaveValue(WORDS);
+    await expect(page.locator('[data-state="session_expired"]')).toHaveCount(0);
   });
 
   test('G-OWNER-BIND-2: the send answers 401 and the renewal lands on another person: the retry is NOT sent (one POST)', async ({

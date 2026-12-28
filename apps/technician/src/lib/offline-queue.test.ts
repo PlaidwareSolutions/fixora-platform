@@ -303,6 +303,48 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     expect(one.hasAny()).toBe(true);
   });
 
+  it('forget: true only once the device keeps it no more; a refused removal changes nothing', () => {
+    const storage = memoryStorage();
+    const device = { refuses: false, unreadable: false };
+    const guarded = {
+      ...storage,
+      getItem: (key: string) => {
+        if (device.unreadable) throw new Error('SecurityError');
+        return storage.getItem(key);
+      },
+      setItem: (key: string, next: string) => {
+        if (device.refuses) throw new Error('QuotaExceededError');
+        storage.setItem(key, next);
+      },
+    };
+    const generateId = ids();
+    const queue = createOfflineQueue(guarded, { now: () => T0, generateId });
+    const first = queue.enqueue(input());
+    if (first.kind !== 'queued') throw new Error('expected queued');
+    let heard = 0;
+    queue.subscribe(() => {
+      heard += 1;
+    });
+    device.refuses = true;
+    expect(queue.forget(first.operation.operation_id)).toBe(false);
+    expect([heard, queue.list(A)]).toEqual([0, [first.operation]]);
+    // one this device never kept is only here, so it can always be forgotten
+    const second = queue.enqueue(input({ subjectId: OTHER_REQUEST }));
+    if (second.kind !== 'queued') throw new Error('expected queued');
+    expect(queue.forget(second.operation.operation_id)).toBe(true);
+    expect(queue.list(A)).toEqual([first.operation]);
+    // a storage that cannot be read may still hold it
+    device.refuses = false;
+    device.unreadable = true;
+    expect(queue.forget(first.operation.operation_id)).toBe(false);
+    device.unreadable = false;
+    expect(queue.forget(first.operation.operation_id)).toBe(true);
+    expect(queue.list(A)).toEqual([]);
+    expect(createOfflineQueue(storage).list(A)).toEqual([]);
+    // already gone: nothing is kept
+    expect(queue.forget(first.operation.operation_id)).toBe(true);
+  });
+
   it('with no storage the queue lives in memory and still keeps its rules', () => {
     const queue = createOfflineQueue(undefined, { now: () => T0, generateId: ids() });
     expect(queue.enqueue(input()).kind).toBe('queued');

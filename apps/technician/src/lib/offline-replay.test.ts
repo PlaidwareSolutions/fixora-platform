@@ -623,3 +623,49 @@ describe('FIX-TECH-017 S-6: the log of answers the Sync Center lists (memory onl
     expect(replayer.knownOwner()).toBe(B);
   });
 });
+
+describe('a finding another tab sent or forgot during a round', () => {
+  /** The queue of a round whose first send gets no answer; `during` runs as that send is on its way. */
+  const forgottenDuring = async (attempts: number, sends: ApiResult<unknown>[]) => {
+    let forget = (): void => undefined;
+    const world = setup(sends, {
+      attempts,
+      onFind: () => {
+        forget();
+        forget = () => undefined;
+      },
+    });
+    const first = enqueue(world.queue);
+    const second = enqueue(world.queue, OTHER_REQUEST);
+    forget = () => {
+      world.queue.remove(first.operation_id);
+    };
+    const heard: ReplayResult[] = [];
+    world.replayer.onResult((result) => heard.push(result));
+    const results = await world.replayer.replay();
+    return { ...world, first, second, heard, results };
+  };
+
+  it('is not sent again by a retry, is not reported, and the next one still goes out', async () => {
+    const saved = ok({ work_order: { id: WORK_ORDER } });
+    const w = await forgottenDuring(3, [offline, saved, saved]);
+    expect(w.finds().map((s) => s.input.idempotencyKey)).toEqual([
+      w.first.operation_id,
+      w.second.operation_id,
+    ]);
+    expect(w.heard.map((r) => r.operationId)).toEqual([w.second.operation_id]);
+    expect(w.results.map((r) => r.replay)).toEqual(['COMMITTED']);
+    expect(w.replayer.answers().map((a) => a.operationId)).toEqual([w.second.operation_id]);
+    expect(w.replayer.lastTry(w.first.operation_id)).toBeUndefined();
+    expect(w.queue.hasAny()).toBe(false);
+  });
+
+  it('an answer that came anyway is still told: it is what Fixora did', async () => {
+    const saved = ok({ work_order: { id: WORK_ORDER } });
+    const w = await forgottenDuring(3, [saved, saved]);
+    expect(w.results.map((r) => r.operationId)).toEqual([
+      w.first.operation_id,
+      w.second.operation_id,
+    ]);
+  });
+});

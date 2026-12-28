@@ -5,6 +5,14 @@ import { ownerAllows } from '../lib/owner';
 import { type Editor, saveRefusal } from './availability';
 import { type Flow, stepRefusal } from './profile-onboarding';
 
+/** The device keeps the send throughout. */
+const kept = {
+  still: () => true,
+  gone: () => {
+    throw new Error('the send is still kept');
+  },
+};
+
 /**
  * FIX-TECH-OWNER-BIND second review MINOR-1: the availability editor and profile onboarding take
  * their owner from the context read, so a different person at a send must make them read the
@@ -69,6 +77,7 @@ describe('the availability editor at a send', () => {
           changed += 1;
         },
       ),
+      kept,
     );
     expect(allowed).toBe(false);
     expect(changed).toBe(1);
@@ -89,6 +98,7 @@ describe('the availability editor at a send', () => {
           changed += 1;
         },
       ),
+      kept,
     );
     expect(allowed).toBe(false);
     expect(changed).toBe(0);
@@ -109,6 +119,7 @@ describe('the availability editor at a send', () => {
           changed += 1;
         },
       ),
+      kept,
     );
     expect([allowed, changed, shown]).toEqual([true, 0, []]);
   });
@@ -132,6 +143,7 @@ describe('profile onboarding at a send', () => {
           changed += 1;
         },
       ),
+      kept,
     );
     expect(allowed).toBe(false);
     expect(changed).toBe(1);
@@ -146,6 +158,7 @@ describe('profile onboarding at a send', () => {
       A,
       'c',
       stepRefusal(base, (next) => shown.push(next), undefined),
+      kept,
     );
     expect(allowed).toBe(false);
     expect(shown).toEqual([

@@ -120,6 +120,18 @@ describe.each(Object.entries(STORES))('two tabs of one device: %s', (_name, open
     expect(one.get()).toBe(key);
     expect(one.begin()).toBe(key);
   });
+
+  it('a send read after a reload is not lost while the storage cannot be read, and not brought back', () => {
+    const storage = device();
+    const key = open(storage).begin() ?? '';
+    const reloaded = open(storage);
+    expect(reloaded.get()).toBe(key);
+    storage.state.unreadable = true;
+    expect(reloaded.get()).toBe(key);
+    storage.state.unreadable = false;
+    open(storage).forget(key);
+    expect(reloaded.get()).toBeUndefined();
+  });
 });
 
 describe('a button means the send its screen shows', () => {

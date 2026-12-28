@@ -188,7 +188,10 @@ export function createJobIntentStore<Action extends string, Body>(
   };
   const find = (subjectId: string, ownerId: string): Intent | undefined => {
     const stored = ownEntries(ownerId).find((i) => i.subjectId === subjectId);
-    if (stored !== undefined) return stored;
+    if (stored !== undefined) {
+      memory.note(subjectId, stored);
+      return stored;
+    }
     const kept = memory.get(subjectId);
     if (kept !== undefined && now() - kept.createdAt > JOB_INTENT_MAX_AGE_MS) {
       memory.delete(subjectId);

@@ -55,6 +55,7 @@ import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
+import { type SendNoticeKind, useSendNotice } from './send-notice';
 
 /**
  * The parts screen (FIX-TECH-011). "Parts recorded on this job" lists every part as the server holds
@@ -1185,6 +1186,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   const draftRef = useRef<Draft>(EMPTY_DRAFT);
   const ownerRef = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
+  const { node: sendNotice, say, clear: clearNotice } = useSendNotice();
   const inputRef = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   const route = '/jobs/[requestId]/parts';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
@@ -1223,11 +1225,15 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   }, []);
 
   /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
-  const showStored = useCallback(() => {
-    const now = held();
-    announce(now === undefined ? undefined : { kind: 'pending', intent: now });
-    reread();
-  }, [announce, held, reread]);
+  const showStored = useCallback(
+    (why: SendNoticeKind = 'elsewhere') => {
+      const now = held();
+      announce(now === undefined ? undefined : { kind: 'pending', intent: now, initial: true });
+      say(why);
+      reread();
+    },
+    [announce, held, reread, say],
+  );
 
   /**
    * A send heard that the account is refused: nothing of the job stays on the page, and a read still
@@ -1252,6 +1258,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
       sendingRef.current = true;
       // shown at once, so an earlier answer is never left on the page while the person is read
       // again; a refusal drops it
+      clearNotice();
       announce({ kind: 'sending' });
       try {
         // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
@@ -1287,13 +1294,12 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
           intent.ownerId,
           createCorrelation().correlationId,
           refusal,
+          {
+            still: () => stillStored(held(), intent.idempotencyKey) !== undefined,
+            gone: showStored,
+          },
         );
         if (gate === undefined) return;
-        // forgotten or replaced in another tab while the person was read again: nothing is sent
-        if (stillStored(held(), intent.idempotencyKey) === undefined) {
-          showStored();
-          return;
-        }
         const outcomeOf = await sendPart(api, gate.session, intent);
         // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
@@ -1327,7 +1333,19 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, requestId, store, announce, held, refused, reread, showStored],
+    [
+      api,
+      bound,
+      reporter,
+      requestId,
+      store,
+      announce,
+      held,
+      refused,
+      reread,
+      showStored,
+      clearNotice,
+    ],
   );
 
   useEffect(() => {
@@ -1538,6 +1556,11 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
         return;
       }
       store.resolve(requestId, mine.idempotencyKey);
+      if (store.holds(mine.idempotencyKey) !== false) {
+        // the device refused the removal: the send is still kept, and the page says so
+        showStored('kept');
+        return;
+      }
       if (isEmptyDraft(draft)) {
         // review m3: a forgotten correction comes back as the correction (the re-read drops the
         // target if the server no longer offers it)
@@ -1553,18 +1576,21 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
   };
 
   return (
-    <PartsBody
-      screen={screen}
-      draft={draft}
-      outcome={outcome}
-      handlers={handlers}
-      requestId={requestId}
-      problems={problems}
-      focusRef={focusRef}
-      inputRef={inputRef}
-      refreshing={refreshing}
-      rereadFailed={rereadFailed}
-      gone={gone}
-    />
+    <>
+      {sendNotice}
+      <PartsBody
+        screen={screen}
+        draft={draft}
+        outcome={outcome}
+        handlers={handlers}
+        requestId={requestId}
+        problems={problems}
+        focusRef={focusRef}
+        inputRef={inputRef}
+        refreshing={refreshing}
+        rereadFailed={rereadFailed}
+        gone={gone}
+      />
+    </>
   );
 }
