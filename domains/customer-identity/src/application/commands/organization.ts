@@ -207,8 +207,9 @@ const ACCEPTANCE_REASON = 'Accepted an organization invitation.';
  * `AcceptOrganizationInvitation`: the signed-in, verified person who holds the link. The link
  * proves possession only; the account decides who accepts, and a doubtful account (pending,
  * suspended, closed, erased) is refused. A malformed, unknown, used, expired or revoked secret is
- * the one refusal `IDENTITY_INVITATION_NOT_VALID`; the membership, the roles, the audit rows and the
- * events are written in this transaction.
+ * the one refusal `IDENTITY_INVITATION_NOT_VALID`, and so is an invitation the person issued
+ * themselves (OD-SEC-H-S1-01); the membership, the roles, the audit rows and the events are written
+ * in this transaction.
  */
 export function acceptOrganizationInvitation(
   runtime: CommandRuntime,

@@ -1,5 +1,5 @@
 import { WORK_ORDER_STATES_KNOWN } from '@fixora/domain-commerce/application';
-import { WORK_ORDER_STATES } from '@fixora/domain-service-execution';
+import { WORK_ORDER_STATES, WORK_STARTS } from '@fixora/domain-service-execution';
 import { money } from '@fixora/money';
 import { describe, expect, test } from 'vitest';
 
@@ -14,11 +14,12 @@ import {
  * to Commerce as the facade returns it (it dropped it before), with the price `Money` unchanged.
  */
 describe('createApprovedScopeAdapter', () => {
-  const view = (workOrderState: string) => ({
+  const view = (workOrderState: string, workStart = 'STARTED') => ({
     workOrderId: '11111111-1111-4111-8111-111111111111',
     serviceRequestId: '22222222-2222-4222-8222-222222222222',
     assignmentId: '44444444-4444-4444-8444-444444444444',
     workOrderState,
+    workStart,
     current: {
       scopeVersionId: '33333333-3333-4333-8333-333333333333',
       versionNumber: 1,
@@ -35,6 +36,17 @@ describe('createApprovedScopeAdapter', () => {
     expect(read?.workOrderState).toBe(state);
     expect(read?.assignmentId).toBe('44444444-4444-4444-8444-444444444444');
     expect(read?.current?.total).toEqual(money(12_550n, 'USD'));
+  });
+
+  // G-FUL-002-1 step 2: never turned into a yes or a no here
+  test.each(WORK_STARTS)('carries whether work had started: %s', async (workStart) => {
+    const adapter = createApprovedScopeAdapter({
+      getApprovedScopeVersion: () => Promise.resolve(view('CANCELLED', workStart) as never),
+    });
+    expect(await adapter.approvedScope('11111111-1111-4111-8111-111111111111')).toMatchObject({
+      workOrderState: 'CANCELLED',
+      workStart,
+    });
   });
 
   test('an unknown work order stays undefined', async () => {

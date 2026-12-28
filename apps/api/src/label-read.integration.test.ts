@@ -601,6 +601,7 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
       // the second check waits just long enough for the reader's own limit to end after the deadline;
       // the rest of the deadline, 7.5 s, is room for the other checks on a slow machine
       const wait = DEADLINE_MS - READER_LIMIT_MS + 500;
+      const before = await everyRow(a());
       const { consent } = a().diagnosis;
       const read = consent.readMediaConsent.bind(consent);
       let checks = 0;
@@ -619,6 +620,15 @@ describe('FIX-DIAG-013: reading an equipment label over HTTP', () => {
         slow.mockRestore();
       }
       expect(sent).toHaveLength(1);
+      // the app has its answer at the deadline, the read writes its rows after that: this test ends
+      // when they are there, or the next one counts them as its own
+      await expect
+        .poll(async () => changed(before, await everyRow(a())), SLOW)
+        .toEqual({
+          'platform.audit_events': 1,
+          'diagnosis.label_read_calls': 1,
+          'diagnosis.ai_provider_calls': 1,
+        });
     });
 
     test('the connection drops after the photo is sent: one reader call, and the call is counted', async () => {

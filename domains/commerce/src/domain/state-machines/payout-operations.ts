@@ -71,6 +71,7 @@ export interface PayoutEligibilityFacts {
   /** Commerce's own records of the payout's payment. */
   readonly paymentRecords: {
     readonly payment: Payment;
+    /** The refunds that took money or may still take it: not one that provably took none (G-COM-005-28). */
     readonly refunds: readonly Refund[];
     readonly disputes: readonly Dispute[];
     /**

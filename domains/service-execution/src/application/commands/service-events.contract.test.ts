@@ -71,6 +71,7 @@ const workOrder = (state: WorkOrder['state']): WorkOrder => ({
   technicianId: id(7),
   state,
   stateChangedAt: T,
+  workStart: 'NOT_STARTED',
   version: 4,
   createdAt: T,
   updatedAt: T,

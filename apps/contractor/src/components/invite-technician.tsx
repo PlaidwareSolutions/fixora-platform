@@ -96,6 +96,9 @@ export function LinkPanel({
         has it can join your company as a technician until it expires on{' '}
         {minuteText(Date.parse(expiresAt))}.
       </p>
+      <p data-testid="own-link">
+        You made this link, so you cannot use it yourself. It works for somebody else.
+      </p>
       <label htmlFor="invitation-link">Invitation link</label>
       <div className="copy-field">
         <input

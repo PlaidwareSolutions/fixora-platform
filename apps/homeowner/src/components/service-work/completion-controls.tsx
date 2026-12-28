@@ -37,9 +37,10 @@ export const IDS = Object.freeze({
   notice: 'completion-action-notice',
 });
 
+/** Always beside words, so it flows with them (FIX-HO-020). */
 function Support() {
   return (
-    <Link href={ROUTES.support} data-testid="completion-support">
+    <Link className="in-text" href={ROUTES.support} data-testid="completion-support">
       {SIGNOFF_WORDS.support}
     </Link>
   );

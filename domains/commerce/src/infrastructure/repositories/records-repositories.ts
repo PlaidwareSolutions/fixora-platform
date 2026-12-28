@@ -377,6 +377,38 @@ export function createReconciliationRepository(): ReconciliationRepository {
       return rows[0]?.found === true;
     },
 
+    async closedRefundItem(tx: Transaction, paymentId, userId) {
+      const operation = 'closedRefundItem';
+      assertTransaction(tx, operation);
+      assertThat(isUuid(paymentId), operation, 'paymentId', 'a lowercase uuid');
+      assertThat(isUuid(userId), operation, 'userId', 'a lowercase uuid');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+             SELECT 1 FROM commerce.provider_call_intents r
+               LEFT JOIN commerce.reconciliation_item_operations o ON o.operation_id = r.operation_id
+               JOIN commerce.reconciliation_items i
+                 ON i.id IN (r.reconciliation_item_id, o.reconciliation_item_id)
+              WHERE r.payment_id = $1 AND r.refund_id IS NOT NULL AND i.resolved_by_user_id = $2
+                AND i.kind IN ('PROVIDER_ANSWER_CONFLICT', 'CONFIRMATION_REQUIRED')
+           ) OR EXISTS (
+             SELECT 1 FROM commerce.provider_event_facts f
+               JOIN commerce.provider_events e ON e.id = f.provider_event_id
+               JOIN commerce.payments p ON p.id = $1 AND p.provider = e.provider
+               LEFT JOIN commerce.provider_event_fact_sweeps s
+                 ON s.provider_event_id = f.provider_event_id
+               JOIN commerce.reconciliation_items i
+                 ON i.id = coalesce(s.reconciliation_item_id, f.reconciliation_item_id)
+              WHERE i.kind = 'UNMATCHED_REFUND' AND i.resolved_by_user_id = $2
+                AND ${UNPLACED_REFUND_REPORT}
+                AND EXISTS (
+                  SELECT 1 FROM commerce.refunds held
+                   WHERE held.payment_id = p.id AND held.requested_at <= i.resolved_at)
+           ) AS found`,
+        [paymentId, userId],
+      );
+      return rows[0]?.found === true;
+    },
+
     async closedItemOfOperation(tx: Transaction, operationId, userId) {
       const operation = 'closedItemOfOperation';
       assertTransaction(tx, operation);
@@ -676,6 +708,13 @@ const UNJOINED_DISPUTES = `FROM commerce.provider_event_facts f
   LEFT JOIN commerce.provider_event_fact_sweeps s ON s.provider_event_id = f.provider_event_id
   WHERE s.provider_event_id IS NULL AND ${NAMES_A_CHARGE} AND f.recorded_at < $1
     AND NOT ${CAPTURE_RECORDED}`;
+
+/** `f` with its sweep `s`: a refund reported as anything but declined, of no request Fixora knows. */
+const UNPLACED_REFUND_REPORT = `f.subject = 'REFUND' AND f.outcome <> 'DECLINED'
+              AND NOT EXISTS (
+                SELECT 1 FROM commerce.provider_call_intents known
+                 WHERE known.operation_id IN
+                   (f.ask_operation_id, f.echoed_operation_id, s.restored_operation_id))`;
 
 /** The captures whose charge a dispute's webhook named, of the same provider. */
 const DISPUTE_OF_CAPTURE = `commerce.payment_captures c
@@ -1294,6 +1333,26 @@ export function createProviderEventRepository(): ProviderEventRepository {
         [input.provider, input.providerReference],
       );
       return rows[0]?.operation_id;
+    },
+
+    async hasUnplacedRefundReport(tx: Transaction, provider) {
+      const operation = 'hasUnplacedRefundReport';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+             LEFT JOIN commerce.provider_event_fact_sweeps s
+               ON s.provider_event_id = f.provider_event_id
+             LEFT JOIN commerce.reconciliation_items item
+               ON item.id = coalesce(s.reconciliation_item_id, f.reconciliation_item_id)
+            WHERE e.provider = $1 AND ${UNPLACED_REFUND_REPORT}
+              AND item.status IS DISTINCT FROM 'RESOLVED'
+         ) AS found`,
+        [provider],
+      );
+      return rows[0]?.found === true;
     },
 
     async findRefundRequestOfReference(tx: Transaction, input) {
