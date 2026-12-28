@@ -56,7 +56,7 @@ export function sh(command, args, options = {}) {
   return {
     status: result.error === undefined ? status : status || 1,
     stdout: result.stdout ?? '',
-    stderr: result.stderr ?? (result.error ? String(result.error.message) : ''),
+    stderr: result.stderr || (result.error ? String(result.error.message) : ''),
   };
 }
 

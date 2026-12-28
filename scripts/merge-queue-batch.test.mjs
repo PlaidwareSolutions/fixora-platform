@@ -14,7 +14,7 @@ import {
   migrationVersions,
   parseBatchBody,
 } from './merge-queue-batch.mjs';
-import { REPORT_PATH } from './merge-queue-resolve.mjs';
+import { REPORT_PATH, sh } from './merge-queue-resolve.mjs';
 
 /** A stand-in for reconcile: keeps the first side of each hunk; fails if it sees the token. */
 const FAKE_RECONCILE = `
@@ -140,6 +140,19 @@ describe('buildBatch', () => {
     const out = await call(s, [1, 5, 2]);
     assert.equal(out.built, false);
     assert.match(out.reason, /#5 holds symbolic links/);
+  });
+
+  test('a member whose files could not be listed is retried, never taken as free of links', async () => {
+    const s = setup();
+    const out = await call(s, [1, 5, 2], {
+      run: (command, args, options) =>
+        args.includes('ls-tree') && args.includes('-r')
+          ? { status: 1, stdout: '', stderr: 'cut off' }
+          : sh(command, args, options),
+    });
+    assert.equal(out.built, false);
+    assert.equal(out.retry, true);
+    assert.match(out.reason, /could not be listed/);
   });
 
   test('a member or main that moved is retried; bad names are refused before git runs', async () => {

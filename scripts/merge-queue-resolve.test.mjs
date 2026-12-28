@@ -248,7 +248,9 @@ describe('sh', () => {
   test('a command cut off is a failure, also when it ends with 0', () => {
     const stubborn = `process.on('SIGTERM', () => {});
       process.stdout.write('x'.repeat(5000), () => setTimeout(() => process.exit(0), 200));`;
-    assert.notEqual(sh(process.execPath, ['-e', stubborn], { maxBuffer: 1000 }).status, 0);
+    const out = sh(process.execPath, ['-e', stubborn], { maxBuffer: 1000 });
+    assert.notEqual(out.status, 0);
+    assert.match(out.stderr, /ENOBUFS/);
     assert.notEqual(sh('no-such-command-here', []).status, 0);
   });
 });

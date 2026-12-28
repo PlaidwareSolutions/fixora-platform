@@ -353,7 +353,7 @@ export function sync(root, options = {}) {
   return { changed: text !== before, base: metrics.base.sha, done: metrics.totals.done };
 }
 
-function tryGitShow(root, spec) {
+export function tryGitShow(root, spec) {
   try {
     return execFileSync('git', ['show', spec], {
       cwd: root,
