@@ -8,6 +8,7 @@ import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
+import { useHoldJobSteps } from '../lib/job-steps-hold';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
 import { ROUTES, partsPath, scopePath } from '../lib/routes';
@@ -446,6 +447,7 @@ export function TasksBody({
   readonly rereadFailed?: boolean;
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
+  useHoldJobSteps(busy);
   const reread = busy ? null : (
     <div className="actions">
       <button type="button" className="quiet" onClick={handlers.reload} data-testid="tasks-refresh">
