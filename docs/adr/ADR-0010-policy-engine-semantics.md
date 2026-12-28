@@ -115,9 +115,11 @@ Option A. **Supersession:** this ADR refines and supersedes the single-chain rea
 - **Contract:** both sources pass the port-level `PolicySource` suite; the two event schemas carry policy, version, scope and window; replay of stored decisions gives the same outcome and reason codes (PE-24); every policy-context schema allows only identifier, enumerated, numeric, boolean and date values and no property on a personal-data list (name, email, phone, address, free text) (PE-25).
 - **Architecture:** existing rules keep other domains out of `risk` repositories and tables. New checks: no migration, seed or script inserts into `risk` policy tables (PE-21); only lifecycle command modules import the policy-version write repository (PE-12); `ARCH_POLICY_PURITY`: modules under `domains/*/src/policies/` reference no `Date`, `Math.random`, `crypto`, `performance` or `process` and import only `@fixora/platform-policy`, `@fixora/shared-types` and sibling policy modules (PE-23); a committed snapshot of each declared policy's name, owner, parameters, reasons and a SHA-256 of its module source fails CI when an existing entry changes or disappears (PE-17); the ADR-0011 port-graph check shows no Trust & Risk port to Home Intelligence or Marketplace & Supply (PE-3, PE-15).
 
-## Amendment, 2026-12-28 (proposed: versions for one trade, where the policy says so; C-10)
+## Amendment, 2026-12-28 (versions for one trade, where the policy says so; C-10)
 
-**Status of this amendment:** Proposed. It becomes Accepted when an owner confirms it. Source: the founder direction of 2026-12-28, point 6 ("Minimum job prices and payment processing thresholds must be configurable by trade and market"). The text above is unchanged and reads together with this note.
+**Status of this amendment:** Accepted for the direction only: a part-owner directed on 2026-12-28 (point 6) that "minimum job prices and payment processing thresholds must be configurable by trade and market". The text above is unchanged and reads together with this note.
+
+**What the direction does not say, and engineering chose (open to an owner's change):** a policy takes no trade unless it is declared so; a retired trade keeps its versions for jobs already booked; two versions of which neither is more specific cannot both be active (PE-7, unchanged). Every amount stays open.
 
 **What was already there.** PE-1 names the trade as the second dimension, PE-5 ranks it, and PE-7 compares it. Only PE-2 kept it closed until Marketplace & Supply publishes `Trade`, and said that opening it amends this ADR. Supply has published trades since FIX-SUP-006.
 

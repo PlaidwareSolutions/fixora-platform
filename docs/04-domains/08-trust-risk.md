@@ -614,7 +614,7 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 # Amendment 2026-12-28: C-10 (a policy version for one trade)
 
-Recorded under the proposed amendment of ADR-0010 of the same date (founder direction of 2026-12-28, point 6). The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
+Recorded under the amendment of ADR-0010 of the same date (founder direction of 2026-12-28, point 6). The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission.
 
 - **`CreatePolicyVersion` (section 7).** The scope may name one trade beside its geography node, for a policy declared with `tradeScopes`. Every other policy refuses it with `POLICY_SCOPE_INVALID`.
 - **Resolution and conflicts.** ADR-0010 PE-4, PE-5 and PE-7 as written; stored versions now can have a trade.

@@ -10,7 +10,7 @@ Staff can already set a minimum price for a place, for example a market. Now the
 
 | # | Decision | Why |
 | --- | --- | --- |
-| D-1 | The trade is a scope of the policy version (ADR-0010 PE-1, PE-2), not a parameter in its values | One minimum has one approval, one window and one history, as today. ADR-0010 planned it; the amendment is "Proposed" in this change |
+| D-1 | The trade is a scope of the policy version (ADR-0010 PE-1, PE-2), not a parameter in its values | One minimum has one approval, one window and one history, as today. ADR-0010 planned it; the amendment is accepted for the direction of 2026-12-28 only; amounts stay open |
 | D-2 | A policy takes trades only when it is declared with `tradeScopes: true`; only `service.minimum-job-price` is | A policy whose callers pass no trade would hold a version that never applies |
 | D-3 | The stored value is Supply's trade id. The route refuses an unknown or retired trade; the price check finds the id of a retired trade too | A code can be typed wrongly. A job that is booked keeps its trade |
 | D-4 | Order: trade and place, then the place for every trade. Where neither of two versions is more specific, Trust & Risk refuses to activate the second (PE-7) | "The most specific value wins", without a guess |

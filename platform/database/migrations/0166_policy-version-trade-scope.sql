@@ -1,6 +1,6 @@
 -- owner: trust-risk
 --
--- C-10 (founder direction 6 of 2026-12-28; ADR-0010 PE-2, proposed amendment): a policy version may be
+-- C-10 (founder direction 6 of 2026-12-28; ADR-0010 PE-2 as amended): a policy version may be
 -- for one trade. The column exists since 0010 with a rule that it is always null; this drops that rule
 -- and nothing else. The scope of a version stays immutable, and the exclusivity trigger of 0010 already
 -- compares the trade. Every stored version keeps null: every trade. Whether a policy takes a trade is
