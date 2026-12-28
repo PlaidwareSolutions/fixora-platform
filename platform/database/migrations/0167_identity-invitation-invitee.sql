@@ -1,4 +1,4 @@
--- 0166_identity-invitation-invitee.sql (company invitation for one person)
+-- 0167_identity-invitation-invitee.sql (company invitation for one person)
 -- owner: customer-identity
 --
 -- Whom an organization invitation is for (plan docs/implementation/company-invitation-invitee-plan.md).

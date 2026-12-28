@@ -14,7 +14,7 @@
 | CI-2 | The letters A to Z compare without their case; nothing else is changed | Exact spelling: a person typed the address. Folding every letter: two different addresses could become one |
 | CI-3 | Anybody else gets the one refusal of an unusable link (`IDENTITY_INVITATION_NOT_VALID`), after the same reads. Nothing is written, and the invited person can still accept | A message of its own: it would say that the link is good and for somebody else |
 | CI-4 | The check comes before "you already belong to this company" | After it: the answer would tell a member something about a link that is not theirs |
-| CI-5 | An invitation made before migration `0166` (a provisional number) is for nobody and is not accepted. It ends by its own expiry. The company's page and the Operations page say that a new invitation is needed | Accepting it on the old terms until it expires |
+| CI-5 | An invitation made before migration `0167` (a provisional number) is for nobody and is not accepted. It ends by its own expiry. The company's page and the Operations page say that a new invitation is needed | Accepting it on the old terms until it expires |
 | CI-6 | `invited_email` is optional in the contract and refused by the server when it is missing (`IDENTITY_REQUEST_INVALID`) | Required in the contract: a breaking change under the contract rules |
 | CI-7 | The address is in no log, event, audit row, error or stored answer. It is left out of the stored fingerprint of the request (`privateBodyFields`) and of the hash in the staff script's record, because both could be guessed from. A repeated key with another address therefore answers the first invitation | Keeping it in the fingerprint |
 
