@@ -1069,3 +1069,36 @@ test('a case emptied while it was being sent is not sent without its own confirm
   await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
   expect(submits(seen)).toBe(0);
 });
+
+test('a removed file leaves the memory of the page', async ({ page, signInAs }) => {
+  const { caseId } = await ready(signInAs);
+  await page.addInitScript(() => {
+    const held: WeakRef<File>[] = [];
+    (window as unknown as { __held: WeakRef<File>[] }).__held = held;
+    document.addEventListener(
+      'change',
+      (event) => {
+        const files = event.target instanceof HTMLInputElement ? event.target.files : null;
+        for (const chosen of Array.from(files ?? [])) held.push(new WeakRef(chosen));
+      },
+      true,
+    );
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const alive = async (): Promise<boolean[]> => {
+    await page.requestGC();
+    return page.evaluate(() =>
+      (window as unknown as { __held: WeakRef<File>[] }).__held.map(
+        (ref) => ref.deref() !== undefined,
+      ),
+    );
+  };
+  const input = page.getByLabel('Choose photos or video');
+  const picture = { name: 'a.png', mimeType: 'image/png', buffer: await photo(page) };
+  await input.setInputFiles([picture, { ...picture, name: 'b.png' }]);
+  await expect(page.getByTestId('asset')).toHaveCount(2);
+  expect(await alive()).toEqual([true, true]);
+  await page.getByRole('button', { name: 'Remove Photo 1' }).click();
+  await expect(page.getByTestId('asset')).toHaveCount(1);
+  await expect.poll(alive).toEqual([false, true]);
+});

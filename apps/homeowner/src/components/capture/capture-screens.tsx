@@ -64,8 +64,11 @@ import { type FileStage, FileWindow } from './file-preview';
 
 interface Item {
   readonly id: string;
-  blob: Blob;
-  handle: UploadHandle;
+  /** The file and its upload; let go of once the file was removed. */
+  blob: Blob | undefined;
+  handle: UploadHandle | undefined;
+  kind: keyof typeof LABEL;
+  size: number;
   state: MediaState;
   progress: number | undefined;
   reason: FailureReason | undefined;
@@ -446,7 +449,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 
   const upload = async (item: Item): Promise<boolean> => {
     patch(item.id, { reason: undefined, retryable: false, progress: 0 });
-    const run = item.handle.run();
+    const run = item.handle?.run();
+    if (run === undefined) return false;
     item.work = run;
     const result = await run;
     if (!alive()) return false;
@@ -464,7 +468,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       return true;
     }
     patch(item.id, {
-      state: item.handle.state,
+      state: item.handle?.state ?? 'FAILED',
       reason: result.reason,
       retryable: result.retryable,
     });
@@ -520,7 +524,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     if (!verdict.ok) return refusalText(verdict.reason);
     // a new handle, and a new local name for its keys: the file before it was never sent
     itemCounter.current += 1;
-    patch(id, { blob, handle: handleFor(id, blob, verdict.contentType) });
+    patch(id, {
+      blob,
+      handle: handleFor(id, blob, verdict.contentType),
+      kind: previewKind(blob.type),
+      size: blob.size,
+    });
     return undefined;
   };
 
@@ -543,6 +552,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       id,
       blob,
       handle,
+      kind: previewKind(blob.type),
+      size: blob.size,
       state: 'SELECTED_OR_CAPTURED',
       progress: undefined,
       reason: undefined,
@@ -607,6 +618,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       type,
       maxSeconds: limits.max_duration_seconds,
       onDone: (blob) => {
+        recordingRef.current = undefined; // it holds the recording as well
         if (!alive()) return;
         closeCamera();
         addBlob(blob);
@@ -644,6 +656,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       type,
       maxSeconds: limits.max_duration_seconds,
       onDone: (blob) => {
+        narrationRecording.current = undefined;
         stopStream(narrationStream.current);
         narrationStream.current = undefined;
         if (!alive()) return;
@@ -751,23 +764,14 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   };
 
   /**
-   * Lets go of a removed file, so its picture does not stay in the memory of the page (D12). It
-   * stays known only while the server may hold it: then a later send shows it first.
+   * Lets go of a removed file, so its picture does not stay in the memory of the page (D12). Only
+   * the server's name for it stays: a send must still find out that the removal came too late.
    */
   const forget = async (item: Item): Promise<void> => {
-    if (item.work !== undefined) {
-      await item.work;
-      const fresh = alive() ? await refreshCase() : undefined;
-      if (
-        fresh === undefined ||
-        item.state !== 'REMOVED' ||
-        fresh.media.some((asset) => asset.verified && asset.asset_id === item.removedAsset)
-      ) {
-        return;
-      }
-    }
-    itemsRef.current = itemsRef.current.filter((entry) => entry !== item);
-    setItems(itemsRef.current);
+    await item.work;
+    if (item.state !== 'REMOVED') return;
+    item.blob = undefined;
+    item.handle = undefined;
   };
 
   const withdraw = async (): Promise<void> => {
@@ -785,14 +789,14 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       );
       for (const item of stopped) {
         // they stay known as removed, so one that arrived all the same is shown before a later send
-        item.removedAsset = item.handle.assetId;
-        item.handle.cancel();
+        item.removedAsset = item.handle?.assetId;
+        item.handle?.cancel();
         patch(item.id, { state: 'REMOVED' });
       }
       // only the freeing is waited for: a withdrawal never waits for a slow upload to end
       await Promise.all(
         stopped.map((item) => {
-          const freed = item.handle.discard();
+          const freed = item.handle?.discard() ?? Promise.resolve();
           if (item.work !== undefined) item.work = Promise.allSettled([item.work, freed]);
           return freed;
         }),
@@ -823,11 +827,11 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     const item = items.find((entry) => entry.id === id);
     if (item === undefined) return;
     // a file still being sent is stopped, then freed on the server
-    item.removedAsset = item.handle.assetId;
-    item.handle.cancel();
+    item.removedAsset = item.handle?.assetId;
+    item.handle?.cancel();
     // one never sent has nothing to stop or to free
     if (item.work !== undefined) {
-      item.work = Promise.allSettled([item.work, item.handle.discard()]);
+      item.work = Promise.allSettled([item.work, item.handle?.discard()]);
     }
     patch(id, { state: 'REMOVED' });
     void forget(item);
@@ -837,9 +841,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   const shown = live.find((item) => item.id === opened);
   const views: ItemView[] = live.map((item, index) => ({
     id: item.id,
-    blob: item.blob,
-    label: `${LABEL[previewKind(item.blob.type)]} ${String(index + 1)}`,
-    sizeText: sizeText(item.blob.size),
+    ...(item.blob === undefined ? {} : { blob: item.blob }),
+    label: `${LABEL[item.kind]} ${String(index + 1)}`,
+    sizeText: sizeText(item.size),
     state: item.state,
     progress: item.progress,
     reason: item.reason,
@@ -983,7 +987,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
           void withdraw();
         }}
       />
-      {shown === undefined ? null : (
+      {shown?.blob === undefined ? null : (
         <FileWindow
           key={shown.id}
           blob={shown.blob}
