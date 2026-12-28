@@ -31,7 +31,8 @@ export interface ApprovedScopeView {
   /**
    * Whether work had started, also after the work order was cancelled (G-FUL-002-1 step 2), as the
    * facade answers it. Whoever frees or gives up money must treat every value except `NOT_STARTED` as
-   * started, an unknown one included. No rule of Commerce reads it yet.
+   * started, an unknown one included. `NOT_STARTED` means only that nobody pressed "start" in Fixora. It
+   * is no proof that no work was done and no material was bought. No rule of Commerce reads it yet.
    */
   readonly workStart: string;
   readonly current: {
