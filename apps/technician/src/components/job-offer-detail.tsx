@@ -638,8 +638,9 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
             },
           },
         );
+        if (gate === undefined) return;
         // a newer check took over while the person was read: that one sends, or nobody does
-        if (gate === undefined || !newest()) return;
+        if (!newest()) return;
         postingRef.current = true;
         show({ phase: 'sending', offer, action });
         let settled =
@@ -839,7 +840,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       void (async () => {
         const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
         // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
-        if (!newest() || !bound.current()) return;
+        if (!bound.current()) return;
+        if (!newest()) return; // a newer check has taken over
         if (!again.ok) {
           // nothing was sent; the stored response stays for the next tap
           show({ phase: 'unconfirmed', offer, action: stored.action });
