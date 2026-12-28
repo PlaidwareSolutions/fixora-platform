@@ -64,8 +64,11 @@ const VERSION_RULES = [
   error('GROWTH_CAPACITY_CAMPAIGN_NOT_PERMITTED'),
 ];
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathId(request: ApiRequest, param: string, field: string): string {
@@ -100,14 +103,14 @@ function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<st
 /** The staff lists read `limit` and `after` only (FIX-MGMT-010 D-2). */
 function pageQuery(request: ApiRequest): { readonly limit: unknown; readonly after: unknown } {
   const keys = [...new Set(request.query.keys())].filter((k) => k !== 'limit' && k !== 'after');
-  if (keys.length > 0) throw requestInvalid(keys.sort());
+  if (keys.length > 0) throw requestInvalid(keys.sort(), keys);
   return { limit: request.query.get('limit'), after: request.query.get('after') };
 }
 
 /** No query parameter is read by any other Growth route. */
 function noQuery(request: ApiRequest): void {
   const keys = [...new Set(request.query.keys())];
-  if (keys.length > 0) throw requestInvalid(keys.sort());
+  if (keys.length > 0) throw requestInvalid(keys.sort(), keys);
 }
 
 /** The versioned command's `expected_version`, validated by the pipeline (FIX-API-004). */

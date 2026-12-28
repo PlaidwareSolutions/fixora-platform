@@ -12,6 +12,7 @@ import {
   type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
+  isPaymentCallInRepeatWindow,
   latestClosedCallRead,
   readClosedCall,
   markAnswerCompared,
@@ -43,6 +44,7 @@ import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
+import { isEndedPaymentCharged } from './ended-payments.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -937,11 +939,30 @@ export async function applyEstablished(
     }
     if (asksReconciliation(error)) {
       // FIX-COM-003 hand-off: a refusal on a provider path records the fact for a person
-      return openReconciliation(runtime, tx, intent, 'PROVIDER_FACT_REFUSED', {
+      const kind = 'PROVIDER_FACT_REFUSED';
+      const linkedId = intent.reconciliationItemId;
+      const linked =
+        linkedId === null
+          ? undefined
+          : await runtime.reconciliation.loadReconciliationItem(tx, linkedId);
+      const handed = await openReconciliation(runtime, tx, intent, kind, {
         resolve: true,
         fact,
         actor,
         ...about,
+      });
+      if (linked === undefined || !UNTAKEN_ITEM_KINDS.has(linked.kind)) return handed;
+      // G-COM-002-32: the request's one item is of an earlier try and says that the provider took
+      // nothing. The provider now says that it did, so that gets an item of its own
+      return Object.freeze({
+        kind: 'RECONCILIATION',
+        reconciliationKind: kind,
+        reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, {
+          actor,
+          fact,
+          ...about,
+        }),
+        resolved: true,
       });
     }
     throw error;
@@ -1267,8 +1288,8 @@ export class CaptureRetryBlocked extends Error {
  * as everywhere), every earlier attempt is still proven declined, none was reported charged, and the
  * hold is younger than the provider's limit now, not only when the staff member pressed. A report that
  * names its attempt locks the payment before it is recorded, so it is either seen here or comes after
- * the claim. One that names only the hold joins no attempt and locks nothing: it is seen here once it
- * is recorded, and one recorded at the same moment may be missed (G-COM-004-9).
+ * the claim. One that names only the hold joins no attempt; it locks the payment as well, before it is
+ * committed, once Fixora knows whose hold it is (G-COM-005-24).
  */
 async function earlierAttemptsStillDeclined(
   runtime: CommerceRuntime,
@@ -1277,6 +1298,10 @@ async function earlierAttemptsStillDeclined(
 ): Promise<void> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (intent === undefined || !isCaptureAttempt(intent)) return;
+  const own = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (own === undefined) throw new Error('advance: the intent names no payment');
+  // G-COM-005-24: an ended payment of the same job was charged after all
+  if (await isEndedPaymentCharged(runtime, tx, own)) throw new CaptureRetryBlocked();
   const earlier = await otherCaptureAttempts(runtime, tx, intent);
   if (earlier.length === 0) return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
@@ -1289,6 +1314,49 @@ async function earlierAttemptsStillDeclined(
     if (isAppError(error)) throw new CaptureRetryBlocked();
     throw error;
   }
+}
+
+/**
+ * G-COM-005-25 (ADR-0019 PC-3): a raise, a charge or a refund that the provider did not take, first
+ * claimed so long ago that the provider may no longer know its operation id. Sent again it could be a
+ * second request, so it is not.
+ */
+export class RepeatWindowOver extends Error {
+  constructor() {
+    super('advance: the time in which this request may be sent again is over');
+    this.name = 'RepeatWindowOver';
+  }
+}
+
+/** The claim's check of the time since the first claim, on the database's clock. A first send passes. */
+async function requireRepeatWindow(tx: Transaction, operationId: string): Promise<void> {
+  if (!(await isPaymentCallInRepeatWindow(tx, operationId))) throw new RepeatWindowOver();
+}
+
+/**
+ * The end of a request that may not be sent again (G-COM-005-25): it is closed and stays with a person,
+ * under the item it has. What became of it is asked of the provider's own record, and "done" is confirmed
+ * (`ReconcilePayment`). Otherwise a raise can be asked for again; the payment of a charge ends once its
+ * hold is gone (G-COM-005-14); and a refund goes on counting, so it can never be paid twice, because one
+ * that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
+ */
+async function endAfterRepeatWindow(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome> {
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.request.not-sent-again',
+    resource: { type: 'payment', id: intent.paymentId },
+    after: {
+      operation_id: intent.operationId,
+      refund_id: intent.refundId,
+      reason_code: 'REPEAT_WINDOW_OVER',
+    },
+  });
+  return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', { resolve: true, actor });
 }
 
 const WITHHELD = Object.freeze({ kind: 'IN_PROGRESS' as const });
@@ -1490,6 +1558,22 @@ async function onReadKept(
   if (read.finding !== 'SUCCEEDED' && showed === null) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
+  if (await tellOfChargeAfterTheEnd(runtime, tx, intent, read.finding)) {
+    return Object.freeze({
+      kind: 'RECONCILIATION' as const,
+      reconciliationKind: 'PROVIDER_ANSWER_CONFLICT' as const,
+      reconciliationItemId: await openUnlinkedItem(
+        runtime,
+        tx,
+        intent,
+        'PROVIDER_ANSWER_CONFLICT',
+        {
+          actor,
+        },
+      ),
+      resolved: true,
+    });
+  }
   // recorded meanwhile, by a colleague or a report: nothing is left to confirm
   if ((await providerReadStanding(runtime, tx, intent)) !== 'ASK') {
     return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
@@ -1525,6 +1609,20 @@ async function onReadKept(
       open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
     resolved: true,
   });
+}
+
+/**
+ * G-COM-005-14: a colleague's read, asked before a person confirmed that the hold is gone, comes back
+ * after that and shows the hold as charged. The payment ended, so nothing else would tell of it.
+ */
+async function tellOfChargeAfterTheEnd(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  finding: KeptClosedCallRead['finding'],
+): Promise<boolean> {
+  if (!isCaptureAttempt(intent) || finding !== 'SUCCEEDED') return false;
+  return (await runtime.payments.lockPayment(tx, intent.paymentId))?.state === 'AUTH_FAILED';
 }
 
 /** G-COM-002-23: a read made a refund count again, or fail again; the record says which read. */
@@ -1631,6 +1729,8 @@ async function advanceInContext(
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
         await stillOpen(tx);
+        // before every other check: whatever they say, this request is not sent any more
+        await requireRepeatWindow(tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
         if (!(await noDisputeOfRefund(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('DISPUTE');
@@ -1646,20 +1746,25 @@ async function advanceInContext(
         if (about !== undefined) throw new RefundRetryBlocked('NEWS_SINCE_ASKED', about);
       },
     }).catch((error: unknown) =>
-      error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked
+      error instanceof CaptureRetryBlocked ||
+      error instanceof RefundRetryBlocked ||
+      error instanceof RepeatWindowOver
         ? error
         : answerWithheld(error),
     );
     if (sent instanceof Error) {
       // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did
       // not take keeps its own item (PROVIDER_NOT_APPLIED), which says so too
-      return database.transaction(async (tx) => {
+      const closed = await database.transaction(async (tx) => {
         const intent = await runtime.intents.lockIntent(tx, operationId);
         if (intent === undefined) throw new Error('advance: the intent vanished');
         if (intent.resolution !== null) {
           return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
         }
         if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
+        if (sent instanceof RepeatWindowOver) {
+          return endAfterRepeatWindow(runtime, tx, intent, run.actor);
+        }
         const waits =
           sent instanceof RefundRetryBlocked &&
           sent.by === 'DISPUTE' &&
@@ -1682,6 +1787,9 @@ async function advanceInContext(
           actor: run.actor,
         });
       });
+      if (!(sent instanceof RepeatWindowOver) || options.read !== true) return closed;
+      // the person who asked wants to know what became of it: the same READ asks the provider's record
+      return (await askTheRecord(runtime, operationId, run.actor)) ?? closed;
     }
     outcome = sent;
     if (isWithheld(outcome)) {
