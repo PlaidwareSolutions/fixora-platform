@@ -9,17 +9,10 @@ import { MAX_LEASE_MS } from '@fixora/platform-idempotency';
 import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
 import { type CorsPolicy, parseCorsOrigins } from './http/cors.js';
+import { EXCLUSIVE_LEASE_DEADLINES } from './http/lease.js';
 import type { StreamSettings } from './http/stream.js';
 
 const OWNER = 'FIX-API-001';
-
-/**
- * The lease of an `exclusive` route's key, in request deadlines (FIX-DIAG-013): the handler observes
- * the deadline, so only a process that stopped leaves a key to its lease. The request limit is at most the
- * longest lease divided by it, so `MAX_LEASE_MS` covers every request: Commerce relies on that before it
- * frees the hold of a job taken back (G-COM-004-1).
- */
-export const EXCLUSIVE_LEASE_DEADLINES = 2;
 
 /**
  * The `api` configuration category (FIX-API-001, decision D6): the three operational settings of

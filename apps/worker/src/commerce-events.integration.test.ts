@@ -213,6 +213,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
             payerUserId: job.payerUserId,
             payeeOrganizationId: job.payeeOrganizationId,
             assignmentStanding: 'LIVE',
+            assignmentEndedAt: null,
           }),
       },
       memberships: { organizationsOf: () => Promise.resolve([]) },
