@@ -255,7 +255,10 @@ describe('createApiClient', () => {
 
   it('sends nothing when the caller has given up already, nor when it does while the credential is awaited', async () => {
     const given = { baseUrl: 'https://api.example.test', client: IDENTITY };
-    const aborted = { ok: false, failure: { kind: 'aborted', correlationId: CORRELATION } };
+    const aborted = {
+      ok: false,
+      failure: { kind: 'aborted', correlationId: CORRELATION, notSent: true },
+    };
     const caller = new AbortController();
     const input = { correlationId: CORRELATION, signal: caller.signal };
     const late = scripted([json(200, { data: {}, meta: META })]);

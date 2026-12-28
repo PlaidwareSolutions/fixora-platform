@@ -20,7 +20,12 @@ export type ApiFailure = (
     }
   | { readonly kind: 'network'; readonly correlationId: string }
   | { readonly kind: 'timeout'; readonly correlationId: string }
-  | { readonly kind: 'aborted'; readonly correlationId: string }
+  | {
+      readonly kind: 'aborted';
+      readonly correlationId: string;
+      /** The caller gave up before anything was sent. Absent: the request may have reached the server. */
+      readonly notSent?: true;
+    }
   | { readonly kind: 'malformed'; readonly status: number; readonly correlationId: string }
 ) & {
   /**
@@ -129,9 +134,11 @@ export function isRetryable(failure: ApiFailure): boolean {
 /**
  * Whether a write that ended this way may still have been carried out: no answer arrived, the answer
  * could not be read, the server failed, or the same request is being worked on. A screen never calls
- * such a write refused or failed, and keeps its key. Any other 4xx was refused.
+ * such a write refused or failed, and keeps its key. Any other 4xx was refused. A request that never
+ * left (`notSent`) was not carried out; it says nothing of an earlier try with the same key.
  */
 export function isOutcomeUnknown(failure: ApiFailure): boolean {
+  if (failure.kind === 'aborted' && failure.notSent === true) return false;
   if (failure.kind !== 'api' || failure.status < 400 || failure.status >= 500) return true;
   const state = classifyFailure(failure);
   return state === 'in_progress' || state === 'timeout' || state === 'unavailable';

@@ -132,7 +132,7 @@ const settlesEarlierTries = (failure: ApiFailure): boolean =>
 /** The answer for a request that was not sent. */
 const notSent = (intent: Intent): { readonly ok: false; readonly failure: ApiFailure } => ({
   ok: false,
-  failure: { kind: 'aborted', correlationId: intent.correlationId },
+  failure: { kind: 'aborted', correlationId: intent.correlationId, notSent: true },
 });
 
 /** Nothing is settled by it: the case moved, or the reason says the same step can be asked again. */

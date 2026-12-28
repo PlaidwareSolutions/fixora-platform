@@ -102,6 +102,11 @@ describe('without an answer', () => {
     expect(isUnclear(api(422, 'FULFILLMENT_RESCHEDULE_LIMIT'))).toBe(false);
     expect(isUnclear(api(409, 'FULFILLMENT_INVALID_STATE_TRANSITION'))).toBe(false);
     expect(isUnclear(api(403, 'AUTH_FORBIDDEN'))).toBe(false);
+    // turned away for now, as before
+    expect(isUnclear(api(429, 'RATE_LIMITED'))).toBe(true);
+    // given up while it was on its way, and before it was sent
+    expect(isUnclear({ kind: 'aborted', correlationId: 'c' })).toBe(true);
+    expect(isUnclear({ kind: 'aborted', correlationId: 'c', notSent: true })).toBe(false);
   });
 });
 
