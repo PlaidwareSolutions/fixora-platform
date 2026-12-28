@@ -9551,15 +9551,34 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         await paidOnce(s);
       });
 
-      test('paid for another amount, and then another refund shown as not paid: refused', async () => {
+      test.each([
+        ['paid for another amount', shows('SUCCEEDED', 're_a', 400n)],
+        ['still pending', shows('PENDING', 're_a')],
+      ])(
+        '%s, and the own answer named no refund: another one shown as not paid says nothing, that same one does',
+        async (_name, shown) => {
+          const s = await charged();
+          const refund = await tookNothing(s, 'declined');
+          await lookedAt(s);
+          await readRefund(s, refund, shown);
+          await readRefund(s, refund, shows('DECLINED', 're_b'));
+          expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+          await readRefund(s, refund, shows('DECLINED', 're_a'));
+          await lookedAt(s);
+          expect(await reasonsNow(s)).toEqual([]);
+          await paidOnce(s);
+        },
+      );
+
+      test('an answer nobody could read, and the own answer named no refund: a clear "not paid" ends it', async () => {
         const s = await charged();
         const refund = await tookNothing(s, 'declined');
         await lookedAt(s);
-        await readRefund(s, refund, shows('SUCCEEDED', 're_a', 400n));
-        await lookedAt(s);
-        await readRefund(s, refund, shows('DECLINED', 're_b'));
+        await readRefund(s, refund, { ...shows('SUCCEEDED', 're_a'), amount: null });
         await lookedAt(s);
         expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+        await readRefund(s, refund, shows('DECLINED', 're_a'));
+        expect(await reasonsNow(s)).toEqual([]);
       });
     });
 

@@ -1,5 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
+  closedCallDoubts,
   closedCallLastShown,
   latestClosedCallRead,
   listOwnAnswers,
@@ -288,13 +289,8 @@ export async function failCountedRefundAgain(
   if (latest?.id !== readId) return false;
   // another refund object that was not paid says nothing about the one that was shown as paid
   if ((await closedCallLastShown(tx, intent.operationId)) !== 'DECLINED') return false;
-  // nor, when the call named none, can this one be compared with what an alert was about
-  const named = await referencesOfCall(tx, intent.operationId);
-  const reference = latest.fact?.providerReference ?? null;
-  if (reference === null || !named.includes(reference)) {
-    const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
-    if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return false;
-  }
+  // nor does it clear what an earlier read showed about another one
+  if ((await closedCallDoubts(tx, intent.operationId)).length > 0) return false;
   await runtime.payments.failRefund(tx, payment.id, payment.version, {
     refundId: own.id,
     failedAt: runtime.clock(),

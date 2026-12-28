@@ -717,6 +717,60 @@ describe('one refund, not two: news about the first one while a second one waits
       expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
     });
 
+    test('pending, and then paid for another amount: a new alert says so, both can be closed, and the rest can be refunded', async () => {
+      const { first, second, read } = await sentAgain(FIFTY);
+      await paid(second, FIFTY);
+      await read('PENDING');
+      expect(await read('PAID_OTHERWISE')).toMatchObject({
+        reconciliationKind: 'PROVIDER_ANSWER_CONFLICT',
+      });
+      expect((await kindsOf(first.paymentId)).filter((k) => k.endsWith(':OPEN'))).toEqual([
+        'CONFIRMATION_REQUIRED:OPEN',
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+      ]);
+      // the first one counts now: 50 and 50 of 125.50
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      await closeItems(first.paymentId);
+      expect(await appRejection(askRefund(first, usd(3_000n)))).toMatchObject(TOO_MUCH);
+      await owed(first, usd(2_000n));
+    });
+
+    test.each(['UNREADABLE', 'UNAVAILABLE'] as const)(
+      'pending, and then %s: the refund may still be paid, so its alert stays',
+      async (shown) => {
+        const { first, read } = await sentAgain(FIFTY);
+        await read('PENDING');
+        await read(shown);
+        expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+      },
+    );
+
+    test('pending, and then another refund shown as paid for another amount: the first may still be paid', async () => {
+      const { first } = await sentAgain(FIFTY, null);
+      await look(first, 'PENDING', newReference(), FIFTY);
+      await look(first, 'PAID_OTHERWISE', newReference(), FIFTY);
+      expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+    });
+
+    test.each([
+      ['paid for another amount', ['PAID_OTHERWISE']],
+      ['not readable, and then as paid', ['UNREADABLE', 'PAID']],
+    ] as const)(
+      'its own answer named no refund, shown as %s, and later as not paid: what is owed can be asked for',
+      async (_name, shown) => {
+        const { first, second } = await sentAgain(MOST, null);
+        const reference = newReference();
+        const before = calls();
+        for (const each of shown) await look(first, each, reference, MOST);
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+        await look(first, 'DECLINED', reference, MOST);
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+        await closeItems(first.paymentId);
+        await notSent(second, before);
+        await owed(first, MOST);
+      },
+    );
+
     test('pending while an alert about two answers is open: it gets an alert of its own', async () => {
       const { first, read } = await sentAgain(FIFTY);
       await read('UNREADABLE');

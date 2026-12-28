@@ -1,5 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
+  closedCallDoubts,
   closedCallLastShown,
   latestClosedCallRead,
   readPaymentCall,
@@ -8,7 +9,7 @@ import {
 
 import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import { tookNothing } from './capture-attempts.js';
-import { referencesOfCall, wasRefundReported } from './refund-attempts.js';
+import { wasRefundReported } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -74,15 +75,9 @@ async function provablyUnpaid(
   if ((await readPaymentCallStanding(tx, operationId)) === undefined) return true;
   if (!(await endedUnpaid(runtime, tx, intent))) return false;
   if ((await closedCallLastShown(tx, operationId)) === 'SUCCEEDED') return false;
-  // a read that showed it as paid for another amount, or that nobody could read, is kept as "nothing",
-  // and an item told a person. Only a newer read that shows it as not paid says otherwise, and only
-  // about the refund the call itself named: which one the older read showed is not kept
-  const read = await latestClosedCallRead(tx, operationId);
-  if (read !== undefined && items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
-    const shown = read.fact?.providerReference ?? null;
-    if (read.finding !== 'DECLINED' || shown === null) return false;
-    if (!(await referencesOfCall(tx, operationId)).includes(shown)) return false;
-  }
+  // a read that showed it as paid for another amount, as still pending, or in an answer nobody could
+  // read: an item told a person, and only a newer read of the same refund says otherwise
+  if ((await closedCallDoubts(tx, operationId)).length > 0) return false;
   return !(await runtime.providerEvents.hasUnplacedRefundReport(tx, provider));
 }
 

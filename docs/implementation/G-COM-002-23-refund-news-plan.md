@@ -38,6 +38,18 @@ The audit record of each read says which of these was shown (`provider_showed`).
 
 RN-1 holds because an item can be closed only by somebody who saw it, so by a transaction that began after the one that opened it. News that the asking did not see was therefore closed later than the asking began. When the two overlap in the other direction, the refund is not sent although staff saw the item closed: they ask again.
 
+### 1.2 Which newer answer ends a doubt (G-COM-002-33)
+
+Every read that proves nothing is kept with what it showed and which refund of the provider's it was about (`closedCallDoubts`). A newer read ends it as follows:
+
+| Shown before | Ended by |
+| --- | --- |
+| Paid for another amount, or under another reference | "Not paid" of the same refund, or of the one the call itself named |
+| Still pending | The same; or "paid", for whatever amount, of the same refund |
+| An answer nobody could read | Any "not paid" |
+
+Until then the refund counts, or is held back, as section 1.1 says, and it also refuses the contractor's payout (G-COM-005-28). "Not found" and "no answer" say nothing and end nothing. "Paid for another amount" after "pending" opens an item of its own; then both can be closed.
+
 ## 2. At the same moment
 
 Every check runs in the claim, just before the send, under the payment's lock. A report that names the request, or a provider refund that an earlier report or the call's own answer tied to it, locks the payment before it is recorded: the claim sees it, or it comes after the claim. The second part of that (a reference only) is new.
@@ -55,10 +67,8 @@ Before, a refund asked for before the first one was recorded as paid went out af
 - **News after the send** stops nothing. A person gets an item.
 - **A report with no name Fixora knows** connects to no payment: G-COM-005-13, point 5. It blocks live keys.
 - **A refund that was tried and then stopped by this rule** cannot be withdrawn and keeps counting, as before for the other stops (G-COM-002-29). It fails closed.
-- **Before live keys (G-COM-002-33, checklist Z-99):**
-  - After one "pending" answer only "paid, exactly as asked" or "not paid" gives a way out. Paid for another amount, not found, or an answer nobody can read leaves the item open and refuses further refunds. The table in section 1.1 holds for an answer that did not follow a "pending" one.
-  - A declined refund whose own answer named no reference, shown as paid for another amount or in an answer nobody can read, and later as not paid, goes on counting.
+- **Before live keys (G-COM-002-33, checklist Z-99):** a refund shown as pending once, and after that only as not found or in answers nobody can read, keeps its item, and further refunds are refused.
 - **A refund that the provider shows as pending for good** keeps its item, and nothing more of that payment is refunded in Fixora. It fails closed.
-- **A pending refund whose own answer named no reference** is matched by the newest read alone, because a pending read keeps no reference. If the provider then answered about another refund, that answer would be believed. The provider finds a refund by Fixora's own id, so this needs two refunds under one id.
+- **A read kept before migration `0166`** does not say what it showed. It is treated as a doubt that any newer "not paid" clears. Such rows exist only in test environments.
 - **A refund the provider refused to take, later shown as paid for another amount,** does not count against the total once its item is closed. The provider's own limit is then the only one.
 - What real Stripe sends is not known.

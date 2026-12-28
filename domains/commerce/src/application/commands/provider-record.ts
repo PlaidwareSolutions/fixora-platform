@@ -3,6 +3,7 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
   type PaymentProviderFact,
+  closedCallDoubts,
   closedCallLastShown,
   latestClosedCallRead,
   listOwnAnswers,
@@ -236,7 +237,7 @@ export const isPendingItem = (
 
 /**
  * Whether the item stays open because the refund may still be paid: the provider's record showed it as
- * pending, and its latest read does not show it as not paid. While the item is open no other refund of
+ * pending, and no newer read shows that same refund as paid, for whatever amount, or as not paid. While the item is open no other refund of
  * the payment goes out, so closing it would let the homeowner get the money twice. The way out is to
  * read again: "paid" is confirmed, "not paid" lets the item be closed. The caller holds the intent's
  * lock.
@@ -248,7 +249,9 @@ export async function mayStillBePaid(
   item: Pick<ReconciliationItem, 'id' | 'kind'>,
 ): Promise<boolean> {
   if (!isPendingItem(intent, item) || (await isStepRecorded(runtime, tx, intent))) return false;
-  return (await latestClosedCallRead(tx, intent.operationId))?.finding === 'NOTHING';
+  return (await closedCallDoubts(tx, intent.operationId)).some(
+    (doubt) => doubt === 'PENDING' || doubt === 'UNKNOWN',
+  );
 }
 
 /**

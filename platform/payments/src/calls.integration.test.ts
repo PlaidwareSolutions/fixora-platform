@@ -47,7 +47,12 @@ import {
   readPaymentCallStanding,
   resolvePaymentCall,
 } from './calls.js';
-import { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
+import {
+  closedCallDoubts,
+  closedCallLastShown,
+  latestClosedCallRead,
+  readClosedCall,
+} from './closed-calls.js';
 import { isPaymentProviderFact } from './facts.js';
 import { MONEY_OPERATION_SUBJECT, type MoneyOperation } from './ports.js';
 import {
@@ -2623,6 +2628,55 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
         await ask(fake, operationId);
         expect(await db().transaction((tx) => closedCallLastShown(tx, operationId))).toBe(expected);
       }
+    });
+
+    test('G-COM-002-33: what a read showed stays a doubt until a newer one clears that same refund', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, null);
+      const doubts = async () =>
+        [...(await db().transaction((tx) => closedCallDoubts(tx, operationId)))].sort();
+      const steps = [
+        [succeed({ found: false as const }), []],
+        [shows('PENDING', 're_a'), ['PENDING']],
+        [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), ['PENDING']],
+        [shows('DECLINED', 're_b'), ['PENDING']],
+        [shows('SUCCEEDED', 're_b', USD(1n)), ['PAID_OTHERWISE', 'PENDING']],
+        [shows('SUCCEEDED', 're_a', USD(1n)), ['PAID_OTHERWISE']],
+        [shows('DECLINED', 're_a'), ['PAID_OTHERWISE']],
+        [shows('DECLINED', 're_b'), []],
+        [shows('PENDING', 're_a'), ['PENDING']],
+        [shows('SUCCEEDED', 're_a'), []],
+        [shows('SUCCEEDED', 're_a', null), ['UNREADABLE']],
+        [shows('SUCCEEDED', 're_a'), ['UNREADABLE']],
+        [shows('DECLINED', 're_c'), []],
+      ] as const;
+      expect(await doubts()).toEqual([]);
+      for (const [answered, expected] of steps) {
+        fake.scripts.getPaymentStatus.script(answered);
+        await ask(fake, operationId);
+        expect(await doubts()).toEqual(expected);
+      }
+      // a row that is older than the columns says nothing about what it showed
+      await db().transaction((tx) =>
+        tx.query(
+          `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at)
+           VALUES ($1, 'NOTHING', clock_timestamp())`,
+          [operationId],
+        ),
+      );
+      expect(await doubts()).toEqual(['UNKNOWN']);
+    });
+
+    test('and "not paid" about the refund that the call itself named clears every doubt', async () => {
+      const fake = createScriptedPaymentProvider();
+      const operationId = await declinedRefund(fake, 're_own');
+      const doubts = () => db().transaction((tx) => closedCallDoubts(tx, operationId));
+      fake.scripts.getPaymentStatus.script(shows('SUCCEEDED', 're_other'));
+      await ask(fake, operationId);
+      expect(await doubts()).toEqual(['PAID_OTHERWISE']);
+      fake.scripts.getPaymentStatus.script(shows('DECLINED', 're_own'));
+      await ask(fake, operationId);
+      expect(await doubts()).toEqual([]);
     });
 
     test('G-COM-005-12: a charge is read by the reference of its hold, whatever its own row holds', async () => {
