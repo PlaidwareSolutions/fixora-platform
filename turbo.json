@@ -35,6 +35,22 @@
         "$TURBO_ROOT$/docs/implementation/FIX-DIAG-*-plan.md"
       ]
     },
+    "@fixora/homeowner-web#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/src/http/client-headers.ts",
+        "$TURBO_ROOT$/apps/technician/src/lib/text-bound.ts",
+        "$TURBO_ROOT$/contracts/api/openapi.yaml",
+        "$TURBO_ROOT$/contracts/generated/api/openapi.json",
+        "$TURBO_ROOT$/docs/01-business/founder-decisions/founder-round-34.md",
+        "$TURBO_ROOT$/docs/implementation/FIX-HO-020-event-catalogue.md",
+        "$TURBO_ROOT$/domains/home-intelligence/src/domain/state-machines/operation-support.ts",
+        "$TURBO_ROOT$/domains/home-intelligence/src/domain/value-objects/categories.ts",
+        "$TURBO_ROOT$/domains/service-execution/src/domain/value-objects/vocabulary.ts",
+        "$TURBO_ROOT$/packages/design-system/theme.css"
+      ]
+    },
     "@fixora/ai-worker#test": {
       "dependsOn": ["^build"],
       "inputs": [
