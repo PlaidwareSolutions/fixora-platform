@@ -658,6 +658,13 @@ export interface ReconciliationRepository {
    * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /**
+   * G-COM-005-28: whether this person closed an item that held the payout because of a refund of the
+   * payment: one about a refund whose answers disagree or that needs a person to confirm it, or an
+   * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
+   * names no payment, and held every one with a refund that took nothing.
+   */
+  closedRefundItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
   closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
   /**
@@ -997,6 +1004,11 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;
+  /**
+   * G-COM-005-28: whether this provider reported a refund as anything but declined that no request of
+   * Fixora's is known for, and that no person has dealt with.
+   */
+  hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,

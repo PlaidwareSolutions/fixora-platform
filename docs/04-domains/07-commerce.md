@@ -1073,6 +1073,17 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **A read that shows the refund as still pending** opens a `CONFIRMATION_REQUIRED` item. No other refund of the payment is asked for or sent, and the item cannot be closed (`CONFIRMATION_WAITING`), until a read shows the refund as paid (it is confirmed) or as not paid.
 - **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids. `payment.refund.changed-by-read` records a refund that a read made count, or fail, again.
 
+# Amendment 2026-12-28: a refund that took nothing no longer stops the payout (G-COM-005-28; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/G-COM-005-28-plan.md`. No state, arrow, event, permission or table changes.
+
+- **The release rule (`REFUND_RECORDED`)** counts only a refund that took money or may still take it. A refund is left out when its request is closed, a person closed every item about it, it provably paid nothing, and neither a report nor the provider's record says otherwise.
+- **Provably paid nothing** means: never sent; or declined or refused in the provider's own answer to its only try; or accepted by the provider and then shown as failed under the same reference, by a report or by the provider's record when a person asked. Once an answer about the refund was in conflict, a newer read counts only when it names the refund that the call itself named.
+- **Every other refund still refuses:** one that was paid in part or in full (OD-W6-06), that waits, is unclear, could not be reached or was sent more than once. So does a report of a paid refund that Fixora cannot join to any request, until a person has dealt with it.
+- **Asked at the evaluation, the release, the retry, "send again", "start again", just before the send, and once more in the claim** under the payment's lock. A report, a read or a new refund that comes first stops the payout.
+- **A second person (`SECOND_PERSON_NEEDED`).** Whoever closed an item that held the payout because of a refund may not release, retry, repeat or start it again: a `PROVIDER_ANSWER_CONFLICT` or `CONFIRMATION_REQUIRED` item about a refund of the payment, or an `UNMATCHED_REFUND` item closed after a refund of the payment was asked for. Asked again just before the send, as for a dispute's item.
+- **The refund's own record does not change.** A refund that was sent is never withdrawn (owner decision of 2026-12-24).
+
 # Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)
 
 No state, arrow, event or permission changes.

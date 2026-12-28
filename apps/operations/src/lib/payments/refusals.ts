@@ -281,7 +281,7 @@ const BY_DETAIL: Readonly<
       SECOND_PERSON_NEEDED: entry(
         'keep',
         'Another staff member must do this',
-        'You asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
+        'You asked for this payout first, or for a check of this payment’s disputes, or you closed an item of this payment about a dispute, or about a charge or refund whose outcome was in doubt, or an item about a refund that matches no payment, or about two answers about this payout that disagree, or you confirmed that a stuck earlier try of this payout failed. So the server does not let you send its payout, charge the card again, or send the refund again, yourself. Ask a staff member who did none of these. Nothing was sent.',
       ),
       EARLIER_ANSWER_IN_CONFLICT: entry(
         'refetch',
@@ -732,7 +732,8 @@ export const ELIGIBILITY_REASON: Readonly<Record<string, string>> = Object.freez
   RELEASE_RULE_UNCONFIGURED: 'No approved payout rule is in force.',
   PAYMENT_RECORDS_UNKNOWN: 'The payment’s records could not be read.',
   PAYMENT_NOT_CAPTURED: 'The customer’s card has not been charged.',
-  REFUND_RECORDED: 'A refund of this payment is recorded.',
+  REFUND_RECORDED:
+    'A refund of this payment was paid, or may still be paid. If it was not paid, close its open items after a look at the provider. If none is open, ask the provider about that refund on this page.',
   DISPUTE_RECORDED: 'A dispute of this payment stops its payout.',
   WORK_COMPLETION_UNKNOWN: 'It is not known whether the work is finished.',
   WORK_NOT_COMPLETED: 'The work is not finished.',
