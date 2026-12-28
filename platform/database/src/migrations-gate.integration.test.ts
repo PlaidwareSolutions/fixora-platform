@@ -573,8 +573,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         [ids.scope, ids.workOrder, ids.technician],
       );
       const snapshot = async () => ({
+        // `work_start` (migration 0163) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],
         ),
         scope_versions: await ta().rows(
@@ -593,6 +594,11 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      expect(
+        await ta().rows('SELECT work_start FROM service.work_orders WHERE id = $1', [
+          ids.workOrder,
+        ]),
+      ).toEqual([{ work_start: 'NOT_STARTED' }]);
       // the commerce schema is created empty: nothing is backfilled from Service Execution
       expect(
         await ta().rows<{ tables: string; rows: string }>(
@@ -687,8 +693,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       ];
       for (const [sql, params] of statements) await ta().rows(sql, params);
       const snapshot = async () => ({
+        // `work_start` (migration 0163) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],
         ),
         scope_versions: await ta().rows(
@@ -719,6 +726,11 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      expect(
+        await ta().rows('SELECT work_start FROM service.work_orders WHERE id = $1', [
+          ids.workOrder,
+        ]),
+      ).toEqual([{ work_start: 'STARTED' }]);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
       // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
       // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends;
