@@ -271,6 +271,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Blocks.** Seeing evidence in the application.
   - **Who.** Owner (deployment variable and manifest, FIX-OPSW-005 hand-off H-11).
   - **Recommendation.** Name exactly the one origin per environment; no wildcard.
+  - **2026-12-28.** The recommended option taken under the part-owner's standing instruction, now that the host is known: the storage endpoint of `deploy/cloudflare/r2/<environment>.json`, in the manifests of Development and Staging. Live once a person applies it (FIX-OPSW-005 plan, H-11).
 - **OD-OPSW-005-02 A reviewer read of the approved lists.**
   - **Question.** Should the Diagnosis domain serve the approved guidance references and recommendation codes to a reviewer, so the screen offers a choice instead of a typed value?
   - **Why it matters.** Today a reviewer types a reference or a code and learns of an unapproved one from the refusal; the production composition supplies neither list yet (counsel's).

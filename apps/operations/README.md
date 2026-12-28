@@ -344,8 +344,8 @@ Rule R-1 applies: on stubs only, test money only.
 
 ## Configuration
 
-Runtime keys as for every web client (`.env.example`). The keys below are optional because no Railway
-service carries them yet (hand-off H-3; FIX-SEC-005 plan section 7, owner actions). Public:
+Runtime keys as for every web client (`.env.example`). The keys below are optional to the application:
+it starts without them. The manifests of Development and Staging carry the public ones. Public:
 `PUBLIC_API_BASE_URL` (the API origin; with the identity provider only this application's server
 calls it), `PUBLIC_AUTH_PROVIDER` (`none`, `fixture` in development only, or the identity provider),
 `PUBLIC_EVIDENCE_ORIGIN` (FIX-OPSW-005, hand-off H-11: the origin of the signed evidence links; without
@@ -356,8 +356,7 @@ identity provider (FIX-SEC-005): `STAFF_APP_ORIGIN` (this application's exact pu
 `STYTCH_PROJECT_ID`, `STYTCH_SECRET` (sealed by the owner) and `STYTCH_ENV`; and, on a local machine
 and in the browser suite only, `STAFF_PROVIDER_API_ORIGIN` (a loopback stub of the provider's API,
 refused unless `APP_ENV=development` and no `RAILWAY_*` variable is set, so never on a deployed service,
-Development included). They are documented in comments of `.env.example` until the owner sets
-them and the manifest carries them. Without them the app shows `not_available` and calls nothing;
+Development included). Without them the app shows `not_available` and calls nothing;
 `/health` still answers, and answers 503 when the provider is selected without its server keys.
 
 ### The edge check (FIX-SEC-005 Part 3; ADR-0015)
