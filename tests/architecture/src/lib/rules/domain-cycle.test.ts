@@ -189,6 +189,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment DecidedPolicyValues trust-risk',
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
+      'domains/marketplace-fulfillment PropertyAccess customer-identity',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
       // G-FUL-002-1 step 1: the independence of the staff member who ends a visit, and the staff list
       'domains/marketplace-fulfillment JobPartyTechnicians marketplace-supply',

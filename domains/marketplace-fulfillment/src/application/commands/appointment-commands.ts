@@ -37,8 +37,9 @@ import { isDate } from '../../domain/value-objects/checks.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import { arrivalMinutesOf, calendarClash, schedulingAsk } from './scheduling-context.js';
 import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
-import { requireEligible } from '../../domain/state-machines/eligibility.js';
+import { findingForTechnician, requireEligible } from '../../domain/state-machines/eligibility.js';
 import { assessNow } from './offer-commands.js';
+import { flagOwnHousehold } from './own-household-flag.js';
 import { CANCEL_REASONS_PROVISIONAL } from './request-commands.js';
 import {
   type Actor,
@@ -145,6 +146,9 @@ export async function availabilityOf(
         tradeCode: request.tradeCode,
         serviceRegionId: request.serviceRegionId,
         postalCode: request.postalCode,
+        requesterUserId: request.requesterUserId,
+        propertyId: request.propertyId,
+        availabilityOnly: true,
       },
       technicianId,
     );
@@ -330,7 +334,10 @@ export async function scheduleAppointment(
       now,
     );
     if (stale !== null) throw freshnessError(stale);
-    requireEligible(assessment.finding, { technicianId, serviceRequestId: requestId, now });
+    // refused below, and the technician is not told why; dispatch staff are
+    const finding = findingForTechnician(assessment.finding);
+    if (finding !== assessment.finding) await flagOwnHousehold(runtime, request, assignment);
+    requireEligible(finding, { technicianId, serviceRequestId: requestId, now });
     const refusal = refuseAppointmentWindow({
       window,
       arrivalMinutes: arrival,
