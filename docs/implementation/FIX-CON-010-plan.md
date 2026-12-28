@@ -150,6 +150,17 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 ### 6.3 Results
 
+**Again on 2026-12-28,** on the code of #912 (which contains #1046, #1053 and #910); the boxes are ticked on this run:
+
+| Check | Result |
+| --- | --- |
+| Contractor unit tests, `payouts`, `source-scan` and the rest | 318 of 318 |
+| `apps/api`: `payout-reads`, `contractor-payouts`, `commerce-matrix` and the other payment suites; `authorization-matrix`; contract | 98 of 98; 12 of 12 with the technician's earnings; 26 of 26 |
+| Commerce integration, whole suite | 1855 passed, 1 skipped |
+| Browser: `con-010` and `tech-013` | 22 of 22 |
+
+**Earlier, 2026-12-24:**
+
 | Check | Result |
 | --- | --- |
 | Contractor unit tests; types; lint | 281 of 281; clean |
