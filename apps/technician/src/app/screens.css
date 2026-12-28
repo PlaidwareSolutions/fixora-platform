@@ -1561,3 +1561,14 @@ main
     background: CanvasText;
   }
 }
+
+/* the quiet end of a card whose final wording waits */
+.workspace main p.placeholder {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.placeholder small {
+  font-size: inherit;
+}

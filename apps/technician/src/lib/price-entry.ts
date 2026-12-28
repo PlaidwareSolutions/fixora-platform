@@ -20,11 +20,14 @@ import {
  * from Fixora is accepted only when every amount passes `fromWire` and the lines sum exactly to the
  * total. No bound, minimum, fee, tax, rounding or currency list is decided here (FD-12, OD-W6-05,
  * OD-W6-10): the only limits are ADR-0018's representable range and the contract's positive
- * amounts. Every price sentence is a placeholder marked not for release (OD-W6-12).
+ * amounts. The price wording is a draft (OD-W6-12): each price card ends with "(Placeholder)".
  */
 
-/** OD-W6-12: counsel has not answered on the price wording; every price sentence carries this. */
-export const PRICE_NOT_FOR_RELEASE = 'Placeholder price wording, not for release (OD-W6-12).';
+/**
+ * OD-W6-12: counsel has not answered on the price wording, so it stays closed for release (the
+ * release gate check finds this line). What a person sees is the quiet end of each price card.
+ */
+export const PRICE_NOT_FOR_RELEASE = '(Placeholder)';
 
 /** The two line kinds of the server's price (FIX-SVC-006 D-2), in the order they are sent and shown. */
 export const PRICE_LINE_KINDS = Object.freeze(['LABOR', 'MATERIALS'] as const);

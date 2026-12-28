@@ -222,13 +222,15 @@ describe('the scope screen offers exactly what the server says (D-3)', () => {
     );
   });
 
-  it('FIX-TECH-021 D-6: the form takes a labor and a materials amount and shows what Fixora will receive, marked not for release', () => {
+  it('FIX-TECH-021 D-6: the form takes a labor and a materials amount and shows what Fixora will receive, marked as not final', () => {
     const empty = render(ready());
     expect(empty).toContain('data-testid="scope-labor"');
     expect(empty).toContain('data-testid="scope-materials"');
     expect(empty).toContain('inputMode="decimal"');
     expect(empty).toContain('Nothing yet: no amount is understood.');
-    expect(empty).toContain('Placeholder price wording, not for release (OD-W6-12).');
+    expect(empty).toContain('data-status="not-for-release"');
+    expect(empty).toContain('(Placeholder)');
+    expect(empty).not.toMatch(/not for release|OD-W/);
     expect(empty).toContain('Review the scope and price');
     const typed = render(ready(), { text: 'Words', price: { labor: '100', materials: '25.50' } });
     expect(typed).toContain('data-testid="scope-understood-price-total"');

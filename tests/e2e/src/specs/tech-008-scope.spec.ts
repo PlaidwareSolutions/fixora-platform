@@ -323,13 +323,13 @@ test.describe.serial('FIX-TECH-008 Confirm scope on the real server', () => {
     ]);
     await expect(page.getByTestId('scope-version-number')).toHaveText(['Version 1']);
     await expect(page.getByTestId('scope-form')).toHaveCount(0);
-    // FIX-TECH-021 D-9: the version shows the price Fixora holds, marked not for release
+    // FIX-TECH-021 D-9: the version shows the price Fixora holds, and its wording ends with the quiet mark
     await expect(
       page.getByTestId('scope-current').getByTestId('scope-version-price-total'),
     ).toContainText('$125.50');
     await expect(
       page.getByTestId('scope-current').getByTestId('scope-version-price-not-for-release'),
-    ).toBeVisible();
+    ).toHaveText('(Placeholder)');
     // nothing stays on the device once the server answered
     expect(await page.evaluate((key) => localStorage.getItem(key), SCOPE_INTENTS)).toBe(
       JSON.stringify({ version: 1, intents: [] }),
