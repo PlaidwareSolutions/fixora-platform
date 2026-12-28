@@ -60,6 +60,7 @@
     "@fixora/eslint-config": "workspace:*",
     "@fixora/money": "workspace:*",
     "@fixora/platform-api-contract": "workspace:*",
+    "@fixora/platform-scheduler": "workspace:*",
     "@fixora/test-utils": "workspace:*",
     "@fixora/tsconfig": "workspace:*",
     "@types/node": "catalog:",

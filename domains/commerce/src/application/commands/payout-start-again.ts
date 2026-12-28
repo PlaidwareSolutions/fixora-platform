@@ -41,17 +41,16 @@ async function movedNothing(tx: Transaction, request: PayoutReleaseIntent): Prom
  * failure does not stand in for an answer that never came, as it does for the ordinary retry: the
  * part-owner's answer of 2026-12-25 covers only calls that answered (G-COM-005-26).
  *
- * The answer to the last attempt counts when it settled the call. When a report settled the call while a
- * repeat was out, that answer is only kept; then every attempt must have its own kept answer, as for
- * the ordinary retry (G-COM-005-19). A call sent once whose answer is only kept still refuses (a limit,
- * G-COM-005-32). `earlierPayoutInTheWay` judges what the answers and the reports say, and after a last
- * "no" also that EVERY attempt answered; after "pending" or "succeeded" it does not (G-COM-002-30).
+ * The answer to the last attempt counts when it settled the call. When a report settled the call while
+ * an attempt was out, that answer is only kept; then every attempt must have its own kept answer, as
+ * for the ordinary retry (G-COM-005-19), also when the call was sent once (G-COM-005-32).
+ * `earlierPayoutInTheWay` judges what the answers and the reports say, and after a last "no" also that
+ * EVERY attempt answered; after "pending" or "succeeded" it does not (G-COM-002-30).
  */
 async function answeredForItself(tx: Transaction, request: PayoutReleaseIntent): Promise<boolean> {
   const call = await readPaymentCallStanding(tx, request.operationId);
   if (call === undefined) return false;
   if (call.ownAnswer !== null) return true;
-  if (call.attempts === 1) return false;
   return (await listOwnAnswers(tx, request.operationId)).length === call.attempts;
 }
 

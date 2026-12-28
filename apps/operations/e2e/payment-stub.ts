@@ -943,16 +943,18 @@ export class PaymentStub {
     if (read === null) return refused('NOTHING_TO_CONFIRM');
     if (fields.provider_read_id !== read.id) return refused('READ_REPLACED');
     const charge = intent.command === 'CapturePayment';
-    if (read.found !== (charge ? 'SUCCEEDED' : 'DECLINED')) return refused('NOTHING_TO_CONFIRM');
+    // a hold that is gone ends its payment, also one that waits for its charge (G-COM-005-14)
+    const gone = read.found === 'DECLINED';
+    if (!gone && !(charge && read.found === 'SUCCEEDED')) return refused('NOTHING_TO_CONFIRM');
     const judged = payment.reconciliation_items.some(
       (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolved_by_user_id === ME_ID,
     );
-    if (!charge && this.holdCharged) return refused('CHARGE_REPORTED');
-    if (charge && this.feesDiffer) return refused('FEES_DIFFER');
+    if (gone && this.holdCharged) return refused('CHARGE_REPORTED');
+    if (!gone && this.feesDiffer) return refused('FEES_DIFFER');
     if (judged) return refused('SECOND_PERSON_NEEDED');
     payment.version += 1;
-    payment.state = charge ? 'CAPTURED' : 'AUTH_FAILED';
-    if (charge) payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
+    payment.state = gone ? 'AUTH_FAILED' : 'CAPTURED';
+    if (!gone) payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
     this.closeItems(payment, intent.reconciliation_item_id);
     return ok({ payment, result: 'APPLIED' });
   }

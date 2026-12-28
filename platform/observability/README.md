@@ -170,7 +170,9 @@ added by the code that knows it.
 `INTERNAL_UNEXPECTED`. The result is `error_code` at the top level and an `error` block with
 `code`, `category` (the declared property, never inferred from the code text), `status`,
 `retryable`, `owner`, the definition's fixed message and, when present, the occurrence's
-client-visible `details` after the same normalisation and redaction as any field.
+client-visible `details` after the same normalisation and redaction as any field. A field name the
+caller made up (`unknownFields` of the `AppError`) is not repeated: it is taken out of
+`details.fields` and counted in `details.unknown_fields`. The answer to the caller still names it.
 
 **Not serialised, by decision**: `Error.cause`, a cause chain, an original exception's message,
 class name or stack. PLAT-003 keeps the cause on the error for a diagnostic path no requirement

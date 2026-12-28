@@ -113,7 +113,7 @@ for (const [kind, found, shown, effect, after, state] of [
     'showed that the hold is gone',
     'ends this payment',
     'The payment has ended',
-    'The card could not be held',
+    'No hold on the card, no charge recorded',
   ],
 ] as const) {
   test(`a ${kind}: checked, then confirmed by naming exactly that read`, async ({ page }) => {
@@ -267,6 +267,35 @@ test('an older finding is not the new answer: it is named as older, and nobody c
   await refresh.click();
   await expect(line).toHaveText(/^Asked .*no proof/);
   await expect(panel(page, 'charge-confirm')).toHaveCount(0);
+  expect(ps.violations).toEqual([]);
+});
+
+test('a charge whose hold is gone: a person confirms it, and the payment ends without a charge', async ({
+  page,
+}) => {
+  const ps = waiting('charge');
+  ps.requestRead = 'DECLINED';
+  await open(page, ps);
+  await review(page, 'charge-check');
+  await askAndRefresh(page, 'charge-check');
+  // nothing is recorded as charged, and the card is not charged again beside it
+  await expect(panel(page, 'charge-confirm')).toHaveCount(0);
+  await expect(page.locator('[data-action="payment-charge-again"]')).toHaveCount(0);
+  const statement = await review(page, 'charge-hold-confirm');
+  await expect(statement).toContainText('ends this payment without a charge');
+  await expect(statement).toContainText('sign-in from the last 15 minutes');
+  await axe(page);
+  const read = ps.payment(1).intents[0]?.provider_read?.id;
+  await press(page, 'charge-hold-confirm');
+  await expect(page.getByTestId('done')).toContainText('The payment has ended without a charge');
+  await expect(page.getByTestId('payment-state')).toContainText(
+    'No hold on the card, no charge recorded',
+  );
+  expect(posts(ps).at(-1)).toEqual([
+    RECONCILE,
+    { ...BODY, action: 'CONFIRM', provider_read_id: read },
+  ]);
+  expect(ps.payment(1)).toMatchObject({ state: 'AUTH_FAILED', capture: null });
   expect(ps.violations).toEqual([]);
 });
 

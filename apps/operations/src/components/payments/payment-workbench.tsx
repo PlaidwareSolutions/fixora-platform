@@ -229,7 +229,7 @@ export function PaymentBody({
   const moneyAction = held === undefined ? paymentOffer(payment.state) : 'refund';
   // a charge that may have been made after all, or a hold of another amount than asked
   const toRead = readOffer(payment);
-  // a read that shows the charge as made is confirmed first: the server charges no card beside it
+  // a read that shows the charge as made, or its hold as gone, is confirmed first: no card is charged beside it
   const notMade = toRead?.confirm === undefined ? chargeNotMade(payment) : undefined;
   const unsettled = missingPayoutItem(payment) === undefined ? null : payment.capture;
   const calls = payment.intents.flatMap((intent) => {

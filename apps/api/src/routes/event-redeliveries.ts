@@ -84,10 +84,12 @@ const RESTART_BODY_FIELDS: readonly string[] = Object.freeze(['event_id', 'reaso
 
 function invalid(
   fields: readonly string[],
+  unknownFields: readonly string[] = [],
   definition: ErrorDefinition = EVENT_REDELIVERY_REQUEST_INVALID,
 ): AppError {
   return new AppError(definition, {
     details: { fields: [...new Set(fields)].sort() },
+    unknownFields,
   });
 }
 
@@ -120,13 +122,13 @@ function isReason(value: unknown): value is string {
 /** The closed body: exactly the three fields, each shaped; every bad field is named at once. */
 export function readRedeliveryBody(body: unknown): EventRedeliveryRequestBody {
   if (!isRecord(body)) throw invalid(['body']);
-  const bad: string[] = [];
-  for (const key of Object.keys(body)) if (!BODY_FIELDS.includes(key)) bad.push(key);
+  const unknown = Object.keys(body).filter((key) => !BODY_FIELDS.includes(key));
+  const bad = [...unknown];
   const { event_id: eventId, consumer, reason } = body;
   if (typeof eventId !== 'string' || !UUID.test(eventId)) bad.push('event_id');
   if (!isRedeliveryConsumerName(consumer)) bad.push('consumer');
   if (!isReason(reason)) bad.push('reason');
-  if (bad.length > 0) throw invalid(bad);
+  if (bad.length > 0) throw invalid(bad, unknown);
   return Object.freeze({
     eventId: (eventId as string).toLowerCase(),
     consumer: consumer as string,
@@ -136,12 +138,13 @@ export function readRedeliveryBody(body: unknown): EventRedeliveryRequestBody {
 
 /** The closed body of a restart: exactly the event and the reason. */
 export function readRestartBody(body: unknown): ParkedEventRestartBody {
-  if (!isRecord(body)) throw invalid(['body'], EVENT_RESTART_REQUEST_INVALID);
-  const bad = Object.keys(body).filter((key) => !RESTART_BODY_FIELDS.includes(key));
+  if (!isRecord(body)) throw invalid(['body'], [], EVENT_RESTART_REQUEST_INVALID);
+  const unknown = Object.keys(body).filter((key) => !RESTART_BODY_FIELDS.includes(key));
+  const bad = [...unknown];
   const { event_id: eventId, reason } = body;
   if (typeof eventId !== 'string' || !UUID.test(eventId)) bad.push('event_id');
   if (!isReason(reason)) bad.push('reason');
-  if (bad.length > 0) throw invalid(bad, EVENT_RESTART_REQUEST_INVALID);
+  if (bad.length > 0) throw invalid(bad, unknown, EVENT_RESTART_REQUEST_INVALID);
   return Object.freeze({ eventId: (eventId as string).toLowerCase(), reason: reason as string });
 }
 

@@ -36,9 +36,9 @@ function effectOf({ command, amount }: PaymentIntent): string {
 
 const CHECKED =
   'The server checks first, and sends nothing when the request may not be made any more.';
-/** The server has no time limit here, unlike for a payout (G-COM-005-25), so the page may not promise one. */
+/** The server sends such a request again for 23 hours after its first try (G-COM-005-25). */
 const REPEATED =
-  'The provider treats it as the same request only for 24 hours after the first try. Fixora does not stop a later one, which could then be carried out twice if the first try did arrive: if the first try is older, look at the provider first.';
+  'It is sent again only within 23 hours of the first try, because after 24 hours the provider may no longer recognise it. Later than that nothing is sent: the request is closed, and Fixora asks the provider what became of a charge or a refund.';
 const CONFIRMED_NEXT = 'If the provider settles it, a person confirms the answer next.';
 
 export function askInWords(intent: PaymentIntent, at: (instant: string) => string): AskWords {
