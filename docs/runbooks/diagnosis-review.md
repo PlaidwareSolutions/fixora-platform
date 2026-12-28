@@ -20,6 +20,7 @@ The named engineer drives the routes below as a `platform_admin` principal throu
 
 - A **reviewer** is a `platform_admin` assignment in Wave 2 (ADR-0012 R12). The routes below refuse everyone else with 403: a homeowner, a household member, a user of another household and platform staff who hold no Diagnosis permission.
 - The person who **starts** a review is its named reviewer. Only that person closes a safety case (`CloseWithSafetyGuidance`); a second administrator cannot. A system actor never can.
+- **A reviewer is independent of the case** (amendment A-57): not the person who asked for it, and not a person who may access its home as an owner or member of the household. Such a person can neither start nor decide the review (`AUTH_FORBIDDEN`). Leave the case to another reviewer; for a safety case, hand it over at once (see below).
 - **Nothing here is a result.** A safety close ends the case as `CLOSED`; no recommendation, scope or estimate is created, and the household's result read answers "not ready".
 
 ## Steps
@@ -39,7 +40,13 @@ The named engineer drives the routes below as a `platform_admin` principal throu
 
 ## If the named reviewer is not available
 
-A review stays `IN_PROGRESS` under the person who started it, and only that person can close a safety case. If they leave or are unavailable, the case is stranded: no operation reassigns a review, and no second administrator can close it. This is deliberate and fails closed; a hand-over is a later decision and is listed in the plan (section 7). Do not edit `diagnosis` tables to work around it.
+A review stays `IN_PROGRESS` under the person who started it, and only that person can close a safety case. If they leave or are unavailable, the case is stranded: no operation hands an independent reviewer's review to another, and no second administrator can close it. This is deliberate and fails closed; a hand-over is a later decision and is listed in the plan (section 7). Do not edit `diagnosis` tables to work around it.
+
+**One case is different: the named reviewer is not independent of the case** (amendment A-57). Another reviewer, who is, opens the review and uses "Take over from a reviewer who may not review this case" (the same call as step 4, on the review under way, at the current case version). They become the named reviewer and decide the case as usual, the safety close included. The audit row `diagnostic-review.take-over` names both persons and the reason. When the named reviewer is independent the call is refused (`DIAGNOSIS_INVALID_STATE_TRANSITION`) and nothing changes.
+
+If Fixora cannot check who belongs to the household, starting, deciding and taking over are refused with `AUTH_AUTHORIZER_UNAVAILABLE`. Nothing is written and the case stays as it is: try again in a moment. **The safety close is not held up by this**: the reviewer the review names can close the case, and the audit row says `INDEPENDENCE_NOT_CHECKED`.
+
+**If the safety close is refused because you may not review the case, the case is still open and the danger stands.** Contact another reviewer now and give them the review number; they take the review over and close it. If you reach nobody, contact your administrator at once.
 
 ## What is not decided here
 

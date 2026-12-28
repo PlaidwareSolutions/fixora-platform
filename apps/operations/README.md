@@ -129,7 +129,9 @@ access is refused for the person. The last access grant is kept when a re-ask en
 `offline` (a notice shows and actions are switched off); every other denial removes the shell as before.
 
 Not available to a reviewer through any route yet: the model output, the property context, the approved lists,
-a single-review read, reassignment. A review whose named reviewer is gone cannot be finished by this screen (plan M-8).
+a single-review read. A review is taken over only when its named reviewer may not review the case (they asked for it
+or belong to its household; Diagnosis A-57). A review whose named reviewer is gone cannot be finished by this screen
+(plan M-8).
 
 ## The credential review queue and workbench (FIX-OPSW-007)
 

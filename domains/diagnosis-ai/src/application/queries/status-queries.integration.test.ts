@@ -23,6 +23,7 @@ import {
   STATUS_STEPS,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
 import {
@@ -109,6 +110,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       telemetry,
       governance: { settings, mediaLimits: LIMITS },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
       audit: recordAuditEvent,
