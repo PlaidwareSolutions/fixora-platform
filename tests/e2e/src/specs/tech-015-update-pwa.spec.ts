@@ -5,6 +5,7 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   STORAGE_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
   activateFulfillmentPolicies,
   api,
   createHouseholdFor,
@@ -17,6 +18,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { switchableApp } from '../harness/switchable-worker.js';
 
 /**
  * FIX-TECH-015 against the REAL E2E composition, in the `technician-pwa` project (service workers
@@ -39,6 +41,66 @@ interface Job {
   readonly requestId: string;
   readonly technician: TestPrincipal;
   readonly workOrder: WorkOrder;
+}
+
+/**
+ * One stored send of each of the seven kinds, as `[key, record]`, in the format the app writes, by
+ * this person and for jobs of their own.
+ */
+async function storedSends(person: TestPrincipal): Promise<[string, string][]> {
+  const ownerId = data<{ user_id: string }>(
+    await api(person, 'GET', '/me'),
+    200,
+    'getCurrentUserContext',
+  ).user_id;
+  const now = new Date().toISOString();
+  const price = {
+    lines: [{ kind: 'LABOR', amount: { amount_minor: 12_500, currency: 'USD' } }],
+    total: { amount_minor: 12_500, currency: 'USD' },
+  };
+  const send = () => ({
+    ownerId,
+    idempotencyKey: crypto.randomUUID(),
+    correlationId: crypto.randomUUID(),
+    createdAt: Date.now(),
+  });
+  const forJob = (action: string, body: object) => ({
+    ...send(),
+    subjectId: crypto.randomUUID(),
+    workOrderId: crypto.randomUUID(),
+    action,
+    body: { expected_version: 2, ...body },
+  });
+  const sends = {
+    offer: { ...send(), offerId: crypto.randomUUID(), action: 'decline' },
+    action: { ...send(), subjectId: crypto.randomUUID(), action: 'en_route', payload: {} },
+    finding: forJob('record', {
+      description: 'Rust at the base',
+      observed_at: now,
+      supersedes_finding_id: null,
+    }),
+    task: forJob('record', {
+      scope_version_id: crypto.randomUUID(),
+      description: 'Cleaned the burner',
+      completed_at: now,
+    }),
+    part: forJob('record', {
+      description: 'Thermocouple',
+      quantity: 1,
+      installed_at: now,
+      manufacturer: null,
+      model_number: null,
+      serial_number: null,
+      supersedes_installed_part_id: null,
+      equipment_id: null,
+    }),
+    scope: forJob('confirm', { work_description: 'Replace the valve', price }),
+    'scope-change': forJob('request', { work_description: 'Also replace the pipe', price }),
+  };
+  return Object.entries(sends).map(([kind, entry]) => [
+    `fixora.technician.${kind}-intents.v1`,
+    JSON.stringify({ version: 1, intents: [entry] }),
+  ]);
 }
 
 test.beforeAll(async () => {
@@ -100,12 +162,8 @@ async function signIn(page: Page, token: string): Promise<void> {
   );
 }
 
-/**
- * Loads a page, waits for the worker, and loads again so the page is controlled. The app registers
- * its worker on every load, some time after the page is controlled: that is waited for too, so a test
- * that registers another script never runs into it (G-HO-018-FLAKE-3).
- */
-async function controlled(page: Page, path = '/'): Promise<void> {
+/** Notes on the page when the app has registered its worker. */
+async function noteRegistration(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const container = ServiceWorkerContainer.prototype;
     const register = Reflect.get(container, 'register');
@@ -115,6 +173,18 @@ async function controlled(page: Page, path = '/'): Promise<void> {
       return registration;
     };
   });
+}
+
+const noted = (page: Page) =>
+  page.evaluate(() => document.documentElement.dataset.e2eRegistered === 'yes');
+
+/**
+ * Loads a page, waits for the worker, and loads again so the page is controlled. The app registers
+ * its worker on every load, some time after the page is controlled: that is waited for too, so a test
+ * that registers another script never runs into it (G-HO-018-FLAKE-3).
+ */
+async function controlled(page: Page, path = '/'): Promise<void> {
+  await noteRegistration(page);
   await page.goto(path);
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -679,6 +749,41 @@ test.describe('the worker lifecycle', () => {
     expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
   });
 
+  test('switched on again while a page from before is still open: the next loads answer, and the new build is offered and applied', async ({
+    page,
+    context,
+  }) => {
+    const app = await switchableApp(TECHNICIAN_WEB_ORIGIN);
+    try {
+      await controlled(page, `${app.origin}/`);
+      await page.waitForLoadState('networkidle');
+      await keepAsking(page);
+      app.serve(false);
+      // the browser's own check, as on a return to the tab
+      await page.evaluate(async () => {
+        await (await navigator.serviceWorker.getRegistration())?.update();
+      });
+      await expect.poll(() => registered(page)).toBe(false);
+
+      app.serve(true);
+      const other = await context.newPage();
+      await noteRegistration(other);
+      for (const path of ['/', '/', '/support', '/']) {
+        await other.goto(`${app.origin}${path}`, { timeout: 15_000 });
+        await expect.poll(() => noted(other)).toBe(true);
+        await other.waitForTimeout(500);
+      }
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+      await updateNow(other);
+      await other.goto(`${app.origin}/support`, { timeout: 15_000 });
+      await expect.poll(() => cachedUrls(other)).not.toEqual([]);
+      expect(await registered(other)).toBe(true);
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'none');
+    } finally {
+      await app.close();
+    }
+  });
+
   // G-HO-018-FLAKE-4. The first reload never answers and the takeover is a dispatched event, so the
   // case does not depend on hitting the stalled moment of G-TECH-015-FLAKE-1
   test('a due reload never runs on a critical page, not even in the moment that page appears', async ({
@@ -758,17 +863,20 @@ test.describe.serial('the switch-off and work that was not sent', () => {
     await queueFinding(page, j, words);
     await page.close();
     await context.setOffline(false);
-    // a stored send of each other kind; the app reads them on a page load only
-    const others = ['action', 'task', 'part', 'finding', 'offer', 'scope-change', 'scope'].map(
-      (kind) => `fixora.technician.${kind}-intents.v1`,
-    );
-    await other.evaluate((keys) => {
-      for (const key of keys) localStorage.setItem(key, `unsent ${key}`);
+    // a stored send of each other kind, as the app writes them; it reads them on a page load only
+    const others = await storedSends(j.technician);
+    await other.evaluate((records) => {
+      for (const [name, record] of records) localStorage.setItem(name, record);
     }, others);
+    const storedNow = () =>
+      other.evaluate(
+        (names) => names.map((name) => [name, localStorage.getItem(name)]),
+        others.map(([name]) => name),
+      );
     await setMarker(other, 'kept');
     const before = await keptOnDevice(other);
-    for (const text of [words, ...others.map((key) => `unsent ${key}`)])
-      expect(before).toContain(text);
+    expect(before).toContain(words);
+    expect(await storedNow()).toEqual(others);
 
     await switchOff(other, () => keepAsking(other));
     await expect.poll(() => registered(other)).toBe(false);
@@ -784,14 +892,17 @@ test.describe.serial('the switch-off and work that was not sent', () => {
       }
     ).operations[0]?.operation_id;
     expect(key).toMatch(/^[0-9a-f-]{36}$/);
-    await other.evaluate((keys) => {
-      for (const each of keys) localStorage.removeItem(each);
-    }, others);
     await signIn(other, j.technician.token);
     await other.goto('/jobs');
     await expect.poll(() => posts.length).toBe(1);
     expect(posts).toEqual([key]);
     await expect.poll(() => serverFindings(j)).toEqual([words]);
+    // the seven stored sends survive that load too, unchanged and unsent, and Sync names each one
+    expect(await storedNow()).toEqual(others);
+    await other.goto('/sync');
+    await expect(other.getByTestId('sync-unconfirmed-item')).toHaveCount(others.length);
+    expect(await storedNow()).toEqual(others);
+    expect(posts).toEqual([key]);
   });
 
   test('words being typed stay on an open page: it is not reloaded, and they can still be saved', async ({
