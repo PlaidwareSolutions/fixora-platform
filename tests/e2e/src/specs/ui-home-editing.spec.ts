@@ -218,6 +218,12 @@ test('equipment: another item from the list, then its numbers are corrected one 
 
   await page.goto(`/property/equipment/${equipmentId}?property=${propertyId}`);
   const edit = page.getByRole('link', { name: 'Correct model and serial number' });
+  // nothing is recorded yet, so there is nothing to correct: the item's own page adds the first number
+  const missing = page.getByTestId('identify-equipment');
+  await expect(missing).toBeVisible();
+  await expect(edit).toHaveCount(0);
+  await missing.getByLabel('Model number').fill('FX-99');
+  await missing.getByRole('button', { name: 'Save', exact: true }).click();
   await edit.click();
   const model = page.getByLabel('Model number');
   const serial = page.getByLabel('Serial number');
@@ -228,7 +234,8 @@ test('equipment: another item from the list, then its numbers are corrected one 
     name: 'Correct model and serial number',
   });
   await expect(correction).toBeVisible();
-  await expect(model).toHaveValue('');
+  await expect(model).toHaveValue('FX-99');
+  await expect(serial).toHaveValue('');
   await checkAccessibility();
   await save.click();
   await expect(page.getByText('Nothing has changed yet.')).toBeVisible();

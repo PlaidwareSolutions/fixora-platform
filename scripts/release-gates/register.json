@@ -649,6 +649,19 @@
         {
           "file": "apps/api/src/label-reading/config.ts",
           "text": "message: 'is refused in production until the signed provider terms are recorded (OD-W2-09)',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (labelPhoto && input.PUBLIC_APP_ENV === 'production') {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused in production');"
+        },
+        {
+          "file": "apps/homeowner/src/lib/public-config.ts",
+          "text": "'Whether the equipment pages offer to read a label from a photo. On only where the API reads labels; refused in production. Off: the numbers are typed.',",
+          "support": true
         }
       ],
       "settings": [

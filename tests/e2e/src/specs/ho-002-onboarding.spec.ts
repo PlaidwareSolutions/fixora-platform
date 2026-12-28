@@ -341,6 +341,59 @@ test('AC-07: an item that was added although the reply was lost is not added aga
   expect(await at.items()).toEqual(['furnace FX-400 SN-400']);
 });
 
+test('AC-07: a number corrected after a lost reply does not add the item again', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await equipmentStep(page, await signInAs('homeowner'));
+  let lose = true;
+  await page.route('**/api/v1/properties/*/equipment', async (route) => {
+    if (route.request().method() !== 'POST' || !lose) return route.continue();
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  await at.model.fill('FX-600');
+  await at.press('Add equipment');
+  await expect(page.locator('section.state')).toBeVisible();
+  expect(await at.items()).toEqual(['furnace - -']);
+  lose = false;
+  await at.model.fill('FX-601');
+  await at.press('Add equipment');
+  await expect(at.model).toHaveValue('');
+  await expect(page.locator('section.state')).toHaveCount(0);
+  expect(await at.items()).toEqual(['furnace FX-601 -']);
+});
+
+test('AC-07: an item whose request never arrived is added once, also after the home changed elsewhere', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const at = await equipmentStep(page, owner);
+  let lose = true;
+  await page.route('**/api/v1/properties/*/equipment', (route) =>
+    route.request().method() === 'POST' && lose ? route.abort('connectionreset') : route.continue(),
+  );
+  await at.model.fill('FX-700');
+  await at.press('Add equipment');
+  await expect(page.locator('section.state')).toBeVisible();
+  expect(await at.items()).toEqual([]);
+  lose = false;
+  const elsewhere = await api(owner, 'POST', `/properties/${at.propertyId}/systems`, {
+    expected_version: 2,
+    category_key: 'plumbing',
+  });
+  expect(elsewhere.status).toBe(201);
+  // refused as out of date: nothing is added, the page reads the home again
+  await at.press('Add equipment');
+  await expect(page.locator('section.state[data-state="conflict"]')).toBeVisible();
+  await expect(at.list).toContainText('Plumbing');
+  expect(await at.items()).toEqual([]);
+  await at.press('Add equipment');
+  await expect(at.model).toHaveValue('');
+  expect(await at.items()).toEqual(['furnace FX-700 -']);
+});
+
 test('AC-07: skipping the equipment step writes nothing after the creation', async ({
   page,
   signInAs,

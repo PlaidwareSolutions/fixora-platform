@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test';
 import {
   API_ORIGIN,
   type TestPrincipal,
+  WEB_ORIGIN,
   api,
   checkMockedAnswer,
   createHouseholdFor,
@@ -20,7 +21,7 @@ import { PHONE, axe, structural } from '../harness/a11y-baseline.js';
  * reader, so its answer is scripted here and held to the contract. No AI provider is involved.
  */
 const CORS = {
-  'access-control-allow-origin': 'http://127.0.0.1:3101',
+  'access-control-allow-origin': WEB_ORIGIN,
   'access-control-expose-headers': 'x-correlation-id',
 };
 const value = (text: string, confidence = 'CLEAR') => ({ value: text, confidence });
@@ -559,6 +560,34 @@ test('the next number is saved with the version of the first one, also before th
   expect(await numbers(at)).toEqual([{ model: 'FX-1', serial: 'SN-1' }]);
   reread.resolve(undefined);
   await expect(form).toHaveCount(0);
+});
+
+test('a save refused because the home changed elsewhere is saved by the next press', async ({
+  page,
+  signInAs,
+}) => {
+  const at = await home(signInAs);
+  const equipmentId = await furnace(at);
+  await visit(page, `/property/equipment/${equipmentId}?property=${at.propertyId}`);
+  const elsewhere = await api(at.owner, 'POST', `/properties/${at.propertyId}/systems`, {
+    expected_version: at.version + 1,
+    category_key: 'plumbing',
+  });
+  expect(elsewhere.status).toBe(201);
+  const form = page.getByTestId('identify-equipment');
+  await form.getByLabel('Model number').fill('FX-1');
+  const reread = page.waitForResponse(
+    (response) =>
+      response.url().includes(`/equipment/${equipmentId}`) && response.request().method() === 'GET',
+  );
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.locator('[data-state="conflict"]')).toBeVisible();
+  await expect(form.getByLabel('Model number')).toHaveValue('FX-1');
+  expect(await numbers(at)).toEqual([{ model: null, serial: null }]);
+  await (await reread).finished();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toContainText('Add the serial number');
+  expect(await numbers(at)).toEqual([{ model: 'FX-1', serial: null }]);
 });
 
 test('after a try whose reply was lost, the panel does not claim that nothing is saved', async ({

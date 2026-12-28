@@ -503,11 +503,16 @@ function EquipmentItemScreen({
                 version={version}
                 onSaved={retry}
               />
-              <p>
-                <Link href={ROUTES.propertyEquipmentEdit(propertyId, data.equipment.equipment_id)}>
-                  Correct model and serial number
-                </Link>
-              </p>
+              {data.equipment.identifiers.model === null &&
+              data.equipment.identifiers.serial === null ? null : (
+                <p>
+                  <Link
+                    href={ROUTES.propertyEquipmentEdit(propertyId, data.equipment.equipment_id)}
+                  >
+                    Correct model and serial number
+                  </Link>
+                </p>
+              )}
             </>
           )}
           {data.facts.length === 0 ? (
