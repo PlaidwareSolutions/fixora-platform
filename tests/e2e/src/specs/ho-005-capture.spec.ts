@@ -118,6 +118,9 @@ async function constraintsSeen(page: Page): Promise<void> {
   });
 }
 
+/** Chosen files stay on the device until the case is sent; this sends them ahead of it. */
+const uploadNow = (page: Page) => page.getByRole('button', { name: 'Upload now' }).click();
+
 const received = (page: Page) => page.getByTestId('asset-state').filter({ hasText: 'Received' });
 
 test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, upload, send last', async ({
@@ -178,6 +181,7 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   await page.getByRole('button', { name: 'Start recording' }).click();
   await page.waitForTimeout(1500);
   await page.getByRole('button', { name: 'Stop recording' }).click();
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
   expect((await storedObjects()).count).toBe(1);
   const after = await readCase(principal, caseId);
@@ -232,6 +236,7 @@ test('AC-02: with the audio narration consent the microphone is asked for, and t
   await page.getByRole('button', { name: 'Record spoken narration' }).click();
   await page.waitForTimeout(1000);
   await page.getByRole('button', { name: 'Stop narration' }).click();
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
   const constraints = await page.evaluate(
     () => (window as unknown as { __constraints: { audio?: unknown }[] }).__constraints,
@@ -335,6 +340,7 @@ test('AC-09: a refused camera explains and offers file selection, and the upload
   await expect(page.getByTestId('camera-denied')).toBeVisible();
   await checkAccessibility();
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
   expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
 });
@@ -369,6 +375,7 @@ test('AC-05: a refused store is retried and replaced; the case ends with one ver
   // two refusals fail the first link twice, so a new asset and link are used (the old one is abandoned)
   await refuseStorage(2);
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
   expect((await storedObjects()).count).toBe(stored + 1);
   const data = await readCase(principal, caseId);
@@ -405,6 +412,7 @@ test('AC-05: a link that expired on its way is never sent again; a new link and 
     await route.continue();
   });
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
   expect(new Set(putUrls).size).toBe(2);
   const last = putUrls.at(-1);
@@ -439,6 +447,7 @@ test('AC-06: an upload the store never received is not shown as received, and is
     await route.continue();
   });
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
   expect((await storedObjects()).count).toBe(before + 1);
 });
@@ -454,6 +463,7 @@ test('offline mid-upload: a visible failed state with Resume; back online it fin
   await context.setOffline(true);
   await expect(page.getByTestId('offline-note')).toBeVisible();
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await expect(page.getByTestId('asset-reason')).toContainText('offline', { timeout: 20_000 });
   await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
   await context.setOffline(false);
@@ -475,6 +485,7 @@ test('a failed asset never loops: help is offered, and an unfinished asset left 
   await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
   await refuseStorage(10);
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await expect(page.getByTestId('asset-reason')).toContainText('several tries', {
     timeout: 20_000,
   });
@@ -521,10 +532,13 @@ test('the page allows the storage origin and no other in connect-src, and the ca
   const csp = response?.headers()['content-security-policy'] ?? '';
   const connect = csp.split('; ').find((d) => d.startsWith('connect-src')) ?? '';
   expect(connect.split(' ')).toEqual(['connect-src', "'self'", API_ORIGIN, STORAGE_ORIGIN]);
+  // a clip plays back from the page's own memory, on this page only and for media only
+  expect(csp.split('; ').filter((d) => d.includes('blob:'))).toEqual(["media-src 'self' blob:"]);
   expect(response?.headers()['permissions-policy']).toContain('camera=(self)');
   // every other page keeps the camera and microphone off
   const other = await page.goto('/home');
   expect(other?.headers()['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
+  expect(other?.headers()['content-security-policy']).not.toContain('blob:');
 });
 
 test('M-1, m-5: files chosen together upload one after the other, and the count limit holds across the selection', async ({
@@ -537,6 +551,7 @@ test('M-1, m-5: files chosen together upload one after the other, and the count 
   await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
   const input = page.getByLabel('Choose photos or video');
   await input.setInputFiles([file('a.webm'), file('b.webm', 'video/webm', 3000)]);
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(2);
   const data = await readCase(principal, caseId);
   expect(data.media.filter((m) => m.verified)).toHaveLength(2);
@@ -547,6 +562,7 @@ test('M-1, m-5: files chosen together upload one after the other, and the count 
   expect(seen.requests.filter((r) => r.url.includes('/media/upload-requests'))).toHaveLength(2);
   // the case holds at most four: two more are taken, the fifth and sixth file of a larger selection are refused
   await input.setInputFiles([file('c.webm'), file('d.webm'), file('e.webm'), file('f.webm')]);
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(4);
   await expect(page.getByTestId('refusals').locator('li')).toHaveCount(2);
   expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(4);
@@ -595,6 +611,7 @@ test('M-2: withdrawing during an upload aborts it and leaves no unfinished asset
     await route.abort('failed').catch(() => undefined);
   });
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await sending;
   await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
   await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
@@ -668,6 +685,359 @@ test('text at 200% on the smallest phone: adding photos fits, the guidance list 
   await page.goto(`/diagnose/capture?case=${caseId}`);
   await expect(page.getByTestId('guidance')).toBeVisible();
   await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
   expect(await largeTextProblems(page)).toEqual([]);
+});
+
+/** A real 40 by 20 photo made in the browser: red on the left half, blue on the right half. */
+async function photo(page: Page): Promise<Buffer> {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 40;
+    canvas.height = 20;
+    const context = canvas.getContext('2d');
+    if (context === null) throw new Error('no canvas');
+    context.fillStyle = 'rgb(255, 0, 0)';
+    context.fillRect(0, 0, 20, 20);
+    context.fillStyle = 'rgb(0, 0, 255)';
+    context.fillRect(20, 0, 20, 20);
+    return canvas.toDataURL('image/png').split(',')[1] ?? '';
+  });
+  return Buffer.from(base64, 'base64');
+}
+
+/** The size of the photo in the open window, and the colour of its top left and bottom right corners. */
+const shownPhoto = (page: Page) =>
+  page
+    .getByRole('dialog')
+    .getByTestId('photo')
+    .evaluate((element) => {
+      const canvas = element as HTMLCanvasElement;
+      const context = canvas.getContext('2d');
+      const at = (x: number, y: number) => {
+        const [red = 0, , blue = 0] = context?.getImageData(x, y, 1, 1).data ?? [];
+        return red > blue ? 'red' : 'blue';
+      };
+      return {
+        size: [canvas.width, canvas.height],
+        corners: [at(1, 1), at(canvas.width - 2, canvas.height - 2)],
+      };
+    });
+
+test('a chosen photo opens, turns, crops and is removed on the device; only what is left goes, with the case', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  const bodies: number[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT') bodies.push(request.postDataBuffer()?.length ?? 0);
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const input = page.getByLabel('Choose photos or video');
+  await expect(input).toBeVisible();
+  const picture = { name: 'a.png', mimeType: 'image/png', buffer: await photo(page) };
+  await input.setInputFiles([picture, { ...picture, name: 'b.png' }]);
+  await expect(page.getByTestId('asset')).toHaveCount(2);
+  await expect(page.getByTestId('asset-state').first()).toHaveText('Ready to send');
+  await expect(page.getByTestId('asset').first().locator('canvas')).toBeVisible();
+  await checkAccessibility();
+
+  // open the first photo, turn it, cut the blue half away, and keep that
+  await page.getByRole('button', { name: 'Open Photo 1' }).click();
+  const window_ = page.getByRole('dialog', { name: 'Photo 1' });
+  await expect(window_.getByRole('img', { name: 'Photo 1' })).toBeVisible();
+  expect(await shownPhoto(page)).toEqual({ size: [40, 20], corners: ['red', 'blue'] });
+  await window_.getByRole('button', { name: 'Turn right' }).click();
+  await expect.poll(() => shownPhoto(page)).toEqual({ size: [20, 40], corners: ['red', 'blue'] });
+  await window_.getByText('Crop', { exact: true }).click();
+  await window_.getByLabel('Cut from the top').fill('45');
+  await expect.poll(async () => (await shownPhoto(page)).size).toEqual([20, 22]);
+  await checkAccessibility();
+  await window_.getByRole('button', { name: 'Save changes' }).click();
+  // the saved photo is the file now: there is nothing left to save
+  await expect(window_.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
+  await expect.poll(() => shownPhoto(page)).toEqual({ size: [20, 22], corners: ['red', 'blue'] });
+  await window_.getByRole('button', { name: 'Close' }).click();
+  await expect(window_).toHaveCount(0);
+
+  // the second one goes, from its own window
+  await page.getByRole('button', { name: 'Open Photo 2' }).click();
+  await page.getByRole('button', { name: 'Remove this file' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByTestId('asset')).toHaveCount(1);
+  // nothing has left the device so far
+  expect(
+    seen.requests.filter(
+      (r) => r.url.includes('/media/upload-requests') || r.url.startsWith(STORAGE_ORIGIN),
+    ),
+  ).toHaveLength(0);
+  expect((await readCase(principal, caseId)).media).toEqual([]);
+
+  // sending the case sends the one photo that is left, the edited one, and then the case, once
+  await page.getByRole('button', { name: 'Send my case' }).dblclick();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  expect(seen.requests.filter((r) => r.url.endsWith('/submit'))).toHaveLength(1);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).not.toBe(picture.buffer.length);
+});
+
+test('a recorded clip plays back before it is sent; once received it only opens', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const problems: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(message.text());
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByRole('button', { name: 'Open the camera' }).click();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByRole('button', { name: 'Edit Video 1' }).click();
+  const clip = page.getByRole('dialog').locator('video');
+  await expect.poll(() => clip.evaluate((v) => (v as HTMLVideoElement).readyState)).toBe(4);
+  await clip.evaluate((v) => (v as HTMLVideoElement).play());
+  await expect
+    .poll(() => clip.evaluate((v) => (v as HTMLVideoElement).currentTime))
+    .toBeGreaterThan(0);
+  await checkAccessibility();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await uploadNow(page);
+  await expect(received(page)).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Remove Video 1' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open Video 1' }).click();
+  await expect(page.getByTestId('file-kept')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove this file' })).toHaveCount(0);
+  expect(problems.filter((line) => line.includes('Content Security Policy'))).toEqual([]);
+});
+
+test('a file that does not arrive stops the send: the case is not sent without it', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await refuseStorage(10);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('asset-reason')).toContainText('several tries', {
+    timeout: 20_000,
+  });
+  await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
+  expect(seen.requests.filter((r) => r.url.endsWith('/submit'))).toHaveLength(0);
+  // the window never says Fixora has a file that did not arrive, and lets the person remove it
+  await page.getByRole('button', { name: 'Open Video 1' }).click();
+  await expect(page.getByTestId('file-stage')).toContainText('was not sent');
+  await expect(page.getByTestId('file-kept')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove this file' }).click();
+  await expect(page.getByTestId('asset')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your files' })).toBeFocused();
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(0);
+});
+
+/** Holds the first request the filter picks until `release`; `caught` resolves once it is held. */
+async function hold(page: Page, url: string, method: string, afterServer: boolean) {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let seen: () => void = () => undefined;
+  const caught = new Promise<void>((resolve) => {
+    seen = resolve;
+  });
+  await page.route(url, async (route) => {
+    if (route.request().method() !== method) {
+      await route.fallback();
+      return;
+    }
+    // `afterServer`: the server has done the work and only its answer is late
+    const response = afterServer ? await route.fetch() : undefined;
+    seen();
+    await gate;
+    await (response === undefined ? route.continue() : route.fulfill({ response })).catch(
+      () => undefined,
+    );
+  });
+  return {
+    caught,
+    release: () => {
+      release();
+    },
+  };
+}
+
+const submits = (seen: { requests: { url: string }[] }) =>
+  seen.requests.filter((r) => r.url.endsWith('/submit')).length;
+
+test('a file removed too late comes back as received, and the case is not sent with it unseen', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const confirm = await hold(page, '**/media/*/confirm', 'POST', true);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await confirm.caught;
+  await page.getByRole('button', { name: 'Remove Video 1' }).click();
+  await expect(page.getByTestId('asset')).toHaveCount(0);
+  confirm.release();
+  await expect(page.getByTestId('kept-note')).toContainText('could not be removed');
+  await expect(received(page)).toHaveCount(1);
+  expect(submits(seen)).toBe(0);
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  // knowing that, the person may still send
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+});
+
+test('a file removed while it is on its way stops the send and never joins the case', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const put = await hold(page, `${STORAGE_ORIGIN}/**`, 'PUT', false);
+  await page.getByLabel('Choose photos or video').setInputFiles([file(), file('b.webm')]);
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await put.caught;
+  // nothing can be added to a case that is on its way
+  await expect(page.getByLabel('Choose photos or video')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Open the camera' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Remove Video 1' }).click();
+  put.release();
+  await expect(page.getByRole('button', { name: 'Send my case' })).toBeEnabled();
+  await expect(page.getByTestId('asset-state')).toHaveText(['Ready to send']);
+  expect(submits(seen)).toBe(0);
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+});
+
+test('a running recording holds the send back, so it is not left out of the case', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  const send = page.getByRole('button', { name: 'Send my case' });
+  await expect(send).toBeEnabled();
+  await page.getByRole('button', { name: 'Open the camera' }).click();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  await expect(send).toBeDisabled();
+  await expect(page.getByTestId('recording-note')).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await expect(page.getByTestId('asset')).toHaveCount(2);
+  await expect(send).toBeEnabled();
+});
+
+test('withdrawing drops the files still on the page, and stops a send that is running', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const put = await hold(page, `${STORAGE_ORIGIN}/**`, 'PUT', false);
+  await page.getByLabel('Choose photos or video').setInputFiles([file(), file('b.webm')]);
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await put.caught;
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  put.release();
+  await page.waitForTimeout(500);
+  expect(submits(seen)).toBe(0);
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(0);
+  // consent given again starts with an empty list
+  await page.getByLabel('Allow Fixora to take in photos').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await expect(page.getByTestId('asset')).toHaveCount(0);
+});
+
+test('closing with an unsaved change asks first, and leaving the page with unsent files asks too', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const input = page.getByLabel('Choose photos or video');
+  await expect(input).toBeVisible();
+  await input.setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: await photo(page) });
+  await page.getByRole('button', { name: 'Open Photo 1' }).click();
+  const window_ = page.getByRole('dialog', { name: 'Photo 1' });
+  await window_.getByRole('button', { name: 'Turn right' }).click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(window_.getByTestId('file-unsaved')).toBeInViewport();
+  await expect(window_.getByRole('button', { name: 'Save changes' })).toBeFocused();
+  await checkAccessibility();
+  await window_.getByRole('button', { name: 'Save changes' }).click();
+  await expect(window_.getByTestId('file-saved')).toHaveText('Your change is saved.');
+  await expect(window_.getByRole('button', { name: 'Close' })).toBeFocused();
+  await window_.getByRole('button', { name: 'Turn right' }).click();
+  await window_.getByRole('button', { name: 'Close' }).click();
+  await window_.getByRole('button', { name: 'Close without saving' }).click();
+  await expect(window_).toHaveCount(0);
+
+  const asked: string[] = [];
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type());
+    void dialog.accept();
+  });
+  await page.reload();
+  expect(asked).toEqual(['beforeunload']);
+  await expect(page.getByTestId('asset')).toHaveCount(0);
+});
+
+test('a safety stop that answers a file already removed is still shown', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  const request = await hold(page, '**/media/upload-requests', 'POST', false);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await request.caught;
+  await scriptSafety('deny');
+  await page.getByRole('button', { name: 'Remove Video 1' }).click();
+  request.release();
+  await expect(page.getByTestId('outcome-stop')).toBeVisible();
+});
+
+test('the case is not sent on a guess: when it cannot be read again, nothing is submitted', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  await expect(received(page)).toHaveCount(1);
+  await page.route(`**/diagnostics/${caseId}`, (route) => route.abort('failed'));
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(submits(seen)).toBe(0);
+  await page.unroute(`**/diagnostics/${caseId}`);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
 });

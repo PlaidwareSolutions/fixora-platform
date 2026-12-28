@@ -337,6 +337,7 @@ test.describe('a real journey with the worker in control (review m8, m9)', () =>
       mimeType: 'video/webm',
       buffer: Buffer.alloc(2048, 7),
     });
+    await page.getByRole('button', { name: 'Upload now' }).click();
     await expect(page.getByTestId('asset-state').filter({ hasText: 'Received' })).toHaveCount(1);
     await page.getByRole('button', { name: 'Send my case' }).click();
     await expect(page.getByTestId('capture-sent')).toBeVisible();
