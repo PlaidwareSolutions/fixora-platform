@@ -46,7 +46,7 @@ async function furnace(owner: TestPrincipal, propertyId: string): Promise<string
 const homeOf = async (owner: TestPrincipal, propertyId: string): Promise<Home> =>
   data<Home>(await api(owner, 'GET', `/properties/${propertyId}`), 200, 'getProperty');
 
-const street = (page: Page) => page.getByLabel('Street address');
+const street = (page: Page) => page.getByRole('textbox', { name: 'Street address' });
 
 test('the address is corrected from the home, once, with what was there before in the form', async ({
   page,
@@ -259,7 +259,7 @@ async function otherSaves(
       `/properties/${propertyId}/equipment/${change.equipmentId}/identification`,
       { expected_version: version, identifier_type: change.type, value: change.value },
     ),
-    200,
+    201,
     'identifyEquipment',
   );
 }
@@ -279,8 +279,8 @@ test('equipment: a number someone else saved meanwhile is kept, and one both cha
   const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
   const equipmentId = await furnace(owner, propertyId);
   const url = `/property/equipment/${equipmentId}/edit?property=${propertyId}`;
-  const model = page.getByLabel('Model number');
-  const serial = page.getByLabel('Serial number');
+  const model = page.getByRole('textbox', { name: 'Model number' });
+  const serial = page.getByRole('textbox', { name: 'Serial number' });
   const save = page.getByRole('button', { name: 'Save', exact: true });
   const meanwhile = page.getByTestId('changed-meanwhile');
 
@@ -302,7 +302,7 @@ test('equipment: a number someone else saved meanwhile is kept, and one both cha
   await model.fill('FX-MINE-2');
   await otherSaves(owner, propertyId, { equipmentId, type: 'model', value: 'FX-OTHER-2' });
   await save.click();
-  const choice = page.getByRole('group', { name: 'Model number' });
+  const choice = page.getByRole('group', { name: 'Two values for Model number' });
   await expect(choice).toContainText('Someone else saved: FX-OTHER-2');
   await expect(meanwhile).toContainText('You both changed: Model number.');
   await checkAccessibility();
@@ -335,7 +335,7 @@ test('address: a part someone else saved meanwhile is kept, and one both changed
   const owner = await signInAs('homeowner');
   const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
   const url = `/property/address?property=${propertyId}`;
-  const unit = page.getByLabel('Unit (optional)');
+  const unit = page.getByRole('textbox', { name: 'Unit (optional)' });
   const save = page.getByRole('button', { name: 'Save the address' });
 
   await page.goto(url);
@@ -357,7 +357,7 @@ test('address: a part someone else saved meanwhile is kept, and one both changed
   await street(page).fill('6 My Lane');
   await otherSaves(owner, propertyId, { address: { line1: '7 Other Lane', line2: 'Unit 7' } });
   await save.click();
-  const choice = page.getByRole('group', { name: 'Street address' });
+  const choice = page.getByRole('group', { name: 'Two values for Street address' });
   await expect(choice).toContainText('Someone else saved: 7 Other Lane');
   await checkAccessibility();
   await expect(street(page)).toHaveValue('6 My Lane');
@@ -391,7 +391,7 @@ test('a later read of the home that fails keeps the form and what was typed; onl
           })
         : route.fallback(),
     );
-  const model = page.getByLabel('Model number');
+  const model = page.getByRole('textbox', { name: 'Model number' });
   const save = page.getByRole('button', { name: 'Save', exact: true });
   await page.goto(`/property/equipment/${equipmentId}/edit?property=${propertyId}`);
   await model.fill('FX-TYPED');
@@ -407,7 +407,7 @@ test('a later read of the home that fails keeps the form and what was typed; onl
   await page.unrouteAll();
   await notRead.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
-  await expect(page.getByLabel('Serial number')).toHaveValue('SN-OTHER');
+  await expect(page.getByRole('textbox', { name: 'Serial number' })).toHaveValue('SN-OTHER');
   await expect(notRead).toHaveCount(0);
   await expect(model).toHaveValue('FX-TYPED');
 
@@ -446,8 +446,8 @@ test('one number saved and the other refused is said as it is, and Save stays of
     });
   });
   await page.goto(`/property/equipment/${equipmentId}/edit?property=${propertyId}`);
-  await page.getByLabel('Model number').fill('FX-1');
-  await page.getByLabel('Serial number').fill('SN-1');
+  await page.getByRole('textbox', { name: 'Model number' }).fill('FX-1');
+  await page.getByRole('textbox', { name: 'Serial number' }).fill('SN-1');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByTestId('partly-saved')).toHaveText(
     'Model number saved. Serial number was not.',

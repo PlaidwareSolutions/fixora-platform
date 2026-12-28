@@ -51,7 +51,7 @@ export function ClashChoice({
     document.getElementById(inputId)?.focus();
   };
   return (
-    <span className="clash" role="group" aria-label={label} data-testid={id}>
+    <span className="clash" role="group" aria-label={`Two values for ${label}`} data-testid={id}>
       <span id={id}>
         {saved === '' ? 'Someone else emptied this field.' : `Someone else saved: ${saved}`}
       </span>
