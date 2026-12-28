@@ -55,7 +55,13 @@ export async function structural(page: Page, phone: boolean): Promise<string[]> 
           const parent = el.parentElement;
           const own = el.textContent.trim();
           const around = (parent?.textContent ?? '').trim();
-          if (parent !== null && around !== own) continue; // inside a sentence (WCAG 2.5.8 inline exception)
+          if (parent !== null && around !== own) {
+            // inside a sentence (WCAG 2.5.8 inline exception): it flows with its words (G-HO-020-6)
+            const alone = parent.childElementCount === 1 && ['P', 'LI'].includes(parent.tagName);
+            if (alone && getComputedStyle(el).display !== 'inline')
+              problems.push(`A3 a link in a sentence is drawn as a box ${describe(el)}`);
+            continue;
+          }
         }
         const rect = el.getBoundingClientRect();
         if (rect.height < 44 || rect.width < 44) {

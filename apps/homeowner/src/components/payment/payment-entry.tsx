@@ -31,7 +31,7 @@ export function EntryUnavailable() {
       <h2 id="payment-entry-heading">Card entry</h2>
       <p data-testid="payment-entry-unavailable">
         Card entry is not available in this app yet, so nothing can be authorized here.{' '}
-        <Link href={ROUTES.support} data-testid="payment-support">
+        <Link className="in-text" href={ROUTES.support} data-testid="payment-support">
           Fixora support can help
         </Link>
       </p>

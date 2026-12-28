@@ -14,6 +14,7 @@ import { type RegisteredPaymentProviders, assertRegistered } from './providers.j
 import { readBoundStatus } from './reads.js';
 import { type CallRow, amountsOf, sameMoney } from './record.js';
 import {
+  CLOSED_CALL_DOUBTS_SQL,
   CLOSED_CALL_LAST_SHOWN_SQL,
   INSERT_CLOSED_CALL_READ_SQL,
   LATEST_CLOSED_CALL_READ_SQL,
@@ -144,6 +145,10 @@ function shownOtherwise(
   return answer.status === 'PENDING' ? 'PENDING' : 'PAID_OTHERWISE';
 }
 
+/** The provider's reference in an answer that does not count, when it has the form of one. */
+const referenceShown = (answer: StatusAnswer): string | null =>
+  answer.found && isProviderReference(answer.providerReference) ? answer.providerReference : null;
+
 /**
  * Reads the provider's record of a refund, charge or hold Fixora asked for and keeps the answer. A charge
  * and a hold are bound to the hold's reference. A refund is bound to the reference the call's row holds,
@@ -222,6 +227,8 @@ export async function readClosedCall(
       shown?.reference ?? null,
       shown?.occurredAt ?? null,
       startedAt,
+      finding === 'NOTHING' ? (showed ?? 'NONE') : null,
+      showed === 'PAID_OTHERWISE' || showed === 'PENDING' ? referenceShown(answer) : null,
     ]);
     const readId = kept.rows[0]?.read_id;
     if (readId === undefined) throw new Error(`${where}: the read was not kept`);
@@ -318,4 +325,25 @@ export async function closedCallLastShown(
     [operationId],
   );
   return rows[0]?.finding ?? null;
+}
+
+/** `UNKNOWN`: the read is older than the column that says what it showed (migration 0166). */
+export type ClosedCallDoubt = ClosedCallShown | 'UNKNOWN';
+
+/**
+ * What the kept reads of this call showed that established nothing and that no newer read has cleared: a
+ * refund paid for another amount, one still pending, or an answer nobody could read. Empty: they leave no
+ * doubt, which says nothing about "paid" (`closedCallLastShown`). A plain `SELECT`.
+ */
+export async function closedCallDoubts(
+  tx: Transaction,
+  operationId: string,
+): Promise<readonly ClosedCallDoubt[]> {
+  const where = 'closedCallDoubts';
+  assertTransaction(tx, where);
+  assertOperationId(operationId, where);
+  const { rows } = await tx.query<{ readonly showed: ClosedCallDoubt }>(CLOSED_CALL_DOUBTS_SQL, [
+    operationId,
+  ]);
+  return Object.freeze(rows.map((row) => row.showed));
 }

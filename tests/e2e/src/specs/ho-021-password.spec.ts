@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { errorAssociation } from '../harness/a11y-baseline.js';
 import { IDP_WEB_ORIGIN, rowsByCorrelation, serverLogs } from '../harness/index.js';
 import { expect, test } from '../harness/idp-fixtures.js';
 
@@ -345,6 +346,37 @@ test('AC-05, AC-08, AC-10: reset works end to end, answers alike for any address
   for (const secret of [token, secondToken, PASSWORD, NEW_PASSWORD, 'yet another passphrase 77']) {
     expect(logs).not.toContain(secret);
   }
+});
+
+test('FIX-HO-020 A7, A8: an empty code or password is refused in words that belong to the field, and nothing is sent', async ({
+  page,
+  idp,
+}) => {
+  const refused = async (button: string, field: string, words: string): Promise<void> => {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await expect(page.getByTestId('field-error')).toHaveText(words);
+    await expect(page.locator(field)).toBeFocused();
+    expect(await errorAssociation(page)).toEqual([]);
+  };
+  await openSignUp(page);
+  await submitSignUp(page, EMAIL);
+  await refused('Continue', '#sign-up-code', 'Enter the code from the email.');
+  // a new code starts again: the message of the empty field is gone
+  await page.getByRole('button', { name: 'Send a new code' }).click();
+  await expect(page.getByTestId('field-error')).toHaveCount(0);
+  await expect(page.getByText('We sent a new code.')).toBeVisible();
+  await confirmCode(page, idp.lastCode(EMAIL));
+  await refused('Create account', '#sign-up-password', 'Enter a password.');
+  expect(idp.hasPassword(EMAIL)).toBe(false);
+
+  idp.seed('reset@example.test', { password: PASSWORD, verified: true });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.goto('/forgot-password');
+  await page.getByLabel('Email').fill('reset@example.test');
+  await page.getByRole('button', { name: 'Email me a reset link' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await page.goto(idp.lastResetLink('reset@example.test'));
+  await refused('Set password', '#reset-password', 'Enter a password.');
 });
 
 test('AC-05: the provider being down is a retryable state on reset', async ({ page, idp }) => {

@@ -760,14 +760,14 @@ Not a founder decision. Example: Maria's refund could not reach the provider. St
 - **A refund that was never tried before** gets the right item (`PROVIDER_FACT_REFUSED`).
 - **Remedy, not built:** when the answer to a request contradicts the item it already has, open one more item that says so, as for a request that had ended (`openUnlinkedItem`). Owner: the lead.
 
-### G-COM-002-33 An unclear look at an ended refund can hold back the rest of the payment (lead item; raised by the review of the duplicate-refund work, 2026-12-28; reproduced there). **Blocks live keys.**
+### G-COM-002-33 An unclear look at an ended refund can hold back the rest of the payment (lead item; raised by the review of the duplicate-refund work, 2026-12-28; reproduced there). **Built 2026-12-28 for test money. Its rest blocks live keys.**
 
 Not a founder decision. Staff may ask the provider what its record shows for a refund whose request has ended. Two cases have no way out in Fixora. Both fail closed: too little can be refunded, never too much.
 
 - **Pending first, and then something else.** The provider shows the refund as pending once. After that only "paid, exactly as asked" or "not paid" ends the case. When it shows the refund as paid for another amount, as not found, or in an answer nobody can read, the item cannot be closed (`CONFIRMATION_WAITING`) and nothing more of the payment is refunded (`EARLIER_REQUEST_UNDECIDED`).
 - **A declined refund whose own answer named no provider reference.** It was sent again, then shown as paid for another amount or in an answer nobody can read, and later as not paid. It goes on counting, because Fixora does not keep which refund the earlier answer was about, so the two cannot be compared. The Stripe adapter puts a reference on every refund answer it returns.
-- **Until it is built:** staff keep the item open and tell the commerce lead.
-- **Remedy, not built (a small follow-up):** keep the reference that every such answer showed, and let a later "paid for another amount" replace the pending state with an item a person can close. Owner: the lead.
+- **Built (migration `0166`, a provisional number):** Fixora keeps what every such answer showed and which refund of the provider's it was about (`platform.payment_closed_call_reads`, `showed` and `showed_reference`). A later "paid for another amount" of the same refund ends the pending state and opens an item that a person can close. A later "not paid" of the same refund, or of the one the call itself named, clears what an earlier answer showed: the refund stops counting, and the contractor's payout can go (G-COM-005-28).
+- **Still open:** a refund that is pending once and then only not found, or shown in answers nobody can read, keeps its item, because it may still be paid. Staff ask again until the provider's record is clear. If it never is, only G-COM-002-29 can end it. Owner: the lead.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
