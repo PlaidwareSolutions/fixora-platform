@@ -244,7 +244,8 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     } as const;
   }, `request:${requestId}`);
   const [tick, setTick] = useState(0);
-  const [cancelAnswered, setCancelAnswered] = useState(false);
+  const [cancelSent, setCancelSent] = useState(false);
+  const [left, setLeft] = useState(0);
   const reported = useRef<string | undefined>(undefined);
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
   useEffect(() => {
@@ -302,19 +303,10 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         noVisit={state.data.noAppointment}
         stale={state.stale}
         onRetry={retry}
-        focused={cancelAnswered && state.data.outcome === 'cancelled'}
+        focusStep={
+          cancelSent && state.data.outcome === 'cancelled' ? 'cancelled' : `read:${String(left)}`
+        }
       />
-      {/* while nobody is assigned; with a visit, the visit's own card offers what can be cancelled */}
-      {state.data.outcome === 'matching' || state.data.outcome === 'manual' ? (
-        <CancelRequest
-          requestId={requestId}
-          reasons={state.data.cancelReasons}
-          onAnswered={() => {
-            setCancelAnswered(true);
-          }}
-          onReadAgain={retry}
-        />
-      ) : null}
       {isActive(state.data.outcome) ? (
         <ServiceWork requestId={requestId} tick={tick}>
           {(started) =>
@@ -329,6 +321,28 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
           }
         </ServiceWork>
       ) : null}
+      {/* in every other state, not only where it is offered: a refusal is read after the request moved on */}
+      {state.data.outcome === 'cancelled' ? null : (
+        <CancelRequest
+          requestId={requestId}
+          ends={
+            state.data.outcome === 'scheduled'
+              ? 'visit'
+              : state.data.outcome === 'assigned'
+                ? 'assignment'
+                : 'request'
+          }
+          reasons={state.data.cancelReasons}
+          onSent={() => {
+            setCancelSent(true);
+          }}
+          onLeft={() => {
+            setCancelSent(false);
+            setLeft((n) => n + 1);
+          }}
+          onReadAgain={retry}
+        />
+      )}
     </>
   );
 }

@@ -249,7 +249,7 @@ Nothing below is on `main` at `efc856d6b`. When one merges before the session, c
 | #991 | The placeholder line of the price pages becomes a short "(Placeholder)" |
 | #1002, #1010, #1017 | Late or unreadable answers and a replaced visit time: re-read phase 2 rows 4 to 6 and the dispatch run's phases 7 and 8 |
 | #937, #940, #944 | Offer cards, the visits page and choosing the visit time (dispatch run, phases 6 to 8) |
-| #980 | A whole request can no longer be cancelled once the technician is on the way. No row changes: there is no cancel screen either way |
+| #980 | A whole request can no longer be cancelled once the technician is on the way. The page of the request offers the cancellation until then |
 
 ## Corrected on 2026-12-28
 
