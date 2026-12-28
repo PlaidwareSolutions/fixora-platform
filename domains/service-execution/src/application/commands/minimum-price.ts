@@ -200,7 +200,8 @@ async function minimumFor(
   const asked = new Set<string>();
   const waiting: Scope[] = [own];
   for (let scope = waiting.shift(); scope !== undefined; scope = waiting.shift()) {
-    const key = JSON.stringify([LEVELS.map((level) => scope?.geography[level]), scope.trade]);
+    const { geography } = scope;
+    const key = JSON.stringify([LEVELS.map((level) => geography[level]), scope.trade]);
     if (asked.has(key)) continue;
     asked.add(key);
     const answer = await answerFor(runtime, policy, context, scope);
