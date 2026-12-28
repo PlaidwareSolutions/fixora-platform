@@ -15,6 +15,7 @@ import {
   reducedMotionGuard,
   structural,
 } from '../harness/a11y-baseline.js';
+import { transientContrast } from '../harness/a11y-contrast.js';
 import {
   FIXTURE_SESSION_KEY,
   api,
@@ -68,8 +69,8 @@ interface Screen {
   readonly after?: (page: Page) => Promise<void>;
   /**
    * A form the app validates itself (`noValidate`): its submit, pressed with nothing entered (A7,
-   * A8). Forms that rely on the browser's own `required` check (sign-up, password reset) are not
-   * rows here: the browser reports and announces that problem.
+   * A8). The code and password steps after sign-up and reset need the sign-in provider's stand-in:
+   * their rows are in `ho-021-password.spec.ts`.
    */
   readonly submit?: string;
   /** A signed-in page of words only: it has no read that could fail. */
@@ -89,6 +90,7 @@ const SCREENS: readonly Screen[] = [
     persona: 'none',
     path: () => '/sign-in',
     marker: h1('Sign in'),
+    submit: 'main form button[type="submit"]',
   },
   {
     page: '/sign-up',
@@ -96,6 +98,7 @@ const SCREENS: readonly Screen[] = [
     persona: 'none',
     path: () => '/sign-up',
     marker: h1('Create an account'),
+    submit: 'main form button[type="submit"]',
   },
   {
     page: '/forgot-password',
@@ -103,6 +106,7 @@ const SCREENS: readonly Screen[] = [
     persona: 'none',
     path: () => '/forgot-password',
     marker: h1('Reset your password'),
+    submit: 'main form button[type="submit"]',
   },
   {
     page: '/reset-password',
@@ -728,4 +732,42 @@ test.describe('FIX-HO-020 accessibility baseline of the homeowner screens (no vi
     }
     expect(await reducedMotionGuard(page)).toBe(true);
   });
+
+  test('A7, A8 an address that is not one is refused in words, and the words go once it is changed', async ({
+    page,
+  }) => {
+    for (const [path, id] of [
+      ['/sign-up', '#sign-up-email'],
+      ['/forgot-password', '#forgot-email'],
+    ] as const) {
+      await page.goto(path);
+      await page.locator(id).fill('name at example');
+      await page.locator('main form button[type="submit"]').first().click();
+      await expect(page.locator('main [data-testid="field-error"]')).toHaveText(
+        'Enter a full email address, for example name@example.com.',
+      );
+      await expect(page.locator(id)).toBeFocused();
+      expect(await errorAssociation(page)).toEqual([]);
+      await page.locator(id).fill('name@example.com');
+      await expect(page.locator('main [data-testid="field-error"]')).toHaveCount(0);
+      await expect(page.locator(id)).not.toHaveAttribute('aria-invalid');
+    }
+  });
+
+  for (const look of ['light', 'dark'] as const) {
+    test(`A11 contrast of controls pointed at, pressed and focused, ${look} look`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: look });
+      await page.setViewportSize(PHONE);
+      const problems: string[] = [];
+      for (const screen of SCREENS) {
+        await open(page, screen);
+        for (const found of await transientContrast(page, look))
+          problems.push(`${screen.page} (${screen.state}): ${found}`);
+      }
+      expect(problems).toEqual([]);
+    });
+  }
 });
