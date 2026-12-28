@@ -128,6 +128,16 @@ describe.each(Object.entries(SHARED))('two people, two tabs of one device: %s', 
     expect(next.begin(B)).not.toBe(key);
   });
 
+  it('another person signs in on the same page: what the page made for the one before goes', () => {
+    const storage = device();
+    clock = 200;
+    const page = open(storage, now, 100);
+    const key = page.begin(A) ?? '';
+    expect(page.load(B)).toBeUndefined();
+    expect(open(storage, now, 100).press(A)).toBeUndefined();
+    expect(page.begin(B)).not.toBe(key);
+  });
+
   it('a send the device took, and could not be read back at once, is on the device all the same', () => {
     const storage = device();
     clock = 100;

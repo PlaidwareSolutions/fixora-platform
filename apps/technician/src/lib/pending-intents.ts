@@ -157,15 +157,15 @@ export function createIntentStore(
     storageHolds(storage, INTENTS_STORAGE_KEY, sendKey);
   const memory = createSendMemory<PendingIntent>(holds);
   /**
-   * For a screen being loaded, right after the server named the person: what was on the device before
-   * this page was opened and is not theirs (another person, no owner, malformed) is deleted. What
-   * somebody else sent since, in another tab, stays: it is still needed there. Never for a button or
-   * a send.
+   * For a screen being loaded, right after the server named the person. Of what is not theirs, deleted
+   * is: what was on the device before this page was opened (another person, no owner, malformed), and
+   * what this page itself made or showed for the person before. What somebody else sent since, in
+   * another tab, stays: it is still needed there. Never for a button or a send.
    */
   const claim = (ownerId: string): void => {
     if (storage !== undefined) {
       const kept = readAll(storage, now()).filter(
-        (i) => i.ownerId === ownerId || i.createdAt > openedAt,
+        (i) => i.ownerId === ownerId || (i.createdAt > openedAt && !memory.knows(i.idempotencyKey)),
       );
       let raw: string | null;
       try {

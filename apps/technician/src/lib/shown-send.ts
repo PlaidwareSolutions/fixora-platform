@@ -8,8 +8,9 @@
  *   tab's memory does not bring it back. A send the device never kept lives in memory only.
  * And one rule when two people use the same browser: a button or a send never touches what another
  * person's send left on the device. Only a screen being loaded, right after the server named the
- * person, removes it, and only what was there before this page was opened: a newer one was made by
- * somebody who signed in in another tab since, and is still needed there.
+ * person, removes it, and only what was there before this page was opened, or what this page itself
+ * made or showed for the person before: any other was made by somebody who signed in in another tab
+ * since, and is still needed there.
  */
 interface Send {
   readonly idempotencyKey: string;
@@ -58,6 +59,8 @@ export interface SendMemory<T extends Send> {
    * forgotten then: the copy here is all that shows it.
    */
   unsure(subject: string, sendKey: string): boolean;
+  /** Whether this page itself made or showed that send. */
+  knows(sendKey: string): boolean;
   /** Deletes every copy that is not wanted. */
   deleteWhere(unwanted: (send: T) => boolean): void;
 }
@@ -94,6 +97,9 @@ export function createSendMemory<T extends Send>(
     },
     delete(subject: string) {
       copies.delete(subject);
+    },
+    knows(sendKey: string) {
+      return [...copies.values()].some((copy) => copy.send.idempotencyKey === sendKey);
     },
     deleteWhere(unwanted: (send: T) => boolean) {
       for (const [subject, copy] of copies) if (unwanted(copy.send)) copies.delete(subject);
