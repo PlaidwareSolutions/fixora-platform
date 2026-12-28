@@ -5,6 +5,8 @@ import {
   classifyFailure,
 } from '@fixora/api-client';
 
+import { isRefusal } from './refusal';
+
 /**
  * The job-offer inbox derivation (FIX-TECH-002). Everything shown is what the server's offer
  * queries returned; this module formats it and decides nothing about eligibility, price or access.
@@ -120,14 +122,21 @@ export function closedCopy(state: string): string {
     : CLOSED_FALLBACK;
 }
 
-/** The closed state of an offer that was on screen and left the list, from `getJobOffer`; undefined if unreadable. */
+export type ClosedState =
+  | { readonly kind: 'state'; readonly state: string }
+  | { readonly kind: 'unreadable' }
+  /** The server does not show the offer to the person any more. */
+  | { readonly kind: 'refused' };
+
+/** The closed state of an offer that was on screen and left the list, from `getJobOffer`. */
 export async function loadClosedState(
   api: Reader,
   offerId: string,
   correlationId: string,
-): Promise<string | undefined> {
+): Promise<ClosedState> {
   const answer = await api.call('getJobOffer', { params: { offerId }, correlationId });
-  return answer.ok ? answer.data.state : undefined;
+  if (answer.ok) return { kind: 'state', state: answer.data.state };
+  return { kind: isRefusal(classifyFailure(answer.failure)) ? 'refused' : 'unreadable' };
 }
 
 /** Ids on screen before and not in the fresh answer: they left the list. */

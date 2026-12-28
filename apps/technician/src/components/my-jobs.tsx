@@ -13,6 +13,7 @@ import { useServices } from '../lib/app-context';
 import { type JobView, type JobWindow, type JobsAnswer, loadMyJobs } from '../lib/jobs';
 import { POLL_INTERVAL_MS } from '../lib/offers';
 import { type Poller, createPoller } from '../lib/poller';
+import { isRefusal } from '../lib/refusal';
 import { ROUTES, briefPath, findingsPath, visitTimePath } from '../lib/routes';
 import { type Zone, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
@@ -244,7 +245,7 @@ export function MyJobsScreen() {
         });
         setFailedAt(at);
         setView((current) =>
-          current.phase === 'ready'
+          current.phase === 'ready' && !isRefusal(state)
             ? current
             : { phase: 'error', state, reference: answer.failure.correlationId },
         );

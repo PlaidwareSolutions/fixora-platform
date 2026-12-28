@@ -897,6 +897,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           }),
     `findings-brief:${requestId}`,
   );
+  const { retry: rereadBrief } = brief;
 
   useEffect(() => {
     mounted.current = true;
@@ -1302,6 +1303,8 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     reload: () => {
       setScreen({ phase: 'loading' });
       setAttempt((n) => n + 1);
+      // the brief too: what it said earlier does not outlive a job the server no longer shows
+      rereadBrief();
     },
   };
 
@@ -1325,11 +1328,14 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           </Link>
         </p>
       ) : null}
-      <AiHypothesis
-        answer={brief.result.phase === 'success' ? brief.result.data : undefined}
-        failed={brief.result.phase === 'error'}
-        requestId={requestId}
-      />
+      {screen.phase === 'refused' ? null : (
+        // a job whose findings are refused shows nothing of its brief, which was read before that
+        <AiHypothesis
+          answer={brief.result.phase === 'success' ? brief.result.data : undefined}
+          failed={brief.result.phase === 'error'}
+          requestId={requestId}
+        />
+      )}
       {BACK}
     </>
   );

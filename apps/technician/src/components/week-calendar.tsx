@@ -205,15 +205,17 @@ function CopySheet({
       onDismiss={onClose}
       focusRef={focusRef}
     >
-      {visit === undefined ? (
-        <p>{VISIT_CHANGED}</p>
-      ) : (
-        <p>
-          <strong>Fixora • {tradeOf(visit)}</strong>
-          <br />
-          <TimeRange startsAt={visit.startsAt} endsAt={visit.endsAt} zone={visit.zone} />
-        </p>
-      )}
+      <p role="status">
+        {visit === undefined ? (
+          VISIT_CHANGED
+        ) : (
+          <>
+            <strong>Fixora • {tradeOf(visit)}</strong>
+            <br />
+            <TimeRange startsAt={visit.startsAt} endsAt={visit.endsAt} zone={visit.zone} />
+          </>
+        )}
+      </p>
       <p>{COPY_WARNING}</p>
       <p className="stacked">
         <button
@@ -256,6 +258,7 @@ export function WeekCalendar({
   const [message, setMessage] = useState('');
   const focusRef = useRef<HTMLElement>(null);
   const openedBy = useRef<HTMLElement | null>(null);
+  const dayRef = useRef<HTMLHeadingElement>(null);
 
   const booked = bookedVisits(answer.visits);
   const busy = new Set(booked.map((v) => v.day));
@@ -273,7 +276,9 @@ export function WeekCalendar({
   }, []);
   const close = useCallback(() => {
     setCopying(undefined);
-    openedBy.current?.focus();
+    // the button is gone with a visit that moved away or was cancelled: then the day it was on
+    const from = openedBy.current;
+    (from?.isConnected === true ? from : dayRef.current)?.focus();
   }, []);
   const select = useCallback((day: string) => {
     setMessage('');
@@ -307,7 +312,13 @@ export function WeekCalendar({
           )}
         </div>
         <section aria-labelledby="calendar-day-heading">
-          <h2 id="calendar-day-heading" aria-live="polite" data-testid="calendar-day-heading">
+          <h2
+            id="calendar-day-heading"
+            aria-live="polite"
+            data-testid="calendar-day-heading"
+            tabIndex={-1}
+            ref={dayRef}
+          >
             {dayTitle(selected)}
           </h2>
           {visits.length === 0 ? (

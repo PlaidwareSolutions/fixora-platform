@@ -323,6 +323,38 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(posts.map((p) => p.key)).toEqual(['dddddddd-dddd-4ddd-8ddd-dddddddddddd']);
   });
 
+  test('an offer refused at "Check with Fixora": nothing of it stays, nothing is sent, and the outcome is said to be open', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let shown = true;
+    await mockDetail(page, {
+      read: (route) =>
+        shown
+          ? answer(route, 200, { data: offer() })
+          : answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED')),
+      decline: (route) => route.abort('connectionreset'),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('decline').click();
+    await page.getByRole('button', { name: 'Confirm decline' }).click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const sent = posts.length;
+    shown = false;
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    const state = page.locator('[data-state="forbidden"]');
+    await expect(state).toContainText('we could not confirm your decline');
+    await expect(state).not.toContainText('Nothing was accepted or declined');
+    await expect(state).toBeFocused();
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+    expect(posts).toHaveLength(sent);
+    expect(await storedIntents(page)).toHaveLength(1);
+    await checkAccessibility();
+  });
+
   test('FIX-TECH-OWNER-BIND review MINOR-1: the server names another person at "Check with Fixora": nothing is sent, and the stored response is not shown again', async ({
     page,
     signInAs,

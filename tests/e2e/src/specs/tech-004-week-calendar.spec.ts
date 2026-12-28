@@ -222,6 +222,7 @@ test.describe('the week calendar', () => {
     );
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.getByTestId('calendar-visit')).toHaveCount(0);
+    await expect(page.getByRole('dialog').getByRole('status')).toContainText('This visit changed');
     let downloads = 0;
     page.on('download', () => {
       downloads += 1;
@@ -229,6 +230,8 @@ test.describe('the week calendar', () => {
     await page.getByTestId('save-copy').click();
     await expect(page.getByTestId('copy-message')).toContainText('This visit changed');
     expect(downloads).toBe(0);
+    // the button that opened the dialog is gone with the visit: the focus stays on the page
+    await expect(page.getByTestId('calendar-day-heading')).toBeFocused();
   });
 
   test('with no visit the calendar opens on today', async ({ page }) => {

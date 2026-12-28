@@ -277,6 +277,7 @@ for (const explained of [true, false]) {
     let lists = 0;
     await mockInbox(page, {
       status: 'SUSPENDED',
+      one: (route) => answer(route, 200, { data: { ...offer('o-2', 60), state: 'WITHDRAWN' } }),
       list: (route) => {
         lists += 1;
         if (lists === 1)
@@ -310,6 +311,59 @@ for (const explained of [true, false]) {
     await page.getByRole('button', { name: explained ? 'Refresh' : 'Try again' }).click();
     await expect(page.locator('[data-state="empty"]')).toBeVisible();
     await expect(page.getByTestId('gone-list')).toHaveCount(0);
+  });
+}
+
+for (const code of ['API_ACTOR_NOT_REGISTERED', 'IDENTITY_ACCOUNT_RESTRICTED']) {
+  test(`an account refused after a good read (${code}): no offer stays on the page`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let lists = 0;
+    await mockInbox(page, {
+      list: (route) => {
+        lists += 1;
+        return lists === 1
+          ? answer(route, 200, { data: { offers: [offer('o-1', 60)] } })
+          : answer(route, 403, error(code));
+      },
+    });
+    await page.goto('/offers');
+    await expect(page.getByTestId('offer-list').getByRole('article')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('offer-list')).toHaveCount(0);
+    expect(await page.locator('main').innerText()).not.toMatch(/77406|Plumbing/);
+  });
+}
+
+for (const refused of [true, false]) {
+  test(`an offer that left the list and is ${refused ? 'refused leaves the page' : 'unreadable stays as no longer open'}`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let lists = 0;
+    let reads = 0;
+    await mockInbox(page, {
+      list: (route) => {
+        lists += 1;
+        const offers = lists === 1 ? [offer('o-1', 60), offer('o-2', 60)] : [offer('o-1', 60)];
+        return answer(route, 200, { data: { offers } });
+      },
+      one: async (route) => {
+        await (refused
+          ? answer(route, 403, error('FULFILLMENT_ACTOR_NOT_PERMITTED'))
+          : answer(route, 503, error('DATABASE_UNAVAILABLE')));
+        reads += 1;
+      },
+    });
+    await page.goto('/offers');
+    await expect(page.getByTestId('offer-list').getByRole('article')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await expect(page.getByTestId('offer-list').getByRole('article')).toHaveCount(1);
+    await expect(page.getByTestId('gone-list')).toHaveCount(refused ? 0 : 1);
   });
 }
 

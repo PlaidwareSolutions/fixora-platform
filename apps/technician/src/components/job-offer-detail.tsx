@@ -32,6 +32,7 @@ import {
   type PendingIntent,
   deviceIntentStore,
 } from '../lib/pending-intents';
+import { isRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import { OfferCard, when, windowText } from './job-offers';
@@ -267,7 +268,15 @@ function SettledView({
       return (
         <>
           <Result kind="forbidden" title="This offer is not available to you" focusRef={focusRef}>
-            <p>The server did not allow this. Nothing was accepted or declined.</p>
+            {settled.unconfirmed === undefined ? (
+              <p>The server did not allow this. Nothing was accepted or declined.</p>
+            ) : (
+              <p>
+                Fixora is not showing you this offer any more, so we could not confirm your{' '}
+                {settled.unconfirmed === 'accept' ? 'acceptance' : 'decline'}. Do not travel for it.
+                Contact your company or Fixora.
+              </p>
+            )}
           </Result>
           {BACK}
         </>
@@ -810,6 +819,17 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
         if (!bound.current()) return;
         if (!again.ok) {
+          if (isRefusal(classifyFailure(again.failure))) {
+            // the offer is not shown to this person any more: nothing of it stays on the page. The
+            // stored response is kept: whether it was received is not known
+            offerRef.current = undefined;
+            show({
+              phase: 'settled',
+              offer: undefined,
+              settled: { kind: 'forbidden', unconfirmed: stored.action },
+            });
+            return;
+          }
           // nothing was sent; the stored response stays for the next tap
           show({ phase: 'unconfirmed', offer, action: stored.action });
           return;

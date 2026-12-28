@@ -49,12 +49,12 @@ const ok = (data: JobsAnswer): ApiResult<JobsAnswer> => ({
   correlationId: 'c',
 });
 const listed = (...jobs: JobView[]) => ok({ kind: 'jobs', jobs, more: false });
-const failed = (status: number): ApiResult<JobsAnswer> => ({
+const failed = (status: number, code = 'UNAVAILABLE'): ApiResult<JobsAnswer> => ({
   ok: false,
   failure: {
     kind: 'api',
     status,
-    code: 'UNAVAILABLE',
+    code,
     message: '',
     retryable: true,
     details: {},
@@ -165,5 +165,8 @@ describe('visits for the schedule and the calendar', () => {
     expect(shown.visits[0]).toMatchObject({ tradeCode: null, postalCode: null, zone: UTC_ZONE });
     expect(nextJobs(refused, failed(503)).jobs).toBeUndefined();
     expect(nextJobs(refused, listed(job('a1'))).read).toBe('read');
+    // an account the server no longer knows, or restricts, is a refusal as well
+    expect(nextJobs(good, failed(403, 'API_ACTOR_NOT_REGISTERED'))).toEqual(refused);
+    expect(nextJobs(good, failed(403, 'IDENTITY_ACCOUNT_RESTRICTED'))).toEqual(refused);
   });
 });

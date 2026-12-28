@@ -24,6 +24,7 @@ import {
   remainingText,
   vanished,
 } from '../lib/offers';
+import { isRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
@@ -280,9 +281,10 @@ export function JobOffersScreen() {
     const apply = ({ answer, correlationId, refused = false }: Polled): void => {
       const at = Date.now();
       setNowMs(at);
-      if (refused) forget();
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
+        const taken = refused || isRefusal(state);
+        if (taken) forget();
         reporter.report({
           kind: 'error',
           name: 'load_failed',
@@ -294,7 +296,7 @@ export function JobOffersScreen() {
         // is a screen, and so is a refusal whose reason could not be read
         setFailedAt(at);
         setView((current) =>
-          current.phase === 'ready' && !refused
+          current.phase === 'ready' && !taken
             ? current
             : { phase: 'error', state, reference: answer.failure.correlationId },
         );
@@ -316,10 +318,16 @@ export function JobOffersScreen() {
           ...previous,
         ]);
         for (const offer of left) {
-          void loadClosedState(api, offer.id, correlationId).then((state) => {
+          void loadClosedState(api, offer.id, correlationId).then((closed) => {
             if (!pollerRef.current?.isLive()) return;
             setGone((previous) =>
-              previous.map((p) => (p.offer.id === offer.id ? { ...p, state: state ?? '' } : p)),
+              closed.kind === 'refused'
+                ? previous.filter((p) => p.offer.id !== offer.id)
+                : previous.map((p) =>
+                    p.offer.id === offer.id && closed.kind === 'state'
+                      ? { ...p, state: closed.state }
+                      : p,
+                  ),
             );
           });
         }

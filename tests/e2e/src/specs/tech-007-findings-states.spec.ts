@@ -212,6 +212,36 @@ test('signed-out access to the findings redirects to sign-in and calls no API', 
 });
 
 test.describe('Findings (mocked states)', () => {
+  test('findings refused after a good read: nothing of the brief stays under the refusal; shown again, it is read again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let refused = false;
+    let briefs = 0;
+    page.on('request', (request: Request) => {
+      if (request.method() === 'GET' && request.url().endsWith('/diagnostic-brief')) briefs += 1;
+    });
+    await mock(page, {
+      findings: (route) =>
+        refused
+          ? answer(route, 403, error('SERVICE_ACTOR_NOT_PERMITTED'))
+          : answer(route, 200, findingsBody()),
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.getByTestId('finding-form')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    refused = true;
+    await page.getByTestId('findings-refresh').click();
+    await expect(page.getByTestId('findings-refused')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toHaveCount(0);
+    refused = false;
+    const before = briefs;
+    await page.getByTestId('findings-refresh').click();
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    expect(briefs).toBeGreaterThan(before);
+  });
+
   test('a lost response is "may or may not"; the check resends the SAME key and body; then saved, and nothing stays on the device', async ({
     page,
     signInAs,

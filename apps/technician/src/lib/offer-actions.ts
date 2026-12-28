@@ -12,7 +12,7 @@ import type {
 
 import { type SendSession, runBound } from './owner';
 import { type OfferView, toView } from './offers';
-import type { PendingIntent } from './pending-intents';
+import type { OfferAction, PendingIntent } from './pending-intents';
 
 /**
  * Accepting and declining an offer (FIX-TECH-003). Everything here is the server's answer, mapped:
@@ -143,7 +143,8 @@ export type Settled =
       readonly reference: string;
       readonly cause: 'not_eligible' | 'unconfirmed';
     }
-  | { readonly kind: 'forbidden' }
+  /** `unconfirmed`: an earlier response whose outcome the refusal leaves open. */
+  | { readonly kind: 'forbidden'; readonly unconfirmed?: OfferAction }
   /** A conflict on an offer that is still open: nothing changed, the person may try again. */
   | { readonly kind: 'conflict' }
   /** No answer could be had (outage, timeout, offline, expired session): NOT final, the key is kept. */
