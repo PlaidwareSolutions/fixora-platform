@@ -86,6 +86,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-05 Platform fee shape, minimum ticket and processor fees (FD-12; founder)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Minimum job prices and "payment processing thresholds" must be configurable by trade and market. No value is named, so with no approved amount still no minimum applies. A minimum can be set by area today, not by trade (C-10). What a "payment processing threshold" is, and whether dispatch and diagnostic fees belong to Fixora or to the contractor (C-7), is not said.
+
 **Placeholders only, 2026-12-26 (a part-owner):** for the lowest job price, and for blocking a job too small to cover the card fee. No amount was named, so both stay open. Engineering's reading, not the part-owner's words: a placeholder is marked, refused in Production and never an approved value. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`.
 
 **Percentage decided 2026-12-01 (owner, decision card 20:24 UTC): 15% of the job**, deducted from the contractor's share; the contractor also absorbs the card processing fee (the round-18 shape, unchanged). Record `docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`. It is the value of the first `commerce.platform-fee` policy version (`feeRateBps: 1500`); **no version is created or activated in code or migrations**: entering, approving and activating it stays an owner step in each environment, and until then capture refuses as below. Notes: the 15% was offered as an unresearched starting point; the owner can change it later with a new policy version. **Still open:** a minimum ticket; any variation by trade or market.
@@ -104,6 +106,8 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 - **Placeholder until decided (fails closed).** No active fee policy: the fee cannot be computed, so capture and payout are refused with a stable code; Development tests use a test policy version only.
 
 ### OD-W6-06 Cancellation and refund rules (FD-12; founder with counsel; carried from OD-W4-10)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation before "on the way" is confirmed, with release of the hold. After dispatch staff-assisted cancellation is wanted; engineering reads this as staff cancelling for the customer, and it is not built. A dispatch and a diagnostic fee must be configurable. Once work starts, payment for it is protected. Refunds need authorized handling, a reason, an audit record and no duplicates. **Still open:** who may cancel after dispatch, every amount, the refund policy, and how statement 3 fits the full release of 2026-12-24 (C-5 to C-8).
 
 **Decided in part 2026-12-26 (a part-owner):** cancelling is free until the technician is on the way, and the payment is on hold until then. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** the fee for a later cancellation (none was named), who may cancel then, the refund rules below, and counsel's review.
 
@@ -366,6 +370,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 - **Placeholder until decided (fails closed).** No Commerce command calls a provider, fake or real.
 
 ### OD-COM-001-01 May a capture differ from the approved price, and what then happens to the fee and the payee's share (founder; raised by the FIX-COM-001 plan, reframed in its review; links OD-W6-03, OD-W6-05, OD-W6-17)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Dispatch and diagnostic fees, and payment for work done so far, may need a charge that differs from the approved price. The direction does not answer this question; it makes the answer necessary (C-5). The placeholder below stands.
 
 - **What is already answered.** The fee's basis is the exact price the homeowner approved for a named scope version: ADR-0018 M-12, accepted by the owner on 2026-11-24. FIX-COM-001 records each fee with that scope version and the approved price, and the database holds both.
 - **Question.** May a capture ever be for a different amount than the approved price it was held for (a partial capture, or a capture after a price change the homeowner has not approved), and if so: is the fee still the stated percentage of the approved price, or does the capture change it, and who carries a shortfall (Fixora's fee or the contractor's share)?
@@ -996,6 +1002,8 @@ The requirement names media ids as claim evidence. Work media live in `service.c
 - **Placeholder until decided (fails closed).** No threshold signal kind exists (the `fraud_signals_kind_check` CHECK and the code's closed list refuse one); no number is in code or in a policy; nothing follows any signal.
 
 ### G-COM-004-1 A cancelled work order's payment and hold, handed on from G-SVC-003-02-1 (lead item; raised by the FIX-COM-004 plan, D-12)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation comes with release of the hold; once work has started, payment for it is protected. Until a founder answers how the two fit, the release by itself does not merge (C-1, C-8).
 
 Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creating or authorizing a payment, or keeping a hold, for a cancelled work order. A work order reaches `CANCELLED` today (supersession on reassignment after a staff takeover; `ConfirmRejectionPath` with `CANCEL`).
 
