@@ -291,8 +291,11 @@ export function defaultRun(cmd, args, { capture = false } = {}) {
     encoding: 'utf8',
     maxBuffer: CAPTURE_MAX_BYTES,
   });
-  // a command cut off or never started has no status: say why, or CI shows only that it failed
-  if (result.error !== undefined) console.error(`ci-suites ${cmd}: ${result.error.message}`);
+  // a command cut off or never started: say why, and never pass on a 0 it may have ended with anyway
+  if (result.error !== undefined) {
+    console.error(`ci-suites ${cmd}: ${result.error.message}`);
+    return { status: result.status || 1, stdout: result.stdout ?? '' };
+  }
   return { status: result.status ?? 1, stdout: result.stdout ?? '' };
 }
 

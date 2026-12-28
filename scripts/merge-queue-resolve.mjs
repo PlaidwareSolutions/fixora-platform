@@ -38,11 +38,23 @@ export const IDENTITY = [
   'commit.gpgsign=false',
 ];
 
-/** Runs a command; returns `{ status, stdout, stderr }` and never throws. */
+/** Node cuts a command's output off at 1 MiB unless told otherwise; the list of files nears that. */
+const OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Runs a command; returns `{ status, stdout, stderr }` and never throws. A command that was cut off
+ * or never started is a failure, whatever status it ended with.
+ */
 export function sh(command, args, options = {}) {
-  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 300_000, ...options });
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    timeout: 300_000,
+    maxBuffer: OUTPUT_MAX_BYTES,
+    ...options,
+  });
+  const status = typeof result.status === 'number' ? result.status : 1;
   return {
-    status: typeof result.status === 'number' ? result.status : 1,
+    status: result.error === undefined ? status : status || 1,
     stdout: result.stdout ?? '',
     stderr: result.stderr ?? (result.error ? String(result.error.message) : ''),
   };
@@ -152,9 +164,15 @@ export function resolveReportConflict({
       return { resolved: false, retry: true, reason: `no worktree (${firstLine(add.stderr)})` };
     }
     added = true;
-    const links = git(['ls-files', '-s'], dir)
-      .stdout.split('\n')
-      .filter((line) => line.startsWith('120000 '));
+    const files = git(['ls-files', '-s'], dir);
+    if (files.status !== 0) {
+      return {
+        resolved: false,
+        retry: true,
+        reason: `its files could not be listed (${firstLine(files.stderr)})`,
+      };
+    }
+    const links = files.stdout.split('\n').filter((line) => line.startsWith('120000 '));
     if (links.length > 0) {
       return {
         resolved: false,
