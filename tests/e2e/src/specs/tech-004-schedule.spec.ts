@@ -829,11 +829,41 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     const { posts } = await movedAgain(page);
     await page.getByTestId('send-reschedule').click();
     await isShownNow(page);
-    // the tries of that one press share a key, which stays stored: only an answer ends it
+    // the tries of that one press share a key; its visit reads as replaced, so the key is finished
     const sent = posts.length;
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
-    expect(await storedIntents(page)).toHaveLength(1);
+    expect(await storedIntents(page)).toEqual([]);
     await page.waitForTimeout(1_000);
+    expect(posts).toHaveLength(sent);
+  });
+
+  test('a move that got no answer, opened again from Sync once its visit is closed: the reads settle it, nothing is sent, Sync lists it no more', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const { posts } = await movedAgain(page);
+    // while the job's visits cannot be read nothing is settled: the key stays
+    let down = true;
+    await page.route(`${API_ORIGIN}/api/v1/technician/assignments*`, (route) =>
+      down ? route.abort('failed') : route.fallback(),
+    );
+    await page.getByTestId('send-reschedule').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const sent = posts.length;
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    expect(await storedIntents(page)).toHaveLength(1);
+    down = false;
+    await page.goto('/sync');
+    const item = page.getByText('Rescheduling an appointment');
+    await expect(item).toBeVisible();
+    await page.getByTestId('sync-unconfirmed-link').click();
+    await isShownNow(page);
+    expect(await storedIntents(page)).toEqual([]);
+    await page.goto('/sync');
+    await expect(page.getByTestId('sync-empty')).toBeVisible();
+    await expect(item).toHaveCount(0);
     expect(posts).toHaveLength(sent);
   });
 

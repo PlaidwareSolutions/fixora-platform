@@ -39,7 +39,7 @@ import { ROUTES, briefPath } from '../lib/routes';
 import { type NewTime, loadNewTime, startsByDay, windowFor } from '../lib/visit-time';
 import { tradeText } from '../lib/visits';
 import { dayIn, zoneOf } from '../lib/zoned-time';
-import { isReplaced, stateNow, visitAfter } from '../lib/visit-now';
+import { isReplaced, settledByRead, stateNow, visitAfter } from '../lib/visit-now';
 import { useAhead } from '../lib/use-ahead';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateChip, WindowText } from './appointments';
@@ -1197,8 +1197,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         }
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
-        // whatever the visit then shows, only an answer ends the stored send
-        const resolved = resolvesIntent(settled);
+        // an answer ends the stored send, or a read of its visit that shows it can do nothing more
+        let resolved = resolvesIntent(settled);
         if (action === 'reschedule' || action === 'cancel') {
           const answered =
             settled.kind === 'rescheduled' || settled.kind === 'cancelled'
@@ -1212,6 +1212,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
                 answered,
                 createCorrelation().correlationId,
               )) ?? settled;
+            resolved = settled.kind !== 'unconfirmed';
           }
         }
         let current: AppointmentView | undefined = appointment;
@@ -1307,24 +1308,40 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       let appointment = answer.data;
       // read again on request: when the opened visit was replaced, the current one is what is asked
       // for. A stored send or a queued tap of the opened one comes first: it is said under that one
-      let first: Detail | undefined;
-      if (attempt > 0 && isReplaced(appointment)) {
-        const opened = loadedDetail(appointment, store, owner.data);
-        if (opened.phase === 'ready' && opened.dropped === undefined) {
-          const now = await stateNow(api, appointment, correlationId);
+      // FIX-TECH-016 Part 2: a Wave 4 queued tap is deleted here, never sent; nothing is sent on load
+      let first = loadedDetail(appointment, store, owner.data);
+      if (first.phase === 'unconfirmed' && first.dropped === undefined) {
+        // the visit a move or a cancellation was sent for is closed: the reads say what came of it
+        const { action } = first;
+        const stored = store.get(appointment.id, owner.data);
+        if (stored !== undefined && (action === 'reschedule' || action === 'cancel')) {
+          const asked = { action, appointmentId: appointment.id, payload: stored.payload };
+          const settled = await settledByRead(api, asked, appointment, correlationId);
           if (!isLive()) return;
-          if (typeof now === 'string') {
-            show({ phase: 'settled', appointment: undefined, settled: { kind: now } });
-            return;
+          if (settled !== undefined) {
+            store.resolve(appointment.id, owner.data);
+            if ('appointment' in settled) appointment = settled.appointment ?? appointment;
+            first = { phase: 'settled', appointment, settled };
           }
-          appointment = now;
-        } else first = opened;
+        }
+      } else if (
+        attempt > 0 &&
+        isReplaced(appointment) &&
+        first.phase === 'ready' &&
+        first.dropped === undefined
+      ) {
+        const now = await stateNow(api, appointment, correlationId);
+        if (!isLive()) return;
+        if (typeof now === 'string') {
+          show({ phase: 'settled', appointment: undefined, settled: { kind: now } });
+          return;
+        }
+        appointment = now;
+        first = loadedDetail(appointment, store, owner.data);
       }
       appointmentRef.current = appointment;
       reporter.report({ kind: 'funnel', name: 'appointment_opened', route });
-      // FIX-TECH-016 Part 2: a Wave 4 queued tap is deleted here, never sent; nothing is sent on load
-      if (first === undefined) show(loadedDetail(appointment, store, owner.data));
-      else show(first);
+      show(first);
       // the area is the one thing the appointment does not carry: the assignment read states it
       const assignment = await loadAssignment(api, appointment.requestId, correlationId);
       // read through a function: `live` changes while the read is awaited

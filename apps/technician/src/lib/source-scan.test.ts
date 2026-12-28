@@ -1433,7 +1433,8 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
   });
 
   it('a Wave 4 queued tap is deleted at load through loadedDetail (behaviour-tested), and the load sends nothing', () => {
-    expect(detail).toMatch(/show\(loadedDetail\(appointment, store, owner\.data\)\);/);
+    expect(detail).toMatch(/let first = loadedDetail\(appointment, store, owner\.data\);/);
+    expect(detail).toMatch(/\n {6}show\(first\);/);
     const loader = /export function loadedDetail\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
     expect(loader.indexOf('store.dropQueuedTap(appointment.id)')).toBeLessThan(
       loader.indexOf('store.get(appointment.id, ownerId)'),

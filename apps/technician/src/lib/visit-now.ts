@@ -106,15 +106,37 @@ export async function visitAfter(
     answered ?? asked.appointmentId,
     correlationId,
   );
-  const unknown: Settled | undefined = answered === undefined ? undefined : { kind: 'unread' };
-  if (!read.ok) return unknown;
-  if (answered === undefined && !CLOSED.has(read.data.state)) return undefined;
+  if (answered === undefined)
+    return read.ok ? settledByRead(api, asked, read.data, correlationId) : undefined;
+  if (!read.ok) return { kind: 'unread' };
   const now = await visitNow(api, read.data, correlationId);
-  if (now.kind === 'visit') return provenBy(asked, now.appointment);
+  if (now.kind !== 'unknown') return cameOf(asked, read.data, now);
   // a cancellation that was answered and reads as cancelled is proven by that read alone
   const onItsOwn = provenBy(asked, read.data);
-  if (now.kind === 'unknown') {
-    return answered !== undefined && onItsOwn.kind === 'cancelled' ? onItsOwn : unknown;
-  }
-  return isReplaced(read.data) ? { kind: 'no_visit' } : onItsOwn;
+  return onItsOwn.kind === 'cancelled' ? onItsOwn : { kind: 'unread' };
+}
+
+function cameOf(
+  asked: Asked,
+  read: AppointmentView,
+  now: Exclude<VisitNow, { kind: 'unknown' }>,
+): Settled {
+  if (now.kind === 'visit') return provenBy(asked, now.appointment);
+  return isReplaced(read) ? { kind: 'no_visit' } : provenBy(asked, read);
+}
+
+/**
+ * What came of a send that got no clear answer, when the visit it was for (`read`) is closed: that
+ * send can change nothing any more, so its stored key is finished. `undefined` while the visit still
+ * stands, or when the job's visits cannot be read: it stays "not confirmed".
+ */
+export async function settledByRead(
+  api: Pick<ApiClient, 'call'>,
+  asked: Asked,
+  read: AppointmentView,
+  correlationId: string,
+): Promise<Settled | undefined> {
+  if (!CLOSED.has(read.state)) return undefined;
+  const now = await visitNow(api, read, correlationId);
+  return now.kind === 'unknown' ? undefined : cameOf(asked, read, now);
 }
