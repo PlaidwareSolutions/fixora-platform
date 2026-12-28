@@ -1,5 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
+  closedCallDoubts,
   closedCallLastShown,
   type PaymentCallStanding,
   latestClosedCallRead,
@@ -180,7 +181,7 @@ export async function requireNoEarlierRequest(
  * what may still be refunded: the request is closed, which stops any later send (`intentStillOpen`); it
  * was never sent, or its only attempt was refused by the provider; no report says anything but declined
  * (G-COM-002-25: a report that says "declined" takes no money either); and the provider's own record
- * never showed it paid. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
+ * never showed it paid, for whatever amount. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
  * one that is open, unclear, was tried more than once, or whose provider could not be reached.
  */
 export async function refundsThatTookNothing(
@@ -196,6 +197,8 @@ export async function refundsThatTookNothing(
     if (await wasRefundReported(runtime, tx, intent.operationId)) continue;
     // G-COM-005-13: the provider's own record showed it paid; it counts, also once a person recorded it
     if ((await closedCallLastShown(tx, intent.operationId)) === 'SUCCEEDED') continue;
+    // money went back, only not the amount asked for: the same, until it is shown as not paid
+    if ((await closedCallDoubts(tx, intent.operationId)).includes('PAID_OTHERWISE')) continue;
     ids.add(intent.refundId);
   }
   return ids;

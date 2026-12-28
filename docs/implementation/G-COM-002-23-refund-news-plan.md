@@ -48,7 +48,7 @@ Every read that proves nothing is kept with what it showed and which refund of t
 | Still pending | The same; or "paid", for whatever amount, of the same refund |
 | An answer nobody could read | Any "not paid" |
 
-Until then the refund counts, or is held back, as section 1.1 says, and it also refuses the contractor's payout (G-COM-005-28). "Not found" and "no answer" say nothing and end nothing. "Paid for another amount" after "pending" opens an item of its own; then both can be closed.
+Until then the refund counts, or is held back, as section 1.1 says, and it also refuses the contractor's payout (G-COM-005-28). "Not found" and "no answer" say nothing and end nothing. "Paid for another amount" after "pending" opens an item of its own; then both can be closed. The refund still counts in full after that, whatever ended it first, until the same refund is shown as not paid.
 
 ## 2. At the same moment
 
@@ -70,5 +70,4 @@ Before, a refund asked for before the first one was recorded as paid went out af
 - **Before live keys (G-COM-002-33, checklist Z-99):** a refund shown as pending once, and after that only as not found or in answers nobody can read, keeps its item, and further refunds are refused.
 - **A refund that the provider shows as pending for good** keeps its item, and nothing more of that payment is refunded in Fixora. It fails closed.
 - **A read kept before migration `0166`** does not say what it showed. It is treated as a doubt that any newer "not paid" clears. Such rows exist only in test environments.
-- **A refund the provider refused to take, later shown as paid for another amount,** does not count against the total once its item is closed. The provider's own limit is then the only one.
 - What real Stripe sends is not known.

@@ -795,6 +795,42 @@ describe('one refund, not two: news about the first one while a second one waits
       await owed(first, MOST);
     });
 
+    test.each([
+      ['at once', ['PAID_OTHERWISE']],
+      ['after it was shown as pending', ['PENDING', 'PAID_OTHERWISE']],
+    ] as const)(
+      'a refund the provider did not take, shown %s as paid for another amount: it counts, also once every alert is closed, until it is shown as not paid',
+      async (_name, shown) => {
+        const first = await ENDED['not taken'](await askRefund(await captured()));
+        const reference = newReference();
+        const before = calls();
+        for (const each of shown) await look(first, each, reference, FIFTY);
+        await closeItems(first.paymentId);
+        // 50 of 125.50 count: 75.50 are left, not 125.50
+        for (const amount of [MOST, usd(7_551n)]) {
+          expect(await appRejection(askRefund(first, amount))).toMatchObject(TOO_MUCH);
+        }
+        expect(calls()).toBe(before);
+        await look(first, 'DECLINED', reference, FIFTY);
+        await closeItems(first.paymentId);
+        await owed(first, MOST);
+      },
+    );
+
+    test('a read that was kept without what it showed: the alert stays until a newer read says not paid', async () => {
+      const { first, read } = await sentAgain(FIFTY);
+      for (const shown of ['PENDING', 'DECLINED'] as const) await read(shown);
+      // as every row older than migration 0166: it does not say what the provider showed
+      await rows(
+        `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at)
+         VALUES ($1, 'NOTHING', clock_timestamp())`,
+        [first.ask.operationId],
+      );
+      expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
+      await read('DECLINED');
+      await closeItems(first.paymentId);
+    });
+
     test.each(['PAID', 'PAID_OTHERWISE'] as const)(
       'shown as %s it counts again, and shown as not paid after that it does not',
       async (shown) => {
