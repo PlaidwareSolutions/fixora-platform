@@ -277,7 +277,7 @@ test.describe.serial('FIX-HO-013 the card hold on the real server (scripted prov
     await openCardForm(page, job);
     await answerNextPayment({ answer: 'hold-declined' });
     await page.getByTestId('payment-entry-confirm').click();
-    await expect(title(page)).toHaveText('The card was not authorized', { timeout: 30_000 });
+    await expect(title(page)).toHaveText('No card is authorized', { timeout: 30_000 });
     const first = await paymentOf(job);
     expect(first).toMatchObject({ state: 'AUTH_FAILED', authorizations: [] });
 

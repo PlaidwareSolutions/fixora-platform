@@ -584,7 +584,7 @@ test('AC-3: a decline shows nothing charged, the contact and a new card; the ret
     payment: { ...created(PAY), state: 'AUTH_FAILED', version: 3, requests: ['RESOLVED'] },
   });
   await page.goto(PAGE);
-  await expect(page.getByTestId('payment-status-title')).toHaveText('The card was not authorized');
+  await expect(page.getByTestId('payment-status-title')).toHaveText('No card is authorized');
   await expect(page.getByTestId('payment-status-text')).toContainText('Nothing was charged');
   await expect(page.getByTestId('payment-support')).toHaveAttribute('href', '/support');
   await expect(page.getByTestId('payment-start')).toHaveText('Try again with a card');
@@ -809,7 +809,7 @@ test('D-12: offline nothing is sent and the page says so; on reconnect the page 
   // meanwhile the server moved (a person or another device); the reconnect re-reads it
   stub.payment = { ...created(PAY), state: 'AUTH_FAILED', version: 3, requests: ['RESOLVED'] };
   await context.setOffline(false);
-  await expect(page.getByTestId('payment-status-title')).toHaveText('The card was not authorized');
+  await expect(page.getByTestId('payment-status-title')).toHaveText('No card is authorized');
   expect(stub.reads).toBeGreaterThan(reads);
   // the payment changed meanwhile: nothing is left to send, so the kept send is gone
   await expect(page.getByTestId('payment-step-up')).toHaveCount(0);

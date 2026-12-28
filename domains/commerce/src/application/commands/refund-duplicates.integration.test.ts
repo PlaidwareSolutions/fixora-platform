@@ -19,6 +19,7 @@ import {
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
+  keepTestClosedCallRead,
   paymentWebhookData,
   recordTestWebhookReceipt,
   scriptedFailure,
@@ -846,11 +847,7 @@ describe('one refund, not two: news about the first one while a second one waits
         if (shown === 'OLD_ROW') {
           await look(first, 'PENDING', reference, FIFTY);
           await look(first, 'DECLINED', reference, FIFTY);
-          await rows(
-            `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at)
-             VALUES ($1, 'NOTHING', clock_timestamp())`,
-            [first.ask.operationId],
-          );
+          await inTx((tx) => keepTestClosedCallRead(tx, first.ask.operationId));
         } else await look(first, shown, reference, FIFTY);
         if (closable) await closeItems(first.paymentId);
         else expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
@@ -861,6 +858,65 @@ describe('one refund, not two: news about the first one while a second one waits
         expect(calls()).toBe(before);
       },
     );
+
+    /** A read that is kept without its next step, which counts the refund again and tells a person. */
+    const keptAlone = (of: Asked, showed: 'PAID_OTHERWISE' | 'PENDING') =>
+      inTx((tx) => keepTestClosedCallRead(tx, of.ask.operationId, showed));
+
+    describe('the record alone says that a failed refund was paid for another amount', () => {
+      test('no other refund of the payment is asked for', async () => {
+        const { first, second } = await sentAgain(FIFTY);
+        await paid(second, FIFTY);
+        await keptAlone(first, 'PAID_OTHERWISE');
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+        // it would fit beside both: 50, 50 and 10 of 125.50
+        expect(await appRejection(askRefund(first, TEN))).toMatchObject(
+          PRECONDITION('EARLIER_REQUEST_UNDECIDED'),
+        );
+      });
+
+      test('just before the send it counts, so a third refund that no longer fits is closed', async () => {
+        const { first, second } = await sentAgain(FIFTY);
+        await paid(second, FIFTY);
+        const third = await askRefund(first, usd(3_000n));
+        const before = calls();
+        await keptAlone(first, 'PAID_OTHERWISE');
+        await notSent(third, before);
+        const actorId = COMMERCE_SYSTEM_ACTORS['commerce.provider-answer'];
+        const notSentRows = (await readAuditEvents(db(), { actorId })).filter(
+          (r) =>
+            r.action === 'payment.refund.not-sent' &&
+            (r.after_summary as Record<string, unknown>).operation_id === third.ask.operationId,
+        );
+        expect(notSentRows).toMatchObject([{ after_summary: { reason_code: 'EXCEEDS_CHARGE' } }]);
+      });
+
+      test('the refund that waits in its place cannot be withdrawn', async () => {
+        const { first, second } = await sentAgain(FIFTY);
+        await keptAlone(first, 'PAID_OTHERWISE');
+        const { version } = await paymentOf(first.paymentId);
+        const withdrawn = inTx((tx) =>
+          app.commands.withdrawUnsentRefund(tx, {
+            actor: person(STAFF),
+            paymentId: first.paymentId,
+            refundId: second.refundId,
+            expectedVersion: version,
+            reason: 'not meant any more',
+          }),
+        );
+        expect(await appRejection(withdrawn)).toMatchObject(PRECONDITION('REFUND_REPORTED_PAID'));
+        expect(await statusOf(first.paymentId, second.refundId)).toBe('REQUESTED');
+      });
+    });
+
+    test('one refund paid for another amount, another one pending, and only the first shown as not paid: it still counts', async () => {
+      const { first } = await sentAgain(FIFTY, null);
+      const reference = newReference();
+      await look(first, 'PAID_OTHERWISE', reference, FIFTY);
+      await look(first, 'PENDING', newReference(), FIFTY);
+      await look(first, 'DECLINED', reference, FIFTY);
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+    });
 
     describe.each([
       ['at once', ['PAID_OTHERWISE']],
@@ -890,14 +946,7 @@ describe('one refund, not two: news about the first one while a second one waits
         const { first, second } = await sentAgain(FIFTY);
         const before = calls();
         // kept by itself, without the step that counts the first refund again and tells a person
-        for (const each of shown) {
-          await rows(
-            `INSERT INTO platform.payment_closed_call_reads
-               (operation_id, finding, showed, showed_reference, started_at)
-             VALUES ($1, 'NOTHING', $2, 're_shown', clock_timestamp())`,
-            [first.ask.operationId, each],
-          );
-        }
+        for (const each of shown) await keptAlone(first, each);
         expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
         await notSent(second, before);
       });
@@ -907,11 +956,7 @@ describe('one refund, not two: news about the first one while a second one waits
       const { first, read } = await sentAgain(FIFTY);
       for (const shown of ['PENDING', 'DECLINED'] as const) await read(shown);
       // as every row older than migration 0166: it does not say what the provider showed
-      await rows(
-        `INSERT INTO platform.payment_closed_call_reads (operation_id, finding, started_at)
-         VALUES ($1, 'NOTHING', clock_timestamp())`,
-        [first.ask.operationId],
-      );
+      await inTx((tx) => keepTestClosedCallRead(tx, first.ask.operationId));
       expect(await appRejection(closeItems(first.paymentId))).toMatchObject(WAITS);
       await read('DECLINED');
       await closeItems(first.paymentId);
