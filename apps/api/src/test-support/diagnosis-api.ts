@@ -10,10 +10,12 @@ import {
   type MediaConsentPort,
   type MediaLimits,
   type PropertyContext,
+  type PropertyAccessPort,
   type TradeCatalogPort,
   createDiagnosisApplication,
   createStaticMediaConsent,
   createStaticSafetyPolicy,
+  createStaticPropertyAccess,
   createStaticTradeCatalog,
 } from '@fixora/domain-diagnosis-ai/application';
 import type { Database } from '@fixora/platform-database';
@@ -49,6 +51,8 @@ export function diagnosisRoutesForTests(input: {
    * absent, a fake that holds no trade, so a reviewer's trade is refused as unknown.
    */
   readonly tradeCatalog?: TradeCatalogPort;
+  /** The real adapter over Customer & Identity's facade; absent, a fake that gives nobody a home. */
+  readonly propertyAccess?: PropertyAccessPort;
   /** FIX-DIAG-011 D-6: the environment whose AI rollout record the routes serve; development when absent. */
   readonly environment?: AiRolloutEnvironment;
   /**
@@ -93,6 +97,7 @@ export function diagnosisRoutesForTests(input: {
     consent,
     safety,
     tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
+    propertyAccess: input.propertyAccess ?? createStaticPropertyAccess(),
     objectStore: store,
     environment: input.environment ?? 'development',
     ...(input.labelReading === undefined ? {} : { labelReading: input.labelReading }),

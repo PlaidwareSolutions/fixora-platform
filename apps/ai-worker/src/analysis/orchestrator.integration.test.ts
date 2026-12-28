@@ -7,6 +7,7 @@ import {
   type MediaLimits,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
   stepOperationId,
 } from '@fixora/domain-diagnosis-ai/application';
@@ -214,6 +215,7 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
         mediaLimits: LIMITS,
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
     });

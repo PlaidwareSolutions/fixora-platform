@@ -20,6 +20,7 @@ import {
   type MediaLimits,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
 import {
@@ -88,6 +89,7 @@ describe('FIX-DIAG-002: the application layer', () => {
         mediaLimits: LIMITS,
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
       audit: async (tx, input) => {
@@ -201,6 +203,7 @@ describe('FIX-DIAG-002: the application layer', () => {
       logger,
       telemetry,
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
     });

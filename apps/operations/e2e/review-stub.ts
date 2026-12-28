@@ -130,6 +130,8 @@ export class ReviewStub {
   approvedGuidance: string[] = ['GUIDE_ONE'];
   /** A production composition refuses scope content. */
   release = false;
+  /** The reviewer another review names asked for the case or belongs to its household (Diagnosis A-57). */
+  namedReviewerMayNotReview = false;
   returnLimit = 2;
   /** Supply's trades; `null`: this reviewer may not read them. */
   trades: { code: string; retired?: boolean }[] | null = [
@@ -368,7 +370,11 @@ export class ReviewStub {
       });
     };
     if (name === 'start') {
-      if (found.status !== 'REQUESTED') return err(409, 'DIAGNOSIS_INVALID_STATE_TRANSITION');
+      // under way: only a reviewer who may not review the case is replaced (Diagnosis A-57)
+      const takeOver = found.status === 'IN_PROGRESS' && this.namedReviewerMayNotReview;
+      if (found.status !== 'REQUESTED' && !takeOver) {
+        return err(409, 'DIAGNOSIS_INVALID_STATE_TRANSITION');
+      }
       found.status = 'IN_PROGRESS';
       found.reviewer = ME_ID;
       found.case_version += 1;

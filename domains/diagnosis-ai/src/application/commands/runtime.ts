@@ -36,6 +36,7 @@ import { isUuid } from '../../domain/value-objects/checks.js';
 import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import type { TransitionService } from './transition-service.js';
 import type { MediaConsentPort } from '../ports/media-consent.js';
+import type { PropertyAccessPort } from '../ports/property-access.js';
 import type { TradeCatalogPort } from '../ports/trade-catalog.js';
 import type { SafetyPolicyPort } from '../ports/safety-policy.js';
 
@@ -117,6 +118,8 @@ export interface DiagnosisRuntime {
   readonly safety: SafetyPolicyPort | undefined;
   /** FIX-DIAG-010: Supply's trade codes, for the reviewer's bookable trade; absent means unknown (S6). */
   readonly tradeCatalog: TradeCatalogPort | undefined;
+  /** The homes a reviewer may access, for the independence of a review; absent means unknown (S6). */
+  readonly propertyAccess: PropertyAccessPort | undefined;
   readonly store: ObjectStore | undefined;
   readonly mediaLimits: MediaLimits | null;
   /** True in a release (production) composition: the gates of A-29 and A-30 apply to a reviewer's result. */

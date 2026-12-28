@@ -6,6 +6,7 @@ import {
   GOVERNED_EVIDENCE_RETURNS,
   composeDiagnosis,
   composeRolloutStaffGrants,
+  createDiagnosisPropertyAccessAdapter,
   createRetentionHoldAdapter,
   createTradeCatalogAdapter,
   diagnosisApplicationOptions,
@@ -29,6 +30,7 @@ const deps = (environment: 'development' | 'staging' | 'production') =>
     safety: { evaluateSafetyCheck: () => Promise.reject(new Error('unused')) },
     retentionHold: { isHeld: () => Promise.reject(new Error('unused')) },
     tradeCatalog: { isKnownTrade: () => Promise.reject(new Error('unused')) },
+    propertyAccess: { propertyIdsOfUser: () => Promise.reject(new Error('unused')) },
     environment,
     staffGrants: { lockActiveStaffGrant: () => Promise.reject(new Error('unused')) },
     outbox: { append: () => Promise.reject(new Error('unused')) },
@@ -136,6 +138,43 @@ describe('the trade-catalog adapter (FIX-DIAG-010 D-3; ADR-0011 S6)', () => {
       tradeCatalog,
     } as never);
     expect(options.tradeCatalog).toBe(tradeCatalog);
+  });
+});
+
+describe('A-57: the property access adapter over Customer & Identity', () => {
+  const over = (answer: () => Promise<unknown>) =>
+    createDiagnosisPropertyAccessAdapter({ getPropertyAccess: answer } as never);
+
+  test('gives the ids of the homes the user may access', async () => {
+    const asked: unknown[] = [];
+    const port = createDiagnosisPropertyAccessAdapter({
+      getPropertyAccess: (userId: string) => {
+        asked.push(userId);
+        return Promise.resolve({ propertyIds: ['a', 'b'] });
+      },
+    } as never);
+    expect(await port.propertyIdsOfUser('user-1')).toEqual(['a', 'b']);
+    expect(asked).toEqual(['user-1']);
+  });
+
+  test('a failed read, or an answer that is no list of ids, rejects: never an empty list', async () => {
+    await expect(
+      over(() => Promise.reject(new Error('down'))).propertyIdsOfUser('user-1'),
+    ).rejects.toThrow('down');
+    for (const answer of [{}, { propertyIds: null }, { propertyIds: [1] }]) {
+      await expect(over(() => Promise.resolve(answer)).propertyIdsOfUser('user-1')).rejects.toThrow(
+        'not a list of ids',
+      );
+    }
+  });
+
+  test('the composition passes the port through to the application', () => {
+    const propertyAccess = over(() => Promise.resolve({ propertyIds: [] }));
+    const options = diagnosisApplicationOptions({
+      ...(deps('staging') as object),
+      propertyAccess,
+    } as never);
+    expect(options.propertyAccess).toBe(propertyAccess);
   });
 });
 

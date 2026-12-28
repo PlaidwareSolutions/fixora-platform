@@ -186,6 +186,10 @@ import {
   DOMAIN,
 } from '../application/commands/runtime.js';
 import { type MediaConsentPort, isMediaConsentPort } from '../application/ports/media-consent.js';
+import {
+  type PropertyAccessPort,
+  isPropertyAccessPort,
+} from '../application/ports/property-access.js';
 import { type TradeCatalogPort, isTradeCatalogPort } from '../application/ports/trade-catalog.js';
 import type { RetentionHoldPort } from '../application/ports/retention-hold.js';
 import { type SafetyPolicyPort, isSafetyPolicyPort } from '../application/ports/safety-policy.js';
@@ -275,6 +279,11 @@ export {
   type DiagnosisBookingReader,
   createDiagnosisBookingReader,
 } from '../application/queries/booking-facts.js';
+export {
+  type PropertyAccessPort,
+  type StaticPropertyAccess,
+  createStaticPropertyAccess,
+} from '../application/ports/property-access.js';
 export {
   type TradeCatalogPort,
   type StaticTradeCatalog,
@@ -498,6 +507,11 @@ export interface DiagnosisApplicationOptions {
    * a trade does not read it.
    */
   readonly tradeCatalog?: TradeCatalogPort;
+  /**
+   * The homes a reviewer may access, read by every command that starts or decides a review. Absent, each
+   * of them is refused `AUTH_AUTHORIZER_UNAVAILABLE` (fail closed).
+   */
+  readonly propertyAccess?: PropertyAccessPort;
   readonly objectStore?: ObjectStore;
   /**
    * Whether a technician may be shown the homeowner's captured media (FIX-TECH-006, OD-W4-15).
@@ -662,6 +676,9 @@ export function createDiagnosisApplication(
   if (options.tradeCatalog !== undefined && !isTradeCatalogPort(options.tradeCatalog)) {
     throw new TypeError(`${owner}: tradeCatalog must be a TradeCatalogPort`);
   }
+  if (options.propertyAccess !== undefined && !isPropertyAccessPort(options.propertyAccess)) {
+    throw new TypeError(`${owner}: propertyAccess must be a PropertyAccessPort`);
+  }
   if (
     options.environment !== undefined &&
     !(AI_ROLLOUT_ENVIRONMENTS as readonly string[]).includes(options.environment)
@@ -749,6 +766,7 @@ export function createDiagnosisApplication(
     consent: options.consent,
     safety: options.safety,
     tradeCatalog: options.tradeCatalog,
+    propertyAccess: options.propertyAccess,
     store: options.objectStore,
     mediaLimits: governance.mediaLimits,
     release: options.release === true,
