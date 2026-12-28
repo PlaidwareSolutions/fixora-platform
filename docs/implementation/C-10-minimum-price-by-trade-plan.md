@@ -23,7 +23,7 @@ Staff can already set a minimum price for a place, for example a market. Now the
 
 Trust & Risk: scope, resolution, conflict rule, repositories, the declaration, the two event payloads, the reads. Supply: two facade reads (`tradeIdOfCode`, `activeTradeExists`). Service Execution: the trade port and `minimum-price.ts`. API: the route's trade check, the contract (`trade` in the scope, `trade_scopes` on a policy). Management: the trade choice in the form of a new version, and the trade in every place that names a scope.
 
-**Migration.** It drops one rule: `policy_versions_scope_trade_id_check`, which kept the column `scope_trade_id` empty. No column, no data. Number 0168 is reserved for it. The migration runner allows no gap, so the file has the next free number on this branch and is renumbered before the pull request is ready.
+**Migration.** It drops one rule: `policy_versions_scope_trade_id_check`, which kept the column `scope_trade_id` empty. No column, no data. The file has number 0168. The migration runner allows no gap, so this can be merged only after 0167 (#910) is on `main`; until then the migration checks fail on this branch.
 
 ## Release and going back
 
