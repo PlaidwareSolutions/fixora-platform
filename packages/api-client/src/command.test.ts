@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ApiResult } from './client.js';
 import { runCommand } from './command.js';
+import { isOutcomeUnknown } from './failure.js';
 import type { Intent } from './ids.js';
 
 const C = '22222222-2222-4222-8222-222222222222';
@@ -189,6 +190,28 @@ describe('runCommand', () => {
       },
     });
     expect(waits).toEqual([10_000]);
+  });
+});
+
+describe('runCommand and a request that was not sent', () => {
+  const notSent: ApiResult<never> = {
+    ok: false,
+    failure: { kind: 'aborted', correlationId: C, notSent: true },
+  };
+  const unknownAfter = async (...answers: ApiResult<never>[]): Promise<boolean> => {
+    const outcome = await runCommand<never>(() => Promise.resolve(answers.shift() ?? notSent), {
+      sleep: noSleep,
+    });
+    if (outcome.ok) throw new Error('expected a failure');
+    expect(outcome.state).toBe('aborted');
+    return isOutcomeUnknown(outcome.failure);
+  };
+
+  it('was not carried out, unless an earlier attempt of the run may have been', async () => {
+    expect(await unknownAfter(notSent)).toBe(false);
+    expect(await unknownAfter(failure(429, 'RATE_LIMITED'), notSent)).toBe(false);
+    const timeout = { kind: 'timeout', correlationId: C } as const;
+    expect(await unknownAfter({ ok: false, failure: timeout }, notSent)).toBe(true);
   });
 });
 

@@ -51,9 +51,11 @@ interface Submission {
   readonly open: boolean;
 }
 
-/** A refusal given before the server looked at the request, so it says nothing of an earlier try. */
+/** The server did not look at this request (refused before, or never sent): nothing on an earlier try. */
 const isUnread = (failure: ApiFailure): boolean =>
-  failure.kind === 'api' && [401, 403, 429].includes(failure.status);
+  failure.kind === 'api'
+    ? [401, 403, 429].includes(failure.status)
+    : failure.kind === 'aborted' && failure.notSent === true;
 
 const contentOf = (body: Versioned): string => JSON.stringify({ ...body, expected_version: 0 });
 

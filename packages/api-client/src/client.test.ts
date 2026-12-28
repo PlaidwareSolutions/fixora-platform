@@ -253,6 +253,34 @@ describe('createApiClient', () => {
     });
   });
 
+  it('sends nothing when the caller has given up already, nor when it does while the credential is awaited', async () => {
+    const given = { baseUrl: 'https://api.example.test', client: IDENTITY };
+    const aborted = {
+      ok: false,
+      failure: { kind: 'aborted', correlationId: CORRELATION, notSent: true },
+    };
+    const caller = new AbortController();
+    const input = { correlationId: CORRELATION, signal: caller.signal };
+    const late = scripted([json(200, { data: {}, meta: META })]);
+    const during = createApiClient({
+      ...given,
+      credential: () => {
+        caller.abort();
+        return Promise.resolve('abc');
+      },
+      fetch: late.fetch,
+    });
+    expect(await during.call('getCurrentUserContext', input)).toEqual(aborted);
+    expect(late.seen).toHaveLength(0);
+
+    const before = scripted([json(200, { data: {}, meta: META })]);
+    const credential = vi.fn(() => 'abc');
+    const client = createApiClient({ ...given, credential, fetch: before.fetch });
+    expect(await client.call('getCurrentUserContext', input)).toEqual(aborted);
+    expect(before.seen).toHaveLength(0);
+    expect(credential).not.toHaveBeenCalled();
+  });
+
   it('refuses a non-https base URL off loopback and a credential that is not a token', async () => {
     expect(() =>
       createApiClient({

@@ -210,6 +210,22 @@ describe('the confirmation', () => {
   });
 });
 
+it('the confirmation names a system by its current category, not the one first recorded', () => {
+  const corrected = {
+    ...twin(2),
+    facts: [
+      {
+        attribute: 'category',
+        value: 'electrical',
+        status: 'REPORTED',
+        subject: { type: 'system', system_id: 's1', equipment_id: null },
+      },
+    ] as unknown as PropertyTwinResponse['facts'],
+  };
+  const rows = /<ul class="plain-rows">(.*?)<\/ul>/.exec(html(<DoneView twin={corrected} />))?.[1];
+  expect(rows).toBe('<li>Plumbing</li><li>Electrical</li>');
+});
+
 describe('the waitlist view (AC-04, AC-12)', () => {
   const entry = {
     waitlist_entry_id: 'e1',

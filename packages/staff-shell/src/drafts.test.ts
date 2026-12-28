@@ -93,6 +93,16 @@ describe('createDraftStore', () => {
       },
     );
 
+    it('stays open when the next try is not sent; one never sent is not open', () => {
+      const store = sent();
+      const notSent = { kind: 'aborted', correlationId: 'ref-1', notSent: true } as const;
+      store.recordFailure('s', notSent);
+      expect(store.openBody('s', body(2))).toEqual(body(2));
+      store.recordFailure('s', lost);
+      store.recordFailure('s', notSent);
+      expect(store.openBody('s', body(2))).toEqual(body(1));
+    });
+
     it('ends with a clear refusal, so the next one is a new request', () => {
       const store = sent();
       store.recordFailure('s', lost);
