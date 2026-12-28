@@ -1091,3 +1091,28 @@ No state, arrow, event or permission changes.
 - **`commerce.check_failures`** counts how often in a row a scheduled check failed: the check of payment requests, of provider reports, of the provider's answers, and the check of one payout. It holds a check name, a payout id, a number, a code and instants. No row is deleted (OD-W6-14).
 - **Five counted failures in a row, at least 30 minutes apart,** are told to staff once: one payout by its own item, as before; a whole check by one record on the list of failed jobs (`platform.job_failures`), which the first run that works closes.
 - **It only tells.** No money moves, nothing is sent again, and no payment, payout or request changes.
+
+# Amendment 2026-12-28: a request is sent again for 23 hours only (G-COM-005-25; sections 6 and 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`. No state, arrow, event, permission or table changes.
+
+- **A raise, a charge or a refund that the provider did not take** goes out again, by a staff `READ`, for 23 hours after its first try only: the limit of a payout, a customer record and a company account. It is checked in the claim, before every other check, by the database's clock. A second try does not start the time again.
+- **After that** nothing is sent. The request is closed, its item stays open, and the same `READ` asks the provider's record about a charge or a refund. Money shown as moved waits for `CONFIRM`, as before.
+- **What ends the case.** A raise can be asked for again. The payment of a charge ends once its hold is gone (next amendment). A refund that the provider does not show as paid goes on counting against what may be refunded: a refund that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
+- **Section 15.** `payment.request.not-sent-again` records the end with a fixed reason code.
+
+# Amendment 2026-12-28: a payment whose hold ended before the charge ends too (G-COM-005-14, G-COM-005-24; sections 5, 7 and 15)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`. No event, permission or table changes.
+
+One arrow is added to section 5:
+
+```text
+CAPTURE_PENDING -> AUTH_FAILED
+```
+
+- **Section 7: `ReconcilePayment`.** When a `READ` about a charge showed its hold as cancelled, `CONFIRM` of that read ends the payment, and the homeowner may enter a card again. A read alone moves nothing. Refused once anything said that the hold was charged (`CHARGE_REPORTED`): an answer, a report, the provider's record, or a dispute of it.
+- **Section 7: `ResolveReconciliationItem`.** When no charge of the payment was ever sent, there is no call to ask the provider about. Once the hold is older than the provider keeps one (seven days), closing the last item ends the payment.
+- **Until then the last item about a waiting charge stays** (`REQUEST_STUCK`), also about a charge that was declined once or never sent. Trying a declined charge again closes it, as before. A doubt about a charge that is proven to have taken nothing can be closed, because that retry asks for it; an item that says "declined" or "not taken" is opened in its place.
+- **Nothing is announced about the homeowner:** no `PAYMENT_AUTHORIZATION_FAILED`, because nobody declined the card at this step.
+- **The next payment of the job.** Once anything says that the hold of an ended payment was charged after all, no other card is held for the job, and no other hold of it is charged (`CapturePayment` and `RetryDeclinedCapture` refuse with `CHARGE_REPORTED`; asked again in the claim). The same for a payment that ended after a hold of another amount.

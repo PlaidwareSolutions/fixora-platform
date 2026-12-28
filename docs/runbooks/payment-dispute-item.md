@@ -31,7 +31,7 @@ If there is no dispute, close the item about it. What comes next depends on the 
 | The refund's item | What it means | What you do |
 | --- | --- | --- |
 | It can be closed (`PROVIDER_CALL_NOT_SENT`) | The refund was never sent, and never will be | Close it and ask for the refund again |
-| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one. Afterwards, if a dispute came in while it was being sent, look at the provider whether the refund was paid: the item can still say that it was not taken (G-COM-002-32) |
+| It cannot be closed: `INTENT_OPEN` (mostly `PROVIDER_NOT_APPLIED`) | The refund was tried before the dispute was reported, and the provider did not take it. It still waits | First look at the provider that the refund was not paid. Then use `READ` on the refund's request: the same refund is sent again. Do not ask for a new one. It is sent only within 23 hours of the first try; later the request is closed instead, and its item can be closed after you have looked at the provider. If a dispute came in while it was being sent and the refund was paid, a second item says so (`PROVIDER_FACT_REFUSED`) |
 
 Example: Maria's refund of $120 could not reach the provider, and then a dispute was reported by mistake. You close the dispute's item and use `READ` on the refund. Maria gets her $120 once.
 
@@ -98,7 +98,9 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. If the payment's page shows no button for it, tell the commerce lead |
 | The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | A hold: see "The card was held for another amount than asked" below. A charge: look at it at the provider and tell the commerce lead |
 | The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
-| Nothing proves that the charge took no money: its answer was lost, or only a report or the provider's record said declined | Open the payment and press **Check with the provider**. If the hold shows as cancelled, nothing was charged and nothing can be: tell the commerce lead (G-COM-005-14) |
+| Nothing proves that the charge took no money: its answer was lost, or only a report or the provider's record said declined | Open the payment and press **Check with the provider**. If the hold shows as cancelled, press **Confirm that the hold is gone**. The payment ends without a charge, and the homeowner can enter a card again |
+| The provider declined the charge once (`PROVIDER_DECLINED`) | Charge the card again within seven days of the hold. Later, press **Check with the provider** and confirm that the hold is gone |
+| The charge was never sent (`PROVIDER_CALL_NOT_SENT`, `WORK_ORDER_NOT_CHARGEABLE`) | Wait until the hold is seven days old, then close the item: that ends the payment, and the homeowner can enter a card again |
 | The provider's own answer and a report about a hold disagree (`PROVIDER_ANSWER_CONFLICT`), or its request number was already used for another request (`PROVIDER_CALL_MISMATCH`) | Look at the hold at the provider and tell the commerce lead. No step ends that payment yet, and the homeowner cannot enter another card (G-COM-005-29) |
 | The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | It cannot be tried again. If the provider shows the card as charged, open the payment, press **Check with the provider**, then **Confirm that the card was charged**. That records the charge |
 

@@ -132,7 +132,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
     4. Reports about, own answers to, and alerts about every request to charge this payment count, in both directions: for what refuses the confirmation, and for who may not confirm.
     5. An open request is closed as applied by the confirmation. A closed one keeps its resolution.
     6. While the hold shows as charged and the charge is not recorded, the card is not asked again.
-    7. A hold shown as cancelled is kept as "not charged" and records nothing. What follows then is not decided (register G-COM-005-14).
+    7. A hold shown as cancelled is kept as "not charged" and records nothing. What follows then was decided on 2026-12-28 for test money (register G-COM-005-14): a person confirms that read, and the payment ends without a charge.
     8. (Added 2026-12-25, the recommended option taken under the part-owner's standing instruction.) When the requests that were sent asked for different platform fees, the confirmation is refused. The read shows that the hold was charged, not which request did it, so the fee that was taken is not known (register G-COM-005-21).
 
     **Fourth amendment 2026-12-25 (G-COM-005-15; recorded under the engineering lead's delegated authority; the recommended option, taken under the part-owner's standing instruction of 2026-12-24, not a separate answer; test money only, looked at again before live keys): a person may ask whether a hold of another amount than asked is gone.** The case: Fixora asked for a hold of one amount and the provider made another. Fixora never uses such a hold, so the payment waited for good and the homeowner could not enter a card. The conditions of the second amendment hold, with these differences:
@@ -211,7 +211,7 @@ When Fixora asks a payment provider to move money (hold a card, raise the hold, 
 
 **The shared idea.** A call goes out under a Fixora operation id, and Stripe remembers that id for at least 24 hours. Within that time, Stripe documents that the same request under the same id does not make a second object or payout. After it, the same request may be treated as new. So a person may repeat a call only under the same id, only with the same content, and only inside a window that ends before those 24 hours do.
 
-**The window (A and B).** It is counted from the **first** claim of the operation id, which is earlier than anything Stripe has seen. A repeat does not restart it. It is checked **inside the claim, by the database's clock**, not when staff press the button, so a delayed or replayed step cannot send late. It ends **one hour before** the 24 hours do; that margin is an engineering value and far exceeds the longest time one request can take.
+**The window (A and B).** It is counted from the **first** claim of the operation id, which is earlier than anything Stripe has seen. A repeat does not restart it. It is checked **inside the claim, by the database's clock**, not when staff press the button, so a delayed or replayed step cannot send late. It ends **one hour before** the 24 hours do; that margin is an engineering value and far exceeds the longest time one request can take. **Since 2026-12-28 the same window holds for a raise, a charge and a refund** that the provider did not take and a person sends again (register G-COM-005-25; test money).
 
 ### What Stripe documents
 

@@ -485,10 +485,9 @@ describe('G-COM-005-12: a charge that worked although its attempt reads declined
       }
     });
 
-    test('a cancelled hold, one still held, a charge in progress, or a read without an answer', async () => {
+    test('a hold that is still held, a charge in progress, or a read without an answer', async () => {
       const of = await declined();
       for (const [shown, found] of [
-        [shows(of, 'DECLINED', { amount: null }), 'DECLINED'],
         [showsNothing, 'NOTHING'],
         [shows(of, 'PENDING', { amount: null }), 'NOTHING'],
         [scriptedFailure(PROVIDER_UNAVAILABLE, 'getPaymentStatus'), 'NOTHING'],

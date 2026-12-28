@@ -2754,23 +2754,38 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           },
         );
 
-        test('sent once, and the report beat its answer "pending": it failed, the retry was refused, and it is not started again (a limit, G-COM-005-32)', async () => {
-          const s = await held();
-          const first = followUpOf(await release(s.payout.id));
+        /** The report "made" settles the call while an attempt is out, whose answer names `named`. */
+        const answeredAfterReport = async (repeated: boolean, named?: string) => {
+          const { s, operationId } = repeated
+            ? await notTaken()
+            : await (async () => {
+                const one = await held();
+                const { operationId: id } = followUpOf(await release(one.payout.id));
+                return { s: one, operationId: id };
+              })();
           const providerReference = `po_${randomUUID().slice(0, 8)}`;
-          const about = (outcome: 'CONFIRMED' | 'DECLINED') =>
+          const about = (
+            subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID',
+            outcome: 'CONFIRMED' | 'DECLINED',
+            at: number,
+            reference = providerReference,
+          ) =>
             deliver({
-              subject: outcome === 'CONFIRMED' ? 'PAYOUT_RELEASE' : 'PAYOUT_PAID',
+              subject,
               outcome,
-              providerReference,
-              operationId: first.operationId,
-              ...(outcome === 'DECLINED' ? { amountMinor: null, occurredAt: minute(1) } : {}),
+              providerReference: reference,
+              operationId,
+              occurredAt: minute(at),
+              ...(outcome === 'DECLINED' ? { amountMinor: null } : {}),
               settles: true,
             });
+          const asked = repeated
+            ? followUpOf(await repeat(s.payout.id))
+            : { command: 'ReleasePayout' as const, operationId };
           fake.scripts.createPayout.script(
             succeed({
               status: 'PENDING',
-              providerReference,
+              providerReference: named ?? providerReference,
               amount: null,
               occurredAt: PROVIDER_TIME,
             }),
@@ -2783,18 +2798,59 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
               payouts: {
                 ...fake.payouts,
                 createPayout: async (...args: Parameters<typeof fake.payouts.createPayout>) => {
-                  await about('CONFIRMED');
+                  await about('PAYOUT_RELEASE', 'CONFIRMED', 1);
                   return fake.payouts.createPayout(...args);
                 },
               },
             }),
           );
-          await during.payoutCalls.advance(first);
-          expect(await inTx((tx) => keptCallAnswers(tx, first.operationId))).toHaveLength(1);
-          await about('DECLINED');
+          await during.payoutCalls.advance(asked);
+          expect(await inTx((tx) => keptCallAnswers(tx, operationId))).toHaveLength(
+            repeated ? 2 : 1,
+          );
+          return { s, operationId, about };
+        };
+
+        test('sent once, and the report beat its answer "pending": it failed, the retry was refused, and it is started again, paid once (G-COM-005-32)', async () => {
+          const { s, about } = await answeredAfterReport(false);
+          await about('PAYOUT_PAID', 'DECLINED', 2);
           expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
           await thenRetryRefused(s);
-          expect(await refusal(again(s))).toBe('EARLIER_REQUEST_UNDECIDED');
+          const before = calls();
+          const next = followUpOf(await again(s));
+          fake.scripts.createPayout.script(taken());
+          expect((await app.payoutCalls.advance(next)).kind).toBe('APPLIED');
+          expect(calls()).toBe(before + 1);
+        });
+
+        test('sent again, and the report beat its answer "pending": it failed, and staff may retry, once (G-COM-005-32)', async () => {
+          const { s, about } = await answeredAfterReport(true);
+          await about('PAYOUT_PAID', 'DECLINED', 2);
+          expect((await payoutNow(s.payout.id)).state).toBe('FAILED');
+          await closeItems(s);
+          const before = calls();
+          const next = followUpOf(await retry(s.payout.id, STAFF));
+          fake.scripts.createPayout.script(taken());
+          expect((await app.payoutCalls.advance(next)).kind).toBe('APPLIED');
+          expect(calls()).toBe(before + 1);
+        });
+
+        test.each([
+          ['its answer names another payout, which nobody reported failed', 'ANOTHER'],
+          ['the payout was reported paid after it failed', 'PAID'],
+          ['the answer to the first attempt was not kept', 'NOT_KEPT'],
+          ['another payout of the request is reported made', 'SECOND'],
+        ] as const)('the same, and %s: no retry (G-COM-005-32)', async (_name, what) => {
+          const other = `po_${randomUUID().slice(0, 8)}`;
+          const { s, operationId, about } = await answeredAfterReport(
+            true,
+            what === 'ANOTHER' ? other : undefined,
+          );
+          await about('PAYOUT_PAID', 'DECLINED', 2);
+          if (what === 'PAID') await about('PAYOUT_PAID', 'CONFIRMED', 3);
+          if (what === 'SECOND') await about('PAYOUT_RELEASE', 'CONFIRMED', 3, other);
+          if (what === 'NOT_KEPT') await inTx((tx) => dropFirstTestAnswer(tx, operationId));
+          await notPaidAgain(s);
         });
       });
 

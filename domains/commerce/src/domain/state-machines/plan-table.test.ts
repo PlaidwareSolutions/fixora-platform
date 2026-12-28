@@ -77,8 +77,8 @@ describe('the plan tables and the code', () => {
   });
 
   test('the tables hold the planned number of rows, independent of the plan file', () => {
-    // eight arrows; one of them has two operations (G-COM-002-2)
-    expect(PAYMENT_TRANSITIONS).toHaveLength(9);
+    // eight arrows, one of them with two operations (G-COM-002-2), and the amendment of G-COM-005-14
+    expect(PAYMENT_TRANSITIONS).toHaveLength(10);
     expect(PAYOUT_TRANSITIONS).toHaveLength(8);
   });
 });
