@@ -186,6 +186,31 @@ test('a person the server refuses the offers is asked about once, not at every p
   await expect(page.getByRole('link', { name: 'Job offers', exact: true })).toBeVisible();
 });
 
+test('once the offers page may read them, the menu asks for the offers again', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let allowed = false;
+  const seen = await mock(page, {
+    ...inbox(),
+    'GET /technician/job-offers': () =>
+      allowed ? [200, { data: { offers: [] }, meta }] : [403, refusal('AUTH_FORBIDDEN')],
+  });
+  const asked = () => seen.filter((call) => call === 'GET /technician/job-offers').length;
+  await page.goto('/notifications');
+  await expect.poll(asked).toBe(1);
+  allowed = true;
+  await page.getByRole('link', { name: 'Job offers', exact: true }).click();
+  await expect(page).toHaveURL(/\/offers$/);
+  await expect.poll(asked).toBe(2);
+  await page.getByRole('link', { name: /^Notifications/ }).click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  const before = asked();
+  await page.getByTestId('notice-read').first().click();
+  await expect.poll(asked).toBeGreaterThan(before);
+});
+
 test('the offers number goes when the offers page can no longer read them', async ({
   page,
   signInAs,
@@ -221,11 +246,13 @@ test('an older notice changed elsewhere is read again, so the next try works', a
 }) => {
   await signInAs('homeowner');
   let version = 1;
+  let down = false;
   const sent: unknown[] = [];
   const old = () => ({ ...notice(3, 'An older one'), version });
   await mock(page, {
     'GET /notifications': (request) => {
       const after = new URL(request.url()).searchParams.get('after');
+      if (down && after !== null) return [500, refusal('INTERNAL_UNEXPECTED')];
       return [
         200,
         {
@@ -265,13 +292,20 @@ test('an older notice changed elsewhere is read again, so the next try works', a
   await page.getByTestId('notices-older').click();
   await expect(page.getByRole('heading', { name: 'An older one' })).toBeVisible();
   version = 2; // changed in another window
+  // when it cannot be read again the page does not say that it was
+  down = true;
+  await page.getByTestId('notice-read').click();
+  await expect(page.getByTestId('notices-told')).toHaveText(
+    'It could not be marked as read. Try again.',
+  );
+  down = false;
   await page.getByTestId('notice-read').click();
   await expect(page.getByTestId('notices-told')).toHaveText(
     'That one changed meanwhile, so the list was read again.',
   );
   await page.getByTestId('notice-read').click();
   await expect(page.getByTestId('notices-told')).toHaveText('Marked as read.');
-  expect(sent).toEqual([1, 2]);
+  expect(sent).toEqual([1, 1, 2]);
 });
 
 test('notices: a refused mark is said and the notice stays unread', async ({ page, signInAs }) => {

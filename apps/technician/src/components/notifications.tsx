@@ -271,24 +271,25 @@ export function NotificationsScreen() {
 
   /**
    * Reads one notice again after it was changed elsewhere: the page that starts with it is the one
-   * after its neighbour. The newest one is on the page the poll reads.
+   * after its neighbour. The newest one is on the page the poll reads. False when it could not be read.
    */
-  const readAgain = async (item: NoticeItem): Promise<void> => {
+  const readAgain = async (item: NoticeItem): Promise<boolean> => {
     const at = items.findIndex((i) => i.id === item.id);
     const before = items[at - 1];
-    if (before === undefined) return;
+    if (before === undefined) return true;
     const { correlationId } = createCorrelation();
     const answer = await session.withRenewal(
       () => loadNotices(api, before.id, correlationId),
       isExpiredAnswer,
     );
-    if (!mounted.current || !answer.ok || answer.data.kind !== 'notices') return;
+    if (!mounted.current || !answer.ok || answer.data.kind !== 'notices') return false;
     const again = answer.data.items.filter((i) => i.id === item.id);
     setView((was) =>
       was.phase === 'ready'
         ? { phase: 'ready', list: { ...was.list, items: withOlder(was.list.items, again) } }
         : was,
     );
+    return true;
   };
 
   const next = shown?.next ?? null;
@@ -308,9 +309,11 @@ export function NotificationsScreen() {
         done += 1;
         setRead((was) => new Set([...was, item.id]));
       } else if (result === 'changed') {
-        changed = true;
-        await readAgain(item);
+        const readable = await readAgain(item);
         if (gone()) return;
+        // not read again: the page may not say it was, and the next one would most likely fail too
+        if (!readable) break;
+        changed = true;
       } else {
         break; // the next one would most likely fail the same way
       }

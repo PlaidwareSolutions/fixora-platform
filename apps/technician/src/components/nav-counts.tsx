@@ -34,9 +34,11 @@ export function NavCountsReader() {
         const { correlationId } = createCorrelation();
         // the offers page reads the same list itself and hands its number over
         const own = here.current === ROUTES.offers;
+        // a number from that page since then means this person may read them now
+        const stillRefused = refused && navCounts.get().offers === undefined;
         const [unread, inbox] = await Promise.all([
           loadUnreadCount(api, correlationId),
-          own || refused ? undefined : loadOffers(api, correlationId),
+          own || stillRefused ? undefined : loadOffers(api, correlationId),
         ]);
         return { unread, inbox };
       },
