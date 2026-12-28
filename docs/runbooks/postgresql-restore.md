@@ -15,7 +15,7 @@ restore drill (`docs/runbooks/restore-drill.md`).
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Provider backups, point-in-time recovery  | **None** in Development or Staging (OD-DATA-006-02). Both hold synthetic data that the migrations can rebuild. Declared in each manifest's `recovery` block and held by the rule `RAILWAY_RECOVERY`; `verify` does not read it live.     |
 | "Backups are configured" (IDS item 16)    | Met at Production (OD-DATA-006-02): FIX-DEP-003 and FIX-PROD-001.                                                                                                                                                                        |
-| RPO, RTO, backup frequency and retention  | **Not set.** Set in the production-readiness specification from the restore times FIX-PROD-001 measures (OD-DATA-006-03). The drill's logical restore duration is context, not an RTO measurement. No step here compares against a target. |
+| RPO, RTO, backup frequency and retention  | **Not set.** Set in the production-readiness specification (`docs/05-platform/production-readiness-specification.md`) from the restore times FIX-PROD-001 measures (OD-DATA-006-03). The drill's logical restore duration is context, not an RTO measurement. No step here compares against a target. |
 | Backup encryption                         | Nothing accepted; decided when backups are turned on and a provider source for their encryption exists (OD-DATA-006-06).                                                                                                                 |
 | Deleted data surviving in backups         | Open: the founder adds an FD-14 follow-up before beta (OD-DATA-006-05). See "Open gap" below.                                                                                                                                            |
 
@@ -99,6 +99,11 @@ No deletion log survives a restore today, so those deletions cannot be re-applie
 not a step: the founder adds an FD-14 follow-up on how long backup copies may live and what must
 happen after a restore (OD-DATA-006-05), and FIX-PROD-005 (Wave 11) tests post-restore deletion.
 Until then no backup of real personal data exists, because no environment holds any.
+
+**Until that rule is decided and applied, no restore is finished.** A restored database that passed every
+check above may be read for a drill; it does not serve people. The drill's Production record says so
+(`restore_finished: false`), and what each open item waits for is in
+`docs/05-platform/production-readiness-specification.md` section 3.
 
 ## Redis: rebuilt, never restored
 

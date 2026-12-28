@@ -146,7 +146,19 @@ describe('a Production drill on real servers: a live one and its physical copy',
       LIVE,
       "INSERT INTO platform.audit_events (actor_type, actor_id, action, correlation_id) VALUES ('system', 'synthetic-1', 'drill.synthetic', 'c-1')",
     );
-    docker('exec', LIVE, 'pg_basebackup', '-U', 'postgres', '-D', '/copy/data', '-X', 'stream');
+    docker(
+      'exec',
+      LIVE,
+      'pg_basebackup',
+      '-U',
+      'postgres',
+      '-D',
+      '/copy/data',
+      '-X',
+      'stream',
+      '-c',
+      'fast',
+    );
     docker('exec', LIVE, 'chown', '-R', 'postgres:postgres', '/copy/data');
     docker(...run, ...['--name', COPY, '-v', `${VOLUME}:/copy`, '-e', 'PGDATA=/copy/data', IMAGE]);
     await answering(COPY);
