@@ -3,7 +3,6 @@ import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
   type PaymentProviderFact,
-  closedCallDoubts,
   closedCallLastShown,
   latestClosedCallRead,
   listOwnAnswers,
@@ -17,6 +16,7 @@ import type {
   Refund,
 } from '../../domain/aggregates/model.js';
 import { isCaptureAttempt, itemsAbout } from './capture-attempts.js';
+import { readRefundRecord } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -202,7 +202,8 @@ export async function isStepRecorded(
 /**
  * Whether the provider's own record shows this refund as paid, or the payment's hold as charged, while
  * Fixora has not recorded it. Until a person records it, nothing more of the payment is refunded and
- * the card is not asked again (`chargeReported`): the money may already have moved.
+ * the card is not asked again (`chargeReported`): the money may already have moved. Exactly as asked
+ * only: a refund paid for another amount cannot be confirmed, and its item may be closed.
  */
 export async function isShownDoneOnly(
   runtime: Pick<CommerceRuntime, 'intents' | 'payments'>,
@@ -219,7 +220,7 @@ export async function isShownDoneOnly(
     return false;
   }
   if (intent.providerOperation !== 'refund') return false;
-  if ((await closedCallLastShown(tx, intent.operationId)) !== 'SUCCEEDED') return false;
+  if ((await readRefundRecord(tx, intent.operationId)).paid !== 'AS_ASKED') return false;
   return !(await isStepRecorded(runtime, tx, intent));
 }
 
@@ -249,9 +250,7 @@ export async function mayStillBePaid(
   item: Pick<ReconciliationItem, 'id' | 'kind'>,
 ): Promise<boolean> {
   if (!isPendingItem(intent, item) || (await isStepRecorded(runtime, tx, intent))) return false;
-  return (await closedCallDoubts(tx, intent.operationId)).some(
-    (doubt) => doubt === 'PENDING' || doubt === 'UNKNOWN',
-  );
+  return (await readRefundRecord(tx, intent.operationId)).mayStillBePaid;
 }
 
 /**
