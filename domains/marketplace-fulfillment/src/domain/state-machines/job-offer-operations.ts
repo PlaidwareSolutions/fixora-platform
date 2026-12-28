@@ -51,6 +51,10 @@ export interface TechnicianActor {
 export const isOpenOffer = (offer: JobOffer): boolean =>
   offer.state === 'CREATED' || offer.state === 'OFFERED';
 
+/** Open and not past its expiry: a sent one can still be accepted (`acceptOffer`'s own boundary). */
+export const isLiveOffer = (offer: JobOffer, now: Date): boolean =>
+  isOpenOffer(offer) && (offer.expiresAt === null || now.getTime() < offer.expiresAt.getTime());
+
 /** Invariant 3: once an offer is ACCEPTED the request takes no other offer (made, sent or accepted). */
 function requireNoAcceptedOffer(offers: readonly JobOffer[], requestId: string, exceptId?: string) {
   assertThat(Array.isArray(offers), 'jobOffer', 'offers', 'an array');

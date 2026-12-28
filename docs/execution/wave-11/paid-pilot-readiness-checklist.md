@@ -313,7 +313,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-DEP-003 | Production environment | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-DEP-008 | Release and rollback | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-PROD-001 | Restore from a real backup | Engineering; owner | blocking | READY |
-| FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3 |
+| FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3; Part 2 written except payments |
 | FIX-PROD-003 | Load test | Engineering | blocking | IN PROGRESS, Parts 1 and 1b |
 | FIX-PROD-004 | Failure drills | Engineering | blocking | READY |
 | FIX-PROD-005 | Export and erasure test | Engineering | blocking | READY |
@@ -364,7 +364,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-7 | OD-COM-002-02: the list of refund reasons | Owner | blocking | Open |
 | Z-8 | OD-COM-002-03: may staff charge for their own company | Owner | blocking | Decided for testing 2026-12-24; again before real money |
 | Z-9 | OD-W6-21 B: contractors start their own payment sign-up | Engineering | blocking | Decided 2026-12-24; not built on `main` |
-| Z-10 | OD-W6-06: cancellation and refund rules | Owner; counsel | blocking | Fee refund decided; the rest open |
+| Z-10 | OD-W6-06: cancellation and refund rules | Owner; counsel | blocking | Fee refund decided; after dispatch staff-assisted cancellation is wanted (founder direction 2026-12-28; read as staff cancelling, not built); who may cancel then, and the rest, open |
 | Z-11 | Erasure halves of Service, Commerce, Fulfillment, Supply, Ecosystem and Operations | Counsel; engineering | blocking | Each domain only reports what it holds (G-SVC-DEL-1, G-COM-DEL-1, G-FUL-DEL-1, G-SUP-DEL-1, G-ECO-DEL-1, G-OPS-001-1). Periods: RG-31 |
 | Z-12 | G-SVC-DEL-2: nothing knows which domains must answer an erasure | Engineering | blocking | Open |
 | Z-13 | G-DIAG-RET-1, G-HOME-RET-1, G-ID-RET-1, G-RISK-RET-1: tables without a keeping rule | Engineering | blocking | "Blocks real customers until that pass is done" |

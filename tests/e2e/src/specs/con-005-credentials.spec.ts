@@ -431,3 +431,66 @@ test('AC: when the server refuses the list the screen says so calmly and lists n
   await expect(page.locator('main [data-state="forbidden"]')).toBeVisible();
   await expect(page.getByTestId('credential-row')).toHaveCount(0);
 });
+
+test('an upload whose answer cannot be read is not confirmed; trying again asks with the same key and adds no second document', async ({
+  page,
+  checkAccessibility,
+}) => {
+  const puts: string[] = [];
+  const requests: (string | undefined)[] = [];
+  const confirms: (string | undefined)[] = [];
+  await mockContext(page, 'contractor_admin');
+  await mockList(page, [credential(C1)]);
+  await mockStorage(page, puts);
+  await page.route(`${API_ORIGIN}/api/v1/credentials/${C1}/evidence-uploads`, (route) => {
+    requests.push(route.request().headers()['idempotency-key']);
+    return answer(route, 201, {
+      data: {
+        evidence_id: EVIDENCE,
+        credential_id: C1,
+        upload_url: `${STORAGE_ORIGIN}/bucket/object-one?sig=zq-secret`,
+        method: 'PUT',
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+        required_headers: { 'content-type': 'application/pdf' },
+      },
+      meta,
+    });
+  });
+  await page.route(
+    `${API_ORIGIN}/api/v1/credentials/${C1}/evidence-uploads/${EVIDENCE}/confirm`,
+    (route) => {
+      confirms.push(route.request().headers()['idempotency-key']);
+      // the server recorded the document each time; its first two answers arrive without content
+      return confirms.length <= 2
+        ? answer(route, 200, {})
+        : answer(route, 200, {
+            data: {
+              evidence_id: EVIDENCE,
+              credential_id: C1,
+              processing_status: 'UPLOADED',
+              verified: true,
+            },
+            meta,
+          });
+    },
+  );
+  await signIn(page);
+  await page.goto('/credentials');
+  const field = page.getByLabel('Upload a document for Fixture licence');
+  await field.setInputFiles(FILE);
+  const notice = page.getByTestId('upload-unconfirmed');
+  await expect(notice).toContainText('We could not confirm whether Fixora received this document.');
+  await expect(page.getByTestId('upload-received')).toHaveCount(0);
+  await checkAccessibility();
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => confirms.length).toBe(2);
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('upload-received')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  // one request, one file, one key for every confirmation
+  expect(requests).toHaveLength(1);
+  expect(puts).toEqual(['PUT']);
+  expect(confirms).toHaveLength(3);
+  expect(new Set(confirms).size).toBe(1);
+});

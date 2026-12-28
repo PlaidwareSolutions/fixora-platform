@@ -1,10 +1,16 @@
 'use client';
 
+import { withEarlier } from '@fixora/staff-shell';
 import { useEffect, useRef } from 'react';
 
 import type { Refusal, RefusalCopy } from '../../lib/commands/refusals';
 import type { Outcome } from './command';
 import { RefusalNotice } from './refusal-notice';
+
+function saidOf<R extends Refusal<string>>(refusal: R, copyOf: (refusal: R) => RefusalCopy) {
+  const copy = copyOf(refusal);
+  return { ...copy, body: withEarlier(copy.body, refusal.earlierUnknown) };
+}
 
 /**
  * The answer of the last command, or its refusal, at the top of its screen. The form it belongs to
@@ -34,7 +40,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
       {outcome.kind === 'refused' ? (
         <RefusalNotice
           id={outcome.refusal.id}
-          copy={copyOf(outcome.refusal)}
+          copy={saidOf(outcome.refusal, copyOf)}
           reference={outcome.refusal.reference}
         />
       ) : (

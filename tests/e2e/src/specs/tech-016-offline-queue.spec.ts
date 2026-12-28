@@ -4,6 +4,7 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -11,6 +12,7 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -170,6 +172,11 @@ test.describe.serial('FIX-TECH-016 Offline queue on the real server', () => {
 
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('AC-1, AC-4: offline Save queues and sends NOTHING; the entry survives the tab; signed in and online, ONE replay with the stored key records ONE finding', async ({

@@ -165,6 +165,8 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'in_progress',
   'rate_limited',
   'session_expired',
+  // an outcome this app cannot read (malformed 2xx, ambiguous 5xx) is UNKNOWN: the key stays
+  'unexpected',
 ]);
 
 /** The server state word of an offer that is not open, as the screen's settled state. */
@@ -229,7 +231,7 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
   return { kind: 'failed', state, reference: failure.correlationId };
 }
 
-/** Whether the intent is finished: only "no answer" keeps the key for another try. */
+/** Whether the intent is finished: "no answer" and an unreadable answer keep the key for another try. */
 export function resolvesIntent(settled: Settled): boolean {
   return settled.kind !== 'unconfirmed';
 }

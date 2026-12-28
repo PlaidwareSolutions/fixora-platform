@@ -112,17 +112,21 @@ export function escalateCase(
   );
 }
 
-/** AddInternalNote: free text, staff only (OD-W8-07 A). The text is sent as typed. */
+/**
+ * AddInternalNote: free text, staff only (OD-W8-07 A). The text is sent as typed. A note whose outcome
+ * is not known is sent again as it was, so it is never added twice (`openBody`).
+ */
 export function addNote(
   deps: CaseDeps,
   caseId: string,
   bodyText: string,
   version: number,
 ): Promise<CaseResult<OpsCaseCommandResponse>> {
-  const body = { body_text: bodyText, expected_version: version };
+  const scope = `${caseScope(caseId)}:note`;
+  const body = deps.drafts.openBody(scope, { body_text: bodyText, expected_version: version });
   return submitCommand(
     deps,
-    `${caseScope(caseId)}:note`,
+    scope,
     body,
     (intent) => deps.api.call('addOpsCaseNote', { params: { caseId }, body, ...keyed(intent) }),
     caseRefusalOf,
@@ -176,7 +180,7 @@ export const readManualActions = (
 /**
  * ProposeManualAction (D-2): one kind on the case's own subject, a reason from the owning list, at
  * the case version read. The owning command is never called by the client; the server calls it at
- * execution.
+ * execution. A proposal whose outcome is not known is sent again as it was (`openBody`).
  */
 export function proposeAction(
   deps: CaseDeps,
@@ -191,7 +195,8 @@ export function proposeAction(
   },
   version: number,
 ): Promise<CaseResult<OpsManualActionCommandResponse>> {
-  const body = {
+  const scope = `${caseScope(caseId)}:propose`;
+  const body = deps.drafts.openBody(scope, {
     action_kind: proposal.kind,
     target_type: proposal.targetType,
     target_id: proposal.targetId,
@@ -200,10 +205,10 @@ export function proposeAction(
       ? {}
       : { input: proposal.input }),
     expected_version: version,
-  };
+  });
   return submitCommand(
     deps,
-    `${caseScope(caseId)}:propose`,
+    scope,
     body,
     (intent) =>
       deps.api.call('proposeOpsManualAction', { params: { caseId }, body, ...keyed(intent) }),

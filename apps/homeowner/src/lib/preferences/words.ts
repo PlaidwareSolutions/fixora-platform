@@ -67,6 +67,7 @@ export const CHANGE_COPY = Object.freeze({
     'Fixora did not switch this on, so nothing was changed. This page now shows what Fixora holds.',
   unreadable:
     'Fixora answered in a way this app could not read. This page now shows what Fixora holds.',
+  unconfirmed: 'This app could not confirm your change. This page now shows what Fixora holds.',
   confirmClosed:
     'This choice changed before you confirmed, so nothing was sent. Check it again before you change it.',
 });

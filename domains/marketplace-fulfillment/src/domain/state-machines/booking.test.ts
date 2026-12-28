@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { selectCandidates } from './eligibility.js';
 import type { EligibilityFinding } from './eligibility.js';
 import { compareFacts, rankFindings } from './ranking.js';
-import { earliestArrival, windowStats } from './windows.js';
+import { earliestArrival, hasTimeLeft, lastArrivalStart, windowStats } from './windows.js';
 
 const at = (iso: string) => new Date(iso);
 const w = (a: string, b: string) => ({ startsAt: at(a), endsAt: at(b) });
@@ -156,5 +156,38 @@ describe('rankFindings and eligibility-before-ranking (invariants 1 and 4)', () 
     const selection = selectCandidates(entries, { serviceRequestId: REQUEST, now: NOW });
     expect(selection.admitted.map((a) => a.technicianId)).toEqual([tech(2)]);
     expect(selection.refused.map((r) => r.technicianId)).toEqual([tech(1)]);
+  });
+});
+
+describe('the time left in the times booked', () => {
+  const span = (from: string, to: string) => ({
+    startsAt: new Date(`2026-11-12T${from}Z`),
+    endsAt: new Date(`2026-11-12T${to}Z`),
+  });
+
+  test('is the rule of the earliest arrival, for every moment around its ends', () => {
+    const sets = [
+      [span('09:00:00', '17:00:00')],
+      // the last one is too short for a visit
+      [span('09:00:00', '12:00:00'), span('16:00:00', '17:00:00')],
+      [span('13:00:00', '15:00:00'), span('09:00:00', '11:30:00')],
+      [span('09:00:00', '10:00:00')],
+      [],
+    ];
+    for (const homeowner of sets) {
+      const last = lastArrivalStart(homeowner, 120);
+      const around = (last ?? span('09:00:00', '10:00:00').startsAt).getTime();
+      for (const by of [-86_400_000, -1, 0, 1, 86_400_000]) {
+        const now = new Date(around + by);
+        const found = earliestArrival({
+          homeowner,
+          technician: homeowner,
+          busy: [],
+          notBefore: now,
+          arrivalMinutes: 120,
+        });
+        expect(hasTimeLeft(homeowner, now, 120)).toBe(found !== null);
+      }
+    }
   });
 });

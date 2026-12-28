@@ -13,7 +13,8 @@ import type { UpdateController } from './update-controller';
 /** A return to the tab looks for a new build at most this often (an engineering value, not a founder one). */
 export const CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
-function deviceStorage(): StorageLike | undefined {
+/** This device's storage, or nothing where the browser refuses it. */
+export function deviceStorage(): StorageLike | undefined {
   try {
     return window.localStorage;
   } catch {
