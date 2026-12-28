@@ -1145,6 +1145,30 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         }),
       );
     };
+    /** The only item stays while the hold is on the card; once the provider keeps none any more it is closed. */
+    const closeWhenLapsed = async (...paymentIds: readonly string[]) => {
+      const closing = async (paymentId: string) => {
+        const [item] = await rows<{ id: string }>(
+          'SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1',
+          [paymentId],
+        );
+        return inTx((tx) =>
+          app.commands.resolveReconciliationItem(tx, {
+            actor: person(STAFF),
+            paymentId,
+            reconciliationItemId: item?.id ?? '',
+            reason: 'the company was paid another way',
+            expectedVersion: 1,
+          }),
+        );
+      };
+      for (const paymentId of paymentIds) {
+        const refused = await appRejection(closing(paymentId));
+        expect(refused.details).toEqual({ reason: 'REQUEST_STUCK' });
+      }
+      world.now = new Date(world.now.getTime() + HOLD_VALIDITY_MS);
+      for (const paymentId of paymentIds) await closing(paymentId);
+    };
     const releases = (paymentId: string) =>
       rows(
         `SELECT 1 FROM commerce.provider_call_intents
@@ -1232,20 +1256,8 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
         for (const { paymentId } of [withNews, found]) {
           expect(await stateOf(paymentId)).toBe('AUTHORIZED');
           expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
-          const [item] = await rows<{ id: string }>(
-            'SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1',
-            [paymentId],
-          );
-          await inTx((tx) =>
-            app.commands.resolveReconciliationItem(tx, {
-              actor: person(STAFF),
-              paymentId,
-              reconciliationItemId: item?.id ?? '',
-              reason: 'the company is owed the parts',
-              expectedVersion: 1,
-            }),
-          );
         }
+        await closeWhenLapsed(withNews.paymentId, found.paymentId);
         await news(withNews.job);
         await check({ now: minutes(60) });
         for (const { paymentId } of [withNews, found]) {
@@ -1359,19 +1371,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await check();
       expect(await stateOf(paymentId)).toBe('AUTHORIZED');
       expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
-      const [item] = await rows<{ id: string }>(
-        'SELECT id FROM commerce.reconciliation_items WHERE payment_id = $1',
-        [paymentId],
-      );
-      await inTx((tx) =>
-        app.commands.resolveReconciliationItem(tx, {
-          actor: person(STAFF),
-          paymentId,
-          reconciliationItemId: item?.id ?? '',
-          reason: 'the company did the work',
-          expectedVersion: 1,
-        }),
-      );
+      await closeWhenLapsed(paymentId);
       await check();
       expect(await itemsOf(paymentId)).toEqual([]);
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
