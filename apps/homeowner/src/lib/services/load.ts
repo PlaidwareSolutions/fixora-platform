@@ -73,6 +73,8 @@ export interface ServicesView {
 
 /** The server's page of open cases for one home (no next page exists). */
 export const CASE_PAGE = 20;
+/** The visit states in which the server has a time to state. */
+const TIMED: ReadonlySet<AppointmentOutcome> = new Set(['scheduled', 'enroute', 'arrived']);
 /** How many reads of one load run at the same time. */
 const PARALLEL = 4;
 
@@ -214,7 +216,10 @@ export async function loadServices(
           orNotRead(await api.call('getAppointment', { params: { appointmentId }, ...extra })),
           listed.id,
         );
-        if (shown === undefined) notRead = true;
+        // a visit the server calls set or under way has a window: without a valid one it was not read
+        if (shown === undefined || (TIMED.has(shown.outcome) && shown.window === undefined)) {
+          notRead = true;
+        }
         visit = shown?.outcome;
         window = shown?.window;
         windowZone = shown?.timeZone;
