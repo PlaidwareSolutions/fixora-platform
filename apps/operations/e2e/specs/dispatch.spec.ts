@@ -358,7 +358,7 @@ test('a visit under way: the takeover is refused, nothing changes, and the scree
   await panel(page, 'take-over').getByLabel('Reason').selectOption('TECHNICIAN_UNAVAILABLE');
   await confirm(page, 'take-over');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'visit_under_way');
-  await expect(refusal(page)).toContainText('record it for your lead');
+  await expect(refusal(page)).toContainText('ask your lead to run it');
   await expect(refusal(page)).not.toContainText('SERVER PROSE');
   expect(ds.find(requestId(1))?.state).toBe('SCHEDULED');
   await axe(page);

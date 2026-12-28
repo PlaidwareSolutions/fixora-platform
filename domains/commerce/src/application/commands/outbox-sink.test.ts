@@ -3,7 +3,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { describe, expect, test } from 'vitest';
 
 import { PAYMENT_OPERATIONS, PAYOUT_OPERATIONS } from '../../domain/state-machines/transitions.js';
-import type { Payment, Payout } from '../../domain/aggregates/model.js';
+import type { Payment, PaymentAuthorization, Payout } from '../../domain/aggregates/model.js';
 import {
   PAYOUT_ELIGIBLE,
   PAYOUT_FAILED,
@@ -113,6 +113,38 @@ describe('FIX-COM-004 D-3: the record table', () => {
       by: BY_FACT,
       fact: 'AUTHORIZATION_CONFIRMED',
     });
+  });
+
+  test('G-COM-004-1 step 3: a freed hold is announced with the whole amount held, and no fee', async () => {
+    const hold = (sequenceNumber: number, minor: bigint) =>
+      ({ sequenceNumber, amount: money(minor, 'USD') }) as PaymentAuthorization;
+    const readers = readersFor(paymentIn('VOIDED'));
+    const with2 = {
+      ...readers,
+      payments: {
+        ...readers.payments,
+        listAuthorizations: () => Promise.resolve([hold(2, 15_000n), hold(1, 10_000n)]),
+      },
+    };
+    const run = (r: SinkReaders) =>
+      eventsOfChange(r, tx, [recordOf('confirmAuthorizationRelease')], {
+        operation: 'ReleaseAuthorization',
+        actor: USER,
+        facts: [],
+      });
+    expect(EVENT_OF_RECORD['Payment:requestAuthorizationRelease']).toBe(NO_EVENT);
+    const [event] = await run(with2);
+    expect(event).toMatchObject({
+      event_type: 'fixora.commerce.payment_authorization_voided',
+      event_version: 1,
+    });
+    expect(event?.payload).toEqual({
+      payment_id: PAYMENT_ID,
+      work_order_id: WORK_ORDER_ID,
+      amount: { amount_minor: 15_000, currency: 'USD' },
+      payment_state: 'VOIDED',
+    });
+    await expect(run(readers)).rejects.toThrow(TypeError);
   });
 
   test('each fact announces one of the eight registered events', () => {

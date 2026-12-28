@@ -53,7 +53,7 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
   AUTH_FAILED: {
     // also a payment that was held and then ended (G-COM-005-14)
     title: 'No card is authorized',
-    text: 'Fixora holds no amount on your card for this payment. Nothing was charged. You can try again with a card.',
+    text: 'Fixora holds no amount on your card for this payment. Fixora has recorded no charge. You can try again with a card.',
     support: true,
   },
   CAPTURE_PENDING: {
@@ -106,6 +106,8 @@ export type Offer =
 export function offerOf(data: ServicePayment): Offer {
   if (data.kind !== 'payment') return 'none';
   if (data.payment === null) return data.scope?.price ? 'start' : 'none';
+  // G-COM-004-1 step 3: the job ended and its hold is being freed or was freed
+  if (data.payment.release !== null) return 'none';
   if (data.payment.state === 'CREATED') return 'authorize';
   if (data.payment.state === 'AUTH_FAILED') return 'retry';
   return 'none';
@@ -170,6 +172,7 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   if (data.kind === 'none') return PAYMENT_POLL.movingMs;
   if (data.kind !== 'payment') return undefined;
   const payment = data.payment;
+  if (payment?.release === 'RELEASED') return undefined;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
   // H-5: the status and the payment are two reads, so the provider may have answered in between. The

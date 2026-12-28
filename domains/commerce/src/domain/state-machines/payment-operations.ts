@@ -441,6 +441,102 @@ export function confirmAuthorizationAdjustment(
   });
 }
 
+// ReleaseAuthorization (G-COM-004-1 step 3; ADR-0023) --------------------------------------------
+
+/** What Fixora's own records say about the earlier requests of a payment whose hold is to be freed. */
+export interface ReleaseStanding {
+  /** No charge was ever sent, or the provider's own answer is that it took nothing and none is reported. */
+  readonly chargeRuledOut: boolean;
+  /** A hold or a raise is still open, or its answer is unclear. */
+  readonly earlierRequestUndecided: boolean;
+}
+
+/**
+ * The job ended before a charge, so the whole hold is freed (RH-2). Fixora asks by itself: no person is
+ * the actor. Whether the job ended is the caller's question to the other domains. Returns the latest
+ * hold, raises included, to ask the provider for.
+ */
+export function requestAuthorizationRelease(
+  payment: Payment,
+  input: {
+    readonly authorizations: readonly PaymentAuthorization[];
+    readonly standing: ReleaseStanding;
+  },
+): PaymentResult & { readonly hold: PaymentAuthorization } {
+  const operation = 'requestAuthorizationRelease';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  const result = move(payment, operation);
+  const hold = currentHold(payment, input.authorizations, operation);
+  assertThat(isRecord(input.standing), operation, 'standing', 'an object');
+  if (!input.standing.chargeRuledOut) throw precondition('EARLIER_REQUEST_UNDECIDED');
+  if (input.standing.earlierRequestUndecided) {
+    throw precondition('EARLIER_REQUEST_UNDECIDED');
+  }
+  return Object.freeze({ ...result, hold });
+}
+
+/** The provider confirmed that this very hold, in full, takes nothing any more (RH-9: also a lapsed one). */
+export function confirmAuthorizationRelease(
+  payment: Payment,
+  input: {
+    readonly authorizations: readonly PaymentAuthorization[];
+    readonly fact: unknown;
+    readonly askedUnder: string;
+    readonly confirmer?: unknown;
+  },
+): PaymentResult | AlreadyApplied {
+  const operation = 'confirmAuthorizationRelease';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  return onProviderPath(() => {
+    const fact = requireFact(input.fact, 'CONFIRMED', operation, 'AUTHORIZATION_RELEASE', {
+      confirmer: input.confirmer,
+      payment,
+      askedUnder: input.askedUnder,
+    });
+    const hold = currentHold(payment, input.authorizations, operation);
+    requireFactAmount(fact, hold.amount);
+    if (fact.providerReference !== hold.providerReference) {
+      throw precondition('PROVIDER_REFERENCE_MISMATCH');
+    }
+    if (payment.state === 'VOIDED') return ALREADY_APPLIED;
+    return move(payment, operation, fact);
+  });
+}
+
+/**
+ * The provider refused the release, and its own record shows since that the hold is gone: it lapsed, or
+ * somebody cancelled it there. The caller proves that read, and that nothing ever said that the hold was
+ * charged, under the request's and the payment's lock.
+ */
+export function endRefusedRelease(
+  payment: Payment,
+  input: { readonly standing: Pick<ReleaseStanding, 'chargeRuledOut'> },
+): PaymentResult {
+  const operation = 'endRefusedRelease';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(isRecord(input.standing), operation, 'standing', 'an object');
+  const result = move(payment, operation);
+  if (!input.standing.chargeRuledOut) throw precondition('EARLIER_REQUEST_UNDECIDED');
+  return result;
+}
+
+/**
+ * Takes the ask for the release back (the hold was never touched): the payment stands again where it
+ * stood before, `CAPTURE_PENDING` once a charge was asked for. Only for a request that was never sent;
+ * the caller proves that from the call's record, under the request's lock.
+ */
+export function withdrawUnsentRelease(
+  payment: Payment,
+  input: { readonly chargeAsked: boolean },
+): PaymentResult {
+  const operation = input.chargeAsked ? 'withdrawReleaseToCharge' : 'withdrawReleaseToHold';
+  assertPayment(payment, operation);
+  return move(payment, operation);
+}
+
 // CapturePayment --------------------------------------------------------------------------------
 
 /** The hold a capture takes: the fee is computed from its scope version and price (ADR-0018 M-12). */

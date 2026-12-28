@@ -4,6 +4,7 @@ import {
   type ClosedCallRead,
   type PaymentProviderFact,
   latestClosedCallRead,
+  listOwnAnswers,
   readPaymentCall,
 } from '@fixora/platform-payments';
 
@@ -18,6 +19,7 @@ import {
 } from '../../domain/errors/commerce-errors.js';
 import {
   type PaymentResult,
+  endRefusedRelease,
   endUnchargedPayment,
   endUntakenAuthorization,
 } from '../../domain/state-machines/payment-operations.js';
@@ -49,7 +51,13 @@ import type { PayoutRuntime } from './payout-commands.js';
 import { isStuck } from './payout-stuck.js';
 import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import { reasonText } from './reason-text.js';
-import { closingOfChargeItem, isLastSignOfStuckRequest } from './stuck-requests.js';
+import {
+  closingOfChargeItem,
+  isLastSignOfEndedCharge,
+  isLastSignOfStuckRequest,
+  isUndecidedHold,
+} from './stuck-requests.js';
+import { readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
@@ -82,7 +90,8 @@ import {
  *
  * G-COM-005-15 (the fourth amendment, 2026-12-25): and a hold the provider made for another amount than
  * asked. Once a read showed that this hold is gone, `CONFIRM` of it ends the payment. G-COM-005-14: the
- * same for the hold of a payment that waits for its charge.
+ * same for the hold of a payment that waits for its charge. G-COM-004-1: and for the hold of an ended job
+ * whose release the provider refused.
  */
 export const RECONCILE_ACTIONS = Object.freeze(['READ', 'CONFIRM'] as const);
 export type ReconcileAction = (typeof RECONCILE_ACTIONS)[number];
@@ -225,6 +234,38 @@ async function confirmHoldEnded(
   return endPayment(runtime, tx, input, read, ended);
 }
 
+/**
+ * CONFIRM that the hold of an ended job is gone although the provider refused to free it (G-COM-004-1): the
+ * read this person saw showed it, so the release is recorded as done. Whenever anything said that the hold
+ * was charged, also the answer to the release itself, nothing moves.
+ */
+async function confirmReleaseEnded(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  input: ConfirmReadInput,
+  read: ClosedCallRead,
+): Promise<CommandResult<PaymentCommandData>> {
+  const { payment, intent } = input;
+  if (read.finding !== 'DECLINED') throw notApplicable('NOTHING_TO_CONFIRM');
+  // "declined" to a release says that the hold was charged (ADR-0023)
+  const reports = await runtime.providerEvents.listRequestReports(tx, {
+    provider: payment.provider,
+    subject: 'AUTHORIZATION_RELEASE',
+    operationIds: [intent.operationId],
+    providerReference: null,
+  });
+  if (
+    (await readPaymentCall(tx, intent.operationId))?.status === 'DECLINED' ||
+    (await listOwnAnswers(tx, intent.operationId)).some((own) => own.state === 'DECLINED') ||
+    reports.some((report) => report.outcome === 'DECLINED')
+  ) {
+    throw notApplicable('CHARGE_REPORTED');
+  }
+  const standing = await readReleaseStanding(runtime, tx, payment);
+  if (!standing.chargeRuledOut) throw notApplicable('CHARGE_REPORTED');
+  return endPayment(runtime, tx, input, read, endRefusedRelease(payment, { standing }));
+}
+
 /** The payment ends by what a person confirmed: its open items are closed, and the read is audited. */
 async function endPayment(
   runtime: CommerceRuntime,
@@ -282,6 +323,9 @@ async function confirmRead(
   if (input.providerReadId === null) throw requestInvalid(['provider_read_id']);
   if (input.providerReadId !== read.id) throw notApplicable('READ_REPLACED');
   if (intent.providerOperation === 'authorize') return confirmHoldGone(runtime, tx, input, read);
+  if (intent.providerOperation === 'releaseAuthorization') {
+    return confirmReleaseEnded(runtime, tx, input, read);
+  }
   const fact = read.fact;
   // a refund that was not paid was recorded so already; a hold that is gone ends its payment
   if (read.finding === 'DECLINED' && intent.providerOperation === 'capture') {
@@ -542,7 +586,8 @@ export async function reconcilePaymentCommand(
  * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it), and the last
  * item that tells of a refund or charge the provider shows as made and nobody recorded
  * (`CONFIRMATION_WAITING`, G-COM-005-13), or of a refund it shows as still pending, or shows a hold or a charge whose payment did not move, or a
- * charge of a hold Fixora never recorded (`REQUEST_STUCK`, FIX-COM-005 box 4). The first is judged first: it names the way out.
+ * charge of a hold Fixora never recorded, or tells of a hold still on the card after its job ended
+ * (`REQUEST_STUCK`, FIX-COM-005 box 4). The first is judged first: it names the way out.
  * Staff, two factors within 15 minutes (the route); never the payer, never a member of the payee
  * company.
  * `expected_version` is the item's version (the record that changes).
@@ -648,6 +693,12 @@ export async function resolveReconciliationItemCommand(
     if (request !== undefined && (await mayStillBePaid(runtime, tx, request, item))) {
       throw notApplicable('CONFIRMATION_WAITING');
     }
+    // G-COM-005-24: the hold of an ended payment was said to be charged, and this item is all that shows it
+    if (await isLastSignOfEndedCharge(runtime, tx, payment, item)) {
+      throw notApplicable('REQUEST_STUCK');
+    }
+    // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so
+    if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
     let ended: PaymentResult | undefined;
     if (
       request !== undefined &&

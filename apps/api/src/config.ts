@@ -5,9 +5,11 @@ import {
   defineSection,
   field,
 } from '@fixora/platform-config';
+import { MAX_LEASE_MS } from '@fixora/platform-idempotency';
 import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
 import { type CorsPolicy, parseCorsOrigins } from './http/cors.js';
+import { EXCLUSIVE_LEASE_DEADLINES } from './http/lease.js';
 import type { StreamSettings } from './http/stream.js';
 
 const OWNER = 'FIX-API-001';
@@ -35,6 +37,7 @@ export const apiSection = defineSection('api', {
   }),
   API_REQUEST_TIMEOUT_MS: field.integer({
     min: 100,
+    max: MAX_LEASE_MS / EXCLUSIVE_LEASE_DEADLINES,
     description:
       'Upper bound on authenticating, reading the body and handling one request, in milliseconds; a slower request is answered with a timeout',
     owner: OWNER,

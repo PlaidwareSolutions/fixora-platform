@@ -48,4 +48,22 @@ describe('what asking about an open request does', () => {
       expect(statement).toContain('nothing is sent: the request is closed');
     },
   );
+
+  it('a release of the hold sent again: says that the hold is freed, and names no time limit (G-COM-004-1)', () => {
+    const { statement, title } = askInWords(
+      {
+        ...intent({
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+        }),
+        command: 'ReleaseAuthorization',
+      },
+      () => 'yesterday',
+    );
+    expect(title.startsWith('Send again')).toBe(true);
+    expect(statement).toContain(
+      'the whole hold of $300.00 on the card is freed and nothing is charged',
+    );
+    expect(statement).not.toContain('raised');
+    expect(statement).not.toContain('23 hours');
+  });
 });

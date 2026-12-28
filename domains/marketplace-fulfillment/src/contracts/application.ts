@@ -114,6 +114,7 @@ import {
   getJobOffer,
   getMatchCandidates,
   getServiceRequest,
+  type ServiceRequestViewer,
   homeownerAppointmentView,
   technicianAppointmentView,
   getTechnicianEta,
@@ -482,7 +483,10 @@ export interface FulfillmentApplication {
   };
   /** Each query runs in its own transaction on the request pool (a read route opens none). */
   readonly queries: {
-    readonly getServiceRequest: (id: string) => ReturnType<typeof getServiceRequest>;
+    readonly getServiceRequest: (
+      id: string,
+      viewer?: ServiceRequestViewer,
+    ) => ReturnType<typeof getServiceRequest>;
     readonly getMatchCandidates: (requestId: string) => ReturnType<typeof getMatchCandidates>;
     readonly listMyServiceRequests: (userId: string) => ReturnType<typeof listMyServiceRequests>;
     /** FIX-FUL-006 D-8: the caller's own requests booked from one case (founder round 20, D-9). */
@@ -687,7 +691,7 @@ export function composeFulfillmentApplication(
     return deps.database.transaction(work);
   };
   const queries: FulfillmentApplication['queries'] = Object.freeze({
-    getServiceRequest: (id) => read((tx) => getServiceRequest(runtime, tx, id)),
+    getServiceRequest: (id, viewer) => read((tx) => getServiceRequest(runtime, tx, id, viewer)),
     getMatchCandidates: (requestId) => read((tx) => getMatchCandidates(runtime, tx, requestId)),
     listMyServiceRequests: (userId) => read((tx) => listMyServiceRequests(runtime, tx, userId)),
     listCaseServiceRequests: (diagnosticCaseId, propertyId, userId) =>

@@ -400,12 +400,9 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
         ),
       );
       expect(error.details).toEqual({ precondition: reason });
-      // also once a person closed the alert
-      await closeLast(of);
-      expect((await appRejection(holdCard(of.job, next))).details).toEqual({
-        precondition: 'EARLIER_REQUEST_UNDECIDED',
-      });
       expect(fake.scripts.authorize.callCount).toBe(calls);
+      // nothing moves this payment any more, so the alert that shows why stays
+      expect(await refused(of, () => closeLast(of))).toEqual(notApplicable('REQUEST_STUCK'));
     });
 
     test('a dispute of the old hold says so too: no new card is held', async () => {
@@ -414,9 +411,111 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
       await disputeReported(of);
       const calls = fake.scripts.authorize.callCount;
       expect((await appRejection(holdCard(of.job, next))).details).toEqual({
-        precondition: 'EARLIER_REQUEST_UNDECIDED',
+        precondition: 'EARLIER_ANSWER_IN_CONFLICT',
       });
       expect(fake.scripts.authorize.callCount).toBe(calls);
+      // a person sees why, once, and cannot close that away
+      const conflict = ['PROVIDER_ANSWER_CONFLICT:OPEN'];
+      const open = async () => (await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'));
+      expect(await open()).toEqual(conflict);
+      await disputeReported(of);
+      expect(await open()).toEqual(conflict);
+      expect(await refused(of, () => closeLast(of))).toEqual(notApplicable('REQUEST_STUCK'));
+    });
+
+    test('a dispute that comes before the payment ended adds no alert: the payment cannot end any more', async () => {
+      const of = await waiting('DECLINED');
+      const other = { ...of, hold: `pi_${randomUUID().slice(0, 12)}` };
+      await disputeReported(other);
+      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toHaveLength(1);
+      await disputeReported(of);
+      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toHaveLength(1);
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
+      await look(of);
+      expect(await refused(of, () => confirm(of))).toEqual(notApplicable('CHARGE_REPORTED'));
+    });
+
+    test('a report that names the request beside one that names only the hold: two alerts, and one of them always stays', async () => {
+      const of = await ended();
+      await chargeReported(of, null);
+      await chargeReported(of);
+      const open = (await paymentOf(of.id)).reconciliation_items.filter((i) => i.status === 'OPEN');
+      expect(open.map((i) => i.kind)).toEqual([
+        'PROVIDER_ANSWER_CONFLICT',
+        'PROVIDER_ANSWER_CONFLICT',
+      ]);
+      await inTx((tx) =>
+        app.commands.resolveReconciliationItem(tx, {
+          actor: person(STAFF),
+          paymentId: of.id,
+          reconciliationItemId: open[0]?.id,
+          reason: 'the other alert says the same',
+          expectedVersion: open[0]?.version,
+        }),
+      );
+      expect(await refused(of, () => closeLast(of))).toEqual(notApplicable('REQUEST_STUCK'));
+    });
+
+    test('a report that names only the hold at the moment the new card is charged: never both unseen', async () => {
+      // the charge asked first: the report waits for the old payment, and the send sees it
+      const first = await ended();
+      const second = await newPayment(first.job);
+      await holdCard(first.job, second);
+      const { version } = await paymentOf(second);
+      let reporting: Promise<void> | undefined;
+      let settled = false;
+      const asked = await inTx(async (tx) => {
+        const result = await app.commands.capturePayment(tx, {
+          actor: person(STAFF),
+          paymentId: second,
+          expectedVersion: version,
+          reason: 'the work is done',
+        });
+        reporting = chargeReported(first, null).then(() => {
+          settled = true;
+        });
+        await new Promise((done) => setTimeout(done, 300));
+        // it locks the ended payment before it is saved, and the charge has looked at that payment
+        expect(settled).toBe(false);
+        return result;
+      });
+      await reporting;
+      const calls = fake.scripts.capture.callCount;
+      expect(await app.providerCalls.advance(followUpOf(asked))).toMatchObject({
+        reconciliationKind: 'PROVIDER_CALL_NOT_SENT',
+      });
+      expect(fake.scripts.capture.callCount).toBe(calls);
+    });
+
+    test('a report that names only the hold at the moment the payment ends: a person sees it on the ended payment', async () => {
+      const of = await waiting('DECLINED');
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
+      await look(of);
+      const { version } = await paymentOf(of.id);
+      const read = await readOf(of);
+      let reporting: Promise<void> | undefined;
+      await inTx(async (tx) => {
+        await app.commands.reconcilePayment(tx, {
+          actor: person(OTHER_STAFF),
+          paymentId: of.id,
+          operationId: of.ask.operationId,
+          action: 'CONFIRM',
+          providerReadId: read?.id,
+          reason: 'the provider shows the hold as gone',
+          expectedVersion: version,
+        });
+        // the end is not saved yet: the report has to wait for it, or it would see a payment that goes on
+        reporting = chargeReported(of, null);
+        await new Promise((done) => setTimeout(done, 300));
+      });
+      await reporting;
+      expect((await paymentOf(of.id)).state).toBe('AUTH_FAILED');
+      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+      ]);
+      expect((await appRejection(newPayment(of.job))).details).toEqual({
+        precondition: 'EARLIER_ANSWER_IN_CONFLICT',
+      });
     });
 
     test('after the charge of the new card was declined: staff cannot try it again', async () => {
