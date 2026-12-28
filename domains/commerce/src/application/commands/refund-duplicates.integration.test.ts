@@ -13,6 +13,7 @@ import { runWithContext } from '@fixora/platform-observability';
 import {
   latestClosedCallRead,
   readPaymentWebhook,
+  registerPaymentProviders,
   settleCallFromWebhook,
 } from '@fixora/platform-payments';
 import {
@@ -268,6 +269,49 @@ describe('one refund, not two: news about the first one while a second one waits
   const NOT_SENT = { reconciliationKind: 'PROVIDER_CALL_NOT_SENT', resolved: true };
   const TEN = usd(1_000n);
 
+  type Gateway = typeof fake.providers.gateway;
+  /** The provider has worked on this one call, and its answer comes only at `answerNow`. */
+  async function answeredLate<T>(
+    method: 'refund' | 'getPaymentStatus',
+    work: (slow: CommerceApplication) => Promise<T>,
+  ) {
+    const started = deferred();
+    const gate = deferred();
+    const { gateway, payouts } = fake.providers;
+    const wait = async () => {
+      started.resolve();
+      await gate.promise;
+    };
+    const late: Partial<Gateway> =
+      method === 'refund'
+        ? {
+            refund: async (...args) => {
+              const answered = await gateway.refund(...args);
+              await wait();
+              return answered;
+            },
+          }
+        : {
+            getPaymentStatus: async (...args) => {
+              const answered = await gateway.getPaymentStatus(...args);
+              await wait();
+              return answered;
+            },
+          };
+    const slow = registerPaymentProviders({
+      gateway: Object.freeze({ ...gateway, ...late }),
+      payouts,
+    });
+    const working = work(composeFor(db(), world, slow));
+    await started.promise;
+    return {
+      answerNow: async () => {
+        gate.resolve();
+        return working;
+      },
+    };
+  }
+
   /** How the first refund ended. Each one leaves staff free to ask for another. */
   const ENDED = {
     declined: (asked: Asked) => decline(asked),
@@ -520,6 +564,7 @@ describe('one refund, not two: news about the first one while a second one waits
       shown: 'PAID' | 'PAID_OTHERWISE' | 'PENDING' | 'DECLINED' | 'UNREADABLE' | 'UNAVAILABLE',
       reference: string,
       amount: Money,
+      through: CommerceApplication = app,
     ) {
       const { version } = await paymentOf(of.paymentId);
       const asked = await inTx((tx) =>
@@ -548,7 +593,7 @@ describe('one refund, not two: news about the first one while a second one waits
               occurredAt: REPORTED,
             }),
       );
-      return app.providerCalls.advance(followUpOf(asked), { resolverUserId: OTHER_STAFF });
+      return through.providerCalls.advance(followUpOf(asked), { resolverUserId: OTHER_STAFF });
     }
 
     /** A declined refund, sent again as a new one that waits. */
@@ -573,7 +618,8 @@ describe('one refund, not two: news about the first one while a second one waits
         first,
         second,
         reference,
-        read: (shown: Parameters<typeof look>[1]) => look(first, shown, reference, amount),
+        read: (shown: Parameters<typeof look>[1], through = app) =>
+          look(first, shown, reference, amount, through),
       };
     }
     const paid = async (of: Asked, amount: Money) => {
@@ -704,6 +750,13 @@ describe('one refund, not two: news about the first one while a second one waits
         expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
         await read('DECLINED');
         expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
+        // the record says that a read changed it, both times
+        const changed = (await readAuditEvents(db(), { actorId: OTHER_STAFF })).filter(
+          (r) => r.resource_id === first.paymentId && r.action === 'payment.refund.changed-by-read',
+        );
+        expect(
+          changed.map((r) => (r.after_summary as Record<string, unknown>).refund_status).sort(),
+        ).toEqual(['FAILED', 'REQUESTED']);
         await closeItems(first.paymentId);
         await notSent(second, before);
         await owed(first, MOST);
@@ -717,6 +770,44 @@ describe('one refund, not two: news about the first one while a second one waits
         await look(first, shown, newReference(), MOST);
         await look(first, 'DECLINED', newReference(), MOST);
         expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+      },
+    );
+
+    test('a declined refund that nobody sent again stays as it is when a read shows it as not paid', async () => {
+      const reference = newReference();
+      const only = await decline(await askRefund(await captured()), reference);
+      await look(only, 'DECLINED', reference, FIFTY);
+      expect(await statusOf(only.paymentId, only.refundId)).toBe('REQUESTED');
+    });
+
+    test('nor does one fail whose own answer did not decline it', async () => {
+      const first = await ENDED['not taken'](await askRefund(await captured()));
+      // past every command, which send only a declined refund again
+      await rows(
+        `INSERT INTO commerce.refunds
+           (id, payment_id, amount_minor, currency, requested_at, replaces_refund_id)
+         SELECT $2, payment_id, amount_minor, currency, requested_at, id
+           FROM commerce.refunds WHERE id = $1`,
+        [first.refundId, randomUUID()],
+      );
+      await look(first, 'DECLINED', newReference(), FIFTY);
+      expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+    });
+
+    test.each([
+      ['showed money', 'PAID_OTHERWISE'],
+      ['got no answer', 'UNAVAILABLE'],
+    ] as const)(
+      'a read that shows it as not paid comes back after a newer one %s: it still counts, until a new read is clear',
+      async (_name, newer) => {
+        const { first, read } = await sentAgain(MOST);
+        await read('PAID');
+        const older = await answeredLate('getPaymentStatus', (slow) => read('DECLINED', slow));
+        await read(newer);
+        await older.answerNow();
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
+        await read('DECLINED');
+        expect(await statusOf(first.paymentId, first.refundId)).toBe('FAILED');
       },
     );
 
@@ -841,6 +932,28 @@ describe('one refund, not two: news about the first one while a second one waits
         expect(calls()).toBe(before);
       },
     );
+
+    test('the report names only the refund of an own answer that came after another report: the send waits', async () => {
+      const first = await askRefund(await captured());
+      const reference = newReference();
+      fake.scripts.refund.script(answer('DECLINED', reference, null));
+      const late = await answeredLate('refund', (slow) => slow.providerCalls.advance(first.ask));
+      // the call's record keeps the reference of this report, and only its own answer names the other
+      await report(first, 'DECLINED', { settles: true });
+      await late.answerNow();
+      await closeItems(first.paymentId);
+      const second = await askRefund(first, TEN);
+      const before = calls();
+      const reporting = await held((beforeCommit) =>
+        report(first, 'CONFIRMED', { beforeCommit, onlyReference: reference }),
+      );
+      const sending = app.providerCalls.advance(second.ask);
+      await shortly();
+      expect(calls()).toBe(before);
+      await reporting.commit();
+      expect(await sending).toMatchObject({ kind: 'WAITING' });
+      expect(calls()).toBe(before);
+    });
 
     test('the report names only the refund that the first one\u2019s own answer named: the send waits for it', async () => {
       const reference = newReference();

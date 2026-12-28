@@ -1481,7 +1481,12 @@ async function onReadKept(
   // a refund shown as paid for another amount or under another name, as still pending, or in an answer
   // nobody can read: nothing can be confirmed from it, and a person is told
   const showed = intent.providerOperation === 'refund' ? read.showed : null;
-  if (read.finding === 'DECLINED') await failCountedRefundAgain(runtime, tx, intent, read.readId);
+  if (
+    read.finding === 'DECLINED' &&
+    (await failCountedRefundAgain(runtime, tx, intent, read.readId))
+  ) {
+    await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'FAILED');
+  }
   if (read.finding !== 'SUCCEEDED' && showed === null) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
@@ -1495,7 +1500,9 @@ async function onReadKept(
   // would count for good, and the homeowner could not get what is still owed. The open item holds every
   // other refund meanwhile
   if (read.finding === 'SUCCEEDED' || showed === 'PAID_OTHERWISE') {
-    await countFailedRefundAgain(runtime, tx, intent);
+    if (await countFailedRefundAgain(runtime, tx, intent)) {
+      await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'REQUESTED');
+    }
   }
   // an item that only says "declined" or "unknown" tells nobody that the provider shows it done. One
   // still pending needs an item of its own: it stays open until the provider's record is clear
@@ -1511,6 +1518,28 @@ async function onReadKept(
     reconciliationItemId:
       open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
     resolved: true,
+  });
+}
+
+/** G-COM-002-23: a read made a refund count again, or fail again; the record says which read. */
+async function auditRefundChanged(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  readId: string,
+  status: 'REQUESTED' | 'FAILED',
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.refund.changed-by-read',
+    resource: { type: 'payment', id: intent.paymentId },
+    after: {
+      operation_id: intent.operationId,
+      refund_id: intent.refundId,
+      refund_status: status,
+      provider_read_id: readId,
+    },
   });
 }
 
