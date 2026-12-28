@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import type { PropertyTwinResponse } from '@fixora/api-client';
 
@@ -22,6 +22,21 @@ export interface EquipmentValues {
   readonly serial: string;
 }
 
+type NumberType = 'model' | 'serial';
+const NAMES: Readonly<Record<NumberType, string>> = {
+  model: 'model number',
+  serial: 'serial number',
+};
+
+/** An item that was added while one of its numbers could not be saved. */
+export interface UnfinishedItem {
+  readonly equipmentId: string;
+  readonly systemId: string;
+  readonly category: EquipmentCategory;
+  /** What the server confirmed. */
+  readonly saved: Readonly<Partial<Record<NumberType, string>>>;
+}
+
 /** The equipment step (D5): add a system, then equipment with optional model and serial; finish or skip. */
 export function EquipmentStepView({
   twin,
@@ -33,8 +48,14 @@ export function EquipmentStepView({
   onAddSystem,
   onAddEquipment,
   onFinish,
+  unfinished,
+  pending = [],
+  nothingTyped = false,
+  headingRef,
+  onDifferentItem,
   systemNotice,
   equipmentNotice,
+  labelPhoto,
 }: {
   readonly twin: PropertyTwinResponse;
   /** Opened from the equipment list: adding more, not a step to skip. */
@@ -46,9 +67,38 @@ export function EquipmentStepView({
   readonly onAddSystem: () => void;
   readonly onAddEquipment: () => void;
   readonly onFinish: () => void;
+  readonly unfinished?: UnfinishedItem | undefined;
+  /** The numbers the main button would save now. */
+  readonly pending?: readonly NumberType[];
+  /** The button of an unfinished item was pressed with no number to save. */
+  readonly nothingTyped?: boolean;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
+  /** Leaves the unfinished item as it is, in the list, and starts an empty form. */
+  readonly onDifferentItem?: () => void;
   readonly systemNotice?: ReactNode;
   readonly equipmentNotice?: ReactNode;
+  /** FIX-HO-023: the label photo, above the two numbers it can fill in; nothing where it is off. */
+  readonly labelPhoto?: ReactNode;
 }) {
+  const saved = (['model', 'serial'] as const).filter(
+    (type) => unfinished?.saved[type] !== undefined,
+  );
+  const missing = (['model', 'serial'] as const).filter((type) => !saved.includes(type));
+  const [only, ...others] = pending.length > 0 ? pending : missing;
+  const main =
+    unfinished === undefined
+      ? 'Add equipment'
+      : only === undefined || others.length > 0
+        ? 'Save'
+        : `Save the ${NAMES[only]}`;
+  const replaces = (type: NumberType): string | undefined =>
+    pending.includes(type) ? unfinished?.saved[type] : undefined;
+  const replacesNote = (type: NumberType) =>
+    replaces(type) === undefined ? null : (
+      <span id={`equipment-${type}-replaces`} className="help">
+        Replaces {replaces(type)}
+      </span>
+    );
   const added = twin.systems.length > 0 || twin.equipment.length > 0;
   const systemKey = currentSystemCategory(twin, values.systemId);
   return (
@@ -113,13 +163,34 @@ export function EquipmentStepView({
             onAddEquipment();
           }}
         >
-          <h2 id="equipment-heading">Add equipment</h2>
+          <h2 id="equipment-heading" ref={headingRef} tabIndex={-1}>
+            {unfinished === undefined
+              ? 'Add equipment'
+              : `Finish adding: ${equipmentLabel(unfinished.category)}`}
+          </h2>
+          {unfinished === undefined ? null : (
+            <div data-testid="unfinished">
+              <p>
+                This item is in your list.
+                {saved.length === 0
+                  ? null
+                  : ` Saved: ${saved.map((type) => `${NAMES[type]} ${unfinished.saved[type] ?? ''}`).join(', ')}.`}
+                {missing.length === 0
+                  ? null
+                  : ` Still to save: ${missing.map((type) => NAMES[type]).join(' and ')}.`}
+              </p>
+              <p className="help">
+                For another unit, or another system or type, press “Add a different item”.
+              </p>
+            </div>
+          )}
           <div className="fields pairs">
             <p>
               <label htmlFor="equipment-system">System</label>
               <select
                 id="equipment-system"
                 value={values.systemId}
+                disabled={unfinished !== undefined}
                 onChange={(event) => {
                   onChange('systemId', event.target.value);
                 }}
@@ -136,6 +207,7 @@ export function EquipmentStepView({
               <select
                 id="equipment-category"
                 value={values.equipmentCategory}
+                disabled={unfinished !== undefined}
                 onChange={(event) => {
                   onChange('equipmentCategory', event.target.value as EquipmentCategory);
                 }}
@@ -147,6 +219,9 @@ export function EquipmentStepView({
                 ))}
               </select>
             </p>
+          </div>
+          {labelPhoto}
+          <div className="fields pairs">
             <p>
               <label htmlFor="equipment-model">Model number (optional)</label>
               <input
@@ -155,10 +230,14 @@ export function EquipmentStepView({
                 autoComplete="off"
                 value={values.model}
                 aria-invalid={errors.model === undefined ? undefined : true}
+                aria-describedby={
+                  replaces('model') === undefined ? undefined : 'equipment-model-replaces'
+                }
                 onChange={(event) => {
                   onChange('model', event.target.value);
                 }}
               />
+              {replacesNote('model')}
               {errors.model === undefined ? null : (
                 <span role="alert" className="field-error">
                   {errors.model}
@@ -173,10 +252,14 @@ export function EquipmentStepView({
                 autoComplete="off"
                 value={values.serial}
                 aria-invalid={errors.serial === undefined ? undefined : true}
+                aria-describedby={
+                  replaces('serial') === undefined ? undefined : 'equipment-serial-replaces'
+                }
                 onChange={(event) => {
                   onChange('serial', event.target.value);
                 }}
               />
+              {replacesNote('serial')}
               {errors.serial === undefined ? null : (
                 <span role="alert" className="field-error">
                   {errors.serial}
@@ -184,10 +267,27 @@ export function EquipmentStepView({
               )}
             </p>
           </div>
+          {nothingTyped ? (
+            <p role="alert" className="field-error">
+              Type a number to save, or press “Add a different item”.
+            </p>
+          ) : null}
           {equipmentNotice}
-          <button className="secondary" type="submit" disabled={busy}>
-            Add equipment
-          </button>
+          <p className="actions">
+            <button
+              id="equipment-save"
+              className={unfinished === undefined ? 'secondary' : undefined}
+              type="submit"
+              disabled={busy}
+            >
+              {main}
+            </button>
+            {unfinished === undefined ? null : (
+              <button className="secondary" type="button" disabled={busy} onClick={onDifferentItem}>
+                Add a different item
+              </button>
+            )}
+          </p>
         </form>
       )}
       <p>
