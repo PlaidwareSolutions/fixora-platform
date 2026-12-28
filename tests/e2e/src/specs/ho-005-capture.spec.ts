@@ -1227,6 +1227,8 @@ test('a file whose link answer was lost counts once against the limit', async ({
   await input.setInputFiles(file('b.webm'));
   await uploadNow(page);
   await expect(received(page)).toHaveCount(1);
+  // the chooser is closed until the case was read again; `setInputFiles` does not wait for that
+  await expect(input).toBeEnabled();
   // the case now holds both: the received one and the place of the first. Two of four are left.
   await input.setInputFiles([file('c.webm'), file('d.webm')]);
   await expect(page.getByTestId('asset')).toHaveCount(4);
