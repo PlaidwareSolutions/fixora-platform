@@ -8,7 +8,12 @@ import {
 } from '../../domain/aggregates/dto.js';
 import type { MatchCandidate, ServiceRequest } from '../../domain/aggregates/model.js';
 import { rankFindings } from '../../domain/state-machines/ranking.js';
-import { earliestArrival, hasTimeLeft } from '../../domain/state-machines/windows.js';
+import {
+  earliestArrival,
+  hasTimeLeft,
+  lastArrivalStart,
+  offerExpiry,
+} from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
@@ -464,7 +469,10 @@ export async function offerJob(
           : toManual(scheduling.reason);
       }
       const { arrivalMinutes } = scheduling;
-      if (!hasTimeLeft(windows, runtime.clock(), arrivalMinutes)) return toManual('NO_WINDOWS');
+      const lastStart = lastArrivalStart(windows, arrivalMinutes);
+      if (lastStart === null || runtime.clock().getTime() > lastStart.getTime()) {
+        return toManual('NO_WINDOWS');
+      }
       const busy = await runtime.appointments.liveWindowsForTechnicians(
         tx,
         untried.map((candidate) => candidate.technicianId),
@@ -507,7 +515,7 @@ export async function offerJob(
         });
         // no time left in which this technician could come: passed over, as at the admission
         if (arrival === null) continue;
-        const expiresAt = new Date(now.getTime() + expiryMinutes * 60_000);
+        const expiresAt = offerExpiry({ now, expiryMinutes, lastStart });
         // every evaluation is done: the decision rows and the first domain write follow (S3)
         await ledger.flush();
         // creation: the claim FIRST (rules.test-support's makeOffer shape), then the row

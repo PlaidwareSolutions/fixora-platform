@@ -12,7 +12,16 @@ import type { ScheduledJob } from '@fixora/platform-scheduler';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 
 import { useTestDatabase } from '../../infrastructure/repositories/fulfillment.test-support.js';
-import { BOOKED_BLOCKS, FIXTURE_REGION, SCOPE, at } from './application.test-support.js';
+import {
+  ALL,
+  type Active,
+  type PolicyPortOptions,
+  BOOKED_BLOCKS,
+  FIXTURE,
+  FIXTURE_REGION,
+  SCOPE,
+  at,
+} from './application.test-support.js';
 import { createWorld } from './part-b.test-support.js';
 
 /**
@@ -162,8 +171,13 @@ describe('booked times that have passed', () => {
     await wentToAPerson(requestId);
   });
 
+  const codeOf = async (work: () => Promise<unknown>): Promise<string | undefined> => {
+    const error: unknown = await work().catch((caught: unknown) => caught);
+    return isAppError(error) ? error.code : undefined;
+  };
+
   describe('acceptance', () => {
-    const offered = async () => {
+    const offered = async (later: Active = ALL, policyOptions: PolicyPortOptions = {}) => {
       const t = world.technician();
       const id = await ready([t]);
       setNow(at('2026-11-12T14:30:00Z'));
@@ -172,13 +186,13 @@ describe('booked times that have passed', () => {
       if (offer === undefined) throw new Error('no offer');
       const accept = () =>
         inTx((tx) =>
-          app().commands.acceptJobOffer(tx, {
+          world.build({ active: later, policyOptions }).app.commands.acceptJobOffer(tx, {
             actor: user(t.userId),
             operationId: randomUUID(),
             offerId: offer.id,
           }),
         );
-      return { id, accept };
+      return { id, accept, t };
     };
 
     test('at the last moment it is accepted', async () => {
@@ -192,16 +206,81 @@ describe('booked times that have passed', () => {
       const { id, accept } = await offered();
       const before = await world.loadRequest(id);
       setNow(TOO_LATE);
-      const refused: unknown = await accept().catch((error: unknown) => error);
-      expect(isAppError(refused) && refused.code).toBe('FULFILLMENT_OFFER_EXPIRED');
+      expect(await codeOf(accept)).toBe('FULFILLMENT_OFFER_EXPIRED');
       expect(await world.loadRequest(id)).toEqual(before);
       expect((await world.offersOf(id)).map((o) => o.state)).toEqual(['OFFERED']);
-      setNow(at('2026-11-12T16:31:00Z'));
+      // at the same moment the job closes it: it is not left open for the rest of the two hours
       const worker = world.buildWorker();
       await run(worker.expireJobOffers);
       await run(worker.dispatchRetry);
       expect((await world.offersOf(id)).map((o) => o.state)).toEqual(['EXPIRED']);
       expect((await world.loadRequest(id)).state).toBe('MANUAL_DISPATCH');
+      // the events say the real end
+      const ends = (await world.eventsOfRequest(id)).flatMap((e) => {
+        const payload = e.payload_json as { readonly expires_at?: string };
+        return payload.expires_at === undefined ? [] : [`${e.event_type} ${payload.expires_at}`];
+      });
+      expect(ends.sort()).toEqual([
+        `fixora.marketplace_fulfillment.job_offer_expired ${TOO_LATE.toISOString()}`,
+        `fixora.marketplace_fulfillment.job_offered ${TOO_LATE.toISOString()}`,
+      ]);
     });
+
+    test('a longer window decided after the offer: acceptance asks again and refuses', async () => {
+      const { id, accept } = await offered({
+        ...ALL,
+        'fulfillment.scheduling': {
+          ...FIXTURE['fulfillment.scheduling'],
+          arrivalWindowMinutes: 180,
+        },
+      });
+      expect(await codeOf(accept)).toBe('FULFILLMENT_OFFER_EXPIRED');
+      expect((await world.offersOf(id)).map((o) => o.state)).toEqual(['OFFERED']);
+    });
+
+    test('a booking that cannot be judged is not said to be a matter of the technician', async () => {
+      const { 'fulfillment.scheduling': gone, ...rest } = ALL;
+      expect(gone).toBeDefined();
+      expect(await codeOf((await offered(rest)).accept)).toBe(
+        'FULFILLMENT_BOOKING_POLICY_UNAVAILABLE',
+      );
+      expect(await codeOf((await offered(ALL, { valuesFail: true })).accept)).toBe(
+        'FULFILLMENT_POLICY_UNAVAILABLE',
+      );
+      const otherTrade = {
+        ...ALL,
+        'fulfillment.scheduling': {
+          ...FIXTURE['fulfillment.scheduling'],
+          bookableTradeCodes: [],
+        },
+      };
+      expect(await codeOf((await offered(otherTrade)).accept)).toBe(
+        'FULFILLMENT_BOOKING_POLICY_UNAVAILABLE',
+      );
+    });
+
+    test('a technician whose own times are now on other days may still accept', async () => {
+      const { id, accept, t } = await offered();
+      world.availability.set(t.technicianId, [
+        { startsAt: at('2026-11-20T09:00:00Z'), endsAt: at('2026-11-20T17:00:00Z') },
+      ]);
+      await accept();
+      expect((await world.loadRequest(id)).state).toBe('ASSIGNED');
+    });
+  });
+
+  test('the end of an offer: two hours, or the last moment a visit fits when that is sooner', async () => {
+    const endOf = async (now: Date): Promise<string | undefined> => {
+      const id = await ready();
+      setNow(now);
+      await staffOffer(id);
+      return (await world.offersOf(id))[0]?.expiresAt?.toISOString();
+    };
+    expect(await endOf(at('2026-11-12T10:00:00Z'))).toBe('2026-11-12T12:00:00.000Z');
+    expect(await endOf(at('2026-11-12T13:00:00Z'))).toBe('2026-11-12T15:00:00.000Z');
+    expect(await endOf(at('2026-11-12T13:00:01Z'))).toBe(TOO_LATE.toISOString());
+    expect(await endOf(at('2026-11-12T14:59:00Z'))).toBe(TOO_LATE.toISOString());
+    // the smallest there is: made at the last moment, over right after it
+    expect(await endOf(LAST)).toBe(TOO_LATE.toISOString());
   });
 });

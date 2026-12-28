@@ -122,22 +122,48 @@ export function earliestArrival(input: {
 }
 
 /**
- * Whether the homeowner's own times still leave room for an arrival window from `now` on: the rule of
- * `earliestArrival`, asked before any technician is looked at. `false`: every time booked is over, or
- * too little of the last one is left.
+ * The last instant at which an arrival window of `arrivalMinutes` can start and still lie inside one of
+ * the homeowner's own times; `null` when it fits into none. The rule of `earliestArrival`, asked before
+ * any technician is looked at.
  */
-export const hasTimeLeft = (
+export function lastArrivalStart(
+  homeowner: readonly TimeWindow[],
+  arrivalMinutes: number,
+): Date | null {
+  const starts = homeowner
+    .map((w) => ({
+      first: w.startsAt.getTime(),
+      last: w.endsAt.getTime() - arrivalMinutes * MINUTE_MS,
+    }))
+    .filter(({ first, last }) => last >= first)
+    .map(({ last }) => last);
+  return starts.length === 0 ? null : new Date(Math.max(...starts));
+}
+
+/** `false`: every time booked is over, or too little of the last one is left for an arrival window. */
+export function hasTimeLeft(
   homeowner: readonly TimeWindow[],
   now: Date,
   arrivalMinutes: number,
-): boolean =>
-  earliestArrival({
-    homeowner,
-    technician: homeowner,
-    busy: [],
-    notBefore: now,
-    arrivalMinutes,
-  }) !== null;
+): boolean {
+  const last = lastArrivalStart(homeowner, arrivalMinutes);
+  return last !== null && now.getTime() <= last.getTime();
+}
+
+/**
+ * When an offer made `now` ends: after the decided time, or earlier when no visit can be planned any
+ * more. An offer is over AT its expiry, so that is the first instant after the last one that fits: the
+ * same instant from which acceptance refuses. Only the homeowner's times count, because the technician
+ * can still change their own.
+ */
+export function offerExpiry(input: {
+  readonly now: Date;
+  readonly expiryMinutes: number;
+  readonly lastStart: Date;
+}): Date {
+  const decided = input.now.getTime() + input.expiryMinutes * MINUTE_MS;
+  return new Date(Math.min(decided, input.lastStart.getTime() + 1));
+}
 
 /** Why a proposed arrival window cannot be booked (a closed list; mapped to a stable error by the command). */
 export type AppointmentWindowRefusal =
