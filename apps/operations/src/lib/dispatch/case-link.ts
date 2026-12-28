@@ -63,7 +63,7 @@ export async function openDispatchCase(
   let reference = '';
   const answer = await repeatable<OpsCaseCommandResponse, DispatchResult<OpsCaseCommandResponse>>(
     deps.drafts,
-    { scope: key, body, settled: refusedWith(DUPLICATE) },
+    { scope: key, about: body, settled: refusedWith(DUPLICATE) },
     (intent) => {
       reference = intent.correlationId;
       return deps.api.call('createOpsCase', { body, ...keyed(intent) });

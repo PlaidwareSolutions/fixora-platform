@@ -1,16 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
-import { CATEGORY_FACTS, fact, property } from './fixtures.test-support';
+import { CATEGORY_FACTS, fact, property, twin } from './fixtures.test-support';
 import {
   addressLine,
   chooseView,
   geographyRows,
+  groupFacts,
   openHomes,
   pickerItems,
   provenanceReports,
 } from './views';
 
 describe('view models', () => {
+  it('heads the facts of a system with its current category, as the other pages name it', () => {
+    const [system] = twin.systems;
+    if (system === undefined) throw new Error('fixture');
+    const recorded = {
+      ...fact({ id: 1 }),
+      attribute: 'category',
+      value: 'electrical',
+      subject: { type: 'system' as const, system_id: system.system_id, equipment_id: null },
+    };
+    const headings = (facts: (typeof recorded)[]) =>
+      groupFacts({
+        systems: [{ ...system, category_key: 'plumbing' }],
+        equipment: [],
+        facts,
+      }).map((group) => group.heading);
+    expect(headings([recorded])).toEqual(['System: Electrical']);
+    expect(headings([{ ...recorded, attribute: 'note', value: 'x' }])).toEqual([
+      'System: Plumbing',
+    ]);
+  });
+
   it('shows only the geography names the server returned', () => {
     expect(geographyRows(property.geography).map((row) => row.value)).toEqual([
       'Test Market',

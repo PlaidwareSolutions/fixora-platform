@@ -241,8 +241,16 @@ export function createApiClient(options: ApiClientOptions): StreamingApiClient {
       }
       headers['idempotency-key'] = input.idempotencyKey;
     }
+    // a caller that has given up already sends nothing: no request, and no credential asked for
+    const givenUp = (): boolean => input.signal?.aborted === true;
+    const notSent: ApiError = {
+      ok: false,
+      failure: { kind: 'aborted', correlationId, notSent: true },
+    };
+    if (givenUp()) return notSent;
     if (descriptor.security.length > 0) {
       const credential = await options.credential();
+      if (givenUp()) return notSent;
       if (credential !== undefined) {
         if (!TOKEN.test(credential))
           throw new TypeError('api-client: the credential is not a bearer token');

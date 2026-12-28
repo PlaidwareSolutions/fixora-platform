@@ -323,6 +323,8 @@ export class CredentialStub {
   sameCompany = false;
   /** The session's sign-in is within the 15 minutes of a power action. */
   recentSignIn = true;
+  /** The outcome the background-check provider returns; without one there is no provider. */
+  checkOutcome: string | undefined;
   /** How long an evidence link lives. */
   linkLifetimeMs = 120_000;
   /** The queue's page size. */
@@ -897,7 +899,18 @@ export class CredentialStub {
   ): ApiAnswer {
     const t = this.find(id);
     if (t === undefined) return err(404, 'SUPPLY_TECHNICIAN_NOT_FOUND');
-    if (name === 'background-checks') return err(503, 'SUPPLY_BACKGROUND_CHECK_UNAVAILABLE');
+    if (name === 'background-checks') {
+      if (this.checkOutcome === undefined) return err(503, 'SUPPLY_BACKGROUND_CHECK_UNAVAILABLE');
+      t.background_check_recorded = true;
+      return ok(
+        {
+          technician_id: id,
+          outcome_code: this.checkOutcome,
+          occurred_at: new Date().toISOString(),
+        },
+        201,
+      );
+    }
     const conflict = this.versioned(body, t.version);
     if (conflict !== undefined) return conflict;
     if (name === 'payment-readiness' || name === 'reject-technician' || name === 'suspend') {

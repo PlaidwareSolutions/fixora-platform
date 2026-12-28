@@ -480,7 +480,7 @@ export function placeBlock(
   const key = `${scope}:place-block:${subjectType}`;
   return repeatable(
     deps.drafts,
-    { scope: key, body, settled: refusedWith('ELIGIBILITY_BLOCK_ALREADY_ACTIVE') },
+    { scope: key, about: subjectId, settled: refusedWith('ELIGIBILITY_BLOCK_ALREADY_ACTIVE') },
     (intent) => deps.api.call('createEligibilityBlock', { body, ...keyed(intent) }),
     (send) => submit(deps, key, body, send),
   );

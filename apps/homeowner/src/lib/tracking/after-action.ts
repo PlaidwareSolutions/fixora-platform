@@ -38,7 +38,7 @@ export type Statement =
 /** The failure does not say whether the change was made (no answer, or the same send still running). */
 export const isUnclear = (failure: ApiFailure): boolean =>
   actionRefusalOf(failure) === undefined &&
-  (!isDefinitiveRefusal(failure) || isOutcomeUnknown(failure));
+  (isOutcomeUnknown(failure) || (failure.kind === 'api' && !isDefinitiveRefusal(failure)));
 
 const sameWindow = (a: ArrivalWindow, b: ArrivalWindow): boolean =>
   Date.parse(a.startsAt) === Date.parse(b.startsAt) &&

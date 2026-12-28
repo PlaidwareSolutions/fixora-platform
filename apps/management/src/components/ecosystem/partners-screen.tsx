@@ -23,7 +23,11 @@ import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
 import { useReadWhenActionsReturn } from '../../lib/commands/use-screen-read';
 import { endpointName, endpointOrigin, shortTag } from '../../lib/ecosystem/codes';
-import { type EcosystemRefusal, ecosystemCopy } from '../../lib/ecosystem/refusals';
+import {
+  type EcosystemRefusal,
+  ecosystemCopy,
+  ecosystemRefusalCopy,
+} from '../../lib/ecosystem/refusals';
 import { useOverview, usePartnerDetail } from '../../lib/ecosystem/use-partners';
 import { plainName } from '../../lib/plain';
 import { dayText, whenText } from '../../lib/when';
@@ -69,8 +73,8 @@ interface Keys {
   readonly resolve: boolean;
 }
 
-function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
-  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => ecosystemCopy(refusal.id)} />;
+export function OutcomeView({ outcome }: { readonly outcome: Outcome }) {
+  return <OutcomeNotice outcome={outcome} copyOf={ecosystemRefusalCopy} />;
 }
 
 function ReadNotice({
