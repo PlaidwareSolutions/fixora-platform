@@ -37,9 +37,9 @@ export function addressFields(address: PropertyResponse['address']): AddressFiel
   };
 }
 
-/** Whether two values of the form are the same address part as the server records it. */
-export const sameAddressPart = (a: string, b: string): boolean =>
-  a.trim().toUpperCase() === b.trim().toUpperCase();
+/** Whether two values of a field are the same; only the state is sent in capitals whatever is typed. */
+export const sameAddressPart = (a: string, b: string, field: keyof AddressFields): boolean =>
+  field === 'region' ? a.trim().toUpperCase() === b.trim().toUpperCase() : a.trim() === b.trim();
 
 export type AddressErrors = Partial<Record<keyof AddressFields, string>>;
 

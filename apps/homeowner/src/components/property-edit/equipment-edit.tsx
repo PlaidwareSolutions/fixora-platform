@@ -19,7 +19,7 @@ import {
   partlySaved,
   sameNumber,
 } from '../../lib/onboarding-property/identifier-edit';
-import type { Failure } from '../../lib/onboarding-property/out-state';
+import { type Failure, withoutConflict } from '../../lib/onboarding-property/out-state';
 import { answerClash, savedField, typeInto, useDraft } from '../../lib/onboarding-property/rebase';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
@@ -159,6 +159,8 @@ function EquipmentEdit({
                   saved={base[type]}
                   onAnswer={(keep) => {
                     setDraft((current) => answerClash(current, type, keep));
+                    // the last answer settles the conflict: there is nothing left to try again
+                    if (draft.clashes.length === 1) setFailure(withoutConflict);
                   }}
                 />
               ) : null}

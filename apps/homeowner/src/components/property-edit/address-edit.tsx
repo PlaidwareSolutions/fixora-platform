@@ -14,7 +14,7 @@ import {
   sameAddressPart,
   validateAddress,
 } from '../../lib/onboarding-property/address';
-import type { Failure } from '../../lib/onboarding-property/out-state';
+import { type Failure, withoutConflict } from '../../lib/onboarding-property/out-state';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { answerClash, typeInto, useDraft } from '../../lib/onboarding-property/rebase';
@@ -119,6 +119,8 @@ function AddressEdit({
         saved={draft.base[name]}
         onAnswer={(keep) => {
           setDraft((current) => answerClash(current, name, keep));
+          // the last answer settles the conflict: there is nothing left to try again
+          if (draft.clashes.length === 1) setFailure(withoutConflict);
         }}
       />
     );

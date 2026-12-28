@@ -303,8 +303,8 @@ test('equipment: a number someone else saved meanwhile is kept, and one both cha
   await otherSaves(owner, propertyId, { equipmentId, type: 'model', value: 'FX-OTHER-2' });
   await save.click();
   const choice = page.getByRole('group', { name: 'Two values for Model number' });
-  await expect(choice).toContainText('Someone else saved: FX-OTHER-2');
-  await expect(meanwhile).toContainText('You both changed: Model number.');
+  await expect(choice).toContainText('Saved meanwhile: FX-OTHER-2');
+  await expect(meanwhile).toContainText('Changed here and meanwhile: Model number.');
   await checkAccessibility();
   await expect(model).toHaveValue('FX-MINE-2');
   await save.click();
@@ -322,6 +322,9 @@ test('equipment: a number someone else saved meanwhile is kept, and one both cha
   await save.click();
   await choice.getByRole('button', { name: 'Keep mine' }).click();
   await expect(model).toBeFocused();
+  // the last answer settles it: the old refusal does not come back with "Try again"
+  await expect(meanwhile).toHaveCount(0);
+  await expect(page.locator('main [data-state="conflict"]')).toHaveCount(0);
   await save.click();
   await expect(page).toHaveURL(new RegExp(`/property/equipment/${equipmentId}\\?property=`));
   expect(await numbersOf(owner, propertyId)).toEqual({ model: 'FX-MINE-3', serial: 'SN-OTHER' });
@@ -358,7 +361,7 @@ test('address: a part someone else saved meanwhile is kept, and one both changed
   await otherSaves(owner, propertyId, { address: { line1: '7 Other Lane', line2: 'Unit 7' } });
   await save.click();
   const choice = page.getByRole('group', { name: 'Two values for Street address' });
-  await expect(choice).toContainText('Someone else saved: 7 Other Lane');
+  await expect(choice).toContainText('Saved meanwhile: 7 Other Lane');
   await checkAccessibility();
   await expect(street(page)).toHaveValue('6 My Lane');
   await save.click();
@@ -367,6 +370,16 @@ test('address: a part someone else saved meanwhile is kept, and one both changed
   await expect(street(page)).toBeFocused();
   await save.click();
   await expect(page.getByTestId('address-saved')).toContainText('6 My Lane, Unit 7');
+
+  // the last answer settles the conflict: the old refusal does not come back with "Try again"
+  await page.goto(url);
+  await street(page).fill('8 My Lane');
+  await otherSaves(owner, propertyId, { address: { line1: '9 Other Lane', line2: 'Unit 7' } });
+  await save.click();
+  await choice.getByRole('button', { name: 'Use the saved one' }).click();
+  await expect(street(page)).toHaveValue('9 Other Lane');
+  await expect(page.getByTestId('changed-meanwhile')).toHaveCount(0);
+  await expect(page.locator('main [data-state="conflict"]')).toHaveCount(0);
 });
 
 test('a later read of the home that fails keeps the form and what was typed; only a refusal takes it away', async ({

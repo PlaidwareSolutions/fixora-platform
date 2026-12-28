@@ -48,11 +48,11 @@ describe('the address a correction starts from', () => {
 
 describe('one number saved and the next not', () => {
   const LABEL = { model: 'Model number', serial: 'Serial number' };
-  const api = (status: number) =>
+  const api = (status: number, code = 'X') =>
     ({
       kind: 'api',
       status,
-      code: 'X',
+      code,
       message: 'm',
       retryable: false,
       details: {},
@@ -63,7 +63,11 @@ describe('one number saved and the next not', () => {
     expect(partlySaved(LABEL, ['model'], 'serial', api(422))).toBe(
       'Model number saved. Serial number was not.',
     );
-    for (const failure of [api(503), { kind: 'timeout', correlationId: 'c' } as const]) {
+    for (const failure of [
+      api(503),
+      api(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'),
+      { kind: 'timeout', correlationId: 'c' } as const,
+    ]) {
       expect(partlySaved(LABEL, ['model'], 'serial', failure)).toBe(
         'Model number saved. Serial number is not confirmed yet.',
       );

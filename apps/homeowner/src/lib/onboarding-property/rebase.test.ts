@@ -72,6 +72,22 @@ describe('a form over a record someone else can change', () => {
     });
   });
 
+  it('an untouched field takes the saved value, also when only the capitals differ', () => {
+    const start = startDraft(1, { city: 'springfield', region: 'tx' });
+    expect(rebase(start, 2, { city: 'Springfield', region: 'TX' }, sameAddressPart)).toMatchObject({
+      typed: { city: 'Springfield', region: 'TX' },
+      moved: ['city'],
+      clashes: [],
+    });
+    // capitals the person corrected are a change of theirs, except in the state
+    const typed = typeInto(typeInto(start, 'city', 'Springfield'), 'region', 'TX');
+    expect(rebase(typed, 2, { city: 'Shelbyville', region: 'OK' }, sameAddressPart)).toMatchObject({
+      typed: { city: 'Springfield', region: 'OK' },
+      moved: ['region'],
+      clashes: ['city'],
+    });
+  });
+
   it('knows its own save: the field is recorded and its version is not a change of someone else', () => {
     const draft = savedField(typeInto(start(), 'model', 'M-2'), 'model', 'M-2', 4);
     expect(draft).toMatchObject({ version: 4, base: { model: 'M-2', serial: 'S-1' } });

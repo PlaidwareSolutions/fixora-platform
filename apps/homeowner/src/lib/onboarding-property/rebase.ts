@@ -3,7 +3,7 @@
 import { useState } from 'react';
 
 type Fields<K extends string> = Readonly<Record<K, string>>;
-type Same = (a: string, b: string) => boolean;
+type Same<K extends string> = (a: string, b: string, key: K) => boolean;
 
 /**
  * What a person types over a saved record that someone else can change meanwhile. `base` is the
@@ -33,7 +33,7 @@ export function rebase<K extends string>(
   draft: Draft<K>,
   version: number,
   saved: Fields<K>,
-  same: Same,
+  same: Same<K>,
 ): Draft<K> {
   if (version <= draft.version) return draft;
   const typed: Record<K, string> = { ...draft.typed };
@@ -41,14 +41,14 @@ export function rebase<K extends string>(
   const moved: K[] = [];
   for (const key of Object.keys(saved) as K[]) {
     const waiting = draft.clashes.includes(key);
-    if (same(saved[key], typed[key])) {
-      // nothing to choose or to send; a field moved by the read before this one is still said
-      if (draft.moved.includes(key)) moved.push(key);
-    } else if (same(saved[key], draft.base[key])) {
-      if (waiting) clashes.push(key);
-    } else if (same(typed[key], draft.base[key]) && !waiting) {
+    if (same(typed[key], draft.base[key], key) && !waiting) {
+      // nobody typed here: always the saved value; one moved by the read before this is still said
       typed[key] = saved[key];
-      moved.push(key);
+      if (!same(saved[key], draft.base[key], key) || draft.moved.includes(key)) moved.push(key);
+    } else if (same(saved[key], typed[key], key)) {
+      continue; // both came to the same value: nothing to choose
+    } else if (same(saved[key], draft.base[key], key)) {
+      if (waiting) clashes.push(key);
     } else clashes.push(key);
   }
   return { version, base: saved, typed, clashes, moved };
@@ -83,7 +83,7 @@ export const savedField = <K extends string>(
 });
 
 /** The draft of a mounted form, moved to every newer record the page reads. */
-export function useDraft<K extends string>(version: number, saved: Fields<K>, same: Same) {
+export function useDraft<K extends string>(version: number, saved: Fields<K>, same: Same<K>) {
   const [stored, setDraft] = useState(() => startDraft(version, saved));
   const draft = rebase(stored, version, saved, same);
   if (draft !== stored) setDraft(draft);

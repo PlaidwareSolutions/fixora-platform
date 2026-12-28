@@ -45,8 +45,8 @@ export function changedIdentifiers(
 }
 
 /**
- * What became of the numbers when one was saved and the next was not. A server's refusal is a no; a
- * lost answer may still have been saved, so it is only not confirmed.
+ * What became of the numbers when one was saved and the next was not. A server's refusal is a no. A
+ * lost answer, or an earlier try the server still works on, may yet be saved: only not confirmed.
  */
 export function partlySaved(
   label: Readonly<Record<IdentifierType, string>>,
@@ -56,6 +56,9 @@ export function partlySaved(
 ): string | undefined {
   const done = saved.filter((type) => type !== failed).map((type) => label[type]);
   if (done.length === 0) return undefined;
-  const refused = failure.kind === 'api' && failure.status < 500;
+  const refused =
+    failure.kind === 'api' &&
+    failure.status < 500 &&
+    failure.code !== 'IDEMPOTENCY_REQUEST_IN_PROGRESS';
   return `${done.join(' and ')} saved. ${label[failed]} ${refused ? 'was not' : 'is not confirmed yet'}.`;
 }
