@@ -8,9 +8,10 @@ import { useMountBinding, useServices } from '../lib/app-context';
 import { navCounts } from '../lib/nav-counts';
 import {
   type NoticeItem,
-  type NoticePage,
   loadNotices,
   markRead,
+  withNewest,
+  withOlder,
   withRead,
 } from '../lib/notifications';
 import { POLL_INTERVAL_MS } from '../lib/offers';
@@ -20,11 +21,12 @@ import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateView } from './state-view';
 
-export type Told = 'one' | 'all' | 'some' | 'changed' | 'failed' | undefined;
+export type Told = 'one' | 'all' | 'shown' | 'some' | 'changed' | 'failed' | undefined;
 
 export const TOLD_WORDS: Readonly<Record<Exclude<Told, undefined>, string>> = Object.freeze({
   one: 'Marked as read.',
   all: 'All of them are marked as read.',
+  shown: 'The ones shown here are marked as read.',
   some: 'Some could not be marked as read. Try again.',
   changed: 'That one changed meanwhile, so the list was read again.',
   failed: 'It could not be marked as read. Try again.',
@@ -72,6 +74,14 @@ function Notice({
     </li>
   );
 }
+
+/** Of all of them only while all of them are on the page. */
+const headingOf = (unread: number, hasOlder: boolean): string =>
+  unread === 0
+    ? hasOlder
+      ? 'The ones shown here are read'
+      : 'All read'
+    : `${String(unread)} unread${hasOlder ? ' shown here' : ''}`;
 
 /** The ready list (static-markup testable). */
 export function NoticesView({
@@ -122,7 +132,7 @@ export function NoticesView({
       ) : (
         <section aria-labelledby="notices-heading">
           <div className="list-head">
-            <h2 id="notices-heading">{unread === 0 ? 'All read' : `${String(unread)} unread`}</h2>
+            <h2 id="notices-heading">{headingOf(unread, hasOlder)}</h2>
             {unread > 1 ? (
               <button
                 type="button"
@@ -131,7 +141,7 @@ export function NoticesView({
                 onClick={onReadAll}
                 data-testid="notices-read-all"
               >
-                Mark all as read
+                {hasOlder ? 'Mark the ones shown as read' : 'Mark all as read'}
               </button>
             ) : null}
           </div>
@@ -164,10 +174,17 @@ export function NoticesView({
   );
 }
 
+/** What is on the page, newest first, and where the next older page starts (null: none is left). */
+interface Shown {
+  readonly items: readonly NoticeItem[];
+  readonly next: string | null;
+}
+
 type View =
   | { readonly phase: 'loading' }
   | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
-  | { readonly phase: 'ready'; readonly page: NoticePage };
+  | { readonly phase: 'unreadable' }
+  | { readonly phase: 'ready'; readonly list: Shown };
 
 /**
  * The person's notices: the newest page asked for again while the page is open, older pages on
@@ -177,9 +194,6 @@ export function NotificationsScreen() {
   const { api, session, reporter } = useServices();
   const bound = useMountBinding();
   const [view, setView] = useState<View>({ phase: 'loading' });
-  const [older, setOlder] = useState<readonly NoticeItem[]>([]);
-  /** Where the next older page starts; undefined while none was asked for. */
-  const [olderNext, setOlderNext] = useState<string | null | undefined>(undefined);
   const [read, setRead] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [told, setTold] = useState<Told>(undefined);
@@ -206,7 +220,18 @@ export function NotificationsScreen() {
       apply: (answer) => {
         if (answer.ok) {
           setFailed(false);
-          setView({ phase: 'ready', page: answer.data });
+          const newest = answer.data;
+          setView((was) => {
+            if (newest.kind !== 'notices') return { phase: 'unreadable' };
+            if (was.phase !== 'ready') {
+              return { phase: 'ready', list: { items: newest.items, next: newest.nextAfter } };
+            }
+            const { items, fresh } = withNewest(was.list.items, newest);
+            return {
+              phase: 'ready',
+              list: { items, next: fresh ? newest.nextAfter : was.list.next },
+            };
+          });
           return;
         }
         const state = classifyFailure(answer.failure);
@@ -241,27 +266,51 @@ export function NotificationsScreen() {
     void pollerRef.current?.refresh();
   }, []);
 
-  const page = view.phase === 'ready' && view.page.kind === 'notices' ? view.page : undefined;
-  const newest = page?.items ?? [];
-  const known = new Set(newest.map((item) => item.id));
-  const items = withRead([...newest, ...older.filter((item) => !known.has(item.id))], read);
+  const shown = view.phase === 'ready' ? view.list : undefined;
+  const items = withRead(shown?.items ?? [], read);
 
+  /**
+   * Reads one notice again after it was changed elsewhere: the page that starts with it is the one
+   * after its neighbour. The newest one is on the page the poll reads.
+   */
+  const readAgain = async (item: NoticeItem): Promise<void> => {
+    const at = items.findIndex((i) => i.id === item.id);
+    const before = items[at - 1];
+    if (before === undefined) return;
+    const { correlationId } = createCorrelation();
+    const answer = await session.withRenewal(
+      () => loadNotices(api, before.id, correlationId),
+      isExpiredAnswer,
+    );
+    if (!mounted.current || !answer.ok || answer.data.kind !== 'notices') return;
+    const again = answer.data.items.filter((i) => i.id === item.id);
+    setView((was) =>
+      was.phase === 'ready'
+        ? { phase: 'ready', list: { ...was.list, items: withOlder(was.list.items, again) } }
+        : was,
+    );
+  };
+
+  const next = shown?.next ?? null;
   /** Marks the given ones read, one after another, and says how it went. */
   const mark = async (wanted: readonly NoticeItem[]): Promise<void> => {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     setTold(undefined);
+    const gone = (): boolean => !mounted.current || !bound.current();
     let done = 0;
     let changed = false;
     for (const item of wanted) {
       const result = await markRead(api, bound, item);
-      if (!mounted.current || !bound.current()) return;
+      if (gone()) return;
       if (result === 'read') {
         done += 1;
         setRead((was) => new Set([...was, item.id]));
       } else if (result === 'changed') {
         changed = true;
+        await readAgain(item);
+        if (gone()) return;
       } else {
         break; // the next one would most likely fail the same way
       }
@@ -274,7 +323,9 @@ export function NotificationsScreen() {
       done === wanted.length
         ? wanted.length === 1
           ? 'one'
-          : 'all'
+          : next === null
+            ? 'all'
+            : 'shown'
         : wanted.length > 1
           ? 'some'
           : changed
@@ -283,11 +334,11 @@ export function NotificationsScreen() {
     );
   };
 
-  const next = olderNext === undefined ? (page?.nextAfter ?? null) : olderNext;
   const showOlder = async (): Promise<void> => {
     if (working.current || next === null) return;
     working.current = true;
     setBusy(true);
+    setTold(undefined); // it was said of what the page showed then
     const { correlationId } = createCorrelation();
     const answer = await session.withRenewal(
       () => loadNotices(api, next, correlationId),
@@ -299,8 +350,12 @@ export function NotificationsScreen() {
     if (answer.ok && answer.data.kind === 'notices') {
       const { items: more, nextAfter } = answer.data;
       setFailed(false);
-      setOlder((was) => [...was, ...more]);
-      setOlderNext(nextAfter);
+      setView((was) =>
+        // a list started again meanwhile has another end, which these do not follow
+        was.phase === 'ready' && was.list.next === next
+          ? { phase: 'ready', list: { items: withOlder(was.list.items, more), next: nextAfter } }
+          : was,
+      );
     } else {
       setFailed(true);
     }
@@ -312,7 +367,7 @@ export function NotificationsScreen() {
       <StateView state={view.state} reference={view.reference} onRetry={refresh} alwaysRetry />
     );
   }
-  if (page === undefined) {
+  if (view.phase === 'unreadable') {
     return (
       <section className="state" data-state="unreadable" data-testid="notices-unreadable">
         <h2>Your notifications could not be shown</h2>

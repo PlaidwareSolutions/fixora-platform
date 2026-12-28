@@ -95,6 +95,37 @@ export function noticePageOf(raw: unknown): NoticePage {
   return Object.freeze({ kind: 'notices', items: Object.freeze(items), nextAfter: next });
 }
 
+/**
+ * The newest page put on top of what is already shown: its own words win, and a notice that was on
+ * the page stays there when newer ones push it out of the newest page. When nothing of the two
+ * overlaps and older ones exist, notices in between may be missing, so the newest page starts the
+ * list again (`fresh`) rather than hide a gap.
+ */
+export function withNewest(
+  shown: readonly NoticeItem[],
+  newest: { readonly items: readonly NoticeItem[]; readonly nextAfter: string | null },
+): { readonly items: readonly NoticeItem[]; readonly fresh: boolean } {
+  const ids = new Set(newest.items.map((item) => item.id));
+  const overlaps = shown.some((item) => ids.has(item.id));
+  if (shown.length === 0 || (!overlaps && newest.nextAfter !== null)) {
+    return { items: newest.items, fresh: true };
+  }
+  return { items: [...newest.items, ...shown.filter((item) => !ids.has(item.id))], fresh: false };
+}
+
+/** An older page put behind what is shown; one already shown takes the words just read. */
+export function withOlder(
+  shown: readonly NoticeItem[],
+  older: readonly NoticeItem[],
+): readonly NoticeItem[] {
+  const read = new Map(older.map((item) => [item.id, item]));
+  const known = new Set(shown.map((item) => item.id));
+  return [
+    ...shown.map((item) => read.get(item.id) ?? item),
+    ...older.filter((item) => !known.has(item.id)),
+  ];
+}
+
 /** One page, newest first: the first one sends nothing, an older one sends where to go on. */
 export async function loadNotices(
   api: Caller,

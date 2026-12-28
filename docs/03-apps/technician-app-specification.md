@@ -510,3 +510,11 @@ Recommended option taken under the part-owner's standing instruction; the text a
 ## Amendment 2026-12-26: section 5, times chosen by tapping (mobile design transfer)
 
 Recommended option taken under the part-owner's standing instruction; the text above is unchanged and reads together with it. On `/schedule/[appointmentId]` a technician moves a visit by choosing one of the starts that fit a homeowner window, their own availability and the arrival length the server states, the same rule as the first visit time (FIX-TECH-020); the old and the new window are shown before sending. Times are typed in UTC only when those lists cannot be read. The server's answer stays final in every case.
+
+## Amendment 2026-12-27: section 5, notifications and the introduction (mobile design transfer)
+
+Recommended option taken under the part-owner's standing instruction; the text above is unchanged and reads together with it. Two pages are added.
+
+**`/notifications`, Notifications** (protected) lists the signed-in person's own in-app notices as Engagement holds them (`listNotifications`), newest first, with older ones on request. A notice is marked read one at a time (`markNotificationRead`); the page has no other action and no link to a record, because no record type is defined for a technician's notice yet. Fixora sends technicians no notice about an offer or a visit yet, so the empty page leads to Job offers and Schedule. The menu shows the number of open offers and of unread notices as the server last answered (section 6: badge counts are projections); a failed or refused read shows no number. Nothing of it is stored on the device.
+
+**`/welcome`, Introduction** (open to everyone) says in three short pages how the work goes. It opens only from a link on the first page or under My profile, never by itself, and nothing remembers that it was seen.

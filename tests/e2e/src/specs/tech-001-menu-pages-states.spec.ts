@@ -132,7 +132,7 @@ test('notices: the unread ones are named, one is marked read, and the menu numbe
   const seen = await mock(page, inbox());
   await page.goto('/notifications');
   await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '2 unread' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2 unread shown here' })).toBeVisible();
   // a notice without a subject has a name of its own
   await expect(page.getByRole('heading', { name: 'Notice', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Notifications 2 unread' })).toBeVisible();
@@ -151,13 +151,127 @@ test('notices: all at once, then the older page', async ({ page, signInAs }) => 
   await mock(page, inbox());
   await page.goto('/notifications');
   await page.getByTestId('notices-read-all').click();
-  await expect(page.getByTestId('notices-told')).toHaveText('All of them are marked as read.');
-  await expect(page.getByRole('heading', { name: 'All read' })).toBeVisible();
+  // older ones are not on the page, so nothing is said of all of them
+  await expect(page.getByTestId('notices-told')).toHaveText(
+    'The ones shown here are marked as read.',
+  );
+  await expect(page.getByRole('heading', { name: 'The ones shown here are read' })).toBeVisible();
   // nothing unread: the link has its plain name again
   await expect(page.getByRole('link', { name: 'Notifications', exact: true })).toBeVisible();
   await page.getByTestId('notices-older').click();
   await expect(page.getByRole('heading', { name: 'An older one' })).toBeVisible();
   await expect(page.getByTestId('notices-older')).toHaveCount(0);
+  await expect(page.getByTestId('notices-told')).toHaveText('');
+  await expect(page.getByRole('heading', { name: 'All read' })).toBeVisible();
+});
+
+test('a person the server refuses the offers is asked about once, not at every poll', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const seen = await mock(page, {
+    ...inbox(),
+    'GET /technician/job-offers': () => [403, refusal('AUTH_FORBIDDEN')],
+  });
+  await page.goto('/notifications');
+  const asked = (what: string) => seen.filter((call) => call === `GET /${what}`).length;
+  await expect.poll(() => asked('technician/job-offers')).toBe(1);
+  await expect.poll(() => asked('notifications/unread-count')).toBe(1);
+  // marking one read makes the menu read its numbers again: the second poll
+  await page.getByTestId('notice-read').first().click();
+  await expect.poll(() => asked('notifications/unread-count')).toBe(2);
+  await expect(page.getByRole('link', { name: 'Notifications 1 unread' })).toBeVisible();
+  expect(asked('technician/job-offers')).toBe(1);
+  await expect(page.getByRole('link', { name: 'Job offers', exact: true })).toBeVisible();
+});
+
+test('the offers number goes when the offers page can no longer read them', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let down = false;
+  const offer = {
+    id: id(40),
+    service_request_id: id(41),
+    state: 'OFFERED',
+    offered_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    trade_code: 'PLUMBING',
+    postal_code: '77494',
+    service_region_id: null,
+    availability_windows: [],
+    version: 1,
+  };
+  await mock(page, {
+    'GET /technician/job-offers': () =>
+      down ? [500, refusal('INTERNAL_UNEXPECTED')] : [200, { data: { offers: [offer] }, meta }],
+  });
+  await page.goto('/offers');
+  await expect(page.getByRole('link', { name: 'Job offers 1 open' })).toBeVisible();
+  down = true;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('link', { name: 'Job offers', exact: true })).toBeVisible();
+});
+
+test('an older notice changed elsewhere is read again, so the next try works', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let version = 1;
+  const sent: unknown[] = [];
+  const old = () => ({ ...notice(3, 'An older one'), version });
+  await mock(page, {
+    'GET /notifications': (request) => {
+      const after = new URL(request.url()).searchParams.get('after');
+      return [
+        200,
+        {
+          data:
+            after === null
+              ? { notifications: [notice(1, 'New', '2030-01-05T15:00:00Z')], next_after: id(1) }
+              : { notifications: [old()], next_after: null },
+          meta,
+        },
+      ];
+    },
+    [`POST /notifications/${id(3)}/read`]: (request) => {
+      const body = request.postDataJSON() as { expected_version: number };
+      sent.push(body.expected_version);
+      return body.expected_version === version
+        ? [
+            200,
+            {
+              data: { notification: { id: id(3), read_at: '2030-01-05T15:00:00Z', version: 3 } },
+              meta,
+            },
+          ]
+        : [
+            409,
+            {
+              error: {
+                code: 'VERSION_CONFLICT',
+                message: 'x',
+                retryable: false,
+                details: { current_version: version },
+              },
+            },
+          ];
+    },
+  });
+  await page.goto('/notifications');
+  await page.getByTestId('notices-older').click();
+  await expect(page.getByRole('heading', { name: 'An older one' })).toBeVisible();
+  version = 2; // changed in another window
+  await page.getByTestId('notice-read').click();
+  await expect(page.getByTestId('notices-told')).toHaveText(
+    'That one changed meanwhile, so the list was read again.',
+  );
+  await page.getByTestId('notice-read').click();
+  await expect(page.getByTestId('notices-told')).toHaveText('Marked as read.');
+  expect(sent).toEqual([1, 2]);
 });
 
 test('notices: a refused mark is said and the notice stays unread', async ({ page, signInAs }) => {

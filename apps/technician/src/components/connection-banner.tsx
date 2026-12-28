@@ -34,7 +34,7 @@ export function ConnectionBannerView({
         )}
         {kept === 0 || onSync
           ? null
-          : `${String(kept)} saved on this device, not sent to Fixora yet.`}
+          : `${String(kept)} saved on this device, not confirmed by Fixora yet.`}
       </p>
       {kept === 0 || onSync ? null : (
         <Link href={ROUTES.sync} data-testid="line-banner-sync">
