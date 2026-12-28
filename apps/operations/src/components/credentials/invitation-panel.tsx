@@ -52,6 +52,9 @@ export function LinkPanel({
         directly. Keep it out of chats, tickets and notes: anyone who has it can join the company as
         its administrator until <When iso={view.expiresAt} />.
       </p>
+      <p data-testid="own-link">
+        You made this link, so you cannot use it yourself. It works for somebody else.
+      </p>
       {contractorAppOrigin === undefined ? (
         <p data-testid="invitation-path-only">
           The address of the contractor app is not set here, so this is only the last part of the
