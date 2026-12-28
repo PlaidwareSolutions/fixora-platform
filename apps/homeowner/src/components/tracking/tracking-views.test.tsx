@@ -13,6 +13,7 @@ import {
   TechnicianCard,
   reasonLabel,
 } from './tracking-views';
+import type { Statement } from '../../lib/tracking/after-action';
 import { takesFocus } from '../booking/booking-views';
 
 const noop = () => undefined;
@@ -35,7 +36,7 @@ const model = (outcome: AppointmentOutcome, allowed = true): AppointmentView => 
 const panel = (
   m: AppointmentView,
   mode: Mode = 'view',
-  over: { sending?: boolean; confirmed?: 'rescheduled' | 'cancelled'; stale?: boolean } = {},
+  over: { sending?: boolean; statement?: Statement; stale?: boolean } = {},
 ): string =>
   renderToStaticMarkup(
     <AppointmentPanelView
@@ -43,7 +44,7 @@ const panel = (
       stale={over.stale ?? false}
       mode={mode}
       sending={over.sending ?? false}
-      confirmed={over.confirmed}
+      statement={over.statement}
       onMode={noop}
       onReschedule={noop}
       onCancel={noop}
@@ -124,14 +125,40 @@ describe('the appointment panel (FIX-HO-009)', () => {
     expect(panel(model('scheduled'), 'reschedule', { sending: true })).toContain(
       'Sending your change. Please wait.',
     );
-    expect(panel(model('scheduled'), 'view', { confirmed: 'rescheduled' })).toContain(
+    expect(panel(model('scheduled'), 'view', { statement: 'rescheduled' })).toContain(
       'Fixora confirmed the new time.',
     );
-    expect(panel(model('cancelled'), 'view', { confirmed: 'cancelled' })).toContain(
+    expect(panel(model('cancelled'), 'view', { statement: 'cancelled' })).toContain(
       'Fixora confirmed the cancellation.',
     );
-    // nothing says "confirmed" without the server's answer
+    // nothing says "confirmed" unless the visit read from the server proves it
     expect(panel(model('scheduled'))).not.toMatch(/confirmed/i);
+    for (const statement of [
+      'time_changed',
+      'visit_changed',
+      'reading',
+      'replaced',
+      'unclear',
+    ] as const)
+      expect(panel(model('scheduled'), 'view', { statement })).not.toMatch(/confirmed/i);
+    expect(panel(model('scheduled'), 'view', { statement: 'time_changed' })).toContain(
+      'The time of this visit was changed since. The time shown here is the one Fixora holds now.',
+    );
+    expect(panel(model('scheduled'), 'view', { statement: 'visit_changed' })).toContain(
+      'This visit was changed since. What is shown here is what Fixora holds now.',
+    );
+  });
+  it('does not say "now" of a visit that may be out of date', () => {
+    for (const statement of ['time_changed', 'visit_changed', 'unclear'] as const) {
+      expect(panel(model('scheduled'), 'view', { statement })).toContain('holds now');
+      const old = panel(model('scheduled'), 'view', { statement, stale: true });
+      expect(old).not.toContain('holds now');
+      expect(old).toMatch(/was changed since\.|could not confirm your change\./);
+      expect(old).toContain('This may be out of date.');
+    }
+    const reading = panel(model('replaced'), 'view', { statement: 'replaced' });
+    expect(reading).toContain('We are reading your visit again.');
+    expect(reading).not.toMatch(/answered|could not confirm/);
   });
   it('the sending submit stays focusable (aria-disabled, not disabled)', () => {
     const html = panel(model('scheduled'), 'cancel', { sending: true });
@@ -205,7 +232,7 @@ describe('returning from a refusal (m5)', () => {
         stale={false}
         mode="view"
         sending={false}
-        confirmed={undefined}
+        statement={undefined}
         focusOnMount
         onMode={noop}
         onReschedule={noop}
