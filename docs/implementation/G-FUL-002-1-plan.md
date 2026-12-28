@@ -2,9 +2,9 @@
 
 **Work item:** a gap found by G-HO-009-1 (pull request #976, gap 5; OD-W4-10). Not a catalog requirement. Review tier **HIGH** (it ends an assignment and stops new charges).
 **Branch:** `req/request-cancel-after-setting-out`, from `origin/main` at `4768fcf9f`.
-**Recommended option taken under the part-owner's standing instruction, not a separate answer.** The owner's answer 5 of 2026-12-26 (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`) says that cancelling is free until the technician is on the way. Nothing is decided for the time after that. The safe option is to refuse.
+**Recommended option, confirmed by the part-owner on 2026-12-28: once the technician is on the way, only staff can cancel.** It was first taken on 2026-12-26 under the part-owner's standing instruction. The owner's answer 5 of 2026-12-26 (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`) says that cancelling is free until the technician is on the way. The cost of a cancellation after that is not decided.
 
-> **Read this first (2026-12-28).** The founder directed that staff help with a cancellation after dispatch and that no customer or job is left stranded. [The proposal for it](G-FUL-002-1-staff-cancellation-proposal.md) recommends to keep the rule below, and to merge it only once staff can end a visit under way. It also found a second dead end that this rule would close: a change was rejected, staff confirmed "stop", and the visit stays "arrived" (row 14 there).
+> **Read this first (2026-12-28).** The founder directed that staff help with a cancellation after dispatch and that no customer or job is left stranded. Staff can do that now: `endVisitUnderWay` (steps 1 and 3 of [the proposal](G-FUL-002-1-staff-cancellation-proposal.md)) ends a visit on the way, arrived, or with the work started. Both dead ends that this rule would have made have that exit, each with a test (D-7).
 
 ## What was wrong
 
@@ -26,20 +26,23 @@
 | D-4 | The request's own state is judged first, so a closed request answers as before | No change for a caller who cancels twice |
 | D-5 | Setting out and cancelling at the same moment: both write the request row first under the version they read, so one wins and the other gets `VERSION_CONFLICT` (or, if it reads later, the refusal above). The visit's own version is a second guard | The existing claim; no new lock |
 | D-6 | The same key sent again answers what was stored; a cancellation accepted earlier stays accepted | The platform's idempotency, unchanged |
+| D-7 | The refusal says who can go on: `details.next_step` is `CONTACT_FIXORA`. Staff then use `endVisitUnderWay`. Two cases had no exit but the homeowner's cancellation: a technician suspended on the way or after arriving (`REPLACE`, after which the homeowner may cancel again), and a "stop" that staff confirmed after a rejected change (`CLOSE`). Both are on `listVisitsForStaff` | Never leave a customer or work order stranded (statement 4 of the direction) |
 
 No fee, no money movement, no screen, no migration, no event, no permission.
 
 ## What this changes for others (an owner should know)
 
-- **The record of 2026-12-26 says that what follows once the technician is on the way "stays as it is today, without a fee".** "Today" the API cancelled the whole request at any time, which nobody had looked at when that line was written. This rule changes that one behaviour, takes no fee, and has to be confirmed by an owner.
-- **Founder round 21 looked at this case.** For a homeowner who cancels during the visit, OD-SVC-003-02 listed "(C) The homeowner cannot cancel once the technician has arrived" and the owner chose "(A) Staff close the work order". That close stays built and works for every assignment that has ended. But this rule means that a homeowner can no longer cause the case. If the owner meant a homeowner to be free to cancel in the middle of the work, this rule must be taken back.
-- **A visit under way whose technician was suspended has no exit at all now.** The takeover refuses it (OD-FUL-008-01) and no no-show command exists. Until today a homeowner's cancellation by API could end it. No screen offered that.
+- **The record of 2026-12-26 says that what follows once the technician is on the way "stays as it is today, without a fee".** "Today" the API cancelled the whole request at any time, which nobody had looked at when that line was written. This rule changes that one behaviour and takes no fee. Confirmed on 2026-12-28.
+- **Founder round 21 looked at this case.** For a homeowner who cancels during the visit, OD-SVC-003-02 listed "(C) The homeowner cannot cancel once the technician has arrived" and the owner chose "(A) Staff close the work order". That close stays built and works for every assignment that has ended. But this rule means that a homeowner can no longer cause the case. Confirmed on 2026-12-28: only staff cancel then.
+- **A visit under way whose technician was suspended ends by staff**, not by the homeowner (D-7). There is still no no-show command.
 - The provisional close reason `HOMEOWNER_CANCELLED_MID_VISIT` stays for older rows.
 
 ## Tests
 
 Refused on the way, arrived, and after the work, with nothing written; allowed with no visit, scheduled and confirmed; the race with setting out in both directions, exactly one winner; the same key again, before and after the visit starts; the owner's rule at the API with the real Commerce: no hold is blocked and the finished job is still paid. Tests that reached a stranded work order through a cancellation during the visit now set that state directly.
 
-## Open (owner, with counsel)
+## Open
 
-Who may cancel from "on the way" on, and at what cost (OD-W4-10, OD-W6-06); how a visit under way ends when the technician or the homeowner does not come (OD-FUL-008-01).
+- **Before the beta:** a working support contact (RG-20), because "contact Fixora" helps nobody without one; and the staff screens (step 9 of the proposal). Until then staff use `docs/runbooks/staff-script.md`.
+- **Before the work starts staff can end the visit but not the job** (step 1b of the proposal). After `REPLACE` the homeowner may cancel, but no screen offers that yet.
+- **Owner, with counsel:** what a cancellation costs from "on the way" on (OD-W4-10, OD-W6-06), and no-shows.

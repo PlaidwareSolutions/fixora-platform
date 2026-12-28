@@ -397,7 +397,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-40 | OD-W6-21 C: contractor payment status read by the credentials domain, not confirmed by hand | Owner | blocking | Open before real payouts |
 | Z-41 | OD-COM-003-02, with OD-COM-001-01: an approved change at the same or a lower price | Owner | blocking | "Live money". The charge is refused today and goes to a person |
 | Z-42 | OD-COM-003-03: payments and refunds in a state with no way out | Owner; counsel | blocking | "Live money". Only the retry of a failed payout is decided |
-| Z-43 | OD-W4-10, with OD-FUL-008-01: a no-show, and replacing a technician already on the way | Owner; counsel | blocking | Decided in part. No operation resolves a visit under way when its technician must be replaced; since G-FUL-002-1 the homeowner's cancellation is refused then too |
+| Z-43 | OD-W4-10, with OD-FUL-008-01: a no-show, and replacing a technician already on the way | Owner; counsel | blocking | Decided in part. Staff end a visit under way with `endVisitUnderWay`, by the staff script; no screen yet. Since G-FUL-002-1 the homeowner's own cancellation is refused then. No-shows and every cost are open |
 | Z-44 | OD-W4-15: may the technician see the homeowner's photos | Counsel | blocking | Option decided; the consent wording is owed, and nothing is shown until then |
 | Z-45 | OD-W4-09: what a technician may see of the customer | Owner; counsel | blocking | Area only today, on test data; with counsel since founder round 20 |
 | Z-46 | OD-W12-04: consent for a technician's photo of a label | Owner; counsel | blocking | Open; made-up photos only until then |

@@ -462,9 +462,12 @@ export async function cancelServiceRequest(
     const now = runtime.clock();
     const move = cancelRequest(request);
     const appointments = await runtime.appointments.listAppointmentsForRequest(tx, requestId);
-    // G-FUL-002-1: free until the technician is on the way; nothing is decided after that (OD-W4-10),
-    // so it is refused before any write. A visit stays ARRIVED after the work, so this holds then too
-    if (appointments.some(isVisitUnderWay)) throw precondition('VISIT_UNDER_WAY');
+    // G-FUL-002-1: free until the technician is on the way; from then on only staff end the visit
+    // (`EndVisitUnderWay`), so it is refused before any write and says whom to ask. A visit stays
+    // ARRIVED after the work, so this holds then too
+    if (appointments.some(isVisitUnderWay)) {
+      throw precondition('VISIT_UNDER_WAY', 'CONTACT_FIXORA');
+    }
     // the claim: the request first, under the version read (plan section 5.2)
     const saved = await runtime.requests.saveServiceRequest(tx, move.change);
     const records: TransitionRecord[] = [move.transition];

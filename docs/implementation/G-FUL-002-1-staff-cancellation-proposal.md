@@ -1,6 +1,6 @@
 # G-FUL-002-1 - Proposal: staff help to stop a job after the technician has set out
 
-**Status: proposal. Documents only; nothing here is built.** It follows the founder direction of 2026-12-28: staff-assisted cancellation after dispatch, protected pay once work starts, a way out of every case, nobody stranded. It extends [the plan of pull request #980](G-FUL-002-1-plan.md).
+**Status: proposal, built in part.** Steps 1, 2 and 3 (staff end a visit under way) are built, and step 4 is pull request #980 itself. The rest is not built. Sections 1 and 2 describe the time before those steps. It follows the founder direction of 2026-12-28: staff-assisted cancellation after dispatch, protected pay once work starts, a way out of every case, nobody stranded. It extends [the plan of pull request #980](G-FUL-002-1-plan.md).
 **Review tier when built:** HIGH for almost every part.
 **Not decided here:** any amount, any fee, any refund rule, any customer-facing legal wording. Items marked *(proposal)* are engineering's and need a yes.
 
@@ -209,7 +209,7 @@ Not possible today, in any order. A charge must equal the full approved price th
 
 ## 6. Pull request #980
 
-**Recommendation: keep the rule, do not merge it now. Merge it right after steps 1 and 3 of section 7.**
+**The rule stays, and it merges after steps 1 and 3 of section 7, which are built.** Recommended option, confirmed by the part-owner on 2026-12-28 (Q7).
 
 | | |
 | --- | --- |
@@ -217,7 +217,7 @@ Not possible today, in any order. A charge must equal the full approved price th
 | Why not alone | It removes the only exit of rows 7, 9, 11, 13, 13a and 14 while staff have none. The direction says: never leave a customer stranded |
 | What waiting costs | Little. No real payment exists, and there are no real customers. **It must be merged before the beta. A working contact (RG-20) and the staff screens (step 9) are conditions of the beta too** |
 | What stays | The refusal, its code, the race proof, all tests |
-| What changes | The answer tells the homeowner to contact Fixora. The plan names row 14. An owner still confirms the reading (Q7): option C of round 21, which this nearly is, was not chosen. **The support page has no working contact yet (RG-20).** "Contact Fixora" helps nobody until it has one |
+| What changes | The answer tells the homeowner to contact Fixora. The plan names row 14. Option C of round 21, which this nearly is, was not chosen then; the reading was confirmed on 2026-12-28 (Q7). **The support page has no working contact yet (RG-20).** "Contact Fixora" helps nobody until it has one |
 
 ## 7. Implementation plan
 
@@ -229,7 +229,7 @@ Small pull requests, in this order. Migration numbers are the next free ones whe
 | 1b | `CLOSE` before work started, also for rows 1 to 5; the eight reasons; the independence rule for today's takeover and for the assignment after it | HIGH | As 1 | Fields in the same route | 1; **Q4** (reasons), **Q7a** (staff may close a job before dispatch), **Q8** | After the answers |
 | 2 | Service Execution keeps when work started, also after the work order is cancelled, and answers it in `GetApprovedScopeVersion` | HIGH | Service Execution work order, facade; Commerce port type only | One column. Older rows: known from their state, else "not known" | nothing | **Yes** |
 | 3 | **Urgent.** Step 1 also **after work started**, with `work_started_seen` and a case for a person. **Until it is built, an emergency during work has no path at all** | HIGH | As 1; a new Operations consumer that opens the case | Field in the same contract, **and an event** that the consumer reads: today nothing tells Operations | 1, 2; **Q2** | After 1, 2 and the answer |
-| 4 | **#980** as it is, with the new answer text | HIGH | This branch | None | 1, 3; **Q7** | Ready |
+| 4 | **#980** as it is, with the new answer text | HIGH | This branch | None | 1, 3 (built); Q7 confirmed | Ready |
 | 5 | The hold is freed by itself only if the work never started (5.2); no second hold beside an old one (5.1) | HIGH | #910 and #912: `hold-release.ts`, `ended-jobs.ts`, both compositions, ADR-0023 | No more than #910 has | 2; **Q1**, **Q8** and **F-2** of #1028; best after #869 and #781 | After 2 and the answers |
 | 6 | `ProvideNewTimes` | HIGH | Fulfillment windows, one homeowner and one staff route | Mark replaced times: one column | nothing | **Yes** |
 | 7 | `NEW_VISIT` and no-shows; `StartWork` also checks that this visit has arrived | HIGH | Fulfillment, Service Execution | New event `APPOINTMENT_NO_SHOW` | 1b, 6; **Q4** | After 1b and 6 |
@@ -274,7 +274,7 @@ Small pull requests, in this order. Migration numbers are the next free ones whe
 | Q4 | Are the eight reasons in 3.3 right? | **Yes, as a provisional list** |
 | Q5 | May a fee ever follow from a technician's, Fixora's or a safety reason? | **No** |
 | Q6 | When is the card held for a dispatch fee, and what does the customer agree to? (counsel) | **Decide together with the amounts.** Until then no fee |
-| Q7 | After dispatch, may only staff cancel, or also the homeowner alone until the work starts? | **Only staff, at the homeowner's request** |
+| Q7 | After dispatch, may only staff cancel, or also the homeowner alone until the work starts? | **Only staff, at the homeowner's request.** Confirmed by the part-owner on 2026-12-28 |
 | Q7a | May staff close a job **before** dispatch too, when the homeowner asks and cannot do it alone? Today they cannot; this is a new power | **Yes**, free, one independent person, recorded |
 | Q8 | Stopped after setting out, before the work: is the whole hold freed while no fee is approved? | **Yes** |
 

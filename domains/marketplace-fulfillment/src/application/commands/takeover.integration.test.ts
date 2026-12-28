@@ -389,7 +389,7 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
       expect([refused.code, refused.status, refused.details], when).toEqual([
         'FULFILLMENT_PRECONDITION_NOT_MET',
         409,
-        { precondition: 'VISIT_UNDER_WAY' },
+        { precondition: 'VISIT_UNDER_WAY', next_step: 'CONTACT_FIXORA' },
       ]);
       expect(await fingerprint(visit.requestId), when).toBe(before);
     };

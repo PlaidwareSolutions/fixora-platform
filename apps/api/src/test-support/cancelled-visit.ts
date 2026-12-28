@@ -13,9 +13,13 @@ export async function cancelledDuringTheVisit(
 ): Promise<void> {
   const answer = await refused();
   const { error } = (answer.body ?? {}) as {
-    error?: { code?: string; details?: { precondition?: string } };
+    error?: { code?: string; details?: { precondition?: string; next_step?: string } };
   };
-  if (answer.status !== 409 || error?.details?.precondition !== 'VISIT_UNDER_WAY') {
+  if (
+    answer.status !== 409 ||
+    error?.details?.precondition !== 'VISIT_UNDER_WAY' ||
+    error.details.next_step !== 'CONTACT_FIXORA'
+  ) {
     throw new Error(`a cancellation during the visit was not refused: ${JSON.stringify(answer)}`);
   }
   await sql(

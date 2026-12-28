@@ -187,7 +187,8 @@ export async function endVisitUnderWay(
     } else {
       requireStepFits(step, work, seen === true);
     }
-    if (step === 'REPLACE' && !visits.some(isVisitUnderWay)) throw precondition('VISIT_NOT_UNDER_WAY');
+    if (step === 'REPLACE' && !visits.some(isVisitUnderWay))
+      throw precondition('VISIT_NOT_UNDER_WAY');
 
     const facts = { operation, actor, request, active, visits, notChecked, work };
     await (step === 'REPLACE'
