@@ -11,7 +11,6 @@ import { rankFindings } from '../../domain/state-machines/ranking.js';
 import { earliestArrival, windowStats } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
-import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import {
   findingContextOf,
@@ -29,7 +28,7 @@ import { MATCHING_POLICY_NAME } from '../../policies/matching.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
 import { DecisionLedger, freshnessRefusal } from './decision-support.js';
-import { escalateRequest } from './escalation.js';
+import { escalateRequest, openOfferExists } from './escalation.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -338,9 +337,6 @@ const POLICY_FAULTS: ReadonlySet<string> = new Set([
   'VALUES_INVALID',
   'ORDERING_RULE_UNKNOWN',
 ]);
-
-const openOfferExists = (): AppError =>
-  new AppError(FULFILLMENT_OPEN_OFFER_EXISTS, { details: { other_admission: false } });
 
 export async function offerJob(
   runtime: FulfillmentRuntime,

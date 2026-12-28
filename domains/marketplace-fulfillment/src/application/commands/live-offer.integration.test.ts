@@ -166,6 +166,18 @@ describe('OfferJob and a live offer', { timeout: 120_000 }, () => {
     return 'not refused';
   };
   const OPEN = { code: 'FULFILLMENT_OPEN_OFFER_EXISTS', details: { other_admission: false } };
+  /** Waits until `count` backends wait for a lock (their reads are done), or a short timeout. */
+  async function blocked(count: number): Promise<void> {
+    for (let i = 0; i < 100; i += 1) {
+      const { rows } = await db().transaction((tx) =>
+        tx.query<{ n: string }>(
+          "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        ),
+      );
+      if (Number(rows[0]?.n) >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
   const states = async (requestId: string) => ({
     request: (await world.loadRequest(requestId)).state,
     offers: (await world.offersOf(requestId)).map((o) => o.state).sort(),
@@ -347,15 +359,7 @@ describe('OfferJob and a live offer', { timeout: 120_000 }, () => {
       });
       await held;
       const running = Promise.allSettled(tasks.map((task) => task()));
-      for (let i = 0; i < 100; i += 1) {
-        const { rows } = await db().transaction((tx) =>
-          tx.query<{ n: string }>(
-            "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-          ),
-        );
-        if (Number(rows[0]?.n) >= blocking) break;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      await blocked(blocking);
       release();
       await holder;
       return running;
@@ -422,6 +426,20 @@ describe('OfferJob and a live offer', { timeout: 120_000 }, () => {
     });
   });
 
+  const run = (job: ScheduledJob) => {
+    const correlationId = randomUUID();
+    return runWithContext(
+      { request_id: `job-${randomUUID()}`, correlation_id: correlationId },
+      () =>
+        job.run({
+          signal: new AbortController().signal,
+          correlationId,
+          runBoundMs: 30_000,
+          boundReached: () => false,
+        }),
+    );
+  };
+
   test('the worker: an offer made by staff between its selection and its step is kept, and the step counts as overtaken', async () => {
     const a = world.technician();
     const { requestId } = await world.seedOffering([a.technicianId], { offers: false });
@@ -439,19 +457,6 @@ describe('OfferJob and a live offer', { timeout: 120_000 }, () => {
       database: racing,
       active: without('fulfillment.matching'),
     });
-    const run = (job: ScheduledJob) => {
-      const correlationId = randomUUID();
-      return runWithContext(
-        { request_id: `job-${randomUUID()}`, correlation_id: correlationId },
-        () =>
-          job.run({
-            signal: new AbortController().signal,
-            correlationId,
-            runBoundMs: 30_000,
-            boundReached: () => false,
-          }),
-      );
-    };
     expect((await run(worker.dispatchRetry)).summary).toMatchObject({
       scanned: 1,
       done: 0,
@@ -466,5 +471,200 @@ describe('OfferJob and a live offer', { timeout: 120_000 }, () => {
     await run(later.expireJobOffers);
     await run(later.dispatchRetry);
     expect(await states(requestId)).toEqual({ request: 'MANUAL_DISPATCH', offers: ['EXPIRED'] });
+  });
+
+  describe('the escalation of the job itself, after its third failure', () => {
+    const RETRY = { maxConsecutiveFailures: 3, backoffBaseMs: MIN, backoffMaxMs: 10 * MIN };
+    const policyDown = { retry: RETRY, policyOptions: { onEvaluate: down } };
+    let minutes = 0;
+    beforeEach(() => {
+      minutes = 0;
+    });
+    const later = (by: number) => {
+      minutes += by;
+      world.setNow(new Date(NOW.getTime() + minutes * MIN));
+    };
+    const attemptsOf = async (requestId: string) =>
+      (
+        await db().transaction((tx) =>
+          tx.query<{ outcome_code: string }>(
+            'SELECT outcome_code FROM fulfillment.dispatch_attempts WHERE service_request_id = $1 ORDER BY attempt_number',
+            [requestId],
+          ),
+        )
+      ).rows.map((r) => r.outcome_code);
+    const markers = async (requestId: string) =>
+      Number(
+        (
+          await db().transaction((tx) =>
+            tx.query<{ n: string }>(
+              "SELECT count(*) AS n FROM fulfillment.fulfillment_decisions WHERE service_request_id = $1 AND decision_code = 'JOB_FAILED'",
+              [requestId],
+            ),
+          )
+        ).rows[0]?.n,
+      );
+    const respond = (app: App, userId: string, offerId: string) =>
+      inTx((tx) =>
+        app.commands.declineJobOffer(tx, {
+          actor: user(userId),
+          operationId: randomUUID(),
+          offerId,
+        }),
+      );
+    const holds = async (requestId: string) => {
+      const offer = (await world.offersOf(requestId)).find((o) => o.state === 'OFFERED');
+      if (offer === undefined) throw new Error('no offer');
+      return offer.id;
+    };
+
+    /** Two failed steps behind it; the third run's sixth transaction is the escalation. */
+    async function thirdFailure(
+      escalation: (app: App, requestId: string, work: () => Promise<unknown>) => Promise<unknown>,
+    ) {
+      const a = world.technician();
+      const b = world.technician();
+      const { requestId } = await world.seedOffering([a.technicianId, b.technicianId], {
+        offers: false,
+      });
+      const { app } = world.build();
+      for (let i = 0; i < 2; i += 1) {
+        await run(world.buildWorker(policyDown).dispatchRetry);
+        later(3);
+      }
+      let calls = 0;
+      const database = {
+        transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+          calls += 1;
+          const go = () => db().transaction(work);
+          return calls === 6 ? (escalation(app, requestId, go) as Promise<T>) : go();
+        },
+      };
+      const { summary } = await run(world.buildWorker({ ...policyDown, database }).dispatchRetry);
+      expect(calls).toBeGreaterThanOrEqual(6);
+      return { a, b, app, requestId, summary };
+    }
+
+    const WINDOWS = [
+      {
+        name: 'committed just before it',
+        escalation: async (app: App, requestId: string, work: () => Promise<unknown>) => {
+          await offerJob(app, requestId);
+          return work();
+        },
+      },
+      {
+        name: 'committed while it runs, after it read the offers',
+        escalation: async (app: App, requestId: string, work: () => Promise<unknown>) => {
+          let commit = (): void => undefined;
+          const free = new Promise<void>((resolve) => {
+            commit = resolve;
+          });
+          let made = (): void => undefined;
+          const written = new Promise<void>((resolve) => {
+            made = resolve;
+          });
+          const staff = inTx(async (tx) => {
+            await app.commands.offerJob(tx, {
+              actor: user(randomUUID()),
+              operationId: randomUUID(),
+              requestId,
+            });
+            made();
+            await free;
+          });
+          await written;
+          const escalated = work();
+          escalated.catch(() => undefined);
+          await blocked(1);
+          commit();
+          await staff;
+          return escalated;
+        },
+      },
+    ] as const;
+
+    describe.each(WINDOWS)('an offer of a staff member $name', ({ escalation }) => {
+      test('is kept, and the request is not marked as given up', async () => {
+        const { a, app, requestId, summary } = await thirdFailure(escalation);
+        expect(summary).toMatchObject({ failed: 1, escalated: 0 });
+        expect(await states(requestId)).toEqual({ request: 'OFFERING', offers: ['OFFERED'] });
+        expect(await markers(requestId)).toBe(0);
+        await accept(app, a.userId, await holds(requestId));
+        expect(await states(requestId)).toEqual({ request: 'ASSIGNED', offers: ['ACCEPTED'] });
+      });
+
+      test('declined: the job offers the next technician', async () => {
+        const { a, app, requestId } = await thirdFailure(escalation);
+        await respond(app, a.userId, await holds(requestId));
+        await run(world.buildWorker({ retry: RETRY }).dispatchRetry);
+        expect(await states(requestId)).toEqual({
+          request: 'OFFERING',
+          offers: ['DECLINED', 'OFFERED'],
+        });
+      });
+
+      test('lapsed, with the source still down: closed, then three failures and a person is asked, no more', async () => {
+        const { requestId } = await thirdFailure(escalation);
+        const worker = world.buildWorker(policyDown);
+        await run(worker.dispatchRetry);
+        later(121);
+        await run(worker.expireJobOffers);
+        expect(await states(requestId)).toEqual({ request: 'OFFERING', offers: ['EXPIRED'] });
+        const before = (await attemptsOf(requestId)).length;
+        for (let i = 0; i < 6; i += 1) {
+          await run(worker.dispatchRetry);
+          later(5);
+        }
+        expect((await attemptsOf(requestId)).slice(before)).toEqual([
+          'JOB_ERROR_OFFER',
+          'JOB_ERROR_OFFER',
+          'JOB_ERROR_OFFER',
+          'ESCALATED_JOB_FAILED',
+        ]);
+        expect(await states(requestId)).toEqual({
+          request: 'MANUAL_DISPATCH',
+          offers: ['EXPIRED'],
+        });
+      });
+    });
+
+    test('an offer whose expiry keeps failing beside a live one: the live one is kept, and a person is asked once it is answered', async () => {
+      const { b, requestId } = await offered();
+      const { app } = world.build({
+        active: matchingWith({ maxSimultaneousOffers: 2, offerExpiryMinutes: 600 }),
+      });
+      await offerJob(app, requestId);
+      const liveId = (await world.offersOf(requestId)).find(
+        (o) => o.technicianId === b.technicianId,
+      )?.id;
+      later(121);
+      const failing = async () => {
+        let calls = 0;
+        // transactions of one run: 1 the list, 2 the failures so far, 3 the step
+        const database = {
+          transaction: <T>(work: (tx: Transaction) => Promise<T>): Promise<T> => {
+            calls += 1;
+            return calls === 3 ? down() : db().transaction(work);
+          },
+        };
+        const result = await run(world.buildWorker({ retry: RETRY, database }).expireJobOffers);
+        later(11);
+        return result.summary;
+      };
+      for (let i = 0; i < 4; i += 1) {
+        expect(await failing()).toMatchObject({ failed: 1, escalated: 0 });
+      }
+      expect(await states(requestId)).toEqual({
+        request: 'OFFERING',
+        offers: ['OFFERED', 'OFFERED'],
+      });
+      await respond(app, b.userId, liveId ?? '');
+      for (let i = 0; i < 3; i += 1) await failing();
+      expect(await states(requestId)).toEqual({
+        request: 'MANUAL_DISPATCH',
+        offers: ['DECLINED', 'WITHDRAWN'],
+      });
+    });
   });
 });

@@ -1,10 +1,16 @@
 import type { Transaction } from '@fixora/platform-database';
+import { AppError } from '@fixora/platform-errors';
 
+import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import type { ServiceRequest } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
 import { escalateToManualDispatch } from '../../domain/state-machines/service-request-operations.js';
 import { type Actor, type FulfillmentRuntime, recordUnpolicied } from './runtime.js';
+
+/** The refusal that leaves a live offer alone. */
+export const openOfferExists = (): AppError =>
+  new AppError(FULFILLMENT_OPEN_OFFER_EXISTS, { details: { other_admission: false } });
 
 /**
  * Sends a request to manual dispatch (specification section 17: automation could not match safely,
