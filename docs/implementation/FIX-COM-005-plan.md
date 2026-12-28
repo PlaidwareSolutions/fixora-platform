@@ -376,6 +376,7 @@ Since the box was first read, #795, #811, #814, #821, #823, #836, #858, #869, #8
 | `CONFIRMATION_REQUIRED` | A report or a read settled a lost answer | `CONFIRM` | R and P, the tests of the first row; two at once: P "FIX-COM-005 Part 2: two staff confirming one read-settled release at once apply it once" |
 | `APPLY_CONFLICT` | The payment changed under the answer twice | None needed: the kept answer is applied by the next run | P "the payout changes under the answer twice: one item, the request open, the answer kept and applied later" |
 | `SWEEP_ADVANCE_FAILED` | The background job failed on it | It goes on when the cause is gone; staff close the alert | S "review MAJOR-2: an intent the sweep cannot advance is handed to a person and never starves the batch"; P "a good evaluation later holds the payout and leaves the item open for a person" |
+| `PROVIDER_DECLINED`, `PROVIDER_NOT_APPLIED`, `PROVIDER_CALL_NOT_SENT` | A refund took nothing and nobody sends it again: the payout waits (G-COM-005-28) | Close, then a person releases the payout | P "refused while its alert is open; once a person closed it, paid in full, once, and the refund stays as it was" |
 | `PAYOUT_NOT_CREATED` | The card fee could not be read | None needed: Fixora reads again | PCR "after a person got the item, the fee is read again and the payout is set up once; staff close the item" |
 | | The charge shows another amount | `CheckCaptureAgain` | PCR "the amounts are equal now: the fee and the payout are recorded once, the items closed under that person, nothing sent" |
 | | The card fee is as large as the contractor's share | Close: nothing is left to pay out (owner, 2026-12-02) | PCR "a later fee as large as the share is recorded, opens an item and sets no payout up" |
@@ -394,7 +395,6 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | 2 | A refund that was sent again and paid while a dispute was recorded (G-COM-002-32). The provider says that it paid, and the only alert says that it did not take the request. That alert can be closed, and then nothing tells anybody | `PROVIDER_NOT_APPLIED` | **Nobody yet.** Shown by D "sent again and paid while a dispute is being recorded: once the old item is closed, nothing says the money went out". Smallest fix: one more item that says so |
 | 3 | A charge Fixora withheld because the job was taken back or cancelled: nothing was sent, the card is still held, and the payment waits for good. Its alert can be closed | `WORK_ORDER_NOT_CHARGEABLE` | #910 and #912 (the hold is given back) |
 | 4 | A charge that was declined once, or never sent, whose hold is more than 7 days old (G-COM-005-14): nobody can try again (`HOLD_LAPSED`), and its alert can be closed | `PROVIDER_DECLINED`, `PROVIDER_CALL_NOT_SENT` | **Nobody yet.** Recommended: the payment ends as after a wrong hold, and the homeowner enters a card again |
-| 5 | A payout after a refund that took nothing (G-COM-005-28): withdrawn, never sent, or refused. The record says that no money went back, and still every release is refused for good (`REFUND_RECORDED`: `payout-operations.ts` counts every refund row). The contractor is never paid | none: only the payout's reasons show it | **Nobody yet.** Smallest fix: the release rule leaves out the refunds that took nothing, by the list the refund rules already use (`refundsThatTookNothing`), read under the payment's lock at each of its checks. A later report that such a refund was paid then refuses the payout again by itself. A declined refund that nobody sends again needs one step more: `WithdrawUnsentRefund` must accept a proven decline |
 
 **Nobody can know, or a person must first agree a rule.** Under the line above the way out is owed before live keys, not for this box. The money is blocked in every row.
 
@@ -416,6 +416,7 @@ A refund request is no alert: a person asks for it, and it is audited (PF "a ref
 | A tried refund of a partly refunded payment that is then disputed | G-COM-002-29 | Yes (`INTENT_OPEN`). Only the open item of the dispute holds the send back: D "a real dispute of a partly refunded payment: the waiting refund cannot be ended, only the open item of the dispute holds it back" |
 | A payout in one of the other orders of G-COM-005-19: reported paid and then failed, "made" dated after "failed", a report without our number, an attempt without its answer | G-COM-005-19, G-COM-005-26 | Yes: the payout reads `FAILED` or `RELEASED` and is refused |
 | A dispute the homeowner won: who bears the loss | G-COM-005-6, the owner with counsel | The payout stays refused. The payment reads `DISPUTED` |
+| A payout after a refund the provider could not be reached for, that is unclear, or that was sent more than once | G-COM-005-28, G-COM-002-29 | The payout stays refused (`REFUND_RECORDED`), and its reasons say so |
 | A payout after a refund that was really paid: what the contractor's share then is | OD-W6-06, the owner | The payout stays refused (`REFUND_RECORDED`) |
 | A dispute the check finds at the provider and no report ever told of (#826) | G-COM-005-5 | The payout stays refused, and the finding is on the payment |
 | A payout the provider was too busy for, whose releaser also judged the dispute (#826) | G-COM-005-23 | Yes (`PAYOUT_STUCK`) |
@@ -469,7 +470,7 @@ The Commerce suites replace the other domains by a stand-in, so that each refusa
 
 1. ~~The preconditions.~~ Met: FIX-COM-002 (#768) and FIX-COM-004 (#782) are DONE.
 2. **Box 2:** the 23-hour limit of G-COM-005-25 for a raise, a charge and a refund, not built. The dispute of G-COM-005-27 is built (H-10). #912 adds a way to free money, so the table of pairs gets a row when it merges.
-3. **Box 4:** row 3 merges (#910 and #912), and rows 1, 2, 4 and 5 are built.
+3. **Box 4:** row 3 merges (#910 and #912), and rows 1, 2 and 4 are built.
 4. Then, in one last commit: tick boxes 2 and 4, set the status, `node scripts/reconcile.mjs --sync`, and the independent HIGH review of the final head.
 
 **Blocks live keys, not DONE:** G-COM-005-5, -6, -7 (#824), -8, -9, -10, -11, -12 and -13 to -17, -20, -21, -23 to -29 and -32; G-COM-002-12, -16, -20, -27 to -29 and -32; the sandbox runs that ADR-0019 and ADR-0021 ask for; the table of what nobody can know; and a new decision for every rule adopted for test money only.
@@ -800,7 +801,7 @@ Of the first 36, two were not caught at first: another dispute's reports compare
 **Joined with the refund withdrawal, the recorded charge, the ended hold and the payout reports that name a request (2026-12-25, later).** No rule changed. Each meeting point has a test in `dispute-facts.integration.test.ts`:
 
 - A check never outranks what the provider reported about a payout (G-COM-002-20). A report that names our request only in the payout's own data still stops a start again and "send again" after a check found every dispute won.
-- Withdrawing a refund (G-COM-005-13) ends the refund alone. The dispute stays as doubtful as it was, its items stay open, and whoever withdrew the refund has judged no dispute. A payment that ever had a refund still releases no payout (`REFUND_RECORDED`), also when that refund was withdrawn. That rule is older than both and is unchanged.
+- Withdrawing a refund (G-COM-005-13) ends the refund alone. The dispute stays as doubtful as it was, its items stay open, and whoever withdrew the refund has judged no dispute. A payment that ever had a refund still releases no payout (`REFUND_RECORDED`), also when that refund was withdrawn. (Changed 2026-12-28, G-COM-005-28: a refund that provably took nothing no longer counts.)
 - A dispute reported before a charge that a person records from the provider's record (G-COM-005-12) joins that charge, and the check asks about it.
 - A dispute about a wrong hold that was ended (G-COM-005-15) belongs to no charge of ours. The check is refused (`NOT_DISPUTED`), and the item for an unmatched dispute tells a person.
 
