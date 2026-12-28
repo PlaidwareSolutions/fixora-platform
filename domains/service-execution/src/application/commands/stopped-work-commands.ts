@@ -36,16 +36,16 @@ export const VISIT_CANCELLED_CONSUMER = 'service-execution.visit-cancelled';
 /** The ways an assignment ends that say nothing of a completion (a completion ends it itself). */
 const ENDED_BY_OTHERS: readonly (string | null)[] = ['STAFF_TAKEOVER', 'REQUEST_CANCELLED'];
 
-const STOPPED = Object.freeze({
+const STOPPED = {
   command: 'NoticeStoppedWork',
-  operation: 'noticeStoppedWork',
+  record: { aggregate: 'WorkOrder', operation: 'noticeStoppedWork' },
   action: 'work-order.stopped-unfinished',
-});
-const COMPLETED = Object.freeze({
+} as const;
+const COMPLETED = {
   command: 'NoticeCompletedWork',
-  operation: 'noticeCompletedWork',
+  record: { aggregate: 'WorkOrder', operation: 'noticeCompletedWork' },
   action: 'work-order.completed-in-ended-visit',
-});
+} as const;
 
 export const onStoppedWork =
   (name: string) =>
@@ -93,8 +93,7 @@ export const onStoppedWork =
         notice.command,
         [
           Object.freeze({
-            aggregate: 'WorkOrder',
-            operation: notice.operation,
+            ...notice.record,
             aggregateId: workOrder.id,
             versionRead: workOrder.version,
             from: 'NONE',
