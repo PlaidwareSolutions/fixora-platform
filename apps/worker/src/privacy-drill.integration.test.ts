@@ -106,7 +106,7 @@ import { ENGAGEMENT_DELIVERY_SETTINGS } from './engagement-composition.js';
 import { FULFILLMENT_JOB_SETTINGS, FULFILLMENT_RETRY_SETTINGS } from './fulfillment-config.js';
 import { GROWTH_JOB_SETTINGS } from './growth-composition.js';
 import { INTELLIGENCE_JOB_SETTINGS, outboxEventSource } from './intelligence-composition.js';
-import { COPY } from './test-support/privacy-drill-copy.js';
+import { COPY, leadsUnsaid } from './test-support/privacy-drill-copy.js';
 import {
   type Column,
   type PlantOverride,
@@ -769,6 +769,22 @@ describe('FIX-PROD-005: the privacy drill', () => {
     }
   });
 
+  test('a table that leads to a person is in the list of the copy, whatever the register calls it', async () => {
+    expect(leadsUnsaid(columns)).toEqual([]);
+    await rows(
+      `CREATE TABLE home.drill_leading (id uuid PRIMARY KEY, work_order_id uuid,
+         about uuid REFERENCES home.properties (id), label text)`,
+    );
+    try {
+      expect(leadsUnsaid(await readColumns(rows))).toEqual([
+        "home.drill_leading.about: leads to home.properties, and the copy's list does not name it",
+        "home.drill_leading.work_order_id: leads to service.work_orders, and the copy's list does not name it",
+      ]);
+    } finally {
+      await rows('DROP TABLE home.drill_leading');
+    }
+  });
+
   test('the search finds the person in every place a row or a file was planted', async () => {
     await activateVetoWindow();
     now = new Date(now.getTime() + HOUR);
@@ -816,6 +832,16 @@ describe('FIX-PROD-005: the privacy drill', () => {
       set: { starts_at: '2026-01-02T08:00:00Z', ends_at: '2026-01-02T12:00:00Z' },
     },
   };
+  /** The app opens a home through a household's grant only; the register's own row is a direct one. */
+  const GRANTS = 'identity.property_access_grants';
+  const householdGrant = (owner: SyntheticPerson): PlantOverride => ({
+    set: {
+      id: randomUUID(),
+      grantee_type: 'household',
+      household_id: plantedId(owner, 'identity.households'),
+      user_id: null,
+    },
+  });
   async function copyOf(person: SyntheticPerson, without?: string, of = person): Promise<string> {
     let copy = '';
     const files = createPrivacyExportStorage(
@@ -827,9 +853,10 @@ describe('FIX-PROD-005: the privacy drill', () => {
       for (const table of linkedTables) {
         for (const owner of [me, other]) await plant(owner, table, LINKED_ROWS[table]);
       }
+      for (const owner of [me, other]) await plant(owner, GRANTS, householdGrant(owner));
       if (without !== undefined) {
         // a row of a linked table holds no value of the person, only the id of another planted row
-        const values = linkedTables.includes(without)
+        const values = [...linkedTables, GRANTS].includes(without)
           ? lines.map(([table]) => plantedId(of, table))
           : [of.userId, of.street, of.marker];
         const removed = await tx.query(

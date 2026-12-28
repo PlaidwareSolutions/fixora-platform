@@ -639,8 +639,9 @@ export const exportSectionState = (
 
 /**
  * For the section writers (FIX-PROD-005 plan section 17): the homes this person can open in the app now,
- * through an active grant of their own or of a household they belong to. None unless the account is
- * active, because nobody else can open the app.
+ * through an active grant of a household they belong to. A grant made to a person directly opens nothing
+ * in the app (`authorization-repository.ts`), so it does not count here either. None unless the account
+ * is active, because nobody else can open the app.
  */
 export async function openHomes(
   runtime: CommandRuntime,
@@ -650,7 +651,9 @@ export async function openHomes(
   const account = await runtime.store.loadAccount(tx, userId);
   if (account?.user.status !== 'ACTIVE') return new Set();
   const grants = await applicationRepository.listAccessibleGrants(tx, userId);
-  return new Set(grants.map((grant) => grant.propertyId));
+  return new Set(
+    grants.flatMap((grant) => (grant.granteeType === 'household' ? [grant.propertyId] : [])),
+  );
 }
 
 export interface ExportCleanupSummary {

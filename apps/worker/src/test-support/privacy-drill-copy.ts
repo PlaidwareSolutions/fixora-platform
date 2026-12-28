@@ -23,6 +23,7 @@ const HOUSEHOLD = 'FIX-ID-006 plan C10 (shared records; the owner is still to co
 const HOME_ENTRIES = 'G-HOME-009-3 (open)';
 const STAFF_NOTES = 'OD-W8-07 (open, counsel)';
 const TECHNICAL = 'a technical record for a short time (FD-14 statement 8)';
+const COMMAND_IDS = 'the ids of commands already done';
 const PROTOCOL = 'steps of an erasure; the copy names the request itself';
 const HOLD = 'a held request reads as waiting, never why (FIX-ID-006, account-erasure runbook)';
 
@@ -59,6 +60,7 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'diagnosis.ai_analyses': out(OPEN),
   'diagnosis.ai_hypotheses': out(OPEN),
   'diagnosis.case_openings': out(OPEN),
+  'diagnosis.case_operations': out(COMMAND_IDS),
   'diagnosis.deletion_intents': out(PROTOCOL),
   'diagnosis.diagnostic_cases': IN,
   'diagnosis.estimate_versions': out(OPEN),
@@ -96,7 +98,9 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'fulfillment.match_candidates': out(OPEN),
   'fulfillment.request_availability_windows': out(OPEN),
   'fulfillment.service_requests': IN,
+  'fulfillment.technician_operational_locations': out('nothing writes it (OD-W4-05 A)'),
 
+  'growth.attributions': out(OPEN),
   'growth.campaign_recipients': out(OPEN),
   'growth.erasure_intents': out(PROTOCOL),
   'growth.lifecycle_states': out(OPEN),
@@ -216,3 +220,38 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'supply.technicians': out(OPEN),
   'supply.training_records': out(OPEN),
 });
+
+/** What the check below needs of a column (`Column` of the planter). */
+interface LeadingColumn {
+  readonly name: string;
+  /** The table a foreign key on this column points to. */
+  readonly references: string | null;
+}
+
+/** `service.work_orders` is named `work_order_id` in another table, also where no foreign key says so. */
+const idNameOf = (table: string): string =>
+  `${(table.split('.')[1] ?? '').replace(/ies$/, 'y').replace(/s$/, '')}_id`;
+
+/**
+ * Tables that lead to a person although nobody said what the copy does with them: the register calls them
+ * "no person", and a column points to a table of the list, by a foreign key or by its name. An id kept
+ * under a general name (`aggregate_id`, `subject_id`) is not recognised.
+ */
+export function leadsUnsaid(
+  columns: ReadonlyMap<string, readonly LeadingColumn[]>,
+  copy: Readonly<Record<string, CopyLine>> = COPY,
+): string[] {
+  const names = new Map(Object.keys(copy).map((table) => [idNameOf(table), table]));
+  return [...columns]
+    .filter(([table]) => copy[table] === undefined)
+    .flatMap(([table, named]) =>
+      named.flatMap(({ name, references }) => {
+        const to =
+          references !== null && copy[references] !== undefined ? references : names.get(name);
+        return to === undefined
+          ? []
+          : [`${table}.${name}: leads to ${to}, and the copy's list does not name it`];
+      }),
+    )
+    .sort();
+}
