@@ -10,6 +10,7 @@ import type { Precondition } from '../../domain/state-machines/common.js';
 import { RECONCILIATION_KINDS } from './advance.js';
 import { earlierPayoutInTheWay } from './earlier-payouts.js';
 import { type PayoutRuntime, earlierAnswerInConflict } from './payout-commands.js';
+import { closedItemHoldingPayout } from './refund-unpaid.js';
 import { isStuck, payoutFailureConfirmed } from './payout-stuck.js';
 
 /**
@@ -106,10 +107,11 @@ export async function newRequestRefusal(
   last: PayoutReleaseIntent | undefined,
   userId: string | undefined,
 ): Promise<Precondition | undefined> {
-  // G-COM-005-4: whoever closed an item about a dispute of the payment does not also send its payout
+  // G-COM-005-4: and G-COM-005-28: whoever closed an item about a dispute of the payment, or about a refund that
+  // held the payout, does not also send it
   if (
     userId !== undefined &&
-    (await runtime.reconciliation.closedDisputeItem(tx, payout.paymentId, userId))
+    (await closedItemHoldingPayout(runtime, tx, payout.paymentId, userId))
   ) {
     return 'SECOND_PERSON_NEEDED';
   }

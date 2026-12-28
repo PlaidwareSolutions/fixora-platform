@@ -1449,9 +1449,19 @@ Example: Fixora asks for $300, the provider holds $280, and that hold is charged
 
 Owner: the lead.
 
-### G-COM-005-28 A payment whose refund was withdrawn can never release its payout (lead item; found at the join of #826, 2026-12-25; the rule is older). **Blocks live keys.**
+### G-COM-005-28 A payout was refused for good after a refund that took nothing (lead item; found at the join of #826, 2026-12-25). **Built 2026-12-28 for test money. Its rest blocks live keys.**
 
-Example: staff ask for a refund of $50, Fixora stops it before it is sent, and staff withdraw it. The homeowner got nothing back, and the full payout is owed to the contractor. The release is refused with `REFUND_RECORDED`, because the rule refuses while any refund is recorded, whatever became of it. **The same for a refund that was tried and not taken, on a payment that became disputed (added 2026-12-26):** it is closed and can never be withdrawn (`REFUND_SENT`), so also after a check that finds every dispute won the payout stays refused. Once a person closed the items, only the reasons of the payout still show it. **Harm:** no money leaves, but the contractor stays unpaid and no staff command helps. **Today (fails closed):** the payout stays where it is. **Remedy, not built:** the rule leaves out a refund that is proven never to have been paid: withdrawn before it was sent, or shown as not paid by a confirmed read. The state `FAILED` alone is not that proof, because a declined refund can be reported as paid later. A refund that was paid while the dispute was being reported must stay in the way: its money did go out, although its own record does not say so (`dispute-facts.integration.test.ts`). What the contractor's share is after a refund that was paid has no answer yet (OD-W6-06). A declined refund that nobody sends again also needs an end: the withdrawal accepts a proven decline. It keeps box 4 of FIX-COM-005 open. Owner: the lead.
+Example: staff refund $50 by mistake and the provider says no. No money went back, and still the contractor's payout could never be released (`REFUND_RECORDED`).
+
+**Now:** the release rule leaves out a refund that provably took nothing, once a person closed the items about it. The refund stays recorded as it is; one that was sent is never withdrawn. A report or a read that says it was paid refuses the payout again, also at the last moment before the send. Recommended option taken under the part-owner's standing instruction; `docs/implementation/G-COM-005-28-plan.md`.
+
+**Still open, before live keys:**
+
+- A refund the provider could not be reached for, that is unclear, or that was sent more than once still stops the payout, and no command ends that (G-COM-002-29). **The same for a refund that was tried and not taken, on a payment that became disputed,** when the provider could not be reached.
+- What the contractor's share is after a refund that was paid has no answer yet (OD-W6-06). A refund that was paid while the dispute was being reported stays in the way on purpose.
+- A report that the refund was paid, received after the payout was sent, stops nothing. A person gets an item about it.
+
+Owner: the lead.
 
 ### G-COM-005-29 A hold whose answer and report disagree, or whose request id was already used, has no way out (lead item; reproduced in the completion evidence of FIX-COM-005, 2026-12-25). **Blocks live keys.**
 
