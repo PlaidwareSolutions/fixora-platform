@@ -166,6 +166,8 @@ The pull request that completes the requirement gets its own independent review 
 
 Hand breaks, each to be caught by a named test: an offer added to a wrong state; the version sent plus one; a 202 worded as success; Confirm offered with no known answer; a refusal code unmapped; actions left on while offline; the reason not required; a forwarded operation dropped; an amount formatted through a binary number.
 
+**Run again on 2026-12-28,** on the code of #912; the two boxes are ticked on this run. Operations unit tests: 1359 passed, among them `offer`, `read-offer`, `refund-offer`, `refusals` and `source-scan`. Operations browser tests of the payment screens (payments, provider reads, refunds, charges, dispute check, lost records, setup address, stuck payouts): 153 passed. API (`commerce-matrix`, the payment routes): 98 passed.
+
 ## 6. Out of scope
 
 Fee, refund and payout values; payee onboarding; pricing administration; messages to the homeowner or contractor; the two payouts no command moves (G-COM-005-9); any server change (section 2 is another change, by its owner).
