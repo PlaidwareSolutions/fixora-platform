@@ -99,7 +99,7 @@ export function InboxUnreadable({ onRetry }: { readonly onRetry: () => void }) {
   return (
     <section data-testid="inbox-unreadable">
       <p>{INBOX_WORDS.unreadable}</p>
-      <button type="button" onClick={onRetry}>
+      <button className="secondary" type="button" onClick={onRetry}>
         {INBOX_WORDS.tryAgain}
       </button>
     </section>
@@ -137,21 +137,28 @@ export function InboxItemView({
       data-id={item.id}
       data-read={unread ? 'false' : 'true'}
     >
-      <h2 id={headingId} tabIndex={-1}>
-        {heading}
-      </h2>
+      <div className="notice-head">
+        <h2 id={headingId} tabIndex={-1}>
+          {heading}
+        </h2>
+        {unread ? (
+          <p className="chip" data-tone="good" data-testid="inbox-unread">
+            {INBOX_WORDS.unread}
+          </p>
+        ) : null}
+      </div>
       <p className="notice-body">{item.body}</p>
-      <p>
+      <p className="help">
         {INBOX_WORDS.delivered}{' '}
         <time dateTime={item.deliveredAt}>{sent.format(new Date(item.deliveredAt))}</time>
       </p>
-      {unread ? <p data-testid="inbox-unread">{INBOX_WORDS.unread}</p> : null}
-      <p>
+      <p className="actions">
         {target.kind === 'route' ? (
           <Link
             href={target.href}
             data-testid="inbox-open"
             aria-label={`${INBOX_WORDS.open}: ${heading}`}
+            className="button secondary"
           >
             {INBOX_WORDS.open}
           </Link>
@@ -160,6 +167,7 @@ export function InboxItemView({
           <button
             type="button"
             data-testid="inbox-open"
+            className="secondary"
             aria-label={`${INBOX_WORDS.open}: ${heading}`}
             disabled={opening}
             onClick={() => {
@@ -171,6 +179,7 @@ export function InboxItemView({
         ) : null}{' '}
         {unread ? (
           <button
+            className="secondary"
             type="button"
             data-testid="inbox-mark-read"
             aria-label={`${INBOX_WORDS.markRead}: ${heading}`}
@@ -197,17 +206,33 @@ export function InboxList(props: InboxListProps) {
   if (props.items.length === 0) {
     return (
       <>
-        {props.stale ? <p data-testid="inbox-stale">{INBOX_WORDS.stale}</p> : null}
-        <p data-testid="inbox-empty">{INBOX_WORDS.empty}</p>
+        {props.stale ? (
+          <p className="notice" data-testid="inbox-stale">
+            {INBOX_WORDS.stale}
+          </p>
+        ) : null}
+        <section className="empty">
+          <span aria-hidden="true" className="icon-chip" data-icon="bell" />
+          <p data-testid="inbox-empty">{INBOX_WORDS.empty}</p>
+        </section>
       </>
     );
   }
   return (
     <>
-      {props.stale ? <p data-testid="inbox-stale">{INBOX_WORDS.stale}</p> : null}
+      {props.stale ? (
+        <p className="notice" data-testid="inbox-stale">
+          {INBOX_WORDS.stale}
+        </p>
+      ) : null}
       {props.olderShown ? (
         <p>
-          <button type="button" data-testid="inbox-check-new" onClick={props.onCheckNew}>
+          <button
+            className="secondary"
+            type="button"
+            data-testid="inbox-check-new"
+            onClick={props.onCheckNew}
+          >
             {INBOX_WORDS.checkNew}
           </button>
         </p>
@@ -236,6 +261,7 @@ export function InboxList(props: InboxListProps) {
       {props.hasOlder ? (
         <p>
           <button
+            className="secondary"
             type="button"
             data-testid="inbox-older"
             disabled={props.loadingOlder}

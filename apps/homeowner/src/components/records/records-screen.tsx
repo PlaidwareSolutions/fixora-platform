@@ -8,7 +8,7 @@ import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import { createInFlight } from '../../lib/notifications/actions';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
-import { attributeLabel } from '../../lib/property-dashboard/fact-detail';
+import { categoryLabel } from '../../lib/property-dashboard/fact-detail';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import { chooseView, pickerItems } from '../../lib/property-dashboard/views';
 import { sendOnce } from '../../lib/records/actions';
@@ -49,6 +49,7 @@ import { ROUTES } from '../../lib/routes';
 import { PropertyPicker } from '../property/property-views';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
+import { Tile } from '../tile';
 import {
   ChainView,
   ConfirmView,
@@ -305,10 +306,13 @@ function RecordSection(props: SectionProps) {
       {state.stale ? <RecordsStale onRetry={retry} /> : null}
       {visible.length === 0 ? (
         statesEmpty(visible.length, more) ? (
-          <p data-testid="records-empty">{props.empty}</p>
+          <div className="empty small">
+            <span aria-hidden="true" className="icon-chip" data-icon="calendar" />
+            <p data-testid="records-empty">{props.empty}</p>
+          </div>
         ) : null
       ) : (
-        <ul aria-label={props.heading} data-testid="records-list">
+        <ul aria-label={props.heading} data-testid="records-list" className="entries">
           {visible.map((chain) => {
             const form = correctFormKey(kind, chain.head.id);
             return (
@@ -347,6 +351,7 @@ function RecordSection(props: SectionProps) {
       {more ? (
         <p>
           <button
+            className="secondary"
             type="button"
             data-testid="records-older"
             onClick={() => {
@@ -382,7 +387,7 @@ export function subjectOptions(twin: Pick<PropertyTwinResponse, 'systems' | 'equ
   for (const system of twin.systems) {
     options.push({
       choice: { type: 'system', id: system.system_id },
-      name: `System: ${attributeLabel(system.category_key)}`,
+      name: `System: ${categoryLabel(system.category_key)}`,
     });
   }
   for (const item of twin.equipment) {
@@ -391,8 +396,8 @@ export function subjectOptions(twin: Pick<PropertyTwinResponse, 'systems' | 'equ
       choice: { type: 'equipment', id: item.equipment_id },
       name:
         model === null
-          ? attributeLabel(item.category_key)
-          : `${attributeLabel(item.category_key)} (${model})`,
+          ? categoryLabel(item.category_key)
+          : `${categoryLabel(item.category_key)} (${model})`,
     });
   }
   return Object.freeze(options);
@@ -420,27 +425,29 @@ function CenterScreen({ propertyId }: { readonly propertyId: string }) {
   const options = subjectOptions(twin);
   return (
     <>
-      <p>{RECORD_WORDS.pageIntro}</p>
+      <p className="lead">{RECORD_WORDS.pageIntro}</p>
       {state.stale ? <RecordsStale onRetry={retry} /> : null}
-      <RecordSection
-        kind="maintenance"
-        propertyId={propertyId}
-        zone={zone}
-        options={options}
-        heading={RECORD_WORDS.maintenanceHeading}
-        empty={RECORD_WORDS.maintenanceEmpty}
-        addLabel={RECORD_WORDS.addMaintenance}
-      />
-      <RecordSection
-        kind="warranty"
-        propertyId={propertyId}
-        zone={zone}
-        options={options}
-        heading={RECORD_WORDS.warrantyHeading}
-        empty={RECORD_WORDS.warrantyEmpty}
-        addLabel={RECORD_WORDS.addWarranty}
-      />
-      <p>
+      <div className="grid wide-cards">
+        <RecordSection
+          kind="maintenance"
+          propertyId={propertyId}
+          zone={zone}
+          options={options}
+          heading={RECORD_WORDS.maintenanceHeading}
+          empty={RECORD_WORDS.maintenanceEmpty}
+          addLabel={RECORD_WORDS.addMaintenance}
+        />
+        <RecordSection
+          kind="warranty"
+          propertyId={propertyId}
+          zone={zone}
+          options={options}
+          heading={RECORD_WORDS.warrantyHeading}
+          empty={RECORD_WORDS.warrantyEmpty}
+          addLabel={RECORD_WORDS.addWarranty}
+        />
+      </div>
+      <p className="foot-links">
         <Link href={ROUTES.propertyFor(propertyId)}>{RECORD_WORDS.backToHome}</Link>
       </p>
     </>
@@ -463,14 +470,20 @@ function ChooseHome() {
   if (choice.kind === 'twin') return <CenterScreen propertyId={choice.propertyId} />;
   if (choice.kind === 'empty') {
     return (
-      <p>
-        {RECORD_WORDS.noHomes} <Link href={ROUTES.propertyOnboarding}>{RECORD_WORDS.addHome}</Link>
-      </p>
+      <section className="empty">
+        <span aria-hidden="true" className="icon-chip" data-icon="property" />
+        <p>{RECORD_WORDS.noHomes}</p>
+        <p>
+          <Link href={ROUTES.propertyOnboarding} className="button">
+            {RECORD_WORDS.addHome}
+          </Link>
+        </p>
+      </section>
     );
   }
   return (
     <>
-      <p>{RECORD_WORDS.chooseHome}</p>
+      <p className="lead">{RECORD_WORDS.chooseHome}</p>
       <PropertyPicker items={pickerItems(state.data.properties)} hrefFor={ROUTES.maintenanceFor} />
     </>
   );
@@ -546,7 +559,7 @@ export function EquipmentWarranties({
         empty={RECORD_WORDS.itemWarrantyEmpty}
         addLabel={RECORD_WORDS.addWarranty}
       />
-      <p>
+      <p className="foot-links">
         <Link href={ROUTES.maintenanceFor(propertyId)}>{RECORD_WORDS.linkToCenter}</Link>
       </p>
     </>
@@ -558,10 +571,11 @@ export function RecordsLink({ propertyId }: { readonly propertyId: string }) {
   const { settings } = useServices();
   if (!recordScreensShown(settings.appEnv)) return null;
   return (
-    <p>
-      <Link href={ROUTES.maintenanceFor(propertyId)} data-testid="records-link">
-        {RECORD_WORDS.linkToCenter}
-      </Link>
-    </p>
+    <Tile
+      href={ROUTES.maintenanceFor(propertyId)}
+      icon="calendar"
+      title={RECORD_WORDS.linkToCenter}
+      testId="records-link"
+    />
   );
 }
