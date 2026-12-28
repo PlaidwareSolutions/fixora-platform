@@ -70,6 +70,8 @@ interface OwnedStore {
   hasAny(): boolean;
   /** A job's store takes the key alone; the appointment and offer stores the owner, then the key. */
   resolve(subjectId: string, keyOrOwner: string, key?: string): void;
+  /** Whether the device holds a send, whoever's; undefined when its storage cannot be read. */
+  holds(sendKey: string): boolean | undefined;
 }
 
 export interface SyncStores {
@@ -181,21 +183,28 @@ const ownedOf = (stores: SyncStores): readonly [StoreKind, OwnedStore][] => [
   ['offer', stores.offer],
 ];
 
+/** What became of a send the person asked this device to forget. */
+export type Forgotten = 'forgotten' | 'gone' | 'kept';
+
 /**
  * Removes one listed send of the owner from this device, whatever its screen still offers, so no
- * stored send can stay for ever. It undoes nothing at Fixora. False when it was already gone (another
- * tab got its answer), or is not this owner's.
+ * stored send can stay for ever. It undoes nothing at Fixora. `gone` when it was already gone (another
+ * tab got its answer); `kept` when the device still holds it after this, or cannot say.
  */
-export function forgetUnconfirmed(stores: SyncStores, ownerId: string, key: string): boolean {
+export function forgetUnconfirmed(stores: SyncStores, ownerId: string, key: string): Forgotten {
   for (const [store, kept] of ownedOf(stores)) {
-    const entry = kept.list(ownerId).find((intent) => itemKey(store, intent) === key);
-    if (entry === undefined) continue;
-    if (store === 'action' || store === 'offer')
-      kept.resolve(subjectOf(entry), ownerId, entry.idempotencyKey);
-    else kept.resolve(subjectOf(entry), entry.idempotencyKey);
-    return true;
+    if (!key.startsWith(`${store}:`)) continue;
+    const sendKey = key.slice(store.length + 1);
+    const entry = kept.list(ownerId).find((intent) => intent.idempotencyKey === sendKey);
+    if (entry !== undefined) {
+      if (store === 'action' || store === 'offer') kept.resolve(subjectOf(entry), ownerId, sendKey);
+      else kept.resolve(subjectOf(entry), sendKey);
+    }
+    // the device may refuse the write: only its own word that the send is gone is passed on
+    if (kept.holds(sendKey) !== false) return 'kept';
+    return entry === undefined ? 'gone' : 'forgotten';
   }
-  return false;
+  return 'gone';
 }
 
 /**

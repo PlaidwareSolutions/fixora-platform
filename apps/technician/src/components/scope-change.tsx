@@ -59,6 +59,7 @@ import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
+import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
@@ -1236,6 +1237,13 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     setAttempt((n) => n + 1);
   }, []);
 
+  /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
+  const showStored = useCallback(() => {
+    const now = held();
+    announce(now === undefined ? undefined : { kind: 'pending', intent: now });
+    reread();
+  }, [announce, held, reread]);
+
   /**
    * A send heard that the account is refused: nothing of the job stays on the page, and a read still
    * out brings nothing back. The stored send and the words typed are kept.
@@ -1252,101 +1260,120 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
   );
 
   /** Sends the stored intent; the screen only ever shows what the server answered. */
-  const run = useCallback(async () => {
-    const intent = held();
-    if (intent === undefined || sendingRef.current) return;
-    sendingRef.current = true;
-    // shown at once, so an earlier answer is never left on the page while the person is read
-    // again; a refusal drops it
-    announce({ kind: 'sending', action: intent.action });
-    try {
-      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
-      const refusal = jobSendRefusal({
-        clearOutcome: () => {
-          if (mounted.current) setOutcome(undefined);
-        },
-        forget: () => {
-          if (!mounted.current) return;
-          setDraft(EMPTY_DRAFT);
-          setChoice(undefined);
-          setOutcome(undefined);
-          setProblem(undefined);
-          setPathMissing(false);
-          setPriceShown(false);
-          confirmingRef.current = undefined;
-          setConfirming(undefined);
-        },
-        show: (next) => {
-          if (!mounted.current) return;
-          if (next.phase === 'error' && isAccountRefusal(next.state)) {
-            refused(next);
-            return;
-          }
-          applyRead(next);
-          setRefreshing(false);
-        },
-        reload: () => {
-          if (mounted.current) setAttempt((n) => n + 1);
-        },
-      });
-      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
-      // anyone else (or no answer) and nothing is sent
-      const gate = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        refusal,
-      );
-      if (gate === undefined) return;
-      const outcomeOf = await sendScopeChangeIntent(api, gate.session, intent);
-      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
-      if (gate.stopped()) return;
-      const heard = accountRefusalOf(outcomeOf);
-      if (heard !== undefined) refused(heard);
-      const settled: ScopeChangeSettled =
-        intent.action === 'path' ? settlePath(outcomeOf) : settleRequest(outcomeOf);
-      if (resolvesChange(settled)) store.resolve(requestId, intent.idempotencyKey);
-      if (!resolvesChange(settled)) {
-        announce({
-          kind: 'pending',
-          intent,
-          ...(settled.kind === 'request_not_delivered' || settled.kind === 'path_not_delivered'
-            ? { notTaken: true }
-            : {}),
-          ...(settled.kind === 'request_failed' || settled.kind === 'path_failed'
-            ? { reference: settled.reference }
-            : {}),
+  const run = useCallback(
+    async (intent: ScopeChangeIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      // shown at once, so an earlier answer is never left on the page while the person is read
+      // again; a refusal drops it
+      announce({ kind: 'sending', action: intent.action });
+      try {
+        // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+        const refusal = jobSendRefusal({
+          clearOutcome: () => {
+            if (mounted.current) setOutcome(undefined);
+          },
+          forget: () => {
+            if (!mounted.current) return;
+            setDraft(EMPTY_DRAFT);
+            setChoice(undefined);
+            setOutcome(undefined);
+            setProblem(undefined);
+            setPathMissing(false);
+            setPriceShown(false);
+            confirmingRef.current = undefined;
+            setConfirming(undefined);
+          },
+          show: (next) => {
+            if (!mounted.current) return;
+            if (next.phase === 'error' && isAccountRefusal(next.state)) {
+              refused(next);
+              return;
+            }
+            applyRead(next);
+            setRefreshing(false);
+          },
+          reload: () => {
+            if (mounted.current) setAttempt((n) => n + 1);
+          },
         });
-        return;
+        // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          refusal,
+        );
+        if (gate === undefined) return;
+        // forgotten or replaced in another tab while the person was read again: nothing is sent
+        if (stillStored(held(), intent.idempotencyKey) === undefined) {
+          showStored();
+          return;
+        }
+        const outcomeOf = await sendScopeChangeIntent(api, gate.session, intent);
+        // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
+        const heard = accountRefusalOf(outcomeOf);
+        if (heard !== undefined) refused(heard);
+        const settled: ScopeChangeSettled =
+          intent.action === 'path' ? settlePath(outcomeOf) : settleRequest(outcomeOf);
+        if (resolvesChange(settled)) store.resolve(requestId, intent.idempotencyKey);
+        if (!resolvesChange(settled)) {
+          announce({
+            kind: 'pending',
+            intent,
+            ...(settled.kind === 'request_not_delivered' || settled.kind === 'path_not_delivered'
+              ? { notTaken: true }
+              : {}),
+            ...(settled.kind === 'request_failed' || settled.kind === 'path_failed'
+              ? { reference: settled.reference }
+              : {}),
+          });
+          return;
+        }
+        if (settled.kind === 'requested') {
+          reporter.report({ kind: 'funnel', name: 'scope_change_requested', route });
+          if (mounted.current) setDraft(EMPTY_DRAFT);
+        } else if (settled.kind === 'path_recorded') {
+          reporter.report({ kind: 'funnel', name: 'rejection_path_recorded', route });
+          if (mounted.current) setChoice(undefined);
+        } else if (isRequestRefusal(settled) && mounted.current) {
+          // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own);
+          // the typed amounts stay as the person typed them (FIX-TECH-021 D-10)
+          const sent = intent.body as RequestBody;
+          // review NOTE (D-10): the amounts sent are restored when the form holds none (a reload)
+          setDraft((current) => ({
+            text: sent.work_description,
+            price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
+          }));
+        }
+        announce({
+          kind: 'settled',
+          settled,
+          ...(outcomeOf.ok ? {} : { reference: outcomeOf.failure.correlationId }),
+        });
+        // read again so the page shows the server's changes and what it accepts now
+        if (heard === undefined) reread();
+      } finally {
+        sendingRef.current = false;
       }
-      if (settled.kind === 'requested') {
-        reporter.report({ kind: 'funnel', name: 'scope_change_requested', route });
-        if (mounted.current) setDraft(EMPTY_DRAFT);
-      } else if (settled.kind === 'path_recorded') {
-        reporter.report({ kind: 'funnel', name: 'rejection_path_recorded', route });
-        if (mounted.current) setChoice(undefined);
-      } else if (isRequestRefusal(settled) && mounted.current) {
-        // a refusal loses no draft: the words sent are the words kept (the intent is the owner's own);
-        // the typed amounts stay as the person typed them (FIX-TECH-021 D-10)
-        const sent = intent.body as RequestBody;
-        // review NOTE (D-10): the amounts sent are restored when the form holds none (a reload)
-        setDraft((current) => ({
-          text: sent.work_description,
-          price: isEmptyPriceDraft(current.price) ? draftFromPrice(sent.price) : current.price,
-        }));
-      }
-      announce({
-        kind: 'settled',
-        settled,
-        ...(outcomeOf.ok ? {} : { reference: outcomeOf.failure.correlationId }),
-      });
-      // read again so the page shows the server's changes and what it accepts now
-      if (heard === undefined) reread();
-    } finally {
-      sendingRef.current = false;
-    }
-  }, [api, bound, reporter, requestId, store, announce, held, refused, reread, applyRead]);
+    },
+    [
+      api,
+      bound,
+      reporter,
+      requestId,
+      store,
+      announce,
+      held,
+      refused,
+      reread,
+      showStored,
+      applyRead,
+    ],
+  );
 
   useEffect(() => {
     const token = gate.begin();
@@ -1388,11 +1415,7 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself); read the store NOW and only the owner's
       const still = store.get(requestId, owner);
-      if (still !== undefined && !sendingRef.current) {
-        setOutcome((current) =>
-          current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
-        );
-      }
+      if (!sendingRef.current) setOutcome((current) => storedOutcome(current, still));
       if (found.data.kind === 'absent') {
         apply({ phase: 'absent' });
         return;
@@ -1503,8 +1526,11 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
       if (other !== undefined) announce({ kind: 'pending', intent: other });
       return;
     }
-    void run();
+    void run(begun.intent);
   };
+
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
 
   const handlers: ChangeHandlers = {
     edit: (next) => {
@@ -1596,16 +1622,21 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (held() !== undefined) void run();
-      else reread();
+      const mine = stillStored(held(), shownKey);
+      if (mine !== undefined) void run(mine);
+      else showStored();
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
       // Part 2 D-5: after "Forget it" nothing is reported until the person changes the form
       unsent.release();
-      const mine = held();
-      if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
-      if (mine?.action === 'request' && draft.text.trim() === '') {
+      const mine = stillStored(held(), shownKey);
+      if (mine === undefined) {
+        showStored();
+        return;
+      }
+      store.resolve(requestId, mine.idempotencyKey);
+      if (mine.action === 'request' && draft.text.trim() === '') {
         const sent = mine.body as RequestBody;
         setDraft((current) => ({
           text: sent.work_description,

@@ -1,6 +1,8 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
+import { createSendMemory, storageHolds } from './shown-send';
+
 /**
  * The in-flight intent of a technician write (FIX-TECH-004 D6; Client Experience Standard sections 14
  * and 20): the one `Idempotency-Key` of a reschedule, a cancel, an availability save, the start
@@ -127,6 +129,11 @@ export interface ActionIntentStore {
   list(ownerId: OwnerId): readonly ActionIntent[];
   /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
   hasAny(): boolean;
+  /**
+   * Whether this device still holds the send with this key, whoever's; undefined when its storage
+   * cannot be read. A forgotten send is said to be gone only when this says false.
+   */
+  holds(sendKey: string): boolean | undefined;
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -229,7 +236,9 @@ export function createActionIntentStore(
 ): ActionIntentStore {
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
-  const memory = new Map<string, ActionIntent>();
+  const holds = (sendKey: string): boolean | undefined =>
+    storageHolds(storage, ACTION_INTENTS_STORAGE_KEY, sendKey);
+  const memory = createSendMemory<ActionIntent>(holds);
   /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
   const ownEntries = (ownerId: string): ActionIntent[] => {
     const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
@@ -245,7 +254,7 @@ export function createActionIntentStore(
         writeAll(storage, own);
       }
     }
-    for (const [key, held] of memory) if (held.ownerId !== ownerId) memory.delete(key);
+    memory.deleteWhere((held) => held.ownerId !== ownerId);
     return own;
   };
   const find = (subjectId: string, ownerId: OwnerId): ActionIntent | undefined => {
@@ -279,9 +288,9 @@ export function createActionIntentStore(
         payload: Object.freeze({ ...payload }),
         createdAt: now(),
       });
-      memory.set(subjectId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different subject survives
       writeAll(storage, [...ownEntries(ownerId).filter((i) => i.subjectId !== subjectId), intent]);
+      memory.keep(subjectId, intent);
       return { kind: 'intent', intent };
     },
     dropQueuedTap(subjectId: string): DroppedTap | undefined {
@@ -326,6 +335,7 @@ export function createActionIntentStore(
     hasAny() {
       return readAll(storage, now()).length > 0;
     },
+    holds,
   });
 }
 

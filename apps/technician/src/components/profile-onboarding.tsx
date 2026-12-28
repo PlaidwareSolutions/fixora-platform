@@ -20,6 +20,7 @@ import {
   settleStep,
   subjectOf,
 } from '../lib/profile-onboarding';
+import { stillStored } from '../lib/shown-send';
 import { type AccountRefusal, isAccountRefusal } from '../lib/refusal';
 import { StateView } from './state-view';
 
@@ -332,7 +333,11 @@ export function ProfileOnboarding({
         return;
       }
       const intent = beginStep(store, ownerId, action, id, version);
-      if (intent === undefined) return;
+      if (intent === undefined) {
+        // no owner known, or a newer screen has already sent a later step: the record is read again
+        onOwnerChanged?.();
+        return;
+      }
       sendingRef.current = true;
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out
@@ -344,6 +349,14 @@ export function ProfileOnboarding({
           stepRefusal(base, show, onOwnerChanged),
         );
         if (gate === undefined) return;
+        // forgotten or replaced in another tab while the person was read again: nothing is sent
+        if (
+          stillStored(store.get(intent.subjectId, ownerId), intent.idempotencyKey) === undefined
+        ) {
+          show({ base, sending: false });
+          onOwnerChanged?.();
+          return;
+        }
         onSend?.();
         show({ base, sending: true });
         const settled = settleStep(await sendStep(api, gate.session, id, intent));

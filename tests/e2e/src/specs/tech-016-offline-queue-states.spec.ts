@@ -313,6 +313,39 @@ test('the account refused by a replay, the finding forgotten, the next reading f
   expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
 });
 
+test('another tab forgot the queued finding and kept another one: "Forget it" on the old page removes nothing and shows that one', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const posts = findingPosts(page);
+  await mock(page);
+  await queuedOffline(page);
+  const other = 'abababab-0000-4000-8000-000000000001';
+  await page.evaluate(
+    ([key, id]) => {
+      const kept = JSON.parse(localStorage.getItem(key) ?? '{}') as {
+        operations: { payload: object }[];
+      };
+      const [first] = kept.operations;
+      if (first === undefined) throw new Error('expected a queued finding');
+      const operations = [
+        {
+          ...first,
+          operation_id: id,
+          payload: { ...first.payload, description: 'Written in the other tab.' },
+        },
+      ];
+      localStorage.setItem(key, JSON.stringify({ version: 1, operations }));
+    },
+    [QUEUE_KEY, other] as const,
+  );
+  await page.getByTestId('finding-forget').click();
+  await expect(page.locator('main')).toContainText('Written in the other tab.');
+  expect(await storedQueue(page)).toContain(other);
+  expect(posts).toEqual([]);
+});
+
 test('a second person signed in on the device never sees or sends the first person’s queued finding', async ({
   page,
   signInAs,

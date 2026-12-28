@@ -12,6 +12,9 @@ import {
   takesFocus,
 } from './job-offer-detail';
 
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
+
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 const offer = (over: Partial<DetailOffer> = {}): DetailOffer => ({
   id: 'o1',
@@ -86,6 +89,7 @@ describe('the offer detail states (FIX-TECH-003)', () => {
   it('review MAJOR-1: a stored response shown on opening is "not confirmed", offers the check, and takes no focus', () => {
     const detail: Detail = {
       phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
       offer: offer(),
       action: 'decline',
       initial: true,
@@ -94,7 +98,9 @@ describe('the offer detail states (FIX-TECH-003)', () => {
     expect(out).toContain('We could not confirm your decline');
     expect(out).toContain('Check with Fixora');
     expect(takesFocus(detail)).toBe(false);
-    expect(takesFocus({ phase: 'unconfirmed', offer: offer(), action: 'accept' })).toBe(true);
+    expect(
+      takesFocus({ phase: 'unconfirmed', sendKey: SHOWN_KEY, offer: offer(), action: 'accept' }),
+    ).toBe(true);
   });
 
   it('decline asks one confirmation with no reason and no text field', () => {
@@ -125,7 +131,12 @@ describe('the offer detail states (FIX-TECH-003)', () => {
   });
 
   it('unconfirmed says it is not final and offers the check with the same key', () => {
-    const out = html({ phase: 'unconfirmed', offer: offer(), action: 'accept' });
+    const out = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      offer: offer(),
+      action: 'accept',
+    });
     expect(out).toContain('We could not confirm your acceptance');
     expect(out).toContain('not final');
     expect(out).toContain('Check with Fixora');
@@ -275,7 +286,13 @@ describe('FIX-TECH-OWNER-BIND: the offer opened by another person shows nothing 
     const { stored, step } = loadedStep(store, offer(), owner);
     const detail: Detail =
       step.kind === 'unconfirmed' && stored !== undefined
-        ? { phase: 'unconfirmed', offer: offer(), action: stored.action, initial: true }
+        ? {
+            phase: 'unconfirmed',
+            sendKey: stored.idempotencyKey,
+            offer: offer(),
+            action: stored.action,
+            initial: true,
+          }
         : { phase: 'ready', offer: offer(), confirmingDecline: false };
     return { out: html(detail), stored };
   };

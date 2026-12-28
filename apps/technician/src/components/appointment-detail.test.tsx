@@ -16,6 +16,9 @@ import {
   takesFocus,
 } from './appointment-detail';
 
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
+
 const appt = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   id: 'a1',
   state: 'SCHEDULED',
@@ -128,7 +131,12 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const sending = html({ phase: 'sending', appointment: appt(), action: 'cancel' });
     expect(sending).toContain('It is not confirmed yet');
     expect(sending).not.toContain('Fixora confirmed it');
-    const lost = html({ phase: 'unconfirmed', appointment: appt(), action: 'reschedule' });
+    const lost = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      appointment: appt(),
+      action: 'reschedule',
+    });
     expect(lost).toContain('It is not final');
     expect(lost).toContain('Check with Fixora');
   });
@@ -178,9 +186,22 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(takesFocus(ready())).toBe(false);
     expect(takesFocus({ phase: 'sending', appointment: appt(), action: 'cancel' })).toBe(true);
     // in-session unconfirmed takes focus; the same state shown from a stored intent on first load does not
-    expect(takesFocus({ phase: 'unconfirmed', appointment: appt(), action: 'cancel' })).toBe(true);
     expect(
-      takesFocus({ phase: 'unconfirmed', appointment: appt(), action: 'cancel', initial: true }),
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        appointment: appt(),
+        action: 'cancel',
+      }),
+    ).toBe(true);
+    expect(
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        appointment: appt(),
+        action: 'cancel',
+        initial: true,
+      }),
     ).toBe(false);
     expect(
       announcementOf({
@@ -287,6 +308,7 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     // review MINOR-3c: the notice stays on the "not confirmed" state too
     const unconfirmed = html({
       phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
       appointment: appt(),
       action: 'cancel',
       initial: true,
@@ -314,7 +336,7 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     const states: Detail[] = [
       ready(appt({ allowed: ['MARK_EN_ROUTE'] })),
       { phase: 'sending', appointment: appt(), action: 'en_route' },
-      { phase: 'unconfirmed', appointment: appt(), action: 'arrived' },
+      { phase: 'unconfirmed', sendKey: SHOWN_KEY, appointment: appt(), action: 'arrived' },
       { phase: 'settled', appointment: appt(), settled: { kind: 'not_allowed' } },
       {
         phase: 'settled',
@@ -340,7 +362,12 @@ describe('en route, arrival and the maps hand-off (FIX-TECH-005)', () => {
     expect(announcementOf({ phase: 'sending', appointment: appt(), action: 'arrived' })).toContain(
       'arrival mark',
     );
-    const lost = html({ phase: 'unconfirmed', appointment: appt(), action: 'en_route' });
+    const lost = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      appointment: appt(),
+      action: 'en_route',
+    });
     expect(lost).toContain('en-route mark');
   });
 });
@@ -415,6 +442,7 @@ describe('FIX-TECH-016 Part 2: what the screen does on opening and on a tap (pur
     const store = createActionIntentStore(memoryStorage(wave4('a2', [cancel])), { now: () => 2 });
     expect(loadedDetail(appt({ id: 'a2' }), store, A)).toEqual({
       phase: 'unconfirmed',
+      sendKey: '33333333-3333-4333-8333-333333333333',
       appointment: appt({ id: 'a2' }),
       action: 'cancel',
       initial: true,
@@ -468,6 +496,7 @@ describe('FIX-TECH-OWNER-BIND: the appointment opened by another person shows an
     const detail = loadedDetail(appt(), store, A);
     expect(detail).toEqual({
       phase: 'unconfirmed',
+      sendKey: '33333333-3333-4333-8333-333333333333',
       appointment: appt(),
       action: 'en_route',
       initial: true,

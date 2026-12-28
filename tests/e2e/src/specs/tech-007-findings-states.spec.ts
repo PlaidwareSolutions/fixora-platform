@@ -10,6 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { expectOldScreenHarmless } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -447,6 +448,25 @@ test.describe('Findings (mocked states)', () => {
     await expect(tab.getByTestId('finding-result')).toContainText('Finding saved.');
     expect(tabPosts.map((p) => p.key)).toEqual([firstKey]);
     await tab.close();
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = findingPosts(page);
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.getByTestId('finding-sent-text'),
+      check: page.getByTestId('finding-check'),
+      forget: page.getByTestId('finding-forget'),
+    });
   });
 
   test('"Forget it on this device" removes the stored send and gives the text back to the form', async ({

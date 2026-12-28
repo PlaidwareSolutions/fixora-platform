@@ -2,6 +2,7 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
 import type { SessionController } from '@fixora/auth-client';
 
 import { type StorageLike, clearJobIntents, deviceStorage, isPlainRecord } from './job-intents';
+import { storageHolds } from './shown-send';
 
 /**
  * The offline mutation queue (FIX-TECH-016; Client Experience Standard sections 12 to 14; OD-W5-12
@@ -208,6 +209,8 @@ export function createOfflineQueue(
   /** The queue when storage is missing or refused a write. */
   let memory: OfflineOperation[] = [];
   let memoryOnly = storage === undefined;
+  /** The entries this tab saw in the storage: once gone from there, they were sent or forgotten. */
+  const seen = new Set<string>();
 
   const readRaw = (): string | null => {
     if (memoryOnly || storage === undefined) return null;
@@ -218,13 +221,29 @@ export function createOfflineQueue(
       return null;
     }
   };
-  const load = (): OfflineOperation[] =>
-    memoryOnly ? memory.filter((op) => operationOf(op) !== undefined) : parseAll(readRaw());
+  const load = (): OfflineOperation[] => {
+    const stored = memoryOnly ? undefined : parseAll(readRaw());
+    // asked again: a storage that refused the read just now leaves only the memory
+    if (stored !== undefined && !memoryOnly) {
+      for (const op of stored) seen.add(op.operation_id);
+      return stored;
+    }
+    return memory.filter(
+      (op) =>
+        operationOf(op) !== undefined &&
+        // another tab sent or forgot it: this tab's memory does not bring it back
+        !(
+          seen.has(op.operation_id) &&
+          storageHolds(storage, OFFLINE_QUEUE_STORAGE_KEY, op.operation_id) === false
+        ),
+    );
+  };
   const save = (operations: readonly OfflineOperation[]): void => {
     memory = [...operations];
     if (!memoryOnly && storage !== undefined) {
       try {
         storage.setItem(OFFLINE_QUEUE_STORAGE_KEY, serialise(operations));
+        for (const op of operations) seen.add(op.operation_id);
       } catch {
         // storage full or blocked: the queue lives in this tab's memory from now on
         memoryOnly = true;
@@ -296,7 +315,7 @@ export function createOfflineQueue(
       // also one of an operation type this build does not read (a later part of FIX-TECH-016 written
       // by a newer build in another tab), and a record that does not parse: the update hold must not
       // miss pending work because this build's parser cannot read it. Nothing here sends or reads it
-      if (memoryOnly) return memory.length > 0;
+      if (memoryOnly) return load().length > 0;
       const raw = readRaw();
       if (raw === null || raw === '') return false;
       try {

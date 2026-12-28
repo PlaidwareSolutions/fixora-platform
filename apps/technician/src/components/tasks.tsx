@@ -35,6 +35,7 @@ import {
   sendTask,
   settleTask,
 } from '../lib/tasks';
+import { stillStored, storedOutcome } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { type TextProblem, textProblem } from '../lib/text-bound';
@@ -610,6 +611,13 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  /** The send on the page is not the stored one any more: what is stored now is shown, nothing is sent. */
+  const showStored = useCallback(() => {
+    const now = held();
+    announce(now === undefined ? undefined : { kind: 'pending', intent: now });
+    reread();
+  }, [announce, held, reread]);
+
   /**
    * A send heard that the account is refused: nothing of the job stays on the page, and a read still
    * out brings nothing back. The stored send and the words typed are kept.
@@ -626,76 +634,83 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
   );
 
   /** Sends the stored intent; the screen only ever shows what the server answered. */
-  const run = useCallback(async () => {
-    const intent = held();
-    if (intent === undefined || sendingRef.current) return;
-    sendingRef.current = true;
-    announce({ kind: 'sending' });
-    try {
-      // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
-      const refusal = jobSendRefusal({
-        clearOutcome: () => {
-          if (mounted.current) setOutcome(undefined);
-        },
-        forget: () => {
-          if (!mounted.current) return;
-          setDraft(EMPTY_DRAFT);
-          setOutcome(undefined);
-          setProblem(undefined);
-        },
-        show: (next) => {
-          if (!mounted.current) return;
-          if (next.phase === 'error' && isAccountRefusal(next.state)) {
-            refused(next);
-            return;
-          }
-          setScreen(next);
-          setRefreshing(false);
-        },
-        reload: () => {
-          if (mounted.current) setAttempt((n) => n + 1);
-        },
-      });
-      // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
-      // anyone else (or no answer) and nothing is sent
-      const allowed = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        refusal,
-      );
-      if (allowed === undefined) return;
-      const outcomeOf = await sendTask(api, allowed.session, intent);
-      const settled = settleTask(outcomeOf);
-      // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
-      if (allowed.stopped()) return;
-      const heard = accountRefusalOf(outcomeOf);
-      if (heard !== undefined) refused(heard);
-      if (resolvesTask(settled)) store.resolve(requestId, intent.idempotencyKey);
-      if (!resolvesTask(settled)) {
-        announce({
-          kind: 'pending',
-          intent,
-          ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
-          ...(settled.kind === 'failed' ? { reference: settled.reference } : {}),
+  const run = useCallback(
+    async (intent: TaskIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      announce({ kind: 'sending' });
+      try {
+        // G-OWNER-BIND-2: what a send stopped by the owner check does (lib/owner.ts)
+        const refusal = jobSendRefusal({
+          clearOutcome: () => {
+            if (mounted.current) setOutcome(undefined);
+          },
+          forget: () => {
+            if (!mounted.current) return;
+            setDraft(EMPTY_DRAFT);
+            setOutcome(undefined);
+            setProblem(undefined);
+          },
+          show: (next) => {
+            if (!mounted.current) return;
+            if (next.phase === 'error' && isAccountRefusal(next.state)) {
+              refused(next);
+              return;
+            }
+            setScreen(next);
+            setRefreshing(false);
+          },
+          reload: () => {
+            if (mounted.current) setAttempt((n) => n + 1);
+          },
         });
-        return;
+        // G-OWNER-BIND-2: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const allowed = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          refusal,
+        );
+        if (allowed === undefined) return;
+        // forgotten or replaced in another tab while the person was read again: nothing is sent
+        if (stillStored(held(), intent.idempotencyKey) === undefined) {
+          showStored();
+          return;
+        }
+        const outcomeOf = await sendTask(api, allowed.session, intent);
+        const settled = settleTask(outcomeOf);
+        // G-OWNER-BIND-2: a retry dropped after a renewal to someone else: nothing more is done here
+        if (allowed.stopped()) return;
+        const heard = accountRefusalOf(outcomeOf);
+        if (heard !== undefined) refused(heard);
+        if (resolvesTask(settled)) store.resolve(requestId, intent.idempotencyKey);
+        if (!resolvesTask(settled)) {
+          announce({
+            kind: 'pending',
+            intent,
+            ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
+            ...(settled.kind === 'failed' ? { reference: settled.reference } : {}),
+          });
+          return;
+        }
+        if (settled.kind === 'saved') {
+          reporter.report({ kind: 'funnel', name: 'work_task_recorded', route });
+          if (mounted.current) setDraft(EMPTY_DRAFT);
+        } else if (isTaskRefusal(settled) && mounted.current) {
+          // a refusal loses no words: what was sent is what is kept, unless the person typed since
+          const sent = intent.body.description;
+          setDraft((current) => (isEmptyDraft(current) ? sent : current));
+        }
+        announce({ kind: 'settled', settled });
+        if (heard === undefined) reread();
+      } finally {
+        sendingRef.current = false;
       }
-      if (settled.kind === 'saved') {
-        reporter.report({ kind: 'funnel', name: 'work_task_recorded', route });
-        if (mounted.current) setDraft(EMPTY_DRAFT);
-      } else if (isTaskRefusal(settled) && mounted.current) {
-        // a refusal loses no words: what was sent is what is kept, unless the person typed since
-        const sent = intent.body.description;
-        setDraft((current) => (isEmptyDraft(current) ? sent : current));
-      }
-      announce({ kind: 'settled', settled });
-      if (heard === undefined) reread();
-    } finally {
-      sendingRef.current = false;
-    }
-  }, [api, bound, reporter, requestId, store, announce, held, refused, reread]);
+    },
+    [api, bound, reporter, requestId, store, announce, held, refused, reread, showStored],
+  );
 
   useEffect(() => {
     const token = gate.begin();
@@ -748,11 +763,7 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
       ownerRef.current = owner;
       // a stored send is shown first (never resent by itself)
       const still = store.get(requestId, owner);
-      if (still !== undefined && !sendingRef.current) {
-        setOutcome((current) =>
-          current?.kind === 'pending' ? current : { kind: 'pending', intent: still, initial: true },
-        );
-      }
+      if (!sendingRef.current) setOutcome((current) => storedOutcome(current, still));
       if (found.data.kind === 'absent') {
         viewRef.current = undefined;
         apply({ phase: 'absent' });
@@ -787,6 +798,9 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
   useEffect(() => {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
+
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = outcome?.kind === 'pending' ? outcome.intent.idempotencyKey : undefined;
 
   const handlers: TasksHandlers = {
     edit: (next) => {
@@ -824,19 +838,24 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
         if (other !== undefined) announce({ kind: 'pending', intent: other });
         return;
       }
-      void run();
+      void run(begun.intent);
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (held() !== undefined) void run();
-      else reread();
+      const mine = stillStored(held(), shownKey);
+      if (mine !== undefined) void run(mine);
+      else showStored();
     },
     // the person may drop their own stored send; it undoes nothing on the server
     forget: () => {
       unsent.release();
-      const mine = held();
-      if (mine !== undefined) store.resolve(requestId, mine.idempotencyKey);
-      if (mine !== undefined && isEmptyDraft(draft)) setDraft(mine.body.description);
+      const mine = stillStored(held(), shownKey);
+      if (mine === undefined) {
+        showStored();
+        return;
+      }
+      store.resolve(requestId, mine.idempotencyKey);
+      if (isEmptyDraft(draft)) setDraft(mine.body.description);
       announce(undefined);
       reread();
     },

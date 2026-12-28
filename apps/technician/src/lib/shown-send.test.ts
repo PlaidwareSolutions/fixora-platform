@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+
+import { createActionIntentStore } from './action-intents';
+import { createFindingIntentStore } from './finding-intents';
+import { createIntentStore } from './pending-intents';
+import { beginStep } from './profile-onboarding';
+import { stillStored, storedOutcome } from './shown-send';
+
+const A = 'user-a';
+const REQUEST = '99999999-9999-4999-8999-999999999999';
+const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
+const TECH = 'abcdef12-3333-4333-8333-333333333333';
+const BODY = {
+  expected_version: 3,
+  description: 'A worn valve.',
+  observed_at: '2030-01-05T15:00:00.000Z',
+  supersedes_finding_id: null,
+};
+
+/** One device: what every tab of the browser reads and writes. */
+function device() {
+  const values = new Map<string, string>();
+  const state = { refusesWrites: false, unreadable: false };
+  return {
+    state,
+    getItem: (key: string) => {
+      if (state.unreadable) throw new Error('SecurityError');
+      return values.get(key) ?? null;
+    },
+    setItem: (key: string, value: string) => {
+      if (state.refusesWrites) throw new Error('QuotaExceededError');
+      values.set(key, value);
+    },
+  };
+}
+let made = 0;
+const options = {
+  now: () => 1000,
+  generateId: () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((made += 1)).padStart(12, '0')}`,
+};
+
+/** The three stores, each as one tab sees it: begin a send, read it, forget it. */
+const STORES = {
+  offers: (storage: ReturnType<typeof device>) => {
+    const store = createIntentStore(storage, options);
+    return {
+      begin: () => store.begin('offer-1', A, 'accept')?.idempotencyKey,
+      get: () => store.get('offer-1', A)?.idempotencyKey,
+      forget: (key: string) => {
+        store.resolve('offer-1', A, key);
+      },
+    };
+  },
+  visits: (storage: ReturnType<typeof device>) => {
+    const store = createActionIntentStore(storage, options);
+    return {
+      begin: () => {
+        const begun = store.begin('visit-1', A, 'cancel', {});
+        return begun.kind === 'intent' ? begun.intent.idempotencyKey : undefined;
+      },
+      get: () => store.get('visit-1', A)?.idempotencyKey,
+      forget: (key: string) => {
+        store.resolve('visit-1', A, key);
+      },
+    };
+  },
+  jobs: (storage: ReturnType<typeof device>) => {
+    const store = createFindingIntentStore(storage, options);
+    return {
+      begin: () => {
+        const begun = store.begin(REQUEST, A, WORK_ORDER, 'record', BODY);
+        return begun.kind === 'intent' ? begun.intent.idempotencyKey : undefined;
+      },
+      get: () => store.get(REQUEST, A)?.idempotencyKey,
+      forget: (key: string) => {
+        store.resolve(REQUEST, key);
+      },
+    };
+  },
+};
+
+describe.each(Object.entries(STORES))('two tabs of one device: %s', (_name, open) => {
+  it('a send forgotten in the other tab does not come back from this tab’s memory', () => {
+    const storage = device();
+    const [one, two] = [open(storage), open(storage)];
+    const key = one.begin() ?? '';
+    expect(two.get()).toBe(key);
+    two.forget(key);
+    expect(one.get()).toBeUndefined();
+    // something new is a new send
+    expect(one.begin()).not.toBe(key);
+  });
+
+  it('an older send does not come back once the one that replaced it was answered', () => {
+    const storage = device();
+    const [one, two] = [open(storage), open(storage)];
+    two.forget(one.begin() ?? '');
+    const second = two.begin() ?? '';
+    expect(one.get()).toBe(second);
+    two.forget(second);
+    expect(one.get()).toBeUndefined();
+  });
+
+  it('a send the device refused to keep lives in this tab’s memory', () => {
+    const storage = device();
+    storage.state.refusesWrites = true;
+    const one = open(storage);
+    const key = one.begin();
+    expect(key).toBeDefined();
+    expect(one.get()).toBe(key);
+    storage.state.refusesWrites = false;
+    expect(one.get()).toBe(key);
+  });
+
+  it('a kept send is not lost while the storage cannot be read: the same key is used again', () => {
+    const storage = device();
+    const one = open(storage);
+    const key = one.begin();
+    storage.state.unreadable = true;
+    expect(one.get()).toBe(key);
+    expect(one.begin()).toBe(key);
+  });
+});
+
+describe('a button means the send its screen shows', () => {
+  const one = { idempotencyKey: 'one' };
+  it('only the send shown is sent or removed', () => {
+    expect(stillStored(one, 'one')).toBe(one);
+    expect(stillStored(one, 'two')).toBeUndefined();
+    expect(stillStored(one, undefined)).toBeUndefined();
+    expect(stillStored(undefined, 'one')).toBeUndefined();
+  });
+
+  it('after a new read the page shows the stored send, never one replaced or forgotten elsewhere', () => {
+    const shown = { kind: 'pending' as const, intent: one, notTaken: true };
+    const two = { idempotencyKey: 'two' };
+    expect(storedOutcome(shown, one)).toBe(shown);
+    expect(storedOutcome(shown, two)).toEqual({ kind: 'pending', intent: two, initial: true });
+    expect(storedOutcome(shown, undefined)).toBeUndefined();
+    const settled = { kind: 'settled' as const };
+    expect(storedOutcome(settled, undefined)).toBe(settled);
+  });
+
+  it('an old profile screen neither drops nor replaces the step a newer screen has sent', () => {
+    const store = createActionIntentStore(device(), options);
+    const newer = beginStep(store, A, 'profile_submit', TECH, 4);
+    expect(beginStep(store, A, 'profile_submit', TECH, 3)).toBeUndefined();
+    expect(store.get(`profile_submit:${TECH}`, A)).toEqual(newer);
+    // the other way round, the step of an earlier version is over and makes room
+    expect(beginStep(store, A, 'profile_submit', TECH, 5)?.payload).toEqual({
+      expected_version: 5,
+    });
+  });
+});

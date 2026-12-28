@@ -7,6 +7,9 @@ import type { Offer, ScheduleSettled } from '../lib/visit-time';
 import { UTC_ZONE, zoneOf } from '../lib/zoned-time';
 import { type Visit, VisitBody, announcementOf, takesFocus } from './visit-time';
 
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
+
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const APPT = '77777777-7777-4777-8777-777777777777';
 const CHICAGO = zoneOf('America/Chicago');
@@ -155,12 +158,19 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
   it('sending, not confirmed and not taken show the window sent, in the zone; an orphaned send can be forgotten', () => {
     const sent = { startsAt: '2030-01-05T15:00:00.000Z', endsAt: '2030-01-05T17:00:00.000Z' };
     expect(html({ phase: 'sending', zone: CHICAGO, sent })).toContain('It is not confirmed yet');
-    const unknown = html({ phase: 'unconfirmed', job: job(), zone: CHICAGO, sent });
+    const unknown = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      job: job(),
+      zone: CHICAGO,
+      sent,
+    });
     expect(unknown.replace(/<[^>]+>/g, '')).toContain('Sat, Jan 5, 9:00 AM to 11:00 AM CST');
     expect(unknown).toContain('may or may not have received it');
     expect(unknown).not.toContain('visit-forget');
     const notTaken = html({
       phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
       job: job(),
       zone: CHICAGO,
       sent,
@@ -168,7 +178,13 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     });
     expect(notTaken).toContain('so it was not set');
     expect(notTaken).not.toContain('may or may not');
-    const orphan = html({ phase: 'unconfirmed', job: undefined, zone: UTC_ZONE, sent });
+    const orphan = html({
+      phase: 'unconfirmed',
+      sendKey: SHOWN_KEY,
+      job: undefined,
+      zone: UTC_ZONE,
+      sent,
+    });
     expect(orphan).toContain('data-testid="visit-forget"');
     expect(orphan).toContain('does not undo anything');
   });
@@ -253,15 +269,31 @@ describe('announcements and focus', () => {
       'not confirmed yet',
     );
     expect(
-      announcementOf({ phase: 'unconfirmed', job: job(), zone: UTC_ZONE, sent, notTaken: true }),
+      announcementOf({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        job: job(),
+        zone: UTC_ZONE,
+        sent,
+        notTaken: true,
+      }),
     ).toContain('It was not set');
     expect(announcementOf(form({ notice: { kind: 'overlap' } }))).toBe(
       'That window overlaps another appointment',
     );
     expect(
-      takesFocus({ phase: 'unconfirmed', job: job(), zone: UTC_ZONE, sent, initial: true }),
+      takesFocus({
+        phase: 'unconfirmed',
+        sendKey: SHOWN_KEY,
+        job: job(),
+        zone: UTC_ZONE,
+        sent,
+        initial: true,
+      }),
     ).toBe(false);
-    expect(takesFocus({ phase: 'unconfirmed', job: job(), zone: UTC_ZONE, sent })).toBe(true);
+    expect(
+      takesFocus({ phase: 'unconfirmed', sendKey: SHOWN_KEY, job: job(), zone: UTC_ZONE, sent }),
+    ).toBe(true);
     expect(takesFocus(form())).toBe(false);
     expect(takesFocus(form({ notice: { kind: 'window_past' } }))).toBe(true);
   });

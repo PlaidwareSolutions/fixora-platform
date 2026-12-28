@@ -10,6 +10,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { expectOldScreenHarmless } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -644,6 +645,31 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     expect(await storedIntents(page)).toEqual([]);
   });
 
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    await mock(page, {
+      one: (route) => answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+      cancel: (route) => route.abort('failed'),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('cancel').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('send-cancel').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.locator('[data-state="unconfirmed"]'),
+      check: page.getByTestId('check'),
+    });
+    // nothing waits any more: the visit is as the server says, and can be cancelled anew
+    await expect(page.getByTestId('cancel')).toBeVisible();
+  });
+
   test('a reload with an unresolved intent shows "not confirmed" and sends nothing by itself', async ({
     page,
     signInAs,
@@ -1247,6 +1273,27 @@ test.describe('the availability editor (OD-W4-11)', () => {
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(new Set(posts.map((p) => p.body)).size).toBe(1);
     expect(posts.length).toBeGreaterThanOrEqual(4);
+  });
+
+  test('availability: another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    await mock(page, { availabilitySet: (route) => route.abort('failed') });
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 1 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 1 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.locator('[data-state="unconfirmed"]'),
+      check: page.getByTestId('check'),
+    });
   });
 
   test('a half-filled row is not sent; a refusal reads neutrally and keeps what was typed; a conflict loads the server list', async ({

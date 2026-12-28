@@ -4,7 +4,11 @@ import { type ClientState, classifyFailure, createCorrelation } from '@fixora/ap
 import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
+import {
+  type ActionIntent,
+  type ActionIntentStore,
+  deviceActionIntentStore,
+} from '../lib/action-intents';
 import { useMountBinding, useServices } from '../lib/app-context';
 import { loadAppointments } from '../lib/appointments';
 import { loadOwner, ownerAllows } from '../lib/owner';
@@ -30,6 +34,7 @@ import {
 import { useAhead } from '../lib/use-ahead';
 import { type Zone, UTC_ZONE, clockIn, dayIn, zoneOf } from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
+import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
@@ -72,6 +77,8 @@ export type Visit =
   | { readonly phase: 'sending'; readonly zone: Zone; readonly sent: SentWindow }
   | {
       readonly phase: 'unconfirmed';
+      /** The key of the send this screen shows: Check means that one, never another stored since. */
+      readonly sendKey: string;
       /** Absent when the job is no longer listed (review 5b). */
       readonly job: JobView | undefined;
       readonly zone: Zone;
@@ -949,86 +956,101 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
   }, []);
 
   /** Sends the stored intent; the screen only ever shows what the server answered. */
-  const run = useCallback(async () => {
-    const intent = store.get(requestId, ownerRef.current);
-    if (intent?.action !== 'schedule' || sendingRef.current) return;
-    sendingRef.current = true;
-    const zone = zoneRef.current;
-    const sent = sentOf(intent.payload);
-    try {
-      // review MINOR-1: the person signed in is read again right before the stored key goes out;
-      // anyone else (or no answer) and nothing is sent
-      const gate = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        {
-          failed: (failure) => {
-            show({
-              phase: 'error',
-              state: classifyFailure(failure),
-              reference: failure.correlationId,
-            });
+  const run = useCallback(
+    async (intent: ActionIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      const zone = zoneRef.current;
+      const sent = sentOf(intent.payload);
+      try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out;
+        // anyone else (or no answer) and nothing is sent
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          {
+            failed: (failure) => {
+              show({
+                phase: 'error',
+                state: classifyFailure(failure),
+                reference: failure.correlationId,
+              });
+            },
+            other: (ownerId) => {
+              ownerRef.current = ownerId;
+              show({ phase: 'loading' });
+              setAttempt((n) => n + 1);
+            },
           },
-          other: (ownerId) => {
-            ownerRef.current = ownerId;
-            show({ phase: 'loading' });
-            setAttempt((n) => n + 1);
-          },
-        },
-      );
-      if (gate === undefined) return;
-      show({ phase: 'sending', zone, sent });
-      const settled = settleSchedule(await sendSchedule(api, gate.session, requestId, intent));
-      // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
-      if (gate.stopped()) return;
-      if (resolvesSchedule(settled))
-        store.resolve(requestId, ownerRef.current, intent.idempotencyKey);
-      if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
-        show({
-          phase: 'unconfirmed',
-          job: jobRef.current,
-          zone,
-          sent,
-          ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
-        });
-        return;
+        );
+        if (gate === undefined) return;
+        // forgotten or replaced in another tab while the person was read again: nothing is sent
+        if (
+          stillStored(store.get(requestId, intent.ownerId), intent.idempotencyKey) === undefined
+        ) {
+          show({ phase: 'loading' });
+          setAttempt((n) => n + 1);
+          return;
+        }
+        show({ phase: 'sending', zone, sent });
+        const settled = settleSchedule(await sendSchedule(api, gate.session, requestId, intent));
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
+        if (resolvesSchedule(settled))
+          store.resolve(requestId, ownerRef.current, intent.idempotencyKey);
+        if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
+          show({
+            phase: 'unconfirmed',
+            sendKey: intent.idempotencyKey,
+            job: jobRef.current,
+            zone,
+            sent,
+            ...(settled.kind === 'not_delivered' ? { notTaken: true } : {}),
+          });
+          return;
+        }
+        if (settled.kind === 'scheduled') {
+          reporter.report({ kind: 'funnel', name: 'visit_time_confirmed', route });
+        }
+        if (
+          refusalIsForTheJob(
+            settled,
+            sentMinutesOf(intent.payload),
+            jobRef.current?.arrivalMinutes ?? null,
+          )
+        ) {
+          // review M1: no other start can cure it: say so, never loop back to the same choice
+          show({ phase: 'settled', zone, settled, forJob: true });
+          return;
+        }
+        if (isWindowRefusal(settled)) {
+          // review 4: the job and the server's lists are read again and the person chooses again
+          noticeRef.current = settled;
+          setAttempt((n) => n + 1);
+          return;
+        }
+        if (settled.kind === 'changed') {
+          // the server's list decides what is shown now, never a guess
+          const again = await findMyJob(api, requestId, createCorrelation().correlationId);
+          // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+          if (!gate.current()) return;
+          const reread = again.ok
+            ? again.data.kind === 'found'
+              ? again.data.job
+              : null
+            : undefined;
+          show({ phase: 'settled', zone, settled, reread });
+          return;
+        }
+        show({ phase: 'settled', zone, settled });
+      } finally {
+        sendingRef.current = false;
       }
-      if (settled.kind === 'scheduled') {
-        reporter.report({ kind: 'funnel', name: 'visit_time_confirmed', route });
-      }
-      if (
-        refusalIsForTheJob(
-          settled,
-          sentMinutesOf(intent.payload),
-          jobRef.current?.arrivalMinutes ?? null,
-        )
-      ) {
-        // review M1: no other start can cure it: say so, never loop back to the same choice
-        show({ phase: 'settled', zone, settled, forJob: true });
-        return;
-      }
-      if (isWindowRefusal(settled)) {
-        // review 4: the job and the server's lists are read again and the person chooses again
-        noticeRef.current = settled;
-        setAttempt((n) => n + 1);
-        return;
-      }
-      if (settled.kind === 'changed') {
-        // the server's list decides what is shown now, never a guess
-        const again = await findMyJob(api, requestId, createCorrelation().correlationId);
-        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
-        if (!gate.current()) return;
-        const reread = again.ok ? (again.data.kind === 'found' ? again.data.job : null) : undefined;
-        show({ phase: 'settled', zone, settled, reread });
-        return;
-      }
-      show({ phase: 'settled', zone, settled });
-    } finally {
-      sendingRef.current = false;
-    }
-  }, [api, bound, reporter, requestId, show, store]);
+    },
+    [api, bound, reporter, requestId, show, store],
+  );
 
   // load: the job from the caller's own list, a stored intent first (never resent by itself), then availability
   useEffect(() => {
@@ -1070,7 +1092,14 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       // a stored send is shown first, even when the job is no longer listed (review 5b)
       const stored = store.get(requestId, owner.data);
       if (stored?.action === 'schedule') {
-        show({ phase: 'unconfirmed', job, zone, sent: sentOf(stored.payload), initial: true });
+        show({
+          phase: 'unconfirmed',
+          sendKey: stored.idempotencyKey,
+          job,
+          zone,
+          sent: sentOf(stored.payload),
+          initial: true,
+        });
         return;
       }
       if (found.data.kind === 'not_reached') {
@@ -1148,6 +1177,9 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     if (focusKey !== '') focusRef.current?.focus();
   }, [focusKey]);
 
+  /** The send the page shows: its buttons mean that one, never another stored since. */
+  const shownKey = visit.phase === 'unconfirmed' ? visit.sendKey : undefined;
+
   const handlers: VisitHandlers = {
     submit: (payload) => {
       if (jobRef.current === undefined || sendingRef.current) return;
@@ -1157,16 +1189,17 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         if (form !== undefined) show({ ...form, blocked: true });
         return;
       }
-      void run();
+      void run(begun.intent);
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (store.get(requestId, ownerRef.current)?.action === 'schedule') void run();
+      const stored = stillStored(store.get(requestId, ownerRef.current), shownKey);
+      if (stored?.action === 'schedule') void run(stored);
       else setAttempt((n) => n + 1);
     },
     // review 5b: the person may drop a send whose job is gone; it undoes nothing on the server
     forget: () => {
-      store.resolve(requestId, ownerRef.current);
+      if (shownKey !== undefined) store.resolve(requestId, ownerRef.current, shownKey);
       show({ phase: 'loading' });
       setAttempt((n) => n + 1);
     },

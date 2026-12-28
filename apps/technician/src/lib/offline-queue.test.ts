@@ -279,6 +279,30 @@ describe('one unresolved operation per job (D-5) and its answers', () => {
     expect(heard).toBe(2);
   });
 
+  it('a device that refuses writes: what another tab sent or forgot does not come back from memory', () => {
+    const storage = memoryStorage();
+    let refuses = false;
+    const full = {
+      ...storage,
+      setItem: (key: string, next: string) => {
+        if (refuses) throw new Error('QuotaExceededError');
+        storage.setItem(key, next);
+      },
+    };
+    const generateId = ids();
+    const one = createOfflineQueue(full, { now: () => T0, generateId });
+    const two = createOfflineQueue(storage, { now: () => T0, generateId });
+    const first = one.enqueue(input());
+    refuses = true;
+    const second = one.enqueue(input({ subjectId: OTHER_REQUEST }));
+    if (first.kind !== 'queued' || second.kind !== 'queued') throw new Error('expected two');
+    expect(one.list(A)).toHaveLength(2);
+    two.remove(first.operation.operation_id);
+    // the one the device never kept stays: it is nowhere else
+    expect(one.list(A)).toEqual([second.operation]);
+    expect(one.hasAny()).toBe(true);
+  });
+
   it('with no storage the queue lives in memory and still keeps its rules', () => {
     const queue = createOfflineQueue(undefined, { now: () => T0, generateId: ids() });
     expect(queue.enqueue(input()).kind).toBe('queued');

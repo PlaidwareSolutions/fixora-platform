@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { expectOldScreenHarmless } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -446,6 +447,24 @@ test.describe('Set the visit time (mocked states)', () => {
     expect(posts).toEqual([]);
     const stored = await page.evaluate((key) => localStorage.getItem(key), INTENTS_KEY);
     expect(stored).toContain(REQUEST);
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = schedulePosts(page);
+    await mock(page, { schedule: (route) => route.abort('connectionreset') });
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.locator('[data-state="visit_unconfirmed"]'),
+      check: page.getByTestId('visit-check'),
+    });
   });
 
   test('a reload with an unresolved intent shows "not confirmed" and sends nothing by itself', async ({

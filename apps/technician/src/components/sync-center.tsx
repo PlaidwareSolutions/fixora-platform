@@ -81,6 +81,8 @@ export type SendState =
   | 'not_sent'
   | 'removed'
   | 'forgotten'
+  /** The device refused the removal (or cannot be read): the send is still kept. */
+  | 'not_forgotten'
   | undefined;
 
 export interface SyncHandlers {
@@ -589,7 +591,8 @@ export function toldText(told: SendState): string {
   )
     return resultText(told);
   if (told === 'offline') return 'This device is offline, so nothing was sent.';
-  if (told === 'removed' || told === 'forgotten') return resultText(told);
+  if (told === 'removed' || told === 'forgotten' || told === 'not_forgotten')
+    return resultText(told);
   return '';
 }
 
@@ -607,6 +610,8 @@ export function resultText(told: SendState): string {
   if (told === 'removed') return 'Removed from this list.';
   if (told === 'forgotten')
     return 'Forgotten on this device. If Fixora already took it, it stays done.';
+  if (told === 'not_forgotten')
+    return 'This device did not let the app remove it, so it is still kept here. Nothing was sent. Try again, or free some space on this device first.';
   return '';
 }
 
@@ -859,10 +864,11 @@ export function SyncCenterScreen() {
     forget: (key) => {
       setConfirming(undefined);
       const ownerId = ownerRef.current;
-      if (typeof ownerId === 'string' && forgetUnconfirmed(stores, ownerId, key))
+      const now = typeof ownerId === 'string' ? forgetUnconfirmed(stores, ownerId, key) : 'kept';
+      if (now === 'forgotten')
         reporter.report({ kind: 'funnel', name: 'sync_unconfirmed_forgotten', route: ROUTE });
-      // also when another tab had already got its answer: either way this device keeps it no more
-      setTold('forgotten');
+      // `gone`: another tab had already got its answer; either way this device keeps it no more
+      setTold(now === 'kept' ? 'not_forgotten' : 'forgotten');
       setActed((n) => n + 1);
       refresh();
     },

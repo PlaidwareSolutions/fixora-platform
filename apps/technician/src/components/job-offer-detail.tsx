@@ -36,6 +36,7 @@ import { isReadRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import { OfferCard, when, windowText } from './job-offers';
+import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { Sheet } from './sheet';
@@ -62,6 +63,8 @@ export type Detail =
   | { readonly phase: 'sending'; readonly offer: DetailOffer; readonly action: OfferAction }
   | {
       readonly phase: 'unconfirmed';
+      /** The key of the send this screen shows: Check means that one, never another stored since. */
+      readonly sendKey: string;
       readonly offer: DetailOffer;
       readonly action: OfferAction;
       /** Shown from a stored response on opening (review MAJOR-1): it does not take focus. */
@@ -637,6 +640,13 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           },
         );
         if (gate === undefined) return;
+        // forgotten or replaced in another tab while the offer or the person was read: nothing is
+        // sent, and the screen is read again
+        if (stillStored(store.get(offer.id, intent.ownerId), intent.idempotencyKey) === undefined) {
+          show({ phase: 'loading' });
+          setAttempt((n) => n + 1);
+          return;
+        }
         show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'
@@ -663,7 +673,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         } else if (settled.kind === 'declined') {
           reporter.report({ kind: 'funnel', name: 'job_offer_decline_confirmed', route });
         }
-        if (settled.kind === 'unconfirmed') show({ phase: 'unconfirmed', offer, action });
+        if (settled.kind === 'unconfirmed')
+          show({ phase: 'unconfirmed', sendKey: intent.idempotencyKey, offer, action });
         else show({ phase: 'settled', offer, settled });
       } finally {
         sendingRef.current = false;
@@ -731,16 +742,22 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       // person's "Check with Fixora" sends it, after the offer is read again
       const { stored, step } = loadedStep(store, offer, owner.data);
       if (step.kind === 'unconfirmed' && stored !== undefined) {
-        show({ phase: 'unconfirmed', offer, action: stored.action, initial: true });
+        show({
+          phase: 'unconfirmed',
+          sendKey: stored.idempotencyKey,
+          offer,
+          action: stored.action,
+          initial: true,
+        });
         return;
       }
       if (step.kind === 'confirm_declined') {
-        store.resolve(offer.id, owner.data);
+        store.resolve(offer.id, owner.data, stored?.idempotencyKey);
         show({ phase: 'settled', offer, settled: { kind: 'declined' } });
         return;
       }
       if (step.kind === 'confirm_accepted' || step.kind === 'clear') {
-        store.resolve(offer.id, owner.data);
+        store.resolve(offer.id, owner.data, stored?.idempotencyKey);
       }
       if (offer.state === 'OFFERED') {
         show({ phase: 'ready', offer, confirmingDecline: false });
@@ -832,7 +849,11 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     check: () => {
       if (checkingRef.current) return;
       const offer = offerRef.current;
-      const stored = offer === undefined ? undefined : store.get(offer.id, ownerRef.current);
+      const shownKey = detail.phase === 'unconfirmed' ? detail.sendKey : undefined;
+      const stored =
+        offer === undefined
+          ? undefined
+          : stillStored(store.get(offer.id, ownerRef.current), shownKey);
       if (offer === undefined || stored === undefined || sendingRef.current) {
         setAttempt((n) => n + 1);
         return;
@@ -855,7 +876,12 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
             return;
           }
           // nothing was sent; the stored response stays for the next tap
-          show({ phase: 'unconfirmed', offer, action: stored.action });
+          show({
+            phase: 'unconfirmed',
+            sendKey: stored.idempotencyKey,
+            offer,
+            action: stored.action,
+          });
           return;
         }
         offerRef.current = again.data;
@@ -864,7 +890,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           await run(again.data, stored.action, stored);
           return;
         }
-        store.resolve(offer.id, ownerRef.current);
+        store.resolve(offer.id, ownerRef.current, stored.idempotencyKey);
         if (step.kind === 'confirm_declined') {
           show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
         } else if (step.kind === 'confirm_accepted') {

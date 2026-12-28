@@ -1,0 +1,89 @@
+/**
+ * Two rules of every store that keeps an unresolved send on this device, when the app is open in more
+ * than one tab (or an old screen is still on the page):
+ * - a button on a screen means the send that screen shows. What is stored for the same subject may be
+ *   another one by then (forgotten elsewhere, then something else was sent), and it is never sent or
+ *   removed in its place;
+ * - a send the device kept and no longer holds was answered or forgotten elsewhere. The copy in this
+ *   tab's memory does not bring it back. A send the device never kept lives in memory only.
+ */
+interface Send {
+  readonly idempotencyKey: string;
+}
+
+/** The stored send, only when it is the one shown (or begun); otherwise nothing is sent or removed. */
+export function stillStored<T extends Send>(
+  stored: T | undefined,
+  shownKey: string | undefined,
+): T | undefined {
+  return stored !== undefined && stored.idempotencyKey === shownKey ? stored : undefined;
+}
+
+/** Whether the device's storage holds a send; undefined when it cannot be read, so nothing is known. */
+export function storageHolds(
+  storage: { getItem(key: string): string | null } | undefined,
+  storageKey: string,
+  sendKey: string,
+): boolean | undefined {
+  if (storage === undefined) return false;
+  try {
+    return storage.getItem(storageKey)?.includes(sendKey) ?? false;
+  } catch {
+    return undefined;
+  }
+}
+
+/** This tab's copies of the sends it began, one per subject. */
+export interface SendMemory<T extends Send> {
+  /** Keeps a send just begun, after the device was asked to store it. */
+  keep(subject: string, send: T): void;
+  /** The copy, unless the device kept that send and no longer holds it. */
+  get(subject: string): T | undefined;
+  delete(subject: string): void;
+  /** Deletes every copy that is not wanted. */
+  deleteWhere(unwanted: (send: T) => boolean): void;
+}
+
+export function createSendMemory<T extends Send>(
+  holds: (sendKey: string) => boolean | undefined,
+): SendMemory<T> {
+  const copies = new Map<string, { readonly send: T; readonly stored: boolean }>();
+  return Object.freeze({
+    keep(subject: string, send: T) {
+      copies.set(subject, { send, stored: holds(send.idempotencyKey) === true });
+    },
+    get(subject: string) {
+      const copy = copies.get(subject);
+      if (copy === undefined) return undefined;
+      if (copy.stored && holds(copy.send.idempotencyKey) === false) {
+        copies.delete(subject);
+        return undefined;
+      }
+      return copy.send;
+    },
+    delete(subject: string) {
+      copies.delete(subject);
+    },
+    deleteWhere(unwanted: (send: T) => boolean) {
+      for (const [subject, copy] of copies) if (unwanted(copy.send)) copies.delete(subject);
+    },
+  });
+}
+
+/**
+ * What a job's screen shows of its stored send once it was read again: the stored one, never one that
+ * was forgotten or replaced elsewhere. The one already shown stays as it is, with what was heard of it.
+ */
+export function storedOutcome<T extends Send, Other extends { readonly kind: string }>(
+  current: Other | undefined,
+  stored: T | undefined,
+): Other | { readonly kind: 'pending'; readonly intent: T; readonly initial: true } | undefined {
+  const shown =
+    current?.kind === 'pending'
+      ? (current as unknown as { readonly intent: Send }).intent.idempotencyKey
+      : undefined;
+  if (stored === undefined) return shown === undefined ? current : undefined;
+  return shown === stored.idempotencyKey
+    ? current
+    : { kind: 'pending', intent: stored, initial: true };
+}

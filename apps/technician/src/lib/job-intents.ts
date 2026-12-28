@@ -2,6 +2,7 @@ import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-cl
 import type { SessionController } from '@fixora/auth-client';
 
 import { canonical } from './action-intents';
+import { createSendMemory, storageHolds } from './shown-send';
 
 /**
  * The persisted, owner-bound store of a job's ONE unresolved send (FIX-TECH-007 D-6, generalised by
@@ -83,6 +84,11 @@ export interface JobIntentStore<Action extends string, Body> {
   list(ownerId: string): readonly JobIntent<Action, Body>[];
   /** FIX-TECH-017 S-5: whether the storage holds any well-formed entry, whoever's (nothing returned). */
   hasAny(): boolean;
+  /**
+   * Whether this device still holds the send with this key, whoever's; undefined when its storage
+   * cannot be read. A forgotten send is said to be gone only when this says false.
+   */
+  holds(sendKey: string): boolean | undefined;
 }
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -158,7 +164,9 @@ export function createJobIntentStore<Action extends string, Body>(
   type Intent = JobIntent<Action, Body>;
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
-  const memory = new Map<string, Intent>();
+  const holds = (sendKey: string): boolean | undefined =>
+    storageHolds(storage, kind.storageKey, sendKey);
+  const memory = createSendMemory<Intent>(holds);
   /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
   const ownEntries = (ownerId: string): Intent[] => {
     const all = readAll<Action, Body>(kind, storage, now());
@@ -175,7 +183,7 @@ export function createJobIntentStore<Action extends string, Body>(
         writeAll(kind, storage, own);
       }
     }
-    for (const [key, held] of memory) if (held.ownerId !== ownerId) memory.delete(key);
+    memory.deleteWhere((held) => held.ownerId !== ownerId);
     return own;
   };
   const find = (subjectId: string, ownerId: string): Intent | undefined => {
@@ -216,12 +224,12 @@ export function createJobIntentStore<Action extends string, Body>(
         body: Object.freeze({ ...body }),
         createdAt: now(),
       });
-      memory.set(subjectId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for another job survives
       writeAll(kind, storage, [
         ...ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
         intent,
       ]);
+      memory.keep(subjectId, intent);
       return { kind: 'intent', intent };
     },
     resolve(subjectId: string, idempotencyKey: string) {
@@ -245,6 +253,7 @@ export function createJobIntentStore<Action extends string, Body>(
     hasAny() {
       return readAll<Action, Body>(kind, storage, now()).length > 0;
     },
+    holds,
   });
 }
 

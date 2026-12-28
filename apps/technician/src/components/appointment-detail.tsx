@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  type ActionIntent,
   type ActionIntentStore,
   type ActionKind,
   type DroppedTap,
@@ -44,6 +45,7 @@ import { dayIn, zoneOf } from '../lib/zoned-time';
 import { useAhead } from '../lib/use-ahead';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateChip, WindowText } from './appointments';
+import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { ZonedWindowText } from './my-jobs';
@@ -85,6 +87,8 @@ export type Detail =
   | { readonly phase: 'sending'; readonly appointment: AppointmentView; readonly action: Action }
   | {
       readonly phase: 'unconfirmed';
+      /** The key of the send this screen shows: Check means that one, never another stored since. */
+      readonly sendKey: string;
       readonly appointment: AppointmentView;
       readonly action: Action;
       /** Shown from a stored intent on first load: it does not take focus. */
@@ -521,7 +525,14 @@ export function loadedDetail(
   const extra = dropped === undefined ? {} : { dropped };
   const stored = store.get(appointment.id, ownerId);
   if (stored !== undefined && isAppointmentAction(stored.action)) {
-    return { phase: 'unconfirmed', appointment, action: stored.action, initial: true, ...extra };
+    return {
+      phase: 'unconfirmed',
+      sendKey: stored.idempotencyKey,
+      appointment,
+      action: stored.action,
+      initial: true,
+      ...extra,
+    };
   }
   return { phase: 'ready', appointment, form: 'none', ...extra };
 }
@@ -1178,9 +1189,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
 
   /** Sends one stored intent; the screen only ever shows what the server answered. */
   const run = useCallback(
-    async (appointment: AppointmentView, action: Action) => {
-      const intent = store.get(appointment.id, ownerRef.current);
-      if (intent === undefined || sendingRef.current) return;
+    async (appointment: AppointmentView, action: Action, intent: ActionIntent) => {
+      if (sendingRef.current) return;
       sendingRef.current = true;
       const reading = readingRef.current;
       /** The account was refused, or the visit is being read again, since this step was begun. */
@@ -1223,6 +1233,16 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         // overtaken before anything went out: nothing is sent; the step is still kept, and the next
         // read of the visit offers to check it
         if (overtaken()) return;
+        // forgotten or replaced in another tab while the person was read again: nothing is sent, and
+        // the visit is read again
+        if (
+          stillStored(store.get(appointment.id, intent.ownerId), intent.idempotencyKey) ===
+          undefined
+        ) {
+          show({ phase: 'loading' });
+          startOver();
+          return;
+        }
         show({ phase: 'sending', appointment, action });
         let settled: Settled;
         let refusal: ReturnType<typeof accountRefusalOf>;
@@ -1313,7 +1333,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           show({ phase: 'loading' });
           startOver();
         } else if (settled.kind === 'unconfirmed') {
-          show({ phase: 'unconfirmed', appointment, action });
+          show({ phase: 'unconfirmed', sendKey: intent.idempotencyKey, appointment, action });
         } else {
           if (
             settled.kind === 'rescheduled' ||
@@ -1439,7 +1459,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         show({ phase: 'ready', appointment, form: 'none', blocked: true });
         return;
       }
-      void run(appointment, action);
+      const intent = store.get(appointment.id, ownerRef.current);
+      if (intent !== undefined) void run(appointment, action, intent);
     },
     [run, show, store],
   );
@@ -1507,10 +1528,13 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
       const appointment = appointmentRef.current;
+      const shownKey = detail.phase === 'unconfirmed' ? detail.sendKey : undefined;
       const stored =
-        appointment === undefined ? undefined : store.get(appointment.id, ownerRef.current);
+        appointment === undefined
+          ? undefined
+          : stillStored(store.get(appointment.id, ownerRef.current), shownKey);
       if (appointment !== undefined && stored !== undefined && isAppointmentAction(stored.action)) {
-        void run(appointment, stored.action);
+        void run(appointment, stored.action, stored);
       } else startOver();
     },
     reload: () => {

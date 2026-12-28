@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { expectOldScreenHarmless } from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
 /**
@@ -345,6 +346,25 @@ test.describe('Tasks (mocked states)', () => {
     await page.getByTestId('record-task').click();
     await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
     await expect(page.getByTestId('tasks-list')).toHaveCount(0);
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = taskPosts(page);
+    await mock(page, { record: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await page.getByTestId('record-task').click();
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.getByTestId('task-sent-text'),
+      check: page.getByTestId('task-check'),
+      forget: page.getByTestId('task-forget'),
+    });
   });
 
   test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({

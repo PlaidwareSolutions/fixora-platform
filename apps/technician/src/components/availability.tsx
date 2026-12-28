@@ -3,7 +3,11 @@
 import { type ClientState, classifyFailure, createCorrelation } from '@fixora/api-client';
 import { type Ref, useCallback, useEffect, useRef, useState } from 'react';
 
-import { type ActionIntentStore, deviceActionIntentStore } from '../lib/action-intents';
+import {
+  type ActionIntent,
+  type ActionIntentStore,
+  deviceActionIntentStore,
+} from '../lib/action-intents';
 import { useMountBinding, useServices } from '../lib/app-context';
 import {
   type AvailabilityView,
@@ -25,6 +29,7 @@ import { type AccountRefusal, accountRefusalOf, isAccountRefusal } from '../lib/
 import { parseUtcInput, toUtcInput, whenHere } from '../lib/time';
 import { UTC_ZONE } from '../lib/zoned-time';
 import { isExpiredAnswer, useLoad } from '../lib/use-load';
+import { stillStored } from '../lib/shown-send';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
 import { StateView } from './state-view';
@@ -47,7 +52,12 @@ export type Editor =
   | { readonly phase: 'ready'; readonly notice?: Notice }
   | { readonly phase: 'sending' }
   /** `initial`: shown from a stored intent on first load, so it does not take focus. */
-  | { readonly phase: 'unconfirmed'; readonly initial?: boolean };
+  | {
+      readonly phase: 'unconfirmed';
+      /** The key of the send this screen shows: Check means that one, never another stored since. */
+      readonly sendKey: string;
+      readonly initial?: boolean;
+    };
 
 export interface EditorHandlers {
   readonly edit: (index: number, field: 'start' | 'end', value: string) => void;
@@ -433,67 +443,82 @@ export function AvailabilityEditor({
   }, [editor, onRefused]);
 
   /** Sends the stored intent; afterwards the server's own list is read and shown. */
-  const run = useCallback(async () => {
-    const intent = store.get(technicianId, ownerId);
-    if (intent?.action !== 'availability' || sendingRef.current) return;
-    sendingRef.current = true;
-    try {
-      // review MINOR-1: the person signed in is read again right before the stored key goes out
-      const gate = await ownerAllows(
-        api,
-        bound,
-        intent.ownerId,
-        createCorrelation().correlationId,
-        saveRefusal(show, onOwnerChanged),
-      );
-      if (gate === undefined) return;
-      show({ phase: 'sending' });
-      const outcome = await sendAvailability(api, gate.session, technicianId, intent);
-      const settled: SaveSettled = settleSave(outcome);
-      // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
-      if (gate.stopped()) return;
-      if (resolvesSave(settled)) store.resolve(technicianId, ownerId, intent.idempotencyKey);
-      const refusal = accountRefusalOf(outcome);
-      if (refusal !== undefined) {
-        show({ phase: 'error', ...refusal });
-        return;
-      }
-      if (settled.kind === 'unconfirmed') {
-        show({ phase: 'unconfirmed' });
-        return;
-      }
-      if (settled.kind === 'saved' || settled.kind === 'conflict') {
-        // the answer to show is the server's own list, read again
-        const again = await loadAvailability(api, technicianId, createCorrelation().correlationId);
-        // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
-        if (!live.current || !gate.current()) return;
-        if (again.ok) {
-          adopt(again.data);
-          if (settled.kind === 'saved') {
-            reporter.report({ kind: 'funnel', name: 'availability_saved', route });
-          }
-          show({ phase: 'ready', notice: { kind: settled.kind } });
-        } else {
-          show({
-            phase: 'error',
-            state: classifyFailure(again.failure),
-            reference: again.failure.correlationId,
-          });
+  const run = useCallback(
+    async (intent: ActionIntent) => {
+      if (sendingRef.current) return;
+      sendingRef.current = true;
+      try {
+        // review MINOR-1: the person signed in is read again right before the stored key goes out
+        const gate = await ownerAllows(
+          api,
+          bound,
+          intent.ownerId,
+          createCorrelation().correlationId,
+          saveRefusal(show, onOwnerChanged),
+        );
+        if (gate === undefined) return;
+        // forgotten or replaced in another tab while the person was read again: nothing is sent
+        if (stillStored(store.get(technicianId, ownerId), intent.idempotencyKey) === undefined) {
+          setAttempt((n) => n + 1);
+          return;
         }
-        return;
+        show({ phase: 'sending' });
+        const outcome = await sendAvailability(api, gate.session, technicianId, intent);
+        const settled: SaveSettled = settleSave(outcome);
+        // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
+        if (gate.stopped()) return;
+        if (resolvesSave(settled)) store.resolve(technicianId, ownerId, intent.idempotencyKey);
+        const refusal = accountRefusalOf(outcome);
+        if (refusal !== undefined) {
+          show({ phase: 'error', ...refusal });
+          return;
+        }
+        if (settled.kind === 'unconfirmed') {
+          show({ phase: 'unconfirmed', sendKey: intent.idempotencyKey });
+          return;
+        }
+        if (settled.kind === 'saved' || settled.kind === 'conflict') {
+          // the answer to show is the server's own list, read again
+          const again = await loadAvailability(
+            api,
+            technicianId,
+            createCorrelation().correlationId,
+          );
+          // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
+          if (!live.current || !gate.current()) return;
+          if (again.ok) {
+            adopt(again.data);
+            if (settled.kind === 'saved') {
+              reporter.report({ kind: 'funnel', name: 'availability_saved', route });
+            }
+            show({ phase: 'ready', notice: { kind: settled.kind } });
+          } else {
+            show({
+              phase: 'error',
+              state: classifyFailure(again.failure),
+              reference: again.failure.correlationId,
+            });
+          }
+          return;
+        }
+        // a refusal keeps the person's draft so nothing typed is lost
+        show({
+          phase: 'ready',
+          notice:
+            settled.kind === 'failed'
+              ? {
+                  kind: 'failed',
+                  state: settled.state as ClientState,
+                  reference: settled.reference,
+                }
+              : { kind: settled.kind },
+        });
+      } finally {
+        sendingRef.current = false;
       }
-      // a refusal keeps the person's draft so nothing typed is lost
-      show({
-        phase: 'ready',
-        notice:
-          settled.kind === 'failed'
-            ? { kind: 'failed', state: settled.state as ClientState, reference: settled.reference }
-            : { kind: settled.kind },
-      });
-    } finally {
-      sendingRef.current = false;
-    }
-  }, [api, bound, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged]);
+    },
+    [api, bound, reporter, show, store, technicianId, ownerId, adopt, onOwnerChanged],
+  );
 
   useEffect(() => {
     live.current = true;
@@ -518,9 +543,9 @@ export function AvailabilityEditor({
         setDraft(
           body.windows.map((w) => ({ start: toUtcInput(w.starts_at), end: toUtcInput(w.ends_at) })),
         );
-        show({ phase: 'unconfirmed', initial: true });
+        show({ phase: 'unconfirmed', sendKey: stored.idempotencyKey, initial: true });
       } else {
-        if (stored !== undefined) store.resolve(technicianId, ownerId);
+        if (stored !== undefined) store.resolve(technicianId, ownerId, stored.idempotencyKey);
         show({ phase: 'ready' });
       }
     })();
@@ -570,11 +595,13 @@ export function AvailabilityEditor({
         show({ phase: 'ready', notice: { kind: 'blocked' } });
         return;
       }
-      void run();
+      void run(begun.intent);
     },
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
-      if (store.get(technicianId, ownerId) !== undefined) void run();
+      const shownKey = editor.phase === 'unconfirmed' ? editor.sendKey : undefined;
+      const stored = stillStored(store.get(technicianId, ownerId), shownKey);
+      if (stored?.action === 'availability') void run(stored);
       else setAttempt((n) => n + 1);
     },
     reload: () => {

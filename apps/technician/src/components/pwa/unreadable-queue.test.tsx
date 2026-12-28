@@ -68,7 +68,12 @@ describe('an entry this build cannot read (final-tip review MINOR-1)', () => {
     const queue = createOfflineQueue(storageOf(JUNK));
     expect(queue.hasAny()).toBe(true);
     expect(queue.hasReadable()).toBe(false);
-    const none = { list: () => [], hasAny: () => false, resolve: () => undefined };
+    const none = {
+      list: () => [],
+      hasAny: () => false,
+      resolve: () => undefined,
+      holds: () => false,
+    };
     const stores = {
       finding: none,
       scope: none,

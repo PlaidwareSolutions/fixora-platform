@@ -251,7 +251,12 @@ describe('the Sync Center view (FIX-TECH-017)', () => {
 
   it('the snapshot keeps the owner’s answers only when the owner is known', () => {
     const queue = { list: () => [], hasAny: () => false, hasReadable: () => false };
-    const none = { list: () => [], hasAny: () => false, resolve: () => undefined };
+    const none = {
+      list: () => [],
+      hasAny: () => false,
+      resolve: () => undefined,
+      holds: () => false,
+    };
     const stores = {
       finding: none,
       scope: none,

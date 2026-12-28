@@ -50,7 +50,12 @@ const ids = () => {
   let n = 0;
   return () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((n += 1)).padStart(12, '0')}`;
 };
-const none = { list: () => [], hasAny: () => false, resolve: () => undefined };
+const none = {
+  list: () => [],
+  hasAny: () => false,
+  resolve: () => undefined,
+  holds: () => false,
+};
 /** A person-bound store holding the given entries (of anyone). */
 const holding = (entries: JobIntent<string, unknown>[]) => ({
   list: (owner: string) => entries.filter((e) => e.ownerId === owner),
@@ -59,6 +64,7 @@ const holding = (entries: JobIntent<string, unknown>[]) => ({
     const at = entries.findIndex((e) => e.subjectId === subjectId && e.idempotencyKey === key);
     if (at >= 0) entries.splice(at, 1);
   },
+  holds: (key: string) => entries.some((e) => e.idempotencyKey === key),
 });
 const intent = (action: string, ownerId = A, createdAt = 10): JobIntent<string, unknown> => ({
   subjectId: REQUEST,
@@ -413,6 +419,7 @@ describe('second review MINOR-1, MINOR-2: another sign-in’s work and the order
       },
       hasAny: () => held.length > 0,
       resolve: () => undefined,
+      holds: () => held.length > 0,
     };
   };
 
@@ -442,6 +449,7 @@ describe('second review MINOR-1, MINOR-2: another sign-in’s work and the order
       list: () => [intent('record', A)],
       hasAny: () => true,
       resolve: () => undefined,
+      holds: () => true,
     };
     expect(unconfirmedOf(stores(deviceLike(), { part: ignoring }), undefined)).toEqual({
       items: [],
@@ -491,7 +499,10 @@ describe('a kept send can always be forgotten (no send stays on the device for e
       scope: holding([intent('confirm', A, 1)]),
       scopeChange: holding([intent('request', A, 2)]),
       part: holding([intent('record', A, 3)]),
-      task: holding([intent('record', A, 4), intent('record', B, 4)]),
+      task: holding([
+        intent('record', A, 4),
+        { ...intent('record', B, 4), idempotencyKey: 'dddddddd-dddd-4ddd-8ddd-dddddddddddb' },
+      ]),
     });
     s.finding.list(A);
     createFindingIntentStore(storage, { now: () => 5, generateId: ids() }).begin(
@@ -514,7 +525,7 @@ describe('a kept send can always be forgotten (no send stays on the device for e
     for (let n = 0; n < count; n += 1) {
       const s = full();
       const keys = unconfirmedOf(s, A).items.map((i) => i.key);
-      expect(forgetUnconfirmed(s, A, keys[n] ?? '')).toBe(true);
+      expect(forgetUnconfirmed(s, A, keys[n] ?? '')).toBe('forgotten');
       expect(unconfirmedOf(s, A).items.map((i) => i.key)).toEqual(
         keys.filter((_, index) => index !== n),
       );
@@ -574,10 +585,34 @@ describe('a kept send can always be forgotten (no send stays on the device for e
     const s = full();
     const mine = unconfirmedOf(s, A).items;
     const other = unconfirmedOf(s, B).items[0]?.key ?? '';
-    // both people's task entries share a key here: only the caller's own list is looked in
-    expect(forgetUnconfirmed(s, B, mine[0]?.key ?? '')).toBe(false);
-    expect(forgetUnconfirmed(s, A, 'task:gone')).toBe(false);
+    // only the caller's own list is looked in, and what stays is not said to be gone
+    expect(forgetUnconfirmed(s, B, mine[0]?.key ?? '')).toBe('kept');
+    expect(forgetUnconfirmed(s, A, 'task:gone')).toBe('gone');
+    expect(forgetUnconfirmed(s, A, 'unknown:key')).toBe('gone');
     expect(other).not.toBe('');
     expect(unconfirmedOf(s, A).items).toEqual(mine);
+  });
+
+  it('a device that refuses the removal, or cannot be read: the send is said to be kept', () => {
+    const storage = deviceLike();
+    createIntentStore(storage, { now: () => 7, generateId: ids() }).begin(OFFER, A, 'accept');
+    const key = unconfirmedOf(stores(storage), A).items[0]?.key ?? '';
+    const refusing = {
+      ...storage,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    const s = stores(refusing);
+    expect(forgetUnconfirmed(s, A, key)).toBe('kept');
+    expect(unconfirmedOf(s, A).items).toHaveLength(1);
+    const unreadable = {
+      ...storage,
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    expect(forgetUnconfirmed(stores(unreadable), A, key)).toBe('kept');
+    expect(forgetUnconfirmed(stores(storage), A, key)).toBe('forgotten');
   });
 });

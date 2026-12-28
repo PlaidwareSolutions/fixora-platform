@@ -13,6 +13,7 @@ import {
   seedOffers,
   test,
 } from '../harness/index.js';
+import { anotherTab, expectOldScreenHarmless } from '../harness/other-tab.js';
 import {
   pageErrors,
   pastTheWait,
@@ -779,6 +780,71 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(page.locator('[data-state="accepted"]')).toBeVisible();
     expect(new Set(posts.map((p) => p.key)).size).toBe(1); // still that one key
     expect(await storedIntents(page)).toEqual([]);
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    await mockDetail(page, {
+      accept: (route) => route.abort('failed'),
+      decline: (route) => route.abort('failed'),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText(
+      'We could not confirm your acceptance',
+    );
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.locator('[data-state="unconfirmed"]'),
+      check: page.getByRole('button', { name: 'Check with Fixora' }),
+      // the technician declined the same offer in the other tab
+      changes: { action: 'decline' },
+    });
+    expect(sent.map((p) => p.path).filter((path) => path.endsWith('/decline'))).toEqual([]);
+    // the offer is still open: both answers are offered again
+    await expect(page.getByTestId('accept')).toBeVisible();
+  });
+
+  test('the acceptance is forgotten in another tab while Fixora is asked who is signed in: it is not sent', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = recordPosts(page);
+    let hold = false;
+    let release: () => void = () => undefined;
+    let held = 0;
+    await mockDetail(page, {
+      accept: (route) => route.abort('failed'),
+      memberships: async (route) => {
+        if (hold) {
+          held += 1;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        await answer(route, 200, { data: { user_id: USER, memberships: [] } });
+      },
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const before = sent.length;
+    hold = true;
+    await page.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect.poll(() => held).toBe(1);
+    await anotherTab(page, INTENTS_KEY, 'forgot');
+    hold = false;
+    release();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await page.waitForTimeout(700); // a send would have gone out by now
+    expect(sent.length).toBe(before);
   });
 
   test('the inbox links an open offer to its detail', async ({ page, signInAs }) => {

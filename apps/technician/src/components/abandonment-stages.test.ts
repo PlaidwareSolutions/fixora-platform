@@ -13,6 +13,9 @@ import { unsentStage as scopeChangeStage } from './scope-change';
 import { unsentStage as scopeStage } from './scope';
 import { unsentStage as visitStage } from './visit-time';
 
+/** The key of the unresolved send a screen shows. */
+const SHOWN_KEY = 'aaaaaaaa-0000-4000-8000-00000000000a';
+
 /**
  * FIX-TECH-019 Part 2 D-4 (plan section 3, R5): what each of the ten form screens says it holds
  * unsent. Each screen's own pure `unsentStage` is the value its `useHoldsUnsent` signal receives.
@@ -112,7 +115,9 @@ describe('the unsent stage of each form screen (T-ST)', () => {
       'entry_unsent',
     );
     expect(availabilityStage({ phase: 'sending' }, view, [])).toBeUndefined();
-    expect(availabilityStage({ phase: 'unconfirmed' }, view, [])).toBeUndefined();
+    expect(
+      availabilityStage({ phase: 'unconfirmed', sendKey: SHOWN_KEY }, view, []),
+    ).toBeUndefined();
     expect(availabilityStage(readyEditor, undefined, [])).toBeUndefined();
   });
 

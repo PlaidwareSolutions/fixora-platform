@@ -579,3 +579,46 @@ test('a kept send whose screen has nothing left to check can be forgotten: asked
   await expect(items).toHaveCount(1);
   expect(sent).toEqual([]);
 });
+
+test('a device that refuses to remove a kept send: the page says it is still kept, never that it is forgotten', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const sent = writes(page);
+  await mock(page);
+  await seed(page, {
+    'fixora.technician.action-intents.v1': {
+      version: 1,
+      intents: [
+        {
+          subjectId: REQUEST,
+          ownerId: OWNER,
+          action: 'cancel',
+          idempotencyKey: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001',
+          correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          payload: { reason_code: 'OTHER' },
+          createdAt: Date.now() - 60_000,
+        },
+      ],
+    },
+  });
+  await page.goto('/sync');
+  const items = page.getByTestId('sync-unconfirmed-item');
+  await expect(items).toHaveCount(1);
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+  });
+  await items.getByTestId('sync-forget').click();
+  await page.getByTestId('sync-forget-yes').click();
+  const result = page.getByTestId('sync-result');
+  await expect(result).toContainText('it is still kept here');
+  await expect(result).toBeFocused();
+  await expect(result).not.toContainText('Forgotten');
+  await expect(items).toHaveCount(1);
+  await checkAccessibility();
+  expect(sent).toEqual([]);
+});

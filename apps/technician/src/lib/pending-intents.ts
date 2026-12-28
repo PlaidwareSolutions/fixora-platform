@@ -1,6 +1,8 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
+import { createSendMemory, storageHolds } from './shown-send';
+
 /**
  * The in-flight intent of an offer response (FIX-TECH-003 D6; Client Experience Standard sections
  * 14 and 20): the one `Idempotency-Key` of an accept or decline, written BEFORE the request is sent
@@ -65,6 +67,11 @@ export interface IntentStore {
   list(ownerId: OwnerId): readonly PendingIntent[];
   /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
   hasAny(): boolean;
+  /**
+   * Whether this device still holds the send with this key, whoever's; undefined when its storage
+   * cannot be read. A forgotten send is said to be gone only when this says false.
+   */
+  holds(sendKey: string): boolean | undefined;
 }
 
 /** Every well-formed, unexpired entry WITH an owner (any owner); the owner filter is the caller's. */
@@ -129,7 +136,9 @@ export function createIntentStore(
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
   // the memory copy keeps the intent when storage refuses to hold it
-  const memory = new Map<string, PendingIntent>();
+  const holds = (sendKey: string): boolean | undefined =>
+    storageHolds(storage, INTENTS_STORAGE_KEY, sendKey);
+  const memory = createSendMemory<PendingIntent>(holds);
   /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
   const ownEntries = (ownerId: string): PendingIntent[] => {
     const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
@@ -145,7 +154,7 @@ export function createIntentStore(
         writeAll(storage, own);
       }
     }
-    for (const [key, held] of memory) if (held.ownerId !== ownerId) memory.delete(key);
+    memory.deleteWhere((held) => held.ownerId !== ownerId);
     return own;
   };
   const find = (offerId: string, ownerId: OwnerId): PendingIntent | undefined => {
@@ -175,9 +184,9 @@ export function createIntentStore(
         correlationId: made.correlationId,
         createdAt: now(),
       });
-      memory.set(offerId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different offer survives
       writeAll(storage, [...ownEntries(ownerId).filter((i) => i.offerId !== offerId), intent]);
+      memory.keep(offerId, intent);
       return intent;
     },
     resolve(offerId: string, ownerId: OwnerId, sentKey?: string) {
@@ -213,6 +222,7 @@ export function createIntentStore(
     hasAny() {
       return readAll(storage, now()).length > 0;
     },
+    holds,
   });
 }
 

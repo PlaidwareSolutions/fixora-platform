@@ -64,7 +64,7 @@ const code = (file: string): string =>
  * screen's other state writes, so the refusal block (exactly one per screen) is taken out first.
  */
 function withoutRefusal(text: string): string {
-  const block = /const refusal = jobSendRefusal\(\{[\s\S]*?\n {6}\}\);/g;
+  const block = /( *)const refusal = jobSendRefusal\(\{[\s\S]*?\n\1\}\);/g;
   const found = text.match(block) ?? [];
   if (found.length !== 1)
     throw new Error(`expected one jobSendRefusal block, found ${String(found.length)}`);

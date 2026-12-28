@@ -9,6 +9,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { expectOldScreenHarmless } from '../harness/other-tab.js';
 import { sentTo } from '../harness/sent-keys.js';
 
 /**
@@ -289,6 +290,25 @@ test.describe('Scope (mocked states)', () => {
     });
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
     expect(reads).toBeGreaterThan(1);
+  });
+
+  test('another tab forgot this send, or sent something else in its place: the old screen sends and removes nothing', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const sent = scopePosts(page);
+    await mock(page, { confirm: (route) => route.abort('connectionreset') });
+    await openAndWrite(page);
+    await confirmTap(page);
+    await expectOldScreenHarmless({
+      page,
+      storageKey: INTENTS_KEY,
+      sent,
+      shown: page.getByTestId('scope-sent-text'),
+      check: page.getByTestId('scope-check'),
+      forget: page.getByTestId('scope-forget'),
+    });
   });
 
   test('the account refused by the send itself: nothing of the job stays, also when the next reading fails', async ({
