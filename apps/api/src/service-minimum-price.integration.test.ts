@@ -283,7 +283,8 @@ describe('G-SVC-006-1: the minimum price of the area of the job, as Production c
   });
 
   test('C-10: a minimum for one trade binds that trade only, before the one for every trade, and a placeholder of it hides none', async () => {
-    const [plumbing, electrical] = [`PLUMBING_${randomUUID()}`, `ELECTRICAL_${randomUUID()}`];
+    const unique = randomUUID().slice(0, 8).toUpperCase();
+    const [plumbing, electrical] = [`PLUMBING_${unique}`, `ELECTRICAL_${unique}`];
     const tradeId = async (code: string) =>
       String(
         (

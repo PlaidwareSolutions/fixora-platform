@@ -341,6 +341,8 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
           ownerOfTechnician: () => Promise.resolve(null),
           isTechnicianOfContractor: () => Promise.resolve(false),
         },
+        // C-10: a job whose trade nobody can name asks for every minimum in force
+        trades: { tradeId: () => Promise.resolve(randomUUID()) },
         // G-SVC-006-1: the sample minimum is in force here
         policy: {
           evaluate: ({ policyName }) =>
