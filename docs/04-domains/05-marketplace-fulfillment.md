@@ -519,8 +519,6 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **What stays unseen.** Nothing looks through the assignments that exist, those made before this rule included: such a request appears when its next new visit is refused, not earlier.
 - **Data (sections 12 and 18).** A decision can now say that a technician belongs to the household of a job. `fulfillment.fulfillment_decisions` is therefore classed `CONFIDENTIAL`, in the table's comment and in the retention registry (`docs/implementation/own-household-matching-plan.md`, D-9 and D-10). The table is append only and keeps its deferred class, so after an account deletion these rows stay until OD-FUL-RET-01 is decided.
 
-- **Data (sections 12 and 18).** A decision can now say that a technician belongs to the household of a job. `fulfillment.fulfillment_decisions` is classed `INTERNAL`; `CONFIDENTIAL` would fit better and needs a migration, because the table's comment carries the class (`docs/implementation/own-household-matching-plan.md`, D-9). The table is append only and keeps its deferred class, so after an account deletion these rows stay until OD-FUL-RET-01 is decided.
-
 # Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
 
 Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
