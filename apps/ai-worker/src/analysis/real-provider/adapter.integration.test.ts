@@ -38,6 +38,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import { REAL_PROVIDER_KEY } from './anthropic.js';
 import { REAL_PROVIDER_MODEL, createRealProvider } from './index.js';
 import { type Orchestrator, createOrchestrator } from '../orchestrator.js';
+import { confirmed } from '../../test-support/safety-statements.js';
 
 /**
  * FIX-DIAG-007 Part 2 against PostgreSQL: the REAL adapter, over a mocked HTTP boundary, driven by
@@ -265,7 +266,9 @@ describe('FIX-DIAG-007 Part 2: the real adapter through the orchestrator (mocked
     const context = property();
     const actor = { type: 'user', userId } as const;
     const created = await inTx((tx) =>
-      diagnosis.commands.createDiagnosticCase(tx, { actor, body: {}, propertyContext: context }),
+      diagnosis.commands
+        .createDiagnosticCase(tx, { actor, body: {}, propertyContext: context })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const asked = await inTx((tx) =>

@@ -176,6 +176,7 @@ describe('FIX-DIAG-007: held cases and the reviewer-written result over HTTP', (
     expect(Object.keys(entry ?? {}).sort()).toEqual([
       'diagnostic_case_id',
       'hold_reasons',
+      'safety_answer_attention',
       'status',
       'updated_at',
       'uploads_in_progress_count',

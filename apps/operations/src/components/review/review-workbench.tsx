@@ -21,6 +21,7 @@ import {
 import { EvidencePanel } from './evidence-panel';
 import { holdLabels, shortRef, startedBy } from './labels';
 import { ReviewNotice } from './review-notice';
+import { SafetyAnswersPanel } from './safety-answers';
 import { Done, Empty, Fact, Loading, SecondFactorNeeded, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 
@@ -174,82 +175,85 @@ export function WorkbenchBody({
   const offer = reviewOffer(entry, userId);
   const props = { entry, deps, onDone, onRefetch, onBlock, onNotice };
   return (
-    <div className="bench">
-      <div className="bench-facts">
-        <section className="card" aria-labelledby="facts-title" data-section="facts">
-          <h2 id="facts-title">The review</h2>
-          <dl className="facts">
-            <Fact label="Status">{entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'}</Fact>
-            <Fact label="Case">{shortRef(entry.diagnostic_case_id)}</Fact>
-            <Fact label="Waiting since">
-              <When iso={entry.requested_at} />
-            </Fact>
-            <Fact label="Started by">{startedBy(entry.reviewer_user_id, userId)}</Fact>
-            <Fact label="Why it needs a person">{holdLabels(entry.hold_reasons)}</Fact>
-            <Fact label="Safety escalation recorded">
-              {entry.safety_escalation_recorded ? 'Yes' : 'No'}
-            </Fact>
-            <Fact label="Usable uploads" testId="usable-count">
-              {entry.usable_media_count}
-            </Fact>
-            <Fact label="Uploads still arriving" testId="arriving-count">
-              {entry.uploads_in_progress_count}
-            </Fact>
-            <Fact label="Times sent back for more evidence">{entry.evidence_returns_used}</Fact>
-          </dl>
-        </section>
+    <>
+      <SafetyAnswersPanel entry={entry} deps={deps} onBlock={onBlock} />
+      <div className="bench">
+        <div className="bench-facts">
+          <section className="card" aria-labelledby="facts-title" data-section="facts">
+            <h2 id="facts-title">The review</h2>
+            <dl className="facts">
+              <Fact label="Status">{entry.status === 'REQUESTED' ? 'Waiting' : 'In progress'}</Fact>
+              <Fact label="Case">{shortRef(entry.diagnostic_case_id)}</Fact>
+              <Fact label="Waiting since">
+                <When iso={entry.requested_at} />
+              </Fact>
+              <Fact label="Started by">{startedBy(entry.reviewer_user_id, userId)}</Fact>
+              <Fact label="Why it needs a person">{holdLabels(entry)}</Fact>
+              <Fact label="Safety escalation recorded">
+                {entry.safety_escalation_recorded ? 'Yes' : 'No'}
+              </Fact>
+              <Fact label="Usable uploads" testId="usable-count">
+                {entry.usable_media_count}
+              </Fact>
+              <Fact label="Uploads still arriving" testId="arriving-count">
+                {entry.uploads_in_progress_count}
+              </Fact>
+              <Fact label="Times sent back for more evidence">{entry.evidence_returns_used}</Fact>
+            </dl>
+          </section>
+        </div>
+        <div className="bench-main">
+          <p className="notice" data-testid="not-shown-yet">
+            The model output and the property context are not available to a reviewer yet. The
+            statements on this page describe what Fixora does; the wording is not final.
+          </p>
+          <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
+          <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
+            <h2 id="actions-title">What you can do</h2>
+            {notice === undefined ? null : <ReviewNotice refusal={notice} />}
+            {offer.kind === 'none' ? (
+              <p className="nothing-yet">No action is offered for this review.</p>
+            ) : null}
+            {offer.kind === 'read_only' ? (
+              <>
+                <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
+                {offer.why === 'another_reviewer' ? <TakeOverAction {...props} /> : null}
+              </>
+            ) : null}
+            {offer.kind === 'start' ? <StartAction {...props} /> : null}
+            {offer.kind === 'safety_close_only' ? (
+              <>
+                <p data-testid="safety-only">
+                  {offer.why === 'escalation_recorded'
+                    ? 'A safety escalation is recorded for this case.'
+                    : 'The safety check refused this case.'}{' '}
+                  It cannot be given a result or sent back for more evidence, and it is never sent
+                  to AI. It ends only in a safety close.
+                </p>
+                <SafetyCloseAction {...props} />
+              </>
+            ) : null}
+            {offer.kind === 'held_for_person' ? (
+              <>
+                <p data-testid="held-intro">{heldIntro(offer)}</p>
+                {offer.result.offered ? (
+                  <ConcludeAction {...props} />
+                ) : (
+                  <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
+                )}
+                <SendBackAction {...props} />
+                {offer.safetyClose === true ? <SafetyCloseAction {...props} heldForPerson /> : null}
+              </>
+            ) : null}
+            {offer.kind === 'ordinary' ? (
+              <>
+                <CompleteAction {...props} />
+                <SendBackAction {...props} />
+              </>
+            ) : null}
+          </section>
+        </div>
       </div>
-      <div className="bench-main">
-        <p className="notice" data-testid="not-shown-yet">
-          The model output and the property context are not available to a reviewer yet. The
-          statements on this page describe what Fixora does; the wording is not final.
-        </p>
-        <EvidencePanel caseId={entry.diagnostic_case_id} deps={deps} onBlock={onBlock} />
-        <section className="card deeds" aria-labelledby="actions-title" data-section="actions">
-          <h2 id="actions-title">What you can do</h2>
-          {notice === undefined ? null : <ReviewNotice refusal={notice} />}
-          {offer.kind === 'none' ? (
-            <p className="nothing-yet">No action is offered for this review.</p>
-          ) : null}
-          {offer.kind === 'read_only' ? (
-            <>
-              <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
-              {offer.why === 'another_reviewer' ? <TakeOverAction {...props} /> : null}
-            </>
-          ) : null}
-          {offer.kind === 'start' ? <StartAction {...props} /> : null}
-          {offer.kind === 'safety_close_only' ? (
-            <>
-              <p data-testid="safety-only">
-                {offer.why === 'escalation_recorded'
-                  ? 'A safety escalation is recorded for this case.'
-                  : 'The safety check refused this case.'}{' '}
-                It cannot be given a result or sent back for more evidence, and it is never sent to
-                AI. It ends only in a safety close.
-              </p>
-              <SafetyCloseAction {...props} />
-            </>
-          ) : null}
-          {offer.kind === 'held_for_person' ? (
-            <>
-              <p data-testid="held-intro">{heldIntro(offer)}</p>
-              {offer.result.offered ? (
-                <ConcludeAction {...props} />
-              ) : (
-                <p data-testid="result-not-offered">{WHY_RESULT_NOT_OFFERED[offer.result.why]}</p>
-              )}
-              <SendBackAction {...props} />
-              {offer.safetyClose === true ? <SafetyCloseAction {...props} heldForPerson /> : null}
-            </>
-          ) : null}
-          {offer.kind === 'ordinary' ? (
-            <>
-              <CompleteAction {...props} />
-              <SendBackAction {...props} />
-            </>
-          ) : null}
-        </section>
-      </div>
-    </div>
+    </>
   );
 }

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import {
   advanceCase,
+  answerSafetyQuestions,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -72,6 +73,7 @@ async function sentCase(
 ): Promise<string> {
   await scriptSafety(policy);
   const caseId = await newCase(principal);
+  await answerSafetyQuestions(principal, caseId);
   await submit(principal, caseId);
   return caseId;
 }
