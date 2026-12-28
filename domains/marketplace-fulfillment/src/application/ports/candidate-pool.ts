@@ -20,6 +20,9 @@ export interface PoolRequest {
   readonly tradeCode: string;
   readonly serviceRegionId: string | null;
   readonly postalCode: string | null;
+  /** Who asked for the job and the home it is for: a party to the job is never its technician. */
+  readonly requesterUserId: string;
+  readonly propertyId: string;
   /**
    * FIX-FUL-009 second review item 2: the matching job's mode. A source that could not be READ (Trust &
    * Risk's requirement set or block state, Home Intelligence's region check) makes the assessment

@@ -15,6 +15,7 @@ import {
   FULFILLMENT_SERVICE_REQUEST_NOT_FOUND,
 } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_ELIGIBILITY_UNDETERMINED } from '../../domain/errors/fulfillment-rule-errors.js';
+import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_WRITE_CONFLICT } from '../../domain/errors/fulfillment-errors.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { assignTechnician } from '../../domain/state-machines/assignment-operations.js';
@@ -25,8 +26,10 @@ import {
   isOpenOffer,
   withdrawOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
+import { findingForTechnician } from '../../domain/state-machines/eligibility.js';
 import { isCode } from '../../domain/value-objects/checks.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
+import { IndependenceUnavailable } from './candidate-assembly.js';
 import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
 import {
   type CommandResult,
@@ -134,12 +137,15 @@ const poolRequestOf = (request: ServiceRequest): PoolRequest => ({
   tradeCode: request.tradeCode,
   serviceRegionId: request.serviceRegionId,
   postalCode: request.postalCode,
+  requesterUserId: request.requesterUserId,
+  propertyId: request.propertyId,
 });
 
 /**
  * The technician's finding for this request, assessed now through the pool (the composition root's
  * one assembly point). Absent pool, rejection, an unknown technician or any other doubt is "cannot
- * be determined": refused for Operations review, nothing written (ADR-0011 S6).
+ * be determined": refused for Operations review, nothing written (ADR-0011 S6). Only the independence
+ * read failing is the retryable port error: it says nothing about the technician.
  */
 export async function assessNow(
   runtime: FulfillmentRuntime,
@@ -152,11 +158,22 @@ export async function assessNow(
   let assessment: CandidateAssessment | null;
   try {
     assessment = await runtime.pool.assessOne(poolRequestOf(request), technicianId);
-  } catch {
+  } catch (error) {
+    if (error instanceof IndependenceUnavailable) throw new AppError(FULFILLMENT_PORT_UNAVAILABLE);
     throw undetermined();
   }
   if (assessment === null) throw undetermined();
   return assessment;
+}
+
+/** `assessNow` for a command of the technician: its refusal never says that they are a party to the job. */
+export async function assessForTechnician(
+  runtime: FulfillmentRuntime,
+  request: ServiceRequest,
+  technicianId: string,
+): Promise<CandidateAssessment> {
+  const assessment = await assessNow(runtime, request, technicianId);
+  return { ...assessment, finding: findingForTechnician(assessment.finding) };
 }
 
 export async function acceptJobOffer(
@@ -219,7 +236,7 @@ export async function acceptJobOffer(
     }
 
     // a fresh finding, assessed outside any row lock (only reads have happened); stamped at compute time
-    const assessment = await assessNow(runtime, request, technicianId);
+    const assessment = await assessForTechnician(runtime, request, technicianId);
     const now = runtime.clock();
     const ledger = new DecisionLedger(runtime, tx, request.id);
     const stale = await freshnessRefusal(

@@ -99,6 +99,8 @@ const poolRequestOf = (request: ServiceRequest, rejectUnavailable = false): Pool
   tradeCode: request.tradeCode,
   serviceRegionId: request.serviceRegionId,
   postalCode: request.postalCode,
+  requesterUserId: request.requesterUserId,
+  propertyId: request.propertyId,
   // second review item 2: the job's mode reaches the assembly, so an outage is a retry, not a refusal
   ...(rejectUnavailable ? { rejectUnavailable: true } : {}),
 });

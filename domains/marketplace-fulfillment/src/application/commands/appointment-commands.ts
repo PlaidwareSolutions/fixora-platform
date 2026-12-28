@@ -38,7 +38,7 @@ import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import { arrivalMinutesOf, calendarClash, schedulingAsk } from './scheduling-context.js';
 import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
 import { requireEligible } from '../../domain/state-machines/eligibility.js';
-import { assessNow } from './offer-commands.js';
+import { assessForTechnician } from './offer-commands.js';
 import { CANCEL_REASONS_PROVISIONAL } from './request-commands.js';
 import {
   type Actor,
@@ -145,6 +145,8 @@ export async function availabilityOf(
         tradeCode: request.tradeCode,
         serviceRegionId: request.serviceRegionId,
         postalCode: request.postalCode,
+        requesterUserId: request.requesterUserId,
+        propertyId: request.propertyId,
       },
       technicianId,
     );
@@ -318,7 +320,7 @@ export async function scheduleAppointment(
     });
     // a NEW visit needs the technician's current eligibility, as accept does (security review): a
     // stale, unknown or non-ELIGIBLE finding refuses; operational moves on an existing visit do not
-    const assessment = await assessNow(runtime, request, technicianId);
+    const assessment = await assessForTechnician(runtime, request, technicianId);
     const now = runtime.clock();
     const stale = await freshnessRefusal(
       runtime,
