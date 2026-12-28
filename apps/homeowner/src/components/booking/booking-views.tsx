@@ -244,7 +244,7 @@ export function RefusalView({
       {refusal.alternative === 'waitlist' ? (
         <p data-testid="booking-waitlist-option">
           If Fixora doesn&apos;t serve your area yet, you can{' '}
-          <Link href={ROUTES.waitlist} data-testid="booking-waitlist">
+          <Link className="in-text" href={ROUTES.waitlist} data-testid="booking-waitlist">
             join the waitlist
           </Link>
           .
