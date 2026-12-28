@@ -156,6 +156,20 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     expect(done).toContain('Cancelled. Fixora confirmed it.');
     expect(done).toContain('data-testid="appointment-state">Cancelled<');
   });
+  it('a visit changed since is shown as it is now, with what may be done, and nothing is called confirmed', () => {
+    const settled = (s: Settled) => html({ phase: 'settled', appointment: appt(), settled: s });
+    const now = appt({ id: 'a3', startsAt: '2030-02-03T16:00:00Z', allowed: ['RESCHEDULE'] });
+    const time = settled({ kind: 'time_changed', appointment: now });
+    expect(time).toContain('The time of this visit was changed since');
+    expect(time).toContain('It is not at the time you asked for.');
+    expect(time).toContain('data-testid="reschedule"');
+    const visit = settled({ kind: 'visit_changed', appointment: appt({ state: 'CANCELLED' }) });
+    expect(visit).toContain('This visit was changed since');
+    const unread = settled({ kind: 'unread' });
+    expect(unread).toContain('we could not read the visit again');
+    expect(unread).not.toContain('data-testid="appointment"');
+    for (const out of [time, visit, unread]) expect(out).not.toMatch(/confirmed/i);
+  });
   it('announces states through a mounted live region and moves focus when controls are replaced', () => {
     expect(html({ phase: 'loading' })).toContain('data-testid="live-region"');
     expect(announcementOf({ phase: 'sending', appointment: appt(), action: 'cancel' })).toContain(
