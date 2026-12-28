@@ -31,17 +31,23 @@ interface Points {
   readonly sides: readonly (readonly { readonly x: number; readonly y: number }[])[];
 }
 
-/** Marks one control of every kind on the page (same element, classes, colours and size of words). */
-async function markKinds(page: Page): Promise<{ index: number; what: string }[]> {
+interface Kind {
+  /** What makes a control look different: element, classes, colours and size of words. */
+  readonly key: string;
+  readonly what: string;
+}
+
+/** One control of every kind on the page, or, for a given kind, the first one of it, marked `index`. */
+async function kindsOf(page: Page, wanted?: { key: string; index: number }): Promise<Kind[]> {
   return page.evaluate(
-    ([selector, mark]) => {
-      const seen = new Set<string>();
-      const kinds: { index: number; what: string }[] = [];
+    ([selector, mark, one]) => {
+      const kinds = new Map<string, string>();
+      for (const old of document.querySelectorAll(`[${mark}]`)) old.removeAttribute(mark);
       for (const el of document.querySelectorAll(selector)) {
         const rect = el.getBoundingClientRect();
         const style = getComputedStyle(el);
         if (rect.width < 2 || rect.height < 2 || style.visibility === 'hidden') continue;
-        const kind = [
+        const key = [
           el.tagName,
           el.className,
           el.getAttribute('type'),
@@ -52,22 +58,38 @@ async function markKinds(page: Page): Promise<{ index: number; what: string }[]>
           el.parentElement?.className,
           el.closest('header, nav, footer, [class]')?.className,
         ].join('|');
-        if (seen.has(kind)) continue;
-        seen.add(kind);
-        el.setAttribute(mark, String(kinds.length));
-        kinds.push({
-          index: kinds.length,
-          what: `${el.tagName.toLowerCase()}${el.id === '' ? '' : `#${el.id}`}[${el.textContent.trim().slice(0, 30)}]`,
-        });
+        if (kinds.has(key)) continue;
+        if (one?.key === key) el.setAttribute(mark, String(one.index));
+        kinds.set(
+          key,
+          `${el.tagName.toLowerCase()}${el.id === '' ? '' : `#${el.id}`}[${el.textContent.trim().slice(0, 30)}]`,
+        );
       }
-      return kinds;
+      return [...kinds].map(([key, what]) => ({ key, what }));
     },
-    [CONTROLS, MARK] as const,
+    [CONTROLS, MARK, wanted] as const,
   );
 }
 
+/**
+ * Marks a control of the kind and puts it in the middle of the window. Tried again while the page
+ * settles: a part that arrives late moves the rest, or is drawn as a new element without the mark.
+ */
+async function bringIntoView(
+  page: Page,
+  target: string,
+  kind: { key: string; index: number },
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await kindsOf(page, kind);
+    if (await inTheMiddle(page, target)) return true;
+    await page.waitForTimeout(200);
+  }
+  return false;
+}
+
 /** Puts the control in the middle of the window; false when something else covers it there. */
-async function bringIntoView(page: Page, target: string): Promise<boolean> {
+async function inTheMiddle(page: Page, target: string): Promise<boolean> {
   return page.evaluate((selector) => {
     const el = document.querySelector(selector);
     if (el === null) return false;
@@ -289,13 +311,13 @@ export async function transientContrast(page: Page, look: Look): Promise<string[
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('DOM.enable');
   await cdp.send('CSS.enable');
-  const kinds = await markKinds(page);
+  const kinds = await kindsOf(page);
   if (kinds.length === 0) problems.push('A11 no control found to check');
   await page.keyboard.press('Shift'); // the last thing used is the keyboard: focus shows its ring
-  for (const { index, what } of kinds) {
+  for (const [index, { key, what }] of kinds.entries()) {
     const target = `[${MARK}="${String(index)}"]`;
-    if (!(await bringIntoView(page, target))) {
-      problems.push(`A11 ${what} is covered and could not be checked`);
+    if (!(await bringIntoView(page, target, { key, index }))) {
+      problems.push(`A11 ${what} is covered or gone and could not be checked`);
       continue;
     }
     for (const [state, forced] of [
