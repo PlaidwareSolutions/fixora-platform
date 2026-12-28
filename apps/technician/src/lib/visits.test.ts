@@ -1,14 +1,18 @@
+import type { ApiResult } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import type { AppointmentView } from './appointments';
 import { calendarFile } from './calendar-file';
-import type { JobView } from './jobs';
+import type { JobView, JobsAnswer } from './jobs';
 import {
+  MAX_LISTED_VISITS,
+  NO_JOBS_YET,
   bookedVisits,
   entryOf,
   joinVisits,
-  MAX_LISTED_VISITS,
   leftVisits,
+  leftWithoutJobs,
+  nextJobs,
   stillBooked,
   tradeText,
   visitsOf,
@@ -38,6 +42,27 @@ const job = (appointmentId: string | null, over: Partial<JobView> = {}): JobView
   arrivalMinutes: 120,
   timeZone: 'America/Chicago',
   ...over,
+});
+
+const ok = (data: JobsAnswer): ApiResult<JobsAnswer> => ({
+  ok: true,
+  status: 200,
+  data,
+  replayed: false,
+  correlationId: 'c',
+});
+const listed = (...jobs: JobView[]) => ok({ kind: 'jobs', jobs, more: false });
+const failed = (status: number): ApiResult<JobsAnswer> => ({
+  ok: false,
+  failure: {
+    kind: 'api',
+    status,
+    code: 'UNAVAILABLE',
+    message: '',
+    retryable: true,
+    details: {},
+    correlationId: 'c',
+  },
 });
 
 describe('visits for the schedule and the calendar', () => {
@@ -115,13 +140,30 @@ describe('visits for the schedule and the calendar', () => {
 
   it('the visits stand without the job list; a failed later read of it takes nothing away', () => {
     const mine = [appointment('a1')];
-    expect(visitsOf(mine, undefined, 'waiting')).toMatchObject({ jobs: 'waiting' });
-    expect(visitsOf(mine, undefined, 'waiting').visits).toHaveLength(1);
-    expect(visitsOf(mine, undefined, 'failed')).toMatchObject({ jobs: 'failed', zone: UTC_ZONE });
-    const kept = visitsOf(mine, [job('a1')], 'failed');
-    expect(kept.jobs).toBe('read');
+    expect(visitsOf(mine, NO_JOBS_YET)).toMatchObject({ jobs: 'waiting' });
+    expect(visitsOf(mine, NO_JOBS_YET).visits).toHaveLength(1);
+    expect(visitsOf(mine, nextJobs(NO_JOBS_YET, failed(503)))).toMatchObject({
+      jobs: 'failed',
+      zone: UTC_ZONE,
+    });
+    const good = nextJobs(NO_JOBS_YET, listed(job('a1')));
+    expect(visitsOf(mine, good).jobs).toBe('read');
+    const kept = visitsOf(mine, nextJobs(good, failed(503)));
+    expect(kept.jobs).toBe('kept');
     expect(kept.zone.id).toBe('America/Chicago');
     expect(kept.visits[0]).toMatchObject({ tradeCode: 'WATER_HEATER', postalCode: '77406' });
+  });
+
+  it('an explicit refusal after a good read takes the trade, the ZIP and the zone away, and later failures do not bring them back', () => {
+    const mine = [appointment('a1')];
+    const good = nextJobs(NO_JOBS_YET, listed(job('a1')));
+    const refused = nextJobs(good, ok({ kind: 'refused' }));
+    expect(refused).toEqual({ jobs: undefined, read: 'refused' });
+    const shown = visitsOf(mine, refused);
+    expect(shown).toMatchObject({ jobs: 'refused', zone: UTC_ZONE });
+    expect(shown.visits[0]).toMatchObject({ tradeCode: null, postalCode: null, zone: UTC_ZONE });
+    expect(nextJobs(refused, failed(503)).jobs).toBeUndefined();
+    expect(nextJobs(refused, listed(job('a1'))).read).toBe('read');
   });
 });
 
@@ -133,6 +175,17 @@ describe('a visit that left the schedule while the page was open', () => {
     expect(more).toEqual([]);
     expect(left?.visit.zone.id).toBe('America/Chicago');
     expect(left?.now).toBeUndefined();
+  });
+  it('once the job list is refused it is named without the trade, the ZIP or the zone', () => {
+    const after = joinVisits(
+      [appointment('a2', { startsAt: '2030-01-07T02:00:00Z', endsAt: '2030-01-07T04:00:00Z' })],
+      [job('a2')],
+    );
+    const [left] = leftWithoutJobs(leftVisits(before, after, NOW));
+    for (const visit of [left?.visit, left?.now]) {
+      expect(visit).toMatchObject({ tradeCode: null, postalCode: null, zone: UTC_ZONE });
+    }
+    expect(left?.visit).toMatchObject({ day: '2030-01-06', startsAt: '2030-01-06T02:00:00Z' });
   });
   it('a new appointment of the same job is a moved visit, with its new time', () => {
     const after = joinVisits(

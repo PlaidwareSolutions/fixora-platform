@@ -450,8 +450,7 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
           )}
         </>
       ) : null}
-      <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link> ·{' '}
+      <p className="foot-links">
         <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
@@ -466,7 +465,12 @@ export function ServicePaymentPage({ requestId }: { readonly requestId: string }
       {!paymentWordingShown(settings.appEnv) ? (
         <PaymentNotOffered />
       ) : isUuid(requestId) ? (
-        <PaymentScreen key={requestId} requestId={requestId} />
+        <>
+          <PaymentScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}

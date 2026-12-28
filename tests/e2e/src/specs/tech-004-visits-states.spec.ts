@@ -93,6 +93,83 @@ test.describe('the visits beside a slow or failing job list', () => {
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
     await expect(card).toHaveText(before, { useInnerText: true });
     await expect(page.getByTestId('calendar-zone')).toHaveText(zone);
+    // kept, and said to be from an earlier read
+    await expect(page.getByTestId('pull-note')).toContainText('could not be read again');
+  });
+
+  test('a job list refused after a good read: its trade, ZIP and zone leave both pages', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    for (const [path, shown] of [
+      ['/schedule', 'open-appointment'],
+      ['/calendar', 'calendar-visit'],
+    ] as const) {
+      await page.goto(path);
+      await expect(page.getByTestId(shown)).toBeVisible();
+      await expect(page.locator('main')).toContainText('Plumbing');
+      await expect(page.getByTestId('pull-note')).toContainText("each visit's area");
+      await page.route(JOBS, (route) =>
+        route.fulfill({
+          status: 403,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: {
+              code: 'FULFILLMENT_ACTOR_NOT_PERMITTED',
+              message: 'x',
+              retryable: false,
+              details: {},
+            },
+          }),
+        }),
+      );
+      await page.getByRole('button', { name: 'Refresh' }).click();
+      await expect(page.getByTestId('pull-note')).toContainText('is not showing you your job list');
+      await expect(page.getByTestId(shown)).toBeVisible();
+      await expect(page.locator('main')).not.toContainText('Plumbing');
+      await expect(page.locator('main')).not.toContainText('Central Time');
+      await page.unroute(JOBS);
+    }
+  });
+
+  test('rescheduling closed and opened again while it reads: the first answer never fills the second', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    await page.goto(`/schedule/${visit.appointmentId}`);
+    await expect(page.getByTestId('appointment-trade')).toBeVisible();
+    const release: ((stale: boolean) => void)[] = [];
+    await page.route(JOBS, async (route) => {
+      const stale = await new Promise<boolean>((resolve) => {
+        release.push(resolve);
+      });
+      if (!stale) return route.continue();
+      // what the list said when the first opening asked: no window of the homeowner's is left
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        data: { assignments: { availability_windows: unknown[] }[] };
+      };
+      for (const job of body.data.assignments) job.availability_windows = [];
+      return route.fulfill({ response, json: body });
+    });
+    await page.getByTestId('reschedule').click();
+    await expect.poll(() => release.length).toBe(1);
+    await page.getByRole('button', { name: 'Keep the appointment as it is' }).click();
+    await page.getByTestId('reschedule').click();
+    await expect.poll(() => release.length).toBe(2);
+    const own = page.waitForResponse((r) => r.url().includes('/my-availability') && r.ok());
+    const mine = page.waitForResponse(
+      (r) => r.url().endsWith('/technician/appointments') && r.ok(),
+    );
+    release[0]?.(true);
+    // the first opening has read everything it asks for, and the second still waits
+    await own;
+    await mine;
+    await page.waitForTimeout(300);
+    await expect(page.getByTestId('reading-times')).toBeVisible();
+    await expect(page.locator('[data-state="visit_no_homeowner_time"]')).toHaveCount(0);
+    release[1]?.(false);
+    await expect(page.getByTestId('time-choices')).toBeVisible();
   });
 
   test('a job list that never answered: the visits stand in UTC and the page says why', async ({

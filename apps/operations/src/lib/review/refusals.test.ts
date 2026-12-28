@@ -38,6 +38,8 @@ const CASES: readonly (readonly [string, number, RefusalId, string])[] = [
   ['DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED', 422, 'guidance_not_approved', 'keep'],
   ['DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED', 422, 'code_not_approved', 'keep'],
   ['DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED', 422, 'scope_not_approved', 'keep'],
+  ['DIAGNOSIS_TRADE_UNKNOWN', 422, 'trade_unknown', 'keep'],
+  ['DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE', 503, 'trades_unavailable', 'retry'],
   ['DIAGNOSIS_ESTIMATE_FIGURE_REFUSED', 422, 'figure_refused', 'keep'],
   ['DIAGNOSIS_DIY_OUTCOME_REFUSED', 422, 'diy_refused', 'keep'],
   ['DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT', 422, 'evidence_insufficient', 'refetch'],

@@ -671,6 +671,63 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.getByTestId('visit-preview')).toContainText('Choose a day and a time');
   });
 
+  test('late in an open window the starts that still fit are offered, and one that passes meanwhile is not sent', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let reads = 0;
+    await mock(page, {
+      jobs: (r) => {
+        reads += 1;
+        return answer(r, 200, {
+          data: {
+            assignments: [
+              job({
+                availability_windows: [
+                  { starts_at: '2030-01-05T14:00:00Z', ends_at: '2030-01-05T16:20:00Z' },
+                ],
+              }),
+            ],
+            next_after: null,
+          },
+        });
+      },
+    });
+    await page.clock.setFixedTime('2030-01-05T14:05:00Z');
+    await page.goto(`/jobs/${REQUEST}/visit-time`);
+    await page.getByTestId('visit-date').selectOption({ index: 1 });
+    await expect(page.locator('#visit-start option')).toHaveText([
+      'Choose a time',
+      '2:10 PM UTC',
+      '2:15 PM UTC',
+      '2:20 PM UTC',
+    ]);
+    await page.getByTestId('visit-start').selectOption('2030-01-05T14:10:00.000Z');
+    await page.clock.setFixedTime('2030-01-05T14:10:00Z');
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.getByTestId('visit-problem')).toContainText(
+      'has passed. Choose a later one.',
+    );
+    await expect(page.getByTestId('visit-start')).toBeFocused();
+    await expect(page.locator('#visit-start option')).toHaveCount(3);
+    await checkAccessibility();
+    await page.getByTestId('visit-start').selectOption('2030-01-05T14:20:00.000Z');
+    await expect(page.getByTestId('visit-problem')).toHaveCount(0);
+    await page.clock.setFixedTime('2030-01-05T14:20:00Z');
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.locator('[data-state="starts_passed"]')).toBeVisible();
+    await expect(page.locator('#starts-passed')).toBeFocused();
+    await checkAccessibility();
+    const before = reads;
+    await page.getByTestId('read-starts-again').click();
+    await expect(page.locator('[data-state="visit_no_fit"]')).toBeVisible();
+    expect(reads).toBeGreaterThan(before);
+    expect(posts).toEqual([]);
+  });
+
   test('review 5d: an answer that Fixora could not take it (503) says it was not set, and "Try again" resends the same key', async ({
     page,
     signInAs,

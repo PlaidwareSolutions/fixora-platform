@@ -77,6 +77,37 @@ describe('DST in America/Chicago: the offered starts are instants, labelled loca
     ]);
   });
 
+  it('a busy visit on the day of a change leaves the real hours around it: nothing is lost or doubled', () => {
+    // 12:30 AM CST to 5:10 AM CDT is three hours and forty minutes; a visit holds 1:20 to 3:10 AM
+    const spring = offerStarts(
+      [{ startsAt: '2026-03-08T06:30:00Z', endsAt: '2026-03-08T10:10:00Z' }],
+      open,
+      50,
+      now,
+      [{ startsAt: '2026-03-08T07:20:00Z', endsAt: '2026-03-08T08:10:00Z' }],
+    );
+    if (spring.kind !== 'starts') throw new Error(spring.kind);
+    expect(spring.starts.map((s) => clockIn(new Date(s).toISOString(), CHICAGO))).toEqual([
+      '12:30 AM CST',
+      '3:10 AM CDT',
+      '3:30 AM CDT',
+      '4:00 AM CDT',
+      '4:20 AM CDT',
+    ]);
+    // the repeated hour: a visit in the first 1 AM hour leaves the second one free
+    const fall = offerStarts(
+      [{ startsAt: '2026-11-01T06:00:00Z', endsAt: '2026-11-01T08:00:00Z' }],
+      open,
+      60,
+      now,
+      [{ startsAt: '2026-11-01T06:00:00Z', endsAt: '2026-11-01T07:00:00Z' }],
+    );
+    if (fall.kind !== 'starts') throw new Error(fall.kind);
+    expect(fall.starts.map((s) => clockIn(new Date(s).toISOString(), CHICAGO))).toEqual([
+      '1:00 AM CST',
+    ]);
+  });
+
   it('a window that spans the change is stated with both abbreviations (a 120-minute window from 1:30 AM CDT ends at 2:30 AM CST)', () => {
     expect(clockIn('2026-11-01T06:30:00Z', CHICAGO)).toBe('1:30 AM CDT');
     expect(clockIn('2026-11-01T08:30:00Z', CHICAGO)).toBe('2:30 AM CST');

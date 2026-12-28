@@ -26,6 +26,7 @@ import {
   startsByDay,
   windowFor,
 } from '../lib/visit-time';
+import { useAhead } from '../lib/use-ahead';
 import { type Zone, UTC_ZONE, clockIn, dayIn, zoneOf } from '../lib/zoned-time';
 import { JobCard, ZonedWindowText } from './my-jobs';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
@@ -470,6 +471,32 @@ export function NoOffer({
   );
 }
 
+export const START_PASSED = 'The start you chose has passed. Choose a later one.';
+
+/** Every start offered has gone by while the page was open: nothing is claimed until a new read. */
+export function StartsPassed({ onReadAgain }: { readonly onReadAgain: () => void }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // the control that had focus went away with the choices: the reason takes it, and only then
+  useEffect(() => {
+    if (document.activeElement === document.body) headingRef.current?.focus();
+  }, []);
+  return (
+    <section className="state" data-state="starts_passed" aria-labelledby="starts-passed">
+      <h2 id="starts-passed" tabIndex={-1} ref={headingRef}>
+        The start times shown have passed
+      </h2>
+      <p>Nothing was sent. Read the times again to see what can still be chosen.</p>
+      <p>
+        <button type="button" onClick={onReadAgain} data-testid="read-starts-again">
+          Read the times again
+        </button>
+      </p>
+    </section>
+  );
+}
+
+const NO_STARTS: readonly number[] = [];
+
 /**
  * FIX-TECH-019 Part 2 D-4: what the visit-time screen holds unsent: a day or a start chosen in the
  * form (the form is the screen's choice state; it is gone while a time is sent or answered).
@@ -481,16 +508,19 @@ export function unsentStage(date: string, start: string): AbandonStage | undefin
 function VisitForm({
   visit,
   onSubmit,
+  onReadAgain,
   focusRef,
 }: {
   readonly visit: Extract<Visit, { phase: 'form' }>;
   readonly onSubmit: (payload: { starts_at: string; ends_at: string }) => void;
+  readonly onReadAgain: () => void;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
   const { offer, zone, arrival } = visit;
   const [date, setDate] = useState('');
   const [start, setStart] = useState('');
   const [problem, setProblem] = useState<'date' | 'time' | undefined>(undefined);
+  const { ahead, passed } = useAhead(offer.kind === 'starts' ? offer.starts : NO_STARTS);
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal (the choice lives in this form)
   useHoldsUnsent('/jobs/[requestId]/visit-time', unsentStage(date, start));
   const dateRef = useRef<HTMLSelectElement>(null);
@@ -539,10 +569,23 @@ function VisitForm({
       </>
     );
   }
-  const groups = startsByDay(offer.starts, zone);
+  if (ahead.length === 0) {
+    return (
+      <>
+        {notice}
+        {zoneNote}
+        {notes}
+        <StartsPassed onReadAgain={onReadAgain} />
+      </>
+    );
+  }
+  const groups = startsByDay(ahead, zone);
   const dayStarts = groups.get(date) ?? [];
   const chosen = dayStarts.find((at) => new Date(at).toISOString() === start);
   const window = chosen === undefined ? undefined : windowFor(chosen, arrival);
+  // a start that was chosen and is no longer offered has gone by while the page was open
+  const lapsed = start !== '' && chosen === undefined;
+  const wrong = problem ?? (lapsed ? 'time' : undefined);
   // a new day clears the time chosen for the old one (review 5e)
   const chooseDay = (next: string): void => {
     setDate(next);
@@ -574,7 +617,7 @@ function VisitForm({
               dateRef.current?.focus();
               return;
             }
-            if (window === undefined) {
+            if (chosen === undefined || window === undefined || passed(chosen)) {
               setProblem('time');
               timeRef.current?.focus();
               return;
@@ -584,7 +627,7 @@ function VisitForm({
           }}
         >
           <TimeChoices
-            starts={offer.starts}
+            starts={ahead}
             zone={zone}
             day={date}
             start={start}
@@ -599,8 +642,8 @@ function VisitForm({
                 ref={dateRef}
                 value={date}
                 data-testid="visit-date"
-                aria-invalid={problem === 'date' ? true : undefined}
-                aria-describedby={problem === 'date' ? 'visit-problem' : undefined}
+                aria-invalid={wrong === 'date' ? true : undefined}
+                aria-describedby={wrong === 'date' ? 'visit-problem' : undefined}
                 onChange={(e) => {
                   chooseDay(e.target.value);
                 }}
@@ -621,8 +664,8 @@ function VisitForm({
                 value={start}
                 data-testid="visit-start"
                 disabled={dayStarts.length === 0}
-                aria-invalid={problem === 'time' ? true : undefined}
-                aria-describedby={problem === 'time' ? 'visit-problem' : undefined}
+                aria-invalid={wrong === 'time' ? true : undefined}
+                aria-describedby={wrong === 'time' ? 'visit-problem' : undefined}
                 onChange={(e) => {
                   chooseStart(e.target.value);
                 }}
@@ -655,9 +698,9 @@ function VisitForm({
               </>
             )}
           </p>
-          {problem === undefined ? null : (
+          {wrong === undefined ? null : (
             <p className="notice" id="visit-problem" role="alert" data-testid="visit-problem">
-              {problem === 'date' ? 'Choose a day.' : 'Choose a start time.'}
+              {lapsed ? START_PASSED : wrong === 'date' ? 'Choose a day.' : 'Choose a start time.'}
             </p>
           )}
           <div className="stacked">
@@ -805,7 +848,12 @@ function VisitContent({
           <div className="split facts-first">
             <JobCard job={visit.job} onVisitPage />
             <div>
-              <VisitForm visit={visit} onSubmit={handlers.submit} focusRef={focusRef} />
+              <VisitForm
+                visit={visit}
+                onSubmit={handlers.submit}
+                onReadAgain={handlers.reload}
+                focusRef={focusRef}
+              />
             </div>
           </div>
         </>
