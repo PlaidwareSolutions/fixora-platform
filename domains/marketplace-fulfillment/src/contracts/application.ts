@@ -338,6 +338,12 @@ export interface AppointmentFacts {
 export interface FulfillmentApplicationDeps {
   /** The request pool, for the route-level lookups; each read runs in its own transaction. */
   readonly database?: Pick<Database, 'transaction'>;
+  /**
+   * Where a refused new visit tells dispatch staff why, in a transaction of its own while the refusing
+   * request transaction is still open: the DECISION pool (ADR-0011 P1), never the request pool.
+   * Absent: it is logged, not recorded.
+   */
+  readonly refusalDatabase?: Pick<Database, 'transaction'>;
   readonly logger: Logger;
   readonly telemetry?: Telemetry;
   /** Absent: every policy-gated command fails closed (no policy, nothing offered). */
@@ -554,6 +560,7 @@ type RuntimeDeps = Pick<
   | 'technicians'
   | 'policy'
   | 'pool'
+  | 'refusalDatabase'
   | 'clock'
   | 'newId'
   | 'systemActors'
@@ -581,6 +588,7 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     // FIX-FUL-006: the booking offer and the create command read the region's zone through it
     regionTimeZones: deps.regionTimeZones,
     transitions: sink,
+    refusals: deps.refusalDatabase,
     systemActors: deps.systemActors,
     logger: deps.logger.child({ domain: 'marketplace-fulfillment' }),
     counter: telemetry.counter(FULFILLMENT_COMMANDS_COUNTER),
