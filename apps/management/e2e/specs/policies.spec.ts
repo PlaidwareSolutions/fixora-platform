@@ -171,7 +171,7 @@ test.describe('the policy screens (FIX-MGMT-004)', () => {
     await v2.getByRole('button', { name: 'Show the values of v2' }).click();
     await v2.getByRole('button', { name: 'Start a new draft from v2' }).click();
     await expect(page.getByTestId(`${ID}-source-trade`)).toBeVisible();
-    await expect(page.getByText('Choose a trade, or every trade.')).toBeVisible();
+    await expect(page.getByText('Choose a trade, or every trade.', { exact: true })).toBeVisible();
     await expect(panel(page).getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
     await axe(page);
     await trade.selectOption({ label: 'Every trade' });
