@@ -128,7 +128,7 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 ## 6. Ready to complete (2026-12-24)
 
-**Status:** still IN PROGRESS. FIX-COM-002, FIX-COM-004 and FIX-COM-005 are not DONE, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+**Status:** DONE in pull request #1062 (2026-12-28). FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE. The 6 boxes were checked again on that day against the code and the tests of 6.1 (results in 6.3), and all are ticked. "IN PROGRESS" in older sections describes the day they were written.
 
 **Changed here.** Before, one payout in a state the app did not know made the whole report unreadable: a new server state would have hidden every payout until the app was updated. Now that row reads "Status not known" with its code (D-10).
 
@@ -183,7 +183,7 @@ The one `platform/api-contract` failure is not this branch's: its baseline compa
 
 ### 6.5 Not proved, or for someone else
 
-- **Dependencies:** FIX-COM-002, FIX-COM-004 and FIX-COM-005 DONE.
+- **Dependencies:** met on 2026-12-28: FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE.
 - **Staging and real Stripe:** no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so no real payout has been read.
 - **Open for the lead or the owner:** G-CON-010-1 (who else in a company may read) and G-CON-010-2 (the export is reported by the client only).
 - **Words that may promise too much (not changed; the read gives no reason, so the screen cannot tell the cases apart):** a payout withheld at the last check stays `RELEASE_PENDING` and reads "Being sent to your company" (G-COM-005-9); a payout refused for good after a lost dispute still reads "Not ready for payout yet" or "Waiting for Fixora to release it"; a payment disputed before its payout exists has no row at all.
