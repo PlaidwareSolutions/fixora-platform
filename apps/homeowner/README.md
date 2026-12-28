@@ -39,6 +39,7 @@ no next page, so the page says when older ones may be missing.
 | `/home`                 | the authenticated home: the address, open services and requests, the home passport, the trades, the household and the role label the server returns, and "Add your home" (FIX-HO-002's `/property/onboard`) |
 | `/account`              | homes, household, appearance of this device, notification choices, passkeys, privacy, support and sign out                                                                                                  |
 | `/services`             | the open and the cancelled requests and cases of all the person's homes                                                                                                                                     |
+| `/welcome`              | how the app works, in four short steps with Back, Next and Skip; offered once on `/home` and always reachable from `/account`; it gates nothing                                                             |
 | `/calendar`             | the open visits the person booked, by day; says that visits booked by others in the household are not shown; a calendar file made on the device                                                             |
 | `/households/[id]`      | the household read; denied and missing states show no data                                                                                                                                                  |
 | `/account/pending`      | an account whose email is not verified yet (OD-ID-002-02); resend a code, enter it, sign out (FIX-HO-021)                                                                                                   |
@@ -61,12 +62,14 @@ the message), with the correlation id as the support reference on an unexpected 
 
 ## Property onboarding (FIX-HO-002)
 
-| Route                                         | What it shows                                                                                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/property/onboard`                           | address form, zone check, creation (the property stays `DRAFT`, no activation), the out-of-area choices (waitlist with its own consent, or save) |
-| `/property/onboard/equipment?property=<uuid>` | the optional equipment step: a system, equipment, optional model and serial; Skip writes nothing                                                 |
-| `/property/onboard/done?property=<uuid>`      | the confirmation, with the status the server returns                                                                                             |
-| `/waitlist`                                   | my entries with Leave, and the consent with a separate Withdraw (leaves each entry first, then withdraws, stopping on the first failure)         |
+| Route                                             | What it shows                                                                                                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/property/onboard`                               | address form, zone check, creation (the property stays `DRAFT`, no activation), the out-of-area choices (waitlist with its own consent, or save)                            |
+| `/property/onboard/equipment?property=<uuid>`     | the optional equipment step: a system, equipment, optional model and serial; Skip writes nothing; with `&back=list` it was opened from the equipment list and returns there |
+| `/property/onboard/done?property=<uuid>`          | the confirmation, with the status the server returns                                                                                                                        |
+| `/property/address?property=<uuid>`               | corrects the address of a home that is set up; a change someone else saved meanwhile is shown, never overwritten unseen; warns when a visit the person booked there is open |
+| `/property/equipment/<uuid>/edit?property=<uuid>` | corrects the model and serial number of one item, one request for each changed number; says which one was saved when the other was not                                      |
+| `/waitlist`                                       | my entries with Leave, and the consent with a separate Withdraw (leaves each entry first, then withdraws, stopping on the first failure)                                    |
 
 The address lives only in component memory (never a storage area, cookie or URL). A property created in
 this tab is remembered by id in memory (`src/lib/property/recent-creation.ts`); only for such an id does
