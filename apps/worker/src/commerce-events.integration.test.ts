@@ -213,6 +213,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
             payerUserId: job.payerUserId,
             payeeOrganizationId: job.payeeOrganizationId,
             assignmentStanding: 'LIVE',
+            assignmentEndedAt: null,
           }),
       },
       memberships: { organizationsOf: () => Promise.resolve([]) },
@@ -797,7 +798,8 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
         assignmentContext: () =>
           Promise.resolve({
             serviceRequestId: 'request',
-            endedAt: new Date(),
+            // an hour ago: no request from before is still running
+            endedAt: new Date(Date.now() - 3_600_000),
             endReason: 'STAFF_TAKEOVER',
           }),
       }),

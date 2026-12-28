@@ -21,7 +21,8 @@ import { type CommerceRuntime, handOver, requireDatabase } from './runtime.js';
  *
  * A run is bounded and goes on where the last one of this process stopped, so rows that stay as they are
  * never keep later ones from being looked at. A job that ended whose hold cannot be freed reaches a person
- * once. A job that cannot be read is left for the next run; when that keeps failing a person is told too.
+ * once. A job taken back only moments ago, or one that cannot be read, is left for the next run; when reading
+ * keeps failing a person is told, and told again while it lasts once they closed that alert.
  */
 export const RELEASE_HOLDS_SETTINGS = Object.freeze({
   /** One run's own bound; checked between payments. */
@@ -56,8 +57,10 @@ const NOT_RELEASED: ReconciliationKind = 'HOLD_NOT_RELEASED';
 const CANNOT_CHECK: ReconciliationKind = 'SWEEP_ADVANCE_FAILED';
 
 /**
- * Tells a person, under the payment's lock: once for each payment and kind, and never beside another open
- * item of the payment, which already has a person look at it. False when nothing was written.
+ * Tells a person, under the payment's lock, and never beside another open item of the payment, which already
+ * has a person look at it. A hold that stays is told once for each payment: its item cannot be closed while
+ * the hold is on the card. A job that cannot be read is told again after its item was closed, because nothing
+ * else would say that it still lasts. False when nothing was written.
  */
 async function tellOnce(
   runtime: CommerceRuntime,
@@ -68,7 +71,8 @@ async function tellOnce(
   const payment = await runtime.payments.lockPayment(tx, paymentId);
   if (payment?.state !== 'AUTHORIZED' && payment?.state !== 'CAPTURE_PENDING') return false;
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-  if (items.some((item) => item.status === 'OPEN' || item.kind === kind)) return false;
+  const again = kind === CANNOT_CHECK;
+  if (items.some((i) => i.status === 'OPEN' || (!again && i.kind === kind))) return false;
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
     kind,
@@ -198,7 +202,7 @@ export function createReleaseHoldsSweep(
             const settled = now.getTime() - lastAskedAt >= RELEASE_HOLDS_SETTINGS.marginMs;
             if (release.kind !== 'NOT_HELD' && settled) await tell(payment.id, NOT_RELEASED);
           }
-        } else if (end !== 'RUNNING') {
+        } else if (end !== 'RUNNING' && end !== 'JUST_TAKEN_BACK') {
           await tell(payment.id, NOT_RELEASED);
         }
         failures.delete(payment.id);
@@ -207,6 +211,8 @@ export function createReleaseHoldsSweep(
         if (!keepsFailing(payment.id, now)) continue;
         try {
           await tell(payment.id, CANNOT_CHECK);
+          // counted from none again: a closed alert comes back only when it goes on failing as long
+          failures.delete(payment.id);
         } catch (toldError) {
           // the count stays, so the next look tries to tell again
           failed('handoff_failed', toldError);

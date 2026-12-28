@@ -1623,10 +1623,51 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       await check({ now: minutes(150) });
       expect(await itemsOf(paymentId)).toEqual(['SWEEP_ADVANCE_FAILED']);
       expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      // closed while it still fails: told again, after as many failures as the first time, not sooner
+      await closeItem(paymentId, 'SWEEP_ADVANCE_FAILED');
+      for (const n of [180, 210, 240]) await check({ now: minutes(n) });
+      expect(await itemsOf(paymentId)).toEqual([]);
+      await check({ now: minutes(270) });
+      expect(await itemsOf(paymentId)).toEqual(['SWEEP_ADVANCE_FAILED']);
+      for (const n of [300, 330, 360, 390, 420, 450]) await check({ now: minutes(n) });
+      expect(await itemsOf(paymentId)).toEqual(['SWEEP_ADVANCE_FAILED']);
       world.failScope = false;
       fake.scripts.releaseAuthorization.script(freed(job.price));
-      await check({ now: minutes(155) });
+      await check({ now: minutes(455) });
       expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('a job taken back only moments ago: nothing is asked and nobody is told; the next check after the wait frees it', async () => {
+      const { job, paymentId } = await held();
+      world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+      world.assignmentEndedAt.set(job.serviceRequestId, world.now);
+      expect((await check()).outcomes).toMatchObject({ job_just_taken_back: 1 });
+      expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+      expect(await itemsOf(paymentId)).toEqual([]);
+      expect(await releases(paymentId)).toEqual([]);
+      world.assignmentEndedAt.set(
+        job.serviceRequestId,
+        new Date(world.now.getTime() - TAKEN_BACK_SETTLES_MS - 1),
+      );
+      fake.scripts.releaseAuthorization.script(freed(job.price));
+      await check();
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+    });
+
+    test('the end of the job, a charge still on its way and work that was started: the alert of the check stays until the charge has its own', async () => {
+      const { job, paymentId } = await held();
+      const charge = followUpOf(await captureAsk(paymentId));
+      workStart(job, 'STARTED');
+      cancelled(job);
+      await check();
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+      expect((await appRejection(closeItem(paymentId, 'HOLD_NOT_RELEASED'))).details).toEqual({
+        reason: 'REQUEST_STUCK',
+      });
+      await app.providerCalls.advance(charge);
+      await closeItem(paymentId, 'HOLD_NOT_RELEASED');
+      await check();
+      expect(await itemsOf(paymentId)).toEqual(['WORK_ORDER_NOT_CHARGEABLE']);
     });
 
     test('a release that could not be sent because a domain was away is sent by a later run, also when a person was told meanwhile', async () => {

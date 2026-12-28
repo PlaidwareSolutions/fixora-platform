@@ -53,9 +53,11 @@ describe('createJobEndPorts', () => {
       payerUserId: 'payer',
       payeeOrganizationId: null,
       assignmentStanding: 'TAKEN_BACK',
+      assignmentEndedAt: ENDED,
     });
     expect(await parties.partiesOfRequest('request', 'second', false)).toMatchObject({
       assignmentStanding: 'LIVE',
+      assignmentEndedAt: null,
       payeeOrganizationId: null,
     });
   });
@@ -65,6 +67,7 @@ describe('createJobEndPorts', () => {
     for (const id of ['first', 'missing']) {
       expect(await parties.partiesOfRequest('request', id, false)).toMatchObject({
         assignmentStanding: 'UNKNOWN',
+        assignmentEndedAt: null,
       });
     }
     expect(await parties.partiesOfRequest('another', 'first', false)).toBeNull();

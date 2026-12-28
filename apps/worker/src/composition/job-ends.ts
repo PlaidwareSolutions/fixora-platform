@@ -64,14 +64,13 @@ export function createJobEndPorts(sources: JobEndSources): JobEndPorts {
         const facts = await sources.requestFacts(serviceRequestId);
         if (facts === undefined) return null;
         const read = await sources.assignmentContext(assignmentId);
+        const assignment = read?.serviceRequestId === serviceRequestId ? read : undefined;
         return Object.freeze({
           serviceRequestId,
           payerUserId: facts.requesterUserId,
           payeeOrganizationId: null,
-          assignmentStanding: assignmentStandingOf(
-            read?.serviceRequestId === serviceRequestId ? read : undefined,
-            workCompleted,
-          ),
+          assignmentStanding: assignmentStandingOf(assignment, workCompleted),
+          assignmentEndedAt: assignment?.endedAt ?? null,
         });
       },
     }),

@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 51,
+  version: 53,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1288,13 +1288,13 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       description:
         "The Operations case intake of INCIDENT_OPENED v1 (Trust & Risk) (G-OPS-004-9, plan D-1, D-5; owner answer of 2026-12-26): opens a SAFETY case about the incident in its kind's queue, or links the signal to the working case of that kind about that incident; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, sets no severity, decides nothing of the incident and reads no other schema.",
     }),
-    // G-COM-004-1 step 3: version 51 (a provisional number; renumbered if another lane takes it first)
+    // G-COM-004-1 step 3: version 53 (51 and 52 belong to two other changes)
     Object.freeze({
       key: 'commerce.release-hold',
       actor_id: '70914ce7-3608-4893-b29f-0692b604d889',
       kind: 'job',
       owner: 'FIX-COM-004',
-      since: 51,
+      since: 53,
       description:
         'The Commerce consumer of WORK_ORDER_CANCELLED and the regular check of the holds of ended jobs in fixora-worker (G-COM-004-1 step 3, ADR-0023; test money): asks for the release of the whole card hold of a job that ended before a charge, sends that release once, and hands a hold it cannot free to a person. It never charges a card and records no fee. The actor of the audit rows, Commerce events and reconciliation items it writes.',
     }),
