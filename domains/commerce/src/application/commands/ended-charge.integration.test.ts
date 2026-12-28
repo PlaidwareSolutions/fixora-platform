@@ -229,17 +229,27 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
     return { code, details };
   }
   async function chargeReported(of: Waiting, operationId: string | null = of.ask.operationId) {
-    const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
-      paymentWebhookData({
-        subject: 'CAPTURE',
-        outcome: 'CONFIRMED',
-        providerReference: of.hold,
-        amount: of.job.price,
-        ...(operationId === null ? {} : { operationId }),
-        occurredAt: AT,
-      }),
-    );
+    await report({
+      subject: 'CAPTURE',
+      outcome: 'CONFIRMED',
+      providerReference: of.hold,
+      amount: of.job.price,
+      ...(operationId === null ? {} : { operationId }),
+      occurredAt: AT,
+    });
+  }
+  /** The homeowner's bank disputes a charge of the hold: the dispute has a reference of its own. */
+  const disputeReported = (of: Waiting) =>
+    report({
+      subject: 'DISPUTE',
+      outcome: 'CONFIRMED',
+      providerReference: `dp_${randomUUID().slice(0, 12)}`,
+      dispute: { stage: 'OPENED', disputedReference: of.hold },
+      amount: of.job.price,
+      occurredAt: AT,
+    });
+  async function report(data: Parameters<typeof paymentWebhookData>[0]) {
+    const verified = await verifiedPaymentWebhook(`evt_${randomUUID()}`, paymentWebhookData(data));
     await inTx(async (tx) => {
       const delivery = await readPaymentWebhook(tx, verified, fake.providers.provider);
       await app.providerWebhooks.record(tx, delivery);
@@ -371,9 +381,9 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
 
   describe('news that the old hold was charged after all (G-COM-005-24)', () => {
     test.each([
-      ['names the request', true],
-      ['names only the hold', false],
-    ])('before a new card: none is held; the report %s', async (_name, joined) => {
+      ['names the request', true, 'EARLIER_REQUEST_UNDECIDED'],
+      ['names only the hold', false, 'EARLIER_ANSWER_IN_CONFLICT'],
+    ])('before a new card: none is held; the report %s', async (_name, joined, reason) => {
       const of = await ended();
       const next = await newPayment(of.job);
       await chargeReported(of, joined ? of.ask.operationId : null);
@@ -389,21 +399,84 @@ describe('G-COM-005-14: the hold ended before the charge', () => {
           }),
         ),
       );
-      expect(error.details).toEqual({ precondition: 'EARLIER_REQUEST_UNDECIDED' });
+      expect(error.details).toEqual({ precondition: reason });
+      // also once a person closed the alert
+      await closeLast(of);
+      expect((await appRejection(holdCard(of.job, next))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
       expect(fake.scripts.authorize.callCount).toBe(calls);
     });
 
-    test('after the new card was held: it is not charged, and a person sees why on the old payment', async () => {
+    test('a dispute of the old hold says so too: no new card is held', async () => {
       const of = await ended();
       const next = await newPayment(of.job);
-      await holdCard(of.job, next);
-      await chargeReported(of);
-      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toHaveLength(1);
-      const calls = fake.scripts.capture.callCount;
-      const error = await appRejection(charge(next));
-      expect(error).toMatchObject({ details: { precondition: 'CHARGE_REPORTED' } });
-      expect(fake.scripts.capture.callCount).toBe(calls);
+      await disputeReported(of);
+      const calls = fake.scripts.authorize.callCount;
+      expect((await appRejection(holdCard(of.job, next))).details).toEqual({
+        precondition: 'EARLIER_REQUEST_UNDECIDED',
+      });
+      expect(fake.scripts.authorize.callCount).toBe(calls);
     });
+
+    test('after the charge of the new card was declined: staff cannot try it again', async () => {
+      const of = await ended();
+      const next = await newPayment(of.job);
+      const reference = await holdCard(of.job, next);
+      const ask = await charge(next);
+      fake.scripts.capture.script(answer('DECLINED', reference, null));
+      await app.providerCalls.advance(ask);
+      await chargeReported(of);
+      const before = await paymentOf(next);
+      const error = await appRejection(
+        inTx((tx) =>
+          app.commands.retryDeclinedCapture(tx, {
+            actor: person(STAFF),
+            paymentId: next,
+            expectedVersion: before.version,
+            reason: 'the customer asked for another try',
+          }),
+        ),
+      );
+      expect(error).toMatchObject({ details: { precondition: 'CHARGE_REPORTED' } });
+      expect(await paymentOf(next)).toEqual(before);
+    });
+
+    test('a report that names only the hold of a payment that did not end opens no alert of its own', async () => {
+      const job = seedJob(world);
+      await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
+      const id = await newPayment(job);
+      const hold = await holdCard(job, id);
+      const ask = await charge(id);
+      await chargeReported({ job, id, hold, ask }, null);
+      expect(await itemsOf(id)).toEqual([]);
+    });
+
+    test('two reports at once that name only the hold share one alert', async () => {
+      const of = await ended();
+      await Promise.all([chargeReported(of, null), chargeReported(of, null)]);
+      expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toEqual([
+        'PROVIDER_ANSWER_CONFLICT:OPEN',
+      ]);
+    });
+
+    test.each([
+      ['names the request', true],
+      ['names only the hold', false],
+    ])(
+      'after the new card was held: it is not charged, and a person sees why on the old payment; the report %s',
+      async (_name, joined) => {
+        const of = await ended();
+        const next = await newPayment(of.job);
+        await holdCard(of.job, next);
+        await chargeReported(of, joined ? of.ask.operationId : null);
+        expect((await itemsOf(of.id)).filter((i) => i.endsWith(':OPEN'))).toHaveLength(1);
+        const calls = fake.scripts.capture.callCount;
+        const error = await appRejection(charge(next));
+        expect(error).toMatchObject({ details: { precondition: 'CHARGE_REPORTED' } });
+        expect(fake.scripts.capture.callCount).toBe(calls);
+      },
+    );
 
     test('after staff pressed charge, before it is sent: nothing is sent and the new payment has an alert', async () => {
       const of = await ended();

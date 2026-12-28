@@ -350,8 +350,9 @@ export async function onIntentWithPerson(
 /**
  * G-COM-005-15: a charge of a hold that Fixora never recorded, reported by the hold's reference alone,
  * joins no request. Fixora asked for that hold, so the payment is known: it gets one open item, at
- * once, instead of an item that names no payment a while later. Nothing moves. `undefined`: no charge,
- * or no such hold is known. The caller holds no payment's lock.
+ * once, instead of an item that names no payment a while later. Nothing moves. The same for a hold that
+ * Fixora recorded, once its payment ended without a charge (G-COM-005-24). `undefined`: no charge, no
+ * such hold is known, or its payment goes on. The caller holds no payment's lock.
  */
 export async function tellOfChargedHold(
   runtime: CommerceRuntime,
@@ -370,8 +371,9 @@ export async function tellOfChargedHold(
     (await runtime.providerEvents.findHoldRequestOfReference(tx, hold));
   if (operationId === undefined) return undefined;
   const intent = await runtime.intents.lockIntent(tx, operationId);
-  if (intent === undefined || intent.resolution === 'APPLIED') return undefined;
-  await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (intent === undefined) return undefined;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (intent.resolution === 'APPLIED' && payment?.state !== 'AUTH_FAILED') return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   return (
     (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??

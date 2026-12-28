@@ -8,7 +8,7 @@ export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.free
   CREATED: 'Created, nothing held yet',
   AUTHORIZATION_PENDING: 'Asked to hold the card, no answer applied yet',
   AUTHORIZED: 'Held on the card, not charged',
-  AUTH_FAILED: 'The card could not be held',
+  AUTH_FAILED: 'No hold on the card, no charge recorded',
   CAPTURE_PENDING: 'Asked to charge, the outcome is not known yet',
   CAPTURED: 'Charged',
   PARTIALLY_REFUNDED: 'Charged, partly refunded',
