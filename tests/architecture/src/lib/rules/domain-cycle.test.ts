@@ -189,6 +189,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment DecidedPolicyValues trust-risk',
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
+      'domains/marketplace-fulfillment PropertyAccess customer-identity',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
       // FIX-OPS-002 Part 2: the manual-action ports (ADR-0011 S3 manual-action amendment)
       'domains/operations DispatchTakeoverRequestRead marketplace-fulfillment',
