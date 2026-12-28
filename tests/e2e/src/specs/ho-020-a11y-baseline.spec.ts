@@ -158,6 +158,14 @@ const SCREENS: readonly Screen[] = [
     marker: '[data-testid="household-role"]',
   },
   {
+    page: '/calendar',
+    state: 'no visit scheduled',
+    persona: 'owner',
+    path: () => '/calendar',
+    marker: 'main [data-testid="calendar-empty"]',
+    announces: true,
+  },
+  {
     page: '/services',
     state: 'an open case',
     persona: 'owner',

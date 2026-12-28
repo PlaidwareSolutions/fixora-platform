@@ -17,6 +17,7 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/account/privacy',
   '/account/restricted',
   '/auth/callback',
+  '/calendar',
   '/diagnose',
   '/diagnose/book',
   '/diagnose/capture',

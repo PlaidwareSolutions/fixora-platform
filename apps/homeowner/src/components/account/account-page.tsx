@@ -229,6 +229,9 @@ function Account() {
         </div>
         <div>
           <div className="menu-rows">
+            <Row href={ROUTES.calendar} icon="calendar">
+              Calendar
+            </Row>
             <AppearanceChoice />
             <Row href={ROUTES.accountPreferences} icon="bell">
               Notification choices
