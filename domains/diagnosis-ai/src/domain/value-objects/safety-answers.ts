@@ -1,0 +1,110 @@
+import type { IntakeQuestionSet } from './intake-questions.js';
+
+/**
+ * What the answers to the safety questions of a case ask for (gate RG-36, gap G-HO-004-1). It decides
+ * only that a PERSON has to look: which answers stop a case, and the wording, stay the owner's and
+ * counsel's (OD-W2-04), so nothing here is a stop, a severity or a hazard. The reading is the cautious
+ * one, and it is the one definition: the database orders by the same rule and a test compares them.
+ *
+ * - `YES`: a safety question answered yes. A key the set in force does not know counts as a question,
+ *   so an answer given under an earlier set is never read as harmless.
+ * - `UNCLEAR`: a safety question or statement with no answer, or with one that is not yes or no.
+ * - A statement (`understood_` in its key) is something the person confirms: yes and no are both
+ *   ordinary answers, never a danger. A question of the intake section asks for nothing here.
+ */
+export type SafetyAttention = 'YES' | 'UNCLEAR';
+export type SafetyAnswerKind = 'question' | 'statement' | 'unknown';
+export type SafetyAnswerValue = 'yes' | 'no' | 'unanswered' | 'unreadable';
+
+export interface StoredAnswer {
+  readonly questionKey: string;
+  readonly answer: unknown;
+}
+
+export interface SafetyAnswer {
+  readonly questionKey: string;
+  /** The question as the set in force words it; `null` for a key it does not know. */
+  readonly prompt: string | null;
+  readonly kind: SafetyAnswerKind;
+  readonly answer: SafetyAnswerValue;
+  readonly attention: SafetyAttention | null;
+}
+
+/** The keys of a question set by what an answer to them means, for the database's ordering. */
+export interface SafetyAnswerRule {
+  /** Every key of the safety section: each needs a yes or a no. */
+  readonly safetyKeys: readonly string[];
+  /** The keys whose yes is harmless: the intake section and the statements. */
+  readonly calmKeys: readonly string[];
+}
+
+/** The same reading as the homeowner app's: `understood_` at a word boundary of the key. */
+export const isStatementKey = (key: string): boolean => /(?:^|_)understood_/.test(key);
+
+export function safetyAnswerRule(set: IntakeQuestionSet): SafetyAnswerRule {
+  const safety = set.questions.filter((q) => q.section === 'safety').map((q) => q.question_key);
+  return Object.freeze({
+    safetyKeys: Object.freeze(safety),
+    calmKeys: Object.freeze([
+      ...set.questions.filter((q) => q.section === 'intake').map((q) => q.question_key),
+      ...safety.filter(isStatementKey),
+    ]),
+  });
+}
+
+function valueOf(stored: StoredAnswer | undefined): SafetyAnswerValue {
+  if (stored === undefined) return 'unanswered';
+  if (stored.answer === true) return 'yes';
+  return stored.answer === false ? 'no' : 'unreadable';
+}
+
+function attentionOf(kind: SafetyAnswerKind, answer: SafetyAnswerValue): SafetyAttention | null {
+  if (answer === 'yes') return kind === 'statement' ? null : 'YES';
+  return answer === 'no' ? null : 'UNCLEAR';
+}
+
+const RANK = { YES: 0, UNCLEAR: 1, NONE: 2 } as const;
+/** The order in which cases, and the answers of one case, are shown to a person. */
+export const safetyRank = (attention: SafetyAttention | null): number => RANK[attention ?? 'NONE'];
+
+/**
+ * Every safety question of the set with its answer, and every answer whose key the set does not know:
+ * what needs a person first, then in the order of the set.
+ */
+export function readSafetyAnswers(
+  set: IntakeQuestionSet,
+  answers: readonly StoredAnswer[],
+): readonly SafetyAnswer[] {
+  const known = new Set(set.questions.map((q) => q.question_key));
+  const entry = (
+    questionKey: string,
+    prompt: string | null,
+    kind: SafetyAnswerKind,
+  ): SafetyAnswer => {
+    const answer = valueOf(answers.find((a) => a.questionKey === questionKey));
+    return Object.freeze({
+      questionKey,
+      prompt,
+      kind,
+      answer,
+      attention: attentionOf(kind, answer),
+    });
+  };
+  const entries = [
+    ...set.questions
+      .filter((q) => q.section === 'safety')
+      .map((q) =>
+        entry(q.question_key, q.prompt, isStatementKey(q.question_key) ? 'statement' : 'question'),
+      ),
+    ...answers
+      .filter((a) => !known.has(a.questionKey))
+      .map((a) => entry(a.questionKey, null, 'unknown')),
+  ];
+  return Object.freeze(entries.sort((a, b) => safetyRank(a.attention) - safetyRank(b.attention)));
+}
+
+/** What the answers of a case ask for, the strongest first; `null` when they ask for nothing. */
+export const safetyAttention = (
+  set: IntakeQuestionSet,
+  answers: readonly StoredAnswer[],
+): SafetyAttention | null => readSafetyAnswers(set, answers)[0]?.attention ?? null;

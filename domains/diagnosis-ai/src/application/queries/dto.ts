@@ -1,4 +1,9 @@
 import type {
+  SafetyAnswerKind,
+  SafetyAnswerValue,
+  SafetyAttention,
+} from '../../domain/value-objects/safety-answers.js';
+import type {
   AIAnalysisAggregate,
   DiagnosticCaseAggregate,
   HumanReview,
@@ -203,7 +208,45 @@ export interface HumanReviewQueueEntry extends HumanReviewResponse {
 }
 
 export interface HumanReviewQueueResponse {
+  /** The cases with a safety answer that needs a person come first, then the oldest request. */
   readonly reviews: readonly HumanReviewQueueEntry[];
+  /**
+   * G-HO-004-1: every submitted case with a yes to a safety question that no reviewer has taken yet,
+   * counted beyond the limit of the lists. A number and a time only: no case and no answer.
+   */
+  readonly safety_answers: {
+    readonly waiting_count: number;
+    /** When the newest of them was submitted; `null` when there is none. */
+    readonly newest_submitted_at: string | null;
+  };
+}
+
+/**
+ * The safety questions of a case under review and what was answered (G-HO-004-1), for its reviewer
+ * only: what needs a person first. Nothing here says that a case is safe.
+ */
+export interface SafetyAnswersResponse {
+  readonly diagnostic_case_id: string;
+  /** The question set in force, whose wording `prompt` is. */
+  readonly question_set_id: string;
+  readonly question_set_version: number;
+  readonly answers: readonly {
+    readonly question_key: string;
+    /** `null` for a question the set in force does not hold. */
+    readonly prompt: string | null;
+    /** `statement`: something to confirm, never a danger. `unknown`: not in the set in force. */
+    readonly kind: SafetyAnswerKind;
+    readonly answer: SafetyAnswerValue;
+    /** `YES` or `UNCLEAR` when the answer needs a person; `null` otherwise. */
+    readonly attention: SafetyAttention | null;
+    /** `null` when there is no answer. */
+    readonly answered_at: string | null;
+    /** The set the answer was given under; `null` when that was not recorded, or there is no answer. */
+    readonly answered_under: {
+      readonly question_set_id: string;
+      readonly question_set_version: number;
+    } | null;
+  }[];
 }
 
 /**
@@ -355,6 +398,9 @@ export const toResultEntry = (r: Recommendation): AITraceResponse['results'][num
 
 /** Why a case is held (amendments A-13, A-20, A-21): closed values, never free text. */
 export type HoldReason =
+  // G-HO-004-1: a safety question answered yes, or one with no readable answer
+  | 'SAFETY_ANSWER_YES'
+  | 'SAFETY_ANSWER_UNCLEAR'
   | 'SAFETY_CHECK_REFUSED'
   | 'NO_ACTIVE_SAFETY_POLICY'
   | 'SAFETY_POLICY_REVIEW_REQUIRED'

@@ -1,3 +1,9 @@
+import { safetyAnswerRule, safetyAttention } from '../../domain/value-objects/safety-answers.js';
+import {
+  WAITING_FOR_A_REVIEWER,
+  listCasesNeedingAPerson,
+} from '../../infrastructure/repositories/safety-answer-repository.js';
+import { SAFETY_ANSWER_NEEDS_PERSON } from '../commands/safety-answers.js';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
@@ -81,13 +87,24 @@ export async function holdSummary(
   const hold = safetyHoldOf(factsOf(check));
   const failed = mediaFailed(aggregate.mediaAssets);
   const reasons: HoldReason[] = [];
+  // a draft is not finished: nobody is asked about answers that were not sent yet
+  const attention =
+    aggregate.case.status === 'DRAFT'
+      ? null
+      : safetyAttention(runtime.intakeQuestions, aggregate.intakeAnswers);
+  if (attention !== null) reasons.push(`SAFETY_ANSWER_${attention}`);
   if (hold === 'REFUSED') reasons.push('SAFETY_CHECK_REFUSED');
   if (hold === 'HELD_FOR_PERSON') {
-    reasons.push(
-      check?.policyName === null || check === undefined
-        ? 'NO_ACTIVE_SAFETY_POLICY'
-        : 'SAFETY_POLICY_REVIEW_REQUIRED',
-    );
+    // a check that asks for a person because of the answers alone names no policy that did
+    if (check?.reasonCodes.includes(SAFETY_ANSWER_NEEDS_PERSON) === true) {
+      if (attention === null) reasons.push('SAFETY_ANSWER_UNCLEAR');
+    } else {
+      reasons.push(
+        check?.policyName === null || check === undefined
+          ? 'NO_ACTIVE_SAFETY_POLICY'
+          : 'SAFETY_POLICY_REVIEW_REQUIRED',
+      );
+    }
   }
   if (failed) reasons.push('MEDIA_FAILED');
   const floor = evidenceFloor(aggregate.mediaAssets);
@@ -186,7 +203,20 @@ export function listHeldCases(
     throw new TypeError(`listHeldCases: limit must be an integer from 1 to ${String(HELD_SCAN)}`);
   }
   return database.transaction(async (tx) => {
-    const candidates = await runtime.cases.listCasesByStatus(tx, 'MEDIA_PROCESSING', HELD_SCAN);
+    // G-HO-004-1: a safety answer that needs a person comes first, in whatever status its case waits
+    const answered = await listCasesNeedingAPerson(
+      tx,
+      WAITING_FOR_A_REVIEWER.filter((status) => status !== 'REVIEW_REQUIRED'),
+      safetyAnswerRule(runtime.intakeQuestions),
+      HELD_SCAN,
+    );
+    const seen = new Set(answered.map((c) => c.id));
+    const candidates = [
+      ...answered,
+      ...(await runtime.cases.listCasesByStatus(tx, 'MEDIA_PROCESSING', HELD_SCAN)).filter(
+        (c) => !seen.has(c.id),
+      ),
+    ];
     const cases: HeldCasesResponse['cases'][number][] = [];
     for (const candidate of candidates) {
       const aggregate = await runtime.cases.loadCase(tx, candidate.id);

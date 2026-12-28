@@ -62,9 +62,18 @@ export interface AnswerRow extends QueryRow {
   readonly question_key: string;
   readonly answer: JsonValue;
   readonly answered_at: Date;
+  readonly question_set_id: string | null;
+  readonly question_set_version: number | null;
 }
 export const toAnswer = (row: AnswerRow): IntakeAnswer =>
-  Object.freeze({ questionKey: row.question_key, answer: row.answer, answeredAt: row.answered_at });
+  Object.freeze({
+    questionKey: row.question_key,
+    answer: row.answer,
+    answeredAt: row.answered_at,
+    ...(row.question_set_id === null || row.question_set_version === null
+      ? {}
+      : { questionSet: { id: row.question_set_id, version: row.question_set_version } }),
+  });
 
 export interface MediaRow extends QueryRow {
   readonly id: string;

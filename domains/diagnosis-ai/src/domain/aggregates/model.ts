@@ -1,3 +1,4 @@
+import type { SafetyAnswerRule } from '../value-objects/safety-answers.js';
 import type { JsonValue, Transaction } from '@fixora/platform-database';
 
 import type {
@@ -44,6 +45,8 @@ export interface IntakeAnswer {
   readonly questionKey: string;
   readonly answer: JsonValue;
   readonly answeredAt: Date;
+  /** The question set the answer was given under; absent for one recorded before migration `0163`. */
+  readonly questionSet?: { readonly id: string; readonly version: number };
 }
 
 /** The Data Architecture section 17 metadata of one private object; no bytes and no link (D-12). */
@@ -365,11 +368,15 @@ export interface HumanReviewRepository {
   findOpenReview(tx: Transaction, diagnosticCaseId: string): Promise<HumanReview | undefined>;
   /** Every review of the case, oldest request first (FIX-DIAG-003 reads them for its guards). */
   listReviewsForCase(tx: Transaction, diagnosticCaseId: string): Promise<readonly HumanReview[]>;
-  /** Reviews in `status`, oldest request first, at most `limit`. */
+  /**
+   * Reviews in `status`, oldest request first, at most `limit`. With `safetyFirst` the cases whose
+   * safety answers need a person come before the others, also before the limit (G-HO-004-1).
+   */
   listReviewsByStatus(
     tx: Transaction,
     status: ReviewStatus,
     limit: number,
+    safetyFirst?: SafetyAnswerRule,
   ): Promise<readonly HumanReview[]>;
 }
 
