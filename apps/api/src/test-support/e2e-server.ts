@@ -37,6 +37,7 @@ import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/
 import {
   createServiceExecutionVisitWork,
   createServiceExecutionCompletedWork,
+  createServiceExecutionJobRecords,
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
@@ -132,6 +133,7 @@ import {
   createPayeeCompanyAdapter,
   createPayoutRiskAdapter,
   createWorkOrderClaimsAdapter,
+  createWorkRecordsAdapter,
   createTechnicianWorkAdapter,
 } from '../composition/commerce.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
@@ -1137,6 +1139,11 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
               technicianWork: createTechnicianWorkAdapter({
                 supply: fulfillmentSupply,
                 completedWork: createServiceExecutionCompletedWork({ database: decisionDatabase }),
+              }),
+              // FIX-COM-005 box 4: the records a staff charge of a kept hold may name
+              workRecords: createWorkRecordsAdapter({
+                jobRecords: createServiceExecutionJobRecords({ database: decisionDatabase }),
+                arrivedVisits: (id) => decisionFulfillmentLookups.arrivedVisitsOfAssignment(id),
               }),
             }),
             contractorExists: (contractorId) => fulfillmentSupply.contractorExists(contractorId),
