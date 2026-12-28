@@ -1,6 +1,10 @@
 'use client';
 
-import type { OpsQueueCasePageResponse, OpsQueueListResponse } from '@fixora/api-client';
+import type {
+  HumanReviewQueueResponse,
+  OpsQueueCasePageResponse,
+  OpsQueueListResponse,
+} from '@fixora/api-client';
 import { useCallback } from 'react';
 
 import { useReviewDeps } from '../review/use-review-data';
@@ -62,6 +66,13 @@ export function useQueues(
   return useRead(deps, enabled ? read : undefined, report, options.onSuccess, options.joinWhenSeen);
 }
 
+/** What the staff home reads of the AI reviews. */
+export interface ReviewOverview {
+  readonly open: number;
+  /** The cases with a yes to a safety question no reviewer has taken; `undefined`: not counted. */
+  readonly answers: HumanReviewQueueResponse['safety_answers'] | undefined;
+}
+
 /**
  * The count of open AI reviews the server returned (D-3), by the AI review screens' own read. With
  * `follow` it is read once with each read of the queues, so the two are as old as each other.
@@ -69,13 +80,16 @@ export function useQueues(
 export function useReviewCount(
   enabled: boolean,
   options: { readonly onSuccess?: () => void; readonly follow?: number | undefined } = {},
-): QueueRead<number> {
+): QueueRead<ReviewOverview> {
   const deps = useQueueDeps();
   const read = useCallback(
     (d: QueueDeps) =>
       readQueue(d).then((result) => {
         const reviews = listed(result, (data) => data.reviews);
-        return reviews.ok ? { ...reviews, data: reviews.data.length } : reviews;
+        if (!reviews.ok) return reviews;
+        // an API from before the count does not say it: unknown is not zero
+        const answers = result.ok ? result.data.safety_answers : undefined;
+        return { ...reviews, data: { open: reviews.data.length, answers } };
       }),
     [],
   );

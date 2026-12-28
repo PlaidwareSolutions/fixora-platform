@@ -6,6 +6,7 @@ import { type Answers, firstAnswer, nextAnswer, refusalIn, rereadIn } from './re
 import {
   type OpsQueue,
   type QueueRead,
+  type ReviewOverview,
   useQueueDeps,
   useQueues,
   useReviewCount,
@@ -82,7 +83,10 @@ export function useHomeQueues(enabled: boolean): HomeQueues {
  * The count of open AI reviews: read once with every read of the queues, or, for a person who sees no
  * queues, again by itself by the same rules.
  */
-export function useHomeReviews(enabled: boolean, queues: HomeQueues | undefined): HomeRead<number> {
+export function useHomeReviews(
+  enabled: boolean,
+  queues: HomeQueues | undefined,
+): HomeRead<ReviewOverview> {
   const [readAt, onSuccess] = useReadAt();
   const reviews = useReviewCount(enabled, { onSuccess, follow: queues?.turn });
   return { ...useReread(reviews, enabled && queues === undefined), readAt };

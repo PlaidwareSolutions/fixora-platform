@@ -32,7 +32,7 @@ A declined refund that was sent again no longer counts against what can be refun
 | Not found, or the provider did not answer | No | None new | |
 | Not paid | A refund that counted again because of an earlier read fails again, unless a report says it was paid, or this read is about another refund of the provider's than the one shown as paid | None new | |
 
-The audit record of each read says which of these was shown (`provider_showed`).
+The audit record of each read says which of these was shown (`provider_showed`). When a read makes the old refund count or fail again, a second record says so (`payment.refund.changed-by-read`).
 
 "Pending" keeps its item open because the old refund can still be paid after staff have looked. Closing the item would let a second one out.
 
@@ -55,6 +55,9 @@ Before, a refund asked for before the first one was recorded as paid went out af
 - **News after the send** stops nothing. A person gets an item.
 - **A report with no name Fixora knows** connects to no payment: G-COM-005-13, point 5. It blocks live keys.
 - **A refund that was tried and then stopped by this rule** cannot be withdrawn and keeps counting, as before for the other stops (G-COM-002-29). It fails closed.
+- **Before live keys (G-COM-002-33, checklist Z-99):**
+  - After one "pending" answer only "paid, exactly as asked" or "not paid" gives a way out. Paid for another amount, not found, or an answer nobody can read leaves the item open and refuses further refunds. The table in section 1.1 holds for an answer that did not follow a "pending" one.
+  - A declined refund whose own answer named no reference, shown as paid for another amount or in an answer nobody can read, and later as not paid, goes on counting.
 - **A refund that the provider shows as pending for good** keeps its item, and nothing more of that payment is refunded in Fixora. It fails closed.
 - **A pending refund whose own answer named no reference** is matched by the newest read alone, because a pending read keeps no reference. If the provider then answered about another refund, that answer would be believed. The provider finds a refund by Fixora's own id, so this needs two refunds under one id.
 - **A refund the provider refused to take, later shown as paid for another amount,** does not count against the total once its item is closed. The provider's own limit is then the only one.

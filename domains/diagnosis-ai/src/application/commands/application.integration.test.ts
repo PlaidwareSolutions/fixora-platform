@@ -31,6 +31,7 @@ import {
   openTestDatabase,
   registerVersions,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { STATEMENT_KEYS, confirmed } from './safety-answers.test-support.js';
 
 /**
  * FIX-DIAG-002 on a real PostgreSQL: each command end to end with the in-memory object store and the
@@ -122,11 +123,13 @@ describe('FIX-DIAG-002: the application layer', () => {
 
   async function open(app: DiagnosisApplication, userId = newId()) {
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: { type: 'user', userId },
-        body: {},
-        propertyContext: property(),
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: { type: 'user', userId },
+          body: {},
+          propertyContext: property(),
+        })
+        .then(confirmed(tx)),
     );
     return { userId, caseId: created.data.diagnostic_case_id, version: created.data.version };
   }
@@ -177,9 +180,9 @@ describe('FIX-DIAG-002: the application layer', () => {
         body: { expected_version: c.version, question_key: 'room', answer: 'kitchen' },
       }),
     );
-    expect(ok.data.intake_answer_count).toBe(1);
+    expect(ok.data.intake_answer_count).toBe(1 + STATEMENT_KEYS.length);
     // F12: the household's own answer is in the DTO, and in no log line and no audit row
-    expect(ok.data.intake_answers).toEqual([{ question_key: 'room', answer: 'kitchen' }]);
+    expect(ok.data.intake_answers).toContainEqual({ question_key: 'room', answer: 'kitchen' });
     expect(JSON.stringify(sink.records)).not.toContain('kitchen');
     expect(JSON.stringify(audits)).not.toContain('kitchen');
   });

@@ -368,10 +368,10 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
       'commands/refund-attempts.ts',
     ]);
     expect(
-      find('commands/advance.ts').text.match(/await failCountedRefundAgain\(runtime, tx, /g),
+      find('commands/advance.ts').text.match(/failCountedRefundAgain\(runtime, tx, /g),
     ).toHaveLength(1);
     expect(find('commands/advance.ts').text).toMatch(
-      /if \(read\.finding === 'DECLINED'\) await failCountedRefundAgain\(/,
+      /read\.finding === 'DECLINED' &&\s*\(await failCountedRefundAgain\(/,
     );
     expect(find('commands/refund-withdraw.ts').text).toMatch(
       /withdrawUnsentRefund\(payment, \{\s*actor: personOf\(actor\),/,
