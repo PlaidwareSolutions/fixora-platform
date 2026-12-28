@@ -14,7 +14,10 @@ import {
   FULFILLMENT_JOB_OFFER_NOT_FOUND,
   FULFILLMENT_SERVICE_REQUEST_NOT_FOUND,
 } from '../../domain/errors/fulfillment-errors.js';
-import { FULFILLMENT_ELIGIBILITY_UNDETERMINED } from '../../domain/errors/fulfillment-rule-errors.js';
+import {
+  FULFILLMENT_ELIGIBILITY_UNDETERMINED,
+  FULFILLMENT_OFFER_EXPIRED,
+} from '../../domain/errors/fulfillment-rule-errors.js';
 import { FULFILLMENT_WRITE_CONFLICT } from '../../domain/errors/fulfillment-errors.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { assignTechnician } from '../../domain/state-machines/assignment-operations.js';
@@ -25,9 +28,15 @@ import {
   isOpenOffer,
   withdrawOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
+import { hasTimeLeft } from '../../domain/state-machines/windows.js';
 import { isCode } from '../../domain/value-objects/checks.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
-import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
+import {
+  DecisionLedger,
+  bookedScheduling,
+  freshnessError,
+  freshnessRefusal,
+} from './decision-support.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -241,6 +250,15 @@ export async function acceptJobOffer(
       siblingOffers: siblings,
       now,
     });
+
+    // an offer whose times are over is past its time too: accepting it would leave a visit that cannot
+    // be planned
+    const windows = await runtime.availability.listWindows(tx, request.id);
+    const scheduling = await bookedScheduling(runtime, ledger, request, windows, user);
+    if ('reason' in scheduling) throw freshnessError(scheduling.reason);
+    if (!hasTimeLeft(windows, now, scheduling.arrivalMinutes)) {
+      throw new AppError(FULFILLMENT_OFFER_EXPIRED);
+    }
 
     // every evaluation is done: the decision rows and the first domain write follow (S3)
     await ledger.flush();

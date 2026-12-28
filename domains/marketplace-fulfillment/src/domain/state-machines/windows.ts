@@ -121,6 +121,24 @@ export function earliestArrival(input: {
   return best;
 }
 
+/**
+ * Whether the homeowner's own times still leave room for an arrival window from `now` on: the rule of
+ * `earliestArrival`, asked before any technician is looked at. `false`: every time booked is over, or
+ * too little of the last one is left.
+ */
+export const hasTimeLeft = (
+  homeowner: readonly TimeWindow[],
+  now: Date,
+  arrivalMinutes: number,
+): boolean =>
+  earliestArrival({
+    homeowner,
+    technician: homeowner,
+    busy: [],
+    notBefore: now,
+    arrivalMinutes,
+  }) !== null;
+
 /** Why a proposed arrival window cannot be booked (a closed list; mapped to a stable error by the command). */
 export type AppointmentWindowRefusal =
   'LENGTH' | 'IN_THE_PAST' | 'OUTSIDE_HOMEOWNER_WINDOWS' | 'OUTSIDE_TECHNICIAN_AVAILABILITY';
