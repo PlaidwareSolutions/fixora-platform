@@ -534,6 +534,29 @@ describe('route specificity', () => {
   });
 });
 
+test('privateBodyFields names body fields, on an idempotent route with a json body only', () => {
+  const input: RouteInput = {
+    method: 'POST',
+    path: '/api/v1/things',
+    operationId: 'createThing',
+    auth: 'authenticated',
+    idempotency: 'required',
+    body: 'json',
+    access,
+    privateBodyFields: ['email'],
+    handle: ok,
+  };
+  expect(defineRoute(input).privateBodyFields).toEqual(['email']);
+  for (const wrong of [
+    { ...input, idempotency: 'none' as const },
+    { ...input, body: 'none' as const },
+    { ...input, privateBodyFields: [] },
+    { ...input, privateBodyFields: [''] },
+  ]) {
+    expect(() => defineRoute(wrong)).toThrow(/privateBodyFields/);
+  }
+});
+
 describe('defineRoute serializationRetries (FIX-FUL-002)', () => {
   const idempotent: RouteInput = {
     method: 'POST',

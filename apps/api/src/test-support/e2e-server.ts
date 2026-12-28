@@ -240,9 +240,14 @@ function databaseUrl(): string {
  * What the fixture provider reports about a fresh sign-in (ADR-0014 decision 1): just now, by email
  * code, the address verified for every profile but `homeowner-unverified`.
  */
-function factsFor(profile: E2eProfile, overrides: FactOverrides = {}): AuthenticationFacts {
+function factsFor(
+  subject: string,
+  profile: E2eProfile,
+  overrides: FactOverrides = {},
+): AuthenticationFacts {
   const minutesAgo = overrides.authenticatedMinutesAgo ?? 0;
   const now = new Date().toISOString();
+  const emailVerified = overrides.emailVerified ?? profile !== 'homeowner-unverified';
   return {
     authenticatedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
     // FIX-SEC-004: a staff profile has enrolled and passed its second factor; a homeowner has one
@@ -251,7 +256,9 @@ function factsFor(profile: E2eProfile, overrides: FactOverrides = {}): Authentic
       (profile === 'platform-admin' || profile === 'homeowner-two-factor'
         ? ['email_code', 'totp']
         : ['email_code']),
-    emailVerified: overrides.emailVerified ?? profile !== 'homeowner-unverified',
+    emailVerified,
+    // a made-up address of its own for each person (`emailOf` in tests/e2e)
+    ...(emailVerified ? { verifiedEmail: `${subject}@example.test` } : {}),
     // FIX-SEC-004: the session began at this sign-in (a staff route counts its 8 hours from here)
     sessionStartedAt: now,
   };
@@ -331,7 +338,7 @@ function createMintingProvider(): MintingProvider {
       const id = randomUUID();
       const token = `fixture-${id}`;
       const subject = `e2e-${profile}-${id}`;
-      credentials.set(token, { subject, authentication: factsFor(profile, overrides) });
+      credentials.set(token, { subject, authentication: factsFor(subject, profile, overrides) });
       profiles.set(subject, profile);
       rebuild();
       return { token, subject };
@@ -367,7 +374,11 @@ function createMintingProvider(): MintingProvider {
       const next = `fixture-${stem ?? randomUUID()}-${randomUUID().slice(0, 8)}`;
       credentials.set(next, {
         subject: record.subject,
-        authentication: factsFor(profiles.get(record.subject) ?? 'homeowner', overrides),
+        authentication: factsFor(
+          record.subject,
+          profiles.get(record.subject) ?? 'homeowner',
+          overrides,
+        ),
       });
       rebuild();
       return { token: next, subject: record.subject };

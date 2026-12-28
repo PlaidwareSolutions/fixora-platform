@@ -240,16 +240,21 @@ test('AC: an invitation creates the slot, then shows the one-time link once; it 
   await page.getByRole('link', { name: 'Invite a technician' }).click();
   await expect(page.getByRole('heading', { name: 'Invite a technician', level: 1 })).toBeVisible();
   await expect(page.getByTestId('do-not-send-yet')).toBeVisible();
+  await page.getByLabel('The technician’s email address').fill('sam@example.test');
   await page.getByRole('button', { name: 'Create invitation' }).click();
 
   const field = page.getByTestId('invitation-link');
   await expect(field).toHaveValue(`${TECHNICIAN_WEB_ORIGIN}${PATH}`);
   await expect(page.getByTestId('invitation-link-panel')).toContainText('only once');
+  await expect(page.getByTestId('invitation-link-panel')).toContainText('sam@example.test');
   await expect(page.getByTestId('invitation-link-panel')).toContainText('expires on Nov 16, 2026');
   // the order and the contents of the two calls
   expect(world.slots).toHaveLength(1);
   expect(world.invitations).toHaveLength(1);
-  expect(world.invitations[0]?.body).toEqual({ role_keys: ['technician'] });
+  expect(world.invitations[0]?.body).toEqual({
+    role_keys: ['technician'],
+    invited_email: 'sam@example.test',
+  });
   expect(world.invitations[0]?.key).toBeTruthy();
   expect(world.invitations[0]?.key).not.toBe(world.slots[0]);
   await checkAccessibility();
@@ -290,6 +295,7 @@ test('AC: a failed invitation call keeps the slot and a retry does not create a 
   await mockServer(page, world);
   await signIn(page);
   await page.goto('/technicians/invite');
+  await page.getByLabel('The technician’s email address').fill('sam@example.test');
   await page.getByRole('button', { name: 'Create invitation' }).click();
   await expect(page.locator('main [data-state="unexpected"]')).toBeVisible();
   await expect(page.getByText('does not create another')).toBeVisible();
@@ -310,6 +316,7 @@ test('AC: a replayed invitation cannot show the link again; cancel-and-recreate 
   await mockServer(page, world);
   await signIn(page);
   await page.goto('/technicians/invite');
+  await page.getByLabel('The technician’s email address').fill('sam@example.test');
   await page.getByRole('button', { name: 'Create invitation' }).click();
   await expect(page.getByTestId('invitation-link-lost')).toBeVisible();
   await expect(page.getByTestId('invitation-link')).toHaveCount(0);

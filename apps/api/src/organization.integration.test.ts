@@ -32,6 +32,9 @@ interface Account {
   readonly version: number;
 }
 
+/** The address the invitations of this suite are for, unless a test names another. */
+const INVITED = 'invited.person@example.test';
+
 describe('FIX-ID-007 organization routes through the API (lifetime unset)', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
@@ -69,7 +72,7 @@ describe('FIX-ID-007 organization routes through the API (lifetime unset)', () =
       method: 'POST',
       path: `/api/v1/organizations/${organizationId}/invitations`,
       principal: staff.principal,
-      body: { role_keys: ['contractor_admin'] },
+      body: { role_keys: ['contractor_admin'], invited_email: INVITED },
     });
     expect([refused.status, refused.code]).toEqual([
       422,
@@ -100,7 +103,20 @@ describe('FIX-ID-007 organization routes through the API', () => {
           authenticatedAt: new Date().toISOString(),
           factors: ['email_code'],
           emailVerified: true,
+          verifiedEmail: INVITED,
           sessionStartedAt: new Date().toISOString(),
+        },
+        // somebody else, and somebody for whom the provider names no address
+        'other-address': {
+          authenticatedAt: new Date().toISOString(),
+          factors: ['email_code'],
+          emailVerified: true,
+          verifiedEmail: 'somebody.else@example.test',
+        },
+        'no-address': {
+          authenticatedAt: new Date().toISOString(),
+          factors: ['email_code'],
+          emailVerified: true,
         },
         // signed in 20 minutes ago, with both factors
         'twenty-minutes': {
@@ -140,13 +156,14 @@ describe('FIX-ID-007 organization routes through the API', () => {
     organizationId: string,
     roleKeys: string[],
     key?: string,
+    invitedEmail = INVITED,
   ): Promise<CallResult> =>
     a().call({
       operationId: 'inviteToOrganization',
       method: 'POST',
       path: `/api/v1/organizations/${organizationId}/invitations`,
       principal: who.principal,
-      body: { role_keys: roleKeys },
+      body: { role_keys: roleKeys, invited_email: invitedEmail },
       ...(key === undefined ? {} : { key }),
     });
   const tokenOf = (created: CallResult): string => {
@@ -154,12 +171,18 @@ describe('FIX-ID-007 organization routes through the API', () => {
     expect(link.startsWith('/organization-invitations/accept#token=')).toBe(true);
     return link.slice(link.indexOf('#token=') + '#token='.length);
   };
-  const accept = (who: Account, token: unknown, key?: string): Promise<CallResult> =>
+  /** Accepts, signed in with the invited address, or in the named way. */
+  const accept = (
+    who: Account,
+    token: unknown,
+    key?: string,
+    session = 'email-verified',
+  ): Promise<CallResult> =>
     a().call({
       operationId: 'acceptOrganizationInvitation',
       method: 'POST',
       path: '/api/v1/organization-invitations/accept',
-      principal: who.principal,
+      principal: sessionAs(who.principal, session),
       body: { token },
       ...(key === undefined ? {} : { key }),
     });
@@ -190,7 +213,7 @@ describe('FIX-ID-007 organization routes through the API', () => {
     const token = tokenOf(created);
     // a verified, not-yet-registered principal (the technician app's "register on the page" path)
     const invitee = a().principal();
-    const person = { ...invitee, token: sessionAs(invitee, 'email-verified').token };
+    const person = invitee;
     const key = randomUUID();
     const asPerson: Account = { principal: person, userId: '', version: 0 };
     const idempotencyRows = () =>
@@ -206,7 +229,7 @@ describe('FIX-ID-007 organization routes through the API', () => {
       operationId: 'registerUser',
       method: 'POST',
       path: '/api/v1/registrations',
-      principal: person,
+      principal: sessionAs(person, 'email-verified'),
     });
     expect(registered.status).toBe(201);
     const userId = registered.data.user_id as string;
@@ -587,8 +610,45 @@ describe('FIX-ID-007 organization routes through the API', () => {
       .join('\n');
     expect(logged).not.toContain(token);
     expect(logged).not.toContain('token=');
+    // nor the address the invitation is for
+    expect(stored + logged).not.toContain('invited.person');
+    expect(JSON.stringify([first.body, replay.body, acceptReplay.body])).not.toContain(
+      'invited.person',
+    );
     // later answers (the replay, the refusals) never carry it either
     expect(JSON.stringify([replay.body, acceptReplay.body])).not.toContain(token);
+  });
+
+  test('the invited address leaves no trace in the stored request: the same key with another address answers the first invitation, without a link', async () => {
+    const organizationId = await newOrganization();
+    const staff = await platformAdmin();
+    const key = `key-${randomUUID()}`;
+    const otherKey = `key-${randomUUID()}`;
+    const first = await invite(staff, organizationId, ['contractor_admin'], key);
+    const second = await invite(
+      staff,
+      organizationId,
+      ['contractor_admin'],
+      key,
+      'typed.wrong@example.test',
+    );
+    expect(second.headers.get('idempotency-replayed')).toBe('true');
+    expect(second.data.organization_invitation_id).toBe(first.data.organization_invitation_id);
+    expect('acceptance_link' in second.data).toBe(false);
+    // the same request with another key and another address has the same fingerprint
+    await invite(staff, organizationId, ['contractor_admin'], otherKey, 'third@example.test');
+    const stored = await sql<{ request_hash: string; record: string }>(
+      `SELECT request_hash, row_to_json(r)::text AS record FROM platform.idempotency_records r
+        WHERE idempotency_key LIKE '%' || $1 OR idempotency_key LIKE '%' || $2`,
+      [key, otherKey],
+    );
+    expect(stored).toHaveLength(2);
+    expect(new Set(stored.map((row) => row.request_hash)).size).toBe(1);
+    for (const { record } of stored) expect(record).not.toContain('example.test');
+    // everything else of the request still counts
+    expect((await invite(staff, organizationId, ['technician'], key)).code).toBe(
+      'IDEMPOTENCY_KEY_REUSED',
+    );
   });
 
   test('AC-07: a wrong, malformed, used or revoked link is one indistinguishable refusal over HTTP', async () => {
@@ -614,6 +674,19 @@ describe('FIX-ID-007 organization routes through the API', () => {
     }
     expect(new Set(answers.map((entry) => JSON.stringify(entry))).size).toBe(1);
     expect(answers[0]?.[0]).toBe(422);
+    // OD-SEC-H-S1-01: the person who issued an invitation gets the same refusal for it, and the
+    // link still works for somebody else
+    const issued = await invite(staff, organizationId, ['technician']);
+    const own = await accept(staff, tokenOf(issued));
+    expect([own.status, own.body.error]).toEqual(answers[0]);
+    expect((await accept(await activeUser(a()), tokenOf(issued))).status).toBe(200);
+    // so is a link for somebody else, and for a person whose address the provider does not name
+    const forAnother = await invite(staff, organizationId, ['technician']);
+    for (const session of ['other-address', 'no-address']) {
+      const refused = await accept(outsider, tokenOf(forAnother), undefined, session);
+      expect([refused.status, refused.body.error]).toEqual(answers[0]);
+    }
+    expect((await accept(await activeUser(a()), tokenOf(forAnother))).status).toBe(200);
     // a link whose organization Supply no longer knows is the same refusal
     const orphanOrg = await newOrganization();
     const orphan = await invite(staff, orphanOrg, ['technician']);
@@ -650,7 +723,7 @@ describe('FIX-ID-007 organization routes through the API', () => {
       method: 'POST',
       path: `/api/v1/organizations/${mine.organizationId}/invitations`,
       principal: mine.staff.principal,
-      body: { role_keys: ['technician'], email: 'someone@example.com' },
+      body: { role_keys: ['technician'], invited_email: INVITED, email: 'someone@example.com' },
     });
     expect([stricter.status, stricter.code]).toEqual([400, 'IDENTITY_REQUEST_INVALID']);
     await sql("UPDATE identity.users SET status = 'SUSPENDED' WHERE id = $1", [

@@ -7,6 +7,7 @@ import {
   api,
   data,
   expect,
+  emailOf,
   mintPrincipal,
   registerFor,
   seedContractorAdmin,
@@ -56,15 +57,16 @@ async function technicianOf(
     201,
     'inviteTechnician',
   );
+  const person = await mintPrincipal('homeowner');
+  await registerFor(person);
   const issued = data<{ acceptance_link: string }>(
     await api(company.admin, 'POST', `/organizations/${company.organizationId}/invitations`, {
       role_keys: ['technician'],
+      invited_email: emailOf(person),
     }),
     201,
     'inviteToOrganization',
   );
-  const person = await mintPrincipal('homeowner');
-  await registerFor(person);
   data(
     await api(person, 'POST', '/organization-invitations/accept', {
       token: tokenOf(issued.acceptance_link),

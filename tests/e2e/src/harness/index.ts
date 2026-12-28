@@ -24,6 +24,7 @@ export {
   storedObjects,
   grantPlatformAdmin,
   failProvider,
+  emailOf,
   mintPrincipal,
   renewPrincipal,
   scriptSafety,

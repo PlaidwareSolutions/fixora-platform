@@ -44,6 +44,10 @@ interface InvitationRow extends QueryRow {
   readonly version: number;
 }
 
+interface AddressedInvitationRow extends InvitationRow {
+  readonly invitee_digest: string | null;
+}
+
 const MEMBERSHIP_COLUMNS = 'id, organization_id, user_id, started_at, ended_at, version';
 const INVITATION_COLUMNS =
   'id, organization_id, role_keys, invited_by_user_id, status, expires_at, sent_at, accepted_at, accepted_by_user_id, revoked_at, version';
@@ -67,9 +71,9 @@ export const SELECT_USER_ORGANIZATION_ROLES_SQL =
 export const SELECT_ACTIVE_ADMINS_SQL =
   "SELECT a.user_id FROM identity.role_assignments a JOIN identity.roles r ON r.id = a.role_id WHERE r.key = 'contractor_admin' AND a.scope_type = 'organization' AND a.scope_id = $1 AND a.revoked_at IS NULL ORDER BY a.assigned_at, a.id";
 
-export const INSERT_INVITATION_SQL = `INSERT INTO identity.organization_invitations (organization_id, role_keys, invited_by_user_id, secret_hash, status, expires_at) VALUES ($1, $2, $3, $4, 'CREATED', $5) RETURNING ${INVITATION_COLUMNS}`;
+export const INSERT_INVITATION_SQL = `INSERT INTO identity.organization_invitations (organization_id, role_keys, invited_by_user_id, secret_hash, invitee_digest, status, expires_at) VALUES ($1, $2, $3, $4, $5, 'CREATED', $6) RETURNING ${INVITATION_COLUMNS}`;
 export const SELECT_INVITATION_FOR_UPDATE_SQL = `SELECT ${INVITATION_COLUMNS} FROM identity.organization_invitations WHERE id = $1 FOR UPDATE`;
-export const SELECT_INVITATION_BY_HASH_FOR_UPDATE_SQL = `SELECT ${INVITATION_COLUMNS} FROM identity.organization_invitations WHERE secret_hash = $1 FOR UPDATE`;
+export const SELECT_INVITATION_BY_HASH_FOR_UPDATE_SQL = `SELECT ${INVITATION_COLUMNS}, invitee_digest FROM identity.organization_invitations WHERE secret_hash = $1 FOR UPDATE`;
 export const SELECT_ORGANIZATION_OF_HASH_SQL =
   'SELECT organization_id FROM identity.organization_invitations WHERE secret_hash = $1';
 export const SAVE_INVITATION_SQL =
@@ -118,6 +122,7 @@ export interface NewOrganizationInvitation {
   readonly roleKeys: readonly string[];
   readonly invitedByUserId: string;
   readonly secretHash: string;
+  readonly inviteeDigest: string;
   readonly expiresAt: Date;
 }
 
@@ -292,6 +297,7 @@ export const organizationRepository = Object.freeze({
       [...input.roleKeys],
       invitedBy,
       input.secretHash,
+      input.inviteeDigest,
       input.expiresAt,
     ]);
     return toInvitation(onlyRow(result, operation));
@@ -309,16 +315,29 @@ export const organizationRepository = Object.freeze({
     return row === undefined ? undefined : toInvitation(row);
   },
 
-  /** Looks an invitation up by the hash of its secret and locks it; the hash is never returned. */
+  /**
+   * Looks an invitation up by the hash of its secret and locks it, and says whether it is for the
+   * person the digest was made of. One stored without a digest (before migration 0167) is for nobody.
+   * Neither the hash nor the digest is returned.
+   */
   async loadInvitationBySecretHashForUpdate(
     tx: Transaction,
     secretHash: string,
-  ): Promise<OrganizationInvitationState | undefined> {
+    inviteeDigest: string,
+  ): Promise<
+    | { readonly invitation: OrganizationInvitationState; readonly forThisPerson: boolean }
+    | undefined
+  > {
     assertTransaction(tx, 'loadInvitationBySecretHashForUpdate');
     const row = (
-      await tx.query<InvitationRow>(SELECT_INVITATION_BY_HASH_FOR_UPDATE_SQL, [secretHash])
+      await tx.query<AddressedInvitationRow>(SELECT_INVITATION_BY_HASH_FOR_UPDATE_SQL, [secretHash])
     ).rows[0];
-    return row === undefined ? undefined : toInvitation(row);
+    return row === undefined
+      ? undefined
+      : Object.freeze({
+          invitation: toInvitation(row),
+          forThisPerson: row.invitee_digest !== null && row.invitee_digest === inviteeDigest,
+        });
   },
 
   /** The organization an invitation names, by the hash of its secret; any status. */

@@ -5,6 +5,7 @@ import {
   api,
   data,
   expect,
+  emailOf,
   mintPrincipal,
   registerFor,
   seedContractorAdmin,
@@ -37,6 +38,7 @@ async function technicianMember(company: Company): Promise<TestPrincipal> {
   const issued = data<{ acceptance_link: string }>(
     await api(company.staff, 'POST', `/organizations/${company.organizationId}/invitations`, {
       role_keys: ['technician'],
+      invited_email: emailOf(person),
     }),
     201,
     'inviteToOrganization',

@@ -51,9 +51,9 @@ The region stays open after the run: the Wave 4 run and the cofounder's testing 
 | Who | Step |
 | --- | --- |
 | Staff A | `createContractor`, body `{"legal_name": "Fixture Onboarding Co (synthetic)"}`; keep `data.id` |
-| Staff A | `inviteToOrganization`, `organizationId`, body `{"role_keys": ["contractor_admin"]}`. The answer's `acceptance_link` is a one-time secret: open it yourself, keep it out of chat |
+| Staff A | `inviteToOrganization`, `organizationId`, body `{"role_keys": ["contractor_admin"], "invited_email": "…"}`, the address the administrator signs in with (use `--body-file`). The answer's `acceptance_link` is a one-time secret: open it yourself, keep it out of chat |
 | Administrator | opens the link on the contractor application (`fixora-staging-contractor.nawazcoded.me`), signs in by email code, accepts |
-| Administrator | invites the technician on the Technicians screen; copies the one-time link |
+| Administrator | invites the technician on the Technicians screen, by the address the technician signs in with; copies the one-time link |
 | Technician | opens the link on the technician application (`fixora-staging-technician.nawazcoded.me`), signs in by email code, registers and accepts on one click |
 
 ### 4. The technician's profile (no screen yet; plan section 7.4)

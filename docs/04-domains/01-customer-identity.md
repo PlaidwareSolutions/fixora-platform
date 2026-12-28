@@ -526,3 +526,17 @@ Passkey registration and removal happen at the identity provider, so the API off
 
 - **Section 14, Dependencies.** An internal read, not a published query: `exportSectionState` answers the three contributing domains, inside their own transaction and through a port the worker binds (ADR-0011 S4), whether an export still takes a section: `open`, `ready` or `closed` (failed, expired, unknown, or its person erased). It holds the request row in share mode until that transaction ends, so an erasure waits for a section being recorded and a section recorded after an erasure is refused. It returns no personal data.
 - **Section 16, Background jobs.** `PrivacyExportPreparation` and the cleanup pass call the file store only with no transaction open.
+
+# Amendment 2026-12-28: The issuer of an organization invitation does not accept it (OD-SEC-H-S1-01)
+
+**Recorded by `docs/implementation/OD-SEC-H-S1-01-plan.md` under the founder's decision of 2026-11-10 (round 12).** It adds to section 6 and to the amendment of 2026-11-07; the text above is unchanged and reads together with it.
+
+- **Section 6, Invariants.** Nobody accepts an organization invitation they issued themselves, whatever their role: `AcceptOrganizationInvitation` refuses it with the refusal of an unusable link (`IDENTITY_INVITATION_NOT_VALID`). Nothing is written and the invitation stays open for the person it is meant for. A person who already belongs to the organization is told so, as before.
+
+# Amendment 2026-12-28: An organization invitation is for one person
+
+**Recorded by `docs/implementation/company-invitation-invitee-plan.md`. In force only once the owner accepted the ADR-0014 addition of 2026-12-28.** It adds to section 6 and to the amendments of 2026-11-07 and 2026-12-28 above.
+
+- **Section 6, Invariants.** An organization invitation names the email address the invited person signs in with. Only a person whose verified sign-in address, as the identity provider reports it, is that address can accept it; the letters A to Z compare without their case. Anybody else, a member of the organization included, gets the refusal of an unusable link, nothing is written, and the invited person can still accept.
+- **Section 12, Data.** The address is not stored. The invitation keeps an HMAC-SHA-256 of it under the secret of its link, which is stored nowhere. An invitation without that value (made before this rule) is not accepted and ends by its own expiry.
+- **Section 15, Audit.** No audit row, event, log line, error or stored answer carries the address.

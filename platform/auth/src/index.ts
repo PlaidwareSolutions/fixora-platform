@@ -31,7 +31,13 @@ export {
   parseAuthorizationHeader,
 } from './credential.js';
 export type { AuthCredential, ParsedAuthorization } from './credential.js';
-export { AUTH_FACTORS, isAuthenticationVerdict, readAuthenticationFacts } from './provider.js';
+export {
+  AUTH_FACTORS,
+  MAX_VERIFIED_EMAIL_LENGTH,
+  isAuthenticationVerdict,
+  isVerifiedEmail,
+  readAuthenticationFacts,
+} from './provider.js';
 export type {
   AuthFactor,
   AuthenticationFacts,

@@ -362,6 +362,12 @@ export interface RouteInput {
    * first attempt's after-commit step never ran).
    */
   readonly afterReplay?: RouteAfterReplay;
+  /**
+   * Fields of the JSON body that hold personal data and are left out of the stored request
+   * fingerprint: a digest of a short value can be guessed. Only on an idempotent route. A repeated
+   * key with another value of such a field is therefore answered with the stored result, not refused.
+   */
+  readonly privateBodyFields?: readonly string[];
 }
 
 export type RouteGate = (request: ApiRequest) => Promise<void>;
@@ -405,6 +411,8 @@ export interface RouteDefinition {
   readonly handle: RouteHandler;
   /** FIX-COM-002 review M1: present only on an idempotent route that opted in. */
   readonly afterReplay?: RouteAfterReplay;
+  /** Present only on a route that names personal fields of its body. */
+  readonly privateBodyFields?: readonly string[];
 }
 
 const WEBHOOKS_PREFIX = '/webhooks';
@@ -623,6 +631,19 @@ export function defineRoute(input: RouteInput): RouteDefinition {
       );
     }
   }
+  const privateBodyFields: unknown = input.privateBodyFields;
+  if (
+    privateBodyFields !== undefined &&
+    (!Array.isArray(privateBodyFields) ||
+      privateBodyFields.length === 0 ||
+      !privateBodyFields.every((field) => typeof field === 'string' && field !== '') ||
+      idempotencyKind !== 'required' ||
+      bodyKind !== 'json')
+  ) {
+    throw new TypeError(
+      'defineRoute: privateBodyFields names body fields, only on an idempotent route with a json body',
+    );
+  }
   const route: RouteDefinition = {
     method,
     path,
@@ -644,6 +665,9 @@ export function defineRoute(input: RouteInput): RouteDefinition {
     ...(outsideCallTimeoutMs === undefined ? {} : { outsideCallTimeoutMs }),
     ...(admission === undefined ? {} : { admission }),
     ...(afterReplay === undefined ? {} : { afterReplay: afterReplay as RouteAfterReplay }),
+    ...(privateBodyFields === undefined
+      ? {}
+      : { privateBodyFields: Object.freeze([...(privateBodyFields as string[])]) }),
   };
   return Object.freeze(route);
 }

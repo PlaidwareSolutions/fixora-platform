@@ -59,6 +59,7 @@ export interface CreateInvitationInput {
   readonly organizationId: string;
   readonly roleKeys: readonly string[];
   readonly secretHash: string;
+  readonly inviteeDigest: string;
   readonly expiresAt: Date;
   readonly now: Date;
 }
@@ -92,6 +93,7 @@ export async function runCreateOrganizationInvitation(
     roleKeys: [...keys],
     invitedByUserId: actor.userId,
     secretHash: input.secretHash,
+    inviteeDigest: input.inviteeDigest,
     expiresAt: input.expiresAt,
   });
   // the creation response is the hand-over of the link (OD-W3-14 option A): CREATED -> SENT
@@ -108,6 +110,7 @@ export async function runCreateOrganizationInvitation(
 export interface AcceptInvitationInput {
   readonly actor: { readonly type: 'user'; readonly userId: string };
   readonly secretHash: string;
+  readonly inviteeDigest: string;
   readonly now: Date;
 }
 
@@ -131,11 +134,14 @@ export async function runAcceptOrganizationInvitation(
     subjectRefusal(locked, actor.userId, 'AddMembership');
   if (refused !== undefined) return refused;
   assertNotErased(locked, actor.userId);
-  const invitation = await organizationRepository.loadInvitationBySecretHashForUpdate(
+  const found = await organizationRepository.loadInvitationBySecretHashForUpdate(
     tx,
     input.secretHash,
+    input.inviteeDigest,
   );
-  if (invitation === undefined) return ORGANIZATION_INVITATION_NOT_VALID();
+  // unknown, and known but for another person: one refusal, after the same reads as a used link
+  if (found?.forThisPerson !== true) return ORGANIZATION_INVITATION_NOT_VALID();
+  const { invitation } = found;
   const accepted = transitionOrganizationInvitation(invitation, 'AcceptOrganizationInvitation', {
     now: input.now,
     acceptedByUserId: actor.userId,
@@ -150,6 +156,8 @@ export async function runAcceptOrganizationInvitation(
   ) {
     return refusal(IDENTITY_ORGANIZATION_ALREADY_MEMBER);
   }
+  // OD-SEC-H-S1-01 (founder, 2026-11-10): nobody accepts an invitation they issued themselves
+  if (invitation.invitedByUserId === actor.userId) return ORGANIZATION_INVITATION_NOT_VALID();
   const membership = await organizationRepository.insertMembership(tx, {
     organizationId: invitation.organizationId,
     userId: actor.userId,

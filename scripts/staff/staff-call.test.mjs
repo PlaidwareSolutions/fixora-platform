@@ -461,6 +461,25 @@ describe('the answer and the record', () => {
     assert.equal(record.status, 201);
     assert.equal(record.response_id, 'c-1');
     assert.equal(JSON.stringify(record).includes('Canary'), false);
+    // an address can be guessed from an unsalted hash, so the hash leaves it out
+    const invited = (invited_email) =>
+      auditRecord({
+        at: 'x',
+        environment: 'staging',
+        origin: 'o',
+        actorId: ACTOR,
+        operation,
+        path: '/p',
+        query: {},
+        body: { role_keys: ['contractor_admin'], invited_email },
+        keys: { idempotencyKey: KEY, correlationId: ACTOR },
+        answer: null,
+        durationMs: 1,
+      });
+    const one = invited('one@example.test');
+    assert.deepEqual(one.body_keys, ['invited_email', 'role_keys']);
+    assert.equal(one.body_sha256, invited('two@example.test').body_sha256);
+    assert.equal(JSON.stringify(one).includes('one@example'), false);
     assert.equal(
       auditRecord({
         at: 'x',

@@ -4626,7 +4626,7 @@ paths:
     post:
       operationId: inviteToOrganization
       summary: Invite a person to an organization
-      description: 'InviteToOrganization: creates an invitation to join the organization in one or two partner roles and returns its one-time link once, in acceptance_link of the first answer, for the inviter to copy and send themselves (OD-W3-14). The link is never stored: a replay with the same key omits acceptance_link. Refused with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE before anything is written while the invitation lifetime (OD-W3-08) is not set. The organization is confirmed through the Supply facade; an unknown organization and one the caller does not belong to both answer 403. Inviting a contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks; inviting a technician does not. Permission organization-invitation.create.'
+      description: 'InviteToOrganization: creates an invitation to join the organization in one or two partner roles and returns its one-time link once, in acceptance_link of the first answer, for the inviter to copy and send themselves (OD-W3-14). The link is never stored: a replay with the same key omits acceptance_link. The invitation is for one person: invited_email names the address they sign in with, and only a person whose sign-in provider verified that address can accept. The address is not stored, returned, logged or put on an event; it is also left out of the stored request fingerprint, so a repeated key with another address answers with the first invitation and no link. A request without a usable invited_email is refused with IDENTITY_REQUEST_INVALID. Refused with IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE before anything is written while the invitation lifetime (OD-W3-08) is not set. The organization is confirmed through the Supply facade; an unknown organization and one the caller does not belong to both answer 403. Inviting a contractor_admin needs a sign-in within 15 minutes (AUTH_RECENT_SIGN_IN_REQUIRED), whoever asks; inviting a technician does not. Permission organization-invitation.create.'
       security:
         - bearerAuth: []
       parameters:
@@ -5065,7 +5065,7 @@ paths:
     post:
       operationId: acceptOrganizationInvitation
       summary: Accept an organization invitation
-      description: 'AcceptOrganizationInvitation: a signed-in, verified person accepts with the one-time secret from the link, sent in the body as token. The membership starts and the roles are assigned in one transaction. A malformed, unknown, used, expired or revoked secret, and one whose organization Supply does not know, give the one refusal 422 IDENTITY_INVITATION_NOT_VALID. Permission organization-invitation.accept.'
+      description: 'AcceptOrganizationInvitation: a signed-in, verified person accepts with the one-time secret from the link, sent in the body as token. The membership starts and the roles are assigned in one transaction. The person must be the invited one: the address their sign-in provider verified is the invited address (the letters A to Z compare without their case). A malformed, unknown, used, expired or revoked secret, an invitation for another person or made before invitations named one, an invitation the person issued themselves, and one whose organization Supply does not know, give the one refusal 422 IDENTITY_INVITATION_NOT_VALID. Permission organization-invitation.accept.'
       security:
         - bearerAuth: []
       parameters:
@@ -34120,6 +34120,11 @@ components:
           description: One or more distinct partner organization role keys of the catalog (opaque, ADR-0012 R10).
           items:
             type: string
+        invited_email:
+          type: string
+          minLength: 3
+          maxLength: 254
+          description: The address the invited person signs in with. Needed for every invitation; not in required only because a published request never gains a required property. Without it the request is refused.
     OrganizationInvitationResponse:
       description: An organization invitation. acceptance_link is the one-time link, present only in the first answer to the creating request (never stored; absent in a replay and in every other answer).
       type: object

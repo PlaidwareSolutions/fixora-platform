@@ -7,6 +7,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 import { expectAccessible, record, stored } from '../baseline-checks';
 import {
   CredentialStub,
+  INVITED_EMAIL,
   ONBOARDING_ME,
   caseId,
   contractorId,
@@ -85,6 +86,9 @@ const link = (page: Page): Locator => page.getByTestId('invitation-link');
 const refusal = (page: Page): Locator => page.locator('main [data-refusal]');
 
 async function confirm(page: Page, id: string): Promise<void> {
+  if (id === 'invite-administrator') {
+    await page.getByLabel('Email address the administrator signs in with').fill(INVITED_EMAIL);
+  }
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   await expect(page.getByTestId(`${id}-statement`)).toBeVisible();
   await panel(page, id)
@@ -213,7 +217,7 @@ test('onboarding (AC-1): every staff leg of the runbook, from a new company to a
   });
   expect(posts[1]).toMatchObject({
     path: `/api/v1/organizations/${company}/invitations`,
-    body: { role_keys: ['contractor_admin'] },
+    body: { role_keys: ['contractor_admin'], invited_email: INVITED_EMAIL },
   });
   expect(cs.requestsTo(/^POST .*\/skills$/)[0]?.body).toEqual({
     expected_version: 8,

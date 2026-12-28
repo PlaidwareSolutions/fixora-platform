@@ -425,6 +425,7 @@ export type HouseholdResponse = {
 /** An organization invitation request. */
 export type InviteToOrganizationRequest = {
   readonly role_keys: readonly string[];
+  readonly invited_email?: string;
 };
 
 /** An organization invitation. acceptance_link is the one-time link, present only in the first answer to the creating request (never stored; absent in a replay and in every other answer). */

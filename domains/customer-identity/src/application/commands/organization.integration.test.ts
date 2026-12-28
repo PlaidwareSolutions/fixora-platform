@@ -50,6 +50,8 @@ import { EVENT_CONTRACTS } from './application-integration.test-support.js';
  */
 
 const TEST_LIFETIME_MS = 3_600_000;
+/** The address the invitations of this suite are for, unless a test names another. */
+const INVITED = 'invited.person@example.test';
 const T0 = new Date('2026-11-10T09:00:00.000Z');
 
 describe('FIX-ID-007 organization membership and invitations against a real PostgreSQL', () => {
@@ -111,12 +113,17 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
   });
 
   /** An invitation by `inviter` and its one-time secret. */
-  async function invite(inviter: string, organizationId: string, roleKeys: readonly string[]) {
+  async function invite(
+    inviter: string,
+    organizationId: string,
+    roleKeys: readonly string[],
+    invitedEmail = INVITED,
+  ) {
     const ran = await h().run((tx) =>
       h().app.commands.inviteToOrganization(tx, {
         actor: as(inviter),
         organizationId,
-        body: { role_keys: roleKeys },
+        body: { role_keys: roleKeys, invited_email: invitedEmail },
       }),
     );
     const created = valueOf(ran).data;
@@ -128,9 +135,14 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     };
   }
 
-  const accept = (userId: string, token: unknown) =>
+  /** An acceptance by a person whose provider-verified address is the usual invited one, or another. */
+  const accept = (userId: string, token: unknown, verifiedEmail: string | undefined = INVITED) =>
     h().run((tx) =>
-      h().app.commands.acceptOrganizationInvitation(tx, { actor: as(userId), body: { token } }),
+      h().app.commands.acceptOrganizationInvitation(tx, {
+        actor: as(userId),
+        body: { token },
+        verifiedEmail,
+      }),
     );
 
   /** An organization whose single administrator joined by invitation. */
@@ -160,7 +172,7 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       unset().app.commands.inviteToOrganization(tx, {
         actor: as(inviter),
         organizationId: org(),
-        body: { role_keys: ['technician'] },
+        body: { role_keys: ['technician'], invited_email: INVITED },
       }),
     );
     expect(codeOf(ran)).toBe('IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE');
@@ -243,6 +255,8 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
       ...h().sink.records.map((r) => JSON.stringify(r)),
     ].join('\n');
     expect(everywhere).not.toContain(secret);
+    // neither is the address it is for, whole or in part
+    expect(everywhere).not.toContain('invited.person');
     // the hash is not in the audit trail or the events either
     const trail = [
       ...(await readAuditEvents(db(), { actorId: inviter })).map((r) => JSON.stringify(r)),
@@ -399,6 +413,7 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
           h().app.commands.acceptOrganizationInvitation(tx, {
             actor: as(memberA),
             body: { token: a.secret },
+            verifiedEmail: INVITED,
           }),
         ),
       (sql) => sql.includes('secret_hash = $1 FOR UPDATE'),
@@ -418,6 +433,7 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
           h().app.commands.acceptOrganizationInvitation(tx, {
             actor: as(memberB),
             body: { token: b.secret },
+            verifiedEmail: INVITED,
           }),
         ),
       (tx: Transaction) =>
@@ -1056,6 +1072,39 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     valueOf(await accept(other, again.secret));
   });
 
+  test('OD-SEC-H-S1-01: the person who issued an invitation cannot accept it, nothing is written, and the invited person still can', async () => {
+    const organizationId = org();
+    const issuer = (await userAt(h(), 'ACTIVE')).userId;
+    for (const roleKeys of [['contractor_admin'], ['technician']]) {
+      const invitation = await invite(issuer, organizationId, roleKeys);
+      const own = await accept(issuer, invitation.secret);
+      expect(codeOf(own)).toBe('IDENTITY_INVITATION_NOT_VALID');
+      expect(own.tables).toEqual([]);
+      expect(
+        await countOf(
+          'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
+          [issuer],
+        ),
+      ).toBe(0);
+      expect(
+        await countOf(
+          'SELECT count(*)::text AS n FROM identity.organization_invitations WHERE id = $1 AND status = $2',
+          [invitation.id, 'SENT'],
+        ),
+      ).toBe(1);
+      const invited = (await userAt(h(), 'ACTIVE')).userId;
+      expect(valueOf(await accept(invited, invitation.secret)).data.status).toBe('ACCEPTED');
+    }
+  });
+
+  test('OD-SEC-H-S1-01: a member who opens a link they issued is still told that they are already a member', async () => {
+    const { organizationId, administrator } = await organizationWithAdmin();
+    const invitation = await invite(administrator, organizationId, ['technician']);
+    const own = await accept(administrator, invitation.secret);
+    expect(codeOf(own)).toBe('IDENTITY_ORGANIZATION_ALREADY_MEMBER');
+    expect(own.tables).toEqual([]);
+  });
+
   test('account status: a pending, suspended or closed account cannot invite or accept', async () => {
     const operator = (await userAt(h(), 'ACTIVE')).userId;
     const organizationId = org();
@@ -1069,7 +1118,7 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         h().app.commands.inviteToOrganization(tx, {
           actor: as(account.userId),
           organizationId,
-          body: { role_keys: ['technician'] },
+          body: { role_keys: ['technician'], invited_email: INVITED },
         }),
       );
       expect(codeOf(invited)).toBe('IDENTITY_ACCOUNT_RESTRICTED');
@@ -1086,19 +1135,26 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
           body,
         }),
       );
-    expect(codeOf(await attempt({ role_keys: ['no_such_role'] }))).toBe('IDENTITY_ROLE_NOT_FOUND');
-    expect(codeOf(await attempt({ role_keys: ['homeowner'] }))).toBe(
+    expect(codeOf(await attempt({ role_keys: ['no_such_role'], invited_email: INVITED }))).toBe(
+      'IDENTITY_ROLE_NOT_FOUND',
+    );
+    expect(codeOf(await attempt({ role_keys: ['homeowner'], invited_email: INVITED }))).toBe(
       'IDENTITY_ROLE_SCOPE_NOT_ALLOWED',
     );
-    expect(codeOf(await attempt({ role_keys: ['platform_admin'] }))).toBe(
+    expect(codeOf(await attempt({ role_keys: ['platform_admin'], invited_email: INVITED }))).toBe(
       'IDENTITY_ROLE_SCOPE_NOT_ALLOWED',
     );
     for (const body of [
-      { role_keys: [] },
-      { role_keys: ['technician', 'technician'] },
-      { role_keys: 'technician' },
-      { role_keys: ['Technician'] },
-      { role_keys: ['technician'], email: 'a@b.co' },
+      { role_keys: [], invited_email: INVITED },
+      { role_keys: ['technician', 'technician'], invited_email: INVITED },
+      { role_keys: 'technician', invited_email: INVITED },
+      { role_keys: ['Technician'], invited_email: INVITED },
+      { role_keys: ['technician'], invited_email: INVITED, email: 'a@b.co' },
+      { role_keys: ['technician'] },
+      { role_keys: ['technician'], invited_email: null },
+      { role_keys: ['technician'], invited_email: 'not an address' },
+      { role_keys: ['technician'], invited_email: ` ${INVITED}` },
+      { invited_email: INVITED },
       {},
     ]) {
       expect(codeOf(await attempt(body))).toBe('IDENTITY_REQUEST_INVALID');
@@ -1188,7 +1244,190 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         ),
       ),
     ).toBe('organization_invitations_secret_hash_check');
+    // whom it is for is fixed too, and only a digest fits
+    for (const value of ["'" + 'a'.repeat(64) + "'", 'NULL']) {
+      expect(
+        constraintOf(
+          await run(
+            `UPDATE identity.organization_invitations SET invitee_digest = ${value} WHERE id = $1`,
+            [invitation.id],
+          ),
+        ),
+      ).toBe('organization_invitations_status_transition_check');
+    }
+    expect(
+      constraintOf(
+        await run(
+          "INSERT INTO identity.organization_invitations (organization_id, role_keys, invited_by_user_id, secret_hash, invitee_digest, status, expires_at) VALUES ($1, ARRAY['technician'], $2, repeat('b', 64), 'person@example.test', 'CREATED', now())",
+          [organizationId, administrator],
+        ),
+      ),
+    ).toBe('organization_invitations_invitee_digest_check');
     expect(accepted.organization_id).toBe(organizationId);
+  });
+
+  describe('an invitation is for one person', () => {
+    /** The statements an acceptance runs, by their text. */
+    const statementsOf = async (work: (tx: Transaction) => Promise<unknown>) => {
+      const seen: string[] = [];
+      const refused = await appRejection(
+        inContext(() =>
+          db().transaction((tx) =>
+            work({
+              ...tx,
+              query: (sql: string, values?: readonly unknown[]) => {
+                seen.push(sql);
+                return tx.query(sql, values as never);
+              },
+            } as Transaction),
+          ),
+        ),
+      );
+      return { seen, refused };
+    };
+
+    test('only the person with the invited address joins; the letters A to Z compare without their case', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      for (const [invited, verified] of [
+        ['One.Person@Example.test', 'one.person@example.test'],
+        ['two@example.test', 'TWO@EXAMPLE.TEST'],
+        ['three+tag@example.test', 'three+tag@example.test'],
+      ] as const) {
+        const invitation = await invite(administrator, organizationId, ['technician'], invited);
+        const person = (await userAt(h(), 'ACTIVE')).userId;
+        const accepted = valueOf(await accept(person, invitation.secret, verified));
+        expect(accepted.data.status).toBe('ACCEPTED');
+      }
+    });
+
+    test('anybody else gets the answer of a used link, nothing is written, and the invited person still can', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      const invitation = await invite(administrator, organizationId, ['technician']);
+      const spent = await invite(administrator, organizationId, ['technician']);
+      valueOf(await accept((await userAt(h(), 'ACTIVE')).userId, spent.secret));
+      const other = (await userAt(h(), 'ACTIVE')).userId;
+      const used = await h().run((tx) =>
+        h().app.commands.acceptOrganizationInvitation(tx, {
+          actor: as(other),
+          body: { token: spent.secret },
+          verifiedEmail: INVITED,
+        }),
+      );
+      const answer = (ran: Ran<unknown>) => {
+        if (ran.ok) throw new Error('expected a refusal');
+        const { code, message, details } = ran.error as {
+          code: string;
+          message: string;
+          details?: unknown;
+        };
+        return { code, message, details };
+      };
+      expect(answer(used).code).toBe('IDENTITY_INVITATION_NOT_VALID');
+      for (const verified of [
+        'somebody.else@example.test',
+        // near misses: another domain, a tag, a letter that only folds into the right one
+        'invited.person@example.testing',
+        'invited.person+1@example.test',
+        '\u0131nvited.person@example.test',
+        'invited.person@e\u0445ample.test',
+        '',
+      ]) {
+        const refused = await accept(other, invitation.secret, verified);
+        expect(answer(refused), verified).toEqual(answer(used));
+        expect(refused.tables, verified).toEqual([]);
+      }
+      // no proven address at all
+      const unproven = await h().run((tx) =>
+        h().app.commands.acceptOrganizationInvitation(tx, {
+          actor: as(other),
+          body: { token: invitation.secret },
+        }),
+      );
+      expect(answer(unproven)).toEqual(answer(used));
+      const logged = h()
+        .sink.records.map((r) => JSON.stringify(r))
+        .join('\n');
+      expect(logged).not.toMatch(/somebody\.else|invited\.person/);
+      const invited = (await userAt(h(), 'ACTIVE')).userId;
+      expect(valueOf(await accept(invited, invitation.secret)).data.status).toBe('ACCEPTED');
+    });
+
+    test('a link for another person, a used one and an ended one are refused after the same reads', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      const forAnother = await invite(administrator, organizationId, ['technician']);
+      const spent = await invite(administrator, organizationId, ['technician']);
+      valueOf(await accept((await userAt(h(), 'ACTIVE')).userId, spent.secret));
+      const ended = await invite(administrator, organizationId, ['technician']);
+      valueOf(
+        await h().run((tx) =>
+          h().app.commands.revokeOrganizationInvitation(tx, {
+            actor: as(administrator),
+            organizationId,
+            invitationId: ended.id,
+          }),
+        ),
+      );
+      const other = (await userAt(h(), 'ACTIVE')).userId;
+      const attempt = (token: string, verifiedEmail: string) =>
+        statementsOf((tx) =>
+          h().app.commands.acceptOrganizationInvitation(tx, {
+            actor: as(other),
+            body: { token },
+            verifiedEmail,
+          }),
+        );
+      const expected = await attempt(spent.secret, INVITED);
+      expect(expected.seen.length).toBeGreaterThan(0);
+      for (const [token, email] of [
+        [forAnother.secret, 'somebody.else@example.test'],
+        [spent.secret, 'somebody.else@example.test'],
+        [ended.secret, INVITED],
+        ['A'.repeat(43), INVITED],
+      ] as const) {
+        const ran = await attempt(token, email);
+        expect(ran.seen).toEqual(expected.seen);
+        expect((ran.refused as { code?: string }).code).toBe('IDENTITY_INVITATION_NOT_VALID');
+      }
+    });
+
+    test('an open invitation that names nobody is not accepted; it can be cancelled and a new one made', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      const secret = 'O'.repeat(42) + 'k';
+      const [row] = await one<{ id: string }>(
+        "INSERT INTO identity.organization_invitations (organization_id, role_keys, invited_by_user_id, secret_hash, status, expires_at) VALUES ($1, ARRAY['technician'], $2, $3, 'CREATED', $4) RETURNING id",
+        [organizationId, administrator, sha(secret), new Date(T0.getTime() + 60_000).toISOString()],
+      );
+      const id = row?.id ?? '';
+      await one(
+        "UPDATE identity.organization_invitations SET status = 'SENT', sent_at = now() WHERE id = $1",
+        [id],
+      );
+      const person = (await userAt(h(), 'ACTIVE')).userId;
+      for (const verified of [INVITED, '']) {
+        const refused = await accept(person, secret, verified);
+        expect(codeOf(refused)).toBe('IDENTITY_INVITATION_NOT_VALID');
+        expect(refused.tables).toEqual([]);
+      }
+      valueOf(
+        await h().run((tx) =>
+          h().app.commands.revokeOrganizationInvitation(tx, {
+            actor: as(administrator),
+            organizationId,
+            invitationId: id,
+          }),
+        ),
+      );
+      const again = await invite(administrator, organizationId, ['technician']);
+      expect(valueOf(await accept(person, again.secret)).data.status).toBe('ACCEPTED');
+    });
+
+    test('a member of the company learns nothing from the link of somebody else', async () => {
+      const { organizationId, administrator } = await organizationWithAdmin();
+      const { technician } = await technicianIn(organizationId, administrator);
+      const invitation = await invite(administrator, organizationId, ['technician']);
+      const curious = await accept(technician, invitation.secret, 'curious@example.test');
+      expect(codeOf(curious)).toBe('IDENTITY_INVITATION_NOT_VALID');
+    });
   });
 
   test('AC-06: the expiry job moves SENT invitations past their expiry to EXPIRED and leaves the rest', async () => {
@@ -1285,6 +1524,7 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
         h().app.commands.acceptOrganizationInvitation(tx, {
           actor: as(person),
           body: { token: secret },
+          verifiedEmail: INVITED,
         }),
       );
     const [won, lost] = await contend(

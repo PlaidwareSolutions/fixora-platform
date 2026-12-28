@@ -7,10 +7,12 @@ import {
   IDENTITY_INVITATION_NOT_VALID,
   IDENTITY_ORGANIZATION_INVITATIONS_UNAVAILABLE,
 } from '../../domain/errors/identity-errors.js';
+import { isEmailAddress } from '../../domain/aggregates/contact-address.js';
 import { isSnakeKey } from '../../domain/value-objects/identifiers.js';
 import {
   generateInvitationSecret,
   hashInvitationSecret,
+  invitationInviteeDigest,
   isInvitationSecret,
 } from '../../domain/value-objects/invitation-secret.js';
 import {
@@ -101,7 +103,11 @@ export interface CreatedOrganizationInvitation {
 export interface InviteToOrganizationInput {
   readonly actor: UserActor;
   readonly organizationId: string;
-  /** `{ role_keys }`: one or more partner organization roles, as opaque keys (R10). */
+  /**
+   * `{ role_keys, invited_email }`: one or more partner organization roles, as opaque keys (R10), and
+   * the address the invited person signs in with. The address is not stored, returned, logged or put
+   * on an event or in an error; only its digest under the link's own secret is stored.
+   */
   readonly body: unknown;
 }
 
@@ -131,7 +137,10 @@ export function inviteToOrganization(
       if (!isRecord(input)) throw new TypeError('InviteToOrganization: input must be an object');
       const actor = assertUserActor(input.actor, 'InviteToOrganization');
       const organizationId = readPathId(input.organizationId, 'organization_id');
-      const roleKeys = readRoleKeys(readBody(input.body, ['role_keys']).role_keys);
+      const body = readBody(input.body, ['role_keys', 'invited_email']);
+      const roleKeys = readRoleKeys(body.role_keys);
+      // without it nobody could accept, so no such link is made (the refusal names the field only)
+      if (!isEmailAddress(body.invited_email)) throw requestInvalid(['invited_email']);
       const now = runtime.clock();
       const expiresAt = new Date(now.getTime() + lifetime);
       if (Number.isNaN(expiresAt.getTime())) {
@@ -143,6 +152,7 @@ export function inviteToOrganization(
         organizationId,
         roleKeys,
         secretHash: hashInvitationSecret(secret),
+        inviteeDigest: invitationInviteeDigest(secret, body.invited_email),
         expiresAt,
         now,
       });
@@ -191,6 +201,8 @@ export interface AcceptOrganizationInvitationInput {
   readonly actor: UserActor;
   /** `{ token }`: the one-time secret from the link. */
   readonly body: unknown;
+  /** The address the sign-in provider verified for the actor; absent means none, and is refused. */
+  readonly verifiedEmail?: string | undefined;
 }
 
 export interface AcceptedOrganizationInvitationDto {
@@ -204,11 +216,13 @@ export interface AcceptedOrganizationInvitationDto {
 const ACCEPTANCE_REASON = 'Accepted an organization invitation.';
 
 /**
- * `AcceptOrganizationInvitation`: the signed-in, verified person who holds the link. The link
- * proves possession only; the account decides who accepts, and a doubtful account (pending,
- * suspended, closed, erased) is refused. A malformed, unknown, used, expired or revoked secret is
- * the one refusal `IDENTITY_INVITATION_NOT_VALID`; the membership, the roles, the audit rows and the
- * events are written in this transaction.
+ * `AcceptOrganizationInvitation`: the signed-in, verified person who holds the link and whose
+ * provider-verified address is the invited one. A doubtful account (pending, suspended, closed,
+ * erased) is refused. An invitation for another person answers as an unusable link does, so nobody
+ * learns that it exists or whom it is for. A malformed, unknown, used, expired or revoked secret is
+ * the one refusal `IDENTITY_INVITATION_NOT_VALID`, and so is an invitation the person issued
+ * themselves (OD-SEC-H-S1-01); the membership, the roles, the audit rows and the events are written
+ * in this transaction.
  */
 export function acceptOrganizationInvitation(
   runtime: CommandRuntime,
@@ -230,6 +244,8 @@ export function acceptOrganizationInvitation(
       const result = await runtime.store.runAcceptOrganizationInvitation(tx, {
         actor,
         secretHash: hashInvitationSecret(body.token),
+        // no proven address matches no invitation: none is stored for an empty one
+        inviteeDigest: invitationInviteeDigest(body.token, input.verifiedEmail ?? ''),
         now,
       });
       if (result.outcome === 'refused') throw result.error;

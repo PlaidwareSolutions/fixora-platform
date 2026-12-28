@@ -58,6 +58,9 @@ export async function mintPrincipal(
   return { token: body.token, subject: body.subject, profile };
 }
 
+/** The address this person signs in with, as the test server gives it to a verified account. */
+export const emailOf = (principal: TestPrincipal): string => `${principal.subject}@example.test`;
+
 /** The provider answers this principal's credential as expired from now on. */
 export async function expirePrincipal(principal: TestPrincipal): Promise<void> {
   await post(`/principals/${principal.token}/expire`);

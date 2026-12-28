@@ -130,6 +130,19 @@ describe('AuthenticationFacts (ADR-0014 decision 1)', () => {
     ['a session start that is not UTC ISO', { ...facts, sessionStartedAt: '2026-11-03' }],
     ['a session start that is not text', { ...facts, sessionStartedAt: 1_762_000_000 }],
     ['a session start that is null', { ...facts, sessionStartedAt: null }],
+    ['a verified address that is not text', { ...facts, verifiedEmail: 7 }],
+    ['a verified address that is null', { ...facts, verifiedEmail: null }],
+    ['a verified address that is absent by name', { ...facts, verifiedEmail: undefined }],
+    ['a verified address that is no address', { ...facts, verifiedEmail: 'person' }],
+    ['a verified address with a space', { ...facts, verifiedEmail: 'a person@example.test' }],
+    [
+      'a verified address of 255 characters',
+      { ...facts, verifiedEmail: `${'a'.repeat(250)}@b.co` },
+    ],
+    [
+      'an address of somebody whose email is not verified',
+      { ...facts, emailVerified: false, verifiedEmail: 'person@example.test' },
+    ],
   ])('%s is not a verdict (fail closed)', (_name, authentication) => {
     expect(
       readVerdict({ kind: 'authenticated', subject: 'user-1', authentication }),
@@ -151,6 +164,17 @@ describe('AuthenticationFacts (ADR-0014 decision 1)', () => {
         emailVerified: true,
         sessionStartedAt: '2026-11-03T08:00:00.000Z',
       },
+    });
+  });
+
+  test('the facts may carry the one verified address (ADR-0014 amendment of 2026-11-27), read verbatim', () => {
+    const read = readVerdict({
+      kind: 'authenticated',
+      subject: 'user-1',
+      authentication: { ...facts, verifiedEmail: 'Person@Example.test' },
+    });
+    expect(read).toMatchObject({
+      authentication: { emailVerified: true, verifiedEmail: 'Person@Example.test' },
     });
   });
 

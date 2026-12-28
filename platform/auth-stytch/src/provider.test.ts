@@ -390,8 +390,58 @@ describe('authentication facts (ADR-0014 decision 1; vendor field names unverifi
         authenticatedAt: '2026-11-03T10:05:00.000Z',
         factors: ['email_code', 'passkey', 'other', 'oauth', 'password'],
         emailVerified: true,
+        verifiedEmail: 'a@example.test',
       },
     });
+  });
+
+  test('names the verified address only when the answer marks exactly one, as it is spelled (ADR-0014 amendment of 2026-11-27)', async () => {
+    const factsFor = async (user: unknown) => {
+      const verdict = await verifyWith(
+        json({
+          session: session([
+            {
+              type: 'otp',
+              delivery_method: 'email',
+              last_authenticated_at: '2026-11-03T10:00:00Z',
+            },
+          ]),
+          user,
+        }),
+      );
+      return (verdict as { authentication?: { emailVerified: boolean; verifiedEmail?: string } })
+        .authentication;
+    };
+    const mine = { email_id: 'email-1', email: 'Person@Example.test', verified: true };
+    const pending = { email_id: 'email-2', email: 'other@example.test', verified: false };
+    expect((await factsFor({ emails: [pending, mine] }))?.verifiedEmail).toBe(
+      'Person@Example.test',
+    );
+    // verified, but nobody can say which address, or it is not where the vendor documents it
+    for (const user of [
+      { emails: [mine, { ...pending, verified: true }] },
+      { emails: [mine, mine] },
+      { emails: [{ email_address: 'person@example.test', verified: true }] },
+      { emails: [{ email: { value: 'person@example.test' }, verified: true }] },
+      { emails: [{ email: 'no address', verified: true }] },
+    ]) {
+      const facts = await factsFor(user);
+      expect(facts).toMatchObject({ emailVerified: true });
+      expect(facts).not.toHaveProperty('verifiedEmail');
+    }
+    // not verified in the vendor's own terms
+    for (const user of [
+      undefined,
+      {},
+      { emails: mine },
+      { emails: [pending] },
+      { emails: [{ ...mine, verified: 'true' }] },
+      { emails: [{ email: mine.email }] },
+    ]) {
+      const facts = await factsFor(user);
+      expect(facts).toMatchObject({ emailVerified: false });
+      expect(facts).not.toHaveProperty('verifiedEmail');
+    }
   });
 
   test('an unverified email is not verified, and a missing user object is not verified', async () => {

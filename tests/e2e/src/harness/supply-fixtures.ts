@@ -6,7 +6,7 @@ import {
   mintPlatformAdmin,
   registerFor,
 } from './home-fixtures.js';
-import { type TestPrincipal, mintPrincipal } from './control.js';
+import { type TestPrincipal, emailOf, mintPrincipal } from './control.js';
 import { CONTROL_ORIGIN } from './ports.js';
 
 /**
@@ -67,6 +67,7 @@ export async function seedContractorAdmin(legalName = 'Fixture Heating LLC'): Pr
   const issued = data<{ acceptance_link: string }>(
     await api(staff, 'POST', `/organizations/${created.id}/invitations`, {
       role_keys: ['contractor_admin'],
+      invited_email: emailOf(admin),
     }),
     201,
     'inviteToOrganization',
