@@ -284,7 +284,7 @@ Neither clean-up (the worker's, the page's) touches device storage: queued chang
 **How to switch off and on again:**
 
 - **Off:** set `SERVICE_WORKER_ENABLED` to `false` in the newest build and deploy that. **Never an older build.** On every page load `local-state.ts` removes each stored record its build does not know, so an older build would delete work that was not sent. The deployed build must know the same stored records as the one it replaces.
-- **On:** set it back to `true` and deploy. Open tabs need not be closed first. If a tab still hangs, closing every tab of the app ends it.
+- **On:** set it back to `true` and deploy. Open tabs need not be closed first. A second page load can still hang until the first page after the switch-on has finished starting. If a tab still hangs, closing every tab of the app ends it.
 
 | Fault | Change | Test that fails without the change |
 | --- | --- | --- |
