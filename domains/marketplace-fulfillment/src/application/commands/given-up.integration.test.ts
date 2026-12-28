@@ -324,12 +324,16 @@ describe('a request a job could not send to a person', () => {
     later(1);
     const id = await created();
     await mark(id);
+    // one in MATCHING is still in the jobs: it is listed by age, and takes nobody's place
+    const inTheJobs = await matching();
+    await mark(inTheJobs);
     const page = (await world.build().app.queries.listOpenDispatchExceptions()).map(
       (e) => e.service_request_id,
     );
     expect(page).toHaveLength(50);
     // shown oldest first; the newest of the others gave it the place
     expect(page.at(-1)).toBe(id);
+    expect(page).not.toContain(inTheJobs);
     expect(older.filter((other) => page.includes(other))).toHaveLength(49);
   });
 
