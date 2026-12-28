@@ -39,6 +39,7 @@ import {
   type ReviewOperationResult,
   completeHumanReview,
   startHumanReview,
+  takeOverHumanReview,
 } from '../../domain/state-machines/review-operations.js';
 import {
   closeWithSafetyGuidance,
@@ -91,6 +92,13 @@ export type CaseCommand =
       readonly operation: 'startHumanReview';
       readonly reviewId: string;
       readonly reviewerUserId: string;
+    }
+  | {
+      /** A-57: an independent reviewer takes the place of a named one who is not. */
+      readonly operation: 'takeOverHumanReview';
+      readonly reviewId: string;
+      readonly reviewerUserId: string;
+      readonly replacedUserId: string;
     }
   | {
       readonly operation: 'completeHumanReview';
@@ -254,6 +262,8 @@ export function createTransitionService(deps: TransitionServiceDeps): Transition
       }
       case 'startHumanReview':
         return startHumanReview(c, await loadReview(tx, command.reviewId), command.reviewerUserId);
+      case 'takeOverHumanReview':
+        return takeOverHumanReview(c, await loadReview(tx, command.reviewId), command);
       case 'completeHumanReview': {
         const review = await loadReview(tx, command.reviewId);
         const analyses = await deps.analyses.listAnalyses(tx, c.id);

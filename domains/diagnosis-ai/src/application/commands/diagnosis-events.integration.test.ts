@@ -23,6 +23,7 @@ import {
   type MediaLimits,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
 import {
@@ -98,6 +99,7 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
         mediaLimits: LIMITS,
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
       audit: (tx, input) => recordAuditEvent(tx, input),
