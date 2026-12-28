@@ -44,6 +44,7 @@ export const NOTICE_CONSUMERS = Object.freeze({
   SCOPE_CHANGE_REQUESTED: 'engagement.scope-change-requested',
   WORK_COMPLETED: 'engagement.work-completed',
   PRIVACY_EXPORT_READY: 'engagement.privacy-export-ready',
+  SERVICE_REQUEST_CLOSED_BEFORE_WORK: 'engagement.service-request-closed-before-work',
 } as const);
 export const PREFERENCE_CHANGED_CONSUMER = 'engagement.preference-changed';
 
@@ -120,6 +121,12 @@ const SPECS: readonly NoticeSpec[] = Object.freeze([
     type: 'PRIVACY_EXPORT_READY',
     related: 'export_id',
     recipient: (_runtime, p) => Promise.resolve(uuidOf('export', p, 'user_id')),
+  },
+  {
+    // G-FUL-002-1, Q7a: the notice is about the closed request; its wording never says what follows
+    type: 'SERVICE_REQUEST_CLOSED_BEFORE_WORK',
+    related: 'service_request_id',
+    recipient: requesterOf('service_request_id'),
   },
 ] satisfies NoticeSpec[]);
 

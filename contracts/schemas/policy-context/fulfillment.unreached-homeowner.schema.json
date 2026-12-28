@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["attempts", "hours_since_first", "placeholder_accepted"],
+  "properties": {
+    "attempts": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+    "hours_since_first": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+    "placeholder_accepted": { "type": "boolean" }
+  }
+}

@@ -56,7 +56,7 @@ describe('FIX-ENG-004: the Engagement consumers', () => {
   const markerless = (c: ReturnType<typeof consumer>, event: Parameters<typeof deliver>[2]) =>
     uow((tx) => c.handle(tx, event));
 
-  /** The six events, each with the record ids the plan's table names and its owner scripted. */
+  /** The seven events, each with the record ids the plan's table names and its owner scripted. */
   function scenario(type: keyof typeof NOTICE_CONSUMERS, recipient: string) {
     const record = newId();
     const request = newId();
@@ -130,6 +130,17 @@ describe('FIX-ENG-004: the Engagement consumers', () => {
             policy_decision_id: null,
             evidence_ids: [],
             completed_at: '2026-11-25T12:00:00.000Z',
+          }),
+        };
+      case 'SERVICE_REQUEST_CLOSED_BEFORE_WORK':
+        owners.set(record, recipient);
+        return {
+          related: record,
+          event: envelope(CONSUMED_EVENT_TYPES.SERVICE_REQUEST_CLOSED_BEFORE_WORK, {
+            service_request_id: record,
+            state: 'CANCELLED',
+            reason_code: 'HOMEOWNER_NOT_REACHED',
+            closed_at: '2026-12-28T12:00:00.000Z',
           }),
         };
       case 'PRIVACY_EXPORT_READY':

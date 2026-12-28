@@ -65,6 +65,9 @@ export const ENGAGEMENT_EVENT_AGGREGATES = Object.freeze({
 export const CONSUMED_EVENT_TYPES = Object.freeze({
   DIAGNOSTIC_RESULT_READY: 'fixora.diagnosis_ai.diagnostic_result_ready',
   TECHNICIAN_ASSIGNED: 'fixora.marketplace_fulfillment.technician_assigned',
+  // G-FUL-002-1, Q7a: staff closed a job before its work started
+  SERVICE_REQUEST_CLOSED_BEFORE_WORK:
+    'fixora.marketplace_fulfillment.service_request_closed_before_work',
   APPOINTMENT_SCHEDULED: 'fixora.marketplace_fulfillment.appointment_scheduled',
   SCOPE_CHANGE_REQUESTED: 'fixora.service_execution.scope_change_requested',
   WORK_COMPLETED: 'fixora.service_execution.work_completed',

@@ -119,6 +119,11 @@ transaction of its state change by the outbox transition sink; events of one tra
 correlation and are not ordered among themselves (`APPOINTMENT_RESCHEDULED` names its replacement).
 `SERVICE_REQUEST_CANCELLED` (named by the specification's consumed list, produced by none: ambiguity A-1) is **not** registered and not consumed: exactly fourteen events, no consumer without a producer. FIX-FUL-008 added two **optional** fields to `MANUAL_DISPATCH_REQUIRED` v1, a compatible additive change in the same version (canonical event catalog section 5; no consumer is implemented, Operations declares a planned one in `domains/operations/manifest.yaml:66`), always together: `ended_assignment_id` and `assignment_end_reason` (`STAFF_TAKEOVER`), present only when the move into manual dispatch ended an assignment, which only the staff takeover does.
 
+**`SERVICE_REQUEST_CLOSED_BEFORE_WORK` (G-FUL-002-1, Q7a).** Version 1, the fifteenth event of this
+domain, with the rules of the fourteen above and `INTERNAL`: staff closed a request before any work
+started. It says the request, its state, one of two reason codes and the instant. Engagement tells the
+homeowner from it. A cancellation by the homeowner still publishes no event of the request.
+
 ## Service Execution events (FIX-SVC-004)
 
 Fifteen v1 events under `service-execution/` (producer `service-execution`; aggregates `WorkOrder`,

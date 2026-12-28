@@ -68,6 +68,8 @@ describe('FIX-ENG-004 D-14, AC-5: what is built and what is handed on', () => {
       'SCOPE_CHANGE_APPROVED',
       'SCOPE_CHANGE_REJECTED',
       'CUSTOMER_SIGNED_OFF',
+      // G-FUL-002-1, Q7a
+      'SERVICE_REQUEST_CLOSED_BEFORE_WORK',
     ];
     for (const event of named) {
       expect(consumed.includes(event) !== notBuilt.includes(event), event).toBe(true);

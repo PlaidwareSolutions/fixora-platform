@@ -339,6 +339,28 @@
         "PLACEHOLDER_NOT_FOR_RELEASE",
         "VALUES_INVALID"
       ]
+    },
+    {
+      "modules": [
+        {
+          "path": "domains/marketplace-fulfillment/src/policies/unreached-homeowner.ts",
+          "sha256": "4ac1be45f8e452f0ff0136680a8bf2bf568409903d552271215fd01443efe296"
+        }
+      ],
+      "name": "fulfillment.unreached-homeowner",
+      "owner": "marketplace-fulfillment",
+      "parameters": {
+        "minimumAttempts": "integer",
+        "minimumHoursSinceFirst": "integer",
+        "placeholder": "boolean"
+      },
+      "reasons": [
+        "ATTEMPTS_ENOUGH",
+        "ATTEMPTS_TOO_FEW",
+        "FIRST_ATTEMPT_TOO_RECENT",
+        "PLACEHOLDER_NOT_FOR_RELEASE",
+        "VALUES_INVALID"
+      ]
     }
   ]
 }

@@ -788,6 +788,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // a port of the shared spread
     regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
     jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
+    acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
     // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
     ...composeFulfillmentPorts({
       decisionDatabase,

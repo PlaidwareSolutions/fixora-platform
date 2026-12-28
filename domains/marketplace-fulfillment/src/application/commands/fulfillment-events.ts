@@ -15,6 +15,7 @@ import {
   MATCHING_STARTED,
   MATCH_CANDIDATES_GENERATED,
   SERVICE_REQUESTED,
+  SERVICE_REQUEST_CLOSED_BEFORE_WORK,
   TECHNICIAN_ARRIVED,
   TECHNICIAN_ASSIGNED,
   TECHNICIAN_EN_ROUTE,
@@ -29,7 +30,7 @@ import type {
 import type { SinkActor } from '../ports/transition-sink.js';
 
 /**
- * The outbox inputs of the fourteen Marketplace Fulfillment events (FIX-FUL-004 decisions D-1, D-2,
+ * The outbox inputs of the fifteen Marketplace Fulfillment events (FIX-FUL-004 decisions D-1, D-2,
  * D-5), built from the aggregates as the repositories saved them, inside the transaction of the state
  * change. Pure: no clock, no I/O. The outbox mints `event_id` and `recorded_at`, takes the
  * correlation from the unit of work and validates the whole envelope against the registered schema
@@ -182,6 +183,27 @@ export function manualDispatchRequiredEvent(
       ...(ended === undefined
         ? {}
         : { ended_assignment_id: ended.id, assignment_end_reason: ended.endReason }),
+    },
+  );
+}
+
+/** `SERVICE_REQUEST_CLOSED_BEFORE_WORK` v1 (G-FUL-002-1, Q7a): staff closed the job; the homeowner is told. */
+export function serviceRequestClosedBeforeWorkEvent(
+  context: EventContext,
+  saved: ServiceRequest,
+  reasonCode: string,
+): OutboxEventInput {
+  requireState(saved.state, SERVICE_REQUEST_CLOSED_BEFORE_WORK, ['CANCELLED'], 'request');
+  return envelope(
+    context,
+    SERVICE_REQUEST_CLOSED_BEFORE_WORK,
+    { type: REQUEST, id: saved.id },
+    saved.stateChangedAt,
+    {
+      service_request_id: saved.id,
+      state: saved.state,
+      reason_code: reasonCode,
+      closed_at: iso(saved.stateChangedAt),
     },
   );
 }

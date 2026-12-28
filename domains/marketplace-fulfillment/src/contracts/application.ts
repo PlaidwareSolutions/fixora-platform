@@ -57,6 +57,12 @@ import {
   assignTechnician,
 } from '../application/commands/dispatch-commands.js';
 import {
+  type CloseBeforeWorkInput,
+  type RecordHomeownerContactInput,
+  closeServiceRequestBeforeWork,
+  recordHomeownerContact,
+} from '../application/commands/close-before-work-commands.js';
+import {
   type EndVisitUnderWayInput,
   endVisitUnderWay,
 } from '../application/commands/end-visit-commands.js';
@@ -161,6 +167,11 @@ export {
   schedulingPolicy,
 } from '../policies/scheduling.js';
 export { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../policies/eligibility-freshness.js';
+export {
+  UNREACHED_HOMEOWNER_POLICY_NAME,
+  contextSchema as unreachedHomeownerContextSchema,
+  unreachedHomeownerPolicy,
+} from '../policies/unreached-homeowner.js';
 export { MATCHING_POLICY_NAME } from '../policies/matching.js';
 // founder round 34 item 4: the approved staff reason lists, for a composition that must check a
 // reason before it reaches these commands (the Operations manual-action takeover)
@@ -254,6 +265,7 @@ export { MATCHING_JOB_KEY, OFFER_EXPIRY_JOB_KEY } from '../application/commands/
 export type {
   AssignmentPage,
   DispatchExceptionDto,
+  DispatchRequestDto,
   HomeownerAppointmentViewer,
   MatchCandidateDto,
   TechnicianAssignmentListDto,
@@ -271,6 +283,10 @@ export type {
   EndVisitNextStep,
   EndVisitUnderWayResult,
 } from '../application/commands/end-visit-commands.js';
+export type {
+  HomeownerContactDto,
+  HomeownerContactResult,
+} from '../application/commands/close-before-work-commands.js';
 export type { VisitsForStaffDto } from '../application/queries/visits-for-staff.js';
 export type { AssignmentWork, VisitWork } from '../domain/value-objects/visit-work.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
@@ -380,6 +396,11 @@ export interface FulfillmentApplicationDeps {
    */
   readonly jobParties?: JobPartiesPort;
   /**
+   * G-FUL-002-1, Q7a: `true` where a policy version marked as a placeholder may act (every environment
+   * but Production). Absent: it never does.
+   */
+  readonly acceptPlaceholderValues?: boolean;
+  /**
    * The transactional outbox the commands append their canonical events through
    * (`createOutbox({ contracts: loadEventContracts(...) })`). Required unless a test passes its own
    * `transitions` sink: an optional outbox would let a composition drop events silently (FIX-FUL-004
@@ -427,6 +448,15 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: EndVisitUnderWayInput,
     ) => ReturnType<typeof endVisitUnderWay>;
+    /** G-FUL-002-1, Q7a: staff keep a try to reach the homeowner, and close a job before its work. */
+    readonly recordHomeownerContact: (
+      tx: Transaction,
+      input: RecordHomeownerContactInput,
+    ) => ReturnType<typeof recordHomeownerContact>;
+    readonly closeServiceRequestBeforeWork: (
+      tx: Transaction,
+      input: CloseBeforeWorkInput,
+    ) => ReturnType<typeof closeServiceRequestBeforeWork>;
     // Part B
     readonly acceptJobOffer: (
       tx: Transaction,
@@ -600,6 +630,7 @@ type RuntimeDeps = Pick<
   | 'systemActors'
   | 'regionTimeZones'
   | 'jobParties'
+  | 'acceptPlaceholderValues'
 >;
 
 /** The command runtime over the domain's own repositories and the ports the composition supplies. */
@@ -623,6 +654,7 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     // FIX-FUL-006: the booking offer and the create command read the region's zone through it
     regionTimeZones: deps.regionTimeZones,
     jobParties: deps.jobParties,
+    acceptPlaceholderValues: deps.acceptPlaceholderValues === true,
     transitions: sink,
     refusals: deps.refusalDatabase,
     systemActors: deps.systemActors,
@@ -670,6 +702,8 @@ export function composeFulfillmentApplication(
     cancelServiceRequest: (tx, input) => cancelServiceRequest(runtime, tx, input),
     takeOverServiceRequest: (tx, input) => takeOverServiceRequest(runtime, tx, input),
     endVisitUnderWay: (tx, input) => endVisitUnderWay(runtime, tx, input),
+    recordHomeownerContact: (tx, input) => recordHomeownerContact(runtime, tx, input),
+    closeServiceRequestBeforeWork: (tx, input) => closeServiceRequestBeforeWork(runtime, tx, input),
     acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
     declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
     expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),

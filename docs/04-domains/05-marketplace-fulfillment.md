@@ -540,3 +540,16 @@ Recommended option, confirmed by the part-owner on 2026-12-28: once the technici
 - **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended, unless the work was completed.
 - **The staff list (section 8).** After the start `step` stays `NO_STEP_YET` and the new field `step_after_start` says `END_VISIT_WORK_STARTED`; the new field `work_completed` says that the started work is completed. The published values are unchanged, because a client may not know a new one (API contract specification section 31).
 - **A start or a completion in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and work that was completed in the instant of the ending (`WORK_COMPLETED_IN_ENDED_VISIT`), and Operations opens a case. After the second one nobody else is sent.
+
+# Amendment 2026-12-28: G-FUL-002-1, Q7a (staff close a job before its work starts)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction: an engineering reading of statements 2 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-close-before-work-plan.md`). The text above is unchanged. No migration, fee or founder value is added.**
+
+- **Section 7, Commands.** `RecordHomeownerContact` (`POST /api/v1/manage/service-requests/{requestId}/homeowner-contacts`; permission `dispatch.assign`, two factors) records one try to reach the homeowner: the channel and what came of it, each from a closed list, never a number, an address or free text.
+- **Section 7, Commands.** `CloseServiceRequestBeforeWork` (`POST /api/v1/manage/service-requests/{requestId}/close-before-work`; the same permission and a sign-in within 15 minutes) closes the request for one of two reasons. HOMEOWNER_NOT_REACHED needs as many tries without an answer, and as much time since the first of them, as the active version of the policy fulfillment.unreached-homeowner asks for. HOMEOWNER_ASKED needs the last recorded talk to be the homeowner's wish to close.
+- **Section 5, Service request.** One move is added, MANUAL_DISPATCH to CANCELLED by this command. Both commands work only in MANUAL_DISPATCH: a job with a technician comes there first by the takeover or by the ending of its visit.
+- **Fail closed (section 17).** No version of the rule, or one marked as a placeholder in Production, closes nothing (CONTACT_RULE_NOT_SET). No number is decided. A tie to the job, work that has started for any assignment of the request, and a fact that cannot be read each refuse, with nothing written.
+- **Concurrency (section 13).** Both commands claim the request row, so a recorded try moves its version and a close that did not see it is refused.
+- **The read (section 8).** GetDispatchRequest also returns the recorded tries since the request last came to a person.
+- **Section 9, Domain Events Produced.** `SERVICE_REQUEST_CLOSED_BEFORE_WORK` version 1: the request, its state, the reason code and the instant. Engagement tells the homeowner from it.
+- **Not touched.** The hold on the card, any fee, and the request's old work order.

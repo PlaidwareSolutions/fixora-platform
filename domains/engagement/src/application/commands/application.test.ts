@@ -30,7 +30,7 @@ import { readContactFacts } from './delivery-facts.js';
 /** FIX-ENG-002 unit rules: the catalogue, the fact mapping, the DTO allowlists, errors and keys. */
 
 describe('the catalogue (D-3; OD-W7-18 option A)', () => {
-  test('six homeowner in-app notices, each with its topic, template key and one related record type', () => {
+  test('seven homeowner in-app notices, each with its topic, template key and one related record type', () => {
     expect(
       NOTIFICATION_CATALOGUE.map((e) => [e.notificationType, e.topic, e.relatedRecordType]),
     ).toEqual([
@@ -39,6 +39,7 @@ describe('the catalogue (D-3; OD-W7-18 option A)', () => {
       ['APPOINTMENT_SCHEDULED', 'service_updates', 'APPOINTMENT'],
       ['SCOPE_CHANGE_REQUESTED', 'service_updates', 'WORK_ORDER'],
       ['WORK_COMPLETED', 'service_updates', 'WORK_ORDER'],
+      ['SERVICE_REQUEST_CLOSED_BEFORE_WORK', 'service_updates', 'SERVICE_REQUEST'],
       ['PRIVACY_EXPORT_READY', 'account_notices', 'PRIVACY_EXPORT'],
     ]);
     for (const entry of NOTIFICATION_CATALOGUE) {

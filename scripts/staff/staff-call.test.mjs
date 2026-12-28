@@ -193,6 +193,16 @@ describe('what the script may call', () => {
     for (const [operationId, method, path] of [
       ['listVisitsForStaff', 'GET', '/api/v1/manage/visits-for-staff'],
       ['endVisitUnderWay', 'POST', '/api/v1/manage/service-requests/{requestId}/end-visit'],
+      [
+        'recordHomeownerContact',
+        'POST',
+        '/api/v1/manage/service-requests/{requestId}/homeowner-contacts',
+      ],
+      [
+        'closeServiceRequestBeforeWork',
+        'POST',
+        '/api/v1/manage/service-requests/{requestId}/close-before-work',
+      ],
     ]) {
       const operation = selectOperation(operations, operationId);
       assert.deepEqual([operation.method, operation.path], [method, path], operationId);
