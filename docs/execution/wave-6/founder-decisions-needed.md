@@ -1417,11 +1417,19 @@ Example: staff refund $50, and Stripe answers that it did not take the request. 
 
 **Today:** only a person's `READ` (`ReconcilePayment`) sends such a request again; the background job and a repeated key do not. The checks before a send (the job, reports, earlier requests, what may still be refunded) apply, but none looks at the time. The page tells staff to look at the provider first when the first try is older than 24 hours. A payout, a customer record and a company account have a limit: 23 hours from the first claim, checked in the claim by the database's clock. **Remedy, not built:** the same limit for these three requests, and a rule for what ends such a request after it. Owner: the lead.
 
-### G-COM-005-27 A wrong hold can be ended, and a new card held, when only a dispute says the old one was charged (lead item; found at the join of #826, reproduced by its review, 2026-12-25; older than that pull request). **Blocks live keys.**
+### G-COM-005-27 A new card could be held although a dispute showed that the wrong hold was charged (lead item; found by the join of #826, 2026-12-25). **Built 2026-12-25 for test money.**
 
-Example: the provider holds $280 instead of $300 on Ben's card. Ben's bank then opens a dispute about that hold, so it was charged, but no charge report arrives. Fixora reads at the provider that the hold is gone, staff confirm it, and Ben is asked for a card again. `isHoldReportedCharged` looks at charge reports only and not at disputes. The item about a dispute that matches no charge opens only after a day.
+Example: Fixora asks for $300, the provider holds $280, and that hold is charged. The homeowner's bank disputes the $280, and only the dispute reaches Fixora. A read then shows the hold as cancelled. Until now staff could end the payment, and the homeowner could enter a card again: two charges for one job were possible.
 
-It needs a provider that contradicts itself, and staff would still have to charge the second hold. **Today:** nothing stops the new hold; before charging, look at the provider for a dispute of the first one. **Remedy, not built:** a dispute that names the hold counts as a report that it was charged. Built together with G-COM-005-24. It is one more condition in one query, without a migration. It keeps box 2 of FIX-COM-005 open. Owner: the lead.
+**Now:** a dispute that names the wrong hold counts as a report that it was charged (G-COM-005-15). The payment cannot end (`CHARGE_REPORTED`), no new card is held for the job, and the last alert about the hold stays open. Recommended option taken under the part-owner's standing instruction; for test money only, looked at again before live keys.
+
+**Still open, before live keys:**
+
+- The dispute comes after the payment ended. No new card is held, but the payment itself shows no alert. A person finds the dispute as an unmatched one, about a day later, and may close that item.
+- The dispute comes after the new card was sent to the provider: G-COM-005-24.
+- The dispute names no payment of the provider's, only the charge made from it (Stripe's `ch_`): Fixora does not recognise the hold.
+
+Owner: the lead.
 
 ### G-COM-005-28 A payment whose refund was withdrawn can never release its payout (lead item; found at the join of #826, 2026-12-25; the rule is older). **Blocks live keys.**
 
