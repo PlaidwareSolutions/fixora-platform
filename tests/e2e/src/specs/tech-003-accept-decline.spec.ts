@@ -758,7 +758,7 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     context,
     signInAs,
   }) => {
-    await signInAs('homeowner');
+    const person = await signInAs('homeowner');
     const posts = recordPosts(page);
     let refused = false;
     const mocks: Mocks = {
@@ -773,6 +773,12 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     const tries = posts.length;
 
     const other = await context.newPage();
+    await other.addInitScript(
+      ([key, token]) => {
+        sessionStorage.setItem(key, token);
+      },
+      [FIXTURE_SESSION_KEY, person.token] as const,
+    );
     await mockDetail(other, mocks);
     await other.goto(`/offers/${OFFER}`);
     await expect(other.getByRole('button', check)).toBeVisible();

@@ -2,6 +2,7 @@ import type { Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
@@ -1210,7 +1211,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
     context,
     signInAs,
   }) => {
-    await signInAs('homeowner');
+    const person = await signInAs('homeowner');
     const posts = recordPosts(page);
     let refused = false;
     const mocks: Mocks = {
@@ -1230,6 +1231,12 @@ test.describe('the availability editor (OD-W4-11)', () => {
     const tries = posts.length;
 
     const other = await context.newPage();
+    await other.addInitScript(
+      ([key, token]) => {
+        sessionStorage.setItem(key, token);
+      },
+      [FIXTURE_SESSION_KEY, person.token] as const,
+    );
     await mock(other, mocks);
     await other.goto('/availability');
     refused = true;

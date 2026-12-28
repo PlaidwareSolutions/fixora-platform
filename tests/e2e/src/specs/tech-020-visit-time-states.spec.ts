@@ -2,6 +2,7 @@ import type { Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
@@ -733,7 +734,7 @@ test.describe('Set the visit time (mocked states)', () => {
     context,
     signInAs,
   }) => {
-    await signInAs('homeowner');
+    const person = await signInAs('homeowner');
     const posts = schedulePosts(page);
     let answered = false;
     const mocks: Mocks = {
@@ -751,6 +752,12 @@ test.describe('Set the visit time (mocked states)', () => {
     const tries = posts.length;
 
     const other = await context.newPage();
+    await other.addInitScript(
+      ([key, token]) => {
+        sessionStorage.setItem(key, token);
+      },
+      [FIXTURE_SESSION_KEY, person.token] as const,
+    );
     await mock(other, mocks);
     await other.goto(`/jobs/${REQUEST}/visit-time`);
     await expect(other.getByTestId('visit-check')).toBeVisible();
