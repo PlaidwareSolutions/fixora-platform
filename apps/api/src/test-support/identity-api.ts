@@ -128,7 +128,10 @@ import { composeIntelligenceApplication } from '@fixora/domain-intelligence/appl
 import { createEventRedeliveries } from '../composition/event-redeliveries.js';
 import { createPlatformRecordReads } from '../composition/platform-records.js';
 import type { RateLimiter } from '@fixora/platform-security';
-import type { LabelReadingComposition } from '@fixora/domain-diagnosis-ai/application';
+import type {
+  LabelReadingComposition,
+  TradeCatalogPort,
+} from '@fixora/domain-diagnosis-ai/application';
 import { composeWorkOrderLabels } from '../composition/label-reading.js';
 import type { SoleHolderQuery } from '../composition/trust-risk.js';
 import { createWaitlistConsentAdapter } from '../composition/waitlist-consent.js';
@@ -566,6 +569,10 @@ export interface StartIdentityApiOptions {
   readonly labelReading?: LabelReadingComposition;
   /** FIX-OPSW-005 AC-18: the Diagnosis application with its release gates on; the alpha when absent. */
   readonly diagnosisRelease?: boolean;
+  /** FIX-OPSW-005 AC-18: Supply's trades as a test scripts them; the real adapter when absent. */
+  readonly diagnosisTradeCatalog?: TradeCatalogPort;
+  /** FIX-OPSW-005 AC-18: Diagnosis without an object store, as a deployment that has none. */
+  readonly diagnosisWithoutStore?: boolean;
   /** FIX-DIAG-013: needed with a label reader, whose routes are counted. */
   readonly rateLimiter?: RateLimiter;
   /** FIX-PLAT-010: the flags the harness declares; none by default, as `FLAG_DEFINITIONS`. */
@@ -1022,6 +1029,7 @@ export async function startIdentityApi(
   const diagnosis = diagnosisRoutesForTests({
     database: faults,
     ...(options.objectStore === undefined ? {} : { store: options.objectStore }),
+    ...(options.diagnosisWithoutStore === true ? { store: 'none' as const } : {}),
     ...(options.labelReading === undefined ? {} : { labelReading: options.labelReading }),
     ...(options.diagnosisRelease === true
       ? { release: { databaseUrl: options.databaseUrl ?? testDatabaseUrl() } }
@@ -1032,7 +1040,9 @@ export async function startIdentityApi(
     telemetry: NOOP_TELEMETRY,
     outbox,
     // FIX-DIAG-010: the production trade-catalog adapter over Supply's facade on the decision pool
-    tradeCatalog: createTradeCatalogAdapter(createMarketplaceSupplyFacade({ database: decision })),
+    tradeCatalog:
+      options.diagnosisTradeCatalog ??
+      createTradeCatalogAdapter(createMarketplaceSupplyFacade({ database: decision })),
     propertyContext: async (propertyId) => {
       const property = await home.queries.getProperty(propertyId);
       return {

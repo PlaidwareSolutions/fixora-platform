@@ -44,7 +44,7 @@ export function diagnosisRoutesForTests(input: {
   readonly propertyContext?: (propertyId: string) => Promise<PropertyContext | undefined>;
   /** The E2E composition: the real consent ledger, loopback storage and its own limits (FIX-HO-005). */
   readonly consent?: MediaConsentPort;
-  readonly store?: ObjectStore;
+  readonly store?: ObjectStore | 'none';
   readonly mediaLimits?: MediaLimits;
   /**
    * FIX-DIAG-010: the real adapter over Supply's facade (the integration harness, the E2E server);
@@ -106,7 +106,7 @@ export function diagnosisRoutesForTests(input: {
     consent,
     safety,
     tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
-    objectStore: store,
+    ...(store === 'none' ? {} : { objectStore: store }),
     environment: input.environment ?? 'development',
     ...(input.labelReading === undefined ? {} : { labelReading: input.labelReading }),
     ...(input.staffGrants === undefined
