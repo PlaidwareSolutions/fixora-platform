@@ -105,6 +105,11 @@ export const EXPORT_COPY = Object.freeze({
   unavailable: 'Requesting a copy is not available yet.',
 });
 
-/** An answer said that a change was made, and the server's state read afterwards does not say so. */
-export const CHANGE_NOT_CONFIRMED =
-  'We could not confirm this change. This page shows what Fixora holds now.';
+/**
+ * An answer said that a change was made, and the server's state read afterwards does not say so
+ * (`read`), or that state could not be read.
+ */
+export const changeNotConfirmed = (read: boolean): string =>
+  read
+    ? 'We could not confirm this change. This page shows what Fixora holds now.'
+    : 'We could not confirm this change.';

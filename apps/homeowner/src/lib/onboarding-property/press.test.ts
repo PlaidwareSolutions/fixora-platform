@@ -20,7 +20,7 @@ describe('what one press may claim', () => {
     const outcome = await press(true);
     expect(outcome.press).toEqual({ keptKey: false, triedWithoutAnswer: false });
     expect(answersEarlierPress(outcome)).toBe(false);
-    expect(await confirmPress(outcome, reads(true))).toBe('done');
+    expect((await confirmPress(outcome, reads(true))).settled).toBe('done');
   });
 
   it('a kept key answered at once tells only of the earlier press', async () => {
@@ -32,7 +32,7 @@ describe('what one press may claim', () => {
     const second = await press(true);
     expect(second).toMatchObject({ ok: true, replayed: true });
     expect(answersEarlierPress(second)).toBe(true);
-    expect(await confirmPress(second, reads(true))).toBe('unconfirmed');
+    expect((await confirmPress(second, reads(true))).settled).toBe('unconfirmed');
   });
 
   it('a replay between two tries of one press is not an earlier press, also with a kept key', async () => {
@@ -42,7 +42,7 @@ describe('what one press may claim', () => {
     expect(replay).toMatchObject({ ok: true, replayed: true });
     expect(replay.press).toEqual({ keptKey: false, triedWithoutAnswer: true });
     expect(answersEarlierPress(replay)).toBe(false);
-    expect(await confirmPress(replay, fresh.reads(true))).toBe('unconfirmed');
+    expect((await confirmPress(replay, fresh.reads(true))).settled).toBe('unconfirmed');
 
     // the kept key never arrived before; this press is carried out, then undone elsewhere
     const kept = screen(false);
@@ -64,13 +64,13 @@ describe('what one press may claim', () => {
   it('without an answer the state read afterwards decides; a clear refusal needs no read', async () => {
     const { server, press, reads } = screen(false);
     server.next.push('lost', 'down', 'down');
-    expect(await confirmPress(await press(true), reads(true))).toBe('done');
+    expect((await confirmPress(await press(true), reads(true))).settled).toBe('done');
     server.next.push(...ALL_DOWN);
-    expect(await confirmPress(await press(false), reads(false))).toBe('failed');
+    expect((await confirmPress(await press(false), reads(false))).settled).toBe('failed');
     let read = 0;
     server.next.push('refused');
     const refused = await press(false);
-    const settled = await confirmPress(refused, () => {
+    const { settled } = await confirmPress(refused, () => {
       read += 1;
       return Promise.resolve(true);
     });
@@ -83,14 +83,20 @@ describe('what one press may claim', () => {
     const outcome = await press(true);
     expect(outcome).toMatchObject({ ok: false, state: 'forbidden' });
     expect(mayHaveWorked(outcome)).toBe(true);
-    expect(await confirmPress(outcome, reads(true))).toBe('done');
+    expect((await confirmPress(outcome, reads(true))).settled).toBe('done');
   });
 
   it('claims nothing when the state cannot be read', async () => {
     const { press } = screen(false);
-    expect(await confirmPress(await press(true), () => Promise.resolve(undefined))).toBe(
-      'unconfirmed',
-    );
+    expect(await confirmPress(await press(true), () => Promise.resolve(undefined))).toEqual({
+      settled: 'unconfirmed',
+      held: undefined,
+    });
+    // different from a read that says no
+    expect(await confirmPress(await press(true), () => Promise.resolve(false))).toEqual({
+      settled: 'unconfirmed',
+      held: false,
+    });
   });
 
   it('a read without an answer is undefined, never false', async () => {

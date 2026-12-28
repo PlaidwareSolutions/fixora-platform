@@ -72,22 +72,35 @@ export function mayHaveWorked(outcome: PressOutcome<unknown>): boolean {
 /**
  * `done` only when the server's state, read after the press, is what was asked for; `unconfirmed`
  * when an answer said so and the read does not (or could not be made); `failed` for the rest.
+ * `held` is what the read said: `undefined` when it had no answer or none was needed.
  */
-export type Confirmed = 'done' | 'unconfirmed' | 'failed';
+export interface Confirmed {
+  readonly settled: 'done' | 'unconfirmed' | 'failed';
+  readonly held: boolean | undefined;
+}
 
 export async function confirmPress(
   outcome: PressOutcome<unknown>,
   /** Reads the state again: whether it is what was asked for; `undefined` when it cannot be read. */
   holds: () => Promise<boolean | undefined>,
 ): Promise<Confirmed> {
-  if (!outcome.ok && !mayHaveWorked(outcome)) return 'failed';
-  if ((await holds()) === true) return 'done';
-  return outcome.ok ? 'unconfirmed' : 'failed';
+  if (!outcome.ok && !mayHaveWorked(outcome)) return { settled: 'failed', held: undefined };
+  const held = await holds();
+  if (held === true) return { settled: 'done', held };
+  return { settled: outcome.ok ? 'unconfirmed' : 'failed', held };
 }
+
+/** What the presses of a screen need of its command book (`useCommandBook`). */
+export interface Commands {
+  readonly run: <T>(step: string, payload: string, send: Send<T>) => Promise<PressOutcome<T>>;
+  readonly forget: (...steps: readonly string[]) => void;
+}
+
+export type ReadSession = Pick<SessionController, 'withRenewal'>;
 
 /** One read for `confirmPress`, renewed once like every read; `undefined` when it has no answer. */
 export async function readBack<T>(
-  session: Pick<SessionController, 'withRenewal'>,
+  session: ReadSession,
   load: (correlationId: string) => Promise<ApiResult<T>>,
   test: (data: T) => boolean,
 ): Promise<boolean | undefined> {

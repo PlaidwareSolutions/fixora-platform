@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createKeyedServer, createPresses } from './keyed-server.test-support';
-import { joinPress, joinRecovery, nextJoinStep, withdrawSequence } from './waitlist-flow';
+import { joinRecovery, nextJoinStep, withdrawSequence } from './waitlist-flow';
 
 describe('the join order (AC-03)', () => {
   it('sends nothing without consent', () => {
@@ -71,89 +70,5 @@ describe('Withdraw leaves each entry first, then withdraws, stopping on the firs
       },
     });
     expect(calls).toEqual(['withdraw']);
-  });
-});
-
-describe('one press of Join when the consent or the entry changes on another device', () => {
-  function page(consentOnRecord = false) {
-    const consent = createKeyedServer(consentOnRecord ? 'GRANTED' : 'NONE');
-    const entry = createKeyedServer('NONE');
-    const presses = createPresses();
-    const live = { alive: true };
-    const granted: boolean[] = [];
-    return {
-      consent,
-      entry,
-      live,
-      granted,
-      join: () => {
-        presses.forget('grant', 'join');
-        return joinPress({
-          grant: consentOnRecord
-            ? undefined
-            : () => presses.run('grant', 'zip', (intent) => consent.send(intent, 'GRANTED')),
-          consentHeld: () => Promise.resolve(consent.state === 'GRANTED'),
-          granted: () => {
-            granted.push(true);
-          },
-          join: () => presses.run('join', 'zip', (intent) => entry.send(intent, 'JOINED')),
-          entryHeld: () => Promise.resolve(entry.state === 'JOINED'),
-          alive: () => live.alive,
-        });
-      },
-    };
-  }
-
-  it('joins, and says so once the list holds the entry', async () => {
-    const { join, granted } = page();
-    expect(await join()).toEqual({ kind: 'joined' });
-    expect(granted).toEqual([true]);
-  });
-
-  it('left elsewhere between two tries: not said to be joined, and not joined again', async () => {
-    const { join, entry } = page(true);
-    entry.next.push({ lostThen: 'NONE' });
-    expect(await join()).toEqual({ kind: 'unconfirmed', step: 'join' });
-    expect(entry.done).toEqual(['JOINED']);
-    // a new press of the person really joins
-    expect(await join()).toEqual({ kind: 'joined' });
-    expect(entry.done).toEqual(['JOINED', 'JOINED']);
-  });
-
-  it('left elsewhere between two presses: the next press really joins', async () => {
-    const { join, entry } = page(true);
-    entry.next.push({ lostThen: 'NONE' }, 'down', 'down');
-    expect(await join()).toMatchObject({ kind: 'failed', step: 'join' });
-    expect(await join()).toEqual({ kind: 'joined' });
-    expect(entry.state).toBe('JOINED');
-  });
-
-  it('consent withdrawn elsewhere between two tries: not given again, and nothing is joined', async () => {
-    const { join, consent, entry, granted } = page();
-    consent.next.push({ lostThen: 'WITHDRAWN' });
-    expect(await join()).toEqual({ kind: 'unconfirmed', step: 'grant' });
-    expect([consent.state, consent.done, entry.keys, granted]).toEqual([
-      'WITHDRAWN',
-      ['GRANTED'],
-      [],
-      [],
-    ]);
-  });
-
-  it('no answer at all, but the list holds the entry: joined', async () => {
-    const { join, entry, consent } = page();
-    consent.next.push('lost', 'down', 'down');
-    entry.next.push('lost', 'down', 'down');
-    expect(await join()).toEqual({ kind: 'joined' });
-  });
-
-  it('a clear refusal keeps its recovery, and nothing is sent once the screen is gone', async () => {
-    const refused = page(true);
-    refused.entry.next.push('refused');
-    expect(await refused.join()).toMatchObject({ kind: 'failed', recovery: 'fail' });
-    const gone = page();
-    gone.live.alive = false;
-    expect(await gone.join()).toBeUndefined();
-    expect(gone.entry.keys).toEqual([]);
   });
 });

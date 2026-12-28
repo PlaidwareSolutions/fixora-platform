@@ -28,15 +28,10 @@ import {
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
-import {
-  WAITLIST_CONSENT_TYPE,
-  WAITLIST_CONSENT_VERSION,
-} from '../../lib/onboarding-property/waitlist-copy';
-import { readBack } from '../../lib/onboarding-property/press';
+import { joinWaitlist } from '../../lib/onboarding-property/join';
 import { JOIN_NOT_CONFIRMED } from '../../lib/onboarding-property/waitlist-failure';
-import { joinPress, nextJoinStep } from '../../lib/onboarding-property/waitlist-flow';
+import { nextJoinStep } from '../../lib/onboarding-property/waitlist-flow';
 import { zoneOutcome, zoneReportState } from '../../lib/onboarding-property/zone';
-import { consentIs } from '../../lib/privacy/holds';
 import { propertyStores } from '../../lib/property/stores';
 import { FIRST_TASK_EVENTS } from '../../lib/reporting';
 import { ROUTES } from '../../lib/routes';
@@ -198,45 +193,16 @@ export function OnboardFlow() {
     patch({ joinFailure: undefined, joinUnconfirmed: false });
     const zip = zipForCheck(fields);
     if (nextJoinStep({ consentChecked, consentGranted }) === 'blocked') return;
-    // giving the consent and joining twice change nothing on the server, but a kept key would only
-    // repeat an old answer after either was undone elsewhere: each press is a request of its own
-    commands.forget('grant', 'join');
     setJoining(true);
-    const result = await joinPress({
-      grant: consentGranted
-        ? undefined
-        : () =>
-            commands.run('grant', zip, (intent) =>
-              api.call('grantConsent', {
-                params: { consentType: WAITLIST_CONSENT_TYPE },
-                body: { policy_or_terms_version: WAITLIST_CONSENT_VERSION },
-                idempotencyKey: intent.idempotencyKey,
-                correlationId: intent.correlationId,
-              }),
-            ),
-      consentHeld: () =>
-        readBack(
-          session,
-          (correlationId) => api.call('getEffectiveConsent', { correlationId }),
-          consentIs(WAITLIST_CONSENT_TYPE, 'GRANTED'),
-        ),
+    const result = await joinWaitlist({
+      api,
+      session,
+      commands,
+      zip,
+      consentGranted,
       granted: () => {
         patch({ consentGranted: true });
       },
-      join: () =>
-        commands.run('join', zip, (intent) =>
-          api.call('joinWaitlist', {
-            body: { postal_code: zip },
-            idempotencyKey: intent.idempotencyKey,
-            correlationId: intent.correlationId,
-          }),
-        ),
-      entryHeld: () =>
-        readBack(
-          session,
-          (correlationId) => api.call('listMyWaitlistEntries', { correlationId }),
-          ({ entries }) => entries.some((entry) => entry.postal_code === zip),
-        ),
       alive,
     });
     if (result === undefined) return;

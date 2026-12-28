@@ -23,11 +23,19 @@ export const deletionAsked = ({ request }: Deletion): boolean =>
 
 export const deletionCancelled = ({ request }: Deletion): boolean => request?.state === 'CANCELLED';
 
-/** A copy is being prepared, or a newer one than `before` is ready: an old copy proves nothing. */
+/**
+ * The copy the answer names, or, without an answer, one that is being prepared or that became ready
+ * since `before`: an old copy proves nothing.
+ */
 export const exportAsked =
-  (before: string | undefined) =>
-  ({ request }: DataExport): boolean =>
-    request !== null &&
-    (request.state === 'REQUESTED' ||
-      request.state === 'PREPARING' ||
-      (request.state === 'READY' && request.export_id !== before));
+  (before: string | undefined, answered?: string) =>
+  ({ request }: DataExport): boolean => {
+    if (request === null) return false;
+    const open = request.state === 'REQUESTED' || request.state === 'PREPARING';
+    if (answered !== undefined)
+      return request.export_id === answered && (open || request.state === 'READY');
+    return open || (request.state === 'READY' && request.export_id !== before);
+  };
+
+export const accountClosed = (read: { readonly account_status?: string | undefined }): boolean =>
+  read.account_status === 'CLOSED';

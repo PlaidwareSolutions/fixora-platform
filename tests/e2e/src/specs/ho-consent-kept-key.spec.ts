@@ -172,6 +172,21 @@ test('privacy page: a deletion request asked, cancelled and asked again is reall
   await expect(page.getByTestId('deletion-state')).toContainText('recorded');
 });
 
+test('privacy page: an account that was closed without a readable answer is shown closed, with no failure', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await page.goto('/account/privacy');
+  await loseFirstAnswer(page, '**/me/close');
+  await page.getByRole('button', { name: 'Close my account' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account is closed' })).toBeVisible();
+  await expect(page.getByTestId('deletion-state')).toContainText('Closing your account opened');
+  await expect(page.getByText(/taking too long|Try again|went wrong/)).toHaveCount(0);
+  await expect(page.locator('main .state')).toHaveCount(0);
+});
+
 test('waitlist page: withdrawing again after the consent was given again elsewhere really withdraws', async ({
   page,
   signInAs,
@@ -235,6 +250,27 @@ test('joining the waitlist: a consent withdrawn between two tries of one press i
   await expect(page.getByLabel('Contact me when Fixora serves my area')).not.toBeChecked();
   await expect(page.getByTestId('waitlist-joined')).toHaveCount(0);
   expect(await consent(principal, 'waitlist')).toBe('WITHDRAWN');
+});
+
+test('joining the waitlist: no answer and a consent that is not held clears the box', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  await createHouseholdFor(principal);
+  await toWaitlistOffer(page);
+  const grant = '**/me/consents/waitlist/grant';
+  await page.route(grant, (route) => route.abort('failed'));
+  const join = page.getByRole('button', { name: 'Join the waitlist' });
+  const box = page.getByLabel('Contact me when Fixora serves my area');
+  await join.click();
+  await expect(page.getByTestId('join-unconfirmed')).toBeVisible({ timeout: 20_000 });
+  await expect(box).not.toBeChecked();
+  expect(await consent(principal, 'waitlist')).not.toBe('GRANTED');
+  await page.unroute(grant);
+  await box.check();
+  await join.click();
+  await expect(page.getByTestId('waitlist-joined')).toBeVisible();
 });
 
 test('preferences page: a choice changed back between two tries of one press stays as it is', async ({

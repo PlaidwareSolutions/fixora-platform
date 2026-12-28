@@ -1,7 +1,13 @@
-import { type ApiResult, type CommandOutcome, type Intent, runCommand } from '@fixora/api-client';
+import {
+  type ApiClient,
+  type ApiResult,
+  type CommandOutcome,
+  type Intent,
+  runCommand,
+} from '@fixora/api-client';
 
 import { createIntentBook } from './intent-book';
-import { type PressOutcome, runPress } from './press';
+import { type PressOutcome, type ReadSession, runPress } from './press';
 
 /**
  * A server that treats an `Idempotency-Key` as the real one does: a known key gets the first answer
@@ -96,3 +102,30 @@ export function createPresses() {
 
 /** Three tries of one press without an answer that arrived. */
 export const ALL_DOWN = ['down', 'down', 'down'] as const;
+
+/** A read that arrives with this content, or (`undefined`) one that never arrives. */
+export const read = (data: unknown): Promise<ApiResult<unknown>> =>
+  Promise.resolve(
+    data === undefined
+      ? { ok: false, failure: { kind: 'network', correlationId: C } }
+      : { ok: true, status: 200, data, replayed: false, correlationId: C },
+  );
+
+/** An `api.call` of these operations only; `calls` holds the operations in the order they came. */
+export function createFakeApi(
+  operations: Readonly<Record<string, (input: Intent) => Promise<ApiResult<unknown>>>>,
+) {
+  const calls: string[] = [];
+  const call = (operation: string, input: Intent) => {
+    calls.push(operation);
+    const answer = operations[operation];
+    if (answer === undefined) throw new Error(`Unexpected operation ${operation}`);
+    return answer(input);
+  };
+  return { calls, api: { call } as unknown as Pick<ApiClient, 'call'> };
+}
+
+/** A session that needs no renewal. */
+export const SIGNED_IN = {
+  withRenewal: <T>(call: () => Promise<T>) => call(),
+} as unknown as ReadSession;

@@ -37,7 +37,10 @@ export function joinRecovery(code: string | undefined): JoinRecovery {
 export type JoinResult =
   /** The server's list, read after the press, holds an entry for this ZIP code. */
   | { readonly kind: 'joined' }
-  /** An answer said so and the server's state does not (or could not be read). */
+  /**
+   * An answer said so and the server's state does not (or could not be read); for the consent also
+   * when no answer came and the state says that it is not held.
+   */
   | { readonly kind: 'unconfirmed'; readonly step: 'grant' | 'join' }
   | {
       readonly kind: 'failed';
@@ -82,16 +85,19 @@ export async function joinPress(steps: {
     if (!steps.alive()) return undefined;
     // a first answer needs no read: the join itself is refused without the consent
     if (!outcome.ok || outcome.replayed) {
-      const settled = await confirmPress(outcome, steps.consentHeld);
+      const { settled, held } = await confirmPress(outcome, steps.consentHeld);
       if (!steps.alive()) return undefined;
       if (settled !== 'done')
-        return outcome.ok ? { kind: 'unconfirmed', step: 'grant' } : failed('grant', outcome);
+        // read and not held: the box is cleared, whether a repeated answer or none at all led here
+        return outcome.ok || held === false
+          ? { kind: 'unconfirmed', step: 'grant' }
+          : failed('grant', outcome);
     }
     steps.granted();
   }
   const outcome = await steps.join();
   if (!steps.alive()) return undefined;
-  const settled = await confirmPress(outcome, steps.entryHeld);
+  const { settled } = await confirmPress(outcome, steps.entryHeld);
   if (!steps.alive()) return undefined;
   if (settled === 'done') return { kind: 'joined' };
   return outcome.ok ? { kind: 'unconfirmed', step: 'join' } : failed('join', outcome);
