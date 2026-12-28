@@ -526,3 +526,9 @@ Passkey registration and removal happen at the identity provider, so the API off
 
 - **Section 14, Dependencies.** An internal read, not a published query: `exportSectionState` answers the three contributing domains, inside their own transaction and through a port the worker binds (ADR-0011 S4), whether an export still takes a section: `open`, `ready` or `closed` (failed, expired, unknown, or its person erased). It holds the request row in share mode until that transaction ends, so an erasure waits for a section being recorded and a section recorded after an erasure is refused. It returns no personal data.
 - **Section 16, Background jobs.** `PrivacyExportPreparation` and the cleanup pass call the file store only with no transaction open.
+
+# Amendment 2026-12-28: The issuer of an organization invitation does not accept it (OD-SEC-H-S1-01)
+
+**Recorded by `docs/implementation/OD-SEC-H-S1-01-plan.md` under the founder's decision of 2026-11-10 (round 12).** It adds to section 6 and to the amendment of 2026-11-07; the text above is unchanged and reads together with it.
+
+- **Section 6, Invariants.** Nobody accepts an organization invitation they issued themselves, whatever their role: `AcceptOrganizationInvitation` refuses it with the refusal of an unusable link (`IDENTITY_INVITATION_NOT_VALID`). Nothing is written and the invitation stays open for the person it is meant for. A person who already belongs to the organization is told so, as before.
