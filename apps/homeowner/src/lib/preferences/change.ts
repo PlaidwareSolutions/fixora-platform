@@ -1,5 +1,6 @@
 import type { ApiClient, ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
 
+import { type PressOutcome, answersEarlierPress } from '../onboarding-property/press';
 import type { ViewState } from '../../components/state-view';
 import { type ChangeAnswer, parseChangeAnswer } from './read';
 
@@ -47,12 +48,21 @@ export type ChangeResult =
   | { readonly kind: 'refused' }
   /** A 200 that does not name this choice or cannot be read: re-read, claim nothing. */
   | { readonly kind: 'unreadable' }
-  | { readonly kind: 'failed'; readonly state: ViewState; readonly reference?: string };
+  /** Only the answer of an earlier try was repeated: re-read, claim nothing, send nothing more. */
+  | { readonly kind: 'unconfirmed' }
+  | {
+      readonly kind: 'failed';
+      readonly state: ViewState;
+      readonly reference?: string;
+      /** A success was answered earlier in this press: what is shown may be out of date. */
+      readonly answered?: true;
+    };
 
 const MARKETING_CONSENT_REQUIRED = 'IDENTITY_MARKETING_CONSENT_REQUIRED';
 
 export function settleChange(outcome: CommandOutcome<unknown>, change: Change): ChangeResult {
   if (outcome.ok) {
+    if (outcome.replayed) return { kind: 'unconfirmed' };
     const answer = parseChangeAnswer(outcome.data, change);
     return answer === undefined ? { kind: 'unreadable' } : { kind: 'recorded', answer };
   }
@@ -63,5 +73,22 @@ export function settleChange(outcome: CommandOutcome<unknown>, change: Change): 
   return { kind: 'failed', state: outcome.state, reference: outcome.failure.correlationId };
 }
 
-/** Whether the page must read the choices again after this result (D-21). */
-export const rereads = (result: ChangeResult): boolean => result.kind !== 'failed';
+/**
+ * One confirmed change. A kept key can only bring back the answer to an EARLIER press, and the choice
+ * may have moved since: then nothing of this press was carried out and it is sent once more with a new
+ * key. A replay that may tell of a try of this same press is never followed by another send: a choice
+ * changed on another device in between (an opt-out) stays as it is.
+ */
+export async function pressChange(
+  press: () => Promise<PressOutcome<unknown>>,
+  change: Change,
+): Promise<ChangeResult> {
+  const first = await press();
+  if (!answersEarlierPress(first)) return settleChange(first, change);
+  const result = settleChange(await press(), change);
+  return result.kind === 'failed' ? { ...result, answered: true } : result;
+}
+
+/** Whether the page must read the choices again after this result (D-21): any success answered. */
+export const rereads = (result: ChangeResult): boolean =>
+  result.kind !== 'failed' || result.answered === true;

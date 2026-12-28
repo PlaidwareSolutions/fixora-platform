@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allowedFamily, baseType, purposeOf, validateAsset } from './limits';
+import { allowedFamily, baseType, countAssets, purposeOf, validateAsset } from './limits';
 import { isBusy, isFinal, nextState } from './media-state';
 import type { MediaEvent, MediaState } from './media-state';
 
@@ -51,6 +51,45 @@ describe('validateAsset against the limits the server returned (AC-04)', () => {
     expect(purposeOf('image/jpeg')).toBe('diagnostic_original');
     expect(allowedFamily(LIMITS, 'video')).toEqual(['video/webm']);
     expect(baseType(' Video/WebM ; codecs=x')).toBe('video/webm');
+  });
+});
+
+describe('countAssets counts a file once (FIX-HO-005 D9)', () => {
+  const place = (asset_id: string, verified = false, processing_status = 'UPLOADED') => ({
+    asset_id,
+    verified,
+    processing_status,
+  });
+  const none = new Set<string>();
+
+  it('adds what is on the page to what the case holds; a rejected place is free', () => {
+    const media = [place('a', true), place('r', false, 'REJECTED')];
+    expect(countAssets(media, [{}, {}], none)).toBe(3);
+    // the server already has the name of this one
+    expect(countAssets([place('a')], [{ assetId: 'a' }], none)).toBe(1);
+    expect(countAssets([place('a')], [{ assetId: 'b' }], none)).toBe(2);
+  });
+
+  it('a file whose link answer was lost is the place that nothing else accounts for', () => {
+    const lost = { placeUnknown: true };
+    expect(countAssets([place('a', true), place('x')], [lost], none)).toBe(2);
+    // the case was not read since, or the request made no place
+    expect(countAssets([place('a', true)], [lost], none)).toBe(2);
+    // one place explains one file only
+    expect(countAssets([place('x')], [lost, lost], none)).toBe(2);
+    // a file with its own answer, or one never asked for, is not explained by it
+    expect(countAssets([place('x')], [{}], none)).toBe(2);
+  });
+
+  it('a received file, another file, and a place that belongs to something else explain nothing', () => {
+    const lost = { placeUnknown: true };
+    expect(countAssets([place('a', true)], [lost], none)).toBe(2);
+    expect(countAssets([place('b')], [lost, { assetId: 'b' }], none)).toBe(2);
+    expect(countAssets([place('o')], [lost], new Set(['o']))).toBe(2);
+    // the place may be that of a removed file whose own link answer was lost
+    expect(countAssets([place('x')], [lost], none, 1)).toBe(2);
+    expect(countAssets([place('x'), place('y')], [lost], none, 1)).toBe(2);
+    expect(countAssets([], [lost], none, 1)).toBe(1);
   });
 });
 
