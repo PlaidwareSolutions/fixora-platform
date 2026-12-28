@@ -146,7 +146,7 @@ test('AC-01, AC-07: the steps of a case with no active policy, from the start sc
   await expect(page.getByTestId('status-title')).toHaveText('We have your case');
   // one mark on the card: the step's sentence carries it, the notice beside it does not
   await expect(page.getByTestId('status-text')).toContainText('(Placeholder)');
-  await expect(page.getByTestId('safety-notice')).toContainText('A person needs to review');
+  await expect(page.getByTestId('safety-notice')).toContainText('No result is shown for this case');
   await expect(page.getByTestId('safety-notice')).not.toContainText('(Placeholder)');
   await expect(page.getByTestId('status-page').getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('status-turnaround')).toHaveCount(0);

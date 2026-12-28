@@ -671,7 +671,7 @@ describe('FIX-VS-002 part 1: video-first Diagnose, server side', () => {
     const held = (await j.status()).data;
     expect(
       held.safety_notice === null ||
-        (held.safety_notice as string).startsWith('A person needs to review'),
+        (held.safety_notice as string).startsWith('No result is shown for this case'),
     ).toBe(true);
 
     expect(await workerLeg(j, fake)).toBe('routed');
