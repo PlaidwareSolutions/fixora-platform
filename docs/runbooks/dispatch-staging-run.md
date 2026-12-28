@@ -96,7 +96,7 @@ For each table: Staff A `createPolicyVersion` (`policyName`, the body shown), ke
 
 Every number in the `fulfillment.scheduling`, `fulfillment.matching` and `fulfillment.eligibility-freshness` tables is the founder's decided value (round 12). The `fulfillment.booking-blocks` table holds the owner's confirmed values (OD-W4-17, confirmed 2026-11-24; see its heading). The versions are still labelled fixtures, because no production version exists and these are retired at phase 12 (plan sections 5 and 8 item 1). The only value that is not decided is the trade list (OD-W2-03 and OD-W4-12): it holds the opaque fixture code `<TRADE>` of R-5, and nothing else.
 
-**`fulfillment.scheduling`** (owner `marketplace-fulfillment`; with no active version every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`)
+**`fulfillment.scheduling`** (owner `marketplace-fulfillment`; with no active version every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`, and so is accepting an offer that is already open)
 
 | Field | Value |
 | --- | --- |
@@ -243,7 +243,7 @@ With automatic matching on (phase 2), the worker never touches T after the takeo
 
 ### 12. Closing
 
-1. The lead sets `FULFILLMENT_MATCHING_ENABLED` back to `false` on Staging's `fixora-worker` (it then matches the manifest again; the start line says `fulfillment_matching: false`). Then Staff B retires the four Fulfillment fixture versions (`fulfillment.scheduling`, `fulfillment.booking-blocks`, `fulfillment.matching`, `fulfillment.eligibility-freshness`) and, unless another run follows, the six Wave 3 fixture versions: `retirePolicyVersion`, `versionId`, body `{"expected_version": n, "reason": "End of the FIX-VS-004 Staging run"}`. `listPolicies` shows none of them active; a booking is again refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`.
+1. The lead sets `FULFILLMENT_MATCHING_ENABLED` back to `false` on Staging's `fixora-worker` (it then matches the manifest again; the start line says `fulfillment_matching: false`). Then, when no offer is open any more (an offer still open can no longer be accepted once `fulfillment.scheduling` is retired), Staff B retires the four Fulfillment fixture versions (`fulfillment.scheduling`, `fulfillment.booking-blocks`, `fulfillment.matching`, `fulfillment.eligibility-freshness`) and, unless another run follows, the six Wave 3 fixture versions: `retirePolicyVersion`, `versionId`, body `{"expected_version": n, "reason": "End of the FIX-VS-004 Staging run"}`. `listPolicies` shows none of them active; a booking is again refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`.
 2. The lead removes `https://localhost:3003` from the Staging API's allowed origins and verifies the live variable matches `deploy/railway/staging.json`.
 3. Sign out everywhere; `unset S` in every terminal.
 4. What stays, all synthetic and named so: requests M, F and R with their offers, assignments and appointments; the case and its review; the company, the technician, its records and its availability; the trade fixture rows of R-5. Nothing is deleted by hand (OD-W3-09 and the Wave 4 retention classes are unset). Checklist item 8 asks for cleanup: what cannot be removed through a route is recorded in the run record instead.

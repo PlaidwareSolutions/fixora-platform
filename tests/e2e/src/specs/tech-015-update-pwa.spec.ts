@@ -6,6 +6,7 @@ import {
   FIXTURE_SESSION_KEY,
   STORAGE_ORIGIN,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -13,6 +14,7 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -43,6 +45,11 @@ interface Job {
 
 test.beforeAll(async () => {
   await activateFulfillmentPolicies();
+  await activateSchedulingFixture();
+});
+
+test.afterAll(async () => {
+  await retireSchedulingFixture();
 });
 
 /** An accepted offer and its accepted work order (the tech-016 seeding). */
