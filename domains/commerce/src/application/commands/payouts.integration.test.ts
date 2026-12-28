@@ -9606,6 +9606,31 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         expect((await payoutNow(s.payout.id)).state).not.toBe('PAID');
       });
 
+      test('does not send a payout again that the provider did not take; another person does', async () => {
+        const { s, refund, asked } = await releasedAfter('declined');
+        fake.scripts.createPayout.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'createPayout'));
+        await app.payoutCalls.advance(asked);
+        await reported(refund, { named: false });
+        await sweepReports();
+        const closer = randomUUID();
+        await closeUnmatched(closer);
+        const sendAgain = async (by: string) => {
+          const { version } = await payoutNow(s.payout.id);
+          return inTx((tx) =>
+            app.commands.repeatPayoutRelease(tx, {
+              actor: person(by),
+              payoutId: s.payout.id,
+              expectedVersion: version,
+              reason: 'the provider was busy',
+            }),
+          );
+        };
+        await expect(sendAgain(closer)).rejects.toMatchObject(SECOND_PERSON);
+        expect((await sendAgain(randomUUID())).data).toMatchObject({
+          request: { operation_id: asked.operationId, status: 'WAITING' },
+        });
+      });
+
       test('releases a payout it never held: no refund, or one asked for later', async () => {
         const closer = randomUUID();
         const none = await charged();
