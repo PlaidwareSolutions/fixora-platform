@@ -979,10 +979,24 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
         () => store.settledElsewhere(intent),
       );
       if (gate === undefined) return;
+      // another page got this send's answer: nothing more is sent, the job is read again
+      const readAgain = (): void => {
+        store.resolve(requestId, intent.ownerId, intent.idempotencyKey);
+        show({ phase: 'loading' });
+        setAttempt((n) => n + 1);
+      };
+      if (store.settledElsewhere(intent)) {
+        readAgain();
+        return;
+      }
       show({ phase: 'sending', zone, sent });
       const settled = settleSchedule(await sendSchedule(api, gate.session, requestId, intent));
       // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
+      if (!resolvesSchedule(settled) && store.settledElsewhere(intent)) {
+        readAgain();
+        return;
+      }
       if (resolvesSchedule(settled))
         store.resolve(requestId, ownerRef.current, intent.idempotencyKey);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {

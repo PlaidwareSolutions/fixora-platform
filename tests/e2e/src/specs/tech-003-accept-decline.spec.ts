@@ -753,6 +753,40 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     });
   }
 
+  test('another tab was told the acceptance is refused: the check reads the offer again and sends nothing', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let refused = false;
+    const mocks: Mocks = {
+      accept: (route) =>
+        refused ? answer(route, 422, error('FULFILLMENT_NOT_ELIGIBLE')) : route.abort('failed'),
+    };
+    await mockDetail(page, mocks);
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    const check = { name: 'Check with Fixora' };
+    await expect(page.getByRole('button', check)).toBeVisible();
+    const tries = posts.length;
+
+    const other = await context.newPage();
+    await mockDetail(other, mocks);
+    await other.goto(`/offers/${OFFER}`);
+    await expect(other.getByRole('button', check)).toBeVisible();
+    refused = true;
+    await other.getByRole('button', check).click();
+    await expect(other.locator('[data-state="refused"]')).toBeVisible();
+    expect(await storedIntents(page)).toEqual([]);
+
+    await page.getByRole('button', check).click();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    expect(posts).toHaveLength(tries);
+  });
+
   /** An offer whose acceptance got no answer; every later offer read waits until it is released. */
   async function unanswered(page: Page, assignmentRead?: (route: Route) => Promise<void>) {
     let holding = false;

@@ -437,12 +437,26 @@ export function AvailabilityEditor({
         () => store.settledElsewhere(intent),
       );
       if (gate === undefined) return;
+      // another page got this save's answer: nothing more is sent, the availability is read again
+      const readAgain = (): void => {
+        store.resolve(technicianId, ownerId, intent.idempotencyKey);
+        show({ phase: 'loading' });
+        setAttempt((n) => n + 1);
+      };
+      if (store.settledElsewhere(intent)) {
+        readAgain();
+        return;
+      }
       show({ phase: 'sending' });
       const settled: SaveSettled = settleSave(
         await sendAvailability(api, gate.session, technicianId, intent),
       );
       // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
+      if (settled.kind === 'unconfirmed' && store.settledElsewhere(intent)) {
+        readAgain();
+        return;
+      }
       if (resolvesSave(settled)) store.resolve(technicianId, ownerId, intent.idempotencyKey);
       if (settled.kind === 'unconfirmed') {
         show({ phase: 'unconfirmed' });

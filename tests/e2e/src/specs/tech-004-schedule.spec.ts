@@ -1205,6 +1205,45 @@ test.describe('the availability editor (OD-W4-11)', () => {
     expect(posts.length).toBeGreaterThanOrEqual(4);
   });
 
+  test('another tab got the answer: the check reads the availability again and sends nothing', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let refused = false;
+    const mocks: Mocks = {
+      availabilityGet: (route) => answer(route, 200, heldAvailability(refused ? 6 : 4, held)),
+      availabilitySet: (route) => {
+        if (!refused) return route.abort('failed');
+        return answer(route, 409, error('VERSION_CONFLICT'));
+      },
+    };
+    await mock(page, mocks);
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('check')).toBeVisible();
+    const tries = posts.length;
+
+    const other = await context.newPage();
+    await mock(other, mocks);
+    await other.goto('/availability');
+    refused = true;
+    await other.getByTestId('check').click();
+    await expect(other.getByTestId('save-notice')).toBeVisible();
+    expect(await storedIntents(page)).toEqual([]);
+
+    await page.getByTestId('check').click();
+    await expect(page.getByTestId('add-window')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
+    expect(posts).toHaveLength(tries);
+  });
+
   test('checked twice once the stored save is gone: only the newest list is shown', async ({
     page,
     signInAs,

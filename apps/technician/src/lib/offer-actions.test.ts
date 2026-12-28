@@ -273,7 +273,13 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
     }
   });
   it('a 2xx that does not say what came of it is not confirmed either', async () => {
-    for (const data of [{}, { offer: offer({ state: 'ACCEPTED' }) }, { offer: offer() }])
+    for (const data of [
+      {},
+      { offer: offer({ state: 'ACCEPTED' }) },
+      { offer: offer() },
+      // the whole assignment, but the offer itself does not read as accepted
+      { offer: offer(), assignment: assignment() },
+    ])
       expect(await accept(ok(data) as unknown as ApiResult<AcceptJobOfferResponse>)).toEqual({
         kind: 'unconfirmed',
       });
