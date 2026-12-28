@@ -27,6 +27,8 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { composeRolloutStaffGrants } from '../composition/diagnosis.js';
 import type { StaffGrantChecks } from '../composition/feature-flags.js';
 import type { DiagnosisRoutesOptions } from '../routes/diagnosis.js';
+import { assertLocalTestRun } from './e2e-guard.js';
+import { RELEASE_WORDING_FOR_TESTS } from './release-wording.js';
 
 export const TEST_MEDIA_LIMITS: MediaLimits = Object.freeze({
   allowedContentTypes: ['video/mp4', 'audio/mp4'],
@@ -44,7 +46,7 @@ export function diagnosisRoutesForTests(input: {
   readonly propertyContext?: (propertyId: string) => Promise<PropertyContext | undefined>;
   /** The E2E composition: the real consent ledger, loopback storage and its own limits (FIX-HO-005). */
   readonly consent?: MediaConsentPort;
-  readonly store?: ObjectStore;
+  readonly store?: ObjectStore | 'none';
   readonly mediaLimits?: MediaLimits;
   /**
    * FIX-DIAG-010: the real adapter over Supply's facade (the integration harness, the E2E server);
@@ -62,6 +64,12 @@ export function diagnosisRoutesForTests(input: {
   readonly staffGrants?: StaffGrantChecks;
   /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
   readonly labelReading?: LabelReadingComposition;
+  /**
+   * FIX-OPSW-005 AC-18: `release: true`, as Production composes the domain, so its approved lists are
+   * in force; the internal alpha when absent. It names the database it runs on, which has to be one on
+   * this machine, and it never runs with `NODE_ENV=production`.
+   */
+  readonly release?: { readonly databaseUrl: string };
 }): Omit<DiagnosisRoutesOptions, 'workOrderLabels'> & {
   /** The governed settings the application reads each time; a test sets `maxWaitSeconds` (FIX-HO-006). */
   readonly settings: { maxEvidenceReturns: number | null; maxWaitSeconds: number | null };
@@ -70,6 +78,9 @@ export function diagnosisRoutesForTests(input: {
   readonly store: ReturnType<typeof createMemoryObjectStore>;
   readonly application: DiagnosisApplication;
 } {
+  if (input.release !== undefined) {
+    assertLocalTestRun(input.release.databaseUrl, process.env.NODE_ENV);
+  }
   const staticConsent = createStaticMediaConsent();
   const consent = input.consent ?? staticConsent;
   const safety = createStaticSafetyPolicy();
@@ -93,12 +104,14 @@ export function diagnosisRoutesForTests(input: {
     governance: {
       settings,
       mediaLimits: input.mediaLimits ?? TEST_MEDIA_LIMITS,
+      ...(input.release === undefined ? {} : RELEASE_WORDING_FOR_TESTS),
     },
+    release: input.release !== undefined,
     consent,
     safety,
     tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
     propertyAccess: input.propertyAccess ?? createStaticPropertyAccess(),
-    objectStore: store,
+    ...(store === 'none' ? {} : { objectStore: store }),
     environment: input.environment ?? 'development',
     ...(input.labelReading === undefined ? {} : { labelReading: input.labelReading }),
     ...(input.staffGrants === undefined
