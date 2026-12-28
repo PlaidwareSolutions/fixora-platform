@@ -265,6 +265,37 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
+  test('an endpoint whose answer is lost and that is confirmed again after a new read is registered once', async ({
+    page,
+  }) => {
+    const es = new EcosystemStub();
+    const answer = es.handler;
+    let lose = true;
+    es.handler = (request) => {
+      const given = answer(request);
+      if (request.method !== 'POST' || !lose) return given;
+      lose = false;
+      return { status: 200, body: {} };
+    };
+    await enter(page, es);
+    await ready(page);
+    const id = `register-endpoint-${INTEGRATION_ID}`;
+    await page.getByLabel('Endpoint address for Scripted webhook').fill('https://hooks.example/in');
+    await review(page, id);
+    await panel(page, id)
+      .getByRole('button', { name: /^Confirm: / })
+      .click();
+    await expect(page.locator('[data-refusal="unconfirmed"]')).toContainText(
+      'read the record again first',
+    );
+    await page.getByRole('button', { name: 'Refresh the partners' }).click();
+    await expect(page.locator('[data-endpoint]')).toHaveCount(1);
+    await run(page, id, 'nothing was applied twice');
+    expect(posts(es)).toHaveLength(2);
+    expect(new Set(posts(es).map((r) => r.key)).size).toBe(1);
+    expect(es.integration().endpoints).toHaveLength(1);
+  });
+
   test('two endpoints on one host are told apart wherever one is chosen or retired (review M-1)', async ({
     page,
   }) => {

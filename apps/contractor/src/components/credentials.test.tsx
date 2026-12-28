@@ -103,6 +103,25 @@ describe('the credential views (FIX-CON-005)', () => {
     expect(markup).toContain('data-problem="not_available"');
   });
 
+  it('says an upload without a clear answer is not confirmed, never failed, and offers the same upload again', () => {
+    const attempt = {
+      file: new Blob(['x']),
+      request: { idempotencyKey: 'a', correlationId: 'b' },
+      confirm: { idempotencyKey: 'c', correlationId: 'd' },
+    };
+    const markup = renderToStaticMarkup(
+      <UploadStatus
+        state={{ phase: 'unconfirmed', reference: 'ref-1', attempt }}
+        onRetry={() => undefined}
+      />,
+    );
+    expect(markup).toContain('We could not confirm whether Fixora received this document.');
+    expect(markup).toContain('try again with the same document');
+    expect(markup).toContain('Try again');
+    expect(markup).toContain('ref-1');
+    expect(markup).not.toMatch(/refused|failed|went wrong/i);
+  });
+
   it('asks for the licence detail for a licence, names no credential and lists no required code', () => {
     const markup = renderToStaticMarkup(
       <AddCredentialForm pending={false} onSubmit={() => undefined} />,

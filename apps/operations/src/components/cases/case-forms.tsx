@@ -61,7 +61,7 @@ export interface CaseContext {
   readonly onRefusal: (refusal: CaseRefusal) => void;
 }
 
-const applied = (replayed: boolean): string =>
+export const applied = (replayed: boolean): string =>
   replayed ? ' This request had already been applied; nothing was applied twice.' : '';
 
 function Command({

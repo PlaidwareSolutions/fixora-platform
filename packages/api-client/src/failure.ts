@@ -126,6 +126,17 @@ export function isRetryable(failure: ApiFailure): boolean {
   );
 }
 
+/**
+ * Whether a write that ended this way may still have been carried out: no answer arrived, the answer
+ * could not be read, the server failed, or the same request is being worked on. A screen never calls
+ * such a write refused or failed, and keeps its key. Any other 4xx was refused.
+ */
+export function isOutcomeUnknown(failure: ApiFailure): boolean {
+  if (failure.kind !== 'api' || failure.status < 400 || failure.status >= 500) return true;
+  const state = classifyFailure(failure);
+  return state === 'in_progress' || state === 'timeout' || state === 'unavailable';
+}
+
 /** The support reference shown with an unexpected failure: the correlation identifier only. */
 export function supportReference(failure: ApiFailure): string {
   return failure.correlationId;

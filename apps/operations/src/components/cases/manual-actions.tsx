@@ -35,7 +35,7 @@ import { SupportReference } from './case-notice';
 import { whenText } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { ReasonSelect } from '../reason-select';
-import type { CaseContext } from './case-forms';
+import { type CaseContext, applied } from './case-forms';
 import { Coded, Loading, When } from '../blocks';
 
 /**
@@ -131,9 +131,9 @@ function Step({
       action={action}
       onConfirm={() => {
         void action.run(reportAs, send, {
-          onOk: (data) => {
+          onOk: (data, replayed) => {
             onOk?.();
-            context.onDone(done(data));
+            context.onDone(done(data) + applied(replayed));
           },
           onRefusal: context.onRefusal,
         });

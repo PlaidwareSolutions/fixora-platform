@@ -466,7 +466,7 @@ export class CaseStub {
     const replay = key === undefined ? undefined : this.stored.get(key);
     if (replay !== undefined) {
       return replay.fingerprint === fingerprint
-        ? replay.answer
+        ? { ...replay.answer, headers: { 'idempotency-replayed': 'true' } }
         : err(409, 'IDEMPOTENCY_KEY_REUSED');
     }
     if (action !== null) {

@@ -80,12 +80,27 @@ describe('refusalOf', () => {
   });
 
   it('an unmapped code is a refusal with the reference, never a success', () => {
-    expect(refusalOf(api(500, 'SOMETHING_NEW'))).toEqual({
+    expect(refusalOf(api(418, 'SOMETHING_NEW'))).toEqual({
       id: 'refused',
       effect: 'keep',
       reference: REF,
     });
-    expect(refusalOf({ kind: 'malformed', status: 200, correlationId: REF }).id).toBe('refused');
+  });
+
+  it('an answer that cannot be read, or a server error, is never called a refusal', () => {
+    for (const failure of [
+      api(500, 'SOMETHING_NEW'),
+      { kind: 'malformed', status: 200, correlationId: REF } as const,
+      { kind: 'malformed', status: 403, correlationId: REF } as const,
+    ]) {
+      expect(refusalOf(failure)).toEqual({ id: 'unconfirmed', effect: 'retry', reference: REF });
+    }
+    for (const id of ['unconfirmed', 'timeout', 'unavailable'] as const) {
+      const { title, body } = REFUSAL_COPY[id];
+      expect(`${title} ${body}`).not.toMatch(/refused|Nothing was|applied once/);
+      expect(body).toContain('its result is not known');
+      expect(body).toContain('read the record again first');
+    }
   });
 
   it('never reads the message: the same code with other prose maps the same', () => {
