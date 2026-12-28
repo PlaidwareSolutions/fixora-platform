@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SKIP_WAITING_MESSAGE } from './sw-script';
 import {
@@ -504,6 +504,34 @@ describe('the update controller', () => {
     expect(container.registered).toEqual([]);
     expect(registration.unregistered).toBe(1);
     expect(deleted).toEqual(['fixora-technician-static-a']);
+  });
+
+  it('switched off: the clean-up touches no storage that holds unsent work (T-UP-11b)', async () => {
+    const touched: string[] = [];
+    for (const name of ['localStorage', 'sessionStorage', 'indexedDB'])
+      vi.stubGlobal(
+        name,
+        new Proxy(
+          {},
+          {
+            get: (_, key) => {
+              touched.push(`${name}.${String(key)}`);
+              return () => undefined;
+            },
+            deleteProperty: (_, key) => {
+              touched.push(`delete ${name}.${String(key)}`);
+              return true;
+            },
+          },
+        ),
+      );
+    try {
+      const { registration } = await setup({ enabled: false });
+      expect(registration.unregistered).toBe(1);
+      expect(touched).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

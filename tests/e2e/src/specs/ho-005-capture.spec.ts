@@ -561,6 +561,8 @@ test('M-1, m-5: files chosen together upload one after the other, and the count 
   // no request failed on a version conflict
   expect(seen.requests.filter((r) => r.url.includes('/media/upload-requests'))).toHaveLength(2);
   // the case holds at most four: two more are taken, the fifth and sixth file of a larger selection are refused
+  // the chooser is closed until the case was read again; `setInputFiles` does not wait for that
+  await expect(input).toBeEnabled();
   await input.setInputFiles([file('c.webm'), file('d.webm'), file('e.webm'), file('f.webm')]);
   await uploadNow(page);
   await expect(received(page)).toHaveCount(4);
