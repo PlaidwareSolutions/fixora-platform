@@ -475,6 +475,16 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 
 - **Section 8, Queries.** `GetDispatchRequest`: one service request in any state, for dispatch staff (`GET /api/v1/manage/service-requests/{requestId}`, permission `dispatch.exception.read`, two factors and the staff session age). It returns exactly the fields of an entry of `ListOpenDispatchExceptions`: the request id, state, state change time, trade, ZIP code, the recorded reason code and version. No address, name, contact, requester, property or case. It lets a person act on a request the exceptions do not list. Like the exceptions and the candidates, it writes nothing and records no audit row; every command on a request is audited.
 
+# Amendment 2026-12-26: a request cannot be cancelled once the technician is on the way (G-FUL-002-1; sections 7 and 13)
+
+Recommended option, confirmed by the part-owner on 2026-12-28: once the technician is on the way, only staff can cancel (`docs/implementation/G-FUL-002-1-plan.md`). The text above is unchanged and reads together with this note.
+
+- **Section 7, Command contract.** The homeowner's cancellation of a whole request (CancelServiceRequest) is refused while any visit of the request is EN_ROUTE or ARRIVED, with FULFILLMENT_PRECONDITION_NOT_MET (VISIT_UNDER_WAY), the answer of the staff takeover, and next_step CONTACT_FIXORA. Nothing is written. A visit stays ARRIVED after the work, so the refusal holds then too. Every earlier state cancels as before, with the reason recorded and no consequence.
+- **Section 13, Concurrency and Idempotency.** A cancellation and "on the way" at the same moment both claim the request row under the version they read: exactly one succeeds.
+- **The way out (sections 7 and 8).** `EndVisitUnderWay` and `ListVisitsForStaff` (amendments G-FUL-002-1 steps 1 and 3 below). A technician suspended on the way, and a job whose "stop" staff confirmed after a rejected change, are both on that list and end there. After `REPLACE` no visit is under way, so the homeowner may cancel again, on the request's page.
+- **The request read (section 8).** The homeowner's request read says whether the caller may cancel the whole request now, with the closed reason list: only for the person who made it, and only when the command would accept it.
+- **Not decided here (OD-W4-10).** What a cancellation costs after that moment, and no-shows.
+
 # Amendment 2026-12-28: G-FUL-002-1 step 1 (staff end a visit that nobody else can end)
 
 **Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction: an engineering reading of statement 4 of the founder direction of 2026-12-28 ("never leave a customer or work order stranded"). The text above is unchanged. No event, migration, fee, reason code or founder value is added.**

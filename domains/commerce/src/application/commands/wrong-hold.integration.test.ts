@@ -790,7 +790,7 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
         await disputed(of);
         const holds = fake.scripts.authorize.callCount;
         expect((await appRejection(asked(of.job))).details).toMatchObject({
-          precondition: 'EARLIER_REQUEST_UNDECIDED',
+          precondition: 'EARLIER_ANSWER_IN_CONFLICT',
         });
         expect(fake.scripts.authorize.callCount).toBe(holds);
       }

@@ -119,7 +119,18 @@ describe('FIX-FUL-002: Fulfillment homeowner routes with the real Authorizer', (
     // area level only: no requester, property, case or address in the body; FIX-FUL-007 adds the
     // request's current appointment id (none yet)
     expect(mine.data.current_appointment_id).toBeNull();
+    expect(mine.data.allowed_actions).toEqual({
+      cancel: {
+        reason_codes: [
+          'NO_LONGER_NEEDED',
+          'FOUND_ANOTHER_PROVIDER',
+          'SCHEDULING_CONFLICT',
+          'OTHER',
+        ],
+      },
+    });
     expect(Object.keys(mine.data).sort()).toEqual([
+      'allowed_actions',
       'current_appointment_id',
       'id',
       'postal_code',

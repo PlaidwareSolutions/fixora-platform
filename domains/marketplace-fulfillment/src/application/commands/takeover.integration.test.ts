@@ -364,6 +364,91 @@ describe('FIX-FUL-008 GAP-2: the staff takeover', () => {
     );
   });
 
+  test('G-FUL-002-1: the homeowner cannot cancel the request on the way, after the arrival or after the work; nothing is written', async () => {
+    const visit = await scheduled();
+    const cancel = (operationId = randomUUID()) =>
+      inTx((tx) =>
+        app.commands.cancelServiceRequest(tx, {
+          actor: user(visit.requester),
+          operationId,
+          requestId: visit.requestId,
+          reasonCode: 'NO_LONGER_NEEDED',
+        }),
+      );
+    const move = (name: 'markTechnicianEnRoute' | 'markTechnicianArrived') =>
+      inTx((tx) =>
+        app.commands[name](tx, {
+          actor: user(visit.userId),
+          operationId: randomUUID(),
+          appointmentId: visit.appointmentId,
+        }),
+      );
+    const refusedUnchanged = async (when: string) => {
+      const before = await fingerprint(visit.requestId);
+      const refused = await appRejection(cancel());
+      expect([refused.code, refused.status, refused.details], when).toEqual([
+        'FULFILLMENT_PRECONDITION_NOT_MET',
+        409,
+        { precondition: 'VISIT_UNDER_WAY', next_step: 'CONTACT_FIXORA' },
+      ]);
+      expect(await fingerprint(visit.requestId), when).toBe(before);
+    };
+    await move('markTechnicianEnRoute');
+    await refusedUnchanged('on the way');
+    await move('markTechnicianArrived');
+    await refusedUnchanged('arrived');
+    // after the work: Service Execution's completion ends the assignment, the visit stays ARRIVED
+    await sql(
+      "UPDATE fulfillment.assignments SET ended_at = now(), end_reason = 'WORK_COMPLETED', version = version + 1 WHERE service_request_id = $1",
+      [visit.requestId],
+    );
+    await refusedUnchanged('after the work');
+    // a stranger learns nothing about the visit
+    const stranger = await appRejection(
+      inTx((tx) =>
+        app.commands.cancelServiceRequest(tx, {
+          actor: user(randomUUID()),
+          operationId: randomUUID(),
+          requestId: visit.requestId,
+          reasonCode: 'NO_LONGER_NEEDED',
+        }),
+      ),
+    );
+    expect(stranger.code).toBe('FULFILLMENT_ACTOR_NOT_PERMITTED');
+  });
+
+  test('G-FUL-002-1: before the technician sets out the request is cancelled as before, and the same operation repeated later answers the same', async () => {
+    const visit = await scheduled();
+    const operationId = randomUUID();
+    const cancel = () =>
+      inTx((tx) =>
+        app.commands.cancelServiceRequest(tx, {
+          actor: user(visit.requester),
+          operationId,
+          requestId: visit.requestId,
+          reasonCode: 'NO_LONGER_NEEDED',
+        }),
+      );
+    const done = await cancel();
+    expect([done.outcome, done.data.request.state]).toEqual(['changed', 'CANCELLED']);
+    const after = await fingerprint(visit.requestId);
+    expect(after).toContain('CANCELLED');
+    // the technician who sets out too late is refused
+    const late = await appRejection(
+      inTx((tx) =>
+        app.commands.markTechnicianEnRoute(tx, {
+          actor: user(visit.userId),
+          operationId: randomUUID(),
+          appointmentId: visit.appointmentId,
+        }),
+      ),
+    );
+    expect(late.code).toMatch(/^FULFILLMENT_/);
+    const again = await cancel();
+    expect([again.outcome, again.data.request.state]).toEqual(['unchanged', 'CANCELLED']);
+    expect(await fingerprint(visit.requestId)).toBe(after);
+  });
+
   test('refusals write nothing: a stale version, a wrong state, a visit under way, an unknown request, a bad reason or version', async () => {
     const visit = await scheduled();
     const before = await fingerprint(visit.requestId);

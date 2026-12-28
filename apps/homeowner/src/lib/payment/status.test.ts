@@ -65,8 +65,10 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
     expect(STATUS_COPY.checking.text).toContain('Do not enter your card again');
   });
 
-  it('AC-3: a decline says nothing was charged, offers a new card and names a person', () => {
-    expect(STATUS_COPY.AUTH_FAILED.text).toContain('Nothing was charged');
+  it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {
+    // not "Nothing was charged": a charge can be reported while the new card is refused (G-COM-005-24)
+    expect(STATUS_COPY.AUTH_FAILED.text).toContain('Fixora has recorded no charge');
+    expect(STATUS_COPY.AUTH_FAILED.text).not.toContain('Nothing was charged');
     expect(STATUS_COPY.AUTH_FAILED.support).toBe(true);
     expect(offerOf(data(view({ state: 'AUTH_FAILED' })))).toBe('retry');
   });
@@ -135,6 +137,9 @@ describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
       expect(offerOf(data(view({ state }))), state).toBe('none');
     }
     expect(offerOf({ kind: 'inactive' })).toBe('none');
+    // G-COM-004-1 step 3: the state then says only what is held; nothing is offered
+    expect(offerOf(data(view({ state: 'CREATED', release: 'RELEASED' })))).toBe('none');
+    expect(offerOf(data(view({ state: 'AUTHORIZED', release: 'PENDING' })))).toBe('none');
     expect(offerOf({ kind: 'unreadable' })).toBe('none');
   });
 });
@@ -159,6 +164,11 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
     for (const state of ['CREATED', 'AUTH_FAILED', 'REFUNDED']) {
       expect(refreshDelay(data(view({ state }))), state).toBeUndefined();
     }
+    // G-COM-004-1 step 3: a hold being freed can still move; a freed one cannot
+    expect(refreshDelay(data(view({ state: 'AUTHORIZED', release: 'PENDING' })))).toBe(
+      PAYMENT_POLL.movingMs,
+    );
+    expect(refreshDelay(data(view({ release: 'RELEASED' })), true)).toBeUndefined();
     expect(refreshDelay(data(null))).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay(data(null, true, false))).toBeUndefined();
     expect(refreshDelay({ kind: 'none' })).toBe(PAYMENT_POLL.movingMs);

@@ -340,7 +340,9 @@ not-found code exactly like an unknown id (D5). Refusals are counted on `trust_r
 after its commit, for a retirement only (FIX-RISK-004 hand-off H-3).
 
 Variables: `.env.example` names them (runtime, `DATABASE_URL`, `PORT`, `API_BODY_LIMIT_BYTES`,
-`API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted;
+`API_REQUEST_TIMEOUT_MS`, `API_HEALTH_CHECK_TIMEOUT_MS`, all required and undefaulted; the request
+limit is at most five minutes, half of the longest lease of a running request, because Commerce waits
+for that lease before it frees a card hold;
 `API_CORS_ALLOWED_ORIGINS`, required and undefaulted: `none` or exact `https` origins, `http` only
 for a loopback origin when `APP_ENV` is `development`, refused at start-up otherwise, and logged at
 start-up as a count only; `API_SSE_HEARTBEAT_MS`,

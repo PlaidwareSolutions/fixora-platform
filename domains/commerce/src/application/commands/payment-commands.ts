@@ -515,7 +515,8 @@ export async function retryDeclinedCaptureCommand(
     });
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-    const closed = items.filter((i) => i.status === 'OPEN');
+    // the one that says that the hold stays is not about the charge: it stays until the card was charged
+    const closed = items.filter((i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED');
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {

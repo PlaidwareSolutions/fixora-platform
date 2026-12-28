@@ -18,6 +18,11 @@ export interface RequestView {
   readonly currentAppointmentId: string | undefined;
   /** True only when the server says outright that there is none (`null`): never for a missing or malformed value. */
   readonly noAppointment: boolean;
+  /**
+   * The reasons this person may give for cancelling the whole request now, as the server lists them
+   * (G-FUL-002-1 step 1b). Empty when it lists none, or nothing readable: then nothing is offered.
+   */
+  readonly cancelReasons: readonly string[];
 }
 
 const OUTCOMES: Readonly<Record<string, Outcome>> = Object.freeze({
@@ -48,6 +53,14 @@ export const changes = (outcome: Outcome): boolean =>
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function readCancelReasons(raw: unknown): readonly string[] {
+  if (typeof raw !== 'object' || raw === null) return [];
+  const { cancel } = raw as Record<string, unknown>;
+  if (typeof cancel !== 'object' || cancel === null) return [];
+  const { reason_codes: codes } = cancel as Record<string, unknown>;
+  return Array.isArray(codes) ? codes.filter((code) => typeof code === 'string') : [];
+}
+
 export function readRequest(raw: unknown): RequestView | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const record = raw as Record<string, unknown>;
@@ -62,5 +75,8 @@ export function readRequest(raw: unknown): RequestView | undefined {
     outcome: outcomeOf(state),
     currentAppointmentId: typeof current === 'string' && UUID.test(current) ? current : undefined,
     noAppointment: current === null,
+    cancelReasons: Object.hasOwn(record, 'allowed_actions')
+      ? readCancelReasons(record.allowed_actions)
+      : [],
   });
 }

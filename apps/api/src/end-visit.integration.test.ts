@@ -340,7 +340,10 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
   });
 
   /** Staff find the work order on the list of ended assignments and close it. */
-  const closeWorkOrder = async (j: Job): Promise<void> => {
+  const closeWorkOrder = async (
+    j: Job,
+    workStart: 'STARTED' | 'NOT_STARTED' = 'STARTED',
+  ): Promise<void> => {
     const stranded = done(
       await call(
         'listEndedAssignmentWorkOrders',
@@ -374,7 +377,7 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       [j.workOrderId],
     );
     // the payment side can still tell that work was done
-    expect(after).toEqual({ state: 'CANCELLED', work_start: 'STARTED' });
+    expect(after).toEqual({ state: 'CANCELLED', work_start: workStart });
   };
 
   test('after the start, in every state of the work: the visit ends, staff close the work order, and "started" stays known', async () => {
@@ -482,6 +485,85 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       done(await end(j, 'REPLACE', { reason: 'ASSIGNED_TECHNICIAN_SUSPENDED' }));
       expect(await listed(j)).toBeUndefined();
     }
+  });
+
+  describe('the homeowner cannot cancel once the technician is on the way, and staff are the way out', () => {
+    const cancel = (j: Job) =>
+      call(
+        'cancelServiceRequest',
+        'POST',
+        `/service-requests/${j.requestId}/cancel`,
+        owner.principal,
+        { reason_code: 'NO_LONGER_NEEDED' },
+      );
+    /** What the homeowner's page is told: the reasons a cancellation may give now, or none. */
+    const offered = async (j: Job) => {
+      const read = done(
+        await call('getServiceRequest', 'GET', `/service-requests/${j.requestId}`, owner.principal),
+      );
+      return (read.data.allowed_actions as { cancel: { reason_codes: string[] } }).cancel
+        .reason_codes;
+    };
+    const refusedAndPointedToStaff = async (j: Job) => {
+      const before = await request(j);
+      expect(await offered(j)).toEqual([]);
+      const answer = await cancel(j);
+      expect([answer.status, answer.code]).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET']);
+      expect((answer.body as { error: { details: unknown } }).error.details).toEqual({
+        precondition: 'VISIT_UNDER_WAY',
+        next_step: 'CONTACT_FIXORA',
+      });
+      expect(await request(j)).toEqual(before);
+    };
+
+    test.each(['EN_ROUTE', 'ARRIVED'])(
+      'the technician is suspended, visit %s: staff find it and end it, and then the homeowner may cancel',
+      async (visitState) => {
+        const j = await job();
+        if (visitState === 'EN_ROUTE') {
+          await sql(
+            "UPDATE fulfillment.appointments SET state = 'EN_ROUTE', arrived_at = NULL WHERE assignment_id = $1",
+            [j.assignmentId],
+          );
+        }
+        await sql("UPDATE supply.technicians SET status = 'SUSPENDED' WHERE id = $1", [
+          j.technicianId,
+        ]);
+        await refusedAndPointedToStaff(j);
+        expect(await listed(j)).toMatchObject({
+          visit_state: visitState,
+          technician_active: false,
+          step: 'END_VISIT_REPLACE',
+        });
+        const ended = done(await end(j, 'REPLACE', { reason: 'ASSIGNED_TECHNICIAN_SUSPENDED' }));
+        expect(ended.data).toMatchObject({
+          request: { state: 'MANUAL_DISPATCH' },
+          ended_assignment: { end_reason: 'STAFF_TAKEOVER' },
+        });
+        // nobody is on the way any more: the page offers it again, and the job is closed for good
+        expect(await offered(j)).toContain('NO_LONGER_NEEDED');
+        done(await cancel(j));
+        expect((await request(j)).state).toBe('CANCELLED');
+        expect(await offered(j)).toEqual([]);
+        await closeWorkOrder(j, 'NOT_STARTED');
+        expect((await workOrder(j)).state).toBe('CANCELLED');
+      },
+    );
+
+    test('staff confirmed "stop" after a rejected change: staff find the open visit and close the job', async () => {
+      const j = await stopped();
+      await refusedAndPointedToStaff(j);
+      await confirmStop(j);
+      await refusedAndPointedToStaff(j);
+      expect(await listed(j)).toMatchObject({ visit_state: 'ARRIVED', step: 'END_VISIT_CLOSE' });
+      const closed = done(await end(j, 'CLOSE'));
+      expect(closed.data).toMatchObject({
+        request: { state: 'CANCELLED' },
+        ended_assignment: { end_reason: 'REQUEST_CANCELLED' },
+      });
+      expect((await workOrder(j)).state).toBe('CANCELLED');
+      expect(await listed(j)).toBeUndefined();
+    });
   });
 
   test('staff with a tie to the job are refused: a member of the company, a member of the household; nothing is written', async () => {

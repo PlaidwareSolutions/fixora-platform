@@ -43,6 +43,7 @@ describe('FIX-COM-001 public contract surface (AC-5, AC-6)', () => {
       'DISPUTE_OPENED',
       'DISPUTE_RESOLVED',
       'PAYMENT_AUTHORIZATION_FAILED',
+      'PAYMENT_AUTHORIZATION_VOIDED',
       'PAYMENT_AUTHORIZED',
       'PAYMENT_CAPTURED',
       'PAYMENT_CAPTURE_FAILED',

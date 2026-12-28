@@ -32,6 +32,11 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'endUnchargedPayment',
   'completeRefund',
   'openDispute',
+  'requestAuthorizationRelease',
+  'confirmAuthorizationRelease',
+  'endRefusedRelease',
+  'withdrawReleaseToHold',
+  'withdrawReleaseToCharge',
 ] as const);
 export type PaymentOperation = (typeof PAYMENT_OPERATIONS)[number];
 
@@ -72,6 +77,17 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('CAPTURED', 'completeRefund', 'PARTIALLY_REFUNDED'),
     row('PARTIALLY_REFUNDED', 'completeRefund', 'REFUNDED'),
     row('CAPTURED', 'openDispute', 'DISPUTED'),
+    // G-COM-004-1 step 3 (ADR-0023): the job ended before a charge, so the whole hold is freed. A charge
+    // that was held back before it was sent leaves the payment in CAPTURE_PENDING with its hold
+    row('AUTHORIZED', 'requestAuthorizationRelease', 'VOID_PENDING'),
+    row('CAPTURE_PENDING', 'requestAuthorizationRelease', 'VOID_PENDING'),
+    row('VOID_PENDING', 'confirmAuthorizationRelease', 'VOIDED'),
+    // the same arrow: the provider refused the release, and a person confirms a read that shows the hold gone
+    row('VOID_PENDING', 'endRefusedRelease', 'VOIDED'),
+    // the way back, only while the request was never sent: the work was completed first, or the card may
+    // have been charged. The payment stands again where it stood before the ask
+    row('VOID_PENDING', 'withdrawReleaseToHold', 'AUTHORIZED'),
+    row('VOID_PENDING', 'withdrawReleaseToCharge', 'CAPTURE_PENDING'),
   ]);
 
 export const PAYOUT_TRANSITIONS: readonly Transition<PayoutState, PayoutOperation>[] =
@@ -108,6 +124,15 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   endUnchargedPayment: Object.freeze(['ReconcilePayment', 'ResolveReconciliationItem']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
   openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
+  requestAuthorizationRelease: Object.freeze(['ReleaseAuthorization']),
+  confirmAuthorizationRelease: Object.freeze([
+    'RecordProviderEvent',
+    'ReleaseAuthorization',
+    'ReconcilePayment',
+  ]),
+  endRefusedRelease: Object.freeze(['ReconcilePayment']),
+  withdrawReleaseToHold: Object.freeze(['ReleaseAuthorization', 'ReconcilePayment']),
+  withdrawReleaseToCharge: Object.freeze(['ReleaseAuthorization', 'ReconcilePayment']),
 } satisfies Readonly<Record<PaymentOperation, readonly string[]>>);
 
 export const PAYOUT_ENTRY_POINTS = Object.freeze({
@@ -135,7 +160,7 @@ export const PAYMENT_MACHINE: MachineDefinition<PaymentState, PaymentOperation> 
   aggregate: 'Payment',
   states: PAYMENT_STATES,
   initial: 'CREATED',
-  terminal: Object.freeze(['AUTH_FAILED', 'REFUNDED', 'DISPUTED'] as const),
+  terminal: Object.freeze(['AUTH_FAILED', 'REFUNDED', 'DISPUTED', 'VOIDED'] as const),
   transitions: PAYMENT_TRANSITIONS,
 });
 
@@ -196,6 +221,7 @@ export type PaymentChildOperation = keyof typeof PAYMENT_CHILD_OPERATION_STATES;
 /**
  * Decision D-13: the states a payment of a work order may end in for a new payment of the same work
  * order to be created. Only a declined authorization: `AUTH_FAILED` is terminal, so a new card is a
- * new payment. After a capture, refund or dispute no second payment is decided.
+ * new payment. After a capture, refund or dispute no second payment is decided, and the work order of a
+ * released hold has ended (ADR-0023).
  */
 export const PAYMENT_STATES_ALLOWING_ANOTHER = Object.freeze(['AUTH_FAILED'] as const);

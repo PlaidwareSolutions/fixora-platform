@@ -1,5 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 
+import { isVisitUnderWay } from '../../domain/state-machines/appointment-operations.js';
 import type {
   AppointmentState,
   ServiceRequestState,
@@ -12,7 +13,6 @@ import {
 import { NOT_CHECKED_CODES } from '../commands/end-visit-commands.js';
 import { readFact } from '../commands/read-fact.js';
 import { type FulfillmentRuntime, readId } from '../commands/runtime.js';
-import { isUnderWay } from '../commands/takeover-commands.js';
 import { LIST_LIMIT } from './queries.js';
 
 /**
@@ -80,7 +80,7 @@ const SCAN_LIMIT = 1000;
 
 export function stepOf(visitState: AppointmentState | null, work: VisitWork): VisitStep {
   if (work === 'STOP_CONFIRMED') return 'END_VISIT_CLOSE';
-  if (visitState === null || !isUnderWay({ state: visitState })) return 'TAKE_OVER';
+  if (visitState === null || !isVisitUnderWay({ state: visitState })) return 'TAKE_OVER';
   if (work === 'NOT_STARTED') return 'END_VISIT_REPLACE';
   return work === 'STARTED' ? 'NO_STEP_YET' : 'READ_AGAIN';
 }
