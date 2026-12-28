@@ -22,6 +22,7 @@ export const requestStateLabel = (state: string): string =>
 
 const REASON: Readonly<Record<string, string>> = Object.freeze({
   NO_WINDOWS: 'The booked times are over or missing',
+  TECHNICIAN_OWN_HOUSEHOLD: 'The assigned technician is the customer or in their household',
 });
 
 /** Why a request needs a person, in words. */

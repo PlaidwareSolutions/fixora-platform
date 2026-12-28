@@ -251,14 +251,17 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     await taken;
     // transaction B: the command must block on the lock until A commits
     let settled = false;
-    const second = run((tx) =>
-      app.commands.createOpsCase(tx, {
-        actor: user(),
-        caseId: newId(),
-        caseKind: 'DISPATCH',
-        subjectType: 'SERVICE_REQUEST',
-        subjectId,
-      }),
+    // its refusal is awaited from the start: it may come before A's own answer has been read
+    const second = appRejection(
+      run((tx) =>
+        app.commands.createOpsCase(tx, {
+          actor: user(),
+          caseId: newId(),
+          caseKind: 'DISPATCH',
+          subjectType: 'SERVICE_REQUEST',
+          subjectId,
+        }),
+      ),
     ).finally(() => {
       settled = true;
     });
@@ -266,7 +269,7 @@ describe('FIX-OPS-002 Part 1: case commands and queries', () => {
     expect(settled).toBe(false);
     release();
     const opened = await first;
-    const refused = await appRejection(second);
+    const refused = await second;
     expect(refused.code).toBe('OPERATIONS_CASE_DUPLICATE');
     expect(refused.details).toEqual({ case_id: opened.id });
   });
