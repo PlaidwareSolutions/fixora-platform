@@ -43,6 +43,66 @@ interface Job {
   readonly workOrder: WorkOrder;
 }
 
+/**
+ * One stored send of each of the seven kinds, as `[key, record]`, in the format the app writes, by
+ * this person and for jobs of their own.
+ */
+async function storedSends(person: TestPrincipal): Promise<[string, string][]> {
+  const ownerId = data<{ user_id: string }>(
+    await api(person, 'GET', '/me'),
+    200,
+    'getCurrentUserContext',
+  ).user_id;
+  const now = new Date().toISOString();
+  const price = {
+    lines: [{ kind: 'LABOR', amount: { amount_minor: 12_500, currency: 'USD' } }],
+    total: { amount_minor: 12_500, currency: 'USD' },
+  };
+  const send = () => ({
+    ownerId,
+    idempotencyKey: crypto.randomUUID(),
+    correlationId: crypto.randomUUID(),
+    createdAt: Date.now(),
+  });
+  const forJob = (action: string, body: object) => ({
+    ...send(),
+    subjectId: crypto.randomUUID(),
+    workOrderId: crypto.randomUUID(),
+    action,
+    body: { expected_version: 2, ...body },
+  });
+  const sends = {
+    offer: { ...send(), offerId: crypto.randomUUID(), action: 'decline' },
+    action: { ...send(), subjectId: crypto.randomUUID(), action: 'en_route', payload: {} },
+    finding: forJob('record', {
+      description: 'Rust at the base',
+      observed_at: now,
+      supersedes_finding_id: null,
+    }),
+    task: forJob('record', {
+      scope_version_id: crypto.randomUUID(),
+      description: 'Cleaned the burner',
+      completed_at: now,
+    }),
+    part: forJob('record', {
+      description: 'Thermocouple',
+      quantity: 1,
+      installed_at: now,
+      manufacturer: null,
+      model_number: null,
+      serial_number: null,
+      supersedes_installed_part_id: null,
+      equipment_id: null,
+    }),
+    scope: forJob('confirm', { work_description: 'Replace the valve', price }),
+    'scope-change': forJob('request', { work_description: 'Also replace the pipe', price }),
+  };
+  return Object.entries(sends).map(([kind, entry]) => [
+    `fixora.technician.${kind}-intents.v1`,
+    JSON.stringify({ version: 1, intents: [entry] }),
+  ]);
+}
+
 test.beforeAll(async () => {
   await activateFulfillmentPolicies();
 });
@@ -803,17 +863,20 @@ test.describe.serial('the switch-off and work that was not sent', () => {
     await queueFinding(page, j, words);
     await page.close();
     await context.setOffline(false);
-    // a stored send of each other kind; the app reads them on a page load only
-    const others = ['action', 'task', 'part', 'finding', 'offer', 'scope-change', 'scope'].map(
-      (kind) => `fixora.technician.${kind}-intents.v1`,
-    );
-    await other.evaluate((keys) => {
-      for (const key of keys) localStorage.setItem(key, `unsent ${key}`);
+    // a stored send of each other kind, as the app writes them; it reads them on a page load only
+    const others = await storedSends(j.technician);
+    await other.evaluate((records) => {
+      for (const [name, record] of records) localStorage.setItem(name, record);
     }, others);
+    const storedNow = () =>
+      other.evaluate(
+        (names) => names.map((name) => [name, localStorage.getItem(name)]),
+        others.map(([name]) => name),
+      );
     await setMarker(other, 'kept');
     const before = await keptOnDevice(other);
-    for (const text of [words, ...others.map((key) => `unsent ${key}`)])
-      expect(before).toContain(text);
+    expect(before).toContain(words);
+    expect(await storedNow()).toEqual(others);
 
     await switchOff(other, () => keepAsking(other));
     await expect.poll(() => registered(other)).toBe(false);
@@ -829,14 +892,17 @@ test.describe.serial('the switch-off and work that was not sent', () => {
       }
     ).operations[0]?.operation_id;
     expect(key).toMatch(/^[0-9a-f-]{36}$/);
-    await other.evaluate((keys) => {
-      for (const each of keys) localStorage.removeItem(each);
-    }, others);
     await signIn(other, j.technician.token);
     await other.goto('/jobs');
     await expect.poll(() => posts.length).toBe(1);
     expect(posts).toEqual([key]);
     await expect.poll(() => serverFindings(j)).toEqual([words]);
+    // the seven stored sends survive that load too, unchanged and unsent, and Sync names each one
+    expect(await storedNow()).toEqual(others);
+    await other.goto('/sync');
+    await expect(other.getByTestId('sync-unconfirmed-item')).toHaveCount(others.length);
+    expect(await storedNow()).toEqual(others);
+    expect(posts).toEqual([key]);
   });
 
   test('words being typed stay on an open page: it is not reloaded, and they can still be saved', async ({
