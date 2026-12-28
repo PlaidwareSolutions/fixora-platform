@@ -36,6 +36,7 @@ import {
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
 import { diagnosticCaseRepository } from '../../infrastructure/repositories/case-repository.js';
 import { mediaProcessingCompletedEvent } from './diagnosis-events.js';
+import { confirmed } from './safety-answers.test-support.js';
 
 /**
  * FIX-DIAG-004 Part A on a real PostgreSQL (AC-01, decisions D-1, D-5, D-8): each command appends
@@ -138,11 +139,13 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
   async function open(app: DiagnosisApplication) {
     const userId = newId();
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: { type: 'user', userId },
-        body: {},
-        propertyContext: property(),
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: { type: 'user', userId },
+          body: {},
+          propertyContext: property(),
+        })
+        .then(confirmed(tx)),
     );
     return { userId, caseId: created.data.diagnostic_case_id, version: created.data.version };
   }
@@ -453,11 +456,13 @@ describe('FIX-DIAG-004 Part A: the commands append their events', () => {
     const refused = make(failingOn('diagnostic_case_created'));
     await expect(
       inTx((tx) =>
-        refused.commands.createDiagnosticCase(tx, {
-          actor: { type: 'user', userId },
-          body: {},
-          propertyContext: property(),
-        }),
+        refused.commands
+          .createDiagnosticCase(tx, {
+            actor: { type: 'user', userId },
+            body: {},
+            propertyContext: property(),
+          })
+          .then(confirmed(tx)),
       ),
     ).rejects.toThrow('append down');
     const cases = await inTx((tx) =>

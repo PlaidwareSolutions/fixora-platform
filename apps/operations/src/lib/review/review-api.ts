@@ -6,6 +6,7 @@ import {
   type HeldCasesResponse,
   type HumanReviewQueueResponse,
   type HumanReviewResponse,
+  type SafetyAnswersResponse,
   type Intent,
   createCorrelation,
   createIntent,
@@ -64,6 +65,15 @@ export const readEvidence = (
 ): Promise<ReviewResult<DiagnosticEvidenceResponse>> =>
   readWith(deps, (correlationId) =>
     deps.api.call('getDiagnosticEvidence', { params: { diagnosticId }, correlationId }),
+  );
+
+/** The safety questions of the case and what was answered; audited, and read when the page opens. */
+export const readSafetyAnswers = (
+  deps: ReviewDeps,
+  diagnosticId: string,
+): Promise<ReviewResult<SafetyAnswersResponse>> =>
+  readWith(deps, (correlationId) =>
+    deps.api.call('getSafetyAnswers', { params: { diagnosticId }, correlationId }),
   );
 
 /** The codes a result may name now: a retired trade is not bookable, so it is not offered. */

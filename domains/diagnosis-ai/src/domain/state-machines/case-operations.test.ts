@@ -273,6 +273,14 @@ describe('applyAnalysisResult: each outcome leads to one next state (step 2)', (
     expect(out.transition.fallbackReasons).toEqual(['SAFETY_POLICY_BLOCKS_RESULT']);
   });
 
+  test('a policy that does not allow a result keeps MORE_EVIDENCE with a person too (G-HO-004-1)', () => {
+    const out = run(analysisFor(c, 'MORE_EVIDENCE_REQUIRED'), {
+      safetyPolicy: { ...POLICY, allowsResult: false },
+    });
+    expect(out.transition.to).toBe('REVIEW_REQUIRED');
+    expect(out.transition.fallbackReasons).toEqual(['SAFETY_POLICY_BLOCKS_RESULT']);
+  });
+
   test('an escalated case does not return to capture on a stale MORE_EVIDENCE analysis', () => {
     const escalated = analysisFor(c, 'SAFETY_ESCALATION');
     const more = analysisFor(c, 'MORE_EVIDENCE_REQUIRED');

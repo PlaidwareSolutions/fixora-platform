@@ -53,6 +53,7 @@ import {
   ORCHESTRATOR_JOB_TYPE,
   createCaseJobProcessor,
 } from './processor.js';
+import { confirmed } from '../test-support/safety-statements.js';
 
 /**
  * FIX-DIAG-007 Part 1 against PostgreSQL, on the fake provider only (no vendor, no SDK, no network):
@@ -314,7 +315,9 @@ describe('FIX-DIAG-007 orchestrator against PostgreSQL', () => {
     const context = property();
     const actor = { type: 'user', userId } as const;
     const created = await inTx((tx) =>
-      diagnosis.commands.createDiagnosticCase(tx, { actor, body: {}, propertyContext: context }),
+      diagnosis.commands
+        .createDiagnosticCase(tx, { actor, body: {}, propertyContext: context })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const assetIds: string[] = [];

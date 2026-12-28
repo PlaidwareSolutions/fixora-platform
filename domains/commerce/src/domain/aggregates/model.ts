@@ -658,6 +658,13 @@ export interface ReconciliationRepository {
    * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /**
+   * G-COM-005-28: whether this person closed an item that held the payout because of a refund of the
+   * payment: one about a refund whose answers disagree or that needs a person to confirm it, or an
+   * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
+   * names no payment, and held every one with a refund that took nothing.
+   */
+  closedRefundItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
   closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
   /**
@@ -893,6 +900,14 @@ export interface ProviderEventRepository {
     input: { readonly operationId: string; readonly references: readonly string[] },
   ): Promise<boolean>;
   /**
+   * The same reports, without those that were applied: whether one waits for the sweep or for a person,
+   * and when a person last closed the item of one (the database's clock).
+   */
+  refundReportStanding(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<{ readonly unsettled: boolean; readonly settledAt: Date | null }>;
+  /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
    */
@@ -914,6 +929,14 @@ export interface ProviderEventRepository {
       readonly operationIds: readonly string[];
       readonly holdReferences: readonly string[];
     },
+  ): Promise<boolean>;
+  /**
+   * G-COM-005-27: whether a recorded dispute names one of these provider objects as the charge it
+   * disputes. Only a charge can be disputed, so the object was charged; whatever became of the dispute.
+   */
+  isDisputedCharge(
+    tx: Transaction,
+    input: { readonly provider: string; readonly references: readonly string[] },
   ): Promise<boolean>;
   /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
   hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
@@ -978,6 +1001,16 @@ export interface ProviderEventRepository {
   ): Promise<readonly PayoutRequestReport[]>;
   /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */
   findHoldRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
+  /**
+   * G-COM-005-28: whether this provider reported a refund as anything but declined that no request of
+   * Fixora's is known for, and that no person has dealt with.
+   */
+  hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
+  /** The refund request that a report names together with this provider refund, the earliest. */
+  findRefundRequestOfReference(
     tx: Transaction,
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;

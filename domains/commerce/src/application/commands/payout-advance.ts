@@ -63,6 +63,7 @@ import {
   resolveApplied,
   stuckBasis,
 } from './payout-stuck.js';
+import { closedItemHoldingPayout, refundsThatMayTakeMoney } from './refund-unpaid.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
 /**
@@ -536,10 +537,9 @@ async function withholdIfNotEligible(
       // 1. a known reason
       if (reasons.some((reason) => !UNANSWERED.has(reason))) return 'NOT_ELIGIBLE';
       // 2. G-COM-005-4: a dispute may be reported, and its item closed by the releaser, since the
-      // release; asked again later, the same person is still refused, so an open claim or risk
+      // release, and the same for an item about a refund (G-COM-005-28); asked again later, the same person is still refused, so an open claim or risk
       // question does not keep the request waiting
-      const { reconciliation } = runtime;
-      if (await reconciliation.closedDisputeItem(tx, payout.paymentId, intent.askedByUserId)) {
+      if (await closedItemHoldingPayout(runtime, tx, payout.paymentId, intent.askedByUserId)) {
         return 'NOT_ELIGIBLE';
       }
       const { repeat } = intent;
@@ -580,6 +580,19 @@ async function withholdIfNotEligible(
       actor,
     });
   });
+}
+
+/** The claim's check of the refunds, under the payment's lock (after the requests', as everywhere). */
+async function refundTakesPart(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+): Promise<boolean> {
+  const payout = await runtime.payoutRecords.loadPayout(tx, payoutId);
+  const payment =
+    payout === undefined ? undefined : await runtime.payments.lockPayment(tx, payout.paymentId);
+  if (payment === undefined) throw new Error('payout advance: the payout names no payment');
+  return (await refundsThatMayTakeMoney(runtime, tx, payment)).length > 0;
 }
 
 /**
@@ -700,6 +713,12 @@ async function advanceInContext(
           intent !== undefined &&
           (await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined
         ) {
+          throw new SendWithheld();
+        }
+        // G-COM-005-28: a refund left out because it took nothing may be reported as paid at any moment.
+        // Such a report, a read and a new refund lock the payment before they are recorded: each is seen
+        // here, or comes after the claim
+        if (intent !== undefined && (await refundTakesPart(runtime, tx, intent.payoutId))) {
           throw new SendWithheld();
         }
       },

@@ -39,6 +39,7 @@ import {
   rejection,
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { confirmed } from './safety-answers.test-support.js';
 
 /**
  * FIX-DIAG-006 on a real PostgreSQL: the admission consumer, the four media commands and their
@@ -122,18 +123,20 @@ describe('FIX-DIAG-006 media processing commands', () => {
     const userId = newId();
     consent.grant(userId, { mediaCapture: true, audioNarration: true });
     const created = await inTx((tx) =>
-      upload.commands.createDiagnosticCase(tx, {
-        actor: { type: 'user', userId },
-        body: {},
-        propertyContext: {
-          propertyId: newId(),
-          householdId: newId(),
-          version: 1,
-          scope: { geography: { country: 'US', state: 'TX', market: 'houston' } },
-          archived: false,
-          hasEquipment: () => Promise.resolve(true),
-        },
-      }),
+      upload.commands
+        .createDiagnosticCase(tx, {
+          actor: { type: 'user', userId },
+          body: {},
+          propertyContext: {
+            propertyId: newId(),
+            householdId: newId(),
+            version: 1,
+            scope: { geography: { country: 'US', state: 'TX', market: 'houston' } },
+            archived: false,
+            hasEquipment: () => Promise.resolve(true),
+          },
+        })
+        .then(confirmed(tx)),
     );
     return { userId, caseId: created.data.diagnostic_case_id };
   }
