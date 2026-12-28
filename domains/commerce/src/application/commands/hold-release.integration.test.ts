@@ -27,6 +27,7 @@ import type {
   CommerceOutbox,
   CommerceOutboxEventInput,
 } from '../../contracts/application.js';
+import { HOLD_VALIDITY_MS } from '../../domain/state-machines/payment-operations.js';
 import {
   appRejection,
   useTestDatabase,
@@ -475,14 +476,68 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       expect(await view(paymentId)).toMatchObject({ state: 'AUTHORIZED', hold_release: null });
       expect((await send(operationId)).kind).toBe('RESOLVED');
       expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
-      await closeOnlyItem(paymentId);
-      expect(await itemsOf(paymentId)).toEqual([]);
+      // nothing else shows the money that stays on the card, so the item stays until the payment moves
+      const refused = await appRejection(closeOnlyItem(paymentId));
+      expect(refused.details).toEqual({ reason: 'REQUEST_STUCK' });
+      expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
 
       fake.scripts.capture.script(confirmed('ch_1', job.price));
       await app.providerCalls.advance(followUpOf(await captureAsk(paymentId)));
       expect(await stateOf(paymentId)).toBe('CAPTURED');
+      await closeOnlyItem(paymentId);
+      expect(await itemsOf(paymentId)).toEqual([]);
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
       expect(events()).not.toContain('payment_authorization_voided');
+    });
+
+    test('once the hold is older than the provider keeps one a person can close the item: the hold is recorded as presumed expired, never as freed', async () => {
+      const { job, paymentId } = await held();
+      const operationId = await asked(paymentId);
+      completedFirst(job);
+      await send(operationId);
+      const [hold] = await rows<{ at: Date }>(
+        'SELECT authorized_at AS at FROM commerce.payment_authorizations WHERE payment_id = $1',
+        [paymentId],
+      );
+      const lapses = (hold?.at.getTime() ?? 0) + HOLD_VALIDITY_MS;
+      const before = world.now;
+      try {
+        world.now = new Date(lapses - 1);
+        const refused = await appRejection(closeOnlyItem(paymentId));
+        expect(refused.details).toEqual({ reason: 'REQUEST_STUCK' });
+        world.now = new Date(lapses);
+        await closeOnlyItem(paymentId);
+      } finally {
+        world.now = before;
+      }
+      expect(await itemsOf(paymentId)).toEqual([]);
+      const audited = await rows<{ after_summary: unknown }>(
+        `SELECT after_summary FROM platform.audit_events
+          WHERE resource_id = $1 AND action = 'payment.reconciliation-item.resolve'`,
+        [paymentId],
+      );
+      expect(audited).toMatchObject([
+        { after_summary: { state: 'AUTHORIZED', hold_state: 'PRESUMED_EXPIRED' } },
+      ]);
+      expect(await view(paymentId)).toMatchObject({ state: 'AUTHORIZED', hold_release: null });
+      expect(events()).not.toContain('payment_authorization_voided');
+    });
+
+    test('another open item does not let it go while the payment stands at its hold', async () => {
+      const { job, paymentId } = await held();
+      const operationId = await asked(paymentId);
+      completedFirst(job);
+      await send(operationId);
+      await inTx((tx) =>
+        tx.query(
+          `INSERT INTO commerce.reconciliation_items
+             (id, payment_id, kind, difference_minor, currency, detected_at)
+           VALUES ($1, $2, 'SWEEP_ADVANCE_FAILED', 0, 'USD', now())`,
+          [randomUUID(), paymentId],
+        ),
+      );
+      const refused = await appRejection(closeOnlyItem(paymentId));
+      expect(refused.details).toEqual({ reason: 'REQUEST_STUCK' });
     });
 
     test("an item opened before is kept, and a person's READ takes the ask back too", async () => {

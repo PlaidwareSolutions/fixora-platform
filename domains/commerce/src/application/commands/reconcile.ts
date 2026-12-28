@@ -49,7 +49,11 @@ import type { PayoutRuntime } from './payout-commands.js';
 import { isStuck } from './payout-stuck.js';
 import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import { reasonText } from './reason-text.js';
-import { closingOfChargeItem, isLastSignOfStuckRequest } from './stuck-requests.js';
+import {
+  closingOfChargeItem,
+  closingOfKeptHold,
+  isLastSignOfStuckRequest,
+} from './stuck-requests.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
 import {
   type CommandResult,
@@ -542,7 +546,8 @@ export async function reconcilePaymentCommand(
  * amount while no payout is set up (`AMOUNT_DIFFERS`; `CheckCaptureAgain` settles it), and the last
  * item that tells of a refund or charge the provider shows as made and nobody recorded
  * (`CONFIRMATION_WAITING`, G-COM-005-13), or of a refund it shows as still pending, or shows a hold or a charge whose payment did not move, or a
- * charge of a hold Fixora never recorded (`REQUEST_STUCK`, FIX-COM-005 box 4). The first is judged first: it names the way out.
+ * charge of a hold Fixora never recorded, or tells of a hold still on the card after its job ended
+ * (`REQUEST_STUCK`, FIX-COM-005 box 4). The first is judged first: it names the way out.
  * Staff, two factors within 15 minutes (the route); never the payer, never a member of the payee
  * company.
  * `expected_version` is the item's version (the record that changes).
@@ -669,6 +674,9 @@ export async function resolveReconciliationItemCommand(
       await runtime.payments.savePayment(tx, ended.change);
       await handOver(runtime, tx, name, ended.transitions, personActor(actor));
     }
+    // G-COM-004-1: the money is still on the card, and this item is all that says so
+    const hold = await closingOfKeptHold(runtime, tx, payment, item);
+    if (hold === 'KEPT') throw notApplicable('REQUEST_STUCK');
     // G-COM-005-9: no payout is set up while the amounts differ, so this item is all that shows it
     if (showsDifference(item) && (await differingCapture(runtime, tx, paymentId)) !== undefined) {
       throw notApplicable('AMOUNT_DIFFERS');
@@ -705,6 +713,8 @@ export async function resolveReconciliationItemCommand(
       reason,
       extra: {
         ...(ended === undefined ? {} : { payment_ended: 'NEVER_SENT_AND_LAPSED' }),
+        // nobody freed this hold: the provider keeps none for longer (ADR-0021)
+        ...(hold === 'PRESUMED_EXPIRED' ? { hold_state: hold } : {}),
         reconciliation_item_id: item.id,
         reconciliation_kind: item.kind,
         operation_id: operationId,

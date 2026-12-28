@@ -59,6 +59,7 @@ And the card must be free of a charge: no charge was asked for, or each one took
 ## 6. Limits
 
 - **A person's case ends no hold.** When work was started, no command frees the hold or takes part of it: the money stays on the card until its bank drops it, after about seven days. A charge is refused too once the work order is cancelled. What the company is owed then, and who frees the rest, is for the founder (C-5, C-8 and F-2 of the record named above).
+- **Its case stays in sight.** The `HOLD_NOT_RELEASED` item cannot be closed while the hold is on the card, that is until the payment moved or the hold is older than the provider keeps one (`REQUEST_STUCK`; seven days, ADR-0021). It never closes by itself. Closed after that time, the audit row says `PRESUMED_EXPIRED`; the payment does not become `VOIDED`.
 - **On the way, not started.** A job that ends after the technician set out and before the start frees its hold. Whether something is owed for the way is not decided (F-2).
 - **A few milliseconds.** Work started or completed between the last question and the call is not seen. The hold is then freed although the work is done. Asking in the same transaction is not possible across domains.
 - **A refused release waits for the provider.** The payment stays `VOID_PENDING` and its item stays open until the provider reports that the hold is gone. If no such report comes, or the provider says that the hold was charged, Fixora has no command to settle it. Registered as blocking live keys.

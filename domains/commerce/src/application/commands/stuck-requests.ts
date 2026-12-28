@@ -7,6 +7,7 @@ import type {
   ProviderCallIntent,
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
+import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
 import { isCaptureAttempt, isChargeReported, itemsAbout, tookNothing } from './capture-attempts.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
@@ -124,4 +125,25 @@ export async function isLastSignOfStuckRequest(
     (await doneForAnotherAmount(tx, intent, about)) ||
     about.some((i) => i.kind === 'PROVIDER_CALL_MISMATCH' || i.kind === 'PROVIDER_ANSWER_CONFLICT')
   );
+}
+
+/**
+ * What closing an item about a hold that Fixora did not free (`HOLD_NOT_RELEASED`, G-COM-004-1) would hide.
+ * It is told once, and nothing else shows the payment for certain, so it stays while the hold is on the card
+ * (`KEPT`): until the payment has moved, or the hold is older than the provider keeps one (ADR-0021,
+ * `HOLD_VALIDITY_MS`). Then the hold is only presumed to have expired; nobody freed it. While a charge or a release waits, the last
+ * item about that request stays by the rules above. This item may name no request, so the rule goes by its
+ * kind. Read under the payment's lock.
+ */
+export async function closingOfKeptHold(
+  runtime: Records & Pick<CommerceRuntime, 'clock'>,
+  tx: Transaction,
+  payment: Payment,
+  item: ReconciliationItem,
+): Promise<'FREE' | 'KEPT' | 'PRESUMED_EXPIRED'> {
+  if (item.kind !== 'HOLD_NOT_RELEASED') return 'FREE';
+  const locked = await runtime.payments.lockPayment(tx, payment.id);
+  if (locked?.state !== 'AUTHORIZED') return 'FREE';
+  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
+  return isHoldLapsed(authorizations, runtime.clock()) ? 'PRESUMED_EXPIRED' : 'KEPT';
 }
