@@ -645,8 +645,8 @@ test('N-1: the way in from the intake is a hard navigation, so the camera opens 
     if (done.status !== 200) throw new Error(`answer ${key} answered ${String(done.status)}`);
   };
   await answer('placeholder_issue_description', 'a problem');
-  await answer('placeholder_understood_emergency', false);
-  await answer('placeholder_understood_not_watched', false);
+  await answer('placeholder_understood_emergency', true);
+  await answer('placeholder_understood_not_watched', true);
   await grantConsent(principal);
   await confirmPeople(principal, caseId);
 

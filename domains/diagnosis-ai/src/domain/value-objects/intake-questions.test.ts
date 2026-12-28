@@ -87,6 +87,23 @@ describe('the placeholder intake question set', () => {
     }
   });
 
+  test('no notice suggests that the answers were checked: only their number is (round 4 decision 3)', () => {
+    for (const notice of set.outcome_notices) {
+      expect(notice.text).not.toMatch(/safety check|your answers|we checked/i);
+    }
+  });
+
+  test('exactly the statements to confirm carry the key the app asks to read again', () => {
+    const marked = set.questions.filter((q) => /(?:^|_)understood_/.test(q.question_key));
+    expect(marked).toEqual(
+      set.questions.filter((q) => q.prompt.includes('Have you read and understood')),
+    );
+    expect(marked.map((q) => [q.section, q.answer_type, q.required])).toEqual([
+      ['safety', 'yes_no', true],
+      ['safety', 'yes_no', true],
+    ]);
+  });
+
   test('a changed statement has its own key: no answer to an earlier text counts for it', () => {
     const keys = set.questions.map((q) => q.question_key);
     for (const old of ['intake_2', 'intake_3', 'safety_1', 'safety_2']) {

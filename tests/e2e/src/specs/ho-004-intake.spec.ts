@@ -57,7 +57,7 @@ async function answerIntake(page: Page): Promise<void> {
 
 async function answerSafety(page: Page): Promise<void> {
   for (const n of SAFETY) {
-    await page.getByRole('group', { name: n }).getByLabel('No').check();
+    await page.getByRole('group', { name: n }).getByLabel('Yes').check();
   }
 }
 
@@ -125,6 +125,38 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   await page.reload();
   await expect(page.getByTestId('outcome-held')).toBeVisible();
   await expect(page.getByTestId('outcome-held')).toHaveAttribute('data-outcome', 'review');
+});
+
+test('a No to a statement to confirm keeps the person on the page and asks to read it again', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await setup(signInAs);
+  await startCase(page);
+  await answerIntake(page);
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/diagnostics/')) {
+      sent.push(request.url());
+    }
+  });
+  const [first, second] = SAFETY.map((name) => page.getByRole('group', { name }));
+  await first?.getByLabel('No').check();
+  await second?.getByLabel('Yes').check();
+  const save = page.getByRole('button', { name: 'Save and continue' });
+  await save.click();
+  await expect(page.getByTestId('field-error')).toHaveText(
+    'Please read this again. You can go on when you answer Yes.',
+  );
+  await expect(first ?? page.locator('main')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
+  expect(sent).toEqual([]);
+  await checkAccessibility();
+  await first?.getByLabel('Yes').check();
+  await expect(page.getByTestId('field-error')).toHaveCount(0);
+  await save.click();
+  await expect(page.getByTestId('outcome-held')).toBeVisible();
 });
 
 test('AC-04: a stop appears only when the server returns deny, and it replaces the flow', async ({
@@ -393,9 +425,11 @@ test('AC-07: every focused control of the flow is operated from the keyboard (st
   const groups = page.getByRole('group').filter({ has: page.getByRole('radio') });
   await groups.nth(0).getByRole('radio').first().focus();
   await key('ArrowDown');
+  await key('ArrowUp');
   await key('Tab');
   await groups.nth(1).getByRole('radio').first().focus();
   await key('ArrowDown');
+  await key('ArrowUp');
   await key('Tab');
   await expect(page.getByRole('button', { name: 'Save and continue' })).toBeFocused();
   await key('Enter');

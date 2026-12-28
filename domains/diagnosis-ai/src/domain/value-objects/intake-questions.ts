@@ -16,7 +16,9 @@ import { draft } from './placeholder-mark.js';
  * asks only what the person sees, and says before anything is typed that nobody is alerted.
  *
  * A key belongs to one statement: an answer is stored under it, so a changed statement gets a new
- * key, never the old one, and a changed text gets the next version of the set.
+ * key, never the old one, and a changed text gets the next version of the set. A key with
+ * `understood_` is a statement to confirm: the app asks a person who answers No to read it again. A
+ * hazard question never gets such a key, because a No there is an answer.
  */
 export type IntakeSection = 'intake' | 'safety';
 export type IntakeAnswerType = 'text' | 'yes_no';
@@ -101,7 +103,7 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
       Object.freeze({
         outcome: 'allow' as const,
         text: draft(
-          'The safety check did not stop this case. This does not mean that your home is safe. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
+          'This case was not stopped. That does not mean that your home is safe. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
         ),
       }),
       Object.freeze({

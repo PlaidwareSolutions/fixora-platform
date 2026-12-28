@@ -121,16 +121,19 @@ test('S2: intake and the safety questions; the server decides the outcome', asyn
   caseId = new URL(page.url()).searchParams.get('case') ?? '';
   expect(caseId).toMatch(UUID);
 
-  await page.getByLabel(/describe the issue/i).fill(SYNTHETIC_ANSWER);
+  await page.getByLabel(/what is the problem|describe the issue/i).fill(SYNTHETIC_ANSWER);
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
-  for (const group of await page.getByRole('group', { name: /safety question/i }).all()) {
-    await group.getByLabel('No').check();
+  for (const group of await page
+    .getByRole('group')
+    .filter({ has: page.getByRole('radio') })
+    .all()) {
+    await group.getByLabel('Yes').check();
   }
   await page.getByRole('button', { name: 'Save and continue' }).click();
 
   // Staging as shipped has no active safety policy: a held "review" outcome, never a stop. If the
-  // owner activated the interim policy the all-No answers may proceed; a stop is always a failure.
+  // owner activated the interim policy the answers may proceed; a stop is always a failure.
   const held = page.getByTestId('outcome-held');
   const proceed = page.getByTestId('outcome-proceed');
   await expect(held.or(proceed)).toBeVisible();

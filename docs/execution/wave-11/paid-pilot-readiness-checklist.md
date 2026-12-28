@@ -351,7 +351,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 79 blocking, 5 not checked.
+3 met, 80 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -442,6 +442,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
 | Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case that the staff home names first (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built |
 | Z-97 | G-HO-004-1: a "yes" to a safety question changes nothing, alerts nobody, and the reviewer does not see it | Engineering; owner and counsel (which answers stop a case, OD-W2-04) | blocking | Blocks the beta; gate RG-36. The safety check reads only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`), and the staff review reads carry no answer (`domains/diagnosis-ai/src/application/queries/dto.ts`). The draft wording says so. Not built |
+| Z-98 | G-HO-CONSENT-1: a person whose photo, voice or privacy consent was given under an earlier wording is not asked again, and a second grant records no newer version | Engineering | blocking | Due before real consent wording is released. The version is recorded with a new consent and is in the consent history; renewing it needs a server change (`domains/customer-identity`). Not built |
 
 ## 14. Refusals that stay
 
