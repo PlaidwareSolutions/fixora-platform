@@ -258,9 +258,10 @@ describe('G-TECH-009-1: recorded rejection paths surface to the person who must 
     const s = await recorded('CANCEL');
     expect(mine(await listed(), [s])).toHaveLength(1);
     // the confirmation is written once by the guard trigger's rule; the work order is left waiting
+    // (its time comes from the choice itself: the clock of the database may be behind the one of the test)
     await db().transaction((tx) =>
       tx.query(
-        'UPDATE service.rejection_path_choices SET confirmed_by_user_id = $2, confirmed_at = now() WHERE work_order_id = $1',
+        "UPDATE service.rejection_path_choices SET confirmed_by_user_id = $2, confirmed_at = chosen_at + interval '1 second' WHERE work_order_id = $1",
         [s.workOrderId, randomUUID()],
       ),
     );
