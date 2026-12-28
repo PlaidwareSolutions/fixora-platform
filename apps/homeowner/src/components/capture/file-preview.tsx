@@ -21,7 +21,7 @@ import { attachClip, previewKind } from '../../lib/capture/preview';
  */
 
 /** Where the file is: only `received` means Fixora has it. */
-export type FileStage = 'device' | 'sending' | 'failed' | 'received';
+export type FileStage = 'device' | 'sending' | 'failed' | 'unconfirmed' | 'received';
 
 const THUMB_WIDTH = 240;
 
@@ -170,6 +170,8 @@ const SIDES = [
 const STAGE_TEXT: Readonly<Record<Exclude<FileStage, 'device'>, string>> = {
   sending: 'This file is being sent, so it cannot be changed now.',
   failed: 'This file was not sent. Close this window to see why, or remove the file.',
+  unconfirmed:
+    'We could not confirm whether Fixora received this file. Close this window to try again, or remove the file.',
   received: 'Fixora already has this file, so it can no longer be changed or removed here.',
 };
 
@@ -367,7 +369,7 @@ export function FileWindow({
             {saving ? 'Saving' : 'Save changes'}
           </button>
         ) : null}
-        {editable || stage === 'failed' ? (
+        {editable || stage === 'failed' || stage === 'unconfirmed' ? (
           <button
             type="button"
             className="secondary"

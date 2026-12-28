@@ -89,6 +89,9 @@ describe('FIX-HO-017 Part 2 source scans', () => {
     expect(screen.match(/useRef\(createInFlight\(\)\)/g)).toHaveLength(1);
     expect(screen).toMatch(/changeOnce\(\s*guard\.current,/);
     expect(screen.match(/sendChange\(/g)).toHaveLength(1);
+    // whether a press is sent once more is decided in one place (change.ts)
+    expect(screen).toMatch(/pressChange\(/);
+    expect(screen).not.toMatch(/replayed/);
     expect(screen).not.toMatch(/createInFlight\(\)(?!\))/);
   });
 });

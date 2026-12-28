@@ -115,6 +115,9 @@ export function WaitlistFlow() {
               correlationId: intent.correlationId,
             }),
           );
+          // withdrawing twice changes nothing on the server, but a kept key would only repeat an old
+          // answer after the consent was given again: each press is a request of its own
+          commands.forget('withdraw');
           if (!outcome.ok) {
             setFailure({ state: outcome.state, failure: outcome.failure, step: 'withdraw' });
             return false;
