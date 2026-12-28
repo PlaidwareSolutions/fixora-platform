@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 
 import { ROUTES } from '../../lib/routes';
 import type { ActionRefusalKind } from '../../lib/tracking/action-refusal';
+import type { Statement } from '../../lib/tracking/after-action';
 import {
   type AppointmentOutcome,
   type AppointmentView as Model,
@@ -125,6 +126,16 @@ const REASON_LABEL: Readonly<Record<string, string>> = Object.freeze({
 export const reasonLabel = (code: string): string =>
   Object.hasOwn(REASON_LABEL, code) ? (REASON_LABEL[code] ?? 'Another reason') : 'Another reason';
 
+const STATEMENT: Readonly<Record<Statement, string>> = Object.freeze({
+  rescheduled: 'Fixora confirmed the new time.',
+  cancelled: 'Fixora confirmed the cancellation.',
+  time_changed:
+    'The time of this visit was changed since. The time shown here is the one Fixora holds now.',
+  visit_changed: 'This visit was changed since. What is shown here is what Fixora holds now.',
+  reading: 'Fixora has answered. We are reading your visit again.',
+  unclear: 'We could not confirm your change. What is shown here is what Fixora holds now.',
+});
+
 export type Mode = 'view' | 'reschedule' | 'cancel';
 
 export function AppointmentPanelView({
@@ -132,7 +143,7 @@ export function AppointmentPanelView({
   stale,
   mode: requestedMode,
   sending,
-  confirmed,
+  statement,
   onMode,
   onReschedule,
   onCancel,
@@ -143,7 +154,8 @@ export function AppointmentPanelView({
   readonly stale: boolean;
   readonly mode: Mode;
   readonly sending: boolean;
-  readonly confirmed: 'rescheduled' | 'cancelled' | undefined;
+  /** What the visit read from the server proves of a change the person sent. */
+  readonly statement: Statement | undefined;
   readonly onMode: (mode: Mode) => void;
   readonly onReschedule: (w: ArrivalWindow) => void;
   readonly onCancel: (reasonCode: string) => void;
@@ -170,11 +182,9 @@ export function AppointmentPanelView({
       <p role="status" aria-live="polite" data-testid="appointment-status">
         {sending
           ? 'Sending your change. Please wait.'
-          : confirmed === 'rescheduled'
-            ? 'Fixora confirmed the new time.'
-            : confirmed === 'cancelled'
-              ? 'Fixora confirmed the cancellation.'
-              : ''}
+          : statement === undefined
+            ? ''
+            : STATEMENT[statement]}
       </p>
       <p data-testid="appointment-text">{copy.text}</p>
       {isUnderway(model.outcome) ? <p data-testid="cancel-closed">{CANCEL_CLOSED}</p> : null}
