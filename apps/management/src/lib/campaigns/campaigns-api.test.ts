@@ -111,6 +111,21 @@ describe('the campaign calls (FIX-MGMT-010 D-3)', () => {
     });
   });
 
+  it('a version whose answer was lost is sent again as it was, also after the campaign was read again', async () => {
+    const { deps, seen } = await setup([problem(500, 'INTERNAL_ERROR'), ok({}, 201), ok({}, 201)]);
+    expect((await createCampaignVersion(deps, campaign, AUDIENCE, 'v')).ok).toBe(false);
+    const moved = { id: CAMPAIGN, version: 8 };
+    expect((await createCampaignVersion(deps, moved, AUDIENCE, 'v')).ok).toBe(true);
+    expect(seen).toHaveLength(2);
+    expect(keyOf(seen[1])).toBe(keyOf(seen[0]));
+    expect(seen[1]?.body).toEqual(seen[0]?.body);
+    expect(seen[0]?.body).toMatchObject({ expected_version: 7 });
+    // it was answered, so a further press is a new request at the version read
+    await createCampaignVersion(deps, moved, AUDIENCE, 'v');
+    expect(keyOf(seen.at(-1))).not.toBe(keyOf(seen[0]));
+    expect(seen.at(-1)?.body).toMatchObject({ expected_version: 8 });
+  });
+
   it('every command on a campaign names the version of the campaign read (B3)', async () => {
     const { deps, seen } = await setup([ok({}, 201), ok({}), ok({}), ok({}), ok({}), ok({})]);
     await createCampaignVersion(deps, campaign, AUDIENCE, 'v');

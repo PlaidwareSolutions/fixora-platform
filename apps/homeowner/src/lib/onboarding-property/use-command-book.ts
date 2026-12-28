@@ -1,11 +1,12 @@
 'use client';
 
-import type { ApiResult, CommandOutcome, Intent } from '@fixora/api-client';
+import type { ApiResult, Intent } from '@fixora/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../app-context';
 import { submitCommand } from '../commands';
 import { createIntentBook } from './intent-book';
+import { type PressOutcome, runPress } from './press';
 
 /**
  * Runs the named steps of an onboarding action, each with its own `Idempotency-Key` kept across
@@ -29,22 +30,25 @@ export function useCommandBook(refetch?: () => void) {
       step: string,
       payload: string,
       send: (intent: Intent) => Promise<ApiResult<T>>,
-    ): Promise<CommandOutcome<T>> => {
+    ): Promise<PressOutcome<T>> => {
       setPending(step);
-      const known = book.current.intentFor(step, payload);
-      const outcome = await submitCommand({
-        session: owner,
-        send,
-        ...(known === undefined ? {} : { intent: known }),
-        refetch: () => {
-          reload.current?.();
-        },
-      });
-      book.current.record(step, payload, outcome);
+      const outcome = await runPress(book.current, step, payload, send, (options) =>
+        submitCommand({
+          session: owner,
+          ...options,
+          refetch: () => {
+            reload.current?.();
+          },
+        }),
+      );
       setPending(undefined);
       return outcome;
     },
     [owner],
   );
-  return { pending, run };
+  /** Drops the kept key of these steps (see `IntentBook.forget`). */
+  const forget = useCallback((...steps: readonly string[]): void => {
+    for (const step of steps) book.current.forget(step);
+  }, []);
+  return { pending, run, forget };
 }

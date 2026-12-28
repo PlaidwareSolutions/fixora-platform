@@ -150,7 +150,7 @@ describe('the equipment step (AC-07, AC-12)', () => {
   const values = {
     systemCategory: 'plumbing',
     systemId: 's0',
-    equipmentCategory: 'furnace',
+    equipmentCategory: 'water_softener',
     model: '',
     serial: '',
   } as const;
@@ -188,6 +188,15 @@ describe('the equipment step (AC-07, AC-12)', () => {
     expect(markup).toContain('Add equipment</button>');
     expect(markup).toContain('Finish');
     expect(markup).toContain('That is too long.');
+    // the system is plumbing: only its kinds and the catch-all are offered
+    const kinds = /<select id="equipment-category">(.*?)<\/select>/.exec(markup)?.[1] ?? '';
+    expect([...kinds.matchAll(/<option value="([a-z_]+)"/g)].map((m) => m[1])).toEqual([
+      'water_softener',
+      'water_filter',
+      'sump_pump',
+      'garbage_disposal',
+      'other',
+    ]);
   });
 });
 
@@ -199,6 +208,22 @@ describe('the confirmation', () => {
     expect(markup).toContain('href="/property?property=');
     expect(markup).toContain('Plumbing');
   });
+});
+
+it('the confirmation names a system by its current category, not the one first recorded', () => {
+  const corrected = {
+    ...twin(2),
+    facts: [
+      {
+        attribute: 'category',
+        value: 'electrical',
+        status: 'REPORTED',
+        subject: { type: 'system', system_id: 's1', equipment_id: null },
+      },
+    ] as unknown as PropertyTwinResponse['facts'],
+  };
+  const rows = /<ul class="plain-rows">(.*?)<\/ul>/.exec(html(<DoneView twin={corrected} />))?.[1];
+  expect(rows).toBe('<li>Plumbing</li><li>Electrical</li>');
 });
 
 describe('the waitlist view (AC-04, AC-12)', () => {

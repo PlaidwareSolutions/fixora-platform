@@ -185,6 +185,8 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   mismatch: 'The file that arrived was not the file that was sent. It was not kept.',
   attempts_exhausted: 'This file could not be sent after several tries.',
   cancelled: 'This file was stopped because you withdrew your consent.',
+  unconfirmed:
+    'We could not confirm whether Fixora received this file. Try again; it is not added twice.',
   unexpected: 'Something went wrong with this file.',
 };
 
@@ -211,6 +213,7 @@ function ItemRow({
   readonly onRemove: (id: string) => void;
 }) {
   const failed = item.state === 'FAILED';
+  const unconfirmed = failed && item.reason === 'unconfirmed';
   return (
     <li data-testid="asset" data-state={item.state}>
       {item.blob === undefined ? null : (
@@ -229,9 +232,9 @@ function ItemRow({
       <span
         className="chip"
         data-testid="asset-state"
-        data-tone={item.state === 'UPLOADED' ? 'good' : item.state === 'FAILED' ? 'stop' : 'wait'}
+        data-tone={item.state === 'UPLOADED' ? 'good' : failed && !unconfirmed ? 'stop' : 'wait'}
       >
-        {STATE_TEXT[item.state]}
+        {unconfirmed ? 'Not confirmed' : STATE_TEXT[item.state]}
       </span>
       {item.state === 'UPLOADING' && item.progress !== undefined ? (
         <>

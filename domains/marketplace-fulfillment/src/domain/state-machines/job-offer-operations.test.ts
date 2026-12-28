@@ -25,6 +25,7 @@ import {
   createJobOffer,
   declineOffer,
   expireOffer,
+  isLiveOffer,
   offersToWithdrawForAdmission,
   sendOffer,
   withdrawOffer,
@@ -32,6 +33,14 @@ import {
 
 const technician = { kind: 'TECHNICIAN', technicianId: TECH_A } as const;
 const offering = request('OFFERING');
+
+test('a live offer is open and can still be accepted: `expires_at` itself is too late', () => {
+  const sent = offer('OFFERED', { expiresAt: LATER });
+  expect(isLiveOffer(offer('CREATED', { expiresAt: null }), NOW)).toBe(true);
+  expect(isLiveOffer(sent, new Date(LATER.getTime() - 1))).toBe(true);
+  expect(isLiveOffer(sent, LATER)).toBe(false);
+  expect(isLiveOffer(offer('DECLINED', { expiresAt: LATER }), NOW)).toBe(false);
+});
 
 describe('createJobOffer (invariant 1)', () => {
   const base = {

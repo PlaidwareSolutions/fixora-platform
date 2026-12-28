@@ -5,7 +5,9 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   STORAGE_ORIGIN,
+  TECHNICIAN_WEB_ORIGIN,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -13,10 +15,12 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { switchableApp } from '../harness/switchable-worker.js';
 
 /**
  * FIX-TECH-015 against the REAL E2E composition, in the `technician-pwa` project (service workers
@@ -41,8 +45,73 @@ interface Job {
   readonly workOrder: WorkOrder;
 }
 
+/**
+ * One stored send of each of the seven kinds, as `[key, record]`, in the format the app writes, by
+ * this person and for jobs of their own.
+ */
+async function storedSends(person: TestPrincipal): Promise<[string, string][]> {
+  const ownerId = data<{ user_id: string }>(
+    await api(person, 'GET', '/me'),
+    200,
+    'getCurrentUserContext',
+  ).user_id;
+  const now = new Date().toISOString();
+  const price = {
+    lines: [{ kind: 'LABOR', amount: { amount_minor: 12_500, currency: 'USD' } }],
+    total: { amount_minor: 12_500, currency: 'USD' },
+  };
+  const send = () => ({
+    ownerId,
+    idempotencyKey: crypto.randomUUID(),
+    correlationId: crypto.randomUUID(),
+    createdAt: Date.now(),
+  });
+  const forJob = (action: string, body: object) => ({
+    ...send(),
+    subjectId: crypto.randomUUID(),
+    workOrderId: crypto.randomUUID(),
+    action,
+    body: { expected_version: 2, ...body },
+  });
+  const sends = {
+    offer: { ...send(), offerId: crypto.randomUUID(), action: 'decline' },
+    action: { ...send(), subjectId: crypto.randomUUID(), action: 'en_route', payload: {} },
+    finding: forJob('record', {
+      description: 'Rust at the base',
+      observed_at: now,
+      supersedes_finding_id: null,
+    }),
+    task: forJob('record', {
+      scope_version_id: crypto.randomUUID(),
+      description: 'Cleaned the burner',
+      completed_at: now,
+    }),
+    part: forJob('record', {
+      description: 'Thermocouple',
+      quantity: 1,
+      installed_at: now,
+      manufacturer: null,
+      model_number: null,
+      serial_number: null,
+      supersedes_installed_part_id: null,
+      equipment_id: null,
+    }),
+    scope: forJob('confirm', { work_description: 'Replace the valve', price }),
+    'scope-change': forJob('request', { work_description: 'Also replace the pipe', price }),
+  };
+  return Object.entries(sends).map(([kind, entry]) => [
+    `fixora.technician.${kind}-intents.v1`,
+    JSON.stringify({ version: 1, intents: [entry] }),
+  ]);
+}
+
 test.beforeAll(async () => {
   await activateFulfillmentPolicies();
+  await activateSchedulingFixture();
+});
+
+test.afterAll(async () => {
+  await retireSchedulingFixture();
 });
 
 /** An accepted offer and its accepted work order (the tech-016 seeding). */
@@ -100,15 +169,42 @@ async function signIn(page: Page, token: string): Promise<void> {
   );
 }
 
-/** Loads a page, waits for the worker, and loads again so the page is controlled. */
+/** Notes on the page when the app has registered its worker. */
+async function noteRegistration(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const container = ServiceWorkerContainer.prototype;
+    const register = Reflect.get(container, 'register');
+    container.register = async function (this: ServiceWorkerContainer, ...args) {
+      const registration = await register.apply(this, args);
+      document.documentElement.dataset.e2eRegistered = 'yes';
+      return registration;
+    };
+  });
+}
+
+const noted = (page: Page) =>
+  page.evaluate(() => document.documentElement.dataset.e2eRegistered === 'yes');
+
+/**
+ * Loads a page, waits for the worker, and loads again so the page is controlled. The app registers
+ * its worker on every load, some time after the page is controlled: that is waited for too, so a test
+ * that registers another script never runs into it (G-HO-018-FLAKE-3).
+ */
 async function controlled(page: Page, path = '/'): Promise<void> {
+  await noteRegistration(page);
   await page.goto(path);
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
   await page.reload();
   await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+    .poll(() =>
+      page.evaluate(
+        () =>
+          navigator.serviceWorker.controller !== null &&
+          document.documentElement.dataset.e2eRegistered === 'yes',
+      ),
+    )
     .toBe(true);
 }
 
@@ -166,6 +262,70 @@ async function deployNextBuild(page: Page): Promise<void> {
     )
     .toBe('installed');
 }
+
+const registered = (page: Page) =>
+  page.evaluate(async () => (await navigator.serviceWorker.getRegistration()) !== undefined);
+
+/**
+ * Stands for the deploy with SERVICE_WORKER_ENABLED = false: the same script, switched off, and
+ * registered from the test, not from the app's page code.
+ */
+async function switchOff(
+  page: Page,
+  meanwhile: () => Promise<void> = () => Promise.resolve(),
+): Promise<void> {
+  // a build file still on its way would be put into the cache again by the old worker
+  await page.waitForLoadState('networkidle');
+  let served = false;
+  await page.context().route('**/sw.js?ops-off=1', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('var ENABLED = true;', 'var ENABLED = false;');
+    served = body.includes('var ENABLED = false;');
+    await route.fulfill({ response, body });
+  });
+  await meanwhile();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js?ops-off=1', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+  });
+  expect(served).toBe(true);
+}
+
+/** The page sends a request about every third of a millisecond until the next worker has installed. */
+const keepAsking = (page: Page) =>
+  page.evaluate(() => {
+    const { port1, port2 } = new MessageChannel();
+    let next = 0;
+    let until = Infinity;
+    void navigator.serviceWorker.getRegistration().then((registration) => {
+      registration?.addEventListener('updatefound', () => {
+        // the old worker is stopped a few milliseconds after this
+        until = performance.now() + 150;
+      });
+    });
+    port1.onmessage = () => {
+      const now = performance.now();
+      if (now >= next) {
+        next = now + 0.3;
+        // only the event at the worker matters: the request itself is dropped at once
+        const dropped = new AbortController();
+        void fetch('/version', { signal: dropped.signal }).catch(() => undefined);
+        setTimeout(() => {
+          dropped.abort();
+        }, 5);
+      }
+      if (now < until) port2.postMessage(0);
+    };
+    port2.postMessage(0);
+  });
+
+/** Everything this device keeps for the app outside the worker's caches. */
+const keptOnDevice = (page: Page) =>
+  page.evaluate(() =>
+    JSON.stringify([localStorage, sessionStorage].map((store) => Object.entries(store).sort())),
+  );
 
 const marker = (page: Page) =>
   page.evaluate(() => (window as unknown as { marker?: string }).marker ?? 'reloaded');
@@ -326,6 +486,10 @@ test.describe.serial('the worker on a real job', () => {
     // the brief, the findings and the scope of a real job, through full and client-side navigation
     await page.goto(`/jobs/${j.requestId}/brief`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    // the heading is there before the brief is: leaving now would drop its request
+    await expect
+      .poll(() => responses.seen.some((entry) => entry.includes('/diagnostic-brief')))
+      .toBe(true);
     await page.goto(`/jobs/${j.requestId}/findings`);
     await expect(page.getByRole('heading', { name: 'Findings', level: 1 })).toBeVisible();
     await page.getByRole('link', { name: 'My jobs', exact: true }).click();
@@ -570,29 +734,199 @@ test.describe('the worker lifecycle', () => {
 
   test('switched off (the ops fallback): the disabled worker replaces the active one at once, deletes the caches and unregisters, with no page script involved', async ({
     page,
-    context,
   }) => {
     await controlled(page, '/');
     expect((await cachedUrls(page)).length).toBeGreaterThan(0);
-    let served = false;
-    await context.route('**/sw.js?ops-off=1', async (route) => {
-      const response = await route.fetch();
-      const body = (await response.text()).replace('var ENABLED = true;', 'var ENABLED = false;');
-      served = body.includes('var ENABLED = false;');
-      await route.fulfill({ response, body });
+    await switchOff(page);
+    await expect.poll(() => registered(page)).toBe(false);
+    await expect.poll(() => cachedUrls(page)).toEqual([]);
+  });
+
+  // G-HO-018-FLAKE-3: a request of an open page in the moment the browser stops the old worker
+  // starts that worker again, and the takeover then waits until it has been idle for 30 seconds
+  test('switched off while an open page keeps asking: the registration and the caches still go at once, and the next load has no worker', async ({
+    page,
+  }) => {
+    await controlled(page, '/');
+    expect((await cachedUrls(page)).length).toBeGreaterThan(0);
+    await switchOff(page, () => keepAsking(page));
+    await expect.poll(() => registered(page)).toBe(false);
+    await expect.poll(() => cachedUrls(page)).toEqual([]);
+    await page.reload();
+    expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
+  });
+
+  test('switched on again while a page from before is still open: the next loads answer, and the new build is offered and applied', async ({
+    page,
+    context,
+  }) => {
+    const app = await switchableApp(TECHNICIAN_WEB_ORIGIN);
+    try {
+      await controlled(page, `${app.origin}/`);
+      await page.waitForLoadState('networkidle');
+      await keepAsking(page);
+      app.serve(false);
+      // the browser's own check, as on a return to the tab
+      await page.evaluate(async () => {
+        await (await navigator.serviceWorker.getRegistration())?.update();
+      });
+      await expect.poll(() => registered(page)).toBe(false);
+
+      app.serve(true);
+      const other = await context.newPage();
+      await noteRegistration(other);
+      for (const path of ['/', '/', '/support', '/']) {
+        await other.goto(`${app.origin}${path}`, { timeout: 15_000 });
+        await expect.poll(() => noted(other)).toBe(true);
+        await other.waitForTimeout(500);
+      }
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+      await updateNow(other);
+      await other.goto(`${app.origin}/support`, { timeout: 15_000 });
+      await expect.poll(() => cachedUrls(other)).not.toEqual([]);
+      expect(await registered(other)).toBe(true);
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'none');
+    } finally {
+      await app.close();
+    }
+  });
+
+  // G-HO-018-FLAKE-4. The first reload never answers and the takeover is a dispatched event, so the
+  // case does not depend on hitting the stalled moment of G-TECH-015-FLAKE-1
+  test('a due reload never runs on a critical page, not even in the moment that page appears', async ({
+    page,
+  }) => {
+    await signIn(page, (await mintPrincipal('homeowner')).token);
+    await controlled(page, '/jobs');
+    await deployNextBuild(page);
+    await page.goto('/jobs');
+    await expect(updateNotice(page)).toHaveAttribute('data-pwa-state', 'ready');
+    await setMarker(page, 'before update');
+    await page.evaluate(() => {
+      ServiceWorker.prototype.postMessage = () => undefined;
     });
-    await page.evaluate(async () => {
-      await navigator.serviceWorker.register('/sw.js?ops-off=1', {
-        scope: '/',
-        updateViaCache: 'none',
+    // Playwright cannot hold a request the worker makes, so this tab's loads go past the worker
+    const session = await page.context().newCDPSession(page);
+    await session.send('Network.enable');
+    await session.send('Network.setBypassServiceWorker', { bypass: true });
+    let loads = 0;
+    await page.route(/\/jobs$/, async (route) => {
+      loads += 1;
+      if (loads > 1) await route.continue();
+    });
+    // while the reload hangs: into a critical page, the takeover, a second there, and out again
+    await page.evaluate(() => {
+      const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const state = () =>
+        document.querySelector('[data-pwa="update"]')?.getAttribute('data-pwa-state') ?? 'gone';
+      const follow = (path: string) =>
+        document.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)?.click();
+      const steps = async () => {
+        const appeared = new Promise<void>((resolve) => {
+          new MutationObserver((_, observer) => {
+            if (state() !== 'applying_held') return;
+            observer.disconnect();
+            resolve();
+          }).observe(document.body, { attributes: true, childList: true, subtree: true });
+        });
+        follow('/availability');
+        await appeared;
+        navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+        await wait(1_000);
+        const kept = (window as unknown as { marker?: string }).marker;
+        sessionStorage.setItem('e2e-held', `${location.pathname} ${state()} ${String(kept)}`);
+        follow('/jobs');
+      };
+      window.addEventListener('beforeunload', () => setTimeout(() => void steps(), 0), {
+        once: true,
       });
     });
-    expect(served).toBe(true);
-    await expect
-      .poll(() =>
-        page.evaluate(async () => (await navigator.serviceWorker.getRegistration()) === undefined),
-      )
-      .toBe(true);
-    await expect.poll(() => cachedUrls(page)).toEqual([]);
+    await Promise.all([
+      page.waitForEvent('load'),
+      page.getByRole('button', { name: 'Update now' }).click(),
+    ]);
+    expect(await page.evaluate(() => sessionStorage.getItem('e2e-held'))).toBe(
+      '/availability applying_held before update',
+    );
+    expect(await marker(page)).toBe('reloaded');
+  });
+});
+
+test.describe.serial('the switch-off and work that was not sent', () => {
+  test.setTimeout(120_000);
+
+  test('a queued finding and every stored send stay on the device, and the finding is sent once with its own key', async ({
+    page,
+    context,
+  }) => {
+    const j = await job();
+    await signIn(page, j.technician.token);
+    await controlled(page, '/jobs');
+    // a calm tab, signed out: it sends nothing from the queue
+    const other = await context.newPage();
+    const posts = findingPosts(other);
+    await controlled(other, '/');
+    const words = `Cracked flue collar ${String(Date.now())}`;
+    await queueFinding(page, j, words);
+    await page.close();
+    await context.setOffline(false);
+    // a stored send of each other kind, as the app writes them; it reads them on a page load only
+    const others = await storedSends(j.technician);
+    await other.evaluate((records) => {
+      for (const [name, record] of records) localStorage.setItem(name, record);
+    }, others);
+    const storedNow = () =>
+      other.evaluate(
+        (names) => names.map((name) => [name, localStorage.getItem(name)]),
+        others.map(([name]) => name),
+      );
+    await setMarker(other, 'kept');
+    const before = await keptOnDevice(other);
+    expect(before).toContain(words);
+    expect(await storedNow()).toEqual(others);
+
+    await switchOff(other, () => keepAsking(other));
+    await expect.poll(() => registered(other)).toBe(false);
+    await expect.poll(() => cachedUrls(other)).toEqual([]);
+    expect(await keptOnDevice(other)).toBe(before);
+    expect(await marker(other)).toBe('kept');
+    expect(posts).toEqual([]);
+
+    // the next load, signed in: the queue is still there and is sent once, with its stored key
+    const key = (
+      JSON.parse((await other.evaluate((k) => localStorage.getItem(k), QUEUE_KEY)) ?? '{}') as {
+        operations: { operation_id: string }[];
+      }
+    ).operations[0]?.operation_id;
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    await signIn(other, j.technician.token);
+    await other.goto('/jobs');
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts).toEqual([key]);
+    await expect.poll(() => serverFindings(j)).toEqual([words]);
+    // the seven stored sends survive that load too, unchanged and unsent, and Sync names each one
+    expect(await storedNow()).toEqual(others);
+    await other.goto('/sync');
+    await expect(other.getByTestId('sync-unconfirmed-item')).toHaveCount(others.length);
+    expect(await storedNow()).toEqual(others);
+    expect(posts).toEqual([key]);
+  });
+
+  test('words being typed stay on an open page: it is not reloaded, and they can still be saved', async ({
+    page,
+  }) => {
+    const j = await job();
+    await signIn(page, j.technician.token);
+    await controlled(page, `/jobs/${j.requestId}/findings`);
+    const words = `Loose blower wheel ${String(Date.now())}`;
+    await page.getByTestId('finding-input').fill(words);
+    await setMarker(page, 'kept');
+    await switchOff(page, () => keepAsking(page));
+    await expect.poll(() => registered(page)).toBe(false);
+    await page.waitForTimeout(1_000);
+    expect(await marker(page)).toBe('kept');
+    await expect(page.getByTestId('finding-input')).toHaveValue(words);
+    await page.getByTestId('save-finding').click();
+    await expect.poll(() => serverFindings(j)).toEqual([words]);
   });
 });

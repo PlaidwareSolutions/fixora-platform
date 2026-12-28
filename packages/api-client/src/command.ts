@@ -1,5 +1,5 @@
 import type { ApiResult } from './client.js';
-import { type ApiFailure, type ClientState, classifyFailure } from './failure.js';
+import { type ApiFailure, type ClientState, classifyFailure, isOutcomeUnknown } from './failure.js';
 import { type IdGenerator, type Intent, createIntent } from './ids.js';
 
 /**
@@ -70,6 +70,8 @@ export async function runCommand<Data>(
   const attempts = Math.max(1, options.attempts ?? 3);
   const sleep = options.sleep ?? defaultSleep;
   let backoff = options.backoffMs ?? 500;
+  // an attempt of this run may have been carried out: a later one that was not sent does not undo that
+  let unclear = false;
   for (let attempt = 1; ; attempt += 1) {
     if (attempt > 1 && options.stillCurrent !== undefined && !options.stillCurrent()) {
       return {
@@ -81,7 +83,11 @@ export async function runCommand<Data>(
     }
     const result = await send(intent);
     if (result.ok) return { ok: true, data: result.data, replayed: result.replayed, intent };
-    const failure = result.failure;
+    const failure: ApiFailure =
+      unclear && result.failure.kind === 'aborted'
+        ? { kind: 'aborted', correlationId: result.failure.correlationId }
+        : result.failure;
+    unclear ||= isOutcomeUnknown(failure);
     const state = classifyFailure(failure);
     const asked = failure.kind === 'api' ? failure.retryAfterMs : undefined;
     const tooLong = asked !== undefined && asked > MAX_RETRY_AFTER_SLEEP_MS;

@@ -4,6 +4,7 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -11,6 +12,7 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -164,8 +166,13 @@ async function expectClean(reports: Report[], secrets: readonly string[]): Promi
       expect(ALLOWED, JSON.stringify(report)).toContain(field);
     const text = JSON.stringify(report);
     for (const secret of secrets) expect(text, `${secret} leaked in ${text}`).not.toContain(secret);
+    // a random id can hold the same digits by chance, so ids are taken out first
+    const withoutIds = text.replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+      '<id>',
+    );
     for (const digits of ['297604', '953698']) {
-      expect(text.replace(/\D/g, ''), text).not.toContain(digits);
+      expect(withoutIds.replace(/\D/g, ''), text).not.toContain(digits);
     }
     expect(report.app).toBe('technician');
     expect(report.build).toMatch(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/);
@@ -180,6 +187,11 @@ test.describe.serial('FIX-TECH-019 field telemetry on the real server', () => {
 
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('AC-2, AC-3: one correlation id joins the queued finding report, the replayed request, the server answer and the committed report; no report carries the words, the ids or the position', async ({

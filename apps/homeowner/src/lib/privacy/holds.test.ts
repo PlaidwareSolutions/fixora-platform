@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+
+import { accountClosed, consentIs, deletionAsked, deletionCancelled, exportAsked } from './holds';
+
+const deletion = (state: string | null) => ({ request: state === null ? null : { state } });
+const copy = (export_id: string, state: string) => ({ request: { export_id, state } });
+
+describe('the state the privacy page reads before it says "done"', () => {
+  it('a consent holds only for its own type and status', () => {
+    const read = { consents: [{ consent_type: 'marketing', status: 'GRANTED' }] };
+    expect(consentIs('marketing', 'GRANTED')(read)).toBe(true);
+    expect(consentIs('marketing', 'WITHDRAWN')(read)).toBe(false);
+    expect(consentIs('waitlist', 'GRANTED')(read)).toBe(false);
+  });
+
+  it('a deletion request is asked for while it is open, and cancelled only when it says so', () => {
+    expect(
+      [null, 'REQUESTED', 'DUE', 'CANCELLED', 'COMPLETED'].map((s) => deletionAsked(deletion(s))),
+    ).toEqual([false, true, true, false, false]);
+    expect(
+      [null, 'REQUESTED', 'DUE', 'CANCELLED', 'COMPLETED'].map((s) =>
+        deletionCancelled(deletion(s)),
+      ),
+    ).toEqual([false, false, false, true, false]);
+  });
+
+  it('a copy of the data that was ready before the press proves nothing', () => {
+    const asked = exportAsked('old');
+    expect(asked({ request: null })).toBe(false);
+    expect(asked(copy('old', 'READY'))).toBe(false);
+    expect(asked(copy('new', 'READY'))).toBe(true);
+    expect(asked(copy('new', 'PREPARING'))).toBe(true);
+    expect(asked(copy('new', 'REQUESTED'))).toBe(true);
+    expect(asked(copy('new', 'FAILED'))).toBe(false);
+    expect(asked(copy('new', 'EXPIRED'))).toBe(false);
+  });
+
+  it('with an answer, only the copy it names counts', () => {
+    const asked = exportAsked('old', 'mine');
+    expect(['REQUESTED', 'PREPARING', 'READY'].map((s) => asked(copy('mine', s)))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(['FAILED', 'EXPIRED'].map((s) => asked(copy('mine', s)))).toEqual([false, false]);
+    expect(['PREPARING', 'READY'].map((s) => asked(copy('other', s)))).toEqual([false, false]);
+    // the server gave the copy the page already showed: it is the one the answer names
+    expect(exportAsked('mine', 'mine')(copy('mine', 'READY'))).toBe(true);
+  });
+
+  it('only a closed account is closed', () => {
+    expect(
+      ['ACTIVE', 'CLOSED', undefined].map((s) => accountClosed({ account_status: s })),
+    ).toEqual([false, true, false]);
+  });
+});

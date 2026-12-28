@@ -14,7 +14,14 @@ import {
   FULFILLMENT_JOB_OFFER_NOT_FOUND,
   FULFILLMENT_SERVICE_REQUEST_NOT_FOUND,
 } from '../../domain/errors/fulfillment-errors.js';
-import { FULFILLMENT_ELIGIBILITY_UNDETERMINED } from '../../domain/errors/fulfillment-rule-errors.js';
+import {
+  FULFILLMENT_ELIGIBILITY_UNDETERMINED,
+  FULFILLMENT_OFFER_EXPIRED,
+} from '../../domain/errors/fulfillment-rule-errors.js';
+import {
+  FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
+  FULFILLMENT_POLICY_UNAVAILABLE,
+} from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_WRITE_CONFLICT } from '../../domain/errors/fulfillment-errors.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
 import { assignTechnician } from '../../domain/state-machines/assignment-operations.js';
@@ -25,9 +32,15 @@ import {
   isOpenOffer,
   withdrawOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
+import { hasTimeLeft } from '../../domain/state-machines/windows.js';
 import { isCode } from '../../domain/value-objects/checks.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
-import { DecisionLedger, freshnessError, freshnessRefusal } from './decision-support.js';
+import {
+  DecisionLedger,
+  bookedScheduling,
+  freshnessError,
+  freshnessRefusal,
+} from './decision-support.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -241,6 +254,24 @@ export async function acceptJobOffer(
       siblingOffers: siblings,
       now,
     });
+
+    // an offer ends with the homeowner's times (`offerExpiry`); asked again here for one that is still
+    // open because the decided length changed since. Whether the technician's own times meet
+    // these is not looked at: eligibility asks only that they declared some, no rule asks more of an
+    // acceptance, and they can change them before planning the visit
+    const windows = await runtime.availability.listWindows(tx, request.id);
+    const scheduling = await bookedScheduling(runtime, ledger, request, windows, user);
+    // the booking cannot be judged: this says nothing of the technician, so it is no eligibility answer
+    if ('reason' in scheduling) {
+      throw new AppError(
+        scheduling.unavailable
+          ? FULFILLMENT_POLICY_UNAVAILABLE
+          : FULFILLMENT_BOOKING_POLICY_UNAVAILABLE,
+      );
+    }
+    if (!hasTimeLeft(windows, now, scheduling.arrivalMinutes)) {
+      throw new AppError(FULFILLMENT_OFFER_EXPIRED);
+    }
 
     // every evaluation is done: the decision rows and the first domain write follow (S3)
     await ledger.flush();

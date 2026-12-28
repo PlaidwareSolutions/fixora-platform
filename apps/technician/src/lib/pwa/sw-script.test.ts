@@ -348,6 +348,32 @@ describe('the service worker script', () => {
     expect(sw.state.skipped).toBe(1);
   });
 
+  it('switched off: cleans up on install already, for the takeover can be held back by an open page (T-SW-11b, G-HO-018-FLAKE-3)', async () => {
+    const sw = worker({ enabled: false });
+    for (const name of [staticCacheName(IDENTITY.buildId), `${CACHE_PREFIX}static-old`, 'other'])
+      sw.stores.set(name, new FakeCache());
+    await sw.dispatch('install');
+    expect(sw.state.unregistered).toBe(1);
+    expect([...sw.stores.keys()]).toEqual(['other']);
+  });
+
+  it('a normal build touches neither the registration nor a cache on install (T-SW-11c)', async () => {
+    const sw = worker({});
+    sw.stores.set(`${CACHE_PREFIX}static-old`, new FakeCache());
+    await sw.dispatch('install');
+    expect(sw.state).toEqual({ skipped: 0, unregistered: 0, preload: 0 });
+    expect([...sw.stores.keys()]).toEqual([`${CACHE_PREFIX}static-old`]);
+  });
+
+  it('names no storage that holds unsent work, switched on or off (T-SW-11d)', () => {
+    for (const enabled of [true, false])
+      expect(serviceWorkerScript(IDENTITY, { enabled })).not.toMatch(
+        /indexedDB|localStorage|sessionStorage|cookieStore|navigator\.storage|clear-site-data/i,
+      );
+    // a header could clear the device's storage too
+    expect(JSON.stringify(SERVICE_WORKER_HEADERS)).not.toMatch(/clear-site-data/i);
+  });
+
   it('switched off (the ops fallback): deletes every cache of this app, unregisters, intercepts nothing (T-SW-11)', async () => {
     const sw = worker({ enabled: false });
     sw.stores.set(staticCacheName(IDENTITY.buildId), new FakeCache());
