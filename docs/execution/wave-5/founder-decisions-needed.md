@@ -265,7 +265,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 **Decided 2026-11-16 (founder, round 17): option A. Only staff open an incident, from a closed reason list the founder and counsel approve before use; nothing opens one automatically and no consequence, eligibility effect or notification follows. Reporting by technicians or homeowners is designed once counsel names the categories.**
 
-**Amended 2026-12-26 (a part-owner, who answered "yes"):** an injury or safety incident alerts staff and opens a case for them (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`). Opening one for every recorded incident is engineering's reading. The rest of the founder's decision of 2026-11-16 above is unchanged: no consequence, eligibility effect or other notification follows.
+**Amended 2026-12-26 (a part-owner, who answered "yes"):** an injury or safety incident alerts staff on the staff screens and opens a case for them (record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`). Opening one for every recorded incident is engineering's reading. The rest of the founder's decision of 2026-11-16 above is unchanged: no consequence, eligibility effect or other notification follows.
 
 - **Question.** `OpenIncident` exists in the Trust & Risk specification with no definition. What is an incident (for example a hazard found on site, an injury, property damage), who may open one (technician, homeowner, staff), what categories and severities exist, what is the relation to `SAFETY_ESCALATED` and to claims (Wave 6), and what follows?
 - **Blocks.** FIX-RISK-007 and any incident entry point in a screen.
@@ -285,7 +285,7 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 ### OD-RISK-007-02 What follows an open incident: severity, closing and the link to a claim (founder; raised by the FIX-RISK-007 plan, D-4)
 
-**Decided in part 2026-12-26 (a part-owner):** an injury or safety incident alerts staff and opens a case (built as G-OPS-004-9). Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** a severity scale, who closes an incident and with which reasons, and the link to a claim. The placeholder below stands for them.
+**Decided in part 2026-12-26 (a part-owner):** an injury or safety incident alerts staff on the staff screens and opens a case (built as G-OPS-004-9). Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** a severity scale, who closes an incident and with which reasons, and the link to a claim. The placeholder below stands for them.
 
 - **Question.** OD-W5-14 decided who opens an incident and from what, not what happens next. Is there a severity scale; who closes or resolves an incident and with which closed reasons; and does a claim (FIX-RISK-009, OD-W6-16) reference the incident it arose from?
 - **Why.** The specification defines no incident state machine; every transition needs an explicit command (section 5).

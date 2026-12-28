@@ -38,6 +38,8 @@ const CASES: readonly (readonly [string, number, RefusalId, string])[] = [
   ['DIAGNOSIS_SAFETY_GUIDANCE_NOT_APPROVED', 422, 'guidance_not_approved', 'keep'],
   ['DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED', 422, 'code_not_approved', 'keep'],
   ['DIAGNOSIS_SCOPE_TEXT_NOT_APPROVED', 422, 'scope_not_approved', 'keep'],
+  ['DIAGNOSIS_TRADE_UNKNOWN', 422, 'trade_unknown', 'keep'],
+  ['DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE', 503, 'trades_unavailable', 'retry'],
   ['DIAGNOSIS_ESTIMATE_FIGURE_REFUSED', 422, 'figure_refused', 'keep'],
   ['DIAGNOSIS_DIY_OUTCOME_REFUSED', 422, 'diy_refused', 'keep'],
   ['DIAGNOSIS_RESULT_EVIDENCE_INSUFFICIENT', 422, 'evidence_insufficient', 'refetch'],
@@ -78,12 +80,27 @@ describe('refusalOf', () => {
   });
 
   it('an unmapped code is a refusal with the reference, never a success', () => {
-    expect(refusalOf(api(500, 'SOMETHING_NEW'))).toEqual({
+    expect(refusalOf(api(418, 'SOMETHING_NEW'))).toEqual({
       id: 'refused',
       effect: 'keep',
       reference: REF,
     });
-    expect(refusalOf({ kind: 'malformed', status: 200, correlationId: REF }).id).toBe('refused');
+  });
+
+  it('an answer that cannot be read, or a server error, is never called a refusal', () => {
+    for (const failure of [
+      api(500, 'SOMETHING_NEW'),
+      { kind: 'malformed', status: 200, correlationId: REF } as const,
+      { kind: 'malformed', status: 403, correlationId: REF } as const,
+    ]) {
+      expect(refusalOf(failure)).toEqual({ id: 'unconfirmed', effect: 'retry', reference: REF });
+    }
+    for (const id of ['unconfirmed', 'timeout', 'unavailable'] as const) {
+      const { title, body } = REFUSAL_COPY[id];
+      expect(`${title} ${body}`).not.toMatch(/refused|Nothing was|applied once/);
+      expect(body).toContain('its result is not known');
+      expect(body).toContain('read the record again first');
+    }
   });
 
   it('never reads the message: the same code with other prose maps the same', () => {

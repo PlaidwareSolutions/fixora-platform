@@ -9,6 +9,7 @@ import { SessionNotice } from '../components/session-notice';
 import { StateView } from '../components/state-view';
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
+import { Placeholder } from '../components/placeholder';
 
 /** What the app does today, in the order a person meets it. */
 const STEPS = [
@@ -62,9 +63,6 @@ export default function EntryPage() {
       {ready ? null : <StateView state="sign_in_unavailable" />}
       <section aria-labelledby="how" className="plain">
         <h2 id="how">How it works</h2>
-        <p>
-          <strong className="chip">Placeholder — not for release.</strong>
-        </p>
         <ul className="grid small steps">
           {STEPS.map(({ icon, title, note }) => (
             <li key={title} className="card">
@@ -74,6 +72,9 @@ export default function EntryPage() {
             </li>
           ))}
         </ul>
+        <p className="help">
+          This is what Fixora does today. <Placeholder status="not-for-release" />
+        </p>
       </section>
     </>
   );

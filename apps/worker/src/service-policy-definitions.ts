@@ -1,6 +1,8 @@
 import {
   completionEvidenceContextSchema,
   completionEvidencePolicy,
+  minimumJobPriceContextSchema,
+  minimumJobPricePolicy,
 } from '@fixora/domain-service-execution/application';
 import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
 
@@ -13,4 +15,6 @@ import type { DeclaredPolicyEntry } from '@fixora/domain-trust-risk';
  */
 export const SERVICE_POLICY_DEFINITIONS: readonly DeclaredPolicyEntry[] = Object.freeze([
   { definition: completionEvidencePolicy, contextSchema: completionEvidenceContextSchema },
+  // G-SVC-006-1 (OD-W6-05): with no active version no price is accepted
+  { definition: minimumJobPricePolicy, contextSchema: minimumJobPriceContextSchema },
 ]);

@@ -25,6 +25,10 @@ describe('the intent book (AC-08)', () => {
     book.record('grant', 'p', { ok: true, intent: intent('g') });
     expect(book.intentFor('grant', 'p')).toBeUndefined();
     expect(book.intentFor('join', 'p')).toEqual(intent('j'));
+    book.record('leave', 'p', { ok: false, intent: intent('l') });
+    book.forget('leave');
+    expect(book.intentFor('leave', 'p')).toBeUndefined();
+    expect(book.intentFor('join', 'p')).toEqual(intent('j'));
     book.clear();
     expect(book.intentFor('join', 'p')).toBeUndefined();
   });

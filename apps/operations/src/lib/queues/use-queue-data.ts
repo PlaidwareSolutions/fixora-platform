@@ -12,7 +12,8 @@ import type { QueueRefusal } from './refusals';
 
 /**
  * The reads of the queue screens (FIX-OPSW-002 D-3, D-4, D-6), through the shared `useRead`: on open,
- * on visibility, when back online and on Refresh, with no timer (OD-W8-20). Every count shown is the
+ * on visibility, when back online and on Refresh, with no timer (OD-W8-20) but the staff home's own
+ * (`use-home-queues`). Every count shown is the
  * server's latest answer; nothing is summed, cached or kept across screens.
  */
 
@@ -29,6 +30,7 @@ export const useQueueDeps = (): QueueDeps | undefined => useReviewDeps();
 export function useQueues(
   enabled: boolean,
   report: ReadReport = HOME_QUEUES_REPORT,
+  options: { readonly onSuccess?: () => void; readonly joinWhenSeen?: boolean } = {},
 ): QueueRead<readonly OpsQueue[]> {
   const deps = useQueueDeps();
   const read = useCallback(
@@ -38,7 +40,7 @@ export function useQueues(
       ),
     [],
   );
-  return useRead(deps, enabled ? read : undefined, report);
+  return useRead(deps, enabled ? read : undefined, report, options.onSuccess, options.joinWhenSeen);
 }
 
 /** The count of open AI reviews the server returned (D-3), by the AI review screens' own read. */

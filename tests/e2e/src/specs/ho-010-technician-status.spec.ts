@@ -2,6 +2,7 @@ import type { Page, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  WEB_ORIGIN,
   expect,
   test,
   checkMockedAnswer,
@@ -19,7 +20,7 @@ test.use({ timezoneId: 'UTC' });
 const REQUEST = '33333333-3333-4333-8333-333333333333';
 const APPT = '44444444-4444-4444-8444-444444444444';
 const CORS = {
-  'access-control-allow-origin': 'http://127.0.0.1:3101',
+  'access-control-allow-origin': WEB_ORIGIN,
   'access-control-expose-headers': 'x-correlation-id,idempotency-replayed',
   'access-control-allow-headers': '*',
   'access-control-allow-methods': 'GET,POST,OPTIONS',

@@ -52,7 +52,7 @@ If the beta includes contractors doing real work, the contractor and job-wording
 
 Written from the gate check, which fails when this table and the code disagree. "Holds back" is an engineering reading of the source records; the owner decides which locks the pilot needs (OD-W11-13). If contractors do real work during the beta, the "Paid pilot" rows about contractors and job wording hold it back too.
 
-0 met, 35 blocking, 0 not checked.
+0 met, 36 blocking, 0 not checked.
 
 | ID | Gate (holds back) | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -74,7 +74,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-16 | Background checks refuse everywhere (Paid pilot) | Owner (vendor); counsel; engineering (adapter) | blocking | `refusingBackgroundCheckPort` is composed in every environment |
 | RG-17 | Job sign-off, problem and feedback wording is interim (Paid pilot) | Counsel | blocking | No sign-off statement is served in Production, so a homeowner cannot sign off a job |
 | RG-18 | Warranty and maintenance screens are closed: interim wording (Paid pilot) | Counsel | blocking | `apps/homeowner/src/lib/records/` |
-| RG-19 | No approved terms of service, privacy or waitlist wording (Beta and pilot) | Counsel | blocking | The terms page itself says "not for release". The approach is approved (`counsel-round-30.md`); no wording has come back |
+| RG-19 | No approved terms of service, privacy or waitlist wording (Beta and pilot) | Counsel | blocking | The terms page itself says that its text is a draft and ends with "(Placeholder)". The approach is approved (`counsel-round-30.md`); no wording has come back |
 | RG-20 | The homeowner support page has no contact (Beta and pilot) | Owner | blocking | `apps/homeowner/src/app/support/page.tsx` |
 | RG-21 | No real payment is possible (Paid pilot) | Owner (live account, keys); CPA and counsel | blocking | `LIVE_KEY_ENVIRONMENTS` is empty and the homeowner app offers no payment in Production |
 | RG-22 | Paying contractors is switched off (Paid pilot) | Owner; CPA and counsel | blocking | `DEPLOYED_PAYOUTS` is withheld and no contractor payment sign-up is composed |
@@ -91,6 +91,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-33 | Reminder and stale-work times are not set (Owner says (OD-W11-13)) | Owner | blocking | `UNFULFILLED_AFTER`, `REMINDER_LEAD`, `STALE_SCOPE_CHANGE_AFTER`, `SIGNOFF_REMINDER_AFTER` |
 | RG-34 | Every AI model switch is refused, the first one included (Beta and pilot) | Engineering | blocking | `ai-rollout-commands.ts` and a database rule refuse it. The owner's approval step is decided (OD-DIAG-011-01, founder round 34) and not built (hand-off H-2 of FIX-DIAG-011) |
 | RG-35 | Recording the result of a job is refused (Paid pilot) | Engineering | blocking | The API passes no list of results, so the job record falls back to none. The three results are decided (OD-SVC-002-02, 2026-12-24) and not built. Closing a job does not need a result |
+| RG-36 | An answer to a safety question has no effect (Beta and pilot) | Engineering; owner and counsel (which answers stop a case, OD-W2-04) | blocking | Gap G-HO-004-1, line Z-97. The safety check reads only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`) |
 
 ## 4. Hand-offs from earlier waves
 
@@ -312,7 +313,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-DEP-003 | Production environment | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-DEP-008 | Release and rollback | Engineering; owner | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-PROD-001 | Restore from a real backup | Engineering; owner | blocking | READY |
-| FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3 |
+| FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3; Part 2 written except payments |
 | FIX-PROD-003 | Load test | Engineering | blocking | IN PROGRESS, Parts 1 and 1b |
 | FIX-PROD-004 | Failure drills | Engineering | blocking | READY |
 | FIX-PROD-005 | Export and erasure test | Engineering | blocking | READY |
@@ -350,7 +351,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 78 blocking, 5 not checked.
+3 met, 80 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -439,7 +440,9 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-89 | G-COM-002-32: a refund that was sent again and paid while a dispute was recorded has no item that says so | Engineering | blocking | "Blocks live keys". Proven by test. The homeowner may get the money from the bank as well. Not built |
 | Z-90 | G-COM-005-27: a wrong hold can be ended and a new card held when only a dispute says the old one was charged | Engineering | blocking | "Blocks live keys". Reproduced in review. It needs a provider that contradicts itself. Not built |
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
-| Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case in the Safety queue (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built, and no case is marked urgent |
+| Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case that the staff home names first (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built |
+| Z-97 | G-HO-004-1: a "yes" to a safety question changes nothing, alerts nobody, and the reviewer does not see it | Engineering; owner and counsel (which answers stop a case, OD-W2-04) | blocking | Blocks the beta; gate RG-36. The safety check reads only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`), and the staff review reads carry no answer (`domains/diagnosis-ai/src/application/queries/dto.ts`). The draft wording says so. Not built |
+| Z-98 | G-HO-CONSENT-1: a person whose photo, voice or privacy consent was given under an earlier wording is not asked again, and a second grant records no newer version | Engineering | blocking | Due before real consent wording is released. The version is recorded with a new consent and is in the consent history; renewing it needs a server change (`domains/customer-identity`). Not built |
 
 ## 14. Refusals that stay
 

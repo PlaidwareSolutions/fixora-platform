@@ -243,12 +243,25 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
     expect(resolvesIntent({ kind: 'declined' })).toBe(true);
     expect(resolvesIntent({ kind: 'forbidden' })).toBe(true);
   });
-  it('an unknown failure shows the shared state with the support reference', async () => {
-    expect(await accept(failure(500, 'INTERNAL_UNEXPECTED'))).toEqual({
-      kind: 'failed',
-      state: 'unexpected',
-      reference: 'ref-1',
-    });
+  it('an answer that cannot be read is unknown, never failed: the key is kept, for both answers', async () => {
+    const unreadable: ApiResult<never> = {
+      ok: false,
+      failure: { kind: 'malformed', status: 200, correlationId: 'ref-1' },
+    };
+    for (const answer of [unreadable, failure(500, 'INTERNAL_UNEXPECTED')]) {
+      for (const settled of [
+        await accept(answer),
+        settleDecline(await sendDecline(scripted(answer).api, session, 'o1', intent, instant)),
+      ]) {
+        expect(settled).toEqual({ kind: 'unconfirmed' });
+        expect(resolvesIntent(settled)).toBe(false);
+      }
+    }
+  });
+  it('a definite refusal outside the offer’s own codes shows the shared state with the reference', async () => {
+    const settled = await accept(failure(403, 'IDENTITY_ACCOUNT_RESTRICTED'));
+    expect(settled).toEqual({ kind: 'failed', state: 'account_restricted', reference: 'ref-1' });
+    expect(resolvesIntent(settled)).toBe(true);
   });
   it('the message text is never read', async () => {
     const answer = failure(409, 'FULFILLMENT_OFFER_ALREADY_ACCEPTED');

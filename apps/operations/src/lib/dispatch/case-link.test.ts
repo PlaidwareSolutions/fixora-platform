@@ -144,11 +144,11 @@ describe('openDispatchCase (P2-1, P2-2)', () => {
 });
 
 describe('keys and malformed answers (review items 3, 4)', () => {
-  it('a replayed 201 is the opened case, marked as applied before', async () => {
+  it('a replayed 201 is a case an earlier try opened, never a new one', async () => {
     const { deps } = await setup([opened(CASE_ID, { 'idempotency-replayed': 'true' })]);
     expect(await openDispatchCase(deps, SCOPE, REQUEST_ID)).toEqual({
       ok: true,
-      data: { how: 'opened', caseId: CASE_ID },
+      data: { how: 'earlier', caseId: CASE_ID },
       replayed: true,
     });
   });

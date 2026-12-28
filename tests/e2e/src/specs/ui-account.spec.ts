@@ -53,6 +53,8 @@ test('every row opens its real page, and signing out ends the session', async ({
     ['Passkeys', /\/account\/passkeys$/],
     ['Privacy', /\/account\/privacy$/],
     ['Maintenance', /\/maintenance$/],
+    ['Calendar', /\/calendar$/],
+    ['How Fixora works', /\/welcome$/],
     ['Support', /\/support$/],
   ] as const) {
     await page.goto('/account');
@@ -60,6 +62,9 @@ test('every row opens its real page, and signing out ends the session', async ({
     await expect(page, name).toHaveURL(url);
     await expect(main.getByRole('heading', { level: 1 })).toBeVisible();
   }
+  // this sign-in has no passkeys at all: the page says that none is saved, not that something failed
+  await page.goto('/account/passkeys');
+  await expect(page.getByTestId('no-passkeys')).toBeVisible();
   await page.goto('/account');
   await expect(main.getByRole('link', { name: 'My homes' })).toContainText('2');
   await expect(main.getByRole('link', { name: 'Household' })).toContainText('owner');
@@ -153,7 +158,7 @@ test('in high contrast the chosen appearance and the header icons can be seen', 
     expect(labels[2]).not.toBe(labels[0]);
     await page.goto('/support');
     for (const name of ['Notifications', 'Open account']) {
-      const icon = await page.getByRole('link', { name }).evaluate((link) => {
+      const icon = await page.getByRole('link', { name, exact: true }).evaluate((link) => {
         const paint = getComputedStyle(link, '::before').backgroundColor;
         return { paint, behind: getComputedStyle(link).backgroundColor };
       });

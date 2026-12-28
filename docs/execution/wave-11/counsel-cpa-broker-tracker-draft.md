@@ -44,6 +44,11 @@
 
 **Counts.** 20 items: counsel alone 14 (items 1 to 6, 8 to 13, 15, 16), counsel with the founder 1 (item 14), counsel with the broker 2 (items 7 and 17), counsel with the CPA 3 (items 18 to 20). Beta-critical: items 1 and 2.
 
+**Added 2026-12-27 (consent wording; not sent, nothing decided).** Two more questions go with OD-W2-07 item 1, the purpose text of the photo, video and voice consents:
+
+- **An outside AI provider.** Must the consent say that photos, video and the written-down voice go to an AI provider outside Fixora, and must it name the provider? The draft says only "automated analysis".
+- **Technician access.** Must the consent say that the technician who comes to the home may see the photos and video, and is that the same purpose or a separate choice? The draft says only "a person".
+
 **Sent separately.** The Wave 9 marketing-and-analytics annex (drafted on pull request #482, founder round 27) goes with the messaging annex; marketing stays off for real people until it is answered, and no Wave 11 requirement waits for it.
 
 **Note 2026-11-29 (added after the draft; not in the counts above).** The homeowner's "report a problem" statements (FIX-HO-014 Part 3, `service.customer_concerns`) are the person's own free text kept under the OD-W5-11 deferral: never deleted, so an account-deletion request cannot remove them today (OD-HO-014-02, `docs/execution/wave-7/founder-decisions-needed.md`). Counsel is asked, with item 20's sibling question for service records (FD-14 F-4), what erasure must do to them, and whether the 30-day copy of the statement in the HTTP idempotency record (FD-14 statement 8) is acceptable. Waits for it: FIX-PROD-005. Fixora today: rows kept, erasure off for real people.

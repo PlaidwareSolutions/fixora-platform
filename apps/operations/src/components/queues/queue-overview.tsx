@@ -1,13 +1,19 @@
 'use client';
 
+import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
 import Link from 'next/link';
+import { useCallback } from 'react';
 
 import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
-import { type OpsQueue, useQueues, useReviewCount } from '../../lib/queues/use-queue-data';
+import { INCIDENT_QUEUE_KEY } from '../../lib/queues/urgent';
+import { useHomeQueues } from '../../lib/queues/use-home-queues';
+import { type OpsQueue, useQueueDeps, useReviewCount } from '../../lib/queues/use-queue-data';
+import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import type { Loaded } from '../../lib/use-read';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
+import { IncidentNotice, LastRead } from './incident-notice';
 import { QueueNotice } from './queue-notice';
 
 /**
@@ -134,7 +140,11 @@ export function ReviewTile({ state }: { readonly state: Loaded<number, QueueRefu
   );
 }
 
-/** The live sections: each read runs only for a holder of its key. */
+/**
+ * The live sections: each read runs only for a holder of its key. The home reads its queues again
+ * by itself (G-OPS-004-10 D-7). The stream of the queue incidents open in only makes that sooner where
+ * it exists, so a lost stream is not announced: the page still reads, and says when it last did.
+ */
 export function QueueOverview({
   queues: showQueues,
   reviews: showReviews,
@@ -142,8 +152,28 @@ export function QueueOverview({
   readonly queues: boolean;
   readonly reviews: boolean;
 }) {
-  const queues = useQueues(showQueues);
+  const queues = useHomeQueues(showQueues);
   const reviews = useReviewCount(showReviews);
+  const reading = (showQueues && queues.busy) || (showReviews && reviews.busy);
+  const deps = useQueueDeps();
+  const listened =
+    queues.state.phase === 'ready'
+      ? queues.state.data.find((queue) => queue.queue_key === INCIDENT_QUEUE_KEY)?.id
+      : undefined;
+  const openStream = useCallback(
+    (api: StreamingApiClient, onEvent: (event: StatusStreamEvent) => void) =>
+      api.openStatusStream('streamOpsQueueEvents', {
+        params: { queueId: listened ?? '' },
+        onEvent,
+      }),
+    [listened],
+  );
+  const live = useLiveRefresh({
+    open: useStreamOpener(deps?.api, openStream, listened !== undefined),
+    refresh: queues.refresh,
+    busy: queues.busy,
+    route: '/ops',
+  });
   return (
     <>
       <div className="page-head">
@@ -155,9 +185,14 @@ export function QueueOverview({
           <button
             className="secondary"
             type="button"
-            disabled={(showQueues && queues.busy) || (showReviews && reviews.busy)}
+            // never `disabled`: the home reads by itself, and that would drop the focus (G-OPS-004-10 D-7)
+            aria-disabled={reading}
             onClick={() => {
-              if (showQueues) queues.refresh();
+              if (reading) return;
+              if (showQueues) {
+                queues.refresh();
+                live.reconnect();
+              }
               if (showReviews) reviews.refresh();
             }}
           >
@@ -165,6 +200,12 @@ export function QueueOverview({
           </button>
         ) : null}
       </div>
+      {showQueues ? (
+        <>
+          <IncidentNotice state={queues.state} readAt={queues.readAt} />
+          <LastRead state={queues.state} readAt={queues.readAt} offline={queues.offline} />
+        </>
+      ) : null}
       {queues.offline ? (
         <OfflineNotice>The counts are read again when you are back online.</OfflineNotice>
       ) : null}

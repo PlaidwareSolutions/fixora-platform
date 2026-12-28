@@ -142,6 +142,7 @@ export function PlaceBlock({
       context={context}
       id={id}
       reportAs="place_block"
+      readBack
       title={`Place a staff block on the ${subject}`}
       statement={PLACE_STATEMENT[subject]}
       valid={textValid}

@@ -1,9 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
-import { CATEGORY_FACTS, fact, property } from './fixtures.test-support';
-import { addressLine, chooseView, geographyRows, pickerItems, provenanceReports } from './views';
+import { CATEGORY_FACTS, fact, property, twin } from './fixtures.test-support';
+import {
+  addressLine,
+  chooseView,
+  geographyRows,
+  groupFacts,
+  openHomes,
+  pickerItems,
+  provenanceReports,
+} from './views';
 
 describe('view models', () => {
+  it('heads the facts of a system with its current category, as the other pages name it', () => {
+    const [system] = twin.systems;
+    if (system === undefined) throw new Error('fixture');
+    const recorded = {
+      ...fact({ id: 1 }),
+      attribute: 'category',
+      value: 'electrical',
+      subject: { type: 'system' as const, system_id: system.system_id, equipment_id: null },
+    };
+    const headings = (facts: (typeof recorded)[]) =>
+      groupFacts({
+        systems: [{ ...system, category_key: 'plumbing' }],
+        equipment: [],
+        facts,
+      }).map((group) => group.heading);
+    expect(headings([recorded])).toEqual(['System: Electrical']);
+    expect(headings([{ ...recorded, attribute: 'note', value: 'x' }])).toEqual([
+      'System: Plumbing',
+    ]);
+  });
+
   it('shows only the geography names the server returned', () => {
     expect(geographyRows(property.geography).map((row) => row.value)).toEqual([
       'Test Market',
@@ -35,6 +64,13 @@ describe('view models', () => {
     expect(chooseView([property, second], null)).toEqual({ kind: 'picker' });
     expect(chooseView([property], 'anything')).toEqual({ kind: 'twin', propertyId: 'anything' });
     expect(pickerItems([property, second])).toHaveLength(2);
+  });
+
+  it('offers a new diagnosis for every home but an archived one', () => {
+    const draft = { ...property, property_id: 'd', status: 'DRAFT' as const };
+    const archived = { ...property, property_id: 'a', status: 'ARCHIVED' as const };
+    expect(openHomes([archived, property, draft])).toEqual([property, draft]);
+    expect(openHomes([archived])).toEqual([]);
   });
 
   it('reports contradictions and unknowns once each, and never a withdrawn confirmed fact', () => {

@@ -23,6 +23,7 @@ import { activatePolicyVersion } from './test-support/commerce-payouts.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
 
 /**
  * G-COM-002-21 and G-COM-002-22 (OD-COM-004-01): a payment may be created, held and charged through
@@ -403,6 +404,7 @@ describe('G-COM-002-21: a payment after the work is completed', () => {
       requireCustomerSignoff: false,
       reviewPeriodSeconds: 0,
     });
+    await activatePolicyVersion(a(), 'service.minimum-job-price', { ...SAMPLE_MINIMUM_PRICE });
     await activatePolicyVersion(a(), 'service.completion-evidence', {
       minimumBeforeCount: 0,
       minimumAfterCount: 1,

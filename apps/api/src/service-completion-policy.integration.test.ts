@@ -14,6 +14,7 @@ import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 import { type Person, SupplyWorld } from './test-support/supply-world.js';
+import { SAMPLE_MINIMUM_PRICE } from './test-support/minimum-price.js';
 
 /**
  * FIX-SVC-002 review M4 (ADR-0010 PE-22; OD-W5-08): `CompleteWork` evaluates the declared policy
@@ -45,11 +46,14 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       a().database.transaction(work),
     );
 
-  async function activate(values: Record<string, number>): Promise<void> {
+  async function activate(
+    values: Record<string, unknown>,
+    policyName = 'service.completion-evidence',
+  ): Promise<void> {
     const risk = a().risk.commands;
     const created = await inTx((tx) =>
       risk.createPolicyVersion(tx, {
-        policyName: 'service.completion-evidence',
+        policyName,
         scope: {},
         values,
         effectiveFrom: null,
@@ -133,8 +137,8 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     const requestId = randomUUID();
     await world.sql(
       `INSERT INTO fulfillment.service_requests
-         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
-       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED')`,
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state, geography_scope)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'ASSIGNED', '{"geography":{"country":"US","state":"US-TX"}}'::jsonb)`,
       [requestId, owner.userId, propertyId, randomUUID()],
     );
     const candidateId = randomUUID();
@@ -178,15 +182,50 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       return response;
     };
     await step('acceptWorkOrder', '/accept');
-    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
-    await step('confirmScopeV2', '/scope/confirm/v2', {
+    // G-SVC-006-1 (OD-W6-05) through the real Trust & Risk: with no approved amount no minimum
+    // applies; under a sample minimum a change one cent below is refused with the reason
+    const price = (minor: number) => ({
       work_description: 'Clear the line.',
       price: {
-        lines: [{ kind: 'LABOR', amount: { amount_minor: 12550, currency: 'USD' } }],
-        total: { amount_minor: 12550, currency: 'USD' },
+        lines: [{ kind: 'LABOR', amount: { amount_minor: minor, currency: 'USD' } }],
+        total: { amount_minor: minor, currency: 'USD' },
       },
     });
+    // FIX-TECH-021 D-1, D-2: every scope carries a price (TEST DATA)
+    await step('confirmScopeV2', '/scope/confirm/v2', price(1));
     await step('startWork', '/start');
+    await activate({ ...SAMPLE_MINIMUM_PRICE }, 'service.minimum-job-price');
+    const below = await call(
+      'requestScopeChangeV2',
+      `/technician/work-orders/${id}/scope-changes/v2`,
+      technician.principal,
+      { expected_version: version, ...price(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1) },
+    );
+    expect([below.status, below.body]).toMatchObject([
+      422,
+      {
+        error: {
+          code: 'SERVICE_PRICE_BELOW_MINIMUM',
+          details: {
+            minimum: { amount_minor: SAMPLE_MINIMUM_PRICE.minimumAmountMinor, currency: 'USD' },
+            placeholder: true,
+          },
+        },
+      },
+    ]);
+    // the recorded decision holds no amount: staff may read decisions, never a price
+    const decided = await world.sql(
+      'SELECT d.* FROM risk.policy_decisions d WHERE d.subject_id = $1',
+      [id],
+    );
+    expect(decided).toHaveLength(1);
+    // a random id can hold the same digits by chance, so ids are taken out first
+    expect(
+      JSON.stringify(decided).replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
+        '<id>',
+      ),
+    ).not.toContain(String(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1));
     // FIX-HO-014 D-2: a finding and a part, read by the creator once the work is completed
     // review MINOR-1: a first finding the technician then corrects; the household reads the correction only
     const loose = await step('recordTechnicianFinding', '/findings', {
@@ -331,8 +370,12 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
     // FIX-SVC-005 review m7 (specification section 15, policy-driven blocks): the deny is recorded
     // as a Trust & Risk decision, which the refused command's rollback does not remove; the refusal
     // with no active version above left no decision (and no audit row) anywhere
+    const completionDecisions = `SELECT d.outcome, d.reason_codes FROM risk.policy_decisions d
+        JOIN risk.policy_definitions p ON p.id = d.policy_definition_id
+       WHERE p.name = 'service.completion-evidence' AND d.subject_type = 'work_order' AND d.subject_id = $1
+       ORDER BY d.evaluated_at`;
     const decisions = await world.sql<{ outcome: string; reason_codes: string[] }>(
-      "SELECT outcome, reason_codes FROM risk.policy_decisions WHERE subject_type = 'work_order' AND subject_id = $1 ORDER BY evaluated_at",
+      completionDecisions,
       [id],
     );
     expect(decisions).toEqual([{ outcome: 'deny', reason_codes: ['AFTER_EVIDENCE_SHORT'] }]);
@@ -361,12 +404,7 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       },
     });
     // the reads recorded no decision: only the refused command's deny is held
-    expect(
-      await world.sql(
-        "SELECT outcome FROM risk.policy_decisions WHERE subject_type = 'work_order' AND subject_id = $1",
-        [id],
-      ),
-    ).toEqual([{ outcome: 'deny' }]);
+    expect(await world.sql(completionDecisions, [id])).toEqual(decisions);
     const done = await complete();
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     expect(data(done).work_order?.state).toBe('COMPLETED');

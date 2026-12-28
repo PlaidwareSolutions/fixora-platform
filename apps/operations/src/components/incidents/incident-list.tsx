@@ -27,7 +27,8 @@ import { PageHead, RefreshButton } from '../page-head';
 /**
  * The incidents (FIX-OPSW-009 Part 2 D-13): the incidents of one work order, newest first (at most 50;
  * the server says when more exist), and the open form. An incident has one state and no step; a claim
- * may name it (the claims page). Nothing follows from an incident (OD-W5-14).
+ * may name it (the claims page). Recording one opens a staff case (G-OPS-004-9); nobody is paged
+ * (G-OPS-004-10) and nothing else follows (OD-W5-14).
  */
 
 function OpenIncidentForm({
@@ -59,21 +60,25 @@ function OpenIncidentForm({
         <p className="way-on" data-testid="opened-incident">
           <Link href={`/ops/incidents/${encodeURIComponent(opened)}`}>
             Open the new incident {shortRef(opened)}
-          </Link>
+          </Link>{' '}
+          No message was sent to anyone, so tell the person who must act.
         </p>
       )}
       <ClaimCommand
         context={{
           onDone: () => undefined,
-          onRefetch: () => undefined,
+          onRefetch: () => {
+            onOpened(wo);
+          },
           onBlock,
           onNotice: setNotice,
         }}
         reports={INCIDENT_REPORTS}
         id="incident-open"
+        readBack
         reportAs="open_incident"
         title="Open an incident on a work order"
-        statement="This records that a safety or loss event happened during service on the work order, with the reason code you typed, which must be on the approved list of incident reasons in force, and the time it occurred (your browser's time zone). No text is taken. No block, suspension, payout hold, consequence or notification follows."
+        statement="This records that a safety or loss event happened during service on the work order, with the reason code you typed, which must be on the approved list of incident reasons in force, and the time it occurred (your browser's time zone). No text is taken. A case opens in the Safety queue. No block, suspension, payout hold or consequence follows, and no message is sent to anyone, so tell the person who must act."
         valid={isUuid(wo) && CODE_PATTERN.test(code) && at !== undefined}
         send={() =>
           at === undefined
@@ -170,7 +175,8 @@ export function IncidentList() {
       ) : null}
       <p className="notice" data-testid="cannot-list">
         This page cannot list incidents that need attention. Look them up by work order. Recording
-        one here does not alert anyone or open a case.
+        one here opens a case in the Safety queue. No message is sent to anyone, so tell the person
+        who must act.
       </p>
       <WorkOrderField
         id="incident-lookup"

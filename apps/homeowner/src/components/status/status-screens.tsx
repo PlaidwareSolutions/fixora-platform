@@ -8,6 +8,7 @@ import { useStatus } from '../../lib/status/use-status';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { StatusView } from './status-views';
+import { CaseState } from '../diagnose/case-state';
 
 /** `/diagnose/status?case=<uuid>`: where the case is (FIX-HO-006). Thin glue over the hook and the views. */
 function StatusScreen({ caseId }: { readonly caseId: string }) {
@@ -15,7 +16,7 @@ function StatusScreen({ caseId }: { readonly caseId: string }) {
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
-      <StateView
+      <CaseState
         state={state.state}
         reference={state.failure.correlationId}
         onRetry={retry}
@@ -38,7 +39,7 @@ function StatusEntry() {
   const caseId = useSearchParams().get('case');
   // an id that is not a uuid is the same not-found state as one the server does not know
   if (caseId === null || !isUuid(caseId))
-    return <StateView state="not_found" pageHeading="Progress" />;
+    return <CaseState state="not_found" pageHeading="Progress" />;
   return <StatusScreen caseId={caseId} />;
 }
 

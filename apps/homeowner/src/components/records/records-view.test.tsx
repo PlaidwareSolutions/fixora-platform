@@ -204,8 +204,27 @@ describe('FIX-HO-016 D-8: the subjects of a home', () => {
       equipment: [
         { equipment_id: P, category_key: 'furnace', identifiers: { model: 'X1', serial: null } },
       ],
+      facts: [],
     } as never);
     expect(named.map((o) => o.choice.type)).toEqual(['system', 'equipment']);
     expect(named[1]?.name).toContain('X1');
+  });
+  it('names a system by its current category, not the one first recorded', () => {
+    const named = subjectOptions({
+      systems: [
+        { system_id: EQ, category_key: 'heating_cooling' },
+        { system_id: P, category_key: 'heating_cooling' },
+      ],
+      equipment: [],
+      facts: [
+        {
+          attribute: 'category',
+          value: 'electrical',
+          status: 'REPORTED',
+          subject: { type: 'system', system_id: P, equipment_id: null },
+        },
+      ],
+    } as never);
+    expect(named.map((o) => o.name)).toEqual(['System: Heating and cooling', 'System: Electrical']);
   });
 });
