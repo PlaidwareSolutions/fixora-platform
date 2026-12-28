@@ -144,15 +144,30 @@ describe('the home’s queue sections (D-2, D-3)', () => {
   });
 
   it('the AI review tile shows the server’s count, and says "or more" at the read’s bound', () => {
-    expect(markupOf(<ReviewTile state={ready(4)} />)).toContain(
-      'data-testid="review-count">4 open<',
-    );
+    expect(markupOf(<ReviewTile state={ready(4)} />)).toContain('>4 open<');
     expect(markupOf(<ReviewTile state={ready(REVIEW_COUNT_BOUND)} />)).toContain(
-      `data-testid="review-count">${String(REVIEW_COUNT_BOUND)} or more open<`,
+      `>${String(REVIEW_COUNT_BOUND)} or more open<`,
     );
     const loading = markupOf(<ReviewTile state={{ phase: 'loading' }} />);
     expect(loading).toContain('href="/ops/ai-review"');
     expect(loading).not.toContain('data-testid="review-count"');
+    expect(loading).toContain('Reading the number');
+  });
+
+  it('G-OPSW-015-5: a count that cannot be read is said, with a retry; never a number, never nothing', () => {
+    const refusal: QueueRefusal = { id: 'unavailable', effect: 'retry', reference: 'ref-1' };
+    const failed = markupOf(<ReviewTile state={{ phase: 'failed', refusal }} />);
+    expect(failed).toContain('href="/ops/ai-review"');
+    expect(failed).toContain('Number not known');
+    expect(failed).toContain('The number of open AI reviews is not known');
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain('Read the number again');
+    expect(failed).toContain('ref-1');
+    expect(failed).not.toMatch(/data-testid="review-count"|\d+ open/);
+    const stale = markupOf(<ReviewTile state={ready(4, refusal)} />);
+    expect(stale).toContain('4 open when last read');
+    expect(stale).toContain('The number of open AI reviews may be out of date');
+    expect(markupOf(<ReviewTile state={ready(4)} />)).not.toMatch(/when last read|role="alert"/);
   });
 
   it('G-OPS-004-10 D-10: what could not be checked is said, never shown as none', () => {

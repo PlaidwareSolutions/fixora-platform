@@ -564,6 +564,8 @@ export interface StartIdentityApiOptions {
   readonly databaseUrl?: string;
   /** FIX-DIAG-013: a fake label reader and its limits; absent, "not available", as every deployable. */
   readonly labelReading?: LabelReadingComposition;
+  /** FIX-OPSW-005 AC-18: the Diagnosis application with its release gates on; the alpha when absent. */
+  readonly diagnosisRelease?: boolean;
   /** FIX-DIAG-013: needed with a label reader, whose routes are counted. */
   readonly rateLimiter?: RateLimiter;
   /** FIX-PLAT-010: the flags the harness declares; none by default, as `FLAG_DEFINITIONS`. */
@@ -1021,6 +1023,9 @@ export async function startIdentityApi(
     database: faults,
     ...(options.objectStore === undefined ? {} : { store: options.objectStore }),
     ...(options.labelReading === undefined ? {} : { labelReading: options.labelReading }),
+    ...(options.diagnosisRelease === true
+      ? { release: { databaseUrl: options.databaseUrl ?? testDatabaseUrl() } }
+      : {}),
     // FIX-DIAG-011 review M-1: the real staff-grant check, as the bootstrap binds it
     staffGrants: application.staffGrants,
     logger,

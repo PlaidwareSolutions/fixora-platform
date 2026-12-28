@@ -2,19 +2,21 @@
 
 import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
 import Link from 'next/link';
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
 import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
+import { refusalIn } from '../../lib/queues/reread';
 import { INCIDENT_QUEUE_KEY } from '../../lib/queues/urgent';
 import { useHomeQueues } from '../../lib/queues/use-home-queues';
 import { type OpsQueue, useQueueDeps, useReviewCount } from '../../lib/queues/use-queue-data';
+import { takeFocus } from '../../lib/use-confirm-focus';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import type { Loaded } from '../../lib/use-read';
 import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { IncidentNotice, LastRead } from './incident-notice';
-import { QueueNotice } from './queue-notice';
+import { QueueNotice, ReviewCountNotice } from './queue-notice';
 
 /**
  * The Operations home's queue sections (FIX-OPSW-002 D-2, D-3): the queue table and "My cases", each
@@ -119,24 +121,58 @@ export function QueueSections({
   );
 }
 
-/** The AI review link with the count the server returned (D-3). */
-export function ReviewTile({ state }: { readonly state: Loaded<number, QueueRefusal> }) {
-  const count =
-    state.phase !== 'ready'
-      ? undefined
-      : state.data >= REVIEW_COUNT_BOUND
-        ? `${String(REVIEW_COUNT_BOUND)} or more open`
-        : `${String(state.data)} open`;
+/**
+ * The AI review link with the count the server returned (D-3). When it cannot be read the tile says
+ * that and offers to read it again (G-OPSW-015-5): never a zero, and never nothing.
+ */
+export function ReviewTile({
+  state,
+  busy = false,
+  onRetry = () => undefined,
+}: {
+  readonly state: Loaded<number, QueueRefusal>;
+  readonly busy?: boolean;
+  readonly onRetry?: () => void;
+}) {
+  const refusal = refusalIn(state);
+  const count = useRef<HTMLSpanElement>(null);
+  const asked = useRef(false);
+  // the button goes with its notice once the number is read: the focus moves to the number
+  useLayoutEffect(() => {
+    if (asked.current && refusalIn(state) === undefined) takeFocus(count.current);
+    asked.current = false;
+  }, [state]);
   return (
-    <p className="review-tile" data-testid="review-tile">
-      <span className="icon-chip" data-icon="spark" aria-hidden="true" />
-      <Link href="/ops/ai-review">AI review queue</Link>
-      {count === undefined ? null : (
-        <span className="chip" data-testid="review-count">
-          {count}
-        </span>
+    <>
+      <p className="review-tile" data-testid="review-tile">
+        <span className="icon-chip" data-icon="spark" aria-hidden="true" />
+        <Link href="/ops/ai-review">AI review queue</Link>
+        {state.phase === 'ready' ? (
+          <span className="chip" data-testid="review-count" ref={count} tabIndex={-1}>
+            {state.data >= REVIEW_COUNT_BOUND
+              ? `${String(REVIEW_COUNT_BOUND)} or more open`
+              : `${String(state.data)} open`}
+            {refusal === undefined ? null : ' when last read'}
+          </span>
+        ) : (
+          <span className="row-note" data-testid="review-count-unknown">
+            {state.phase === 'loading' ? 'Reading the number' : 'Number not known'}
+          </span>
+        )}
+      </p>
+      {refusal === undefined ? null : (
+        <ReviewCountNotice
+          refusal={refusal}
+          earlier={state.phase === 'ready'}
+          busy={busy}
+          onRetry={() => {
+            if (busy) return;
+            asked.current = true;
+            onRetry();
+          }}
+        />
       )}
-    </p>
+    </>
   );
 }
 
@@ -209,7 +245,9 @@ export function QueueOverview({
       {queues.offline ? (
         <OfflineNotice>The counts are read again when you are back online.</OfflineNotice>
       ) : null}
-      {showReviews ? <ReviewTile state={reviews.state} /> : null}
+      {showReviews ? (
+        <ReviewTile state={reviews.state} busy={reviews.busy} onRetry={reviews.refresh} />
+      ) : null}
       {showQueues ? <QueueSections state={queues.state} now={new Date()} /> : null}
     </>
   );
