@@ -116,11 +116,11 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     (await paymentOf(of.paymentId)).reconciliation_items.map((i) => `${i.kind}:${i.status}`).sort();
 
   /** A payment whose homeowner asked for a hold that is not sent yet. */
-  async function asked(before?: Job): Promise<Asked> {
+  async function asked(before?: Job, run = inTx): Promise<Asked> {
     const job = before ?? seedJob(world);
     if (before === undefined) await inTx((tx) => seedProfile(tx, job, fake.providers.provider));
     const { payment } = (
-      await inTx((tx) =>
+      await run((tx) =>
         app.commands.createPayment(tx, {
           actor: person(job.payerUserId),
           workOrderId: job.workOrderId,
@@ -183,10 +183,11 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     readonly actor?: string;
     readonly readId?: string;
     readonly version?: number;
+    readonly run?: typeof inTx;
   }
   async function reconcile(of: Asked, action: 'READ' | 'CONFIRM', over: Over = {}) {
     const version = over.version ?? (await paymentOf(of.paymentId)).version;
-    return inTx((tx) =>
+    return (over.run ?? inTx)((tx) =>
       app.commands.reconcilePayment(tx, {
         actor: person(over.actor ?? STAFF),
         paymentId: of.paymentId,
@@ -808,6 +809,60 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
     );
     expect(settled.map((s) => s.status).sort()).toEqual(['fulfilled', 'rejected']);
     expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+  });
+
+  describe('a confirmation and a new card at once: a new hold is asked for only once the wrong one ended', () => {
+    const tooEarly = { code: 'COMMERCE_LIVE_PAYMENT_EXISTS' };
+    const found = async () => {
+      const of = await wronglyHeld();
+      return { of, read: await look(of, shows(of, 'DECLINED')) };
+    };
+    /** Whoever came first: the wrong one ended, the new payment is the only live one, held once. */
+    const heldOnce = async (of: Asked, again: Asked) => {
+      expect(await appRejection(asked(of.job))).toMatchObject(tooEarly);
+      expect((await paymentOf(of.paymentId)).state).toBe('AUTH_FAILED');
+      const sent = fake.scripts.authorize.callCount;
+      fake.scripts.authorize.script(answer(again.hold, of.job.price));
+      expect(await app.providerCalls.advance(again.ask)).toMatchObject({ kind: 'APPLIED' });
+      expect(fake.scripts.authorize.callCount).toBe(sent + 1);
+    };
+
+    test('the card comes while the confirmation is written and not committed: refused as too early, then accepted', async () => {
+      const { of, read } = await found();
+      let early: unknown;
+      await confirm(of, read.id, {
+        run: (work) =>
+          inTx(async (tx) => {
+            const written = await work(tx);
+            early = await appRejection(asked(of.job));
+            return written;
+          }),
+      });
+      expect(early).toMatchObject(tooEarly);
+      await heldOnce(of, await asked(of.job));
+    });
+
+    test('the confirmation is committed while the request for the card is open: the card is accepted', async () => {
+      const { of, read } = await found();
+      const again = await asked(of.job, (work) =>
+        inTx(async (tx) => {
+          await tx.query('SELECT 1');
+          await confirm(of, read.id);
+          return work(tx);
+        }),
+      );
+      await heldOnce(of, again);
+    });
+
+    test('both start together: the card is accepted, or refused as too early and for no other reason', async () => {
+      for (let round = 0; round < 6; round += 1) {
+        const { of, read } = await found();
+        const [ended, card] = await Promise.allSettled([confirm(of, read.id), asked(of.job)]);
+        expect(ended.status).toBe('fulfilled');
+        if (card.status === 'rejected') expect(card.reason).toMatchObject(tooEarly);
+        await heldOnce(of, card.status === 'fulfilled' ? card.value : await asked(of.job));
+      }
+    });
   });
 
   test('the hold is reported after the payment ended: nothing moves and a person is told', async () => {
