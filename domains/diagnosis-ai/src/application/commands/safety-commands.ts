@@ -26,7 +26,7 @@ import {
 } from './runtime.js';
 import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
 import type { CommandResult } from './command-types.js';
-import { requireIndependentReviewer } from './reviewer-independence.js';
+import { independenceForSafetyClose } from './reviewer-independence.js';
 
 /**
  * The two commands of FIX-DIAG-005 (specification amendments A-12 and A-13). Neither authorises:
@@ -114,7 +114,8 @@ export interface CloseWithGuidanceCommandInput {
  * `CloseWithSafetyGuidance` (A-12): the named reviewer closes a safety-sticky case with approved
  * safety guidance. The case becomes `CLOSED`, not a result. The reviewer is a recorded person: the
  * user the review names, never a system actor, and the guidance is a reference whose text is
- * counsel's and is not here.
+ * counsel's and is not here. It is the one decision that goes on while the reviewer's independence
+ * cannot be checked (A-57); the audit row then says so.
  */
 export async function closeWithSafetyGuidance(
   runtime: DiagnosisRuntime,
@@ -142,7 +143,7 @@ export async function closeWithSafetyGuidance(
     if (review === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
     const aggregate = await loadCaseOrNotFound(runtime, tx, review.diagnosticCaseId);
     await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
-    await requireIndependentReviewer(runtime, aggregate.case, actor.userId);
+    const notChecked = await independenceForSafetyClose(runtime, aggregate.case, actor.userId);
     const done = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,
@@ -160,6 +161,7 @@ export async function closeWithSafetyGuidance(
         actor: auditActor(actor),
         action: 'diagnostic-review.close-with-safety-guidance',
         resource: { type: 'human_review', id: review.id },
+        ...(notChecked === undefined ? {} : { reason: notChecked }),
         after: {
           case_status: done.aggregate.case.status,
           outcome: 'SAFETY_ESCALATION',

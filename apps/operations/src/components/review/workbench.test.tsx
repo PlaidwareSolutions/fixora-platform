@@ -155,6 +155,8 @@ describe('WorkbenchBody offers', () => {
       expect(has(markup, action), action).toBe(false);
     }
     expect(has(markup, 'take-over')).toBe(true);
+    // it is no invitation to an ordinary reviewer: the text says so before anything is pressed
+    expect(markup).toContain('You normally do nothing here');
     // the named reviewer is not offered their own review, nor is it offered before a start
     expect(has(body({}), 'take-over')).toBe(false);
     expect(has(body({ status: 'REQUESTED', reviewer_user_id: null }), 'take-over')).toBe(false);

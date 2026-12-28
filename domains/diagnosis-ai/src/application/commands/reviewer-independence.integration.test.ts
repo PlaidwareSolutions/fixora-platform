@@ -20,6 +20,7 @@ import {
   type DiagnosisApplication,
   type PropertyContext,
   createDiagnosisApplication,
+  createDiagnosisBookingReader,
   createStaticMediaConsent,
   createStaticPropertyAccess,
   createStaticSafetyPolicy,
@@ -383,7 +384,7 @@ describe('A-57: a reviewer is independent of the case', { timeout: 60_000 }, () 
     ],
     ['no source is composed', () => compose(false), () => undefined],
   ])(
-    '%s: nobody starts, decides or takes over, as a retryable refusal; it works again afterwards',
+    '%s: nobody starts, takes over or decides, the safety close aside; it works again afterwards',
     async (_name, application, breakIt) => {
       const waiting = await requested();
       const named = newId();
@@ -394,14 +395,88 @@ describe('A-57: a reviewer is independent of the case', { timeout: 60_000 }, () 
       breakIt();
       expect(await code(start(waiting, newId(), newId(), application()))).toBe(UNAVAILABLE);
       expect(await code(start(party, newId(), newId(), application()))).toBe(UNAVAILABLE);
-      for (const name of names) {
+      for (const name of names.filter((n) => n !== 'closeWithSafetyGuidance')) {
         expect(await code(DECISIONS[name](under, named, application())), name).toBe(UNAVAILABLE);
       }
       expect([await snapshot(waiting), await snapshot(under), await snapshot(party)]).toEqual(
         before,
       );
       access.fail(undefined);
-      expect((await DECISIONS.closeWithSafetyGuidance(under, named)).data.status).toBe('CLOSED');
+      expect((await start(waiting, newId())).data.status).toBe('IN_PROGRESS');
     },
   );
+
+  const closeAudit = async (actorId: string, r: Review) => {
+    const rows = (await auditsOf(actorId, r.reviewId)).filter(
+      (row) => row.action === 'diagnostic-review.close-with-safety-guidance',
+    );
+    expect(rows).toHaveLength(1);
+    return rows[0];
+  };
+  const underReview = async (named: string): Promise<Review> => {
+    const r = await requested(DENY);
+    return { ...r, version: (await start(r, named)).data.case_version };
+  };
+
+  test.each<readonly [string, () => DiagnosisApplication, () => void]>([
+    [
+      'the read fails',
+      () => app,
+      () => {
+        access.fail(new Error('source down'));
+      },
+    ],
+    ['no source is composed', () => compose(false), () => undefined],
+  ])(
+    '%s: the safety close goes on, says so in its audit row, and gives no result',
+    async (_name, application, breakIt) => {
+      const named = newId();
+      const r = await underReview(named);
+      breakIt();
+      const closed = await DECISIONS.closeWithSafetyGuidance(r, named, application());
+      expect(closed.data.status).toBe('CLOSED');
+      expect(await closeAudit(named, r)).toMatchObject({ reason: 'INDEPENDENCE_NOT_CHECKED' });
+      // it only makes the case more careful: nothing to read as a result, nothing to book, the stop
+      expect(await code(app.queries.getPreliminaryResult(r.caseId))).toBe(
+        'DIAGNOSIS_RESULT_NOT_READY',
+      );
+      expect((await app.queries.getAnalysisStatus(r.caseId)).step).toBe('STOPPED');
+      expect(
+        await createDiagnosisBookingReader({ database: db() }).bookingFacts(r.caseId, r.propertyId),
+      ).toMatchObject({
+        tradeCode: null,
+      });
+    },
+  );
+
+  test('while the check cannot be made, only the named reviewer closes, and never the person who asked', async () => {
+    const r = await underReview(newId());
+    const own = await stuck(DENY, PARTIES[0].of);
+    const before = [await snapshot(r), await snapshot(own)];
+    access.fail(new Error('source down'));
+    expect(await code(DECISIONS.closeWithSafetyGuidance(r, newId()))).toBe(
+      'DIAGNOSIS_ACTOR_NOT_PERMITTED',
+    );
+    // who asked for the case is known here without the source
+    expect(await code(DECISIONS.closeWithSafetyGuidance(own, own.named))).toBe(FORBIDDEN);
+    expect([await snapshot(r), await snapshot(own)]).toEqual(before);
+  });
+
+  test('the same close sent again after recovery is answered, not applied twice; a checked close carries no note', async () => {
+    const named = newId();
+    const r = await underReview(named);
+    const input = command(r, named, guidance);
+    const send = () => inTx((tx) => app.commands.closeWithSafetyGuidance(tx, input));
+    access.fail(new Error('source down'));
+    const first = await send();
+    const before = await snapshot(r);
+    access.fail(undefined);
+    expect((await send()).data).toEqual(first.data);
+    expect(await snapshot(r)).toEqual(before);
+    expect(await closeAudit(named, r)).toMatchObject({ reason: 'INDEPENDENCE_NOT_CHECKED' });
+
+    const checked = await underReview(named);
+    await DECISIONS.closeWithSafetyGuidance(checked, named);
+    expect((await closeAudit(named, checked))?.reason).toBeNull();
+  });
 });

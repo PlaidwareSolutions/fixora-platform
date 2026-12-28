@@ -31,6 +31,9 @@ export type RefusalId =
   | 'not_held_for_person'
   | 'not_safety_case'
   | 'not_named_reviewer'
+  | 'review_not_yours'
+  | 'safety_close_not_yours'
+  | 'take_over_not_needed'
   | 'guidance_not_approved'
   | 'code_not_approved'
   | 'scope_not_approved'
@@ -149,6 +152,27 @@ export function refusalOf(failure: ApiFailure): Refusal {
   };
 }
 
+/** The reviewer command a refusal answers, where its words depend on it (Diagnosis amendment A-57). */
+export type ReviewStep = 'decide' | 'safety_close' | 'take_over';
+
+/**
+ * The server's permission code on a reviewer's own command: they may read the queue, so what they may
+ * not do is decide this case. The words say who can and what to do next. The state refusal of a
+ * take-over is no fault of anyone: the review stays where it is.
+ */
+export function reviewRefusal(refusal: Refusal, step: ReviewStep): Refusal {
+  if (refusal.permissionMissing === true) {
+    return {
+      ...refusal,
+      id: step === 'safety_close' ? 'safety_close_not_yours' : 'review_not_yours',
+    };
+  }
+  if (step === 'take_over' && refusal.id === 'state_changed') {
+    return { ...refusal, id: 'take_over_not_needed' };
+  }
+  return refusal;
+}
+
 export interface RefusalCopy {
   readonly title: string;
   readonly body: string;
@@ -226,7 +250,19 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   not_named_reviewer: {
     title: 'Only the reviewer who started this review can do this',
-    body: 'Another person started this review. It can be taken over only when that person may not review the case.',
+    body: 'Another person started this review, and it stays with them.',
+  },
+  review_not_yours: {
+    title: 'Another reviewer has to review this case',
+    body: 'Fixora did not allow it for your account. You cannot review a case that you asked for, or a case of your own household. Ask another reviewer to open this review. Nothing was changed.',
+  },
+  safety_close_not_yours: {
+    title: 'The case is still open: ask another reviewer to close it now',
+    body: 'Fixora did not allow the safety close for your account. You cannot close a case that you asked for, or a case of your own household. The possible danger is not dealt with yet, so do not wait: contact another reviewer now and give them the review number at the top of this page. They open the review, take it over and close it. If you reach nobody, contact your administrator at once.',
+  },
+  take_over_not_needed: {
+    title: 'This review stays with its reviewer',
+    body: 'The reviewer who started it can review this case, or the case has moved on. Nothing was changed, and you do not need to do anything. The list was read again.',
   },
   guidance_not_approved: {
     title: 'That guidance reference is not on the approved list',
