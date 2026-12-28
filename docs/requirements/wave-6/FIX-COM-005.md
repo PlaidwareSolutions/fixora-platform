@@ -1,6 +1,6 @@
 # FIX-COM-005 - Commerce: authorization, policy, audit and failure tests
 
-**Status:** IN PROGRESS
+**Status:** DONE
 **Wave:** 6 - Commerce
 **Sequence:** 09 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Before any screen (the Wave 4 and 5 convention).
 **Priority:** P0
@@ -72,12 +72,12 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 ## Acceptance Criteria
 
 - [x] The matrix passes for every route; every refusal returns the non-participant answer where the specification requires it.
-- [ ] No retry, replay or concurrent request creates a second authorization, capture, refund or payout.
+- [x] No retry, replay or concurrent request creates a second authorization, capture, refund or payout.
 - [x] An unknown outcome is never reported as success, in the API, the event stream or the audit.
-- [ ] Each exception kind is resolved by the fallback through commands only.
+- [x] Each exception kind is resolved by the fallback through commands only.
 - [x] No log line, event or audit row contains a card number, payment credential or provider secret (a scan test).
 
-Evidence, box by box, 2026-12-25: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`). An open box there names what is missing. Since 2026-12-28 that is, for both, the merge of #910 and #912 (box 4, row 3 of its open table).
+Evidence, box by box: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`), read again on 2026-12-28. Test money only, with the scripted stand-in for the provider. What still blocks live keys is listed there.
 
 ## Hand-off from FIX-COM-003 (2026-11-25)
 
@@ -102,7 +102,7 @@ Register: `docs/execution/wave-6/founder-decisions-needed.md`. No value here is 
 
 ## Definition of Done
 
-As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE only by the reconciliation after merge to `main`.
+As the Wave 3 to Wave 5 domain requirement files: plan approved, independent review at the tier the plan assigns, CI on the exact head, contracts, manifests and docs updated, completion record. DONE is set in the completing pull request (owner decision 2026-11-29).
 
 ## Hand-off from FIX-COM-006 (2026-11-25, third review)
 
@@ -110,4 +110,4 @@ As the Wave 3 to Wave 5 domain requirement files: plan approved, independent rev
 
 ## Part 1 and Part 2 (lead scope decision, 2026-12-01)
 
-Part 1 is built on the scope that exists on `main` (plan `docs/implementation/FIX-COM-005-plan.md`, section 0, a recorded deviation: FIX-COM-002 and FIX-COM-004 are still IN PROGRESS, waiting on OD-W6-17, OD-W6-05 and OD-COM-003-03). Part 2 adds the cases of payout creation (G-COM-002-6), `RecordPayoutStatus`, `PAYOUT_PAID` and the payout sweep (G-COM-002-8), `RetryFailedPayout` (OD-COM-003-03) and dispute events and resolution (G-COM-004-7) when they land. This requirement stays IN PROGRESS until Part 2. Update 2026-12-24: the dispute cases are written (Part 2b; plan section P2b), and `RetryFailedPayout` was covered by FIX-COM-002 Part 10. What remains is in plan part "Completion evidence". Update 2026-12-25: FIX-COM-002 and FIX-COM-004 are DONE.
+Part 1 is built on the scope that exists on `main` (plan `docs/implementation/FIX-COM-005-plan.md`, section 0, a recorded deviation: FIX-COM-002 and FIX-COM-004 are still IN PROGRESS, waiting on OD-W6-17, OD-W6-05 and OD-COM-003-03). Part 2 adds the cases of payout creation (G-COM-002-6), `RecordPayoutStatus`, `PAYOUT_PAID` and the payout sweep (G-COM-002-8), `RetryFailedPayout` (OD-COM-003-03) and dispute events and resolution (G-COM-004-7) when they land. This requirement stays IN PROGRESS until Part 2. Update 2026-12-24: the dispute cases are written (Part 2b; plan section P2b), and `RetryFailedPayout` was covered by FIX-COM-002 Part 10. What remains is in plan part "Completion evidence". Update 2026-12-25: FIX-COM-002 and FIX-COM-004 are DONE. Update 2026-12-28: Part 2 is complete.
