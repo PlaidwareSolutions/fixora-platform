@@ -2,7 +2,7 @@
 
 **Owner:** service-execution (FIX-VS-005, FIX-VS-006). **Plans:** `docs/implementation/FIX-VS-005-plan.md` and `docs/implementation/FIX-VS-006-plan.md`, sections 8 and 10.6. **Tools:** [Staff script](staff-script.md). **Starts from:** phases 0 to 8 of the [Dispatch run on Staging](dispatch-staging-run.md) (a technician who has arrived). **Rehearsal:** `tests/e2e/src/specs/vs-005-006-service-execution.spec.ts` runs the same journey on the local stack.
 
-> **Status: DRAFT, not run.** Written on 2026-12-24 from the two checklists, the local journey and the code on `main` at `bdf1018e4`. Nothing here has been tried on Staging. Section "Before the session" lists what must be settled first.
+> **Status: DRAFT, not run.** Written on 2026-12-24 and checked row by row on 2026-12-28 against `main` at `efc856d6b`. On that commit the whole sheet was walked through once on a local stack, with the real screens and the real staff routes. Nothing here has been tried on Staging, and Staging was not asked for this version: whatever only Staging can answer is marked **unknown** below.
 
 One joint session. It proves the Wave 5 exit gate on Staging: a technician does a whole job, the homeowner approves one change to it and declines another, and a problem the software cannot settle reaches a person who settles it. Every person, home and company in it is synthetic.
 
@@ -17,28 +17,79 @@ One joint session. It proves the Wave 5 exit gate on Staging: a technician does 
 
 No session, code, secret or one-time link goes into chat, a ticket or the run record.
 
-## Before the session
+## What is needed before the session
 
-| # | Must be true | How to check |
-| --- | --- | --- |
-| P1 | The owner has said who runs the session and who Staff A and Staff B are | Runner and Staff A named 2026-12-24 (a part-owner takes both); Staff B is chosen but their login is not confirmed |
-| P2 | The owner has approved a staff sign-in for the Staging script | `staff-sign-in.mjs --environment staging` is on `main`; see [Staff script](staff-script.md), "Before a run" |
-| P3 | `main` is green and Staging runs it | `node scripts/railway/smoke.mjs --environment staging`; the deployment list |
-| P4 | The dispatch run's own preconditions hold (its section "Before the session"), with a technician who is **not** the one its phase 11 suspended for good | Staff A: `getTechnicianEligibility`, `technicianId` |
-| P5 | The dispatch run's fixture policy versions are ACTIVE again (its phase 12 retired them) | Staff A: `listPolicies` |
-| P6 | **No** version of `service.completion-evidence` is ACTIVE | Staff A: `listPolicies` |
-| P7 | Gap G-VS-005-2b-1 (below) is answered | answered 2026-12-24: option A |
-| P8 | The local rehearsal passed on the commit Staging runs | the CI run of that commit |
-| P9 | A version of `service.minimum-job-price` is ACTIVE, to see the block work; without one no minimum applies (G-SVC-006-1) | Staff A: `listPolicies`. If none: Staff A creates and validates it with body `{"scope": {}, "values": {"minimumAmountMinor": 5000, "currency": "USD", "placeholder": true}}`, Staff B approves and activates it with the reason "Placeholder: a sample minimum, not an approved amount (OD-W6-05)" |
+In plain words: two people of the group sign in as staff, one person plays the homeowner and the technician, and the lead engineer watches. Allow about two hours. **Ready** means the repository or an earlier run record shows it. **Unknown** means only a look at Staging can tell. **Missing** means the session cannot be completed without it.
+
+**Missing today, so do these first:**
+
+1. **The technician app on Staging cannot take photos (N8).** One setting is not there. Without it phase 5 row 6 stops, and no job can be completed with a photo.
+2. **Staff B's sign-in is not confirmed, and both staff sign-ins need the identity project's id and secret (N1, N3).** Only the group holds these.
+
+**Accounts and people** (roles only; no names in this public repository)
+
+| # | What | State | How to check | Only the group can give it |
+| --- | --- | --- | --- | --- |
+| N1 | Staff A and Staff B: two different people, each `platform_admin` with an authenticator. Staff B must differ, because the author of a policy version cannot approve it | Staff A chosen; **missing:** Staff B's confirmed login | each runs `staff-sign-in.mjs --environment staging`, then `getCurrentUserContext` with the staff script | **yes** |
+| N2 | A Runner with a phone and a computer, and a lead engineer | Runner chosen 2026-12-24 | ask | **yes** |
+| N3 | The Staging identity project's id and secret, typed by Staff A and Staff B at the hidden prompts of the sign-in helper | **missing** for this session: nobody has said it is at hand | the helper signs in | **yes** |
+| N4 | The Homeowner's test account and its mailbox (sign-in codes), with a home in the pilot area | unknown: it worked on 2026-11-26 | sign in; open the home | **yes** (the mailbox) |
+| N5 | The Technician's test account and its mailbox: the **second** technician of the first run. The first one is suspended for good | unknown: active on 2026-11-26, a fixture record may have run out since | sign in; Staff A: `getTechnicianEligibility`, `technicianId` | **yes** (the mailbox) |
+| N6 | Optional: a second member of the Homeowner's household, to show that a member can neither answer a change nor read a price | unknown | the household page | **yes** (the mailbox). Without it: only shown by the local tests, and recorded so |
+
+The Homeowner and the Technician must be different people who share **no** household and no mailbox. Use a separate browser profile for each person.
+
+**Access and settings** (names only, never values)
+
+| # | What | State | How to check | Only the group can give it |
+| --- | --- | --- | --- | --- |
+| N7 | The lead can read Staging's logs and database (read only), and can change `FULFILLMENT_MATCHING_ENABLED` on `fixora-worker` for the session | unknown | the lead opens the Staging project | **yes** |
+| N8 | `PUBLIC_STORAGE_ORIGIN` on `technician-web`. The homeowner and contractor apps have it; the technician app does not (`deploy/railway/staging.json`; hand-off H-1 of `docs/implementation/FIX-TECH-010-plan.md`, never done). The photo page then says "Photo upload is not available yet." | **missing** | the manifest; after the change, the technician's photo page offers "Take a photo" | no: a small pull request (the contractor app's value, in the manifest and the app's `.env.example`), then the lead applies it |
+| N9 | The file store accepts uploads from the technician app's address | unknown: the rule is derived from the addresses of the apps | `node scripts/cloudflare/r2.mjs verify --environment staging` | no |
+| N10 | `SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES` and `SERVICE_EVIDENCE_MAX_SIZE_BYTES` on `fixora-api` | ready in the manifest | the lead compares the live names with the manifest | no |
+| N11 | `DIAGNOSIS_PROCESSING` is `on` on `fixora-ai-worker`: without it no case reaches a person | ready in the manifest | the start line of the service | no |
+| N12 | `FULFILLMENT_MATCHING_ENABLED` is `false` before the session. The lead turns it on in phase 2 of the dispatch run and off at the end | ready in the manifest | the start line of `fixora-worker` | no |
+| N13 | `main` is green, Staging runs it, and **nothing is merged to `main` during the session**: every merge reaches Staging by itself and restarts the services | to do on the day | `node scripts/railway/smoke.mjs --environment staging`; the deployment list; the CI run of that commit | the pause of merging: **yes** |
+
+**Policy versions** (Staff A: `listPolicies`)
+
+| # | Must be so | State | If it is not |
+| --- | --- | --- | --- |
+| N14 | the five `supply.onboarding.<step>.staff-attestation` and `trust-risk.technician-compliance` are ACTIVE | unknown: the record of 2026-11-26 does not say | create, validate, approve and activate them again ([Onboarding run on Staging](onboarding-staging-run.md)) |
+| N15 | `fulfillment.scheduling`, `fulfillment.booking-blocks`, `fulfillment.matching`, `fulfillment.eligibility-freshness`: none ACTIVE at the start | ready: retired on 2026-11-26 | phase 2 of the dispatch run makes them. **`fulfillment.scheduling` must stay ACTIVE while any offer is open** (#1019): without it no offer can be accepted |
+| N16 | `service.completion-evidence`: **none** ACTIVE | unknown | Staff B retires it, or phase 5 cannot show the refusal |
+| N17 | `service.minimum-job-price`: one ACTIVE, to see the block work; without one no minimum applies (G-SVC-006-1) | unknown | Staff A creates and validates it with body `{"scope": {}, "values": {"minimumAmountMinor": 5000, "currency": "USD", "placeholder": true}}`; Staff B approves and activates it with the reason "Placeholder: a sample minimum, not an approved amount (OD-W6-05)" |
+
+**Count these before matching is switched on** (the lead, read only)
+
+| # | Count | Expected | Why |
+| --- | --- | --- | --- |
+| N18 | offers still open although their time is over: `SELECT count(*) FROM fulfillment.job_offers WHERE state = 'OFFERED' AND expires_at < now();` | 0. Unknown today; every offer of the first run was answered or expired | before #1016 one failed request could stop the expiry of all offers. The corrected job then ends the old ones together, and with matching on each of those requests moves on at once |
+| N19 | requests that wait: `SELECT state, count(*) FROM fulfillment.service_requests WHERE state IN ('CREATED', 'MATCHING', 'OFFERING', 'MANUAL_DISPATCH') GROUP BY state;` | none in the first three | with matching on, the worker takes up **every** such request, not only J. If there are any, the lead writes them down first; staff read `listOpenDispatchExceptions` |
+| N20 | open entries of `listRefusedCompletions`, `listPendingScopeChanges` and `listUnconfirmedRejectionPaths` | write the number down | so that the new entry of this run is recognised |
+
+**Decided already:** gap G-VS-005-2b-1 below (option A, 2026-12-24), the sign-in helper for Staging (2026-12-24), and that no real photo list exists (OD-W5-08), so phase 5 uses the test value.
+
+**The next free step for the group:** N1, N3 and a date. **For the lead:** N8, then N7 and the counts.
 
 ### Two steps no screen offers
 
-Found while this sheet was written, by reading the code; both concern the forced failure of FIX-VS-005 section 8 item 4.
+Found while this sheet was written; both concern the forced failure of FIX-VS-005 section 8 item 4.
 
 - **G-VS-005-2b-1: nobody can cancel a request in the middle of the work.** `cancelServiceRequest` exists in the API, but no homeowner screen calls it (the source scans of `apps/homeowner/src/lib/booking` and `lib/tracking` name it), and the staff script refuses it. So a stranded work order cannot be made on Staging through any supported path. Options for the owner: (A) accept the server-side proof (`apps/api/src/vs-005-service-execution.integration.test.ts`, test 7) for this one leg, and let phase 5 below stand as the Staging forced failure; (B) let the staff script send this one call with the synthetic homeowner's own session; (C) build a cancel button first, as a new requirement. **Decided 2026-12-24 (a part-owner): A.** Phase 5 already ends in a recorded manual resolution, which is what the acceptance criterion asks.
-- **G-VS-005-2b-2: the refusal for a missing completion rule leaves no record when the screen is opened after the rule is gone.** The screen then hides the button, so nothing is sent. Phase 5 gets the record by opening the confirmation first and retiring the version second. This order has not been rehearsed.
+- **G-VS-005-2b-2: the refusal for a missing completion rule leaves a record only when the confirmation is already open.** Rehearsed locally on 2026-12-28, in both orders:
+
+  | Order | What happened |
+  | --- | --- |
+  | confirmation open, rule retired, "Yes, complete the work" pressed | The confirmation stays open: it did not close when the page was hidden and shown again, nor when the connection dropped and came back, nor after 20 seconds. The server refuses (422 `SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED`), the screen says "Fixora did not complete the work", the job stays `IN_PROGRESS`, and `listRefusedCompletions` has one entry, `NO_ACTIVE_VERSION` |
+  | confirmation open, rule retired, then "Check with Fixora again" pressed | The confirmation closes: "The job changed since you opened the confirmation, so it was closed and nothing was sent." Nothing was sent, so **no record is made** |
+  | rule retired first, page opened (or reloaded) after | No completion button. No record |
+
+  So the order of phase 5 works, as long as nobody reloads between rows 7 and 9.
 
 ## The run
+
+**Wait for the sentence with "Fixora confirmed it" (or "Fixora recorded it") before you leave a page.** A page left while it still says "Recording ..." may not have saved.
 
 For every row record: who, the time (UTC), what the screen or script said, and the correlation id.
 
@@ -52,7 +103,7 @@ Then, before any work: Staff A runs `listWorkOrdersForServiceRequestAsStaff`, `r
 
 | # | Do | Expected |
 | --- | --- | --- |
-| 1 | Open the job, then **Findings** | "AI hypothesis: not a finding" is shown apart from the findings |
+| 1 | Open the job, then **Findings** | the box "AI hypothesis: not a finding" is apart from the findings. No AI runs on Staging, so it may say "The AI hypothesis is not available to you." |
 | 2 | "Accept this job and start your review" | "Job accepted and your review started. Fixora confirmed it." |
 | 3 | Type a finding, "Save finding" | "Finding saved. Fixora confirmed it." |
 | 4 | Turn on **airplane mode**. Type a second finding, "Save finding" | "Kept on this device, not sent yet" |
@@ -66,12 +117,13 @@ Run phases 2 to 6 on a slow connection (the browser's 3G setting, or a weak sign
 
 | # | Who | Do | Expected |
 | --- | --- | --- | --- |
-| 1 | Technician | **Scope**: describe the work, labor `125.50`, "Confirm the scope of work", check the total, confirm | "Scope confirmed. Fixora confirmed it." |
-| 2 | Homeowner | open the scope page | "Version 1" and the words |
-| 3 | Technician | "Start work" | "Work started. Fixora confirmed it." |
-| 4 | Homeowner | open the request | "Work in progress" |
+| 1 | Technician | **Scope**: describe the work, labor `49.99`, "Confirm the scope of work", then "Yes, confirm this scope and price" | refused: "This price is too low for a job", "The lowest total Fixora accepts for a job is $50.00. Nothing was saved. ..."; the words and the amount are still there. **Only with N17 active; otherwise skip this row, or 49.99 becomes the price of the job** |
+| 2 | Technician | change the labor to `125.50`, "Confirm the scope of work", check the total, confirm | "Scope confirmed. Fixora confirmed it." |
+| 3 | Homeowner | open the scope page | "Version 1" and the words |
+| 4 | Technician | "Start work" | "Work started. Fixora confirmed it." |
+| 5 | Homeowner | open the request | "Work in progress" |
 
-The price is test data. No payment happens anywhere in this run.
+The price is test data. The price pages carry a line that the price wording is a placeholder; that is expected. No payment happens anywhere in this run: **do not open "Payment for this work"** on the Homeowner's page.
 
 ### 4. Two changes to the job (FIX-VS-006)
 
@@ -82,10 +134,12 @@ The price is test data. No payment happens anywhere in this run.
 | 1 | Technician | "Request a change to the scope": add the extra work, labor `145.50`, "Request this change and price", confirm | "Change requested. Fixora recorded it." and "Waiting for the homeowner's decision" |
 | 2 | Homeowner | open the change in **two tabs** | both show $125.50, $145.50 and "Approving this change raises the total by $20.00." |
 | 3 | Homeowner, tab 1 | "Approve the change", then "Yes, approve the change". If asked to sign in again, do so: the answer needs a recent sign-in | "Fixora recorded your approval of the change." |
-| 4 | Homeowner, tab 2 (**not** reloaded) | "Decline the change", then "Yes, decline the change" | refused as out of date; the page reads the change again; the approval stands |
+| 4 | Homeowner, tab 2 (**not** reloaded) | "Decline the change", then "Yes, decline the change" | "Nothing was recorded from this answer. The change had already been answered, perhaps by an earlier answer of yours, or it had changed."; the page then shows "Work in progress" and no buttons; the approval stands |
 | 5 | Staff A | `getWorkOrderAsStaff`, `workOrderId` | `IN_PROGRESS`: the conflict changed nothing |
 | 6 | Technician | refresh | "Approved by the homeowner", "Current scope: version 2" |
 | 7 | Technician | **Tasks**: write what was done, "Record the task" | "Task recorded. Fixora confirmed it." |
+
+Optional, with N6: before row 3 the household member opens the same page. Expected: no price and no buttons to answer.
 
 **The second change waits, then is declined.**
 
@@ -94,7 +148,7 @@ The price is test data. No payment happens anywhere in this run.
 | 8 | Technician | request a second change, labor `480` | "Waiting for the homeowner's decision" |
 | 9 | Staff A | `listPendingScopeChanges` | this work order, `AWAITING_HOMEOWNER`: the unanswered change reached a person |
 | 10 | Homeowner | "Decline the change", confirm | "Fixora recorded that you declined the change." |
-| 11 | Technician | refresh; choose to continue under the last approved scope, "Record your choice" | "A person at Fixora has not confirmed it yet" |
+| 11 | Technician | refresh; choose "Continue the work under the current approved scope", "Record your choice" | "A person at Fixora has not confirmed it yet" |
 | 12 | Staff A | `listUnconfirmedRejectionPaths` | this work order, `RESUME`, `AWAITING_PERSON` |
 | 13 | Staff A | `getWorkOrderAsStaff` for the version, then `confirmRejectionPath`, `workOrderId`, body `{"expected_version": <version>}` | 200 |
 | 14 | Technician | refresh | "Fixora confirmed it"; still version 2 |
@@ -109,26 +163,28 @@ Do **not** choose to stop the work at row 11: what then ends the technician's as
 | --- | --- | --- | --- |
 | 1 | Technician | **Parts**: record one part | "Part recorded. Fixora confirmed it." |
 | 2 | Technician | open the completion page | "Fixora has not set up what completing a job needs yet ..."; no completion button |
-| 3 | Staff A | `createPolicyVersion`, `policyName` = `service.completion-evidence`, body `{"scope": {}, "values": {"minimumBeforeCount": 0, "minimumAfterCount": 1, "minimumScopeChangeCount": 0, "minimumCompletionCount": 0}}`; then `validatePolicyVersion` | created and validated |
-| 4 | Staff B | `approvePolicyVersion`, then `activatePolicyVersion` (reason "Fixture for the FIX-VS-005 Staging run") | ACTIVE |
+| 3 | Staff A | `createPolicyVersion`, `policyName` = `service.completion-evidence`, body `{"scope": {}, "values": {"minimumBeforeCount": 0, "minimumAfterCount": 1, "minimumScopeChangeCount": 0, "minimumCompletionCount": 0}}`; then `validatePolicyVersion` | 201 `DRAFT`, then `VALIDATED`. Keep the version id and the version number of each answer |
+| 4 | Staff B | `approvePolicyVersion`, then `activatePolicyVersion` (reason "Fixture for the FIX-VS-005 Staging run") | ACTIVE. (Staff A approving their own version is refused `POLICY_APPROVAL_SEPARATION_REQUIRED`.) **Staff B stays signed in: row 8 needs a sign-in within 15 minutes** |
 | 5 | Technician | reload the completion page | "Still needed: photos of after work."; no completion button |
-| 6 | Technician | add one **After** photo of something neutral, with no person, address or document in it | "Photo attached. Fixora confirmed it." |
-| 7 | Technician | open the completion page, press "Complete the work", and **stop at the confirmation** | "Complete the work on this job?" |
+| 6 | Technician | add one **After** photo of something neutral, with no person, address or document in it | "Photo attached. Fixora confirmed it." (Needs N8; if the page says "Photo upload is not available yet.", stop here) |
+| 7 | Technician | open the completion page, press "Complete the work", and **stop at the confirmation**. Do not reload, leave the page or press "Check with Fixora again" until row 9 | "Complete the work on this job?" |
 | 8 | Staff B | `retirePolicyVersion` (reason "Forced failure of the FIX-VS-005 Staging run") | RETIRED |
-| 9 | Technician | confirm | "Fixora did not complete the work" |
+| 9 | Technician | "Yes, complete the work" | "Fixora did not complete the work", "... Nothing was completed."; the button is gone |
 | 10 | Staff A | `listRefusedCompletions` | this work order, `SERVICE_COMPLETION_CONDITIONS_UNCONFIGURED`, basis `NO_ACTIVE_VERSION`: **the failure reached a person** |
 | 11 | Staff A, Staff B | create, validate, approve and activate a **new** version, as rows 3 and 4 | ACTIVE: **the person resolved it** |
 
-If the screen withdraws the confirmation at row 9 by itself, record that, and treat the leg as not proven on Staging (G-VS-005-2b-2).
+The entry of row 10 stays on the list for good and later shows the work order as `COMPLETED`; that is expected.
+
+If the phone reloaded the page by itself between rows 7 and 9, the confirmation and the button are gone, and nothing was sent. No record exists then. Do row 11 first, then rows 7 to 10 once more; the photo is still attached. If it happens again, record it and treat this leg as not proven on Staging (G-VS-005-2b-2).
 
 ### 6. Completion, and the end of the technician's access
 
 | # | Who | Do | Expected |
 | --- | --- | --- | --- |
 | 1 | Technician | reload, "Complete the work", confirm | "Work completed. Fixora confirmed it." |
-| 2 | Homeowner | open the request, then the completed work | "The work is recorded as complete"; both findings and the part, kept apart from the AI result |
-| 3 | Technician, a minute later | open the job's findings, scope and brief again | refused; none of the customer's words are shown |
-| 4 | Technician | **My jobs** | J is gone |
+| 2 | Homeowner | open the request, then the completed work | "The work is recorded as complete"; both findings and the part, kept apart from the AI result. **Do not press "Sign off" or "Report a problem"**: they belong to a later wave |
+| 3 | Technician, a minute later | open the job's findings, scope and brief again | "The findings of this job are not available to you", "The scope of this job is not available to you", "This brief is not available to you"; none of the customer's words are shown |
+| 4 | Technician | **My jobs** | J is gone. (Jobs of the first run may still be listed) |
 
 ### 7. Closing
 
@@ -144,4 +200,55 @@ If the screen withdraws the confirmation at row 9 by itself, record that, and tr
 - **Only Staging proves these:** the worker made the work order and ended the assignment over Redis, and Commerce received `scope_change_approved` and applied nothing.
 - The gaps for later waves: no payment (Wave 6), notifications and sign-off (Wave 7).
 
-FIX-VS-005 is completed first and FIX-VS-006 second, because the second depends on the first. Each is set DONE only by the pull request that lands its run record.
+## What the session allows to be set DONE
+
+Only these two of Wave 5 are open. FIX-VS-005 first, FIX-VS-006 second, because the second depends on the first. Each is set DONE only by the pull request that lands its run record.
+
+**FIX-VS-005, technician completes a job**
+
+| Acceptance criterion | Evidence |
+| --- | --- |
+| CI run of the full journey passes | the CI run of the commit Staging ran, with `vs-005-006-service-execution.spec.ts` in it |
+| Staging run passes in both browsers | phases 2, 3, 5 and 6 with every row filled in: the Homeowner in Chrome on a computer, the Technician in Chrome on the phone; the outbox events of the list above; the airplane-mode rows |
+| Forced failure reaches the fallback and ends in a recorded manual resolution | phase 5 rows 8 to 11: the `listRefusedCompletions` entry, then Staff A's and Staff B's new version, with the audit lines. The other leg (a cancelled request) is the server-side proof, by the decision of 2026-12-24 |
+| Completion with evidence missing is refused on Staging | phase 5 row 5: the text, no completion button, the work order still `IN_PROGRESS`. **This is the screen's refusal; the server's own is proven in CI only**, because the screen sends nothing. The record must say so |
+| Completion ends the assignment and the technician's access | phase 6 rows 3 and 4, and the assignment's end read in the database |
+| The completion record lists evidence, fallback and gaps | the run record itself |
+
+**FIX-VS-006, homeowner approves or rejects a scope change**
+
+| Acceptance criterion | Evidence |
+| --- | --- |
+| CI passes for approval, rejection, stale conflict and concurrent approval | the same CI run; the concurrent approval is a server test (`apps/api/src/vs-006-scope-change.integration.test.ts`) |
+| Staging run passes in both browsers for both outcomes | phase 4, rows 1 to 7 and 8 to 14 |
+| Forced failure reaches the fallback | phase 4 row 9 (the unanswered change on Staff A's list) and rows 12 and 13 (the path a person confirms) |
+| The approval event exists with its audit record; nothing applies a payment adjustment | the `scope_change_approved` outbox row, its audit row, and the Commerce consumer's log line with nothing written |
+| The record says how the payment half of the gate is carried | one sentence in the run record (W5-C6) |
+
+Not covered: FIX-VS-010 (notifications) and every other requirement with a Staging run of its own. Nothing here allows them to be set DONE.
+
+## Changes when these merge
+
+Nothing below is on `main` at `efc856d6b`. When one merges before the session, change the named rows.
+
+| Pull request | What changes here |
+| --- | --- |
+| #1024 | A technician is no longer matched with a job of their own household. The Homeowner and the Technician must share none (asked above already) |
+| #1026 | The person who reviews the case must be independent of the Homeowner's household, else `AUTH_FORBIDDEN`; another reviewer can take a review over (dispatch run, phase 3) |
+| #959, #990 | Look, menu, notices and "My jobs" of the technician app: finished jobs are listed by month, so phase 6 row 4 needs new words |
+| #986 | Phase 5 row 5 reads "Still needed: after work photos." |
+| #989 | Each job page has a step line, and a photo is shown before it is sent: phase 5 row 6 gets one more press |
+| #991 | The placeholder line of the price pages becomes a short "(Placeholder)" |
+| #1002, #1010, #1017 | Late or unreadable answers and a replaced visit time: re-read phase 2 rows 4 to 6 and the dispatch run's phases 7 and 8 |
+| #937, #940, #944 | Offer cards, the visits page and choosing the visit time (dispatch run, phases 6 to 8) |
+| #980 | A whole request can no longer be cancelled once the technician is on the way. No row changes: there is no cancel screen either way |
+
+## Corrected on 2026-12-28
+
+- The table "Before the session" became "What is needed before the session", with the state of each item. New in it: the missing photo setting of the technician app, the pause of merging, the counts, and that the first technician cannot be used.
+- Phase 2 row 1: with no AI on Staging the AI box may be empty.
+- Phase 3: a new first row shows the minimum price at work; before, the sheet asked for the version and never tried it.
+- Phase 4 rows 4 and 11, phase 5 rows 3, 4, 7 and 9, phase 6 row 3: the exact words of the screens and answers.
+- Phase 5: the order of G-VS-005-2b-2 was rehearsed and holds; what to do if the page reloads is new.
+- Phase 6 row 2: the completed-work page now offers "Sign off" and "Report a problem"; leave them.
+- The dispatch run, phases 0 to 8: its own list is at its top.
