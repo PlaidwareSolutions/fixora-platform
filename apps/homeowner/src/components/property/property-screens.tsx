@@ -39,6 +39,7 @@ import { KeptReadPanel } from '../offline/kept-read-view';
 import { StateView } from '../state-view';
 import { Tile } from '../tile';
 import { FactHistory, FactList } from './fact-list';
+import { IdentifyEquipment } from './identify-equipment';
 import {
   EmptyTwin,
   EquipmentList,
@@ -450,6 +451,7 @@ function HistoryButton({
 interface ItemWithZone {
   readonly item: EquipmentDetailResponse;
   readonly zone: string | null;
+  readonly version: number;
   readonly archived: boolean;
 }
 
@@ -473,12 +475,14 @@ function EquipmentItemScreen({
       ]);
       if (!item.ok) return item;
       if (!property.ok) return property;
+      const { geography, version, status } = property.data;
       return {
         ...item,
         data: {
           item: item.data,
-          zone: property.data.geography.time_zone,
-          archived: property.data.status === 'ARCHIVED',
+          zone: geography.time_zone,
+          version,
+          archived: status === 'ARCHIVED',
         },
       };
     },
@@ -486,17 +490,30 @@ function EquipmentItemScreen({
   useDropOnRevoke(propertyId, state);
   return (
     <Gate state={state} retry={retry} waiting={waiting} heading="Equipment details">
-      {({ item: data, zone, archived }) => (
+      {({ item: data, zone, version, archived }) => (
         <>
           <h1>Equipment details</h1>
           <p className="lead">What is recorded for this item, and where it comes from.</p>
           <EquipmentSummary equipment={data.equipment} />
           {archived ? null : (
-            <p>
-              <Link href={ROUTES.propertyEquipmentEdit(propertyId, data.equipment.equipment_id)}>
-                Correct model and serial number
-              </Link>
-            </p>
+            <>
+              <IdentifyEquipment
+                propertyId={propertyId}
+                equipment={data.equipment}
+                version={version}
+                onSaved={retry}
+              />
+              {data.equipment.identifiers.model === null &&
+              data.equipment.identifiers.serial === null ? null : (
+                <p>
+                  <Link
+                    href={ROUTES.propertyEquipmentEdit(propertyId, data.equipment.equipment_id)}
+                  >
+                    Correct model and serial number
+                  </Link>
+                </p>
+              )}
+            </>
           )}
           {data.facts.length === 0 ? (
             <p className="notice">No facts are recorded for this item yet.</p>

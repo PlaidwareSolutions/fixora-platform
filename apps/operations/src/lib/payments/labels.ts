@@ -8,7 +8,7 @@ export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.free
   CREATED: 'Created, nothing held yet',
   AUTHORIZATION_PENDING: 'Asked to hold the card, no answer applied yet',
   AUTHORIZED: 'Held on the card, not charged',
-  AUTH_FAILED: 'The card could not be held',
+  AUTH_FAILED: 'No hold on the card, no charge recorded',
   CAPTURE_PENDING: 'Asked to charge, the outcome is not known yet',
   CAPTURED: 'Charged',
   PARTIALLY_REFUNDED: 'Charged, partly refunded',
@@ -135,12 +135,12 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   APPLY_CONFLICT: kind('A provider answer could not be applied', LOOKED),
   PROVIDER_CALL_NOT_SENT: kind(
     'A request was held back and never sent',
-    'Closing it does not send the request. If it is about a payout, open that payout: when its page offers to start a new payout request, that sends it and closes this item. The item cannot be closed while the payout is stuck. If the page offers nothing, tell the commerce lead.',
+    'Closing it does not send the request. If it is about a payout, open that payout: when its page offers to start a new payout request, that sends it and closes this item. The item cannot be closed while the payout is stuck. If the page offers nothing, tell the commerce lead. If it is about a charge that was never sent, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
   ),
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(
     'A request was held back because of the work order',
-    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
+    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first. If it is about a charge that was never sent, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

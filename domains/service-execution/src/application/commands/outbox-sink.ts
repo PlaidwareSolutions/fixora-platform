@@ -26,6 +26,8 @@ import {
   workOrderClosedEvent,
   workOrderCreatedEvent,
   workStartedEvent,
+  workCompletedInEndedVisitEvent,
+  workStoppedUnfinishedEvent,
   workTaskCompletedEvent,
 } from './service-events.js';
 
@@ -88,6 +90,10 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   'WorkOrder:cancelAfterRejection': 'WORK_ORDER_CANCELLED',
   'WorkOrder:supersedeWorkOrder': 'WORK_ORDER_CANCELLED',
   'WorkOrder:cancelAfterAssignmentEnded': 'WORK_ORDER_CANCELLED',
+  // G-FUL-002-1 step 3: no state moves; the work order's started work is over, unfinished
+  'WorkOrder:noticeStoppedWork': 'WORK_STOPPED_UNFINISHED',
+  // ... or is over, completed in the instant in which the visit was ended
+  'WorkOrder:noticeCompletedWork': 'WORK_COMPLETED_IN_ENDED_VISIT',
   'TechnicianFinding:recordTechnicianFinding': 'TECHNICIAN_FINDING_RECORDED',
   'ScopeVersion:confirmScope': NO_EVENT,
   'ScopeVersion:requestScopeChange': NO_EVENT,
@@ -211,6 +217,10 @@ async function eventOf(
       return workOrderClosedEvent(context, workOrder);
     case 'WORK_ORDER_CANCELLED':
       return workOrderCancelledEvent(context, workOrder, record.cancellationCause);
+    case 'WORK_STOPPED_UNFINISHED':
+      return workStoppedUnfinishedEvent(context, workOrder, record.assignmentEndedAt);
+    case 'WORK_COMPLETED_IN_ENDED_VISIT':
+      return workCompletedInEndedVisitEvent(context, workOrder, record.assignmentEndedAt);
     case 'SCOPE_CONFIRMED': {
       const confirmation = (await workOrders.listScopeConfirmations(tx, workOrder.id)).at(-1);
       if (confirmation === undefined) throw missing(record, 'scope confirmation');

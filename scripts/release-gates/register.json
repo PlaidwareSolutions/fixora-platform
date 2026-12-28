@@ -649,6 +649,19 @@
         {
           "file": "apps/api/src/label-reading/config.ts",
           "text": "message: 'is refused in production until the signed provider terms are recorded (OD-W2-09)',"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "if (labelPhoto && input.PUBLIC_APP_ENV === 'production') {"
+        },
+        {
+          "file": "apps/homeowner/src/lib/settings.ts",
+          "text": "throw new Error('PUBLIC_LABEL_PHOTO=on is refused in production');"
+        },
+        {
+          "file": "apps/homeowner/src/lib/public-config.ts",
+          "text": "'Whether the equipment pages offer to read a label from a photo. On only where the API reads labels; refused in production. Off: the numbers are typed.',",
+          "support": true
         }
       ],
       "settings": [
@@ -663,6 +676,10 @@
         {
           "file": "deploy/railway/production.json",
           "path": "services[fixora-api].variables.LABEL_READING_PROVIDER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[homeowner-web].variables.PUBLIC_LABEL_PHOTO"
         },
         {
           "file": "deploy/railway/production.json",
@@ -903,6 +920,14 @@
         {
           "file": "apps/homeowner/src/components/privacy/privacy-view.tsx",
           "text": "{CLOSE_COPY.body} <Placeholder status=\"not-for-release\" />"
+        },
+        {
+          "file": "apps/homeowner/src/components/label-photo/label-photo-view.tsx",
+          "text": "<p>{PHOTO_NOTE} (Placeholder)</p>"
+        },
+        {
+          "file": "apps/homeowner/src/components/label-photo/label-photo-view.tsx",
+          "text": "back on the Privacy page. (Placeholder)"
         }
       ]
     },

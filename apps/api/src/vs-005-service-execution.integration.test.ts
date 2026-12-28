@@ -1798,6 +1798,18 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
         'work_orders',
       );
     expect((await stranded()).some((r) => r.work_order_id === id)).toBe(false);
+    // the worker reads the start before the cancellation. Were the assignment already ended when it reads
+    // it, the work would be announced as stopped (the G-FUL-002-1 step 3 tests cover that order)
+    await until('the worker to read the start of the work', async () => {
+      const [read] = await sql<{ n: number }>(
+        `SELECT count(*)::int AS n FROM platform.idempotency_records r
+           JOIN platform.outbox_events o ON r.idempotency_key = o.id::text
+          WHERE r.operation = 'event-consumer:service-execution.work-started'
+            AND r.status = 'completed' AND o.aggregate_id = $1`,
+        [id],
+      );
+      return read?.n === 1;
+    });
     // the forced failure: the homeowner cancels the request during the work
     ok(
       await act(

@@ -21,6 +21,7 @@ export function loadClientSettings(
     PUBLIC_AUTH_PROVIDER: config.homeowner.PUBLIC_AUTH_PROVIDER,
     PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN: config.homeowner.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN,
     PUBLIC_STORAGE_ORIGIN: config.homeowner.PUBLIC_STORAGE_ORIGIN,
+    PUBLIC_LABEL_PHOTO: config.homeowner.PUBLIC_LABEL_PHOTO,
     SERVICE_VERSION: server.runtime.SERVICE_VERSION,
     BUILD_ID: readBuildId(),
     DEPLOYED_AT: readBuiltAt(),

@@ -29,6 +29,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'endUntakenAuthorization',
   'requestCapture',
   'confirmCapture',
+  'endUnchargedPayment',
   'completeRefund',
   'openDispute',
 ] as const);
@@ -59,6 +60,9 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('AUTHORIZATION_PENDING', 'confirmAuthorization', 'AUTHORIZED'),
     row('AUTHORIZED', 'requestCapture', 'CAPTURE_PENDING'),
     row('CAPTURE_PENDING', 'confirmCapture', 'CAPTURED'),
+    // G-COM-005-14: the hold is gone before it was charged, so nothing can be charged on it any more; as
+    // after a hold that was never made, the homeowner enters a card again (a new payment, D-13)
+    row('CAPTURE_PENDING', 'endUnchargedPayment', 'AUTH_FAILED'),
     // the branch under AUTHORIZATION_PENDING
     row('AUTHORIZATION_PENDING', 'failAuthorization', 'AUTH_FAILED'),
     // the same arrow, G-COM-002-2 (owner decision 2026-12-24): the provider clearly did not take the
@@ -101,6 +105,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   endUntakenAuthorization: Object.freeze(['AuthorizePayment', 'ReconcilePayment']),
   requestCapture: Object.freeze(['CapturePayment']),
   confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
+  endUnchargedPayment: Object.freeze(['ReconcilePayment', 'ResolveReconciliationItem']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
   openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
 } satisfies Readonly<Record<PaymentOperation, readonly string[]>>);

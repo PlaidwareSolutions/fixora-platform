@@ -63,6 +63,7 @@ import {
 import {
   DEPLOYMENT_YAML_PATH,
   LABEL_READING_REQUIRED_KEYS,
+  checkLabelPhoto,
   LIMIT_SETTINGS,
   MANIFEST_PATH,
   PLATFORM_KEYS,
@@ -2840,6 +2841,23 @@ describe('verify', () => {
       );
     });
 
+    test('the label photo is offered only where the API reads labels: off everywhere today (FIX-HO-023 D-1)', () => {
+      for (const file of ['development.json', 'staging.json', 'production.json']) {
+        const shipped = JSON.parse(readFileSync(join(repoRoot, 'deploy', 'railway', file), 'utf8'));
+        assert.equal(byName(shipped, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO, 'off', file);
+      }
+      const manifest = copy(IDS);
+      byName(manifest, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on';
+      const alone = run('verify', manifest, fakeRailway(appliedState(manifest)));
+      assert.notEqual(alone.code, 0);
+      assert.ok(
+        alone.output.includes('homeowner-web: PUBLIC_LABEL_PHOTO is on while'),
+        alone.output,
+      );
+      byName(manifest, 'fixora-api').variables.LABEL_READING_PROVIDER = 'anthropic';
+      assert.deepEqual(checkLabelPhoto(manifest), []);
+    });
+
     test('the scripted partner ships merged and off: off everywhere, its secret by name only and never in Production, and needed live in either mode (FIX-VS-012 Part 2b)', () => {
       const SWITCH = 'INTEGRATION_SCRIPTED_PARTNER';
       const KEY = 'INTEGRATION_SECRET_TEST_RECEIVER';
@@ -4023,6 +4041,11 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
         `RAILWAY_PRODUCTION ${service}`,
       ]),
     ),
+    [
+      'the label photo offered (FIX-HO-023)',
+      (m) => (byName(m, 'homeowner-web').variables.PUBLIC_LABEL_PHOTO = 'on'),
+      'RAILWAY_PRODUCTION homeowner-web',
+    ],
     [
       'diagnosis processing on',
       (m) => (byName(m, 'fixora-ai-worker').variables.DIAGNOSIS_PROCESSING = 'on'),
