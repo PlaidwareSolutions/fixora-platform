@@ -465,5 +465,5 @@ Recorded under the owner's standing delegation for specification amendments (202
 
 Recorded under the owner's standing delegation for specification amendments (2026-11-03; `docs/implementation/G-FUL-002-1-close-before-work-plan.md`). The text above is unchanged and reads together with this note. It adds no command, state, route, permission or migration.
 
-- **Section 10, Events consumed.** `SERVICE_REQUEST_CLOSED_BEFORE_WORK` (Marketplace Fulfillment, version 1), by the consumer `engagement.service-request-closed-before-work` under its own registered system actor. It makes one in-app notice of the service updates for the person who made the request. The recipient is read from Fulfillment by the request, as for the other notices.
+- **Section 10, Events consumed.** `REQUEST_CLOSED_BEFORE_WORK` (Marketplace Fulfillment, version 1), by the consumer `engagement.request-closed-before-work` under its own registered system actor. It makes one in-app notice of the service updates for the person who made the request. The recipient is read from Fulfillment by the request, as for the other notices.
 - **The wording is a template** under the same key, written and activated by staff. None is in the code, and without one no notice is made.

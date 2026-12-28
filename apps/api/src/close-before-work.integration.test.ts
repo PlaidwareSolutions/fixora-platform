@@ -363,7 +363,7 @@ describe(
       expect((await request(j.requestId)).state).toBe('CANCELLED');
       const events = await sql<{ payload: Record<string, unknown> }>(
         `SELECT payload_json AS payload FROM platform.outbox_events
-        WHERE event_type = 'fixora.marketplace_fulfillment.service_request_closed_before_work'
+        WHERE event_type = 'fixora.marketplace_fulfillment.request_closed_before_work'
           AND aggregate_id = $1`,
         [j.requestId],
       );

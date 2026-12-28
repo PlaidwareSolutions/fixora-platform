@@ -441,8 +441,8 @@ events:
   owner: marketplace-fulfillment
   version: 1
   classification: business_fact
-- constant: SERVICE_REQUEST_CLOSED_BEFORE_WORK
-  event_type: fixora.marketplace_fulfillment.service_request_closed_before_work
+- constant: REQUEST_CLOSED_BEFORE_WORK
+  event_type: fixora.marketplace_fulfillment.request_closed_before_work
   owner: marketplace-fulfillment
   version: 1
   classification: business_fact

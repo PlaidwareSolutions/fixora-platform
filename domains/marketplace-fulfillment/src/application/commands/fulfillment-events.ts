@@ -15,7 +15,7 @@ import {
   MATCHING_STARTED,
   MATCH_CANDIDATES_GENERATED,
   SERVICE_REQUESTED,
-  SERVICE_REQUEST_CLOSED_BEFORE_WORK,
+  REQUEST_CLOSED_BEFORE_WORK,
   TECHNICIAN_ARRIVED,
   TECHNICIAN_ASSIGNED,
   TECHNICIAN_EN_ROUTE,
@@ -187,16 +187,16 @@ export function manualDispatchRequiredEvent(
   );
 }
 
-/** `SERVICE_REQUEST_CLOSED_BEFORE_WORK` v1 (G-FUL-002-1, Q7a): staff closed the job; the homeowner is told. */
+/** `REQUEST_CLOSED_BEFORE_WORK` v1 (G-FUL-002-1, Q7a): staff closed the job; the homeowner is told. */
 export function serviceRequestClosedBeforeWorkEvent(
   context: EventContext,
   saved: ServiceRequest,
   reasonCode: string,
 ): OutboxEventInput {
-  requireState(saved.state, SERVICE_REQUEST_CLOSED_BEFORE_WORK, ['CANCELLED'], 'request');
+  requireState(saved.state, REQUEST_CLOSED_BEFORE_WORK, ['CANCELLED'], 'request');
   return envelope(
     context,
-    SERVICE_REQUEST_CLOSED_BEFORE_WORK,
+    REQUEST_CLOSED_BEFORE_WORK,
     { type: REQUEST, id: saved.id },
     saved.stateChangedAt,
     {

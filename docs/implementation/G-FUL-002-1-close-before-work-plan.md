@@ -22,7 +22,7 @@ Source: question Q7a of the proposal (`docs/implementation/G-FUL-002-1-staff-can
 | D-9 | Who | The permission of the takeover, two factors, no tie to the job (the same rule as for ending a visit). The close also needs a sign-in within 15 minutes. One person may record and close, as Q7a says "one independent person" | Two people |
 | D-10 | Work that has started | Refused, for every assignment the request ever had. Service Execution is asked; when it cannot answer, nothing closes | Trusting the state of the request |
 | D-11 | A request whose area is not known | Meets only a version that holds for every area. Such a request waits for a person for that very reason, so it must stay closable | Refusing it for ever |
-| D-12 | Telling the homeowner | A new event, `SERVICE_REQUEST_CLOSED_BEFORE_WORK`, and one in-app notice from it. The page of the request already says that it was cancelled and that nothing further happens | A state of its own: older clients do not know it |
+| D-12 | Telling the homeowner | A new event, `REQUEST_CLOSED_BEFORE_WORK`, and one in-app notice from it. The staff timeline of the request shows it too; its name is short because the timeline's consumer name may have 64 characters. The page of the request already says that it was cancelled and that nothing further happens | A state of its own: older clients do not know it |
 | D-13 | Two people at once | A recorded try moves the version of the request, so a close that did not see it is refused (`VERSION_CONFLICT`) | |
 
 No fee, amount, refund, hold, migration or permission.
@@ -30,7 +30,7 @@ No fee, amount, refund, hold, migration or permission.
 ## Before it helps anybody
 
 1. **A rule.** An owner decides the two numbers; staff enter them and a second person approves them (the Policies screen). Until then only "the homeowner asked" works.
-2. **The wording of the notice.** Like every notice it is a template that staff write: key `SERVICE_REQUEST_CLOSED_BEFORE_WORK`, in-app. No text is in the code. Without an active template no notice is made, and the event is kept for a person like every other one without a template.
+2. **The wording of the notice.** Like every notice it is a template that staff write: key `REQUEST_CLOSED_BEFORE_WORK`, in-app. No text is in the code. Without an active template no notice is made, and the event is kept for a person like every other one without a template.
 3. **The order of the release: `fixora-worker` before `fixora-api`,** in each environment. An older worker does not know the event, and it is not sent to it later.
 
 ## Limits

@@ -73,7 +73,7 @@ export const EVENT_OF_RECORD: Readonly<Record<string, string>> = Object.freeze({
   // FIX-FUL-008 (GAP-2): the takeover is a move into MANUAL_DISPATCH, announced like every other one
   'ServiceRequest:takeOverAssignment': 'MANUAL_DISPATCH_REQUIRED',
   // G-FUL-002-1, Q7a: Engagement tells the homeowner
-  'ServiceRequest:closeRequestBeforeWork': 'SERVICE_REQUEST_CLOSED_BEFORE_WORK',
+  'ServiceRequest:closeRequestBeforeWork': 'REQUEST_CLOSED_BEFORE_WORK',
   'JobOffer:sendOffer': 'JOB_OFFERED',
   'JobOffer:acceptOffer': 'JOB_ACCEPTED',
   'JobOffer:declineOffer': 'JOB_DECLINED',
@@ -140,7 +140,7 @@ async function eventOf(
         if (ended === undefined) throw missing(record, 'ended assignment');
         return manualDispatchRequiredEvent(context, request, reason, ended);
       }
-      case 'SERVICE_REQUEST_CLOSED_BEFORE_WORK': {
+      case 'REQUEST_CLOSED_BEFORE_WORK': {
         const decision = (await readers.decisions.listDecisions(tx, request.id)).findLast(
           (d) => d.decisionCode === 'REQUEST_CANCELLED',
         );

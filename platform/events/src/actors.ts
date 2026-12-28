@@ -1327,13 +1327,13 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
     }),
     // G-FUL-002-1, Q7a: the homeowner is told that staff closed the job (version 52, provisional until merge)
     Object.freeze({
-      key: 'engagement.service-request-closed-before-work',
+      key: 'engagement.request-closed-before-work',
       actor_id: 'cfe4c215-e946-41fe-b9dd-df4cfb47bc0f',
       kind: 'consumer',
       owner: 'engagement',
       since: 52,
       description:
-        "The Engagement consumer of SERVICE_REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one SERVICE_REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
+        "The Engagement consumer of REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs.",
     }),
   ]),
 });

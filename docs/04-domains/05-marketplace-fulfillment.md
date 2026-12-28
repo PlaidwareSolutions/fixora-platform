@@ -551,5 +551,5 @@ Recommended option, confirmed by the part-owner on 2026-12-28: once the technici
 - **Fail closed (section 17).** No version of the rule, or one marked as a placeholder in Production, closes nothing (CONTACT_RULE_NOT_SET). No number is decided. A tie to the job, work that has started for any assignment of the request, and a fact that cannot be read each refuse, with nothing written.
 - **Concurrency (section 13).** Both commands claim the request row, so a recorded try moves its version and a close that did not see it is refused.
 - **The read (section 8).** GetDispatchRequest also returns the recorded tries since the request last came to a person.
-- **Section 9, Domain Events Produced.** `SERVICE_REQUEST_CLOSED_BEFORE_WORK` version 1: the request, its state, the reason code and the instant. Engagement tells the homeowner from it.
+- **Section 9, Domain Events Produced.** `REQUEST_CLOSED_BEFORE_WORK` version 1: the request, its state, the reason code and the instant. Engagement tells the homeowner from it.
 - **Not touched.** The hold on the card, any fee, and the request's old work order.

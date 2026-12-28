@@ -132,11 +132,11 @@ describe('FIX-ENG-004: the Engagement consumers', () => {
             completed_at: '2026-11-25T12:00:00.000Z',
           }),
         };
-      case 'SERVICE_REQUEST_CLOSED_BEFORE_WORK':
+      case 'REQUEST_CLOSED_BEFORE_WORK':
         owners.set(record, recipient);
         return {
           related: record,
-          event: envelope(CONSUMED_EVENT_TYPES.SERVICE_REQUEST_CLOSED_BEFORE_WORK, {
+          event: envelope(CONSUMED_EVENT_TYPES.REQUEST_CLOSED_BEFORE_WORK, {
             service_request_id: record,
             state: 'CANCELLED',
             reason_code: 'HOMEOWNER_NOT_REACHED',

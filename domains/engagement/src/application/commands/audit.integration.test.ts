@@ -140,7 +140,7 @@ describe('FIX-ENG-005: the Engagement audit inventory and the forbidden-content 
       'APPOINTMENT_SCHEDULED',
       'SCOPE_CHANGE_REQUESTED',
       'WORK_COMPLETED',
-      'SERVICE_REQUEST_CLOSED_BEFORE_WORK',
+      'REQUEST_CLOSED_BEFORE_WORK',
       'PRIVACY_EXPORT_READY',
     ]) {
       const version = await uow(

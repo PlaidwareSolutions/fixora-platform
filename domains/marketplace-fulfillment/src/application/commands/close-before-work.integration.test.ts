@@ -28,7 +28,7 @@ const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: ro
 const PRECONDITION = 'FULFILLMENT_PRECONDITION_NOT_MET';
 const FORBIDDEN = 'FULFILLMENT_ACTOR_NOT_PERMITTED';
 const UNREADABLE = 'FULFILLMENT_PORT_UNAVAILABLE';
-const CLOSED_EVENT = 'fixora.marketplace_fulfillment.service_request_closed_before_work';
+const CLOSED_EVENT = 'fixora.marketplace_fulfillment.request_closed_before_work';
 const HOUR = 60 * 60 * 1000;
 
 describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, () => {
@@ -95,7 +95,7 @@ describe('Q7a: staff close a job before its work starts', { timeout: 120_000 }, 
   };
   const contact = (
     requestId: string,
-    outcome: string = 'NOT_REACHED',
+    outcome = 'NOT_REACHED',
     call: { channel?: unknown; staff?: string; operationId?: string; app?: App } = {},
   ) =>
     inTx((tx) =>

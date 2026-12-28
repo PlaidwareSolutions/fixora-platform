@@ -273,7 +273,7 @@ export const TIMELINE_SOURCES: readonly TimelineSource[] = Object.freeze([
   ),
   source(
     'marketplace-fulfillment',
-    'fixora.marketplace_fulfillment.service_request_closed_before_work',
+    'fixora.marketplace_fulfillment.request_closed_before_work',
     [1],
     ['service_request_id'],
   ),

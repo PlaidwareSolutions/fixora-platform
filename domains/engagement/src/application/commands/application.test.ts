@@ -39,7 +39,7 @@ describe('the catalogue (D-3; OD-W7-18 option A)', () => {
       ['APPOINTMENT_SCHEDULED', 'service_updates', 'APPOINTMENT'],
       ['SCOPE_CHANGE_REQUESTED', 'service_updates', 'WORK_ORDER'],
       ['WORK_COMPLETED', 'service_updates', 'WORK_ORDER'],
-      ['SERVICE_REQUEST_CLOSED_BEFORE_WORK', 'service_updates', 'SERVICE_REQUEST'],
+      ['REQUEST_CLOSED_BEFORE_WORK', 'service_updates', 'SERVICE_REQUEST'],
       ['PRIVACY_EXPORT_READY', 'account_notices', 'PRIVACY_EXPORT'],
     ]);
     for (const entry of NOTIFICATION_CATALOGUE) {

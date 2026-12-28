@@ -1046,14 +1046,14 @@
       "retention_class": "delivered-outbox-event"
     },
     {
-      "constant": "SERVICE_REQUEST_CLOSED_BEFORE_WORK",
-      "event_type": "fixora.marketplace_fulfillment.service_request_closed_before_work",
+      "constant": "REQUEST_CLOSED_BEFORE_WORK",
+      "event_type": "fixora.marketplace_fulfillment.request_closed_before_work",
       "owner": "marketplace-fulfillment",
       "version": 1,
       "classification": "business_fact",
       "status": "registered",
-      "payload_schema": "marketplace-fulfillment/service_request_closed_before_work.v1.schema.json",
-      "examples": "marketplace-fulfillment/service_request_closed_before_work.v1.examples.json",
+      "payload_schema": "marketplace-fulfillment/request_closed_before_work.v1.schema.json",
+      "examples": "marketplace-fulfillment/request_closed_before_work.v1.examples.json",
       "pii_classification": "INTERNAL",
       "retention_class": "delivered-outbox-event"
     },

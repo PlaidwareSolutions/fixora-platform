@@ -1098,12 +1098,12 @@
       "description": "The Operations case intake of WORK_COMPLETED_IN_ENDED_VISIT v1 (Service Execution) (G-FUL-002-1 step 3, D-9): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order (specification section 5, Part A1). It moves no work order and touches no payment."
     },
     {
-      "key": "engagement.service-request-closed-before-work",
+      "key": "engagement.request-closed-before-work",
       "actor_id": "cfe4c215-e946-41fe-b9dd-df4cfb47bc0f",
       "kind": "consumer",
       "owner": "engagement",
       "since": 52,
-      "description": "The Engagement consumer of SERVICE_REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one SERVICE_REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
+      "description": "The Engagement consumer of REQUEST_CLOSED_BEFORE_WORK (G-FUL-002-1, Q7a; FIX-ENG-004 plan section 4, ADR-0012 R4): creates and queues one REQUEST_CLOSED_BEFORE_WORK in-app notice for the record's own person, only when Customer & Identity says that person can read in-app notices; writes only engagement rows, its audit rows and the outbox events of the commands it runs."
     }
   ]
 }

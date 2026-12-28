@@ -49,7 +49,7 @@ describe('FIX-FUL-001 public contract surface', () => {
       'TECHNICIAN_EN_ROUTE',
       'TECHNICIAN_ARRIVED',
       'MANUAL_DISPATCH_REQUIRED',
-      'SERVICE_REQUEST_CLOSED_BEFORE_WORK',
+      'REQUEST_CLOSED_BEFORE_WORK',
     ]);
     for (const event of events.FULFILLMENT_EVENTS) {
       expect(event.eventType).toBe(

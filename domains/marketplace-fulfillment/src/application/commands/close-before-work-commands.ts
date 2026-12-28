@@ -54,7 +54,7 @@ import { loadRequest } from './takeover-commands.js';
  * there first by the takeover or by the ending of the visit, so there is one way to end a visit and no
  * visit or assignment is open here. Every check that cannot be made refuses, with nothing written: no
  * version of the rule, a person with a tie to the job, work that has started or cannot be read. No fee,
- * payment or hold is touched. The homeowner is told by `SERVICE_REQUEST_CLOSED_BEFORE_WORK`.
+ * payment or hold is touched. The homeowner is told by `REQUEST_CLOSED_BEFORE_WORK`.
  *
  * Each record moves the version of the request, so a talk recorded meanwhile refuses a close that did
  * not see it (`VERSION_CONFLICT`).

@@ -2,7 +2,7 @@
  * @fixora/domain-marketplace-fulfillment - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
  * The canonical events Marketplace Fulfillment publishes (fourteen by FIX-FUL-004, decisions D-1 to D-6,
- * and `SERVICE_REQUEST_CLOSED_BEFORE_WORK` by G-FUL-002-1, Q7a):
+ * and `REQUEST_CLOSED_BEFORE_WORK` by G-FUL-002-1, Q7a):
  * their identities, producer and aggregate types, and the TypeScript shapes of their registered
  * payloads, which live in `@fixora/event-types` and are re-exported here so both paths agree. The
  * machine-readable contracts are `contracts/events/marketplace-fulfillment/*.v1.schema.json`,
@@ -65,7 +65,7 @@ export const APPOINTMENT_CANCELLED = identity('APPOINTMENT_CANCELLED');
 export const TECHNICIAN_EN_ROUTE = identity('TECHNICIAN_EN_ROUTE');
 export const TECHNICIAN_ARRIVED = identity('TECHNICIAN_ARRIVED');
 export const MANUAL_DISPATCH_REQUIRED = identity('MANUAL_DISPATCH_REQUIRED');
-export const SERVICE_REQUEST_CLOSED_BEFORE_WORK = identity('SERVICE_REQUEST_CLOSED_BEFORE_WORK');
+export const REQUEST_CLOSED_BEFORE_WORK = identity('REQUEST_CLOSED_BEFORE_WORK');
 
 /** The events of specification section 9, in its order. */
 export const FULFILLMENT_EVENTS: readonly FulfillmentEventIdentity[] = Object.freeze([
@@ -83,7 +83,7 @@ export const FULFILLMENT_EVENTS: readonly FulfillmentEventIdentity[] = Object.fr
   TECHNICIAN_EN_ROUTE,
   TECHNICIAN_ARRIVED,
   MANUAL_DISPATCH_REQUIRED,
-  SERVICE_REQUEST_CLOSED_BEFORE_WORK,
+  REQUEST_CLOSED_BEFORE_WORK,
 ]);
 
 /** The `producer` and registry owner of every Fulfillment event. */
