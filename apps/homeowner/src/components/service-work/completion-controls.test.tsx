@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTION_WORDS,
   PROBLEM_WORDS,
+  SIGNOFF_INTERIM_LABEL,
   SIGNOFF_WORDS,
 } from '../../lib/service-work/completion-actions';
 import {
@@ -67,12 +68,12 @@ describe('FIX-HO-014 H-6: the sign-off control', () => {
     const off = renderToStaticMarkup(<SignoffSection {...signoff({ offered: false })} />);
     expect(off).toContain(SIGNOFF_WORDS.notOffered);
     expect(off).toContain('data-testid="completion-support"');
-    expect(off).not.toMatch(/<button|completion-signoff-statement|Placeholder/);
+    expect(off).not.toMatch(/<button|completion-signoff-statement|INTERIM/);
     const on = renderToStaticMarkup(<SignoffSection {...signoff()} />);
     expect(on).toContain('data-testid="completion-signoff-choose"');
-    expect(on).toContain(PLACEHOLDER);
+    expect(on).toContain(SIGNOFF_INTERIM_LABEL);
     expect(on).toContain(SIGNOFF_WORDS.statement);
-    expect(on).toContain('data-testid="completion-signoff-interim"');
+    expect(on).toContain('role="note"');
   });
 
   it('the first tap opens the in-place confirm state and sends nothing; the confirm sends; Go back sends nothing', () => {
@@ -101,7 +102,7 @@ describe('FIX-HO-014 H-6: the sign-off control', () => {
     expect(html).toContain(`id="${IDS.signoffConfirm}"`);
     expect(html).toContain('tabindex="-1"');
     expect(html).toContain(SIGNOFF_WORDS.confirmText);
-    expect(html).toContain(PLACEHOLDER);
+    expect(html).toContain(SIGNOFF_INTERIM_LABEL);
   });
 
   it('every control is disabled while a send is in flight', () => {

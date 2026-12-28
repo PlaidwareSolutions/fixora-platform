@@ -799,8 +799,7 @@
         },
         {
           "file": "apps/homeowner/src/components/service-work/completion-controls.tsx",
-          "text": "<Placeholder status=\"not-for-release\" testId=\"completion-signoff-interim\" />",
-          "count": 2
+          "text": "<p role=\"note\" data-status=\"not-for-release\" data-testid=\"completion-signoff-interim\">"
         },
         {
           "file": "apps/homeowner/src/components/service-work/completion-controls.tsx",
@@ -827,7 +826,11 @@
         },
         {
           "file": "apps/homeowner/src/components/records/records-view.tsx",
-          "text": "{RECORD_WORDS.interimNote} <Placeholder status=\"not-for-release\" testId=\"records-interim\" />"
+          "text": "<p className=\"help\" role=\"note\" data-status=\"not-for-release\" data-testid=\"records-interim\">"
+        },
+        {
+          "file": "apps/homeowner/src/lib/records/words.ts",
+          "text": "export const INTERIM_LABEL = 'INTERIM — pending counsel review';"
         }
       ]
     },
@@ -841,15 +844,19 @@
       "code": [
         {
           "file": "apps/homeowner/src/lib/onboarding-property/waitlist-copy.ts",
-          "text": "export const WAITLIST_CONSENT_VERSION = 'waitlist-consent-placeholder-0-not-for-release';"
+          "text": "export const WAITLIST_CONSENT_VERSION = 'waitlist-consent-placeholder-1-not-for-release';"
+        },
+        {
+          "file": "apps/homeowner/src/lib/privacy/copy.ts",
+          "text": "wording_set_id: 'privacy-placeholder-not-for-release',"
         },
         {
           "file": "apps/homeowner/src/lib/onboarding.ts",
-          "text": "version: 'placeholder-0-not-for-release',"
+          "text": "version: 'placeholder-1-not-for-release',"
         },
         {
           "file": "apps/homeowner/src/app/onboarding/terms/page.tsx",
-          "text": "final agreement. <Placeholder status=\"not-for-release\" />"
+          "text": "{TERMS_DRAFT} <Placeholder status=\"not-for-release\" />"
         },
         {
           "file": "apps/homeowner/src/app/page.tsx",

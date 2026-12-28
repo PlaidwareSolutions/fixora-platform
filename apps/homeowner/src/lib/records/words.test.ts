@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { FORBIDDEN, NOT_OWN } from './wording-scan.test-support';
-import { RECORD_WORDS } from './words';
+import { INTERIM_LABEL, RECORD_WORDS } from './words';
 
 const all = Object.values(RECORD_WORDS);
 
 describe('FIX-HO-016 D-3: the approved wording list', () => {
+  it('carries the founder round 16 interim label exactly', () => {
+    expect(INTERIM_LABEL).toBe('INTERIM — pending counsel review');
+  });
+
   it('holds no coverage, claim, insurance, expiry, due, reminder or guarantee word (AC-1)', () => {
-    for (const text of all) {
+    for (const text of [...all, INTERIM_LABEL]) {
       for (const pattern of FORBIDDEN)
         expect(pattern.test(text), `${text}: ${String(pattern)}`).toBe(false);
     }
