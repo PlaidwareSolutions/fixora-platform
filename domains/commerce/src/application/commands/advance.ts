@@ -45,6 +45,7 @@ import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-at
 import { earlierRequestInTheWay } from './earlier-requests.js';
 import {
   AWAITS_PERSON,
+  isPendingItem,
   isStepRecorded,
   itemsAboutRequest,
   providerReadStanding,
@@ -53,11 +54,13 @@ import {
 } from './provider-record.js';
 import {
   countFailedRefundAgain,
+  failCountedRefundAgain,
   noDisputeOfRefund,
   refundsFitTheCharge,
   replacedRefundsStillFailed,
   triedRefundWaits,
 } from './refund-attempts.js';
+import { refundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
   handOver,
@@ -1221,12 +1224,27 @@ export function intentStillOpen(
   };
 }
 
+/** Why a refund is not sent: the fixed codes of its audit row. */
+export type RefundBlock =
+  /** A dispute of the payment was reported. */
+  | 'DISPUTE'
+  /** The refund it replaces is not known to have failed any more. */
+  | 'REPLACED_REFUND_IN_DOUBT'
+  /** With the other refunds it would give back more than was charged. */
+  | 'EXCEEDS_CHARGE'
+  /** A person dealt with news about another refund after this one was asked for. */
+  | 'NEWS_SINCE_ASKED';
+
 /**
  * A refund that must not be sent any more: since the staff member asked, something said that an earlier
  * one was paid (FIX-COM-005, plan F-8; G-COM-002-23), or that the payment is disputed (G-COM-002-26).
  */
 export class RefundRetryBlocked extends Error {
-  constructor(readonly by: 'EARLIER_REFUND' | 'DISPUTE' = 'EARLIER_REFUND') {
+  constructor(
+    readonly by: RefundBlock,
+    /** The request of the other refund that the news was about. */
+    readonly aboutOperationId: string | null = null,
+  ) {
     super('advance: the money may already have gone back, so this refund may not be sent');
     this.name = 'RefundRetryBlocked';
   }
@@ -1451,6 +1469,8 @@ async function onReadKept(
       operation_id: operationId,
       refund_id: intent.refundId,
       provider_read: read.finding,
+      // what it showed when that proves nothing: paid otherwise, still pending, or not readable
+      provider_showed: read.showed,
       provider_read_id: read.readId,
     },
   });
@@ -1458,7 +1478,16 @@ async function onReadKept(
     const told = await tellOfUnclearHold(runtime, tx, intent, actor, read.readId);
     if (told !== undefined) return told;
   }
-  if (read.finding !== 'SUCCEEDED') {
+  // a refund shown as paid for another amount or under another name, as still pending, or in an answer
+  // nobody can read: nothing can be confirmed from it, and a person is told
+  const showed = intent.providerOperation === 'refund' ? read.showed : null;
+  if (
+    read.finding === 'DECLINED' &&
+    (await failCountedRefundAgain(runtime, tx, intent, read.readId))
+  ) {
+    await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'FAILED');
+  }
+  if (read.finding !== 'SUCCEEDED' && showed === null) {
     return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
   }
   // recorded meanwhile, by a colleague or a report: nothing is left to confirm
@@ -1466,21 +1495,51 @@ async function onReadKept(
     return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
   }
   await runtime.payments.lockPayment(tx, intent.paymentId);
-  // a refund that another one replaced counts again, as after a report that it was paid
-  await countFailedRefundAgain(runtime, tx, intent);
-  // an item that only says "declined" or "unknown" tells nobody that the provider shows it done
+  // a refund that another one replaced counts again when the record says that money went back, as after
+  // a report that it was paid. An answer that says neither leaves it as the provider first answered: it
+  // would count for good, and the homeowner could not get what is still owed. The open item holds every
+  // other refund meanwhile
+  if (read.finding === 'SUCCEEDED' || showed === 'PAID_OTHERWISE') {
+    if (await countFailedRefundAgain(runtime, tx, intent)) {
+      await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'REQUESTED');
+    }
+  }
+  // an item that only says "declined" or "unknown" tells nobody that the provider shows it done. One
+  // still pending needs an item of its own: it stays open until the provider's record is clear
+  const pending = showed === 'PENDING';
   const open = (await itemsAboutRequest(runtime, tx, intent)).find(
-    (i) => i.status === 'OPEN' && AWAITS_PERSON.has(i.kind),
+    (i) => i.status === 'OPEN' && (pending ? isPendingItem(intent, i) : AWAITS_PERSON.has(i.kind)),
   );
+  const kind =
+    read.finding === 'SUCCEEDED' || pending ? 'CONFIRMATION_REQUIRED' : 'PROVIDER_ANSWER_CONFLICT';
   return Object.freeze({
     kind: 'RECONCILIATION' as const,
-    reconciliationKind: 'CONFIRMATION_REQUIRED' as const,
+    reconciliationKind: kind,
     reconciliationItemId:
-      open?.id ??
-      (await openUnlinkedItem(runtime, tx, intent, 'CONFIRMATION_REQUIRED', {
-        actor,
-      })),
+      open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
     resolved: true,
+  });
+}
+
+/** G-COM-002-23: a read made a refund count again, or fail again; the record says which read. */
+async function auditRefundChanged(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  readId: string,
+  status: 'REQUESTED' | 'FAILED',
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.refund.changed-by-read',
+    resource: { type: 'payment', id: intent.paymentId },
+    after: {
+      operation_id: intent.operationId,
+      refund_id: intent.refundId,
+      refund_status: status,
+      provider_read_id: readId,
+    },
   });
 }
 
@@ -1571,10 +1630,14 @@ async function advanceInContext(
           throw new RefundRetryBlocked('DISPUTE');
         }
         if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
-          throw new RefundRetryBlocked();
+          throw new RefundRetryBlocked('REPLACED_REFUND_IN_DOUBT');
         }
-        if (!(await refundsFitTheCharge(runtime, tx, operationId))) throw new RefundRetryBlocked();
+        if (!(await refundsFitTheCharge(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked('EXCEEDS_CHARGE');
+        }
         await withholdBehindEarlierRequest(runtime, tx, operationId);
+        const about = await refundNewsSinceAsked(runtime, tx, operationId);
+        if (about !== undefined) throw new RefundRetryBlocked('NEWS_SINCE_ASKED', about);
       },
     }).catch((error: unknown) =>
       error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked
@@ -1595,6 +1658,19 @@ async function advanceInContext(
           sent instanceof RefundRetryBlocked &&
           sent.by === 'DISPUTE' &&
           (await triedRefundWaits(runtime, tx, intent));
+        if (sent instanceof RefundRetryBlocked && !waits) {
+          await runtime.audit(tx, {
+            actor: { type: run.actor.type, id: run.actor.id },
+            action: 'payment.refund.not-sent',
+            resource: { type: 'payment', id: intent.paymentId },
+            after: {
+              operation_id: operationId,
+              refund_id: intent.refundId,
+              reason_code: sent.by,
+              about_operation_id: sent.aboutOperationId,
+            },
+          });
+        }
         return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
           resolve: !waits,
           actor: run.actor,

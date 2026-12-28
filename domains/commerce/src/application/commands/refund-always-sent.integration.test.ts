@@ -19,6 +19,7 @@ import {
   createScriptedPaymentProvider,
   scriptedFailure,
   paymentWebhookData,
+  recordTestWebhookReceipt,
   succeed,
   verifiedPaymentWebhook,
 } from '@fixora/platform-payments/testing';
@@ -221,8 +222,9 @@ describe('G-COM-002-23: a refund is always sent', () => {
     beforeCommit: () => Promise<void> = () => Promise.resolve(),
     providerReference = `re_${randomUUID().slice(0, 12)}`,
   ): Promise<void> {
+    const eventId = `evt_${randomUUID()}`;
     const verified = await verifiedPaymentWebhook(
-      `evt_${randomUUID()}`,
+      eventId,
       paymentWebhookData({
         subject: 'REFUND',
         outcome,
@@ -233,6 +235,8 @@ describe('G-COM-002-23: a refund is always sent', () => {
       }),
     );
     await inTx(async (tx) => {
+      // the sweep joins a report only through its receipt
+      await recordTestWebhookReceipt(tx, fake.providers.provider, eventId);
       await app.providerWebhooks.record(
         tx,
         await readPaymentWebhook(tx, verified, fake.providers.provider),
@@ -417,6 +421,25 @@ describe('G-COM-002-23: a refund is always sent', () => {
         });
         expect(fake.scripts.refund.callCount).toBe(before);
         fake.scripts.refund.reset(); // the answer the second one never asked for
+        // a report that joined no call waits for the sweep, which tells a person: until then, nothing
+        await app.jobs.reconcileProviderFacts({
+          now: new Date(world.now.getTime() + 7_200_000),
+          factBatch: 1000,
+        });
+        for (const { id: itemId, version } of await rows<{ id: string; version: number }>(
+          `SELECT id, version FROM commerce.reconciliation_items
+            WHERE payment_id IS NULL AND status = 'OPEN'`,
+          [],
+        )) {
+          await inTx((tx) =>
+            app.commands.resolveUnmatchedReconciliationItem(tx, {
+              actor: person(STAFF),
+              reconciliationItemId: itemId,
+              reason: 'looked at it',
+              expectedVersion: version,
+            }),
+          );
+        }
         // the reported one counts, the one that was not sent does not
         expect(await appRejection(refund(id, 551))).toMatchObject(exceeds);
         expect(await send(id, 550, 're_3')).toMatchObject({ kind: 'APPLIED' });
