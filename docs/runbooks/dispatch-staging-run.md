@@ -98,6 +98,8 @@ Every number in the `fulfillment.scheduling`, `fulfillment.matching` and `fulfil
 
 **`fulfillment.scheduling`** (owner `marketplace-fulfillment`; with no active version every booking is refused `FULFILLMENT_BOOKING_POLICY_UNAVAILABLE`, and so is accepting an offer that is already open)
 
+**Before deploying the change that asks this version at offer and acceptance too:** Staff A runs `listPolicies`. With an active `fulfillment.scheduling` version nothing needs to be done. With none, bookings were already refused; an open offer cannot be accepted and lapses at its expiry, and a request that is being offered goes to a person with the reason `NO_ACTIVE_POLICY`. Activate the version first if open offers are to be kept. An offer accepted before the change keeps its assignment.
+
 | Field | Value |
 | --- | --- |
 | Scope | `{}` (global; the request's own geography resolves to it, as in Part 1) |
