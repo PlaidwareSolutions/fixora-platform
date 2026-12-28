@@ -47,7 +47,11 @@ export function BookingEntryView({
           <ul className="entries">
             {read.requests.map((request, index) => (
               <li key={request.id}>
-                <Link href={ROUTES.diagnoseRequest(request.id)} data-testid="booking-request-link">
+                <Link
+                  className="in-text"
+                  href={ROUTES.diagnoseRequest(request.id)}
+                  data-testid="booking-request-link"
+                >
                   Request {read.requests.length - index}
                 </Link>
                 : {STATE_WORDS[outcomeOf(request.state)]}

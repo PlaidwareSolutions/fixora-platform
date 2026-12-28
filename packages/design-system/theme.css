@@ -170,7 +170,8 @@ header.shell li > button {
   font-weight: 700;
   text-decoration: none;
 }
-header.shell li > a:hover,
+/* the entry of this page is filled with the accent: pointed at, its words keep their own colour */
+header.shell li > a:where(:not([aria-current='page'])):hover,
 header.shell li > button:hover {
   color: var(--accent);
 }
@@ -395,8 +396,14 @@ input[type='checkbox'] {
       0 0 0 0.375rem #3f625b,
       0 5px 12px rgb(1 57 50 / 0.4);
   }
+  /* pointed at, or just tapped on a phone: the accent of the header would be dark on the dark bar */
+  .has-dock header.shell li.dock > a:hover {
+    color: #9cffe2;
+  }
+  /* inside the link: around it the ring lay under the next link and on the page below the bar */
   .has-dock li.dock > a:focus-visible {
     outline-color: #9cffe2;
+    outline-offset: -4px;
     border-radius: 1rem;
   }
 }
@@ -552,8 +559,9 @@ main > section > dl {
   background: var(--card);
   box-shadow: var(--card-shadow);
 }
-/* a link alone in its paragraph is a quiet pill; alone in its list item, a glass row with an arrow */
-main p > a:only-child:not(.button) {
+/* a link that is alone in its paragraph but stands inside a sentence says `in-text` and stays words.
+   A link alone in its paragraph is a quiet pill; alone in its list item, a glass row with an arrow */
+main p > a:only-child:not(.button, .in-text) {
   padding: 0 1.125rem;
   border: 1px solid var(--card-line);
   border-radius: 999px;
@@ -561,11 +569,11 @@ main p > a:only-child:not(.button) {
   color: var(--quiet-text);
   text-decoration: none;
 }
-main ul:has(> li > a:only-child) {
+main ul:has(> li > a:only-child:where(:not(.in-text))) {
   padding: 0;
   list-style: none;
 }
-main li > a:only-child {
+main li > a:only-child:where(:not(.in-text)) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -581,7 +589,7 @@ main li > a:only-child {
   color: var(--text);
   text-decoration: none;
 }
-main li > a:only-child::after {
+main li > a:only-child:where(:not(.in-text))::after {
   content: '';
   flex: none;
   width: 0.5rem;

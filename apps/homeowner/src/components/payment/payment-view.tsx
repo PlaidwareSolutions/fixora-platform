@@ -38,9 +38,14 @@ export function DraftWording() {
   );
 }
 
-function Support() {
+/** `inText`: it stands beside words, so it flows with them (FIX-HO-020). */
+function Support({ inText = false }: { readonly inText?: boolean }) {
   return (
-    <Link href={ROUTES.support} data-testid="payment-support">
+    <Link
+      {...(inText ? { className: 'in-text' } : {})}
+      href={ROUTES.support}
+      data-testid="payment-support"
+    >
       Fixora support can help
     </Link>
   );
@@ -323,7 +328,7 @@ export function NoticeView({ notice }: { readonly notice: Notice }) {
           notice.kind === 'refused' ||
           notice.kind === 'entry_unavailable' ||
           notice.kind === 'unsettled' ? (
-            <Support />
+            <Support inText />
           ) : null}
         </p>
       )}
