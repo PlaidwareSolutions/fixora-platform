@@ -1068,7 +1068,10 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **While the news is open** no other refund of the payment is asked for or sent. A report counts as soon as it is recorded, also before the scheduled check has looked at it.
 - **Once a person dealt with it,** a refund that was asked for before is not sent: its request is closed and a person gets `PROVIDER_CALL_NOT_SENT`. Staff ask for it again if it is still meant. One asked for afterwards is sent.
 - **The same when the first refund was recorded as paid** by a confirmed read (G-COM-005-13).
-- **A read that shows the refund** as paid for another amount, under another reference, or as still pending opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before.
+- **The same when a refund recorded as paid** is later reported for another amount.
+- **A read that shows the refund** as paid for another amount or under another reference, or an answer that cannot be read, opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before. Only money shown as gone back makes a refund that was sent again count once more; a later read that shows it as not paid undoes that.
+- **A read that shows the refund as still pending** opens a `CONFIRMATION_REQUIRED` item. No other refund of the payment is asked for or sent, and the item cannot be closed (`CONFIRMATION_WAITING`), until a read shows the refund as paid (it is confirmed) or as not paid.
+- **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids.
 
 # Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)
 

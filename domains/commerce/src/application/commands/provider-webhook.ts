@@ -400,7 +400,11 @@ export async function recordProviderWebhook(
   return runWithContext({ correlation_id: runtime.newId() }, run);
 }
 
-/** The request of a held report that names only the provider's refund, when a report joined the two. */
+/**
+ * The request of a held report that names only the provider's refund: an earlier report joined the two,
+ * or the call's own answer named that refund. The same two places `referencesOfCall` and the reads of
+ * the reports look in, so the claim sees this report or comes before it.
+ */
 async function requestOfHeldRefund(
   runtime: CommerceRuntime,
   tx: Transaction,
@@ -409,7 +413,11 @@ async function requestOfHeldRefund(
 ): Promise<string | null> {
   if (ask.kind !== 'HELD' || subject !== 'REFUND' || providerReference === null) return null;
   const input = { provider, providerReference };
-  return (await runtime.providerEvents.findRefundRequestOfReference(tx, input)) ?? null;
+  return (
+    (await runtime.providerEvents.findRefundRequestOfReference(tx, input)) ??
+    (await findCallOfAnswer(tx, { ...input, operation: 'refund' })) ??
+    null
+  );
 }
 
 async function record(
