@@ -175,6 +175,7 @@ export function grantEntitlement(
     ecosystemRefusalOf,
     refusedWith('ECOSYSTEM_WRITE_CONFLICT'),
     `${PARTNERS_SCOPE}:grant:${partnerId}`,
+    entitlementKey,
     body,
     (intent) =>
       deps.api.call('grantPartnerEntitlementV2', { params: { partnerId }, body, ...keyed(intent) }),

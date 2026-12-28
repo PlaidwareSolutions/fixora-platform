@@ -143,14 +143,18 @@ const submit = <T>(
   send: (intent: Intent) => Promise<ApiResult<T>>,
 ): Promise<DispatchResult<T>> => submitCommand(deps, scope, body, send, dispatchRefusalOf);
 
-/** One of the steps the server takes only from the state it needs, so a second run is refused. */
+/**
+ * One of the steps the server takes only from the state it needs, so a second run is refused. `about`
+ * is what it asks for beyond the request and the step, which `scope` names.
+ */
 const step = <T>(
   deps: DispatchDeps,
   scope: string,
+  about: unknown,
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
 ): Promise<DispatchResult<T>> =>
-  repeatable(deps.drafts, { scope, body }, send, (watched) => submit(deps, scope, body, watched));
+  repeatable(deps.drafts, { scope, about }, send, (watched) => submit(deps, scope, body, watched));
 
 export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,
@@ -166,7 +170,7 @@ export function startMatching(
   requestId: string,
 ): Promise<DispatchResult<ServiceRequestCommandResponse>> {
   const body = emptyBody();
-  return step(deps, `${scope}:start-matching`, body, (intent) =>
+  return step(deps, `${scope}:start-matching`, null, body, (intent) =>
     deps.api.call('startMatching', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -177,7 +181,7 @@ export function generateCandidates(
   requestId: string,
 ): Promise<DispatchResult<MatchingResponse>> {
   const body = emptyBody();
-  return step(deps, `${scope}:generate-candidates`, body, (intent) =>
+  return step(deps, `${scope}:generate-candidates`, null, body, (intent) =>
     deps.api.call('generateMatchCandidates', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -206,7 +210,7 @@ export function escalate(
   reasonCode: string,
 ): Promise<DispatchResult<ServiceRequestCommandResponse>> {
   const body = escalateBody(reasonCode);
-  return step(deps, `${scope}:escalate`, body, (intent) =>
+  return step(deps, `${scope}:escalate`, null, body, (intent) =>
     deps.api.call('escalateManualDispatch', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -218,7 +222,7 @@ export function assignTechnician(
   technicianId: string,
 ): Promise<DispatchResult<AssignTechnicianResponse>> {
   const body = assignBody(technicianId);
-  return step(deps, `${scope}:assign`, body, (intent) =>
+  return step(deps, `${scope}:assign`, technicianId, body, (intent) =>
     deps.api.call('assignTechnician', { params: { requestId }, body, ...keyed(intent) }),
   );
 }

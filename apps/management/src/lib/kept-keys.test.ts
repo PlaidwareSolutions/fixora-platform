@@ -176,6 +176,73 @@ describe.each([
   });
 });
 
+/** The mark of an unclear try: about the same thing whatever the reason or the version, else none. */
+const OTHER_SET = { model_version_id: OTHER, prompt_version_id: ID, rule_version_id: ID };
+const SET = { ...OTHER_SET, model_version_id: ID };
+const role = (role_key: string, reason: string) =>
+  ({ role_key, scope: { type: 'platform' }, reason }) as const;
+const change = (enabled: boolean) => ({ kind: 'change', rules: [{ enabled }] }) as never;
+type Send = (deps: CommandDeps) => Promise<{ ok: boolean; refusal?: { earlierUnknown?: true } }>;
+const ABOUT: readonly (readonly [string, Send, Send, Send])[] = [
+  [
+    'a role',
+    (d) => assignRole(d, ID, role('homeowner', 'r')),
+    (d) => assignRole(d, ID, role('homeowner', 'reworded')),
+    (d) => assignRole(d, ID, role('technician', 'r')),
+  ],
+  [
+    'a proposed role',
+    (d) => proposeChange(d, { kind: 'assign', userId: ID, roleKey: 'ops_agent' }, 'r'),
+    (d) => proposeChange(d, { kind: 'assign', userId: ID, roleKey: 'ops_agent' }, 'reworded'),
+    (d) => proposeChange(d, { kind: 'assign', userId: ID, roleKey: 'management' }, 'r'),
+  ],
+  [
+    'a switch',
+    (d) => proposeRollout(d, 'a-flag', 2, change(true), 'r'),
+    (d) => proposeRollout(d, 'a-flag', 3, change(true), 'reworded'),
+    (d) => proposeRollout(d, 'a-flag', 2, change(false), 'r'),
+  ],
+  [
+    'a switch put back to the version before',
+    (d) => proposeRollout(d, 'a-flag', 2, { kind: 'rollback' }, 'r'),
+    (d) => proposeRollout(d, 'a-flag', 2, { kind: 'rollback' }, 'reworded'),
+    (d) => proposeRollout(d, 'a-flag', 3, { kind: 'rollback' }, 'r'),
+  ],
+  [
+    'an AI set',
+    (d) => proposeAiRollout(d, ID, { kind: 'rollout', set: SET, evidenceReference: 'e' }, 'r'),
+    (d) => proposeAiRollout(d, OTHER, { kind: 'rollout', set: SET, evidenceReference: 'f' }, 's'),
+    (d) =>
+      proposeAiRollout(d, ID, { kind: 'rollout', set: OTHER_SET, evidenceReference: 'e' }, 'r'),
+  ],
+  [
+    'an AI rollback',
+    (d) => proposeAiRollout(d, ID, { kind: 'rollback', toRolloutId: ID }, 'r'),
+    (d) => proposeAiRollout(d, OTHER, { kind: 'rollback', toRolloutId: ID }, 'reworded'),
+    (d) => proposeAiRollout(d, ID, { kind: 'rollback', toRolloutId: OTHER }, 'r'),
+  ],
+  [
+    'an entitlement',
+    (d) => grantEntitlement(d, ID, 'WEBHOOK_TEST', 'FIXTURE'),
+    (d) => grantEntitlement(d, ID, 'WEBHOOK_TEST', 'REWORDED'),
+    (d) => grantEntitlement(d, ID, 'INTEGRATION_ACTIVATED', 'FIXTURE'),
+  ],
+];
+
+it.each(ABOUT)(
+  '%s: the hint of an unclear try stays when the reason is reworded, and is never about another',
+  async (_name, first, reworded, other) => {
+    const { deps, lose, up, sign } = await server('ANY');
+    lose('all');
+    await first(deps);
+    up();
+    sign(false);
+    expect((await reworded(deps)).refusal?.earlierUnknown).toBe(true);
+    expect((await other(deps)).refusal?.earlierUnknown).toBeUndefined();
+    expect((await first(deps)).refusal?.earlierUnknown).toBe(true);
+  },
+);
+
 it('a role the account holds already is named as the reason', async () => {
   const { deps, state } = await server('IDENTITY_TRANSITION_NOT_ALLOWED', ROLE_HELD);
   state.active = true;

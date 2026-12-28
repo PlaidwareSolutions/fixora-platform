@@ -26,7 +26,7 @@ async function press(answers: readonly ApiFailure[]) {
   const held = key();
   await repeatable(
     drafts,
-    { scope: 's', body: 'body' },
+    { scope: 's', about: 'B' },
     (): Promise<ApiResult<never>> =>
       Promise.resolve({ ok: false, failure: left.shift() ?? LOST } as ApiResult<never>),
     async (send) => {
@@ -64,10 +64,10 @@ describe('a refusal while an earlier press has no clear answer', () => {
   const marked = { id: 'refused', earlierUnknown: true };
   function presses() {
     const drafts = createDraftStore(() => 1);
-    return (answer: ApiResult<string>, body: unknown = 'B') =>
+    return (answer: ApiResult<string>, about: unknown = 'B') =>
       repeatable<string, { ok: boolean; refusal?: { id: string; earlierUnknown?: true } }>(
         drafts,
-        { scope: 's', body, settled: refusedWith('IN_FORCE') },
+        { scope: 's', about, settled: refusedWith('IN_FORCE') },
         () => Promise.resolve(answer),
         async (send) =>
           (await send({ idempotencyKey: 'k', correlationId: 'c' })).ok
@@ -99,7 +99,7 @@ describe('a refusal while an earlier press has no clear answer', () => {
     expect((await press(refused)).refusal).toEqual({ id: 'refused' });
   });
 
-  it('is marked for the content that was unclear, not for another', async () => {
+  it('is marked for the thing that was unclear, not for another', async () => {
     const press = presses();
     await press(lost, 'B');
     expect((await press(refused, 'C')).refusal).toEqual({ id: 'refused' });

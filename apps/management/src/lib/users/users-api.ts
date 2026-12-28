@@ -129,6 +129,7 @@ export function assignRole(
     userRefusalOf,
     roleIsHeld,
     `${USERS_SCOPE}:assign:${userId}`,
+    { role: body.role_key, scope: body.scope },
     body,
     (intent) => deps.api.call('assignRole', { params: { userId }, body, ...keyed(intent) }),
   );
@@ -164,6 +165,7 @@ export function proposeChange(
     userRefusalOf,
     refusedWith('IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED'),
     `${USERS_SCOPE}:propose:${target}`,
+    proposal,
     body,
     (intent) => deps.api.call('proposeRoleChange', { body, ...keyed(intent) }),
   );

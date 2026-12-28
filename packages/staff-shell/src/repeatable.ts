@@ -13,8 +13,8 @@ import type { DraftStore } from './drafts.js';
  * a newer change someone else made. A command that would make a second record, or that does something
  * else when it runs again, is not one of these.
  *
- * A refusal of a later press of the same content carries `earlierUnknown`: "nothing was changed" is
- * true of that press only, and what the earlier one made may stand. That ends when the outcome is
+ * A refusal of a later press about the same thing carries `earlierUnknown`: "nothing was changed" is
+ * true of that press only, and what the earlier one made may stand, also when its reason was reworded. That ends when the outcome is
  * known: the command succeeds, or its refusal says what is in force (`settled`).
  */
 export async function repeatable<T, R extends Answered>(
@@ -23,7 +23,7 @@ export async function repeatable<T, R extends Answered>(
   send: (intent: Intent) => Promise<ApiResult<T>>,
   press: (send: (intent: Intent) => Promise<ApiResult<T>>) => Promise<R>,
 ): Promise<R> {
-  const unanswered = `${command.scope}:unanswered:${JSON.stringify(command.body)}`;
+  const unanswered = `${command.scope}:unanswered:${JSON.stringify(command.about)}`;
   const earlierUnknown = drafts.get(unanswered) !== undefined;
   const tries = { lost: false, settled: false };
   const result = await press(async (intent) => {
@@ -45,8 +45,12 @@ export async function repeatable<T, R extends Answered>(
 
 export interface Repeatable {
   readonly scope: string;
-  /** What is sent: an unclear try is remembered for this content only. */
-  readonly body: unknown;
+  /**
+   * What it acts on and the state it asks for, as far as `scope` does not name it: an unclear try is
+   * remembered for this only. Never the reason typed or the version it was based on: with another of
+   * those it is still a try about the same thing.
+   */
+  readonly about: unknown;
   /** The refusal that says what the command makes is in force, so an earlier try is unclear no more. */
   readonly settled?: (failure: ApiFailure) => boolean;
 }
