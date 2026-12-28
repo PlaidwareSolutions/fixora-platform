@@ -79,6 +79,8 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 
 Evidence, box by box, 2026-12-25: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`). An open box there names what is missing. Since 2026-12-28 that is, for both, the merge of #910 and #912 (box 4, row 3 of its open table).
 
+**The hold of a job that ended (box 4), decided 2026-12-28:** recommended option, confirmed by the part-owner on 2026-12-28, test money only. A card hold is released by itself only when work never started, also when the technician was already on the way; in every other case a person decides (`docs/01-business/founder-decisions/owner-decision-2026-12-28-card-hold-only-before-work.md`). Real money stays a separate decision.
+
 ## Hand-off from FIX-COM-003 (2026-11-25)
 
 Acceptance item added by the FIX-COM-003 review (`docs/implementation/FIX-COM-003-plan.md`, D-14). It adds to the criteria above.
