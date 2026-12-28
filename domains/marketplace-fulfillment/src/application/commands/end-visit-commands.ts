@@ -52,9 +52,10 @@ import {
  *   rejected change. The assignment ends `REQUEST_CANCELLED` and the request is `CANCELLED`.
  *
  * Work that has started is ended only when the person says that they know it (`workStartedSeen`; step
- * 3). Completed work is never ended. No payment, hold, fee or work order is touched here: the hold stays
- * for a person to decide (founder direction 2026-12-28, statement 3), and Service Execution tells
- * Operations that started work stopped (`WORK_STOPPED_UNFINISHED`).
+ * 3). Work that is seen to be completed is refused. No payment, hold, fee or work order is touched here:
+ * the hold stays for a person to decide (founder direction 2026-12-28, statement 3), and Service
+ * Execution tells Operations what became of the work (`WORK_STOPPED_UNFINISHED`, or
+ * `WORK_COMPLETED_IN_ENDED_VISIT`).
  *
  * Two facts come from outside: whether the person is independent of the job, and whether the work has
  * started. Known and against: always refused. Not readable: refused and retryable, with nothing
@@ -62,11 +63,12 @@ import {
  * exemption is kept for a second person (`ListVisitsForStaff`). `CLOSE` has no exception: nobody waits
  * at a home for it, and it ends the whole request.
  *
- * The race with the start of the work: Service Execution refuses a start once the assignment has ended,
- * and the state of the work is read a second time as the last step, so a start that was committed in
- * between refuses the ending (`WORK_STARTED`, nothing written), and a completion as well. What is left is
- * a start that commits in the instant after that read. Then both stand: the work order is under way with
- * an ended assignment, a case tells staff, and a payment asks Service Execution itself.
+ * The race with the technician's own commands: Service Execution refuses a start and a completion once
+ * the assignment has ended, and the state of the work is read a second time as the last step, so what was
+ * committed in between refuses the ending (`WORK_STARTED`, `WORK_COMPLETED`; nothing written). What is left
+ * is a start or a completion that commits in the instant after that read. Then both stand, and Service
+ * Execution, which looks after the ending was committed, announces it: a case tells staff that work goes on
+ * in an ended visit, or that the work is finished and nobody else is to be sent.
  */
 export const END_VISIT_NEXT_STEPS = Object.freeze(['REPLACE', 'CLOSE'] as const);
 export type EndVisitNextStep = (typeof END_VISIT_NEXT_STEPS)[number];

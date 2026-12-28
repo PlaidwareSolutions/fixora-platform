@@ -486,8 +486,8 @@ Recorded with `docs/implementation/G-OPS-004-10-plan.md` and the owner's answer 
 
 # Amendment 2026-12-28: G-FUL-002-1 step 3 (work that stopped unfinished opens a case)
 
-Recorded with `docs/implementation/G-FUL-002-1-step-3-plan.md`. The text above is unchanged and reads together with this note. It adds one consumer and its system actor; no queue, route, permission, event, job, subject type or migration.
+Recorded with `docs/implementation/G-FUL-002-1-step-3-plan.md`. The text above is unchanged and reads together with this note. It adds two consumers and their system actors; no queue, route, permission, event, job, subject type or migration.
 
-- **Consumed events (section 10).** The case intake also consumes `WORK_STOPPED_UNFINISHED` (Service Execution): a `SERVICE_RECOVERY` case about the work order, with the linking rule of Part A1. The event is also on the timeline.
+- **Consumed events (section 10).** The case intake also consumes `WORK_STOPPED_UNFINISHED` (Service Execution): a `SERVICE_RECOVERY` case about the work order, with the linking rule of Part A1. The event is also on the timeline. So does `WORK_COMPLETED_IN_ENDED_VISIT`: the work is finished, and the person sends nobody else.
 - **What the person does.** They look at the job and at its payment. The case decides nothing of either, frees no hold and charges nothing.
 - **Not included.** Nobody is paged (G-OPS-004-10).

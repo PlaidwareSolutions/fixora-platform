@@ -32,6 +32,8 @@ export const CONSUMED_EVENT_TYPES = Object.freeze({
   INCIDENT_OPENED: 'fixora.trust_risk.incident_opened',
   // G-FUL-002-1 step 3: started work that stopped before it was completed
   WORK_STOPPED_UNFINISHED: 'fixora.service_execution.work_stopped_unfinished',
+  // G-FUL-002-1 step 3: work completed in the instant in which its visit was ended
+  WORK_COMPLETED_IN_ENDED_VISIT: 'fixora.service_execution.work_completed_in_ended_visit',
 } as const);
 
 /** The identity of a registered event: its catalog constant, type and payload version. */

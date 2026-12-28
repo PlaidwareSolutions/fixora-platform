@@ -21,6 +21,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { ServiceApplication } from '../../contracts/application.js';
 import { useTestDatabase } from '../../infrastructure/repositories/service.test-support.js';
 import {
+  CONDITIONS,
   type World,
   composeFor,
   endAssignment,
@@ -34,13 +35,15 @@ import { VISIT_CANCELLED_CONSUMER, WORK_STARTED_CONSUMER } from './stopped-work-
 /**
  * G-FUL-002-1 step 3 (D-6 to D-8) on real PostgreSQL with the real outbox: started work whose
  * assignment has ended is announced once for each work order, by whichever of the two events comes
- * last; a Fulfillment that cannot answer is retried; finished work and work that never started are
- * announced never. No work order moves.
+ * last; work completed in the instant of the ending is announced as completed; a Fulfillment that cannot
+ * answer is retried; work that ended by its own completion, or never started, is announced never. No
+ * work order moves.
  */
 const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
 if (root === undefined) throw new Error('no repository root');
 const outbox = createOutbox({ contracts: loadEventContracts({ repositoryRoot: root }) });
 const NOTICE = 'fixora.service_execution.work_stopped_unfinished';
+const COMPLETED = 'fixora.service_execution.work_completed_in_ended_visit';
 const BOTH = [WORK_STARTED_CONSUMER, VISIT_CANCELLED_CONSUMER] as const;
 type Name = (typeof BOTH)[number];
 
@@ -54,7 +57,12 @@ describe('G-FUL-002-1 step 3: work that stopped before it was completed', () => 
     app = composeFor(db(), world, { outbox });
   });
   const STAFF = randomUUID();
-  const { stage } = stagesOf({ app: () => app, world: () => world, inTx, staffUserId: STAFF });
+  const { stage, tech } = stagesOf({
+    app: () => app,
+    world: () => world,
+    inTx,
+    staffUserId: STAFF,
+  });
   const at = (target: Stage) =>
     stage(seedAssignment(world, { appointmentState: 'ARRIVED' }), target);
 
@@ -107,9 +115,9 @@ describe('G-FUL-002-1 step 3: work that stopped before it was completed', () => 
     runWithContext({ correlation_id: event.correlation_id }, () =>
       db().transaction((tx) => consumer(name).handle(tx, event)),
     );
-  const noticesOf = async (job: Staged) =>
+  const noticesOf = async (job: Staged, type = NOTICE) =>
     (await readOutboxEvents(db(), { aggregateId: job.workOrderId })).filter(
-      (event) => event.event_type === NOTICE,
+      (event) => event.event_type === type,
     );
   const auditOf = async (job: Staged) =>
     (
@@ -197,13 +205,76 @@ describe('G-FUL-002-1 step 3: work that stopped before it was completed', () => 
     expect(await noticesOf(waiting)).toEqual([]);
   });
 
-  test('every state after the start is announced; completed work is not', async () => {
-    for (const target of ['SCOPE_CHANGE_PENDING', 'CUSTOMER_REJECTED', 'COMPLETED'] as const) {
+  test('every state after the start is announced as unfinished', async () => {
+    for (const target of ['SCOPE_CHANGE_PENDING', 'CUSTOMER_REJECTED'] as const) {
       const job = await at(target);
       endAssignment(world, job.party.assignmentId);
       await deliver(VISIT_CANCELLED_CONSUMER, eventFor(VISIT_CANCELLED_CONSUMER, job));
-      expect(await noticesOf(job), target).toHaveLength(target === 'COMPLETED' ? 0 : 1);
+      expect(await noticesOf(job), target).toHaveLength(1);
+      expect(await noticesOf(job, COMPLETED), target).toEqual([]);
     }
+  });
+
+  test.each(['STAFF_TAKEOVER', 'REQUEST_CANCELLED'] as const)(
+    'a completion that saw a live assignment and commits after the visit was ended (%s) is announced once as completed, never as unfinished',
+    async (reason) => {
+      const job = await at('EVIDENCE_REQUESTED');
+      await inTx((tx) =>
+        app.commands.attachCompletionEvidence(
+          tx,
+          tech(job.party, job.workOrderId, { evidenceId: job.evidenceId }),
+        ),
+      );
+      world.policyValues = CONDITIONS;
+      let written = (): void => undefined;
+      const wrote = new Promise<void>((resolve) => (written = resolve));
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const completing = inTx(async (tx) => {
+        await app.commands.completeWork(tx, tech(job.party, job.workOrderId));
+        written();
+        await held;
+      });
+      await Promise.race([wrote, completing]);
+      // the completion is written and not committed: whoever ends the visit now still reads "started"
+      expect(await stored(job)).toMatchObject({ state: 'IN_PROGRESS', work_start: 'STARTED' });
+      endAssignment(world, job.party.assignmentId, new Date(), reason);
+      release();
+      await completing;
+      const before = await stored(job);
+      expect(before).toMatchObject({ state: 'COMPLETED' });
+
+      const event = eventFor(VISIT_CANCELLED_CONSUMER, job);
+      expect(await deliver(VISIT_CANCELLED_CONSUMER, event)).toMatchObject({ result: 'applied' });
+      const [notice, ...more] = await noticesOf(job, COMPLETED);
+      expect(more).toEqual([]);
+      expect(notice?.payload_json).toMatchObject({
+        work_order_id: job.workOrderId,
+        service_request_id: job.party.requestId,
+      });
+      expect(await noticesOf(job)).toEqual([]);
+      expect(await auditOf(job)).toMatchObject([
+        {
+          action: 'work-order.completed-in-ended-visit',
+          after_summary: { state: 'COMPLETED', assignment_end_reason: reason },
+        },
+      ]);
+      expect(await withoutMarker(VISIT_CANCELLED_CONSUMER, event)).toBe('skipped');
+      expect(await noticesOf(job, COMPLETED)).toHaveLength(1);
+      expect(await stored(job)).toEqual(before);
+    },
+  );
+
+  test('work whose assignment ended by its own completion is never announced', async () => {
+    const job = await at('COMPLETED');
+    const fact = world.assignments.get(job.party.assignmentId);
+    if (fact === undefined) throw new Error('seed');
+    const ended = { ...fact, endedAt: new Date(), endReason: 'WORK_COMPLETED' };
+    world.assignments.set(job.party.assignmentId, ended);
+    for (const name of BOTH) {
+      expect(await deliver(name, eventFor(name, job))).toMatchObject({ result: 'skipped' });
+    }
+    expect([...(await noticesOf(job)), ...(await noticesOf(job, COMPLETED))]).toEqual([]);
   });
 
   test('a work order that staff closed before the event came is still announced: the fact outlives the cancellation', async () => {

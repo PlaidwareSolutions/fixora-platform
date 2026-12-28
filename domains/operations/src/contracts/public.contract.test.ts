@@ -64,6 +64,7 @@ describe('FIX-OPS-001 public contract surface (AC-4)', () => {
       INCIDENT_OPENED: 'fixora.trust_risk.incident_opened',
       // G-FUL-002-1 step 3
       WORK_STOPPED_UNFINISHED: 'fixora.service_execution.work_stopped_unfinished',
+      WORK_COMPLETED_IN_ENDED_VISIT: 'fixora.service_execution.work_completed_in_ended_visit',
     });
   });
 

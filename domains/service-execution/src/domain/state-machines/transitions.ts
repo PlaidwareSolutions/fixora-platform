@@ -104,9 +104,11 @@ export const STAFF_CLOSABLE_STATES = Object.freeze([
  */
 export const isStartedAndUnfinished = (
   workOrder: Pick<WorkOrder, 'state' | 'workStart'>,
-): boolean =>
-  workOrder.workStart === 'STARTED' &&
-  !['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'].includes(workOrder.state);
+): boolean => workOrder.workStart === 'STARTED' && !isWorkCompleted(workOrder);
+
+/** Whether the technician completed the work, whatever the homeowner did since. */
+export const isWorkCompleted = (workOrder: Pick<WorkOrder, 'state'>): boolean =>
+  ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'].includes(workOrder.state);
 
 const row = <State extends string, Operation extends string>(
   from: State,

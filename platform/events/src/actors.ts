@@ -1305,7 +1305,7 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       owner: 'service-execution',
       since: 51,
       description:
-        'The Service Execution consumer of APPOINTMENT_CANCELLED (G-FUL-002-1 step 3, D-7): for a work order of that request whose work had started and whose assignment has ended, publishes WORK_STOPPED_UNFINISHED once. It reads the assignment through the Fulfillment port, moves no work order and touches no payment; writes only the operation key, one audit row and the event.',
+        'The Service Execution consumer of APPOINTMENT_CANCELLED (G-FUL-002-1 step 3, D-7): for a work order of that request whose work had started and whose assignment has ended, publishes WORK_STOPPED_UNFINISHED once, or WORK_COMPLETED_IN_ENDED_VISIT once when the work was completed in the instant in which the visit was ended. It reads the assignment through the Fulfillment port, moves no work order and touches no payment; writes only the operation key, one audit row and the event.',
     }),
     Object.freeze({
       key: 'operations.work-stopped-unfinished',
@@ -1315,6 +1315,15 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       since: 51,
       description:
         "The Operations case intake of WORK_STOPPED_UNFINISHED v1 (Service Execution) (G-FUL-002-1 step 3, D-6): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing about the payment and reads no other schema.",
+    }),
+    Object.freeze({
+      key: 'operations.work-completed-in-ended-visit',
+      actor_id: '016a3a8e-1989-48f9-a4be-d0f5c7f85b29',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 51,
+      description:
+        "The Operations case intake of WORK_COMPLETED_IN_ENDED_VISIT v1 (Service Execution) (G-FUL-002-1 step 3, D-9): opens a SERVICE_RECOVERY case about the work order in its kind's queue, or links the signal to the working case of that kind about that work order (specification section 5, Part A1). It moves no work order and touches no payment.",
     }),
   ]),
 });

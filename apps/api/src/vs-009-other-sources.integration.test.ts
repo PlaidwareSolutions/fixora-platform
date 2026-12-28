@@ -39,6 +39,7 @@ import { type WorkerProcess, createWorkerProcess } from './test-support/worker-p
  *   route, under a reason list two other staff members approved;
  * - `WORK_STOPPED_UNFINISHED` (G-FUL-002-1 step 3): staff end a visit after the work has started, through
  *   the real route; Service Execution's own consumer in the worker finds the work order and announces it;
+ * - `WORK_COMPLETED_IN_ENDED_VISIT`: the same, with a completion that commits right after the ending;
  * - `CREDENTIAL_EXPIRED`: a verified credential whose date passes, found by the worker's own scan.
  *
  * For each: one case with one signal and one OPS_CASE_CREATED under the producer's correlation id;
@@ -76,6 +77,12 @@ const SOURCES = {
   STOPPED: {
     consumer: 'operations.work-stopped-unfinished',
     eventType: 'fixora.service_execution.work_stopped_unfinished',
+    subjectType: 'WORK_ORDER',
+    caseKind: 'SERVICE_RECOVERY',
+  },
+  COMPLETED: {
+    consumer: 'operations.work-completed-in-ended-visit',
+    eventType: 'fixora.service_execution.work_completed_in_ended_visit',
     subjectType: 'WORK_ORDER',
     caseKind: 'SERVICE_RECOVERY',
   },
@@ -497,7 +504,8 @@ describe('FIX-VS-009: safety, stopped work, campaign and expired-credential fail
     await resolve('INCIDENT', found, record);
   }, 180_000);
 
-  test('WORK_STOPPED_UNFINISHED after staff ended a visit whose work had started: one case about the work order, duplicates change nothing, no action kind exists, resolved', async () => {
+  /** An ARRIVED visit whose work has started, with rows of its own. */
+  async function startedVisit(): Promise<{ request: string; workOrderId: string }> {
     const [ids] = await sql<{ request: string; candidate: string; assignment: string }>(
       'SELECT gen_random_uuid()::text AS request, gen_random_uuid()::text AS candidate, gen_random_uuid()::text AS assignment',
     );
@@ -531,22 +539,30 @@ describe('FIX-VS-009: safety, stopped work, campaign and expired-credential fail
     );
     expect(job?.work_start).toBe('STARTED');
     const workOrderId = job?.id ?? '';
+    return { request: ids.request, workOrderId };
+  }
+  const endVisit = async (request: string, nextStep: 'REPLACE' | 'CLOSE'): Promise<void> => {
     ok(
       await world.post(
         drafter,
         'endVisitUnderWay',
-        `/manage/service-requests/${ids.request}/end-visit`,
+        `/manage/service-requests/${request}/end-visit`,
         {
           expected_version: 1,
-          next_step: 'CLOSE',
+          next_step: nextStep,
           reason_code: 'SAFETY_CONCERN',
           work_started_seen: true,
         },
       ),
     );
+  };
+
+  test('WORK_STOPPED_UNFINISHED after staff ended a visit whose work had started: one case about the work order, duplicates change nothing, no action kind exists, resolved', async () => {
+    const { request, workOrderId } = await startedVisit();
+    await endVisit(request, 'CLOSE');
     if (!worker.running) await worker.start();
     await until(
-      'Service Execution to announce the stopped work',
+      'Service Execution to announce it',
       async () =>
         (
           await sql('SELECT 1 FROM platform.outbox_events WHERE event_type = $1', [
@@ -558,12 +574,51 @@ describe('FIX-VS-009: safety, stopped work, campaign and expired-credential fail
     await deliveredTwice('STOPPED', eventId, workOrderId);
     await take(found);
     const record = () =>
-      recordRows(
-        ['service.work_orders', 'fulfillment.service_requests'],
-        [workOrderId, ids.request],
-      );
+      recordRows(['service.work_orders', 'fulfillment.service_requests'], [workOrderId, request]);
     await undeclaredKindRefused('STOPPED', found, 'WORK_ORDER_CLOSE', record);
     await resolve('STOPPED', found, record);
+  }, 180_000);
+
+  test('WORK_COMPLETED_IN_ENDED_VISIT, a completion that commits right after staff ended the visit: one case that says so, duplicates change nothing, no action kind exists, resolved', async () => {
+    const { request, workOrderId } = await startedVisit();
+    // the worker looks after both writes: a completion still open when it looks is "unfinished" to it
+    if (worker.running) await worker.stop();
+    let release = (): void => undefined;
+    const held = new Promise<void>((done) => (release = done));
+    let written = (): void => undefined;
+    const wrote = new Promise<void>((done) => (written = done));
+    // the row only: the real completion is held at the same point in Service Execution's own suite
+    const completing = a().database.transaction(async (tx) => {
+      await tx.query("UPDATE service.work_orders SET state = 'COMPLETED' WHERE id = $1", [
+        workOrderId,
+      ]);
+      written();
+      await held;
+    });
+    await wrote;
+    try {
+      await endVisit(request, 'REPLACE');
+    } finally {
+      release();
+      await completing;
+    }
+    if (!worker.running) await worker.start();
+    await until(
+      'Service Execution to announce it',
+      async () =>
+        (
+          await sql('SELECT 1 FROM platform.outbox_events WHERE event_type = $1', [
+            SOURCES.COMPLETED.eventType,
+          ])
+        ).length > 0,
+    );
+    const { eventId, found } = await oneCase('COMPLETED', workOrderId, workOrderId);
+    await deliveredTwice('COMPLETED', eventId, workOrderId);
+    await take(found);
+    const record = () =>
+      recordRows(['service.work_orders', 'fulfillment.service_requests'], [workOrderId, request]);
+    await undeclaredKindRefused('COMPLETED', found, 'WORK_ORDER_CLOSE', record);
+    await resolve('COMPLETED', found, record);
   }, 180_000);
 
   test('CAMPAIGN_RUN_FAILED from the worker audience job: one case about the run, duplicates change nothing, no action kind exists, resolved', async () => {

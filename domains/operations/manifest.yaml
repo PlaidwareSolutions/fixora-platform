@@ -77,6 +77,8 @@ consumes:
   - INCIDENT_OPENED
   # G-FUL-002-1 step 3: started work that stopped before it was completed; also a timeline source
   - WORK_STOPPED_UNFINISHED
+  # G-FUL-002-1 step 3: work completed in the instant in which its visit was ended
+  - WORK_COMPLETED_IN_ENDED_VISIT
   - NOTIFICATION_FAILED
   # FIX-OPS-004 Part A1 (OD-W8-14 A, founder round 23; specification amendment of 2026-11-30): further
   # failure signals that end in "a person must act"

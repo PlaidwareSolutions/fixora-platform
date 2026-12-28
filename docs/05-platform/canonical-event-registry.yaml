@@ -545,6 +545,11 @@ events:
   owner: service-execution
   version: 1
   classification: business_fact
+- constant: WORK_COMPLETED_IN_ENDED_VISIT
+  event_type: fixora.service_execution.work_completed_in_ended_visit
+  owner: service-execution
+  version: 1
+  classification: business_fact
 - constant: PAYMENT_CREATED
   event_type: fixora.commerce.payment_created
   owner: commerce

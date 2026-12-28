@@ -1,7 +1,7 @@
 /**
  * @fixora/domain-service-execution - domain event contract (`contracts/events.ts`, the "./events" entry).
  *
- * The seventeen canonical events Service Execution publishes (FIX-SVC-004, plan sections 3 and 4;
+ * The eighteen canonical events Service Execution publishes (FIX-SVC-004, plan sections 3 and 4;
  * `WORK_ORDER_CANCELLED` by G-COM-004-1 step 1): their identities, producer and aggregate types, and the TypeScript shapes of their registered payloads,
  * which live in `@fixora/event-types` and are re-exported here so both paths agree. The
  * machine-readable contracts are `contracts/events/service-execution/*.v1.schema.json`, registered in
@@ -32,6 +32,7 @@ export type {
   WorkCompletedPayloadV1,
   WorkOrderAcceptedPayloadV1,
   WorkOrderCancelledPayloadV1,
+  WorkCompletedInEndedVisitPayloadV1,
   WorkStoppedUnfinishedPayloadV1,
   WorkOrderClosedPayloadV1,
   WorkOrderCreatedPayloadV1,
@@ -85,6 +86,8 @@ export const WORK_ORDER_CLOSED = identity('WORK_ORDER_CLOSED');
 export const WORK_ORDER_CANCELLED = identity('WORK_ORDER_CANCELLED');
 /** G-FUL-002-1 step 3: published once for each work order whose started work stopped unfinished. */
 export const WORK_STOPPED_UNFINISHED = identity('WORK_STOPPED_UNFINISHED');
+/** G-FUL-002-1 step 3: published once for work that was completed in the instant its visit was ended. */
+export const WORK_COMPLETED_IN_ENDED_VISIT = identity('WORK_COMPLETED_IN_ENDED_VISIT');
 
 /** The events of specification section 9, in its order, at the version each is published. */
 export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
@@ -105,6 +108,7 @@ export const SERVICE_EVENTS: readonly ServiceEventIdentity[] = Object.freeze([
   WORK_ORDER_CLOSED,
   WORK_ORDER_CANCELLED,
   WORK_STOPPED_UNFINISHED,
+  WORK_COMPLETED_IN_ENDED_VISIT,
 ]);
 
 /**

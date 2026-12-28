@@ -527,6 +527,6 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
   - `REPLACE`: as before the start. Staff close the old work order before a replacement can work.
   - `CLOSE`: the job ends, as after a confirmed stop.
 - **What it refuses, for every reason.** Completed work (`WORK_COMPLETED`), also when the completion is committed while the visit is being ended. Everything step 1 refuses. The authority, the independence rule and the safety exemption are those of step 1.
-- **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended.
+- **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended, unless the work was completed.
 - **The staff list (section 8).** `NO_STEP_YET` is replaced by `END_VISIT_WORK_STARTED`.
-- **A start in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and Operations opens a case.
+- **A start or a completion in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and work that was completed in the instant of the ending (`WORK_COMPLETED_IN_ENDED_VISIT`), and Operations opens a case. After the second one nobody else is sent.

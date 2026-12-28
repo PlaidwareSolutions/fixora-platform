@@ -265,6 +265,7 @@ Use IDs/object references.
 | `WORK_ORDER_CLOSED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_CANCELLED` | `service-execution` | v1 | Business fact |
 | `WORK_STOPPED_UNFINISHED` | `service-execution` | v1 | Business fact |
+| `WORK_COMPLETED_IN_ENDED_VISIT` | `service-execution` | v1 | Business fact |
 | `PAYMENT_CREATED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZATION_FAILED` | `commerce` | v1 | Business fact |
@@ -581,8 +582,9 @@ Recorded under ADR-0019 PC-7 (a provider report that joins nothing reaches a per
 - `RECONCILIATION_EXCEPTION_CREATED` (owner `commerce`) gains version 2: the version 1 payload with `payment_id` nullable and the kinds `UNMATCHED_AUTHORIZATION`, `UNMATCHED_CAPTURE`, `UNMATCHED_REFUND`, `UNMATCHED_DISPUTE` and `UNMATCHED_PAYOUT`, each with a null `payment_id`; `CONFIDENTIAL`. Both versions are in `canonical-event-registry.yaml` and `contracts/events/registry.json`.
 - Section 26 applied in two deployments. First the consumer (the Operations timeline) lists versions 1 and 2 while Commerce still publishes version 1. Then, only where that `fixora-worker` is live, Commerce publishes version 2 for every item. Version 1 stays registered, so delivered events still validate.
 
-# Amendment 2026-12-28: G-FUL-002-1 step 3 (`WORK_STOPPED_UNFINISHED` registered)
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (`WORK_STOPPED_UNFINISHED` and `WORK_COMPLETED_IN_ENDED_VISIT` registered)
 
-Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-step-3-plan.md`). The one change to the tables above is the `WORK_STOPPED_UNFINISHED` row in section 11.
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-step-3-plan.md`). The one change to the tables above is these two rows in section 11.
 
 - `WORK_STOPPED_UNFINISHED` (owner `service-execution`) is registered at version 1: the work order, its service request and the instant its assignment ended; `INTERNAL`. Work had started and was not completed. Published once for each work order. It carries no reason, person, price or address.
+- `WORK_COMPLETED_IN_ENDED_VISIT` (owner `service-execution`) is registered at version 1 with the same fields and class. The work was completed in the instant in which its visit was ended, so nobody else is to be sent. Published once for each work order.

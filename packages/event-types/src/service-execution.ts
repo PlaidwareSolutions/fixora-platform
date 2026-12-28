@@ -189,3 +189,10 @@ export interface WorkStoppedUnfinishedPayloadV1 {
   readonly service_request_id: string;
   readonly assignment_ended_at: string;
 }
+
+/** G-FUL-002-1 step 3: the work was completed in the instant in which its visit was ended. */
+export interface WorkCompletedInEndedVisitPayloadV1 {
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly assignment_ended_at: string;
+}

@@ -120,6 +120,7 @@ function signalFor(
       break;
     // G-FUL-002-1 step 3: the case is about the work order
     case 'operations.work-stopped-unfinished':
+    case 'operations.work-completed-in-ended-visit':
       payload.work_order_id = subjectId;
       break;
     default:
@@ -187,7 +188,7 @@ describe('FIX-OPS-004 Part A1: the case intake against PostgreSQL', () => {
     inTx((tx) => opsCaseRepository.listCasesBySubject(tx, subjectType, subjectId));
   const signalsOf = (caseId: string) => inTx((tx) => opsCaseRepository.listSignals(tx, caseId));
 
-  test('intake consumers exist for exactly the twelve signals (Part A1, Part B, FIX-GROW-006, G-OPS-004-8, G-OPS-004-9 and G-FUL-002-1), each with its registered actor', () => {
+  test('intake consumers exist for exactly the thirteen signals (Part A1, Part B, FIX-GROW-006, G-OPS-004-8, G-OPS-004-9 and G-FUL-002-1), each with its registered actor', () => {
     expect(intake.consumers.map((c) => [c.name, c.eventType, c.versions])).toEqual(
       CASE_SIGNALS.map((d) => [d.consumer, d.eventType, d.versions]),
     );

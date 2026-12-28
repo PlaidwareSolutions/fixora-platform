@@ -20,6 +20,7 @@ import {
   WORK_ORDER_CLOSED,
   WORK_ORDER_CREATED,
   WORK_STARTED,
+  WORK_COMPLETED_IN_ENDED_VISIT,
   WORK_STOPPED_UNFINISHED,
   WORK_TASK_COMPLETED,
 } from '../../contracts/events.js';
@@ -40,11 +41,14 @@ import {
   CANCELLATION_CAUSES,
   type CancellationCause,
 } from '../../domain/value-objects/vocabulary.js';
-import { isStartedAndUnfinished } from '../../domain/state-machines/transitions.js';
+import {
+  isStartedAndUnfinished,
+  isWorkCompleted,
+} from '../../domain/state-machines/transitions.js';
 import type { TransitionContext } from '../ports/transition-sink.js';
 
 /**
- * The outbox inputs of the seventeen Service Execution events (FIX-SVC-004 plan sections 3 and 4, D-1
+ * The outbox inputs of the eighteen Service Execution events (FIX-SVC-004 plan sections 3 and 4, D-1
  * to D-3), built from the rows as the repositories saved them, inside the transaction of the state
  * change. Pure: no clock, no I/O. The outbox mints `event_id` and `recorded_at`, takes the
  * correlation (and, inside a consumer, the causation) from the unit of work and validates the whole
@@ -460,18 +464,36 @@ export function workStoppedUnfinishedEvent(
   if (!isStartedAndUnfinished(saved)) {
     refuse(WORK_STOPPED_UNFINISHED, `the work order is ${saved.state}, work ${saved.workStart}`);
   }
-  if (assignmentEndedAt === undefined) {
-    refuse(WORK_STOPPED_UNFINISHED, 'the record does not say when the assignment ended');
+  return endedVisitEvent(context, WORK_STOPPED_UNFINISHED, saved, assignmentEndedAt);
+}
+
+/**
+ * G-FUL-002-1 step 3 (D-9): the work was completed in the instant in which its visit was ended, so the
+ * request went back to dispatch, or was closed, although the work is done. Refused for any other work.
+ */
+export function workCompletedInEndedVisitEvent(
+  context: EventContext,
+  saved: WorkOrder,
+  assignmentEndedAt: Date | undefined,
+): OutboxEventInput {
+  if (!isWorkCompleted(saved)) {
+    refuse(WORK_COMPLETED_IN_ENDED_VISIT, `the work order is ${saved.state}`);
   }
-  return envelope(
-    context,
-    WORK_STOPPED_UNFINISHED,
-    { type: WORK_ORDER, id: saved.id },
-    assignmentEndedAt,
-    {
-      work_order_id: saved.id,
-      service_request_id: saved.serviceRequestId,
-      assignment_ended_at: iso(assignmentEndedAt),
-    },
-  );
+  return endedVisitEvent(context, WORK_COMPLETED_IN_ENDED_VISIT, saved, assignmentEndedAt);
+}
+
+function endedVisitEvent(
+  context: EventContext,
+  identity: typeof WORK_STOPPED_UNFINISHED,
+  saved: WorkOrder,
+  assignmentEndedAt: Date | undefined,
+): OutboxEventInput {
+  if (assignmentEndedAt === undefined) {
+    refuse(identity, 'the record does not say when the assignment ended');
+  }
+  return envelope(context, identity, { type: WORK_ORDER, id: saved.id }, assignmentEndedAt, {
+    work_order_id: saved.id,
+    service_request_id: saved.serviceRequestId,
+    assignment_ended_at: iso(assignmentEndedAt),
+  });
 }
