@@ -11,7 +11,9 @@ import { useState } from 'react';
 import { useServices, useSessionStatus } from '../../lib/app-context';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { isExpiredAnswer } from '../../lib/commands';
+import { CONSENT_WORDING } from '../../lib/privacy/copy';
 import { useLoad } from '../../lib/use-server';
+import { wordingVersion } from '../../lib/wording-version';
 import { StateView } from '../state-view';
 import { PrivacyView } from './privacy-view';
 
@@ -237,7 +239,9 @@ export function PrivacyFlow() {
       (intent) =>
         api.call(verb === 'grant' ? 'grantConsent' : 'withdrawConsent', {
           params: { consentType: type },
-          body: {},
+          // a grant is recorded with the words it was given under; a withdrawal needs none
+          body:
+            verb === 'grant' ? { policy_or_terms_version: wordingVersion(CONSENT_WORDING) } : {},
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
         }),

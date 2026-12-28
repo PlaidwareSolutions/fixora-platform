@@ -16,8 +16,12 @@ export function nextRoute(context: CurrentUserContextResponse): string | undefin
   return undefined;
 }
 
+/** What the terms page says while no terms exist; a change of it needs the next `version` below. */
+export const TERMS_DRAFT =
+  'The final terms of service are being prepared. What you accept here is a draft, not the final agreement.';
+
 /** The placeholder terms (OD-ID-001-01 open): the version token can never be mistaken for a release. */
 export const TERMS_PLACEHOLDER = Object.freeze({
   document_type: 'terms_of_service',
-  version: 'placeholder-0-not-for-release',
+  version: 'placeholder-1-not-for-release',
 });

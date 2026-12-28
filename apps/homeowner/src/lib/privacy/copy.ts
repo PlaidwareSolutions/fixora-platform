@@ -18,6 +18,16 @@ export const CONSENT_TYPES = [
   'waitlist',
 ] as const;
 
+/**
+ * The set of purposes below and its version: a consent given on this screen is recorded with both
+ * (`policy_or_terms_version`), so it is known which words the person read. The version goes up
+ * whenever a word of `CONSENT_COPY` or `CONSENTS_BEING_PREPARED` changes (a test holds the pair).
+ */
+export const CONSENT_WORDING = Object.freeze({
+  wording_set_id: 'privacy-placeholder-not-for-release',
+  version: 1,
+});
+
 export type ConsentTypeKey = (typeof CONSENT_TYPES)[number];
 
 /** A name for each type and a draft purpose; the final purpose text arrives from counsel. */

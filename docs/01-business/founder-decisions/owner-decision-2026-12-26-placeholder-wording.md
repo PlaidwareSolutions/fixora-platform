@@ -11,7 +11,11 @@
 
 **Every sentence, question, heading and button a person sees reads like the finished product.** A text whose final wording still waits for the owner or counsel is a realistic, careful draft that ends with "(Placeholder)", small, once per card or section.
 
-No screen says "PLACEHOLDER (not for release)", "Test version" on a page of work, a decision number, "counsel", "fixture" or "governed".
+No screen says "PLACEHOLDER (not for release)", "Test version" on a page of work, a decision number, "counsel", "fixture" or "governed", with the one exception below.
+
+## The exception: an earlier founder decision stands
+
+**FD-13 (statement 4), founder round 16 and OD-W7-13 are unchanged.** The interim warranty and maintenance wording and the interim sign-off statement keep the label "INTERIM — pending counsel review" exactly as those decisions require it. This record does not amend them; only the founder can.
 
 ## The limits that go with it
 
@@ -22,9 +26,9 @@ No screen says "PLACEHOLDER (not for release)", "Test version" on a page of work
 
 ## Consequences (engineering reading)
 
-- **The two safety questions are not hazard questions yet.** An answer changes nothing, alerts nobody and is not shown to the reviewer. The drafts say so. Registered as gap G-HO-004-1, which blocks the beta.
+- **The two safety questions are not hazard questions yet.** An answer changes nothing, alerts nobody and is not shown to the reviewer. The drafts say so. Until an answer has an effect, this blocks the beta.
 - **The homeowner app and the server's diagnosis wording follow this first.** The staff, contractor and technician apps, and a repository test that holds the rule, come in requests of their own.
-- **Earlier instructions that a placeholder must say "not for release" on the screen are replaced** by this record. The status and the refusals they described are not.
+- **Earlier instructions that a placeholder must say "not for release" on the screen are replaced** by this record, except the label named above. The status and the refusals they described are not.
 - **This approves no wording.** Counsel and the owner still supply the final texts (gates RG-11, RG-17 to RG-20, RG-23, RG-26).
 
 ## Counsel status
