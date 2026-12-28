@@ -128,6 +128,7 @@ A new edge that would close a cycle uses route composition instead (S4).
 | Consumer | Provider | Port and what it decides |
 | --- | --- | --- |
 | Diagnosis & AI | Marketplace Supply | `TradeCatalog` over `listTradeCodes` (`ListTrades`): whether the bookable trade a reviewer names on a result is one Supply holds (Diagnosis amendment A-52); unknown is `DIAGNOSIS_TRADE_UNKNOWN`, a failed read `DIAGNOSIS_TRADE_CATALOG_UNAVAILABLE` |
+| Diagnosis & AI | Customer & Identity | `PropertyAccess` over `GetPropertyAccess` (added 2026-12-28, amendment A-57, no decision changes): the ids of the homes a reviewer may access, so that a reviewer is independent of the case; a failed or malformed answer is the retryable `AUTH_AUTHORIZER_UNAVAILABLE`, never a pass. Customer & Identity declares no port to Diagnosis, so the edge closes no cycle |
 
 ### Wave 4 port, second (FIX-TECH-020; recorded by engineering, no decision changes)
 

@@ -61,7 +61,37 @@ export function StartAction(props: ActionProps) {
     <ActionPanel
       id="start"
       title="Start review"
-      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it, and no operation reassigns a review."
+      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it. Do not start it if you asked for this case or belong to its household: Fixora refuses that, and another reviewer must take it."
+      valid
+      action={action}
+      onConfirm={() => {
+        props.onNotice(undefined);
+        void action.run('start', () => startReview(deps, entry.review_id, entry.case_version), {
+          onOk: () => {
+            props.onRefetch();
+          },
+          ...handlers,
+        });
+      }}
+    />
+  );
+}
+
+/**
+ * A review another person started, when that person may not review the case (Diagnosis amendment
+ * A-57). The queue read does not say whether they may, so the panel says the condition and the server
+ * decides: for a reviewer who may, nothing changes and the refusal reads the list again. It is the
+ * start operation, sent on a review under way.
+ */
+export function TakeOverAction(props: ActionProps) {
+  const { entry, deps } = props;
+  const action = useAction();
+  const handlers = useHandlers(props);
+  return (
+    <ActionPanel
+      id="take-over"
+      title="Take over this review"
+      statement="Use this only when the reviewer who started it asked for the case or belongs to its household. Fixora checks this: otherwise it refuses and nothing changes. You become the reviewer of this review, and the change is recorded with both names."
       valid
       action={action}
       onConfirm={() => {

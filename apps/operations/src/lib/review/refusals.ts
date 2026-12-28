@@ -226,7 +226,7 @@ export const REFUSAL_COPY: Readonly<Record<RefusalId, RefusalCopy>> = Object.fre
   },
   not_named_reviewer: {
     title: 'Only the reviewer who started this review can do this',
-    body: 'Another person started this review. No operation reassigns a review.',
+    body: 'Another person started this review. It can be taken over only when that person may not review the case.',
   },
   guidance_not_approved: {
     title: 'That guidance reference is not on the approved list',

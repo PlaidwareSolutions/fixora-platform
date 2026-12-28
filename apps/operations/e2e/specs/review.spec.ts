@@ -564,6 +564,29 @@ test('another reviewer sees the review read only; losing it between the read and
   await expect(panel(page, 'conclude')).toHaveCount(0);
 });
 
+test('a review is taken over only when its reviewer may not review the case; then it can be ended', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { reviewer: OTHER_ID, escalation: true })];
+  await enter(page, rs, open(1));
+  // the named reviewer may review it: refused, and nothing changes
+  await confirm(page, 'take-over', 'Take over this review');
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'no longer in the state this action needs' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('read-only')).toBeVisible();
+  expect(rs.find(1)?.reviewer).toBe(OTHER_ID);
+  // the named reviewer may not
+  rs.namedReviewerMayNotReview = true;
+  await confirm(page, 'take-over', 'Take over this review');
+  await expect(panel(page, 'safety-close')).toBeVisible();
+  await expect(panel(page, 'take-over')).toHaveCount(0);
+  expect(rs.requestsTo(/\/start$/).at(-1)?.body).toEqual({ expected_version: 7 });
+  await axe(page);
+});
+
 test('a version conflict reads the lists again, keeps the text and sends the new version under a new key', async ({
   page,
 }) => {

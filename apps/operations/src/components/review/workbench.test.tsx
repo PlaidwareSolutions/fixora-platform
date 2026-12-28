@@ -147,19 +147,24 @@ describe('WorkbenchBody offers', () => {
     expect(has(markup, 'safety-close')).toBe(false);
   });
 
-  it('another reviewer sees the facts and no action (AC-08; B5)', () => {
+  it('another reviewer sees the facts and the take-over, with its condition, and no other action (AC-08; B5; A-57)', () => {
     const markup = body({ reviewer_user_id: OTHER });
     expect(markup).toContain('data-testid="read-only"');
     expect(markup).toContain('Another reviewer');
     for (const action of ['start', 'safety-close', 'conclude', 'send-back', 'complete']) {
       expect(has(markup, action), action).toBe(false);
     }
+    expect(has(markup, 'take-over')).toBe(true);
+    // the named reviewer is not offered their own review, nor is it offered before a start
+    expect(has(body({}), 'take-over')).toBe(false);
+    expect(has(body({ status: 'REQUESTED', reviewer_user_id: null }), 'take-over')).toBe(false);
   });
 
   it('an unknown signed-in user sees no action', () => {
     const markup = body({}, { userId: undefined });
     expect(markup).toContain('data-testid="read-only"');
     expect(has(markup, 'complete')).toBe(false);
+    expect(has(markup, 'take-over')).toBe(false);
   });
 });
 

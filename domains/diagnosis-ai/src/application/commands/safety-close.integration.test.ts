@@ -26,6 +26,7 @@ import {
   type PropertyContext,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
 import {
@@ -108,6 +109,7 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
         mediaLimits: LIMITS,
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
       audit: (tx, input) => {

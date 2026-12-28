@@ -26,6 +26,7 @@ import {
 } from './runtime.js';
 import { checkVersion, loadCaseOrNotFound } from './case-commands.js';
 import type { CommandResult } from './command-types.js';
+import { requireIndependentReviewer } from './reviewer-independence.js';
 
 /**
  * The two commands of FIX-DIAG-005 (specification amendments A-12 and A-13). Neither authorises:
@@ -141,6 +142,7 @@ export async function closeWithSafetyGuidance(
     if (review === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
     const aggregate = await loadCaseOrNotFound(runtime, tx, review.diagnosticCaseId);
     await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
+    await requireIndependentReviewer(runtime, aggregate.case, actor.userId);
     const done = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,

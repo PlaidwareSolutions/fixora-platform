@@ -107,6 +107,7 @@ import { composeServiceHistoryText } from '../composition/service-history.js';
 import { composeWorkOrderEquipment } from '../composition/work-order-equipment.js';
 import {
   createDiagnosisBookingReader,
+  createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
 import { createBookingAreaReader } from '../composition/booking-area.js';
@@ -1028,6 +1029,8 @@ export async function startIdentityApi(
     outbox,
     // FIX-DIAG-010: the production trade-catalog adapter over Supply's facade on the decision pool
     tradeCatalog: createTradeCatalogAdapter(createMarketplaceSupplyFacade({ database: decision })),
+    // the production adapter: a reviewer is independent of the case (A-57)
+    propertyAccess: createDiagnosisPropertyAccessAdapter(identityFacade),
     propertyContext: async (propertyId) => {
       const property = await home.queries.getProperty(propertyId);
       return {
