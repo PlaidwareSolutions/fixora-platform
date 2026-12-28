@@ -5,7 +5,7 @@ import type { PaymentIntent } from './offer';
 
 /**
  * When the page offers to read a charge or a hold at the provider and to confirm that read (FIX-OPSW-008;
- * G-COM-005-12, G-COM-005-15). Only the server decides: it also knows the provider's reports, whether an
+ * G-COM-005-12, G-COM-005-14, G-COM-005-15). Only the server decides: it also knows the provider's reports, whether an
  * answer can still come and who closed which item. A refund has its own rule (`refund-offer.ts`).
  */
 
@@ -17,13 +17,16 @@ export interface ReadOffer {
   readonly request: PaymentIntent;
   /** Ask the provider now. A request that is still open keeps its ordinary question (`callOffer`). */
   readonly check: boolean;
-  /** The latest read, when it settles the request: the charge was made, or the hold is gone. */
+  /**
+   * The latest read, when it settles the request: the charge was made, or the hold is gone. For a charge
+   * either one settles it, and `found` says which.
+   */
   readonly confirm: ProviderRead | undefined;
 }
 
-const SETTLES: Readonly<Record<ReadSubject, ProviderRead['found']>> = Object.freeze({
-  charge: 'SUCCEEDED',
-  hold: 'DECLINED',
+const SETTLES: Readonly<Record<ReadSubject, readonly ProviderRead['found'][]>> = Object.freeze({
+  charge: ['SUCCEEDED', 'DECLINED'],
+  hold: ['DECLINED'],
 });
 
 const newest = (intents: readonly PaymentIntent[]): PaymentIntent | undefined =>
@@ -69,7 +72,7 @@ export function readOffer(payment: StaffPaymentResponse): ReadOffer | undefined 
   if (request.resolution === null && status !== 'UNKNOWN') return undefined;
   const read = request.provider_read;
   const check = request.resolution !== null;
-  const confirm = read?.found === SETTLES[subject] ? read : undefined;
+  const confirm = read !== null && SETTLES[subject].includes(read.found) ? read : undefined;
   return check || confirm !== undefined ? { subject, request, check, confirm } : undefined;
 }
 
@@ -77,8 +80,7 @@ const FOUND: Readonly<Record<ReadSubject, Readonly<Record<ProviderRead['found'],
   Object.freeze({
     charge: Object.freeze({
       SUCCEEDED: 'The provider showed that the card was charged',
-      DECLINED:
-        'The provider showed the hold as cancelled, so the card was not charged. There is nothing to confirm: tell the commerce lead',
+      DECLINED: 'The provider showed the hold as cancelled, so the card was not charged',
       NOTHING:
         'The provider did not show a charge of exactly this amount. That is no proof that the card was not charged',
     }),
