@@ -16,6 +16,7 @@ import { REVIEW_COMPLETED_REPORTS, useAction } from '../../lib/review/use-action
 import { useDraft } from '../../lib/review/use-draft';
 import { CheckedField } from '../checked-field';
 import { ActionPanel } from './action-panel';
+import { TradeChoice, tradeAnswered, tradeStatement, useBookableTrades } from './trade-choice';
 
 /**
  * The forms of the reviewer commands (FIX-OPSW-005 D3 to D6, D11, D12). Each form is rendered only
@@ -155,6 +156,8 @@ export function ConcludeAction(props: ActionProps) {
   const action = useAction(REVIEW_COMPLETED_REPORTS);
   const handlers = useHandlers(props);
   const [code, setCode] = useDraft(`${scope(entry)}:code`);
+  const [trade, setTrade] = useDraft(`${scope(entry)}:trade`);
+  const trades = useBookableTrades(deps);
   const [summary, setSummary] = useDraft(`${scope(entry)}:scope`);
   const [notes, setNotes] = useDraft(`${scope(entry)}:conclude-notes`);
   // presentation only: a production composition refuses scope content, and the server decides
@@ -163,8 +166,10 @@ export function ConcludeAction(props: ActionProps) {
     <ActionPanel
       id="conclude"
       title="Write the result"
-      statement="The household will see a preliminary result that a person wrote. It is not confirmed by a technician and carries no price. This cannot be undone."
-      valid={CODE_PATTERN.test(code) && notes.length <= MAX_NOTE_LENGTH}
+      statement={`The household will see a preliminary result that a person wrote. It is not confirmed by a technician and carries no price. ${tradeStatement(trade)} This cannot be undone.`}
+      valid={
+        CODE_PATTERN.test(code) && tradeAnswered(trades, trade) && notes.length <= MAX_NOTE_LENGTH
+      }
       action={action}
       onConfirm={() => {
         props.onNotice(undefined);
@@ -174,6 +179,7 @@ export function ConcludeAction(props: ActionProps) {
             concludeReview(deps, entry.review_id, {
               expectedVersion: entry.case_version,
               code,
+              trade,
               scopeSummary: showScope ? summary : '',
               notes,
             }),
@@ -209,6 +215,7 @@ export function ConcludeAction(props: ActionProps) {
           }}
         />
       </div>
+      <TradeChoice trades={trades} trade={trade} onChange={setTrade} />
       {showScope ? (
         <>
           <div className="field wide">
