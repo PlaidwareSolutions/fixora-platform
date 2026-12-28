@@ -3,11 +3,13 @@ import type { Page } from '@playwright/test';
 import {
   FIXTURE_SESSION_KEY,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   createHouseholdFor,
   createPropertyFor,
   expect,
   fulfillmentRows,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -44,6 +46,11 @@ const focusIsIn = (page: Page, selector: string): Promise<boolean> =>
 test.describe('offer cards', () => {
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {
