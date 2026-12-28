@@ -227,20 +227,24 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
     setFailure({ state, failure: cause, mode: 'again', action, retryAfterMs });
   };
 
-  /** The server's safety check; the one place a stop can come from (A-18). */
+  /**
+   * The server's safety check; the one place a stop can come from (A-18). It takes no guard itself:
+   * `proceed` calls it while holding the guard, and a second `run` there would skip the check.
+   */
+  const check = async (notices: NonNullable<typeof set>['outcome_notices']): Promise<void> => {
+    setFailure(undefined);
+    setBusy(true);
+    const checked = await flow.checkSafety(caseId, notices);
+    if (!alive()) return;
+    setBusy(false);
+    if (!checked.ok) {
+      fail(checked.outcome.state, checked.outcome.failure, 'check', checked.outcome.retryAfterMs);
+      return;
+    }
+    setOutcome(checked.view);
+  };
   const runCheck = async (notices: NonNullable<typeof set>['outcome_notices']): Promise<void> => {
-    await guard.current.run(async () => {
-      setFailure(undefined);
-      setBusy(true);
-      const checked = await flow.checkSafety(caseId, notices);
-      if (!alive()) return;
-      setBusy(false);
-      if (!checked.ok) {
-        fail(checked.outcome.state, checked.outcome.failure, 'check', checked.outcome.retryAfterMs);
-        return;
-      }
-      setOutcome(checked.view);
-    });
+    await guard.current.run(() => check(notices));
   };
 
   // Reloading a draft whose required answers are all saved re-runs the check, so a stop that was
@@ -351,7 +355,7 @@ function IntakeScreen({ caseId }: { readonly caseId: string }) {
         setStep(SECTION_ORDER[index + 1] ?? 'safety');
         return;
       }
-      await runCheck(set.outcome_notices);
+      await check(set.outcome_notices);
     });
   };
 
