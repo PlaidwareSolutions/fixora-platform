@@ -1608,7 +1608,10 @@ export interface KeptHoldRepository {
     status: Extract<KeptHoldStatus, 'WITHDRAWN' | 'OVERTAKEN' | 'NOT_CHARGED'>,
     at: Date,
   ): Promise<boolean>;
-  /** The confirmed decisions on payments to this company, newest first, at most `limit`. */
+  /**
+   * The confirmed decisions on payments to this company, newest first, at most `limit`. Not one of a job
+   * that was charged on another payment: its work was completed after all.
+   */
   listDecisionsOfPayee(
     tx: Transaction,
     payeeOrganizationId: string,

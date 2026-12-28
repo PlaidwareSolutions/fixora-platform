@@ -65,16 +65,16 @@ function FreeForm({ context, payment, options }: FormProps) {
       title={gone ? 'Decide that nothing is charged' : 'Charge nothing and free the whole hold'}
       statement={`${
         gone
-          ? 'The hold on the card has already ended. This records that the customer pays nothing for this job, and closes the open item.'
+          ? 'The hold on the card has already ended. This records that nothing is charged on this payment, and closes the open item. Another payment of the job does not change.'
           : `This asks the provider to free ${held}. The customer pays nothing for this job, and nothing can be charged on this payment any more.`
-      } The company sees that nothing was charged. It cannot be undone. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
+      } The company sees that nothing was charged, unless the job was paid with another payment. It cannot be undone. ${NOT_FOR_PARTIES} ${NEEDS_SIGN_IN}`}
       valid={reason.valid}
       send={() => freeKeptHold(context.deps, payment.id, payment.version, reason.toSend)}
       onOk={(data) => {
         reason.set('');
         if (data.request !== undefined) return ASKED;
         settled();
-        return 'Recorded: the customer pays nothing for this job. Nothing was sent to the provider.';
+        return 'Recorded: nothing is charged on this payment. Nothing was sent to the provider.';
       }}
     >
       <ReasonField id={id} reason={reason} />

@@ -435,6 +435,36 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
     });
 
+    test('the payment ended, the work was completed and paid with another card: staff can still close the case', async () => {
+      const of = await held();
+      const charge = followUpOf(await captureAsk(of.paymentId));
+      fake.scripts.capture.script(answer('DECLINED', of.hold, null));
+      await app.providerCalls.advance(charge);
+      await endStarted(of);
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'DECLINED'));
+      await look(of.paymentId, charge.operationId);
+      const read = await latestRead(charge.operationId);
+      await reconcile(of.paymentId, charge.operationId, 'CONFIRM', STAFF, read);
+      expect(await stateOf(of.paymentId)).toBe('AUTH_FAILED');
+      completed(of.job);
+      const next = await newPayment(of.job);
+      await holdCard(of.job, next);
+      const again = followUpOf(await captureAsk(next));
+      fake.scripts.capture.script(answer('SUCCEEDED', 'ch_next', of.job.price));
+      expect(await app.providerCalls.advance(again)).toMatchObject({ kind: 'APPLIED' });
+      // nothing else moves the first payment, and its alert would stay for good
+      expect(await itemsOf(of.paymentId)).toContain('HOLD_NOT_RELEASED');
+      await free(of.paymentId);
+      expect(await itemsOf(of.paymentId)).toEqual([]);
+      expect(await stateOf(next)).toBe('CAPTURED');
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+      // the company was paid for by the other payment, so it is not told that nothing was charged
+      const { unfinished_jobs } = await app.queries.getContractorPayouts(
+        of.job.payeeOrganizationId,
+      );
+      expect(unfinished_jobs).toEqual([]);
+    });
+
     test('refused: the work was completed, the job goes on, no reason, the homeowner, a member of the company, an old version', async () => {
       const of = await kept();
       const why = async (act: () => Promise<unknown>) => refused(of.paymentId, act);

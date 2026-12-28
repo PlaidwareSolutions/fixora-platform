@@ -255,6 +255,11 @@ export const keptHoldRepository: KeptHoldRepository = Object.freeze<KeptHoldRepo
       `SELECT ${COLUMNS}, p.work_order_id, p.state AS payment_state
          FROM ${FROM} JOIN commerce.payments p ON p.id = d.payment_id
         WHERE p.payee_organization_id = $1 AND d.status = 'DECIDED'
+          -- the work was completed after all and charged on another payment: not an unfinished job
+          AND NOT EXISTS (
+            SELECT 1 FROM commerce.payments o
+             WHERE o.work_order_id = p.work_order_id AND o.id <> p.id
+               AND o.state IN ('CAPTURE_PENDING', 'CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'DISPUTED'))
         ORDER BY d.decided_at DESC, d.id DESC LIMIT $2`,
       [payeeOrganizationId, limit],
     );
