@@ -4,7 +4,7 @@ import { isRecord } from '@fixora/shared-types';
 import { authorisedScopeVersion, pendingScopeChange } from '../../domain/state-machines/scope.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { ScopePrice } from '../../domain/value-objects/price.js';
-import type { WorkOrderState } from '../../domain/value-objects/vocabulary.js';
+import type { WorkOrderState, WorkStart } from '../../domain/value-objects/vocabulary.js';
 import { scopeChangeRepository } from '../../infrastructure/repositories/scope-change-repository.js';
 import { workOrderRepository } from '../../infrastructure/repositories/work-order-repository.js';
 
@@ -27,6 +27,11 @@ export interface ApprovedScopeVersion {
   /** The assignment the work order was made for; fixed (G-COM-002-21: whose company is paid). */
   readonly assignmentId: string;
   readonly workOrderState: WorkOrderState;
+  /**
+   * Whether work had started, also when the work order is `CANCELLED` now (G-FUL-002-1 step 2). A
+   * decision about money treats everything except `NOT_STARTED` as started.
+   */
+  readonly workStart: WorkStart;
   /**
    * The current authorised version: the confirmed version, or the latest approved proposal
    * (FIX-SVC-003 D-8); `null` before the scope is confirmed.
@@ -71,6 +76,7 @@ export function createServiceExecutionFacade(options: {
           serviceRequestId: found.serviceRequestId,
           assignmentId: found.assignmentId,
           workOrderState: found.state,
+          workStart: found.workStart,
           current:
             current === undefined
               ? null

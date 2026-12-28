@@ -101,7 +101,9 @@ describe('G-1: every state-changing command hands its transitions to the sink', 
         .map((m) => m[1])
         // read-side helpers shared by the commands, not commands (FIX-FUL-007: `availabilityOf`, read by
         // the visit allowance exactly as the reschedule reads it)
-        .filter((name) => !/View$|^assessNow$|^availabilityOf$/.test(name ?? '')),
+        .filter(
+          (name) => !/View$|^assessNow$|^assessForTechnician$|^availabilityOf$/.test(name ?? ''),
+        ),
     );
     expect(exported.sort()).toEqual(
       [

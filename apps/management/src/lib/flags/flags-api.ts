@@ -3,6 +3,7 @@ import type {
   FeatureFlagRolloutResponse,
   FeatureFlagRule,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -10,6 +11,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import { type FlagRefusal, flagRefusalOf } from './refusals';
 
@@ -51,8 +53,16 @@ export function proposeRollout(
     ...(proposal.kind === 'change' ? { rules: proposal.rules } : {}),
     reason,
   };
-  return submit(deps, flagRefusalOf, `${FLAGS_SCOPE}:propose:${flagKey}`, body, (intent) =>
-    deps.api.call('proposeFeatureFlagRollout', { params: { flagKey }, body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    flagRefusalOf,
+    refusedWith('FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED'),
+    `${FLAGS_SCOPE}:propose:${flagKey}`,
+    // a rollback asks for the version before the current one, so the version names what is asked for
+    proposal.kind === 'change' ? proposal : { ...proposal, version },
+    body,
+    (intent) =>
+      deps.api.call('proposeFeatureFlagRollout', { params: { flagKey }, body, ...keyed(intent) }),
   );
 }
 

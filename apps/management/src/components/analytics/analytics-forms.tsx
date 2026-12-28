@@ -10,6 +10,7 @@ import type {
 } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
+import { inSentence, plainEvent } from '../../lib/plain';
 import {
   ANALYTICS_SCOPE,
   type AnalyticsResult,
@@ -39,7 +40,8 @@ import {
   type Outcome,
   applied,
 } from '../common/command';
-import { RefusalNotice } from '../common/refusal-notice';
+import { OutcomeNotice } from '../common/outcome';
+import { Empty, TableWrap } from '../common/screen';
 
 /**
  * The shared parts of the analytics screens (FIX-MGMT-011 D-5 to D-8): the table of values, in
@@ -62,36 +64,29 @@ export const REBUILD_LOSS_TEXT =
   'A rebuild deletes every stored count and figure and works them out again from the events the platform still holds. Events are held for 30 days, so any figure for an earlier period is gone for good.';
 
 export function AnalyticsOutcomeView({ outcome }: { readonly outcome: Outcome<AnalyticsRefusal> }) {
-  if (outcome.kind === 'refused') {
-    return (
-      <RefusalNotice
-        id={outcome.refusal.id}
-        copy={analyticsCopy(outcome.refusal.id)}
-        reference={outcome.refusal.reference}
-      />
-    );
-  }
-  return (
-    <section className="notice-box" role="status" data-testid="outcome">
-      <h2>{outcome.title}</h2>
-      {typeof outcome.detail === 'string' ? <p>{outcome.detail}</p> : outcome.detail}
-    </section>
-  );
+  return <OutcomeNotice outcome={outcome} copyOf={(refusal) => analyticsCopy(refusal.id)} />;
 }
 
-/** The events a version counts, as the registry names them. */
+/** What a version counts, in one sentence made of the events' own words. */
+export function countsText(version: AnalyticsCatalogVersion): string {
+  const list = (events: readonly string[]): string =>
+    events.map((event) => inSentence(plainEvent(event))).join(', ');
+  const over = version.denominator_events;
+  return over === null
+    ? `Counts: ${list(version.numerator_events)}.`
+    : `Compares: ${list(version.numerator_events)}, with: ${list(over)}.`;
+}
+
+/** The events a version counts: read plainly, and as the registry names them. */
 export function Events({ version }: { readonly version: AnalyticsCatalogVersion }) {
-  const list = (events: readonly string[]) =>
-    events.map((event, index) => (
-      <span key={event}>
-        {index === 0 ? '' : ', '}
-        <code>{event}</code>
-      </span>
-    ));
+  const both = (nameOf: (event: string) => string): string => {
+    const over = version.denominator_events;
+    const list = (events: readonly string[]): string => events.map(nameOf).join(', ');
+    return `${list(version.numerator_events)}${over === null ? '' : ` over ${list(over)}`}`;
+  };
   return (
     <>
-      {list(version.numerator_events)}
-      {version.denominator_events === null ? null : <> over {list(version.denominator_events)}</>}
+      {both(plainEvent)} <code className="raw">{both((event) => event)}</code>
     </>
   );
 }
@@ -128,50 +123,61 @@ export function ValueTable({
 }) {
   const withMetric = rows.some((row) => row.metric_key !== undefined);
   if (rows.length === 0) {
-    return <p data-testid={`${testId}-none`}>No figure is stored.</p>;
+    return (
+      <div data-testid={`${testId}-none`}>
+        <Empty icon="chart" title="No figure is stored." />
+      </div>
+    );
   }
   return (
     <>
-      <table data-testid={testId}>
-        <caption>{caption}</caption>
-        <thead>
-          <tr>
-            {withMetric ? <th scope="col">Metric</th> : null}
-            <th scope="col">Period</th>
-            <th scope="col">Place</th>
-            <th scope="col">Figure</th>
-            <th scope="col">Worked out</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const kind = kindOf(row);
-            return (
-              <tr
-                key={`${row.metric_key ?? ''}:${String(row.definition_version ?? '')}:${row.period_start}:${row.market_id ?? ''}:${row.service_region_id ?? ''}`}
-                data-shown={isShown(row.value, kind) ? 'yes' : 'no'}
-              >
-                {withMetric ? (
-                  <td>
-                    {metricWords(row.metric_key ?? '')}
-                    {row.definition_version === undefined
-                      ? ''
-                      : `, version ${String(row.definition_version)}`}
+      <TableWrap stack label={caption}>
+        <table data-testid={testId}>
+          <caption>{caption}</caption>
+          <thead>
+            <tr>
+              {withMetric ? <th scope="col">Metric</th> : null}
+              <th scope="col">Period</th>
+              <th scope="col">Place</th>
+              <th scope="col">Figure</th>
+              <th scope="col">Worked out</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const kind = kindOf(row);
+              return (
+                <tr
+                  key={`${row.metric_key ?? ''}:${String(row.definition_version ?? '')}:${row.period_start}:${row.market_id ?? ''}:${row.service_region_id ?? ''}`}
+                  data-shown={isShown(row.value, kind) ? 'yes' : 'no'}
+                >
+                  {withMetric ? (
+                    <td data-label="Metric">
+                      {metricWords(row.metric_key ?? '')}
+                      {row.definition_version === undefined
+                        ? ''
+                        : `, version ${String(row.definition_version)}`}
+                    </td>
+                  ) : null}
+                  <td data-label="Period">{periodText(row.period_start, row.period_end)}</td>
+                  <td
+                    data-label="Place"
+                    title={row.service_region_id ?? row.market_id ?? undefined}
+                  >
+                    {placeText(row)}
                   </td>
-                ) : null}
-                <td>{periodText(row.period_start, row.period_end)}</td>
-                <td title={row.service_region_id ?? row.market_id ?? undefined}>
-                  {placeText(row)}
-                </td>
-                <td data-testid="figure">{valueText(row.value, kind)}</td>
-                <td>{at(row.computed_at)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  <td data-label="Figure" data-testid="figure">
+                    {valueText(row.value, kind)}
+                  </td>
+                  <td data-label="Worked out">{at(row.computed_at)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </TableWrap>
       {cut ? (
-        <p className="notice" data-testid={`${testId}-more`}>
+        <p className="help" data-testid={`${testId}-more`}>
           Only the newest {String(rows.length)} are shown.
         </p>
       ) : null}
@@ -296,17 +302,17 @@ export function DefineForm({
       scope={`${metric.metric_key}:${String(next.definition_version)}`}
       reportAs="define_analytics_metric"
       operation="defineAnalyticsMetric"
-      title={`Record version ${String(next.definition_version)}`}
-      reasonLabel="Reason to record this version"
+      title={`Start using version ${String(next.definition_version)}`}
+      reasonLabel="Reason to start using this version"
       statement={
         <>
           <p data-testid="define-stated">
-            This records version {String(next.definition_version)} of{' '}
+            This puts into use version {String(next.definition_version)} of{' '}
             <q>{metricWords(metric.metric_key)}</q> from the reviewed list:{' '}
             {kindWords(next.value_kind).toLowerCase()}, <Events version={next} />.
           </p>
           <p>
-            A recorded version is never edited or removed. The scheduled calculation works out its
+            A version in use is never edited or removed. The scheduled calculation works out its
             figures, only while the counts are up to date, for each closed day the platform still
             holds events for
             {recorded === undefined
@@ -317,8 +323,8 @@ export function DefineForm({
       }
       send={(reason) => defineMetric(context.deps, metric.metric_key, recorded, reason)}
       done={(data) => ({
-        title: 'The version was recorded',
-        detail: `Version ${String(data.metric_definition.definition_version)} of ${metricWords(data.metric_definition.metric_key)} is recorded. Its figures are worked out by the scheduled calculation while the counts are up to date.`,
+        title: 'The version is in use',
+        detail: `Version ${String(data.metric_definition.definition_version)} of ${metricWords(data.metric_definition.metric_key)} is in use. Its figures are worked out by the scheduled calculation while the counts are up to date.`,
       })}
     />
   );

@@ -53,6 +53,38 @@ describe('readPaymentWebhook', () => {
     expect('dispute' in fact).toBe(false);
   });
 
+  test('G-COM-002-20: only a payout names a request in its own data, with the account, in a known form', async () => {
+    let n = 0;
+    const read = async (extra: Record<string, unknown>, subject: 'PAYOUT_PAID' | 'DISPUTE') =>
+      code(async () =>
+        readPaymentWebhook(
+          empty,
+          await verifiedPaymentWebhook(`evt_n${String((n += 1))}`, {
+            ...paymentWebhookData({
+              subject,
+              outcome: 'CONFIRMED',
+              providerReference: 'po_1',
+              amount: money(100n, 'USD'),
+              occurredAt: AT,
+            }),
+            ...extra,
+          }),
+          'acme',
+        ),
+      );
+    const good = { named_request: 'UNCLEAR', provider_account: 'acct_1' };
+    expect(await read(good, 'PAYOUT_PAID')).toBeUndefined();
+    for (const [extra, subject] of [
+      [good, 'DISPUTE'],
+      [{ named_request: 'UNCLEAR' }, 'PAYOUT_PAID'],
+      [{ provider_account: 'acct_1' }, 'PAYOUT_PAID'],
+      [{ ...good, named_request: 'x' }, 'PAYOUT_PAID'],
+      [{ ...good, provider_account: 'a b' }, 'PAYOUT_PAID'],
+    ] as const) {
+      expect(await read(extra, subject)).toBe('WEBHOOK_PAYLOAD_INVALID');
+    }
+  });
+
   test('FIX-COM-006 P2-D3: a dispute carries its stage and the disputed charge; nothing else may', async () => {
     const dispute = (
       extra: Record<string, unknown>,

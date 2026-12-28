@@ -67,6 +67,7 @@ export function useSend(caseId: string, offer: BookingOffer) {
             name: FIRST_TASK_EVENTS.serviceRequestSent,
             route: window.location.pathname,
             state: 'sent',
+            correlationId: outcome.intent.correlationId,
           });
           return outcome.data;
         }

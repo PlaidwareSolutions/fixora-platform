@@ -109,6 +109,7 @@ export function stubFulfillmentRoutes(): ApiDomains['fulfillment'] {
     contractorOfTechnician: refuse('technician'),
     contractorsOfUser: refuse('technician'),
     activeTechnicianIdsOfUser: refuse('technician'),
+    workOfRequests: refuse('work order'),
     // the real composition over refusing queries: the declared errors are the real definitions
     technicianBrief: composeTechnicianBrief({
       diagnosis: {
@@ -329,6 +330,7 @@ export function stubApiDomains(labelReading?: LabelReadingComposition): ApiDomai
       redeliveries: Object.freeze({
         request: () => Promise.reject(new Error('the route-table stub records no redelivery')),
         read: () => Promise.reject(new Error('the route-table stub reads no redelivery')),
+        restartParked: () => Promise.reject(new Error('the route-table stub restarts no event')),
       }),
     }),
     // FIX-PLAT-009: the route-table stub reads no platform record

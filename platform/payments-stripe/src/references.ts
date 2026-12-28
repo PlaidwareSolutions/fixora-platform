@@ -1,4 +1,8 @@
-import { MUTATING_OPERATIONS, type MutatingOperation } from '@fixora/platform-payments';
+import {
+  MUTATING_OPERATIONS,
+  type MutatingOperation,
+  NAMED_REQUEST_UNCLEAR,
+} from '@fixora/platform-payments';
 
 /**
  * References and keys (ADR-0021 SC-3 item 2, SC-4).
@@ -100,6 +104,20 @@ export function parseEchoedKey(value: unknown): EchoedKey | null | undefined {
     return undefined;
   }
   return Object.freeze({ operation: operation as MutatingOperation, operationId });
+}
+
+/**
+ * What an event's payout says about Fixora's request, from its own metadata (SC-5, amendment
+ * 2026-12-25): the operation id, `UNCLEAR` for anything that is not one, `null` when it says nothing.
+ * Metadata can be edited at the provider, so it is weaker than the echoed key.
+ */
+export function namedRequestOf(object: Readonly<Record<string, unknown>>): string | null {
+  const metadata = object.metadata;
+  if (metadata === null || metadata === undefined) return null;
+  if (typeof metadata !== 'object') return NAMED_REQUEST_UNCLEAR;
+  const value = (metadata as Record<string, unknown>)[OPERATION_METADATA_KEY];
+  if (value === undefined || value === null) return null;
+  return typeof value === 'string' && UUID.test(value) ? value : NAMED_REQUEST_UNCLEAR;
 }
 
 /** The metadata key every created object carries (SC-4): Fixora's operation id, nothing else. */

@@ -4,6 +4,7 @@ import { noActiveVersionError } from '@fixora/platform-policy';
 import { type ApiClient, classifyFailure, createApiClient } from '@fixora/api-client';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { confirmSafetyStatements } from './test-support/diagnosis-actors.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import { type IdentityApi, type Principal, startIdentityApi } from './test-support/identity-api.js';
 
@@ -68,10 +69,10 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
     expect(set.release_status).toBe('NOT_FOR_RELEASE');
     expect(set.questions.length).toBeGreaterThan(0);
     expect(set.questions.some((q) => q.section === 'safety')).toBe(true);
-    // every prompt and every notice says it is a placeholder: no real content was invented
-    for (const q of set.questions) expect(q.prompt).toMatch(/^PLACEHOLDER \(not for release\)/);
+    // draft wording: each card ends with the one mark (owner decision 2026-12-26)
+    expect(set.questions.at(-1)?.prompt).toMatch(/ \(Placeholder\)$/);
     expect(set.outcome_notices.map((n) => n.outcome).sort()).toEqual(['allow', 'deny', 'review']);
-    for (const n of set.outcome_notices) expect(n.text).toMatch(/^PLACEHOLDER \(not for release\)/);
+    for (const n of set.outcome_notices) expect(n.text).toMatch(/ \(Placeholder\)$/);
 
     const first = set.questions[0];
     expect(first).toBeDefined();
@@ -343,6 +344,7 @@ describe('FIX-HO-004: the intake chain through @fixora/api-client', () => {
     test('the submit stays the final record: after a deny at the check, an allow at the submit is the one stored row', async () => {
       scriptDecision('deny');
       const { client, caseId, version } = await draft();
+      await confirmSafetyStatements(a(), caseId);
       await check(client, caseId);
       scriptDecision('allow');
       const sent = await client.call('submitDiagnosticCase', {

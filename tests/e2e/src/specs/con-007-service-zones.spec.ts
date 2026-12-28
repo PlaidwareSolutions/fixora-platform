@@ -234,8 +234,12 @@ test('AC: a saved zone appears after reload', async ({ page, checkAccessibility 
   await checkAccessibility();
   await addArea(page, '55501');
   await expect(page.getByTestId('zone-row')).toHaveCount(1);
+  // the screen says the change is not saved, until it is
+  const unsaved = page.getByText('Your changes are not saved yet.');
+  await expect(unsaved).toBeVisible();
   await page.getByRole('button', { name: 'Save service areas' }).click();
   await expect(page.getByTestId('zones-saved')).toBeVisible();
+  await expect(unsaved).toHaveCount(0);
   // the write names the version the person read and carries an idempotency key
   expect(world.saves).toHaveLength(1);
   expect(world.saves[0]?.body).toEqual({
@@ -320,7 +324,7 @@ test('AC: listed trades are offered by their code and a chosen one is submitted'
   await mockServer(page, world, 'contractor_admin');
   await signIn(page);
   await openZones(page);
-  await page.getByLabel('Trade').selectOption({ label: 'FIXTURE_TRADE' });
+  await page.getByLabel('Trade').selectOption({ label: 'Fixture trade' });
   await addArea(page, '55502');
   await checkAccessibility();
   await page.getByRole('button', { name: 'Save service areas' }).click();
@@ -342,7 +346,7 @@ test('FIX-SUP-007: a zone on a retired trade names it as no longer offered, it i
   await signIn(page);
   await openZones(page);
   await expect(page.getByTestId('zone-trade-retired')).toHaveText(
-    'FIXTURE_RETIRED (no longer offered)',
+    'Fixture retired (no longer offered)',
   );
   // the retired trade is no choice: no trade is active, so the picker offers none at all
   await expect(page.getByLabel('Trade')).toHaveCount(0);

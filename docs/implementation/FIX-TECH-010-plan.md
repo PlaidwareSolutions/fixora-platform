@@ -110,6 +110,8 @@ No founder decision is opened; nothing is invented. Registered in `docs/executio
 | H-3 | FIX-TECH-016 decides whether evidence metadata queues offline (OD-W5-12 A allows it) | FIX-TECH-016 |
 | H-4 | FIX-VS-005 can drive the screen with the test ids of `tech-010-evidence.spec.ts` | FIX-VS-005 |
 
+**H-1, the repository half done on 2026-12-28.** `technician-web` carries `PUBLIC_STORAGE_ORIGIN` in `deploy/railway/development.json` and `staging.json` with the same value as the homeowner and contractor apps, and the key is a named key of `apps/technician/.env.example`. `scripts/railway/manifest.test.mjs` now refuses a manifest in which an app that reads the key does not have it. The bucket's CORS rule needs no edit: `scripts/cloudflare/r2.mjs` derives its origins from the bound web roles, and the technician host is bound in both environments. Still for a person, in each environment: `node scripts/railway/apply.mjs apply --environment <name>` (merging changes no variable by itself; until it runs, `verify` reports the key as drift), then the read-only `node scripts/cloudflare/r2.mjs verify --environment <name>`; only if that reports `R2_CORS`, `r2.mjs plan` and `apply`. Production names no storage origin (D-5 of FIX-DEP-003).
+
 ## 8. Completion record
 
 **Status:** built on the branch; IN PROGRESS until the reconciliation after merge to `main`.

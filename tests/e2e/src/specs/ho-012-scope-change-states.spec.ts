@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 
 /**
  * FIX-HO-012 against a STUBBED API origin, for the states the real composition cannot reach cheaply
@@ -250,9 +251,7 @@ test('FIX-HO-022 D-4, D-5 (gap G-P2a-2): a priced change shows both prices and t
   await expect(page.getByTestId('change-price-change')).toHaveText(
     'Approving this change raises the total by $35.50.',
   );
-  await expect(page.getByTestId('not-for-release')).toHaveText(
-    'Placeholder text, not for release.',
-  );
+  await expect(page.getByTestId('not-for-release')).toHaveText('(Placeholder)');
   await checkAccessibility();
   // a decline says no amount again; an approval repeats the change before anything is sent
   await page.getByTestId('change-reject').click();
@@ -535,4 +534,44 @@ test('the entries: the request page and the scope screen link the change page wh
   await expect(page.locator('main button')).toHaveCount(0);
   await page.getByTestId('scope-version-change-link').click();
   await expect(page.getByTestId('change-approve')).toBeVisible();
+});
+
+test('neither answer is put forward: the two controls look the same and have the same size; the page fits with text at 200%', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { priced: true });
+  await openChange(page);
+  const look = (id: string) =>
+    page.getByTestId(id).evaluate((el) => {
+      const { backgroundColor, color, borderColor, boxShadow, fontWeight, fontSize } =
+        getComputedStyle(el);
+      const { width, height } = el.getBoundingClientRect();
+      return {
+        backgroundColor,
+        color,
+        borderColor,
+        boxShadow,
+        fontWeight,
+        fontSize,
+        width: Math.round(width),
+        height: Math.round(height),
+      };
+    });
+  await expect(page.getByTestId('change-approve')).toBeVisible();
+  // the pointer rests on neither
+  await page.mouse.move(0, 0);
+  for (const viewport of [
+    { width: 320, height: 640 },
+    { width: 1280, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport);
+    expect(await look('change-reject')).toEqual(await look('change-approve'));
+  }
+  await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
+  expect.soft(await largeTextProblems(page), 'the change').toEqual([]);
+  await page.getByTestId('change-approve').click();
+  await expect(page.getByTestId('change-confirm')).toBeVisible();
+  expect.soft(await largeTextProblems(page), 'the confirm step').toEqual([]);
 });

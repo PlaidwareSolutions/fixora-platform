@@ -29,7 +29,12 @@ function CreateHousehold() {
   }, [context, router]);
   if (result.phase === 'error')
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Create your household"
+      />
     );
   if (context === undefined) return <StateView state="loading" />;
   const create = () => {
@@ -46,12 +51,14 @@ function CreateHousehold() {
           kind: 'funnel',
           name: 'household_created_viewed',
           route: ROUTES.onboardingHousehold,
+          correlationId: outcome.intent.correlationId,
         });
         router.replace(ROUTES.home);
       });
   };
   return (
-    <>
+    <div className="narrow card">
+      <span className="icon-chip" data-icon="team" aria-hidden="true" />
       <h1>Create your household</h1>
       <p>Your household holds your homes and the people who share them. You will be its owner.</p>
       {creation.outcome !== undefined && !creation.outcome.ok ? (
@@ -65,7 +72,7 @@ function CreateHousehold() {
       <button type="button" disabled={creation.pending} onClick={create}>
         Create my household
       </button>
-    </>
+    </div>
   );
 }
 

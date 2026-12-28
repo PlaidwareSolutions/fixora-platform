@@ -18,8 +18,9 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
   // FIX-COM-004: the sweep's candidates (one) and the consumed-fact repository (six)
   // FIX-COM-004 Part 2: the provider event's kept fact (record and load, two); the review rounds:
   // an item's operation (record and find, two) and an applied confirmation of an operation (one)
-  test('the walk covers the eight repositories and every method', () => {
+  test('the walk covers the nine repositories and every method', () => {
     expect(Object.keys(repositories).sort()).toEqual([
+      'checkFailureRepository',
       'consumedFactRepository',
       'customerPaymentProfileRepository',
       'intentRepository',
@@ -53,13 +54,23 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-7: whether an unmatched dispute is open (one)
     // G-COM-005-9, rule E: the captures whose fee could not be read (one)
     // G-COM-002-2: whether a report about a call is recorded (one)
+    // G-COM-005-5: the payment of a recorded dispute, and the start, the record and the latest of a
+    // staff check of a payment's disputes (four)
     // G-COM-005-9: the reports of a stuck payout's request, and who closed its items (two)
     // G-COM-002-19: a payout failure applied already, the reports of a payout, who closed a conflict
     // G-COM-002-13: whether an operation ever had an item of a kind (one)
+    // G-COM-005-13: the reports about a refund (one)
     // G-COM-002-20: the payout request whose report names a provider payout (one)
+    // G-COM-005-15: the hold request whose report names a hold (one)
     // G-OPSW-008-8: what each item of a payment is about (one)
     // G-COM-002-9: whoever a provider's customer record is stored for (one)
-    expect(entries).toHaveLength(100);
+    // G-COM-005-27: whether a provider's dispute names a charge (one)
+    // G-COM-002-26: one question about a reported dispute instead of two (one less)
+    // G-COM-002-31: a failure of a scheduled check counted, and set back (two)
+    // G-COM-002-23: what became of the reports about a refund, and the request a refund belongs to (two)
+    // G-COM-005-28: whether a report of a paid refund belongs to no request (one)
+    // G-COM-005-28: who closed an item that held the payout because of a refund (one)
+    expect(entries).toHaveLength(112);
   });
 
   test.each(entries)('$name', async ({ call }) => {

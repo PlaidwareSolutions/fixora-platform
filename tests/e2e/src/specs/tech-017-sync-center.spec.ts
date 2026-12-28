@@ -4,6 +4,7 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -11,6 +12,7 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -137,6 +139,11 @@ test.describe.serial('FIX-TECH-017 Sync Center on the real server', () => {
 
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('AC-1: opening /sync sends nothing; a kept send is listed with its screen; a queued finding replayed at sign-in clears and is listed as confirmed', async ({

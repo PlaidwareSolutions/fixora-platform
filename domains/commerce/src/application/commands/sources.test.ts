@@ -32,7 +32,7 @@ const sources = readdirSync(root, { recursive: true, encoding: 'utf8' })
 // G-COM-002-9: the search for a record whose answer was lost, and the confirmation that looks again
 // G-COM-002-10: the read of a payout nobody reported on, asked by a person
 const PROVIDER_CALLS =
-  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readSilentPayout|findCreatedRecord|confirmCreatedRecord)\s*\(/g;
+  /\b(callPaymentProvider|resolvePaymentCall|settleFromRecordedEvent|readCaptureProcessingFee|readClosedCall|readSilentPayout|findCreatedRecord|confirmCreatedRecord|readPayeeStatus|askOnboardingAddress)\s*\(/g;
 const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   'commands/advance.ts',
   'commands/provider-sweep.ts',
@@ -49,6 +49,8 @@ const PROVIDER_CALLERS: ReadonlySet<string> = new Set([
   // G-COM-002-9, G-COM-002-11 (b): a staff member settles an unclear customer record or payee
   // account through one shared path; its calls move no money
   'commands/record-recovery.ts',
+  // G-COM-002-11 (a): a payee's status and another setup address; neither is a recorded call
+  'commands/payee-setup-address.ts',
 ]);
 
 /** The index ranges inside the parentheses of every `.transaction(` call. */
@@ -210,10 +212,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(advance.text).toMatch(
       /const \{ operation \} = prepared\.request;\s*const withheld =\s*operation === 'refund'\s*\? undefined\s*: operation === 'releaseAuthorization'\s*\? await withholdIfJobNotEnded\([^;]*\)\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then the
-    // refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way
+    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
+    // that a refund is of no disputed payment (G-COM-002-26), then the refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\(\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) throw new RefundRetryBlocked\(\);\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(runtime, tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*await requireReleaseStillSafe\(runtime, tx, operationId\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -250,6 +252,38 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(recorder.text).not.toMatch(
       /approvedScopeOf|runtime\.(approvedScope|parties|memberships|policy)/,
     );
+  });
+});
+
+describe('G-COM-002-33: whether a refund was paid is answered in one place', () => {
+  const askers = (name: string): string[] =>
+    sources
+      .filter(({ text }) => new RegExp(`(?<!function )\\b${name}\\s*\\(`).test(text))
+      .map((module) => module.name);
+
+  test('only refund-record.ts reads what the provider\u2019s record or a report says about a refund', () => {
+    expect(askers('closedCallDoubts')).toEqual(['commands/refund-record.ts']);
+    expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
+    // the other two ask about a charge
+    expect(askers('closedCallLastShown').sort()).toEqual([
+      'commands/capture-attempts.ts',
+      'commands/provider-record.ts',
+      'commands/refund-record.ts',
+    ]);
+    // the other one asks whether an unclear report is there at all
+    expect(askers('hasReportedRefund').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/refund-record.ts',
+    ]);
+  });
+
+  test('everybody who may give the money back again asks it', () => {
+    expect(askers('wasRefundSaidPaid').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/refund-attempts.ts',
+      'commands/refund-unpaid.ts',
+      'commands/refund-withdraw.ts',
+    ]);
   });
 });
 
@@ -353,9 +387,28 @@ describe('FIX-COM-002 Part 3 (P3-D7, P3-D8): a payout is released only by a pers
   });
 
   test('FIX-COM-005: only the person-initiated RetryDeclinedRefund replaces a refund; no job, sweep, report or advance does', () => {
-    for (const pattern of [/\bretryDeclinedRefund\s*\(/, /\bfailRefund\s*\(/]) {
-      expect(naming(pattern), String(pattern)).toEqual(['commands/refund-retry.ts']);
-    }
+    expect(naming(/\bretryDeclinedRefund\s*\(/)).toEqual(['commands/refund-retry.ts']);
+    // G-COM-005-13: a refund also fails when a person withdraws one that was never sent
+    // G-COM-002-23: and one that counted again, once a read of the provider's record that a person asked
+    // for shows it as not paid. It fails, and nothing is sent
+    expect(naming(/\bfailRefund\s*\(/)).toEqual([
+      'commands/refund-attempts.ts',
+      'commands/refund-retry.ts',
+      'commands/refund-withdraw.ts',
+    ]);
+    expect(naming(/\bfailCountedRefundAgain\b/)).toEqual([
+      'commands/advance.ts',
+      'commands/refund-attempts.ts',
+    ]);
+    expect(
+      find('commands/advance.ts').text.match(/failCountedRefundAgain\(runtime, tx, /g),
+    ).toHaveLength(1);
+    expect(find('commands/advance.ts').text).toMatch(
+      /read\.finding === 'DECLINED' &&\s*\(await failCountedRefundAgain\(/,
+    );
+    expect(find('commands/refund-withdraw.ts').text).toMatch(
+      /withdrawUnsentRefund\(payment, \{\s*actor: personOf\(actor\),/,
+    );
     expect(find('commands/refund-retry.ts').text).toMatch(
       /retryDeclinedRefund\(payment, \{\s*actor: personOf\(actor\),/,
     );

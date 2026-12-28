@@ -29,7 +29,7 @@ import {
   type PaymentFactSubject,
   isMoneyOperation,
 } from './ports.js';
-import { HELD_OPERATION, joinAsk } from './reads.js';
+import { HELD_NAMED, HELD_OPERATION, joinAsk } from './reads.js';
 import { type CallRow, needsConfirmationFor, recordAmount, sameMoney } from './record.js';
 import {
   READ_CALL_SQL,
@@ -76,6 +76,25 @@ export interface PaymentWebhookFact {
   /** The provider's own event id, which the receipt deduplicated on. */
   readonly eventId: string;
   readonly fact: PaymentProviderFact;
+  /**
+   * G-COM-002-20 (ADR-0021 SC-5, amendment 2026-12-25): what a payout's own data names, apart from
+   * the echoed key. It can be edited at the provider, so it never joins or settles anything; the
+   * owning domain may only refuse to send again because of it, and show it. `null`: it names nothing.
+   */
+  readonly named: NamedPayoutRequest | null;
+}
+
+/** The request of a `NamedPayoutRequest` whose data names none that can be trusted at all. */
+export const NAMED_REQUEST_UNCLEAR = 'UNCLEAR';
+
+export interface NamedPayoutRequest {
+  /**
+   * A Fixora operation id; `UNCLEAR` when the data is not one, or disagrees with the echoed key or
+   * with the call that holds the payout's reference. Such a report is joined to nothing.
+   */
+  readonly request: string;
+  /** The provider's account the event came from; the domain compares it with the payee's own. */
+  readonly account: string;
 }
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
@@ -107,9 +126,33 @@ interface Normalised {
   readonly occurredAt: Date;
   readonly operationId: string | null;
   readonly dispute: PaymentDisputeDetail | undefined;
+  readonly named: NamedPayoutRequest | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const isNamedRequest = (value: unknown): value is string =>
+  typeof value === 'string' && (value === NAMED_REQUEST_UNCLEAR || UUID.test(value));
+
+/** Both parts or neither, and on a payout only. One that is not the echoed key's is `UNCLEAR`. */
+function namedOf(
+  payload: Readonly<Record<string, unknown>>,
+  subject: string,
+  echoed: string | null,
+): NamedPayoutRequest | null {
+  const request = payload.named_request ?? null;
+  const account = payload.provider_account ?? null;
+  if (request === null && account === null) return null;
+  if (
+    (subject !== 'PAYOUT_RELEASE' && subject !== 'PAYOUT_PAID') ||
+    !isNamedRequest(request) ||
+    !isProviderReference(account)
+  ) {
+    return refuse();
+  }
+  const disagrees = echoed !== null && echoed !== request;
+  return Object.freeze({ request: disagrees ? NAMED_REQUEST_UNCLEAR : request, account });
+}
 
 function normalised(payload: unknown): Normalised {
   if (!isRecord(payload)) return refuse();
@@ -151,6 +194,7 @@ function normalised(payload: unknown): Normalised {
     return refuse();
   }
   return {
+    named: namedOf(payload, subject, operationId ?? null),
     dispute: stated
       ? { stage: stage as PaymentDisputeStage, disputedReference: disputed ?? null }
       : undefined,
@@ -214,6 +258,7 @@ export async function readPaymentWebhook(
     parsed.subject,
     parsed.providerReference,
     parsed.operationId,
+    parsed.named?.request ?? null,
   );
   const row = joined.row;
   const fact = mintPaymentFact({
@@ -233,7 +278,12 @@ export async function readPaymentWebhook(
   if (joined.ask.kind === 'HELD' && parsed.operationId !== null) {
     HELD_OPERATION.set(fact, parsed.operationId);
   }
-  const delivery: PaymentWebhookFact = Object.freeze({ eventId: event.eventId, fact });
+  const named =
+    parsed.named !== null && joined.disagrees === true
+      ? Object.freeze({ ...parsed.named, request: NAMED_REQUEST_UNCLEAR })
+      : parsed.named;
+  if (joined.ask.kind === 'HELD' && named !== null) HELD_NAMED.set(fact, named.request);
+  const delivery: PaymentWebhookFact = Object.freeze({ eventId: event.eventId, fact, named });
   return delivery;
 }
 
@@ -348,6 +398,8 @@ export interface RecordedWebhookFact {
   readonly occurredAt: Date;
   /** The Fixora operation id the provider echoed in the webhook, when it did. */
   readonly echoedOperationId: string | null;
+  /** What the payout's own data named, as the domain kept it: an operation id, `UNCLEAR` or `null`. */
+  readonly namedRequest: string | null;
   /** What a dispute's webhook stated about it (G-COM-005-2); `null` for any other fact. */
   readonly dispute: PaymentDisputeDetail | null;
 }
@@ -390,6 +442,7 @@ function checkRecorded(record: unknown): RecordedWebhookFact {
   ) {
     fail('echoedOperationId');
   }
+  if (record.namedRequest !== null && !isNamedRequest(record.namedRequest)) fail('namedRequest');
   const dispute: unknown = record.dispute;
   if (
     dispute !== null &&
@@ -441,6 +494,7 @@ export async function restoreRecordedWebhookFact(
     kept.subject,
     kept.providerReference,
     kept.echoedOperationId,
+    kept.namedRequest,
   );
   const fact = mintPaymentFact({
     subject: kept.subject,
@@ -457,6 +511,9 @@ export async function restoreRecordedWebhookFact(
   });
   if (joined.ask.kind === 'HELD' && kept.echoedOperationId !== null) {
     HELD_OPERATION.set(fact, kept.echoedOperationId);
+  }
+  if (joined.ask.kind === 'HELD' && kept.namedRequest !== null) {
+    HELD_NAMED.set(fact, kept.namedRequest);
   }
   return fact;
 }

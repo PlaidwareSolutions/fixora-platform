@@ -51,6 +51,7 @@ import {
 } from './payout-start-again.js';
 import { payoutFailureInDoubt, stuckReadStep } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
+import { refundsThatMayTakeMoney } from './refund-unpaid.js';
 import {
   type CommandResult,
   type CommerceRuntime,
@@ -374,11 +375,13 @@ export async function eligibilityFactsOf(
   const riskHold = await riskHoldOf(runtime, payout);
   const payment = await runtime.payments.loadPayment(tx, payout.paymentId);
   if (payment === undefined) throw new Error('payout: the payout names no payment');
-  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  // G-COM-005-28: one that provably took nothing changes no share
+  const refunds = await refundsThatMayTakeMoney(runtime, tx, payment);
   const disputes = await runtime.payments.listDisputes(tx, payment.id);
   const disputeReported = await runtime.providerEvents.hasReportedDispute(tx, payment.id);
   const disputeReports =
     disputes.length === 0 ? [] : await runtime.providerEvents.listDisputeReports(tx, payment.id);
+  const disputeCheck = await runtime.providerEvents.latestDisputeCheck(tx, payment.id);
   const serviceFacts = await runtime.consumedFacts.serviceFactsOf(tx, payment.workOrderId);
   const completed = serviceFacts.find((f) => f.kind === 'WORK_COMPLETED');
   const signedOff = serviceFacts.find((f) => f.kind === 'CUSTOMER_SIGNED_OFF');
@@ -395,6 +398,7 @@ export async function eligibilityFactsOf(
       disputes,
       disputeReported,
       disputeReports,
+      disputeCheck,
     }),
     workCompletion: completed === undefined ? null : { completedAt: completed.occurredAt },
     customerSignoff: signedOff === undefined ? null : { signedOffAt: signedOff.occurredAt },

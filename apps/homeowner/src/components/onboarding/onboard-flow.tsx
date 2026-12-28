@@ -1,6 +1,6 @@
 'use client';
 
-import type { ApiFailure, PropertyResponse } from '@fixora/api-client';
+import type { PropertyResponse } from '@fixora/api-client';
 import { classifyFailure, createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -28,11 +28,9 @@ import {
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
-import {
-  WAITLIST_CONSENT_TYPE,
-  WAITLIST_CONSENT_VERSION,
-} from '../../lib/onboarding-property/waitlist-copy';
-import { joinRecovery, nextJoinStep } from '../../lib/onboarding-property/waitlist-flow';
+import { joinWaitlist } from '../../lib/onboarding-property/join';
+import { JOIN_NOT_CONFIRMED } from '../../lib/onboarding-property/waitlist-failure';
+import { nextJoinStep } from '../../lib/onboarding-property/waitlist-flow';
 import { zoneOutcome, zoneReportState } from '../../lib/onboarding-property/zone';
 import { propertyStores } from '../../lib/property/stores';
 import { FIRST_TASK_EVENTS } from '../../lib/reporting';
@@ -43,10 +41,6 @@ import { AddressFormView } from './address-form';
 import { CreatedView, OutOfAreaView } from './outcome-views';
 
 type Phase = 'form' | 'out' | 'created';
-
-function codeOf(failure: ApiFailure): string | undefined {
-  return failure.kind === 'api' ? failure.code : undefined;
-}
 
 /** `/property/onboard`: address, zone check, create, the out-of-area choices (FIX-HO-002 D2, D3, D6). */
 export function OnboardFlow() {
@@ -65,10 +59,12 @@ export function OnboardFlow() {
   const [zoneFailure, setZoneFailure] = useState<Failure | undefined>(undefined);
   const [created, setCreated] = useState<PropertyResponse | undefined>(undefined);
   const [out, setOut] = useState<OutState>(INITIAL_OUT_STATE);
-  const { consentChecked, consentGranted, joined, joinFailure, createFailure, areaServed } = out;
+  const { consentChecked, consentGranted, joined, joinFailure, joinUnconfirmed } = out;
+  const { createFailure, areaServed } = out;
   const patch = (change: Partial<OutState>) => {
     setOut((current) => ({ ...current, ...change }));
   };
+  const [joining, setJoining] = useState(false);
   const alive = useAlive();
   const started = useRef(false);
 
@@ -104,7 +100,12 @@ export function OnboardFlow() {
 
   if (result.phase === 'error')
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Add your home"
+      />
     );
   if (context === undefined || route !== undefined || householdId === undefined)
     return <StateView state="loading" />;
@@ -138,7 +139,7 @@ export function OnboardFlow() {
     setCreated(outcome.data);
     setPhase('created');
     // FIX-HO-020 (OD-W7-21 A): no market id travels in an event any more
-    report(FIRST_TASK_EVENTS.propertyCreated);
+    report(FIRST_TASK_EVENTS.propertyCreated, { correlationId: outcome.intent.correlationId });
   };
 
   const submit = async (): Promise<void> => {
@@ -189,64 +190,49 @@ export function OnboardFlow() {
   };
 
   const join = async (): Promise<void> => {
-    patch({ joinFailure: undefined });
+    patch({ joinFailure: undefined, joinUnconfirmed: false });
     const zip = zipForCheck(fields);
     if (nextJoinStep({ consentChecked, consentGranted }) === 'blocked') return;
-    if (!consentGranted) {
-      const grant = await commands.run('grant', zip, (intent) =>
-        api.call('grantConsent', {
-          params: { consentType: WAITLIST_CONSENT_TYPE },
-          body: { policy_or_terms_version: WAITLIST_CONSENT_VERSION },
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-      );
-      if (!alive()) return;
-      if (!grant.ok) {
-        patch({
-          joinFailure: {
-            state: grant.state,
-            failure: grant.failure,
-            retryAfterMs: grant.retryAfterMs,
-          },
-        });
-        return;
-      }
-      patch({ consentGranted: true });
-    }
-    const joinOutcome = await commands.run('join', zip, (intent) =>
-      api.call('joinWaitlist', {
-        body: { postal_code: zip },
-        idempotencyKey: intent.idempotencyKey,
-        correlationId: intent.correlationId,
-      }),
-    );
-    if (!alive()) return;
-    if (joinOutcome.ok) {
+    setJoining(true);
+    const result = await joinWaitlist({
+      api,
+      session,
+      commands,
+      zip,
+      consentGranted,
+      granted: () => {
+        patch({ consentGranted: true });
+      },
+      alive,
+    });
+    if (result === undefined) return;
+    setJoining(false);
+    if (result.kind === 'joined') {
       patch({ joined: true });
       report('waitlist_joined_viewed');
       return;
     }
-    const recovery = joinRecovery(codeOf(joinOutcome.failure));
-    if (recovery === 'recheck_zone') {
+    if (result.kind === 'unconfirmed') {
+      // a consent that is not on record after all is asked for again, never given by itself
+      patch({
+        joinUnconfirmed: true,
+        ...(result.step === 'grant' ? { consentChecked: false } : {}),
+      });
+      return;
+    }
+    if (result.recovery === 'recheck_zone') {
       // the area opened meanwhile: say so and let the person press Continue; nothing is created
       setOut((current) => ({ ...forNewAddress(current), areaServed: true }));
       setPhase('form');
       return;
     }
-    if (recovery === 'ask_consent') {
+    if (result.recovery === 'ask_consent') {
       patch({ consentGranted: false, consentChecked: false });
     }
-    patch({
-      joinFailure: {
-        state: joinOutcome.state,
-        failure: joinOutcome.failure,
-        retryAfterMs: joinOutcome.retryAfterMs,
-      },
-    });
+    patch({ joinFailure: result.failure });
   };
 
-  const busy = checking || commands.pending !== undefined;
+  const busy = checking || joining || commands.pending !== undefined;
   const failureView = (failure: Failure | undefined, retry: () => void, denied?: string) =>
     failure === undefined ? null : (
       <>
@@ -303,6 +289,11 @@ export function OnboardFlow() {
           onJoin={() => void join()}
           onSaveAnyway={() => void create()}
         >
+          {joinUnconfirmed ? (
+            <p role="alert" data-testid="join-unconfirmed">
+              {JOIN_NOT_CONFIRMED}
+            </p>
+          ) : null}
           {failureView(joinFailure, () => void join())}
         </OutOfAreaView>
         {failureView(
@@ -312,6 +303,7 @@ export function OnboardFlow() {
         )}
         <p>
           <button
+            className="secondary"
             type="button"
             disabled={busy}
             onClick={() => {

@@ -71,6 +71,25 @@ describe('the geography refusals (FIX-MGMT-002 D-6)', () => {
     });
   });
 
+  it('an answer that cannot be read, or a server error, is never called a refusal', () => {
+    for (const failure of [
+      { ...api('SOMETHING_NEW'), status: 500 } as ApiFailure,
+      { kind: 'malformed', status: 200, correlationId: 'ref-1' } as const,
+    ]) {
+      expect(geographyRefusalOf(failure)).toEqual({
+        id: 'unconfirmed',
+        effect: 'retry',
+        reference: 'ref-1',
+      });
+    }
+    for (const id of ['unconfirmed', 'timeout', 'unavailable'] as const) {
+      const { title, body } = geographyCopy(id);
+      expect(`${title} ${body}`).not.toMatch(/refused|Nothing was|applied once/);
+      expect(body).toContain('its result is not known');
+      expect(body).toContain('read the record again first');
+    }
+  });
+
   it('every refusal has its own text and none repeats the server prose', () => {
     for (const id of ['postal_code_covered', 'conflict', 'refused', 'second_factor'] as const) {
       const copy = geographyCopy(id);

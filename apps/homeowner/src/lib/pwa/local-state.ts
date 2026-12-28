@@ -10,6 +10,11 @@
  * - `fixora.destination` and `fixora.fixture-session` (`@fixora/auth-client`, `sessionStorage`):
  *   compatible across builds by construction (a path checked by `isSafePath` on every read; a
  *   development-only test session).
+ * - `fixora.homeowner.theme` (`lib/appearance.ts`, a cookie of this origin): the appearance chosen on
+ *   this device, `light` or `dark`; absent for `system`. A cookie, not `localStorage`, because the
+ *   server draws the first frame with it, so the page never flashes. No person; it survives sign-out.
+ * - `fixora.homeowner.tour` (`lib/tour/tour-offer.ts`, `localStorage`): the short tour was opened or
+ *   refused on this device. No person; it survives sign-out, as the install offer's flags do.
  * - Every draft (diagnosis answers, capture items, forms) lives in component memory: an update can
  *   only lose one by reloading, which happens only when the person chooses it outside a critical
  *   workflow (D5, D6).

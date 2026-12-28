@@ -18,11 +18,11 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 
 /**
- * FIX-HO-013 against a STUBBED API origin (plan D-16): the E2E composition composes no Commerce and
- * no deployable composes a payment provider (plan F1 to F3), so no unmocked journey exists yet
- * (hand-off H-3). Every 2xx body is held to the published contract by the control server; nothing
+ * FIX-HO-013 against a STUBBED API origin (plan D-16), for the states a real server is hard to bring
+ * to; the journey on the real server is `ho-013-payment-live.spec.ts` (hand-off H-3). Every 2xx body is held to the published contract by the control server; nothing
  * is served off contract. The stub plays the server: it decides every payment state; the page only
  * reads it. The card entry is the development fixture (plan D-6) wherever the stub answers that no
  * provider is configured (its default, as in every deployment today), and the provider's own fields
@@ -458,9 +458,7 @@ test('AC-1 (stub), rule 1: create, the fixture entry, the authorization: the 202
   await expect(page.getByTestId('payment-scope-text')).toHaveText('Clear the condensate line');
   await expect(page.getByTestId('payment-price-total')).toHaveText('$185.50');
   await expect(page.getByTestId('payment-price-labor')).toHaveText('$125.00');
-  await expect(page.getByTestId('payment-not-for-release')).toHaveText(
-    'Placeholder payment wording, not for release (OD-W6-12).',
-  );
+  await expect(page.getByTestId('payment-not-for-release')).toHaveText('(Placeholder)');
   await expect(page.getByTestId('payment-status-title')).toHaveText('Not authorized yet');
   await checkAccessibility();
 
@@ -1346,6 +1344,30 @@ test('H-5: a decline is said plainly and leaves a way on; an unclear answer offe
   await checkAccessibility();
 });
 
+test('H-5: the provider answers between the two reads of one refresh: the page still reads the decline by itself', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  // the status was read before the answer (WAITING), the payment after it (every request resolved)
+  const stub = await install(page, {
+    payment: toRaise(),
+    afterRaise: { requests: ['RESOLVED', 'RESOLVED'], raise: 'WAITING' },
+  });
+  await page.goto(PAGE);
+  await page.getByTestId('payment-raise-ask').click();
+  const raise = page.getByTestId('payment-raise');
+  await expect(raise).toHaveAttribute('data-standing', 'WAITING');
+  stub.payment = {
+    ...toRaise(),
+    version: 4,
+    requests: ['RESOLVED', 'RESOLVED'],
+    raise: 'NOT_RAISED',
+  };
+  await expect(raise).toHaveAttribute('data-standing', 'NOT_RAISED', { timeout: 15_000 });
+  await expect(page.getByTestId('payment-hold-amount')).toHaveText('$125.00');
+});
+
 test('H-5: an offer that is out of date: the refusal is a changed payment, the page reads again and sends nothing more', async ({
   page,
   signInAs,
@@ -1392,4 +1414,16 @@ test('H-5, D-9: a stale sign-in asks to sign in again; the person asks once more
   const all = posts(stub, '/adjust-authorization');
   expect(all).toHaveLength(before + 1);
   expect(new Set(all.map((s) => s.key))).toEqual(new Set([RAISE_3]));
+});
+
+test('text at 200% on the smallest phone: the payment page fits, with one way back', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page);
+  await page.goto(`/service/${REQUEST}/payment`);
+  await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
+  await expect(page.getByTestId('payment-price')).toBeVisible();
+  expect(await largeTextProblems(page)).toEqual([]);
 });

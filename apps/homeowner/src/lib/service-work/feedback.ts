@@ -213,10 +213,9 @@ export async function sendFeedback(
 export const keepsFeedback = (result: FeedbackResult): boolean =>
   result.kind === 'step_up' || result.kind === 'offline' || result.kind === 'failed';
 
-/** Everything but the five questions and their answers: presentation, not for release. */
+/** Everything but the five questions and their answers: presentation, a draft. */
 export const FEEDBACK_WORDS = Object.freeze({
   heading: 'Feedback to Fixora',
-  notForRelease: 'Placeholder text, not for release.',
   explain:
     'Optional. Answer any of these questions. Only Fixora sees your answers; they are not published or shown to the technician.',
   send: 'Send feedback',

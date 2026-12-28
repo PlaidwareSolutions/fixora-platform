@@ -299,6 +299,21 @@ export function cancelAppointment(
 }
 
 /**
+ * `EN_ROUTE|ARRIVED -> CANCELLED`, by staff only (G-FUL-002-1 step 1). The times the technician set out
+ * and arrived stay on the row. No fee, penalty or no-show follows.
+ */
+export function endVisitUnderWay(
+  appointment: Appointment,
+  input: { readonly request: ServiceRequest; readonly now: Date },
+): AppointmentResult {
+  assertAggregate(appointment, 'endVisitUnderWay', 'appointment');
+  const to = moveTarget(APPOINTMENT_MACHINE, appointment.state, 'endVisitUnderWay');
+  requireOwnRequest(appointment, input.request, 'endVisitUnderWay', true);
+  assertThat(isDate(input.now), 'endVisitUnderWay', 'now', 'a valid date');
+  return appointmentChange(appointment, 'endVisitUnderWay', to, { cancelledAt: input.now });
+}
+
+/**
  * `SCHEDULED|CONFIRMED|EN_ROUTE|ARRIVED -> NO_SHOW`, only once the window has started. Who is
  * recorded as absent, and any consequence, are OD-W4-10: this records the state and nothing else.
  */

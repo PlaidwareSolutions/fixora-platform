@@ -5,10 +5,11 @@
  * each one read at depth 1 that a composition root forwards to the provider's own facade or reader.
  * Every rule stays with its owner: Supply answers its own coverage rule and its own eligibility rule
  * (reasons in Supply's vocabulary, opaque codes here), Trust & Risk its requirement set and block state,
- * Home Intelligence whether a region exists. The manifest declares each source as a port
- * (`domains/marketplace-fulfillment/manifest.yaml`, `ports`).
+ * Home Intelligence whether a region exists, Customer & Identity which homes a person may access. The
+ * manifest declares each source as a port (`domains/marketplace-fulfillment/manifest.yaml`, `ports`).
  *
- * A source that rejects or answers outside these shapes is read as "not eligible", never as a pass.
+ * A source that rejects or answers outside these shapes is read as "not eligible", never as a pass; one
+ * of the independence reads makes the assessment reject, so the caller answers "unavailable".
  */
 import type { TimeSpan } from './candidate-pool.js';
 
@@ -27,13 +28,15 @@ export interface MatchingArea {
 }
 
 /**
- * Port `TechnicianMatchingFacts` (Supply `GetTechnicianEligibility`): ids, skills, declared availability
+ * Port `TechnicianMatchingFacts` (Supply `GetTechnicianEligibility`): ids, the row's user, skills, declared availability
  * and Supply's own coverage answer for the area: `POSTAL_CODE` (covered), `SERVICE_REGION` (covered if
  * Home Intelligence knows the region), `NONE`; anything else is unknown.
  */
 export interface TechnicianMatchingFacts {
   readonly technicianId: string;
   readonly contractorId: string;
+  /** The user of the technician row, `null` while it has none. */
+  readonly userId: string | null;
   readonly skillIds: readonly string[];
   readonly availability: readonly TimeSpan[];
   readonly coverage: string;
@@ -71,6 +74,12 @@ export interface EligibilitySourcesPort {
   blockState(technicianId: string, contractorId: string): Promise<string>;
   /** Port `ServiceRegion` (Home Intelligence `GetGeographyPath`): whether the id is a known service region. */
   regionKnown(serviceRegionId: string): Promise<boolean>;
+  /**
+   * Port `PropertyAccess` (Customer & Identity `GetPropertyAccess`): the properties the user may access
+   * now, as an owner or member of the household holding them; the fact Service Execution reads for the
+   * same meaning of "independent" (OD-SVC-003-04 option D). A rejection is "unavailable", never "no property".
+   */
+  propertyIdsOfUser(userId: string): Promise<readonly string[]>;
   /**
    * Port `TechnicianEligibility` (Supply `GetTechnicianEligibility`): Supply's own rule over its own rows
    * and the outside inputs; the reasons are Supply's codes, opaque here. `null` for an unknown technician.

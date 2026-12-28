@@ -148,12 +148,13 @@ describe('the review screens: permissions and operations (FIX-OPSW-005 M-12, AC-
     },
   );
 
-  it('the eight operations exist in the contract with the paths and methods the screens call', () => {
+  it('the nine operations exist in the contract with the paths and methods the screens call', () => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const expected: [string, string, string][] = [
       ['listHumanReviewQueue', 'get', '/api/v1/manage/diagnostic-reviews:'],
       ['listHeldCases', 'get', '/api/v1/manage/diagnostics/held:'],
       ['getDiagnosticEvidence', 'get', '/api/v1/manage/diagnostics/{diagnosticId}/evidence:'],
+      ['getSafetyAnswers', 'get', '/api/v1/manage/diagnostics/{diagnosticId}/safety-answers:'],
       [
         'routeHeldCaseToReview',
         'post',
@@ -690,7 +691,10 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['retryDeclinedCapture', 'post', PAYMENT_ACTION_KEY.capture],
     ['checkCaptureAgain', 'post', PAYMENT_ACTION_KEY.ask],
     ['refundPayment', 'post', PAYMENT_ACTION_KEY.refund],
+    ['retryDeclinedRefund', 'post', PAYMENT_ACTION_KEY.refundAgain],
+    ['withdrawUnsentRefund', 'post', PAYMENT_ACTION_KEY.withdraw],
     ['reconcilePayment', 'post', PAYMENT_ACTION_KEY.ask],
+    ['checkPaymentDisputes', 'post', PAYMENT_ACTION_KEY.ask],
     ['resolveReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
     ['resolveUnmatchedReconciliationItem', 'post', PAYMENT_ACTION_KEY.close],
     ['evaluatePayoutEligibility', 'post', PAYMENT_ACTION_KEY.evaluate],
@@ -701,6 +705,7 @@ describe('the payment screens: the permissions and the operations (FIX-OPSW-008 
     ['reconcilePayout', 'post', PAYMENT_ACTION_KEY.confirm],
     ['recoverCustomerRecord', 'post', PAYMENT_ACTION_KEY.ask],
     ['recoverPayeeAccount', 'post', PAYMENT_ACTION_KEY.onboard],
+    ['renewPayeeOnboardingAddress', 'post', PAYMENT_ACTION_KEY.onboard],
   ] as const)('%s is a %s of the contract that states %s', (operation, method, key) => {
     const contract = readFileSync(join(ROOT, 'contracts', 'api', 'openapi.yaml'), 'utf8');
     const at = contract.indexOf(`    ${method}:\n      operationId: ${operation}\n`);

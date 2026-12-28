@@ -1,0 +1,434 @@
+import { randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
+import {
+  type IdentityApi,
+  type Principal,
+  sessionAs,
+  startIdentityApi,
+} from './test-support/identity-api.js';
+import { type Company, type Person, SupplyWorld } from './test-support/supply-world.js';
+
+/**
+ * G-FUL-002-1 step 1 through the real pipeline, PostgreSQL and the real compositions: the staff ending
+ * of a visit reads the work of the job from Service Execution, the company from Marketplace Supply and
+ * the homes and companies of the staff member from Customer & Identity. The work orders here are real and
+ * moved by their own routes; the Fulfillment rows are seeded, because no booking route runs. The rules of
+ * the command itself are proven in Fulfillment's `end-visit.integration.test.ts`.
+ */
+const minutesAgo = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
+const SESSIONS = {
+  'not-recent': {
+    authenticatedAt: minutesAgo(20),
+    factors: ['email_code', 'totp'],
+    emailVerified: false,
+    sessionStartedAt: minutesAgo(30),
+  },
+} as const;
+const usd = (minor: number) => ({ amount_minor: minor, currency: 'USD' });
+const PRICE = { total: usd(12550), lines: [{ kind: 'LABOR', amount: usd(12550) }] };
+
+interface Job {
+  readonly requestId: string;
+  readonly assignmentId: string;
+  readonly technicianId: string;
+  readonly technician: Person;
+  readonly workOrderId: string;
+}
+
+describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 120_000 }, () => {
+  let api: IdentityApi | undefined;
+  const a = (): IdentityApi => {
+    if (api === undefined) throw new Error('api not started');
+    return api;
+  };
+  let world: SupplyWorld;
+  let staff: Person;
+  let company: Company;
+  let owner: { principal: Principal; userId: string; householdId: string };
+  let propertyId = '';
+  const sql = <R extends Record<string, unknown>>(
+    text: string,
+    params: readonly (string | null)[] = [],
+  ) => world.sql<R>(text, params);
+
+  beforeAll(async () => {
+    api = await startIdentityApi({ sessions: SESSIONS });
+    world = new SupplyWorld(a());
+    await world.start();
+    staff = world.reviewer;
+    company = await world.company();
+    owner = await homeowner(a());
+    const property = await createPropertyCall(a(), owner.principal, owner.householdId);
+    propertyId = String(property.data.property_id);
+    await grantHousehold(a(), propertyId, owner.householdId);
+  }, 180_000);
+  afterAll(async () => {
+    await api?.close();
+  });
+
+  const call = async (
+    operationId: string,
+    method: 'GET' | 'POST',
+    path: string,
+    principal: Principal,
+    body?: unknown,
+  ) =>
+    a().call({
+      operationId,
+      method,
+      path: `/api/v1${path}`,
+      principal,
+      ...(method === 'POST' ? { key: randomUUID(), body: body ?? {} } : {}),
+    });
+  type Answer = Awaited<ReturnType<typeof call>>;
+  const brief = (answer: Answer) => [answer.status, answer.code, detailsOf(answer)];
+  const detailsOf = (answer: Answer): unknown =>
+    (answer.body as { error?: { details?: { precondition?: unknown } } }).error?.details
+      ?.precondition;
+
+  /** An assigned request with an ARRIVED visit and its real work order, each with its own technician. */
+  async function job(): Promise<Job> {
+    const technician = await world.member(company.id, 'technician');
+    const technicianId = randomUUID();
+    const requestId = randomUUID();
+    const candidateId = randomUUID();
+    const assignmentId = randomUUID();
+    await sql(
+      "INSERT INTO supply.technicians (id, contractor_id, user_id, status) VALUES ($1, $2, $3, 'ACTIVE')",
+      [technicianId, company.id, technician.userId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.service_requests
+         (id, requested_at, requester_user_id, property_id, diagnostic_case_id, trade_code, postal_code, state)
+       VALUES ($1, now(), $2, $3, $4, 'PLUMBING', '77406', 'SCHEDULED')`,
+      [requestId, owner.userId, propertyId, randomUUID()],
+    );
+    await sql(
+      `INSERT INTO fulfillment.match_candidates (id, service_request_id, technician_id, eligibility_result, eligibility_evaluated_at)
+       VALUES ($1, $2, $3, 'ELIGIBLE', now() - interval '1 minute')`,
+      [candidateId, requestId, technicianId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.assignments (id, match_candidate_id, service_request_id, technician_id, assigned_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [assignmentId, candidateId, requestId, technicianId],
+    );
+    await sql(
+      `INSERT INTO fulfillment.appointments
+         (id, service_request_id, assignment_id, technician_id, state, window_starts_at, window_ends_at, en_route_at, arrived_at)
+       VALUES ($1, $2, $3, $4, 'ARRIVED', now(), now() + interval '2 hours', now(), now())`,
+      [randomUUID(), requestId, assignmentId, technicianId],
+    );
+    const made = await call('createWorkOrder', 'POST', '/manage/work-orders', staff.principal, {
+      assignment_id: assignmentId,
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const workOrderId = (made.data.work_order as { id: string }).id;
+    return { requestId, assignmentId, technicianId, technician, workOrderId };
+  }
+  const workOrder = async (j: Job): Promise<{ state: string; version: string }> => {
+    const [row] = await sql<{ state: string; version: string }>(
+      'SELECT state, version::text AS version FROM service.work_orders WHERE id = $1',
+      [j.workOrderId],
+    );
+    if (row === undefined) throw new Error('no work order');
+    return row;
+  };
+  /** A work order command of the technician at the current version. */
+  const move = async (
+    j: Job,
+    operationId: string,
+    path: string,
+    body: Record<string, unknown> = {},
+  ) =>
+    call(
+      operationId,
+      'POST',
+      `/technician/work-orders/${j.workOrderId}${path}`,
+      j.technician.principal,
+      { expected_version: Number((await workOrder(j)).version), ...body },
+    );
+  const done = (answer: Answer): Answer => {
+    expect(answer.status, JSON.stringify(answer.body)).toBeLessThan(300);
+    return answer;
+  };
+  async function readyToStart(): Promise<Job> {
+    const j = await job();
+    done(await move(j, 'acceptWorkOrder', '/accept'));
+    done(
+      await move(j, 'confirmScopeV2', '/scope/confirm/v2', {
+        work_description: 'Clear the line.',
+        price: PRICE,
+      }),
+    );
+    expect((await workOrder(j)).state).toBe('ARRIVED');
+    return j;
+  }
+  const start = (j: Job) => move(j, 'startWork', '/start');
+  /** Work under way, a change the homeowner rejected, the technician's "stop" confirmed by staff. */
+  async function stopped(): Promise<Job> {
+    const j = await readyToStart();
+    done(await start(j));
+    const asked = done(
+      await move(j, 'requestScopeChangeV2', '/scope-changes/v2', {
+        work_description: 'And the trap.',
+        price: PRICE,
+      }),
+    );
+    const change = asked.data.scope_change as {
+      id: string;
+      version: number;
+      proposed_scope_version_id: string;
+    };
+    done(
+      await call(
+        'rejectScopeChange',
+        'POST',
+        `/work-orders/${j.workOrderId}/scope-changes/${change.id}/reject`,
+        owner.principal,
+        {
+          expected_version: change.version,
+          proposed_scope_version_id: change.proposed_scope_version_id,
+        },
+      ),
+    );
+    done(await move(j, 'recordRejectionPathChoice', '/rejection-path', { choice: 'CANCEL' }));
+    return j;
+  }
+  const confirmStop = async (j: Job) =>
+    done(
+      await call(
+        'confirmRejectionPath',
+        'POST',
+        `/manage/work-orders/${j.workOrderId}/rejection-path/confirm`,
+        staff.principal,
+        { expected_version: Number((await workOrder(j)).version) },
+      ),
+    );
+  const request = async (j: Job): Promise<{ state: string; version: number }> => {
+    const [row] = await sql<{ state: string; version: string }>(
+      'SELECT state, version::text AS version FROM fulfillment.service_requests WHERE id = $1',
+      [j.requestId],
+    );
+    return { state: row?.state ?? '', version: Number(row?.version) };
+  };
+  const end = async (
+    j: Job,
+    next_step: 'REPLACE' | 'CLOSE',
+    options: { readonly who?: Principal; readonly reason?: string } = {},
+  ) =>
+    call(
+      'endVisitUnderWay',
+      'POST',
+      `/manage/service-requests/${j.requestId}/end-visit`,
+      options.who ?? staff.principal,
+      {
+        expected_version: (await request(j)).version,
+        next_step,
+        reason_code: options.reason ?? 'TECHNICIAN_UNAVAILABLE',
+      },
+    );
+  const listed = async (j: Job) => {
+    const answer = done(
+      await call('listVisitsForStaff', 'GET', '/manage/visits-for-staff', staff.principal),
+    );
+    expect(answer.data.not_read).toEqual([]);
+    return (answer.data.visits as { service_request_id: string }[]).find(
+      (v) => v.service_request_id === j.requestId,
+    );
+  };
+
+  test('before the work starts the visit ends and the technician cannot start it; after the start it is refused, safety included', async () => {
+    const first = await readyToStart();
+    const ended = done(await end(first, 'REPLACE'));
+    expect(ended.data).toMatchObject({
+      request: { state: 'MANUAL_DISPATCH' },
+      ended_assignment: { id: first.assignmentId, end_reason: 'STAFF_TAKEOVER' },
+      not_checked: [],
+    });
+    expect((await start(first)).status).toBe(403);
+    expect((await workOrder(first)).state).toBe('ARRIVED');
+
+    const second = await readyToStart();
+    done(await start(second));
+    for (const reason of ['TECHNICIAN_UNAVAILABLE', 'SAFETY_CONCERN']) {
+      expect(brief(await end(second, 'REPLACE', { reason }))).toEqual([
+        409,
+        'FULFILLMENT_PRECONDITION_NOT_MET',
+        'WORK_STARTED',
+      ]);
+    }
+    expect((await request(second)).state).toBe('SCHEDULED');
+  });
+
+  /** Holds one row, runs `first` until it waits for that row, then `second`, then lets go. */
+  async function whileWaiting<T, U>(
+    row: { readonly table: string; readonly id: string },
+    first: () => Promise<T>,
+    second: () => Promise<U>,
+  ): Promise<[T, U]> {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked = (): void => undefined;
+    const got = new Promise<void>((resolve) => (locked = resolve));
+    const holder = a().database.transaction(async (tx) => {
+      await tx.query(`SELECT 1 FROM ${row.table} WHERE id = $1 FOR UPDATE`, [row.id]);
+      locked();
+      await held;
+    });
+    await got;
+    const waiting = first();
+    for (let attempt = 0; ; attempt += 1) {
+      const [count] = await sql<{ n: string }>(
+        "SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+      );
+      if (Number(count?.n) >= 1) break;
+      if (attempt > 200) throw new Error('the first command never waited');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const answer = await second();
+    release();
+    await holder;
+    return [await waiting, answer];
+  }
+
+  test('a start that commits while the ending is being written refuses the ending', async () => {
+    const j = await readyToStart();
+    const before = await request(j);
+    const [ending, started] = await whileWaiting(
+      { table: 'fulfillment.service_requests', id: j.requestId },
+      () => end(j, 'REPLACE'),
+      () => start(j),
+    );
+    done(started);
+    expect(brief(ending)).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET', 'WORK_STARTED']);
+    expect(await request(j)).toEqual(before);
+  });
+
+  test('a start that commits right after the ending: both stand, and staff find and close the work order', async () => {
+    const j = await readyToStart();
+    const [started, ending] = await whileWaiting(
+      { table: 'service.work_orders', id: j.workOrderId },
+      () => start(j),
+      () => end(j, 'REPLACE'),
+    );
+    done(ending);
+    done(started);
+    expect([(await request(j)).state, (await workOrder(j)).state]).toEqual([
+      'MANUAL_DISPATCH',
+      'IN_PROGRESS',
+    ]);
+    // never stranded: it is on the list of work orders whose assignment ended, and staff can close it
+    const stranded = done(
+      await call(
+        'listEndedAssignmentWorkOrders',
+        'GET',
+        '/manage/ended-assignment-work-orders',
+        staff.principal,
+      ),
+    );
+    expect(
+      (stranded.data.work_orders as { work_order_id: string; status: string }[]).find(
+        (row) => row.work_order_id === j.workOrderId,
+      ),
+    ).toMatchObject({ status: 'CLOSABLE' });
+  });
+
+  test('a stop is closed only once staff confirmed it, and is listed until then', async () => {
+    const j = await stopped();
+    expect(brief(await end(j, 'CLOSE')).slice(0, 2)).toEqual([
+      409,
+      'FULFILLMENT_PRECONDITION_NOT_MET',
+    ]);
+    expect(await listed(j)).toBeUndefined();
+    await confirmStop(j);
+    expect(await listed(j)).toMatchObject({
+      visit_state: 'ARRIVED',
+      work: 'STOP_CONFIRMED',
+      step: 'END_VISIT_CLOSE',
+      technician_active: true,
+    });
+    expect(brief(await end(j, 'REPLACE'))).toEqual([
+      409,
+      'FULFILLMENT_PRECONDITION_NOT_MET',
+      'STOP_CONFIRMED',
+    ]);
+    const closed = done(await end(j, 'CLOSE'));
+    expect(closed.data).toMatchObject({
+      request: { state: 'CANCELLED' },
+      ended_assignment: { end_reason: 'REQUEST_CANCELLED' },
+    });
+    expect(await listed(j)).toBeUndefined();
+  });
+
+  test('a suspended and a deactivated technician are both listed; the visit is ended from there', async () => {
+    // `DeactivateTechnician` leaves the row `INACTIVE`, and publishes no event
+    for (const status of ['SUSPENDED', 'INACTIVE']) {
+      const j = await job();
+      expect(await listed(j)).toBeUndefined();
+      await sql('UPDATE supply.technicians SET status = $2 WHERE id = $1', [
+        j.technicianId,
+        status,
+      ]);
+      expect(await listed(j), status).toMatchObject({
+        technician_active: false,
+        work: 'NOT_STARTED',
+        step: 'END_VISIT_REPLACE',
+        version: (await request(j)).version,
+      });
+      done(await end(j, 'REPLACE', { reason: 'ASSIGNED_TECHNICIAN_SUSPENDED' }));
+      expect(await listed(j)).toBeUndefined();
+    }
+  });
+
+  test('staff with a tie to the job are refused: a member of the company, a member of the household; nothing is written', async () => {
+    const j = await job();
+    const before = await request(j);
+    const ofCompany = await world.staffUser();
+    await sql(
+      'INSERT INTO identity.organization_memberships (organization_id, user_id) VALUES ($1, $2)',
+      [company.id, ofCompany.userId],
+    );
+    const ofHome = await world.staffUser();
+    await sql(
+      "INSERT INTO identity.household_members (household_id, user_id, household_role) VALUES ($1, $2, 'member')",
+      [owner.householdId, ofHome.userId],
+    );
+    for (const who of [ofCompany, ofHome]) {
+      for (const reason of ['CUSTOMER_REQUEST', 'SAFETY_CONCERN']) {
+        const answer = await end(j, 'REPLACE', { who: who.principal, reason });
+        expect(brief(answer).slice(0, 2)).toEqual([403, 'FULFILLMENT_ACTOR_NOT_PERMITTED']);
+      }
+    }
+    expect(await request(j)).toEqual(before);
+    done(await end(j, 'REPLACE'));
+  });
+
+  test('a sign-in of 20 minutes ago, and a body that is not the contract, are refused', async () => {
+    const j = await job();
+    const old = await end(j, 'REPLACE', { who: sessionAs(staff.principal, 'not-recent') });
+    expect(brief(old).slice(0, 2)).toEqual([401, 'AUTH_RECENT_SIGN_IN_REQUIRED']);
+    const path = `/manage/service-requests/${j.requestId}/end-visit`;
+    const good = {
+      expected_version: (await request(j)).version,
+      next_step: 'REPLACE',
+      reason_code: 'CUSTOMER_REQUEST',
+    };
+    for (const wrong of [
+      { ...good, next_step: 'CANCEL' },
+      { ...good, reason_code: 'NO_SHOW' },
+      { ...good, reason_code: null },
+      { ...good, note: 'free text' },
+    ]) {
+      const answer = await call('endVisitUnderWay', 'POST', path, staff.principal, wrong);
+      expect(brief(answer).slice(0, 2), JSON.stringify(wrong)).toEqual([
+        400,
+        'FULFILLMENT_REQUEST_INVALID',
+      ]);
+    }
+    expect((await request(j)).state).toBe('SCHEDULED');
+  });
+});

@@ -125,7 +125,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   PROVIDER_CALL_MISMATCH: kind('A request does not match its record at the provider', LOOKED),
   PROVIDER_ANSWER_CONFLICT: kind(
     'Two answers of the provider disagree',
-    'Look at the provider at what really happened first. If it is about a payout or a refund, the money may already have been sent, and closing this item lets staff send it again.',
+    'Look at the provider at what really happened first. If it is about a payout or a refund, the money may already have been sent. Closing this item lets staff send it again, and closing one about a refund can also let the company’s payout go. Whoever closes it cannot do either.',
   ),
   PROVIDER_FACT_REFUSED: kind(
     'A provider report did not fit the payment',
@@ -137,17 +137,17 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   APPLY_CONFLICT: kind('A provider answer could not be applied', LOOKED),
   PROVIDER_CALL_NOT_SENT: kind(
     'A request was held back and never sent',
-    'Closing it does not send the request. If it is about a payout, open that payout: when its page offers to start a new payout request, that sends it and closes this item. The item cannot be closed while the payout is stuck. If the page offers nothing, tell the commerce lead.',
+    'Closing it does not send the request. If it is about a payout, open that payout: when its page offers to start a new payout request, that sends it and closes this item. The item cannot be closed while the payout is stuck. If the page offers nothing, tell the commerce lead. If it is about a charge that was never sent, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
   ),
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(
     'A request was held back because of the work order',
-    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
+    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first. If it is about a charge that was never sent, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
   ),
   // G-COM-004-1 step 3 (ADR-0023)
   HOLD_NOT_RELEASED: kind(
     'The job ended, and the card hold is not freed',
-    'Fixora frees the hold by itself when a job ends before a charge. Here it could not: a charge may have been made, the work was completed first, or Fixora could not tell what became of the job. Closing it does not free the hold. Look at the payment at the provider, and tell the commerce lead when the customer’s money must be freed.',
+    'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. Closing it does not free the hold. Look at the payment at the provider, and tell the commerce lead when the customer’s money must be freed.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',
@@ -173,7 +173,10 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   ),
   UNMATCHED_AUTHORIZATION: kind('A card hold was reported that matches no payment', LOOKED),
   UNMATCHED_CAPTURE: kind('A charge was reported that matches no payment', LOOKED),
-  UNMATCHED_REFUND: kind('A refund was reported that matches no payment', LOOKED),
+  UNMATCHED_REFUND: kind(
+    'A refund was reported that matches no payment',
+    'First find out at the provider which charge the refund is about. If it is one of our own payments, do not close this item: tell the commerce lead. Closing it can let a company’s payout go, and whoever closes it cannot send that payout.',
+  ),
   UNMATCHED_PAYOUT: kind('A payout was reported that matches none of ours', LOOKED),
   UNMATCHED_DISPUTE: kind(
     'A dispute was reported that matches no payment',

@@ -43,6 +43,7 @@ interface Call {
     readonly query?: unknown;
     readonly body?: { readonly expected_version?: number };
     readonly idempotencyKey?: string;
+    readonly correlationId?: string;
   };
 }
 
@@ -96,6 +97,19 @@ describe('idempotency (AC-03, Idempotency)', () => {
     expect(second.ok).toBe(true);
     expect(calls).toHaveLength(2);
     expect(calls[1]?.input.idempotencyKey).toBe(calls[0]?.input.idempotencyKey);
+  });
+
+  it('FIX-HO-020 AC-2: diagnostic_started carries the correlation id of the call Fixora answered, and a failure reports no start', async () => {
+    const { flow, calls, reports } = setup((_c, i) =>
+      i === 0 ? fail(apiFailure(500, 'INTERNAL_UNEXPECTED')) : good(caseAt(1)),
+    );
+    await flow.createCase(PROPERTY);
+    expect(reports).toEqual([]);
+    await flow.createCase(PROPERTY);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.name).toBe('diagnostic_started');
+    expect(calls[1]?.input.correlationId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(reports[0]?.correlationId).toBe(calls[1]?.input.correlationId);
   });
 
   it('a different property is a different intent; a success drops the key', async () => {

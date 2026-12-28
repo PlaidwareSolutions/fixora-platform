@@ -108,7 +108,11 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Cancelling before the technician is on the way stays free. After that staff-assisted cancellation is wanted; engineering reads this as staff cancelling for the customer. Not built. There must be a path for suspension, no-shows, emergencies and safety incidents. **Still open:** who may cancel then, what it costs, and the paths themselves. Conflicts C-2 to C-4 of the record.
+
 **Decided in part 2026-11-16 (founder, round 17): the suspended-but-assigned halves (FIX-VS-004 GAP-1 and GAP-2) and decline reasons.** GAP-1: every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a non-ACTIVE assignee with the proof the diagnostic-brief route already uses; the frozen visit surfaces to a person through the OD-W5-02 exception path. GAP-2: one audited staff transition from ASSIGNED or SCHEDULED to MANUAL_DISPATCH (actor and reason recorded; the assignment and open offers withdrawn), after which the proven person-resolves path (`assignTechnician`) takes over; a Marketplace Fulfillment specification amendment with wording closed at the consuming plan. The two `test.fails` pins in the FIX-VS-004 suite become matrix rows when built (built by FIX-FUL-008, `docs/implementation/FIX-FUL-008-plan.md`; its open items are OD-FUL-008-01 and 02). Decline reasons stay absent for the pilot (FIX-TECH-003 hand-off H-1): a decline carries no reason until matching data needs one. Cancellation, no-show and unfulfilled-request rules remain open with counsel.
+
+**Decided in part 2026-12-26 (a part-owner, answer 5 of the owner record of that day): a homeowner cancels free until the technician is on the way.** The server already refuses the cancellation of a visit from "on the way" on, and nothing is charged; the screen now says so (G-HO-009-1, `docs/implementation/G-HO-009-1-plan.md`). **Still open, with counsel:** what a cancellation costs from "on the way" on and who may cancel then. Two facts for that answer: (1) the API lets the requester cancel the whole request after the technician set out, and after the work, while the visit keeps its state; no screen offers it, and the branch `req/request-cancel-after-setting-out` refuses it from "on the way" on; (2) no screen lets a homeowner end the whole job before that point either, only a visit.
 
 - **Question.** Who may cancel a request or appointment and until when, what is recorded when a technician or homeowner does not show, when a request is declared unfulfilled, and what follows? Fees are Commerce (Wave 6); penalties and suspension thresholds are FD-09.
 - **Blocks.** FIX-FUL-002, 003, 004, FIX-HO-008, 009, FIX-TECH-003, 004; ambiguity A-1.
@@ -128,6 +132,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** With no availability set nobody is available and the request goes to manual dispatch.
 
 ### OD-W4-12 Bookable trades and urgency in the pilot (founder)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). "Emergencies" is read as an emergency during a job. Only standard urgency is booked, as before (C-15).
 
 **Decided 2026-11-10 (lead-adopted under the owner's standing auto-adopt rule, round 12; the founder may overrule): option A.** Bookable trades are those Diagnosis supports and for which licensed technicians exist; standard urgency only. The options and recommendation below stay as the record.
 
@@ -203,7 +209,11 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** `allowed_actions.reschedule.windows` on the homeowner's appointment is always empty, so the screen shows no reschedule; the command is unchanged and the technician's reschedule is offered as the server allows.
 ### OD-FUL-008-01 A staff takeover while the technician is on the way or has arrived (founder, with OD-W4-10; raised by the FIX-FUL-008 plan, D-5; restated by its review, M2)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Nobody and no work order may be left stranded, so "keep refusing" (option A) cannot be the last word. The direction chooses no option; engineering proposes B, a person first records how the visit ended. The placeholder below stands until that is built. Conflict C-4 of the record.
+
 **Open (fails closed). A founder item:** the refusal narrows round 17's "from `ASSIGNED`/`SCHEDULED`", and the answer depends on OD-W4-10 (no-show and cancellation).
+
+**Engineering reading of 2026-12-28 (G-FUL-002-1 step 1; recommended option taken under the part-owner's standing instruction; the owner may overrule it).** Statement 4 of the direction asks for a path, and step 1 builds the smallest one. The takeover keeps refusing a visit under way. A second staff command, `endVisitUnderWay`, ends such a visit while the work has not started, and gives the request back to a person; it also closes a job whose "stop" staff already confirmed. It uses the reasons of round 34 item 4 only, records no no-show, and charges nothing. **Still open here:** how a visit ends after the work started, and everything OD-W4-10 asks about no-shows and costs.
 
 - **Question.** Round 17 decided the staff takeover from `ASSIGNED` or `SCHEDULED`. A `SCHEDULED` request can hold a visit that is already `EN_ROUTE` or `ARRIVED`, and the appointment machine has no cancel move from those states (FIX-FUL-003 D-5). What happens to a takeover then?
 - **What happens today, plainly.** A technician suspended after marking en route leaves the request **stuck**: the technician cannot mark arrived (GAP-1), the takeover refuses `VISIT_UNDER_WAY`, no `markNoShow` command exists and the en-route visit has no cancel move. The request is listed for a person (`ListOpenDispatchExceptions`), but **no operation resolves it**.
@@ -229,6 +239,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** (A) A follow-up requirement adds `TECHNICIAN_DEACTIVATED` to the catalog, publishes it from Supply through the outbox and consumes it in Fulfillment exactly as the suspension is consumed (idempotent, its own exception reason). (B) Fulfillment's exception list reads Supply's status at query time (a cross-domain read on a polled list).
 - **Recommendation.** A (lead item; a catalog addition is a specification amendment, not a founder value).
 - **Placeholder until decided.** Staff learn of a deactivated assignee out of band; the takeover then resolves the request as for a suspension.
+- **Built 2026-12-28 (G-FUL-002-1 step 1; engineering, under the part-owner's standing instruction).** The visibility half of option B: a list of its own, `listVisitsForStaff`, reads Supply's status when staff open it, so a deactivated technician's live job is shown with the step to take. `ListOpenDispatchExceptions` is unchanged. Option A, the event, stays open: nothing alerts anybody by itself.
 
 ### OD-FUL-RET-01 (founder with counsel) Retention of Fulfillment records (requests, availability windows, offers, candidates, decisions, assignments, dispatch attempts, appointments and reschedules, ETA records and technician operational positions): how long each is kept and what an account deletion does to them
 
@@ -240,6 +251,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Options.** No option carries a period; the periods are counsel's and the founder's. (A) Decide the Fulfillment periods in the same counsel package as OD-W5-11, so a request and its work order are treated alike. (B) Decide them separately, record by record.
 - **Recommendation.** A (FD-14 follow-up F-4).
 - **Placeholder until decided (fails closed).** Deferred class, never purged, reported held in a deletion run: each table is registered under a deferred retention class owned by `@fixora/domain-marketplace-fulfillment` and blocked by OD-FUL-RET-01; the ETA records and the technician positions are also blocked by OD-W4-06 and OD-W4-05 (option A for the alpha, founder round 31: nothing is written to them). Account erasure stays switched off for real people.
+- **Added 2026-12-28 (engineering).** `fulfillment.fulfillment_decisions` can now hold, with a technician's id, the reason that they belong to the household of a job (`OWN_HOUSEHOLD`, `TECHNICIAN_OWN_HOUSEHOLD`). It is part of what stays after an account deletion until this row is decided. Its class is still `INTERNAL`; raising it to `CONFIDENTIAL` needs a migration of the table's comment.
 - **See also.** FD-14, OD-W5-11 (`docs/execution/wave-5/founder-decisions-needed.md`), OD-W4-05, OD-W4-06, G-FUL-DEL-1.
 
 ### OD-SUP-006-01 Three Supply staff mutations join the 15-minute recent sign-in list (founder ratification; raised by the FIX-SUP-006 plan, D-4)

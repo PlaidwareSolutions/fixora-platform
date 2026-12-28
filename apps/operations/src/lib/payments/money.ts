@@ -1,6 +1,7 @@
 import {
   type Money,
   type MoneyWire,
+  equals,
   fromWire,
   isPositive,
   isZero,
@@ -50,6 +51,13 @@ export function amountText(value: unknown): string {
 export function isNoAmount(value: unknown): boolean {
   const amount = readAmount(value);
   return amount !== undefined && isZero(amount);
+}
+
+/** True for two readable amounts of the same currency that are exactly equal. */
+export function isSameAmount(a: unknown, b: unknown): boolean {
+  const one = readAmount(a);
+  const other = readAmount(b);
+  return one !== undefined && one.currency === other?.currency && equals(one, other);
 }
 
 /** A typed refund amount: exact, positive and in the payment's currency, or undefined. */

@@ -1,5 +1,6 @@
 'use client';
 
+import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { MatchingResponse } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
@@ -24,8 +25,9 @@ import type { MatchCandidate } from '../../lib/dispatch/use-dispatch-data';
 import { type ActionReportNames, useAction } from '../../lib/review/use-action';
 import { useDraft } from '../../lib/review/use-draft';
 import { ActionPanel } from '../review/action-panel';
+import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
-import { requestStateLabel } from './labels';
+import { dispatchReason, requestStateLabel } from './labels';
 
 /**
  * The dispatch commands of the workbench (FIX-OPSW-006 D-4 to D-9). Each form is rendered only for
@@ -97,6 +99,7 @@ function Decision<T>({
   valid = true,
   send,
   done,
+  readBack = false,
   children,
 }: {
   readonly context: DispatchContext;
@@ -108,6 +111,11 @@ function Decision<T>({
   readonly valid?: boolean;
   readonly send: () => Promise<DispatchResult<T>>;
   readonly done: (data: T) => string;
+  /**
+   * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
+   * done, and an answer that did not arrive reads the page again.
+   */
+  readonly readBack?: boolean;
   readonly children?: ReactNode;
 }) {
   const action = useAction<DispatchRefusal>(DISPATCH_REPORTS);
@@ -123,9 +131,16 @@ function Decision<T>({
         context.onNotice(undefined);
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onDone(`${done(data)}${applied(replayed)}`);
+            const said = done(data);
+            context.onDone(
+              replayed && readBack ? CARRIED_OUT_BEFORE : `${said}${applied(replayed)}`,
+            );
           },
-          onRefusal,
+          onRefusal: (refusal) => {
+            onRefusal(refusal);
+            const unread = refusal.effect === 'keep' && refusal.earlierUnknown === true;
+            if (readBack && (refusal.effect === 'retry' || unread)) context.onRefetch();
+          },
         });
       }}
     >
@@ -136,7 +151,7 @@ function Decision<T>({
 
 function matchingOutcome(data: MatchingResponse, what: string): string {
   if (data.routed_to === 'MANUAL_DISPATCH') {
-    return `${what}: the request went to manual dispatch${data.reason === null ? '' : ` (reason ${data.reason})`}.`;
+    return `${what}: the request went to manual dispatch${data.reason === null ? '' : ` (${dispatchReason(data.reason)}, ${data.reason})`}.`;
   }
   const offer =
     data.offer === undefined ? '' : ` An offer was sent (offer ${shortRef(data.offer.id)}).`;
@@ -165,43 +180,48 @@ function AssignDecision({
     <Decision
       context={context}
       id="assign"
+      readBack
       reportAs="assign"
       title="Assign a technician"
-      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''} to the request, with your account as the dispatcher. The server checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
+      statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
       valid={UUID.test(technicianId)}
       send={() => assignTechnician(deps, scope, requestId, technicianId)}
       done={(data) =>
         `Technician ${shortRef(technicianId)} is assigned (the request is ${requestStateLabel(data.request.state).toLowerCase()}).`
       }
     >
-      <label htmlFor="assign-technician">Technician</label>
-      <select
-        id="assign-technician"
-        value={choice}
-        onChange={(event) => {
-          setPicked(event.target.value);
-        }}
-      >
-        {open.map((c) => (
-          <option key={c.id} value={c.technician_id}>
-            {`Candidate ${shortRef(c.technician_id)}: rank ${c.rank === null ? 'none' : String(c.rank)}, ${c.eligibility_result}`}
-          </option>
-        ))}
-        <option value={OTHER}>Another technician, by identifier</option>
-      </select>
+      <div className="field">
+        <label htmlFor="assign-technician">Technician</label>
+        <select
+          id="assign-technician"
+          value={choice}
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        >
+          {open.map((c) => (
+            <option key={c.id} value={c.technician_id}>
+              {`Candidate ${shortRef(c.technician_id)}: rank ${c.rank === null ? 'none' : String(c.rank)}, ${readableCode(c.eligibility_result)}`}
+            </option>
+          ))}
+          <option value={OTHER}>Another technician, by reference</option>
+        </select>
+      </div>
       {choice === OTHER ? (
         <>
-          <label htmlFor="assign-technician-id">Technician identifier</label>
-          <input
-            id="assign-technician-id"
-            value={typed}
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
-            onChange={(event) => {
-              setTyped(event.target.value);
-            }}
-          />
+          <div className="field">
+            <label htmlFor="assign-technician-id">Technician reference</label>
+            <input
+              id="assign-technician-id"
+              value={typed}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={typed !== '' && !UUID.test(typed.trim().toLowerCase())}
+              onChange={(event) => {
+                setTyped(event.target.value);
+              }}
+            />
+          </div>
         </>
       ) : null}
     </Decision>
@@ -210,7 +230,7 @@ function AssignDecision({
 
 /** G-OPSW-006-6: said before a takeover by an account that may not see the work orders. */
 const VISIT_HIDDEN =
-  ' Your account may not see the work orders here, so this screen cannot say whether a visit is under way. The server decides.';
+  ' Your account may not see the work orders here, so this screen cannot say whether a visit is under way. Fixora decides.';
 
 export function DispatchDecision({
   context,
@@ -234,6 +254,7 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="start-matching"
+          readBack
           reportAs="start_matching"
           title="Start matching"
           statement="This moves the request from created to matching, so candidates can be generated. It offers the job to nobody yet."
@@ -248,9 +269,10 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="generate-candidates"
+          readBack
           reportAs="generate_candidates"
           title="Generate candidates"
-          statement="This asks the server to admit eligible technicians in its order (hard eligibility first, then soonest availability). With no active policy or no eligible technician the server sends the request to manual dispatch and records why."
+          statement="This asks Fixora to admit eligible technicians in its order (hard eligibility first, then soonest availability). With no active policy or no eligible technician Fixora sends the request to manual dispatch and records why."
           send={() => generateCandidates(deps, scope, requestId)}
           done={(data) => matchingOutcome(data, 'Candidates generated')}
         />
@@ -260,9 +282,10 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="offer"
+          readBack
           reportAs="offer"
           title="Offer the job"
-          statement="This offers the job to the next admitted technician in rank order, one at a time. After the policy’s count of offers the server sends the request to manual dispatch instead."
+          statement="This offers the job to the next admitted technician in rank order, one at a time. After the policy’s count of offers Fixora sends the request to manual dispatch instead."
           send={() => offerJob(deps, scope, requestId)}
           done={(data) => matchingOutcome(data, 'Offer')}
         />
@@ -272,6 +295,7 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="escalate"
+          readBack
           reportAs="escalate"
           title="Escalate to manual dispatch"
           statement="This moves the request to manual dispatch with the reason you chose, and withdraws every open offer. A person then assigns a technician."
@@ -296,7 +320,7 @@ export function DispatchDecision({
           id="take-over"
           reportAs="take_over"
           title="Take over the request"
-          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and the server refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.${workOrdersHidden ? VISIT_HIDDEN : ''}`}
+          statement={`This takes the request back from its technician at version ${String(version)}: open offers are withdrawn, the live assignment ends, every visit not yet under way is cancelled, and the request goes back to manual dispatch, with the reason you chose recorded and audited. It needs a sign-in within the last 15 minutes, and Fixora refuses it while a visit is under way. It cannot be undone: the ended assignment stays ended; the request is assigned again, not restored.${workOrdersHidden ? VISIT_HIDDEN : ''}`}
           valid={isListed(TAKEOVER_REASONS, reason)}
           send={() => takeOver(deps, scope, requestId, version, reason)}
           done={(data) =>

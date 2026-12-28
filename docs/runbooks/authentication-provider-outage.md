@@ -19,14 +19,18 @@ request is let through without a verified session, and there is no session cache
 | --- | --- |
 | 503 `AUTH_PROVIDER_UNAVAILABLE` on authenticated routes (a provider 429, 5xx, timeout of 5 s or malformed answer) | API responses |
 | `http.server.requests` by `status_class` (5xx rising); `http.server.denied` counts only 401 and 403 | API telemetry |
-| The provider adapter writes no log line of its own, and no authentication metric exists (gap G-PROD-006-4) | |
+| Log `authentication provider call failed` with `operation`, `outcome` and `http_status` | API logs; the staff applications' logs for a staff sign-in step |
+| `auth.provider.calls` by `operation` and `outcome` | API only, and only when its log level is `debug`, until a metrics vendor is chosen. The staff applications' counts **cannot be seen today** (they log from `info`): use their log lines |
+| Homeowners, contractors and technicians sign in from the browser straight at the provider: that step leaves no signal at Fixora | |
 | The provider's public status page | provider |
 | Alert | **none yet** (OD-W11-22: error-rate spikes) |
 
 ## First five minutes
 
 1. Confirm the 503s carry `AUTH_PROVIDER_UNAVAILABLE` and that `/health/ready` is 200 (the database is
-   fine).
+   fine). Read `outcome` in the log line: `credentials_rejected` is a Fixora-side cause (step 3 below);
+   `provider_error`, `timeout`, `unreachable` and `throttled` point at the provider or the way to it;
+   `unreadable` is an answer Fixora does not know (for example a disabled project, or a mistyped code under a name that is not listed): read `http_status`.
 2. Check the provider's status page.
 3. Note the UTC start time.
 4. Do not loosen any authentication or authorization rule, and do not add a bypass, flag or test

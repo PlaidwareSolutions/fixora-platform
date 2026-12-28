@@ -14,11 +14,12 @@ export type PaymentState = StaffPaymentResponse['state'] | 'VOID_PENDING' | 'VOI
 export type PayoutState = StaffPayoutResponse['state'];
 export type PaymentCommand =
   StaffPaymentResponse['intents'][number]['command'] | 'ReleaseAuthorization';
-/** One request to the provider, whoever asked for it. */
-export type PaymentIntent = Omit<
-  StaffPaymentResponse['intents'][number],
-  'command' | 'asked_by_user_id'
-> & { readonly command: PaymentCommand };
+/** A request a person asked for. */
+export type PaymentIntent = StaffPaymentResponse['intents'][number];
+/** One request to the provider, whoever asked for it: also the one to free the hold. */
+export type ProviderRequest = Omit<PaymentIntent, 'command' | 'asked_by_user_id'> & {
+  readonly command: PaymentCommand;
+};
 export type PaymentItem = StaffPaymentResponse['reconciliation_items'][number];
 export type ReleaseRequest = StaffPayoutResponse['release_requests'][number];
 
@@ -35,9 +36,17 @@ export const stateOf = (payment: StaffPaymentResponse): PaymentState =>
       : payment.state;
 
 /** Every request of the payment, with the one to free the hold, which Fixora asks by itself. */
-export const requestsOf = (payment: StaffPaymentResponse): readonly PaymentIntent[] =>
+export const requestsOf = (payment: StaffPaymentResponse): readonly ProviderRequest[] =>
   payment.hold_release_request
-    ? [...payment.intents, { ...payment.hold_release_request, command: 'ReleaseAuthorization' }]
+    ? [
+        ...payment.intents,
+        {
+          ...payment.hold_release_request,
+          command: 'ReleaseAuthorization',
+          refund_id: null,
+          provider_read: null,
+        },
+      ]
     : payment.intents;
 
 const PAYMENT_OFFER: Readonly<Partial<Record<PaymentState, PaymentAction>>> = Object.freeze({
@@ -57,10 +66,22 @@ export const payoutOffer = (state: PayoutState): PayoutAction | undefined => PAY
 
 /** The key each action's route states (presentation; `seed.contract.test.ts` ties them). */
 export const ACTION_KEY: Readonly<
-  Record<PaymentAction | PayoutAction | CallAction | 'start' | 'close' | 'onboard', string>
+  Record<
+    | PaymentAction
+    | PayoutAction
+    | CallAction
+    | 'start'
+    | 'close'
+    | 'onboard'
+    | 'refundAgain'
+    | 'withdraw',
+    string
+  >
 > = Object.freeze({
   capture: 'payment.capture',
   refund: 'payment.refund',
+  refundAgain: 'payment.refund',
+  withdraw: 'payment.refund',
   ask: 'payment.reconcile',
   confirm: 'payment.reconcile',
   close: 'payment.reconcile',

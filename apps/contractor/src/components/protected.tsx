@@ -50,7 +50,12 @@ export function Protected({ children }: { readonly children: ReactNode }) {
     return (
       <div key={mountId} data-mount-id={mountId}>
         {status === 'session_expired' ? (
-          <section aria-labelledby="reauth-heading" className="state" data-state="session_expired">
+          <section
+            aria-labelledby="reauth-heading"
+            className="state reauth"
+            data-state="session_expired"
+          >
+            <span className="icon-chip" data-icon="lock" aria-hidden="true" />
             <h2 id="reauth-heading">Your session has ended</h2>
             <p>Sign in again to continue. What you entered on this page is kept.</p>
             <SignInMethods idPrefix="reauth" />

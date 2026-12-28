@@ -13,6 +13,7 @@ import {
   statementLength,
 } from '../../lib/service-work/completion-actions';
 import { ROUTES } from '../../lib/routes';
+import { Placeholder } from '../placeholder';
 
 /**
  * The completion page's two controls (FIX-HO-014 H-6, H-8). Each is offered only when the server's
@@ -85,7 +86,7 @@ export function SignoffSection({
       ) : (
         <h2 id="completion-signoff-heading">{SIGNOFF_WORDS.heading}</h2>
       )}
-      <p data-testid="completion-signoff-interim" role="note">
+      <p role="note" data-status="not-for-release" data-testid="completion-signoff-interim">
         {SIGNOFF_INTERIM_LABEL}
       </p>
       <blockquote data-testid="completion-signoff-statement">
@@ -94,7 +95,7 @@ export function SignoffSection({
       {confirming ? (
         <div data-testid="completion-signoff-confirm">
           <p>{SIGNOFF_WORDS.confirmText}</p>
-          <p>
+          <p className="actions">
             <button
               type="button"
               id={IDS.signoffSend}
@@ -105,6 +106,7 @@ export function SignoffSection({
               {busy ? ACTION_WORDS.sending : SIGNOFF_WORDS.confirm}
             </button>{' '}
             <button
+              className="secondary"
               type="button"
               data-testid="completion-signoff-back"
               disabled={busy}
@@ -184,7 +186,7 @@ function ProblemForm({
           aria-labelledby={`${IDS.problemSummary}-heading`}
         >
           <h3 id={`${IDS.problemSummary}-heading`}>{PROBLEM_WORDS.summaryHeading}</h3>
-          <ul>
+          <ul className="entries">
             <li>
               <a href={`#${IDS.problemField}`}>{PROBLEM_WORDS.errors[problem]}</a>
             </li>
@@ -219,7 +221,7 @@ function ProblemForm({
       >
         {PROBLEM_WORDS.counter(count)}
       </p>
-      <p>
+      <p className="actions">
         <button
           type="submit"
           id={IDS.problemReview}
@@ -229,6 +231,7 @@ function ProblemForm({
           {PROBLEM_WORDS.review}
         </button>{' '}
         <button
+          className="secondary"
           type="button"
           data-testid="completion-problem-cancel"
           disabled={busy}
@@ -266,12 +269,12 @@ export function ProblemSection(props: ProblemSectionProps) {
       ) : (
         <h2 id="completion-problem-heading">{PROBLEM_WORDS.heading}</h2>
       )}
-      <p data-testid="completion-problem-placeholder" role="note">
-        {PROBLEM_WORDS.notForRelease}
-      </p>
       {stage === 'closed' ? (
         <>
-          <p>{PROBLEM_WORDS.explain}</p>
+          <p>
+            {PROBLEM_WORDS.explain}{' '}
+            <Placeholder status="not-for-release" testId="completion-problem-placeholder" />
+          </p>
           <p>
             <button
               type="button"
@@ -288,11 +291,14 @@ export function ProblemSection(props: ProblemSectionProps) {
       {stage === 'form' ? <ProblemForm {...props} /> : null}
       {stage === 'confirm' ? (
         <div data-testid="completion-problem-confirm">
-          <p>{PROBLEM_WORDS.confirmText}</p>
+          <p>
+            {PROBLEM_WORDS.confirmText}{' '}
+            <Placeholder status="not-for-release" testId="completion-problem-placeholder" />
+          </p>
           <blockquote data-testid="completion-problem-confirm-text">
             <p className="scope-words">{draft}</p>
           </blockquote>
-          <p>
+          <p className="actions">
             <button
               type="button"
               id={IDS.problemSend}
@@ -303,6 +309,7 @@ export function ProblemSection(props: ProblemSectionProps) {
               {busy ? ACTION_WORDS.sending : PROBLEM_WORDS.confirm}
             </button>{' '}
             <button
+              className="secondary"
               type="button"
               data-testid="completion-problem-back"
               disabled={busy}

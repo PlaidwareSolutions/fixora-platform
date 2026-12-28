@@ -128,6 +128,8 @@ export interface CorrelationRows {
     readonly id: string;
     readonly event_type: string;
     readonly correlation_id: string;
+    /** The event whose consumer wrote this one; null when the request itself wrote it. */
+    readonly causation_id: string | null;
     readonly market_id: string | null;
     readonly published: boolean;
   }[];
@@ -153,6 +155,17 @@ export async function scriptSafety(
 ): Promise<void> {
   await post('/diagnosis/safety', { outcome });
 }
+
+/**
+ * G-HO-004-1: from now on every household is asked one more safety question, whose yes is a danger
+ * (the set in force has statements only; which questions are asked is OD-W2-04). `caseId` is any case;
+ * `null` goes back to the set in force. All other wording stays the server's own.
+ */
+export async function askSafetyQuestion(caseId: string | null): Promise<void> {
+  await post('/diagnosis/safety-question', { case_id: caseId });
+}
+/** The question of `askSafetyQuestion` (`apps/api/src/test-support/safety-question.ts`). */
+export const SAFETY_QUESTION = 'Test question: is the danger there now?';
 
 /**
  * FIX-HO-005: the loopback storage the E2E uploads go to. `expireStorageLinks` ends every link

@@ -38,7 +38,7 @@ import {
   isLegalCaseTransition,
   legalOperations,
 } from './transitions.js';
-import { completeHumanReview, startHumanReview } from './review-operations.js';
+import { completeHumanReview, startHumanReview, takeOverHumanReview } from './review-operations.js';
 
 function refusal(work: () => unknown): AppError {
   try {
@@ -82,6 +82,12 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
     }
     case 'startHumanReview':
       return startHumanReview(c, reviewFor(c, 'REQUESTED'), REVIEWER);
+    case 'takeOverHumanReview':
+      return takeOverHumanReview(
+        c,
+        { ...reviewFor(c, 'IN_PROGRESS'), reviewerUserId: c.userId },
+        { reviewerUserId: REVIEWER, replacedUserId: c.userId },
+      );
     case 'completeHumanReview':
       return completeHumanReview(c, reviewFor(c, 'IN_PROGRESS'), {
         outcome: 'RESULT_READY',
@@ -261,6 +267,14 @@ describe('applyAnalysisResult: each outcome leads to one next state (step 2)', (
 
   test('a policy that does not allow a result sends RESULT_READY to review (invariant 3)', () => {
     const out = run(analysisFor(c, 'RESULT_READY'), {
+      safetyPolicy: { ...POLICY, allowsResult: false },
+    });
+    expect(out.transition.to).toBe('REVIEW_REQUIRED');
+    expect(out.transition.fallbackReasons).toEqual(['SAFETY_POLICY_BLOCKS_RESULT']);
+  });
+
+  test('a policy that does not allow a result keeps MORE_EVIDENCE with a person too (G-HO-004-1)', () => {
+    const out = run(analysisFor(c, 'MORE_EVIDENCE_REQUIRED'), {
       safetyPolicy: { ...POLICY, allowsResult: false },
     });
     expect(out.transition.to).toBe('REVIEW_REQUIRED');

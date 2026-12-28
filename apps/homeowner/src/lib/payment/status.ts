@@ -6,11 +6,11 @@ import type { HoldRaise, PaymentState, PaymentView } from './read';
  * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
  * table from the server's payment state, what the page offers, and when it asks again. Every word
  * comes from the server's state or its amounts: nothing here infers a payment from the browser, and
- * no time or outcome is promised. Every sentence is a placeholder marked not for release (OD-W6-12).
+ * no time or outcome is promised. Every sentence is a draft (OD-W6-12).
  */
 
-/** OD-W6-12: counsel has not answered; every payment sentence is marked with this. */
-export const NOT_FOR_RELEASE = 'Placeholder payment wording, not for release (OD-W6-12).';
+/** OD-W6-12: counsel has not answered; the payment page ends with this and "(Placeholder)". */
+export const BEING_PREPARED = 'The final wording of this page is being prepared.';
 
 /**
  * OD-W6-12 placeholder (fails closed): the payment wording is shown in Development and Staging only;
@@ -174,6 +174,8 @@ export function refreshDelay(data: ServicePayment, unsettled = false): number | 
   if (payment?.release === 'RELEASED') return undefined;
   if (unsettled && (payment === null || payment.state === 'CREATED')) return PAYMENT_POLL.waitingMs;
   if (payment === null) return data.workMoves ? PAYMENT_POLL.movingMs : undefined;
-  if (payment.waiting) return PAYMENT_POLL.waitingMs;
+  // H-5: the status and the payment are two reads, so the provider may have answered in between. The
+  // page shows the status read's word, so while that word is "waiting" it is read again soon
+  if (payment.waiting || data.raise?.standing === 'WAITING') return PAYMENT_POLL.waitingMs;
   return MOVING.has(payment.state) ? PAYMENT_POLL.movingMs : undefined;
 }

@@ -42,6 +42,7 @@ import {
   ORCHESTRATOR_JOB_TYPE,
   createCaseJobProcessor,
 } from './processor.js';
+import { confirmed } from '../test-support/safety-statements.js';
 
 /**
  * FIX-DIAG-009 plan D-2, D-3 against PostgreSQL: the route-only orchestrator (no provider exists in
@@ -208,7 +209,9 @@ describe('FIX-DIAG-009 route-only orchestration against PostgreSQL', () => {
     };
     const actor = { type: 'user', userId } as const;
     const created = await inTx((tx) =>
-      diagnosis.commands.createDiagnosticCase(tx, { actor, body: {}, propertyContext: context }),
+      diagnosis.commands
+        .createDiagnosticCase(tx, { actor, body: {}, propertyContext: context })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const asked = await inTx((tx) =>

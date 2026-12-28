@@ -1,24 +1,22 @@
 import type { Transaction } from '@fixora/platform-database';
-import {
-  listOwnAnswers,
-  readPaymentCall,
-  readPaymentCallStanding,
-} from '@fixora/platform-payments';
+import { latestClosedCallRead, readPaymentCall } from '@fixora/platform-payments';
 
-import type { ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
+import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import {
   type RefundStanding,
   refundsExceedCapture,
   replacedRefunds,
 } from '../../domain/state-machines/payment-operations.js';
+import { tookNothing } from './capture-attempts.js';
 import { refundsThatTookNothing } from './earlier-requests.js';
+import { readRefundRecord, wasRefundSaidPaid } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
  * What Fixora knows about a refund the provider declined (FIX-COM-005, a declined refund may be sent
  * again; plan F-2 to F-6). `RetryDeclinedRefund` reads it under the payment's lock, and the advance
  * reads it again in the transaction that claims the new call. Plain reads only, except
- * `countFailedRefundAgain`.
+ * `countFailedRefundAgain` and `failCountedRefundAgain`.
  */
 
 /** The one request of a refund. */
@@ -32,44 +30,6 @@ export async function intentOfRefund(
   const intent = intents.find((i) => i.refundId === refundId);
   if (intent === undefined) throw new Error('a refund without its request');
   return intent;
-}
-
-/**
- * The provider spoke about this very request, and it was sent once. After an attempt that failed as
- * unavailable, the answer to the next one says nothing about the first (the lesson of the release
- * retry, ADR-0019), so a second attempt is never proof. Neither is a report or a status read.
- */
-async function isProvenDecline(tx: Transaction, intent: ProviderCallIntent): Promise<boolean> {
-  const call = await readPaymentCallStanding(tx, intent.operationId);
-  return (
-    intent.resolution === 'RECONCILIATION' && call?.ownAnswer === 'DECLINED' && call.attempts === 1
-  );
-}
-
-/** Every provider object a call named: in each of its own answers, and in its record. */
-async function referencesOfCall(tx: Transaction, operationId: string): Promise<string[]> {
-  const answers = await listOwnAnswers(tx, operationId);
-  const call = await readPaymentCall(tx, operationId);
-  let recorded: string | null = null;
-  if (call?.status === 'DECLINED') recorded = call.fact.providerReference;
-  if (call?.status === 'SUCCEEDED' || call?.status === 'PENDING') recorded = call.providerReference;
-  return [...answers.map((answer) => answer.providerReference), recorded].filter(
-    (reference) => reference !== null,
-  );
-}
-
-/**
- * Whether the provider ever reported this refund as anything but declined. A report may have come
- * before the call answered and name only the provider's reference, so the ones the call named are
- * looked for as well (review of #795). Every question about a paid refund goes through here.
- */
-export async function wasRefundReported(
-  runtime: Pick<CommerceRuntime, 'providerEvents'>,
-  tx: Transaction,
-  operationId: string,
-): Promise<boolean> {
-  const references = await referencesOfCall(tx, operationId);
-  return runtime.providerEvents.hasReportedRefund(tx, { operationId, references });
 }
 
 /** Whether this person closed an item in which two answers about one of these requests disagreed. */
@@ -110,17 +70,26 @@ export async function readRefundStanding(
     intents.push(await intentOfRefund(runtime, tx, paymentId, id));
   }
   let declineProven = true;
+  /** The items that only say what is proven: the refund paid nothing. */
+  const settled = new Set<string | null>();
   // a replaced refund that is not failed any more was reopened because something said it was paid
   let paidReported = replaced.some((r) => r.status !== 'FAILED');
   for (const intent of intents) {
-    if (!(await isProvenDecline(tx, intent))) declineProven = false;
-    if (await wasRefundReported(runtime, tx, intent.operationId)) paidReported = true;
+    const proven = await tookNothing(tx, intent);
+    if (proven === null) declineProven = false;
+    if (proven === 'REJECTED') settled.add(intent.reconciliationItemId);
+    if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) paidReported = true;
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
   return Object.freeze({
     declineProven,
     paidReported,
-    otherItemOpen: items.some((i) => i.status === 'OPEN' && i.kind !== 'PROVIDER_DECLINED'),
+    otherItemOpen: items.some(
+      (i) =>
+        i.status === 'OPEN' &&
+        i.kind !== 'PROVIDER_DECLINED' &&
+        !(i.kind === 'PROVIDER_NOT_APPLIED' && settled.has(i.id)),
+    ),
     conflictClosedByActor:
       userId !== undefined && (await closedConflictAbout(runtime, tx, paymentId, intents, userId)),
   });
@@ -159,7 +128,7 @@ export async function replacedRefundsStillFailed(
  * that was paid, or may be, still fit in the captured amount. When staff asked, an earlier refund may
  * have been left out because it took nothing. A report about it counts it again, and a report locks
  * the payment before it is recorded: it is seen here or comes after the claim. A refund marked failed
- * counts when anything reported it as not declined. `false` means that nothing may be sent.
+ * counts when anything says that it was paid. `false` means that nothing may be sent.
  */
 export async function refundsFitTheCharge(
   runtime: CommerceRuntime,
@@ -177,7 +146,7 @@ export async function refundsFitTheCharge(
     if (tookNothing.has(refund.id)) continue;
     if (refund.status === 'FAILED') {
       const failed = await intentOfRefund(runtime, tx, paymentId, refund.id);
-      if (!(await wasRefundReported(runtime, tx, failed.operationId))) continue;
+      if (!(await wasRefundSaidPaid(runtime, tx, failed.operationId))) continue;
     }
     counted.push(refund);
   }
@@ -189,21 +158,108 @@ export async function refundsFitTheCharge(
 }
 
 /**
+ * Whether the provider reported a dispute that this payment does not show as `DISPUTED`, and that
+ * nobody has dealt with (G-COM-002-26): one still to be joined, or one the rules refused, such as any
+ * dispute of a partly refunded payment. It may be real, and the bank may take the money back itself.
+ */
+export async function isDisputeOnlyReported(
+  runtime: Pick<CommerceRuntime, 'providerEvents'>,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'state'>,
+): Promise<boolean> {
+  return (
+    payment.state !== 'DISPUTED' &&
+    (await runtime.providerEvents.hasReportedDispute(tx, payment.id))
+  );
+}
+
+/**
+ * The claim's check of every refund, under the payment's lock (G-COM-002-26): the payment is not
+ * disputed, and no dispute of it was reported. A report about a recorded charge locks the payment
+ * before it is recorded: it is seen here or comes after the claim. `false` means that nothing may be
+ * sent.
+ */
+export async function noDisputeOfRefund(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (typeof intent?.refundId !== 'string') return true;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('noDisputeOfRefund: the intent names no payment');
+  return payment.state !== 'DISPUTED' && !(await isDisputeOnlyReported(runtime, tx, payment));
+}
+
+/**
+ * Whether a refund stopped by a dispute stays open instead of being closed (G-COM-002-26): it was tried
+ * before, and the payment does not read `DISPUTED`, so the report may be a mistake. Once closed, a tried
+ * refund could neither be sent again nor withdrawn. Open, it keeps its item, and a staff `READ` sends
+ * the same request again after the dispute's item is closed. The caller holds the intent's lock.
+ */
+export async function triedRefundWaits(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: Pick<ProviderCallIntent, 'operationId' | 'paymentId'>,
+): Promise<boolean> {
+  if ((await readPaymentCall(tx, intent.operationId)) === undefined) return false;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('triedRefundWaits: the intent names no payment');
+  return payment.state !== 'DISPUTED';
+}
+
+/**
  * Something says that a refund marked failed was paid: it counts again against what can still be
- * refunded. Every other refund is left as it is. The caller opens the item for a person and holds the
+ * refunded; answers whether it did. Every other refund is left as it is. The caller opens the item for a person and holds the
  * intent's lock; the payment is locked here.
  */
 export async function countFailedRefundAgain(
   runtime: CommerceRuntime,
   tx: Transaction,
   intent: ProviderCallIntent,
-): Promise<void> {
-  if (intent.refundId === null) return;
+): Promise<boolean> {
+  if (intent.refundId === null) return false;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('countFailedRefundAgain: the intent names no payment');
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
-  if (refunds.find((r) => r.id === intent.refundId)?.status !== 'FAILED') return;
+  if (refunds.find((r) => r.id === intent.refundId)?.status !== 'FAILED') return false;
   await runtime.payments.reopenRefund(tx, payment.id, payment.version, {
     refundId: intent.refundId,
   });
+  return true;
+}
+
+/**
+ * The way back: a refund that another one replaced counted again because the provider's record showed it
+ * as paid, and the newest read of that record shows it as not paid. It is failed again, as its own
+ * answer said, so what is still owed can be given back; the answer says whether it was. Nothing else may have said that it was paid. The
+ * caller holds the intent's lock; the payment is locked here.
+ */
+export async function failCountedRefundAgain(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  readId: string,
+): Promise<boolean> {
+  if (intent.providerOperation !== 'refund') return false;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment === undefined) throw new Error('failCountedRefundAgain: the intent names no payment');
+  const refunds = await runtime.payments.listRefunds(tx, payment.id);
+  const own = refunds.find((r) => r.id === intent.refundId);
+  // only a refund that was failed once has another one in its place
+  if (own?.status !== 'REQUESTED' || !refunds.some((r) => r.replacesRefundId === own.id))
+    return false;
+  if ((await tookNothing(tx, intent)) !== 'DECLINED') return false;
+  const latest = await latestClosedCallRead(tx, intent.operationId);
+  if (latest?.id !== readId) return false;
+  if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) return false;
+  // another refund object that was not paid says nothing about the one that was shown as paid, nor does
+  // it clear what an earlier read showed about another one
+  const record = await readRefundRecord(tx, intent.operationId);
+  if (!record.shownUnpaid || record.unclear) return false;
+  await runtime.payments.failRefund(tx, payment.id, payment.version, {
+    refundId: own.id,
+    failedAt: runtime.clock(),
+  });
+  return true;
 }

@@ -353,7 +353,11 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
       expect(audit).toEqual([
         {
           actor_id: person.userId,
-          after_summary: { window_count: 1, version: technician.version + 1 },
+          after_summary: {
+            window_count: 1,
+            version: technician.version + 1,
+            windows: ['2026-12-01T14:00:00.000Z/2026-12-01T18:00:00.000Z'],
+          },
         },
       ]);
       expect(
@@ -490,13 +494,41 @@ describe('FIX-SUP-006: reference data, the post-review skill change and the tech
           [technician.id],
         ),
       ).toBe(0);
+      // staff say why, with a code of the fixed list; without one nothing is written (owner decision
+      // 2026-12-25, statement 3). OTHER keeps the contract's pattern, so only the server refuses it
+      const audited = () =>
+        world.sql<{ reason: string | null; before_summary: unknown; after_summary: unknown }>(
+          "SELECT reason, before_summary, after_summary FROM platform.audit_events WHERE resource_id = $1 AND action = 'technician.availability-set'",
+          [technician.id],
+        );
+      for (const refusedBody of [body, { ...body, reason_code: 'OTHER' }]) {
+        const unexplained = await world.post(
+          staff,
+          'overrideTechnicianAvailability',
+          `/manage/technicians/${technician.id}/availability`,
+          refusedBody,
+        );
+        expect([unexplained.status, unexplained.code]).toEqual([400, 'SUPPLY_REQUEST_INVALID']);
+      }
+      expect(await audited()).toEqual([]);
       const byStaff = await world.post(
         staff,
         'overrideTechnicianAvailability',
         `/manage/technicians/${technician.id}/availability`,
-        body,
+        { ...body, reason_code: 'TECHNICIAN_CANNOT_USE_APP' },
       );
       expect([byStaff.status, byStaff.data.version]).toEqual([200, technician.version + 1]);
+      expect(await audited()).toEqual([
+        {
+          reason: 'TECHNICIAN_CANNOT_USE_APP',
+          before_summary: { window_count: 0, version: technician.version, windows: [] },
+          after_summary: {
+            window_count: 1,
+            version: technician.version + 1,
+            windows: ['2026-12-01T14:00:00.000Z/2026-12-01T18:00:00.000Z'],
+          },
+        },
+      ]);
     });
 
     test('a technician of two companies is authorised in the company that holds the record named, and loses it there when that membership ends', async () => {

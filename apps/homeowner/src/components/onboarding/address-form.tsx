@@ -19,37 +19,59 @@ const FIELDS: readonly {
   { name: 'postal', label: 'ZIP code', autoComplete: 'postal-code' },
 ];
 
+/** What each field is called, for a sentence about it. */
+export const ADDRESS_LABELS: Readonly<Record<keyof AddressFields, string>> = Object.freeze({
+  line1: 'Street address',
+  line2: 'Unit',
+  city: 'City',
+  region: 'State',
+  postal: 'ZIP code',
+});
+
 export function AddressFormView({
+  heading = 'Add your home',
+  lead = 'Tell us where your home is. We use the address to find out whether Fixora serves it.',
+  submitLabel = 'Continue',
+  busyLabel = 'Checking',
   fields,
   errors,
+  notes = {},
   busy,
-  households,
-  householdId,
+  households = [],
+  householdId = '',
   onHousehold,
   onChange,
   onSubmit,
   children,
 }: {
+  readonly heading?: string;
+  readonly lead?: string;
+  readonly submitLabel?: string;
+  readonly busyLabel?: string;
   readonly fields: AddressFields;
   readonly errors: AddressErrors;
+  /** What is said beside one field, such as a value someone else saved there meanwhile. */
+  readonly notes?: Partial<Record<keyof AddressFields, ReactNode>>;
   readonly busy: boolean;
-  readonly households: readonly string[];
-  readonly householdId: string;
-  readonly onHousehold: (id: string) => void;
+  /** The households a new home can go to; a choice is shown when there are several. */
+  readonly households?: readonly string[];
+  readonly householdId?: string;
+  readonly onHousehold?: (id: string) => void;
   readonly onChange: (name: keyof AddressFields, value: string) => void;
   readonly onSubmit: () => void;
   readonly children?: ReactNode;
 }) {
   return (
     <form
+      className="card form-page"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
       }}
     >
-      <h1 tabIndex={-1}>Add your home</h1>
-      <p>Tell us where your home is. We use the address to find out whether Fixora serves it.</p>
+      <h1 tabIndex={-1}>{heading}</h1>
+      <p className="lead">{lead}</p>
       {households.length > 1 ? (
         <p>
           <label htmlFor="household">Household</label>
@@ -57,7 +79,7 @@ export function AddressFormView({
             id="household"
             value={householdId}
             onChange={(event) => {
-              onHousehold(event.target.value);
+              onHousehold?.(event.target.value);
             }}
           >
             {households.map((id, index) => (
@@ -68,34 +90,42 @@ export function AddressFormView({
           </select>
         </p>
       ) : null}
-      {FIELDS.map((field) => {
-        const error = errors[field.name];
-        return (
-          <p key={field.name}>
-            <label htmlFor={`addr-${field.name}`}>{field.label}</label>
-            <input
-              id={`addr-${field.name}`}
-              name={field.name}
-              type="text"
-              autoComplete={field.autoComplete}
-              value={fields[field.name]}
-              aria-invalid={error === undefined ? undefined : true}
-              aria-describedby={error === undefined ? undefined : `addr-${field.name}-error`}
-              onChange={(event) => {
-                onChange(field.name, event.target.value);
-              }}
-            />
-            {error === undefined ? null : (
-              <span id={`addr-${field.name}-error`} role="alert">
-                {error}
-              </span>
-            )}
-          </p>
-        );
-      })}
+      <div className="fields">
+        {FIELDS.map((field) => {
+          const error = errors[field.name];
+          const note = notes[field.name];
+          const describedBy = [
+            ...(error === undefined ? [] : [`addr-${field.name}-error`]),
+            ...(note === undefined ? [] : [`addr-${field.name}-note`]),
+          ].join(' ');
+          return (
+            <p key={field.name} className={field.name === 'line1' ? 'wide' : undefined}>
+              <label htmlFor={`addr-${field.name}`}>{field.label}</label>
+              <input
+                id={`addr-${field.name}`}
+                name={field.name}
+                type="text"
+                autoComplete={field.autoComplete}
+                value={fields[field.name]}
+                aria-invalid={error === undefined ? undefined : true}
+                aria-describedby={describedBy === '' ? undefined : describedBy}
+                onChange={(event) => {
+                  onChange(field.name, event.target.value);
+                }}
+              />
+              {error === undefined ? null : (
+                <span id={`addr-${field.name}-error`} role="alert" className="field-error">
+                  {error}
+                </span>
+              )}
+              {note}
+            </p>
+          );
+        })}
+      </div>
       {children}
       <button type="submit" disabled={busy}>
-        {busy ? 'Checking' : 'Continue'}
+        {busy ? busyLabel : submitLabel}
       </button>
     </form>
   );

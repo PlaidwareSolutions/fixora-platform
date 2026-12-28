@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
   type PaymentCallStanding,
+  latestClosedCallRead,
   readPaymentCallStanding,
   readUncomparedAnswer,
 } from '@fixora/platform-payments';
@@ -12,6 +13,11 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
+import { tookNothing } from './capture-attempts.js';
+import { isEndedPaymentCharged } from './ended-payments.js';
+import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
+import { wasRefundSaidPaid } from './refund-record.js';
+import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -36,7 +42,8 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture' | 'rel
  * - it is decided, but nothing proves the outcome. Proof is a success that was applied, or the call's
  *   own answer that it took nothing, at its only attempt (a second attempt says nothing about the
  *   first: G-COM-005-9). A request that was never sent took nothing. Failing that, a person must have
- *   checked it (`isCheckByPerson`), with no item left open.
+ *   checked it (`isCheckByPerson`), with no item left open. For a hold, Fixora's own latest read that
+ *   it is gone counts as well (G-COM-005-15).
  *
  * The call's own "succeeded" is no proof while a decline was reported: the request then ended as
  * declined, and the answer may be saved and not compared yet (review of #803, HIGH 1).
@@ -44,7 +51,10 @@ export type GuardedOperation = Exclude<IntentProviderOperation, 'capture' | 'rel
 export async function requestInTheWay(
   runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents'>,
   tx: Transaction,
-  request: Pick<ProviderCallIntent, 'operationId' | 'resolution' | 'updatedAt'>,
+  request: Pick<
+    ProviderCallIntent,
+    'operationId' | 'providerOperation' | 'resolution' | 'updatedAt'
+  >,
 ): Promise<EarlierRequestInTheWay | undefined> {
   const { operationId, resolution } = request;
   const items = await runtime.reconciliation.listItemsOfOperation(tx, operationId);
@@ -73,6 +83,16 @@ export async function requestInTheWay(
   }
   const tookNothing = call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED';
   if (tookNothing && call.attempts === 1) return undefined;
+  // G-COM-005-15: Fixora's latest read shows this hold gone. A confirmation that also closed the request
+  // gives request and item one time, so `isCheckByPerson` cannot see it; what is asked here is the read,
+  // not who confirmed it. One kept since that does not show the hold gone counts against it
+  if (
+    open.length === 0 &&
+    request.providerOperation === 'authorize' &&
+    (await latestClosedCallRead(tx, operationId))?.finding === 'DECLINED'
+  ) {
+    return undefined;
+  }
   const checked = open.length === 0 && items.some((item) => isCheckByPerson(item, call, request));
   return checked ? undefined : 'EARLIER_REQUEST_UNDECIDED';
 }
@@ -99,7 +119,8 @@ export function isCheckByPerson(
 /**
  * The first earlier request of the same kind that is in the way. A hold is looked for on every
  * payment of the work order, because a new card means a new payment; a raise and a refund on their
- * own payment. `except` is the request about to be sent.
+ * own payment. `except` is the request about to be sent. A refund the provider's own record shows as
+ * paid, and which nobody recorded yet, is in the way whatever its call answered (G-COM-005-13).
  */
 export async function earlierRequestInTheWay(
   runtime: Pick<CommerceRuntime, 'reconciliation' | 'providerEvents' | 'payments' | 'intents'>,
@@ -115,11 +136,40 @@ export async function earlierRequestInTheWay(
         ? []
         : [of.id];
   for (const paymentId of paymentIds) {
+    const refunds = operation === 'refund' ? await runtime.payments.listRefunds(tx, paymentId) : [];
     for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
       if (intent.providerOperation !== operation || intent.operationId === except) continue;
       const reason = await requestInTheWay(runtime, tx, intent);
       if (reason !== undefined) return reason;
+      // G-COM-005-13: a refund that does not count any more (sent again, or withdrawn) and that a report
+      // which joined no call says was paid: the money may be gone, so nothing more is refunded
+      const failed = refunds.some((r) => r.id === intent.refundId && r.status === 'FAILED');
+      if (failed && (await wasRefundSaidPaid(runtime, tx, intent.operationId))) {
+        return 'EARLIER_REQUEST_UNDECIDED';
+      }
+      if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+      // the provider's record showed it as still pending, and does not show it as not paid yet
+      const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+      for (const item of items) {
+        if (item.status === 'OPEN' && (await mayStillBePaid(runtime, tx, intent, item))) {
+          return 'EARLIER_REQUEST_UNDECIDED';
+        }
+      }
+      // a report that an ended refund was paid, not looked at yet by the sweep or by a person
+      if (operation === 'refund' && (await readRefundNews(runtime, tx, intent)).unsettled) {
+        return 'EARLIER_REQUEST_UNDECIDED';
+      }
+      // G-COM-005-15: a hold Fixora never recorded was reported as charged: a new card could be
+      // charged a second time, whatever became of the item
+      if (await isHoldReportedCharged(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
+  }
+  // G-COM-005-14, G-COM-005-24: an ended payment of this job, reported as charged after all
+  if (
+    operation === 'authorize' &&
+    (await isEndedPaymentCharged(runtime, tx, { id: of.id ?? '', workOrderId: of.workOrderId }))
+  ) {
+    return 'EARLIER_REQUEST_UNDECIDED';
   }
   return undefined;
 }
@@ -133,11 +183,12 @@ export async function requireNoEarlierRequest(
 }
 
 /**
- * The refunds of a payment that ended and took nothing (G-COM-002-23), so they no longer count
- * against what may still be refunded: the request is closed, which stops any later send
- * (`intentStillOpen`), no provider report is about it, and the call was never made, or its only
- * attempt was answered as not taken. A declined refund still counts: it has rules of its own
- * (OD-COM-003-03). So does one that is open, unclear or was tried more than once.
+ * The refunds of a payment that ended and took nothing (G-COM-002-23), so they no longer count against
+ * what may still be refunded: the request is closed, which stops any later send (`intentStillOpen`); it
+ * was never sent, or its only attempt was refused by the provider; no report says anything but declined
+ * (G-COM-002-25: a report that says "declined" takes no money either); and the provider's own record
+ * never showed it paid, for whatever amount. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
+ * one that is open, unclear, was tried more than once, or whose provider could not be reached.
  */
 export async function refundsThatTookNothing(
   runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
@@ -147,11 +198,10 @@ export async function refundsThatTookNothing(
   const ids = new Set<string>();
   for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
     if (intent.refundId === null || intent.resolution !== 'RECONCILIATION') continue;
-    const call = await readPaymentCallStanding(tx, intent.operationId);
-    const neverTaken =
-      call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1);
-    if (!neverTaken) continue;
-    if (await runtime.providerEvents.hasReportOfCall(tx, intent.operationId)) continue;
+    const neverSent = (await readPaymentCallStanding(tx, intent.operationId)) === undefined;
+    if (!neverSent && (await tookNothing(tx, intent)) !== 'REJECTED') continue;
+    // it counts, also once a person recorded it
+    if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) continue;
     ids.add(intent.refundId);
   }
   return ids;

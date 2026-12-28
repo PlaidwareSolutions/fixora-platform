@@ -41,7 +41,7 @@ export interface ApiAnswer<T = unknown> {
 /** One call to the API with a principal's token; mutations carry a fresh idempotency key. */
 export async function api<T = unknown>(
   principal: TestPrincipal,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: unknown,
   idempotencyKey: string = randomUUID(),
@@ -51,7 +51,7 @@ export async function api<T = unknown>(
     headers: {
       authorization: `Bearer ${principal.token}`,
       'content-type': 'application/json',
-      ...(method === 'POST' ? { 'idempotency-key': idempotencyKey } : {}),
+      ...(method !== 'GET' ? { 'idempotency-key': idempotencyKey } : {}),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -80,7 +80,7 @@ export async function createHouseholdFor(principal: TestPrincipal): Promise<stri
   expectStatus(
     await api(principal, 'POST', '/me/terms-acceptances', {
       document_type: 'terms_of_service',
-      version: 'placeholder-0-not-for-release',
+      version: 'placeholder-1-not-for-release',
     }),
     [200, 201],
     'acceptTerms',

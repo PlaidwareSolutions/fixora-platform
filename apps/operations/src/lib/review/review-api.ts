@@ -6,6 +6,7 @@ import {
   type HeldCasesResponse,
   type HumanReviewQueueResponse,
   type HumanReviewResponse,
+  type SafetyAnswersResponse,
   type Intent,
   createCorrelation,
   createIntent,
@@ -14,6 +15,7 @@ import {
 import type { SessionController } from '@fixora/auth-client';
 
 import type { DraftStore } from '@fixora/staff-shell';
+import { readTrades } from '../credentials/credential-api';
 import { isExpiredAnswer } from '../load-access';
 import { closeBody, completeBody, concludeBody, versionBody } from './bodies';
 import { refusalOf } from './refusals';
@@ -64,6 +66,27 @@ export const readEvidence = (
   readWith(deps, (correlationId) =>
     deps.api.call('getDiagnosticEvidence', { params: { diagnosticId }, correlationId }),
   );
+
+/** The safety questions of the case and what was answered; audited, and read when the page opens. */
+export const readSafetyAnswers = (
+  deps: ReviewDeps,
+  diagnosticId: string,
+): Promise<ReviewResult<SafetyAnswersResponse>> =>
+  readWith(deps, (correlationId) =>
+    deps.api.call('getSafetyAnswers', { params: { diagnosticId }, correlationId }),
+  );
+
+/** The codes a result may name now: a retired trade is not bookable, so it is not offered. */
+export const readBookableTrades = async (
+  deps: ReviewDeps,
+): Promise<{ readonly ok: true; readonly data: readonly string[] } | { readonly ok: false }> => {
+  const answer = await readTrades(deps);
+  if (!answer.ok) return { ok: false };
+  const codes = answer.data.trades
+    .filter((trade) => trade.retired_at === null)
+    .map((trade) => trade.trade_code);
+  return { ok: true, data: codes };
+};
 
 async function submit<T>(
   deps: ReviewDeps,
@@ -154,11 +177,19 @@ export function concludeReview(
   input: {
     readonly expectedVersion: number;
     readonly code: string;
+    /** A trade's code, or `NO_TRADE`. */
+    readonly trade: string;
     readonly scopeSummary: string;
     readonly notes: string;
   },
 ): Promise<ReviewResult<CaseTransitionResponse>> {
-  const body = concludeBody(input.expectedVersion, input.code, input.scopeSummary, input.notes);
+  const body = concludeBody(
+    input.expectedVersion,
+    input.code,
+    input.trade,
+    input.scopeSummary,
+    input.notes,
+  );
   return submit(deps, `review-${reviewId}:conclude`, body, (intent) =>
     deps.api.call('concludeHeldCaseWithResult', {
       params: { reviewId },

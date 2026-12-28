@@ -1,5 +1,6 @@
 'use client';
 
+import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -97,8 +98,11 @@ export function Decision<T>({
   title,
   statement,
   valid = true,
+  onReview,
   send,
   done,
+  readBack = false,
+  replayed: saidOfReplay = CARRIED_OUT_BEFORE,
   children,
 }: {
   readonly context: DecisionContext;
@@ -109,9 +113,18 @@ export function Decision<T>({
   readonly title: string;
   readonly statement: string;
   readonly valid?: boolean;
+  /** "Review and confirm" was pressed; the statement is shown next. */
+  readonly onReview?: () => void;
   readonly send: () => Promise<CredentialResult<T>>;
   /** What the page says once it is done; the page reads its record again. */
   readonly done: (data: T) => string;
+  /**
+   * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
+   * done, and an answer that did not arrive reads the page again.
+   */
+  readonly readBack?: boolean;
+  /** What a replay is told as, with `readBack`; never what its kept answer says. */
+  readonly replayed?: string;
   readonly children?: ReactNode;
 }) {
   const action = useAction<CredentialRefusal>(reports);
@@ -123,13 +136,19 @@ export function Decision<T>({
       statement={statement}
       valid={valid}
       action={action}
+      {...(onReview === undefined ? {} : { onReview })}
       onConfirm={() => {
         context.onNotice(undefined);
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onDone(`${done(data)}${applied(replayed)}`);
+            const said = done(data);
+            context.onDone(replayed && readBack ? saidOfReplay : `${said}${applied(replayed)}`);
           },
-          onRefusal,
+          onRefusal: (refusal) => {
+            onRefusal(refusal);
+            const unread = refusal.effect === 'keep' && refusal.earlierUnknown === true;
+            if (readBack && (refusal.effect === 'retry' || unread)) context.onRefetch();
+          },
         });
       }}
     >
@@ -176,7 +195,7 @@ export function CredentialDecision({
         id={`verify-${credentialId}`}
         reportAs="verify_credential"
         title={`Verify ${label}`}
-        statement="This records the credential as verified by you, with your account as the decider. The server refuses it if you belong to the company, if no confirmed document is attached or if the expiry date is missing or past."
+        statement="This records the credential as verified by you, with your account as the decider. Fixora refuses it if you belong to the company, if no confirmed document is attached or if the expiry date is missing or past."
         send={() => verifyCredential(deps, scope, credentialId, version)}
         done={() => `${label} is verified.`}
       />
@@ -207,13 +226,13 @@ export function CredentialDecision({
 
 const STEP_STATEMENT = {
   identity:
-    'This confirms the technician’s identity step, which moves the technician to the documents step. The server checks the step’s requirements and your independence from the company.',
+    'This confirms the technician’s identity step, which moves the technician to the documents step. Fixora checks the step’s requirements and your independence from the company.',
   documents:
-    'This confirms the documents step, which moves the technician to payment readiness. The server checks the step’s requirements and your independence from the company.',
+    'This confirms the documents step, which moves the technician to payment readiness. Fixora checks the step’s requirements and your independence from the company.',
   training:
-    'This confirms the training step, which moves the technician to the sandbox test. The server checks the step’s requirements and your independence from the company.',
+    'This confirms the training step, which moves the technician to the sandbox test. Fixora checks the step’s requirements and your independence from the company.',
   sandbox:
-    'This confirms the sandbox test, which moves the technician to approval. The server checks the step’s requirements and your independence from the company.',
+    'This confirms the sandbox test, which moves the technician to approval. Fixora checks the step’s requirements and your independence from the company.',
 } as const;
 
 export function TechnicianDecision({
@@ -271,7 +290,7 @@ export function TechnicianDecision({
           id="approve"
           reportAs="approve"
           title="Approve the technician"
-          statement="This approves the technician with your account as the decider. An approved technician takes no work until activated. The server refuses it if you belong to the company or are the technician."
+          statement="This approves the technician with your account as the decider. An approved technician takes no work until activated. Fixora refuses it if you belong to the company or are the technician."
           send={() => approveTechnician(deps, scope, technicianId, version)}
           done={(data) => `The technician is approved (status ${data.status}).`}
         />
@@ -303,7 +322,7 @@ export function TechnicianDecision({
           id="activate"
           reportAs="activate"
           title="Activate the technician"
-          statement="This activates the technician, who can then be offered work. The server checks eligibility now (credentials, blocks, the service profile) and refuses it if the technician is not eligible."
+          statement="This activates the technician, who can then be offered work. Fixora checks eligibility now (credentials, blocks, the service profile) and refuses it if the technician is not eligible."
           send={() => activateTechnician(deps, scope, technicianId, version)}
           done={(data) => `The technician is active (status ${data.status}).`}
         />
@@ -331,6 +350,13 @@ export function TechnicianDecision({
   }
 }
 
+/**
+ * A check whose key was kept after a lost answer replays the first outcome, and a newer check may
+ * exist. No read returns the outcome of a check, so none is named: the page read again says what holds.
+ */
+const CHECK_RECORDED_BEFORE =
+  'This background check was already recorded, and nothing was recorded twice. A newer check may have been recorded since, so no outcome is shown here. The page is read again: go by what it shows now.';
+
 export function BackgroundCheckDecision({
   context,
   technicianId,
@@ -347,10 +373,12 @@ export function BackgroundCheckDecision({
       id="background-check"
       reportAs="background_check"
       title="Record a background check"
-      statement="This asks the background-check provider you named for the outcome of the check with the reference you typed, and records the outcome code it returns. No provider is chosen yet (OD-W3-04), so the server refuses it today."
+      statement="This asks the background-check provider you named for the outcome of the check with the reference you typed, and records the outcome code it returns. No provider is chosen yet (OD-W3-04), so Fixora refuses it today."
       valid={PROVIDER_KEY_PATTERN.test(providerKey) && providerReferenceValid(reference)}
       send={() => recordBackgroundCheck(deps, scope, technicianId, providerKey, reference)}
       done={(data) => `The background check is recorded (outcome ${data.outcome_code}).`}
+      readBack
+      replayed={CHECK_RECORDED_BEFORE}
     >
       <CheckedField
         id="background-provider"

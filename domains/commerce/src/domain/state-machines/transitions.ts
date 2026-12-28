@@ -29,6 +29,7 @@ export const PAYMENT_OPERATIONS = Object.freeze([
   'endUntakenAuthorization',
   'requestCapture',
   'confirmCapture',
+  'endUnchargedPayment',
   'completeRefund',
   'openDispute',
   'requestAuthorizationRelease',
@@ -63,6 +64,9 @@ export const PAYMENT_TRANSITIONS: readonly Transition<PaymentState, PaymentOpera
     row('AUTHORIZATION_PENDING', 'confirmAuthorization', 'AUTHORIZED'),
     row('AUTHORIZED', 'requestCapture', 'CAPTURE_PENDING'),
     row('CAPTURE_PENDING', 'confirmCapture', 'CAPTURED'),
+    // G-COM-005-14: the hold is gone before it was charged, so nothing can be charged on it any more; as
+    // after a hold that was never made, the homeowner enters a card again (a new payment, D-13)
+    row('CAPTURE_PENDING', 'endUnchargedPayment', 'AUTH_FAILED'),
     // the branch under AUTHORIZATION_PENDING
     row('AUTHORIZATION_PENDING', 'failAuthorization', 'AUTH_FAILED'),
     // the same arrow, G-COM-002-2 (owner decision 2026-12-24): the provider clearly did not take the
@@ -114,6 +118,7 @@ export const PAYMENT_ENTRY_POINTS = Object.freeze({
   endUntakenAuthorization: Object.freeze(['AuthorizePayment', 'ReconcilePayment']),
   requestCapture: Object.freeze(['CapturePayment']),
   confirmCapture: Object.freeze(['RecordProviderEvent', 'CapturePayment', 'ReconcilePayment']),
+  endUnchargedPayment: Object.freeze(['ReconcilePayment', 'ResolveReconciliationItem']),
   completeRefund: Object.freeze(['RecordProviderEvent', 'RefundPayment', 'ReconcilePayment']),
   openDispute: Object.freeze(['RecordProviderEvent', 'OpenDispute', 'ReconcilePayment']),
   requestAuthorizationRelease: Object.freeze(['ReleaseAuthorization']),
@@ -186,17 +191,26 @@ export function isLegalMove<State extends string, Operation extends string>(
 /**
  * The payment states in which each operation that moves no state may run (plan section 3). A raised
  * hold only while the payment is authorized (D-7); a refund request only once captured (D-9); a
- * refund completion that leaves the payment partially refunded (D-9); a dispute resolution only on a
- * disputed payment (D-10); a second try of a declined charge only while the capture is pending, and a
- * declined refund sent again where a refund may be asked (owner's answers of 2026-12-24, OD-COM-003-03).
+ * refund completion that leaves the payment partially refunded (D-9); a dispute resolution, and one
+ * more dispute of the same payment (G-COM-005-5), only on a disputed payment (D-10); a second try of
+ * a declined charge only while the capture is pending, and a declined refund sent again where a refund
+ * may be asked (owner's answers of 2026-12-24, OD-COM-003-03); a refund that was never sent withdrawn
+ * in every state a refund can be left waiting in (G-COM-005-13).
  */
 export const PAYMENT_CHILD_OPERATION_STATES = Object.freeze({
   prepareAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
   confirmAuthorizationAdjustment: Object.freeze(['AUTHORIZED'] as const),
   prepareRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
+  openFurtherDispute: Object.freeze(['DISPUTED'] as const),
   resolveDispute: Object.freeze(['DISPUTED'] as const),
   retryDeclinedCapture: Object.freeze(['CAPTURE_PENDING'] as const),
   retryDeclinedRefund: Object.freeze(['CAPTURED', 'PARTIALLY_REFUNDED'] as const),
+  withdrawUnsentRefund: Object.freeze([
+    'CAPTURED',
+    'PARTIALLY_REFUNDED',
+    'REFUNDED',
+    'DISPUTED',
+  ] as const),
 } satisfies Readonly<Record<string, readonly PaymentState[]>>);
 export type PaymentChildOperation = keyof typeof PAYMENT_CHILD_OPERATION_STATES;
 

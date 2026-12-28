@@ -22,6 +22,8 @@ import {
   signOut,
   stub,
   test,
+  openAll,
+  openPanel,
 } from '../fixtures';
 import { ME_ID } from '../geography-stub';
 
@@ -36,6 +38,11 @@ import { ME_ID } from '../geography-stub';
  */
 
 const REFUSED_STATUS = /Failed to load resource/;
+/** What the server did is done; its answer is not told. */
+const NO_ANSWER = {
+  status: 503,
+  body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+};
 
 async function enter(
   page: Page,
@@ -53,8 +60,12 @@ async function enter(
 const account = (id: string): string => `/manage/access/${id}`;
 
 async function openAccount(page: Page, id: string): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1, name: `Account ${id}` })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: `Account ${id.slice(0, 8)}` }),
+  ).toBeVisible();
+  await expect(page.locator('.page-head code')).toHaveText(id);
   await expect(page.getByTestId('account-status')).toBeVisible();
+  await openAll(page);
 }
 
 /** Signs out and in again as another staff member (the stub's actor and the server's list). */
@@ -77,6 +88,7 @@ const commands = (as: AccessStub) =>
   as.requests.filter((r) => r.method === 'POST' && r.key !== undefined);
 
 async function review(page: Page, id: string, reason: string): Promise<Locator> {
+  await openPanel(page, id);
   await page.locator(`#${id}-reason`).fill(reason);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
@@ -105,6 +117,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Accounts and access' }),
     ).toBeVisible();
+    await openAll(page);
     await expect(page.getByTestId('identifiers-only')).toBeVisible();
     const list = page.getByTestId('user-list');
     await expect(list.locator('[data-user]')).toHaveCount(3);
@@ -119,11 +132,11 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await page.getByLabel('Status').selectOption('');
     await page.getByLabel('Holding the role').selectOption('ops_agent');
     await expect(list.locator('[data-user]')).toHaveCount(1);
-    await expect(list.locator(`[data-user="${AGENT}"]`)).toContainText('ops_agent');
+    await expect(list.locator(`[data-user="${AGENT}"]`)).toContainText('Ops agent');
 
     await page.getByLabel('Email address').fill(PERSON_EMAIL);
     await page.getByRole('button', { name: 'Find', exact: true }).click();
-    const found = page.getByRole('table', { name: 'Accounts with this exact address' });
+    const found = page.getByRole('list', { name: 'Accounts with this exact address' });
     await expect(found.locator(`[data-user="${PERSON}"]`)).toBeVisible();
     const lookup = as.requestsTo(/user-lookups\/email/);
     expect(lookup.map((r) => r.body)).toEqual([{ email: PERSON_EMAIL }]);
@@ -145,7 +158,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     const revokeId = `revoke-${homeowner?.id ?? ''}`;
     const taken = await review(page, revokeId, 'Asked by the person');
     await expect(taken).toContainText('takes homeowner');
-    await expect(taken).toContainText('power action');
+    await expect(taken).toContainText('sign-in from the last 15 minutes');
     await confirm(page, revokeId);
     await expect(page.getByTestId('outcome')).toContainText('The role was taken away');
     // the screen is read again: homeowner can be given back now
@@ -171,7 +184,105 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
         { role_key: 'homeowner', scope: { type: 'platform' }, reason: 'Restored after review' },
       ],
     ]);
-    await expect(page.getByTestId('history')).toContainText('homeowner');
+    await expect(page.getByTestId('history')).toContainText('Homeowner');
+    expect(as.violations).toEqual([]);
+  });
+
+  test('a role whose answer was lost and that was taken away since: confirming again gives it, and the account holds it', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    expectConsoleErrors(REFUSED_STATUS);
+    const as = new AccessStub();
+    const stubs = await enter(page, as, account(AGENT));
+    let lost = true;
+    stubs.handler = (request) => {
+      const answer = as.handler(request);
+      return lost && request.path.endsWith(`${AGENT}/role-assignments`) ? NO_ANSWER : answer;
+    };
+    await openAccount(page, AGENT);
+    const id = `assign-${AGENT}`;
+    await page.locator(`#${id}-role`).selectOption('homeowner');
+    await review(page, id, 'Asked by the person');
+    await confirm(page, id);
+    // the page was read again by itself: the role is held
+    await expect(page.getByTestId('history')).toContainText('Homeowner', { timeout: 30_000 });
+    lost = false;
+    const given = as.active(AGENT).find((a) => a.role_key === 'homeowner');
+    if (given === undefined) throw new Error('the role was not given');
+    given.revoked_at = new Date().toISOString();
+    await page.getByRole('button', { name: /^Refresh/ }).click();
+    await expect.poll(() => roleOptions(page, AGENT)).toContain('homeowner');
+    await page.locator(`#${id}-role`).selectOption('homeowner');
+    await review(page, id, 'Asked by the person');
+    await confirm(page, id);
+    await expect(page.getByTestId('outcome')).toContainText('The role was given');
+    expect(as.active(AGENT).map((a) => a.role_key)).toEqual(['ops_agent', 'homeowner']);
+    expect(as.violations).toEqual([]);
+  });
+
+  test('a lost answer and then an old sign-in: the sign-in opens in place, and the role can be given after it', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    expectConsoleErrors(REFUSED_STATUS);
+    const as = new AccessStub();
+    const stubs = await enter(page, as, account(AGENT));
+    let lost = true;
+    // the request never reached the server, so the role is not held
+    stubs.handler = (request) =>
+      lost && request.path.endsWith(`${AGENT}/role-assignments`) ? NO_ANSWER : as.handler(request);
+    await openAccount(page, AGENT);
+    const id = `assign-${AGENT}`;
+    await page.locator(`#${id}-role`).selectOption('homeowner');
+    await review(page, id, 'Asked by the person');
+    await confirm(page, id);
+    await expect(page.locator('[data-refusal="unavailable"]')).toBeVisible({ timeout: 30_000 });
+    lost = false;
+    as.recentSignIn = false;
+    await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+    await confirm(page, id);
+    await expect(page.getByLabel('Work email')).toBeVisible();
+    as.recentSignIn = true;
+    await signInWithEmailCode(page);
+    await openAccount(page, AGENT);
+    await expect(page.locator(`#${id}-reason`)).toHaveValue('Asked by the person');
+    await page.locator(`#${id}-role`).selectOption('homeowner');
+    await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+    await confirm(page, id);
+    await expect(page.getByTestId('outcome')).toContainText('The role was given');
+    expect(as.active(AGENT).map((a) => a.role_key)).toEqual(['ops_agent', 'homeowner']);
+    expect(as.violations).toEqual([]);
+  });
+
+  test('a role taken away while the same press was tried again is not given again, and the page does not say it was given', async ({
+    page,
+  }) => {
+    expectConsoleErrors(REFUSED_STATUS);
+    const as = new AccessStub();
+    const stubs = await enter(page, as, account(AGENT));
+    let first = true;
+    stubs.handler = (request) => {
+      const answer = as.handler(request);
+      if (!first || !request.path.endsWith(`${AGENT}/role-assignments`)) return answer;
+      first = false;
+      const given = as.active(AGENT).find((a) => a.role_key === 'homeowner');
+      if (given !== undefined) given.revoked_at = new Date().toISOString();
+      return NO_ANSWER;
+    };
+    await openAccount(page, AGENT);
+    const id = `assign-${AGENT}`;
+    await page.locator(`#${id}-role`).selectOption('homeowner');
+    await review(page, id, 'Asked by the person');
+    await confirm(page, id);
+    const outcome = page.getByTestId('outcome');
+    await expect(outcome).toContainText('go by what it shows now', { timeout: 30_000 });
+    await expect(outcome).not.toContainText('was given');
+    expect(as.active(AGENT).map((a) => a.role_key)).toEqual(['ops_agent']);
+    const sent = commands(as);
+    expect(sent.length).toBeGreaterThan(1);
+    expect(new Set(sent.map((r) => r.key)).size).toBe(1);
+    await axe(page);
     expect(as.violations).toEqual([]);
   });
 
@@ -187,7 +298,7 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     await expect(proposed).toContainText('nothing changes until another administrator');
     await confirm(page, `assign-${PERSON}`);
     await expect(page.getByTestId('outcome')).toContainText('The change was proposed');
-    await expect(page.getByTestId('pending')).toContainText('Give ops_agent');
+    await expect(page.getByTestId('pending')).toContainText('Give Ops agent');
     expect(as.active(PERSON).map((a) => a.role_key)).toEqual(['homeowner']);
     const request = as.proposals[0]?.id ?? '';
 

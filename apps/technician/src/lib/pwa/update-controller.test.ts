@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SKIP_WAITING_MESSAGE } from './sw-script';
 import {
@@ -95,6 +95,8 @@ async function setup(options: { controlled?: boolean; enabled?: boolean } = {}) 
   const container = new FakeContainer(registration, options.controlled ?? true);
   const timers: (() => void)[] = [];
   let reloads = 0;
+  /** What the page asked the browser to load, in order. */
+  const loads: string[] = [];
   const updates = createUpdateController({
     report: (kind, name, code) =>
       reports.push(`${kind}:${name}${code === undefined ? '' : `:${code}`}`),
@@ -113,7 +115,9 @@ async function setup(options: { controlled?: boolean; enabled?: boolean } = {}) 
     enabled: options.enabled ?? true,
     reload: () => {
       reloads += 1;
+      loads.push('reload');
     },
+    stopLoading: () => loads.push('stop'),
     setTimer: (callback) => timers.push(callback),
   });
   return {
@@ -124,6 +128,7 @@ async function setup(options: { controlled?: boolean; enabled?: boolean } = {}) 
     deleted,
     timers,
     reloads: () => reloads,
+    loads,
   };
 }
 
@@ -133,6 +138,29 @@ describe('the update controller', () => {
     expect(container.registered).toEqual([
       { url: '/sw.js', options: { scope: '/', updateViaCache: 'none' } },
     ]);
+  });
+
+  it('a worker already waiting at the start is looked past at once: it may be the switched-off one (T-UP-15)', async () => {
+    const calm = await setup();
+    expect(calm.registration.updates).toBe(0);
+    for (const failUpdate of [false, true]) {
+      const registration = new FakeRegistration();
+      registration.waiting = new FakeWorker();
+      registration.failUpdate = failUpdate;
+      const updates = createUpdateController({ report: () => undefined });
+      await updates.start({
+        container: new FakeContainer(registration, false),
+        caches: undefined,
+        enabled: true,
+        reload: () => {
+          throw new Error('reloaded');
+        },
+        stopLoading: () => undefined,
+      });
+      expect(registration.updates).toBe(1);
+      // the page had no worker when it loaded: nothing is offered
+      expect(updates.getSnapshot().status).toBe('idle');
+    }
   });
 
   it('a first install is not an update: nothing is offered (T-UP-2)', async () => {
@@ -349,6 +377,64 @@ describe('the update controller', () => {
     expect(reloads()).toBe(2);
   });
 
+  it('the reload asked again first cancels the hung one: the browser drops a second identical reload while the first is pending (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, timers, loads } = await setup();
+    registration.newBuild();
+    updates.apply();
+    timers[0]?.();
+    expect(loads).toEqual(['reload']);
+    container.controllerChanged();
+    expect(loads).toEqual(['reload', 'stop', 'reload']);
+  });
+
+  it('a hold entered while the first reload hangs defers the reload asked again until it ends (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, timers, loads, reports } = await setup();
+    registration.newBuild();
+    updates.apply();
+    timers[0]?.();
+    updates.setHeld(true);
+    container.controllerChanged();
+    // nothing is cancelled either: that would fail a request the page is sending
+    expect(loads).toEqual(['reload']);
+    expect(reports).not.toContain('error:pwa_update_failed:reload_retried');
+    updates.setHeld(false);
+    expect(loads).toEqual(['reload', 'stop', 'reload']);
+    expect(reports).toContain('error:pwa_update_failed:reload_retried');
+    // once only
+    container.controllerChanged();
+    updates.setHeld(true);
+    updates.setHeld(false);
+    expect(loads).toHaveLength(3);
+  });
+
+  it('words held only in this tab defer the reload asked again until they are gone (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, timers, loads, reports } = await setup();
+    registration.newBuild();
+    updates.apply();
+    timers[0]?.();
+    updates.setWordsHeld(true);
+    container.controllerChanged();
+    // nothing is cancelled either: that would fail a request the page is sending
+    expect(loads).toEqual(['reload']);
+    expect(reports).not.toContain('error:pwa_update_failed:reload_retried');
+    updates.setWordsHeld(false);
+    expect(loads).toEqual(['reload', 'stop', 'reload']);
+    expect(reports).toContain('error:pwa_update_failed:reload_retried');
+    // once only
+    container.controllerChanged();
+    updates.setWordsHeld(true);
+    updates.setWordsHeld(false);
+    expect(loads).toHaveLength(3);
+  });
+
+  it('an ordinary takeover reloads without cancelling anything (G-HO-018-FLAKE-2)', async () => {
+    const { updates, registration, container, loads } = await setup();
+    registration.newBuild();
+    updates.apply();
+    container.controllerChanged();
+    expect(loads).toEqual(['reload']);
+  });
+
   it('a reload after the takeover is never asked again (G-TECH-015-FLAKE-1)', async () => {
     const { updates, registration, container, timers, reloads, reports } = await setup();
     registration.newBuild();
@@ -369,7 +455,13 @@ describe('the update controller', () => {
     const updates = createUpdateController({
       report: (kind, name, code) => reports.push(`${kind}:${name}:${String(code)}`),
     });
-    await updates.start({ container, caches: undefined, enabled: true, reload: () => undefined });
+    await updates.start({
+      container,
+      caches: undefined,
+      enabled: true,
+      reload: () => undefined,
+      stopLoading: () => undefined,
+    });
     expect(reports).toEqual(['error:pwa_registration_failed:register_rejected']);
 
     const ok = await setup();
@@ -386,7 +478,13 @@ describe('the update controller', () => {
     const updates = createUpdateController({
       report: (kind, name, code) => reports.push(`${kind}:${name}:${String(code)}`),
     });
-    await updates.start({ container, caches: undefined, enabled: true, reload: () => undefined });
+    await updates.start({
+      container,
+      caches: undefined,
+      enabled: true,
+      reload: () => undefined,
+      stopLoading: () => undefined,
+    });
     expect(reports).toEqual(['error:pwa_registration_failed:no_registration']);
     await updates.check();
     expect(updates.apply()).toBe(false);
@@ -400,7 +498,13 @@ describe('the update controller', () => {
         throw new Error('sink down');
       },
     });
-    await updates.start({ container, caches: undefined, enabled: true, reload: () => undefined });
+    await updates.start({
+      container,
+      caches: undefined,
+      enabled: true,
+      reload: () => undefined,
+      stopLoading: () => undefined,
+    });
     registration.newBuild();
     expect(updates.getSnapshot().status).toBe('ready');
   });
@@ -412,6 +516,7 @@ describe('the update controller', () => {
       caches: undefined,
       enabled: true,
       reload: () => undefined,
+      stopLoading: () => undefined,
     });
     await updates.check();
     expect(updates.apply()).toBe(false);
@@ -422,6 +527,34 @@ describe('the update controller', () => {
     expect(container.registered).toEqual([]);
     expect(registration.unregistered).toBe(1);
     expect(deleted).toEqual(['fixora-technician-static-a']);
+  });
+
+  it('switched off: the clean-up touches no storage that holds unsent work (T-UP-11b)', async () => {
+    const touched: string[] = [];
+    for (const name of ['localStorage', 'sessionStorage', 'indexedDB'])
+      vi.stubGlobal(
+        name,
+        new Proxy(
+          {},
+          {
+            get: (_, key) => {
+              touched.push(`${name}.${String(key)}`);
+              return () => undefined;
+            },
+            deleteProperty: (_, key) => {
+              touched.push(`delete ${name}.${String(key)}`);
+              return true;
+            },
+          },
+        ),
+      );
+    try {
+      const { registration } = await setup({ enabled: false });
+      expect(registration.unregistered).toBe(1);
+      expect(touched).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

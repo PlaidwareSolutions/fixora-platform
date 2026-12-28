@@ -8,6 +8,7 @@ import { DoneView } from './done-view';
 import { EquipmentStepView } from './equipment-step-view';
 import { CreatedView, OutOfAreaView } from './outcome-views';
 import { WaitlistView } from './waitlist-view';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 
@@ -101,9 +102,7 @@ describe('the out-of-area view (AC-02, AC-03)', () => {
     const markup = view(false);
     expect(markup).not.toContain('checked=""');
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Join the waitlist/);
-    expect(markup).toContain(
-      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
-    );
+    expect(markup).toContain(PLACEHOLDER);
     expect(markup).toContain('does not serve your area yet');
     expect(markup).not.toContain('Your home is saved');
   });
@@ -151,7 +150,7 @@ describe('the equipment step (AC-07, AC-12)', () => {
   const values = {
     systemCategory: 'plumbing',
     systemId: 's0',
-    equipmentCategory: 'furnace',
+    equipmentCategory: 'water_softener',
     model: '',
     serial: '',
   } as const;
@@ -189,6 +188,15 @@ describe('the equipment step (AC-07, AC-12)', () => {
     expect(markup).toContain('Add equipment</button>');
     expect(markup).toContain('Finish');
     expect(markup).toContain('That is too long.');
+    // the system is plumbing: only its kinds and the catch-all are offered
+    const kinds = /<select id="equipment-category">(.*?)<\/select>/.exec(markup)?.[1] ?? '';
+    expect([...kinds.matchAll(/<option value="([a-z_]+)"/g)].map((m) => m[1])).toEqual([
+      'water_softener',
+      'water_filter',
+      'sump_pump',
+      'garbage_disposal',
+      'other',
+    ]);
   });
 });
 
@@ -200,6 +208,22 @@ describe('the confirmation', () => {
     expect(markup).toContain('href="/property?property=');
     expect(markup).toContain('Plumbing');
   });
+});
+
+it('the confirmation names a system by its current category, not the one first recorded', () => {
+  const corrected = {
+    ...twin(2),
+    facts: [
+      {
+        attribute: 'category',
+        value: 'electrical',
+        status: 'REPORTED',
+        subject: { type: 'system', system_id: 's1', equipment_id: null },
+      },
+    ] as unknown as PropertyTwinResponse['facts'],
+  };
+  const rows = /<ul class="plain-rows">(.*?)<\/ul>/.exec(html(<DoneView twin={corrected} />))?.[1];
+  expect(rows).toBe('<li>Plumbing</li><li>Electrical</li>');
 });
 
 describe('the waitlist view (AC-04, AC-12)', () => {
@@ -221,9 +245,7 @@ describe('the waitlist view (AC-04, AC-12)', () => {
     );
     expect(markup).toContain('Leave the waitlist');
     expect(markup).toContain('Withdraw my consent');
-    expect(markup).toContain(
-      'Placeholder wording, not for release; for counsel review under FD-14 F-1.',
-    );
+    expect(markup).toContain(PLACEHOLDER);
   });
   it('says so when there are no entries and offers no withdraw without consent', () => {
     const markup = html(
@@ -263,7 +285,7 @@ describe('review copy and paths', () => {
     const markup = view(false);
     expect(markup).toContain('we do not add you to the waitlist');
     expect(markup).not.toContain('keep nothing');
-    expect(markup).toContain('counsel review under FD-14 F-1');
+    expect(markup).toContain(PLACEHOLDER);
   });
   it('marks the joined promise a placeholder too', () => {
     const markup = html(
@@ -278,6 +300,6 @@ describe('review copy and paths', () => {
       />,
     );
     expect(markup).toContain('We will tell you when Fixora serves your area.');
-    expect(markup).toContain('counsel review under FD-14 F-1');
+    expect(markup).toContain(PLACEHOLDER);
   });
 });

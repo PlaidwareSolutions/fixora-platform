@@ -19,7 +19,13 @@ import {
 import { isRecord } from '@fixora/shared-types';
 
 import { fromStripeAmount } from './amounts.js';
-import { composite, isAccountId, parseEchoedKey, parseObjectId } from './references.js';
+import {
+  composite,
+  isAccountId,
+  namedRequestOf,
+  parseEchoedKey,
+  parseObjectId,
+} from './references.js';
 import { STRIPE_WEBHOOK_API_VERSION } from './transport.js';
 
 /**
@@ -139,10 +145,19 @@ function stringOf(value: unknown): string | null {
 
 const DISPUTE_STAGE_OF_TYPE: Readonly<Record<string, PaymentDisputeStage>> = Object.freeze({
   'charge.dispute.created': 'OPENED',
-  'charge.dispute.updated': 'UPDATED',
   'charge.dispute.funds_withdrawn': 'FUNDS_WITHDRAWN',
   'charge.dispute.funds_reinstated': 'FUNDS_REINSTATED',
 });
+
+/**
+ * SC-6, note of 2026-12-24 (G-COM-005-8): an update that itself says the dispute ended is that
+ * closing. Every other status, also one this version does not know, is still an update.
+ */
+function updatedStage(status: unknown): PaymentDisputeStage {
+  return status === 'won' || status === 'lost' || status === 'warning_closed'
+    ? closedStage(status)
+    : 'UPDATED';
+}
 
 /**
  * The cancellation reasons that mean the hold lapsed, so not a person's act on the dashboard. Stripe
@@ -211,6 +226,19 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
     return echoed.operationId;
   };
   const amountOf = (key: string): Money | null => fromStripeAmount(object[key], object.currency);
+  /** SC-5, amendment 2026-12-25: with the request the payout's own metadata names, and its account. */
+  const payoutFact = (
+    subject: 'PAYOUT_RELEASE' | 'PAYOUT_PAID',
+    outcome: 'CONFIRMED' | 'DECLINED',
+    operationId: string | null,
+    amount: Money | null = amountOf('amount'),
+  ): Normalised => {
+    const named = namedRequestOf(object);
+    return {
+      ...fact(subject, outcome, reference(['po']), amount, operationId),
+      ...(named === null ? {} : { named_request: named, provider_account: account }),
+    };
+  };
 
   switch (type) {
     case 'payment_intent.amount_capturable_updated': {
@@ -301,7 +329,9 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
       if (charge === null) throw invalid();
       return {
         ...fact('DISPUTE', 'CONFIRMED', reference(['dp', 'du']), amountOf('amount'), null),
-        dispute_stage: DISPUTE_STAGE_OF_TYPE[type] ?? closedStage(object.status),
+        dispute_stage:
+          DISPUTE_STAGE_OF_TYPE[type] ??
+          (type === 'charge.dispute.updated' ? updatedStage : closedStage)(object.status),
         disputed_reference: composite(account, charge),
       };
     }
@@ -310,28 +340,23 @@ function normalise(event: Record<string, unknown>, account: string): Normalised 
       // (G-COM-006-3); its `payout.paid` or `payout.failed` reaches Commerce by its reference. A key
       // of another Fixora operation is still refused.
       if (echoed === null) {
-        const payout = reference(['po']);
+        reference(['po']);
         // its own reference is new, so it joins no payout of Fixora's and a person is told. Its
         // `payout.paid` or `payout.failed` has the same reference and joins the same item
-        if (takesMoneyBack(object)) return fact('PAYOUT_RELEASE', 'CONFIRMED', payout, null, null);
+        if (takesMoneyBack(object)) {
+          return payoutFact('PAYOUT_RELEASE', 'CONFIRMED', null, null);
+        }
+        if (namedRequestOf(object) !== null) return payoutFact('PAYOUT_RELEASE', 'CONFIRMED', null);
         return acknowledgedOnlyPayload('PAYOUT_NOT_ASKED');
       }
-      return fact(
-        'PAYOUT_RELEASE',
-        'CONFIRMED',
-        reference(['po']),
-        amountOf('amount'),
-        echoOf(['createPayout'], false),
-      );
+      return payoutFact('PAYOUT_RELEASE', 'CONFIRMED', echoOf(['createPayout'], false));
     case 'payout.paid':
     case 'payout.failed':
     case 'payout.canceled':
       // joined by the payout's reference (ADR-0019 PC-7 allows it for payouts)
-      return fact(
+      return payoutFact(
         'PAYOUT_PAID',
         type === 'payout.paid' ? 'CONFIRMED' : 'DECLINED',
-        reference(['po']),
-        amountOf('amount'),
         echoed?.operation === 'createPayout' ? echoed.operationId : null,
       );
     default:

@@ -5,6 +5,7 @@ import {
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
+  expectPickerFocus,
   servesMalformedOnPurpose,
   takeContractViolations,
   test,
@@ -794,6 +795,17 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveValue('2030-01-05T15:00');
     await expect(page.getByTestId('save')).toBeDisabled();
     await checkAccessibility();
+  });
+
+  test('every keyboard stop inside a date and time field shows the focus, the calendar button included', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page, { availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)) });
+    await page.goto('/availability');
+    await expectPickerFocus(page.getByLabel('Window 1 starts (UTC)'));
+    await expectPickerFocus(page.getByLabel('Window 1 ends (UTC)'));
   });
 
   test('round-trips: pending until confirmed, key stored first, the complete list at the read version, then the server list', async ({

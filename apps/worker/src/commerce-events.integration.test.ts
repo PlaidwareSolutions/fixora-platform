@@ -201,6 +201,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
             serviceRequestId: job.serviceRequestId,
             assignmentId: job.serviceRequestId,
             workOrderState: 'SCOPE_CONFIRMED',
+            workStart: 'NOT_STARTED',
             current: { scopeVersionId: job.serviceRequestId, total: PRICE },
             changePending: false,
           }),

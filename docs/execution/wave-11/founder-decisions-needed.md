@@ -171,6 +171,10 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-09 Incident ownership, support hours and paging (founder register FD-15; owner; possible spend) — **Must ask** (Pre-pilot round, L7)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Support is designed as AI-first, with a person for safety, disputes and financial exceptions in every case. The idea of 2026-12-26 is now a design direction, not a requirement. Supplier, channel, hours, people and wording stay open (C-18, C-19).
+
+**Answered in part 2026-12-26 (a part-owner):** an injury or safety incident alerts staff on the staff screens and opens a case. An AI agent that answers customers first is an idea, not a decision. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** every question below. Nobody is paged by an incident (G-OPS-004-10).
+
 - **Question.** During the pilot, who is the escalation owner for each runbook, in which hours is Fixora supported, who is woken up for what, and through which tool?
 - **Why.** FD-15 is "Required before pilot" and OPEN (`COFOUNDER_DEVELOPMENT_PROGRESS.md:159`). Founder round 23 (OD-W8-05 option B) kept Wave 8 to case age only and left the FD-15 values (support hours, escalation roster, incident ownership, response targets) to before the pilot, so they land in Wave 11. FIX-PROD-006's title includes "escalation ownership". Every interim fallback so far is "a named engineer" with the audited staff script (OD-W5-02, OD-W6-08, OD-W7-19). A paging tool is a vendor.
 - **Blocks.** FIX-PROD-006's escalation column; FIX-PROD-007's operations line. Not the runbooks' steps.
@@ -312,7 +316,8 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Engineering recommendation.** A.
 - **Placeholder (fails closed).** The runbooks say the tool or signal is missing and route the case to the owner; nothing is repaired in Production by any other path.
 - **State on 2026-12-25.** (3) is built (G-ENG-005-3). (2) is half built: an event that one consumer failed is delivered to it again with `requestEventRedelivery`.
-- **G-PROD-006-2, open for the owner (access).** An event that could not be put on the queue at all is parked, and no command starts it again. **Who may do that?** `event.redeliver` (`platform_admin`) was given for one published event to one named consumer; a parked event would go to every consumer, so using that right would widen it. (A) The same people and the same right, with a recent sign-in, a reason and an audit record. (B) A right of its own. (C) No command; engineering repairs each case. **Engineering recommendation: A.** It is the same small group and the same kind of repair, and an event that was never published reached no consumer in the usual case. Any command must refuse a parked event older than the 30 days for which a repeated delivery is recognised, because a publish that timed out may still have arrived.
+- **G-PROD-006-2, asked of the owner (access); answered below.** An event that could not be put on the queue at all is parked, and no command starts it again. **Who may do that?** `event.redeliver` (`platform_admin`) was given for one published event to one named consumer; a parked event would go to every consumer, so using that right would widen it. (A) The same people and the same right, with a recent sign-in, a reason and an audit record. (B) A right of its own. (C) No command; engineering repairs each case. **Engineering recommendation: A.** It is the same small group and the same kind of repair, and an event that was never published reached no consumer in the usual case. Any command must refuse a parked event older than the 30 days for which a repeated delivery is recognised, because a publish that timed out may still have arrived.
+- **G-PROD-006-2, decided on 2026-12-25: A** (statement 2 of `owner-decision-2026-12-25-three-answers.md`, founder decisions; recorded by pull request #915). Built as `restartParkedEvent` (`docs/implementation/G-PROD-006-2-plan.md`): `event.redeliver`, `platform_admin`, a recent sign-in, a reason, an audit record, and a refusal once the event is 30 days old less one hour. (2) is closed.
 
 ### G-DEP-003-1 The edge baseline does not cover Production (lead item; raised by the FIX-DEP-003 plan, D-7, hand-off H-2)
 
@@ -337,6 +342,8 @@ Carried from earlier registers and relevant here (references only, section 3).
 - **Options.** (A) The text stays with its row for the audit period (F-3), and staff are told not to type names in it. (B) The erasure blanks the text; audit rows would then change, which needs an ADR. (C) Reasons are chosen from closed lists only.
 - **Engineering recommendation.** A, for counsel to confirm together with F-3.
 - **Placeholder (nothing changes).** The text stays. Erasure stays switched off for real people.
+
+**Added 2026-12-25 (review of the FIX-OPSW-007 availability record).** Since the part-owner's decision of that day, the audit record of a change to a technician's working times also keeps the times before and after. After an erasure they stay beside the anonymous account id. FD-14 statement 3 speaks of internal ids only, and somebody who knows the schedule could match a pattern of times to a person. The rows stay as they are; counsel is asked about these times together with FD-14 F-3. Erasure is still switched off for real people, so nothing waits for this today.
 
 ### G-DATA-002-1 A migration whose commit reply is lost is logged as rolled back (lead item; raised by the review of pull request #786)
 

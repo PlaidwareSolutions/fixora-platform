@@ -12,6 +12,7 @@ import {
   DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE,
 } from '../../domain/errors/diagnosis-errors.js';
 import { isToken, isUuid } from '../../domain/value-objects/checks.js';
+import { safetyAttention } from '../../domain/value-objects/safety-answers.js';
 import type { NewSafetyCheck } from '../../infrastructure/repositories/application-repository.js';
 import { SAFETY_CHECK_POLICY_NAME } from '../../policies/safety-check.js';
 import {
@@ -23,6 +24,11 @@ import {
   toSafetyCheckResponse,
 } from '../queries/dto.js';
 import { diagnosticCaseCreatedEvent, diagnosticCaseSubmittedEvent } from './diagnosis-events.js';
+import {
+  SAFETY_ANSWER_NEEDS_PERSON,
+  SAFETY_POLICY_NOT_READ,
+  withSafetyAnswers,
+} from './safety-answers.js';
 import {
   type DiagnosisRuntime,
   type UserActor,
@@ -159,6 +165,11 @@ export async function recordIntakeAnswer(
           questionKey: body.question_key,
           answer: answer as JsonValue,
           answeredAt: runtime.clock(),
+          // what the household was asked, kept with the answer: the words belong to this version
+          questionSet: {
+            id: runtime.intakeQuestions.question_set_id,
+            version: runtime.intakeQuestions.version,
+          },
         },
       ],
     });
@@ -176,7 +187,8 @@ export interface SubmitInput extends UserCommandBase {
 /**
  * Evaluates the declared safety policy (D-6). `POLICY_UNRESOLVED` is "no active policy": a `review`
  * with no policy. Any other failure is the retryable `DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE` and the
- * caller writes nothing (ADR-0011 S6).
+ * caller writes nothing (ADR-0011 S6), except for a case with a yes to a safety question. The policy
+ * is given counts only; an answer that needs a person turns its `allow` into a `review` (G-HO-004-1).
  */
 export async function evaluateSafety(
   runtime: DiagnosisRuntime,
@@ -184,7 +196,23 @@ export async function evaluateSafety(
   openingVersion: number,
   input: { readonly actor: UserActor; readonly propertyContext: PropertyContext },
 ): Promise<Omit<NewSafetyCheck, 'diagnosticCaseId' | 'operationId'>> {
-  if (runtime.safety === undefined) throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE);
+  const { intakeAnswers } = aggregate;
+  const attention = safetyAttention(runtime.safetyQuestions, intakeAnswers);
+  // A household that answered yes is not turned away because the policy cannot be read: a person
+  // reads the case instead. Every other case waits for the policy (ADR-0011 S6).
+  const unreadable = (cause?: unknown) => {
+    if (attention !== 'YES') {
+      throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, cause === undefined ? {} : { cause });
+    }
+    return {
+      policyName: null,
+      policyVersion: null,
+      decisionId: null,
+      outcome: 'review' as const,
+      reasonCodes: [SAFETY_POLICY_NOT_READ, SAFETY_ANSWER_NEEDS_PERSON],
+    };
+  };
+  if (runtime.safety === undefined) return unreadable();
   const noPolicy = {
     policyName: null,
     policyVersion: null,
@@ -215,13 +243,15 @@ export async function evaluateSafety(
     if (match?.[1] === undefined || !isUuid(decision.decisionId)) {
       throw new Error('the safety decision is malformed');
     }
-    return {
+    const decided = {
       policyName: decision.policyName,
       policyVersion: Number(match[1]),
       decisionId: decision.decisionId,
       outcome: decision.outcome,
       reasonCodes: decision.reasonCodes.length > 0 ? decision.reasonCodes : ['NO_REASON_GIVEN'],
     };
+    // the policy sees how many answers there are, never what they say: the answers win here
+    return withSafetyAnswers(decided, runtime.safetyQuestions, intakeAnswers);
   } catch (error) {
     // only "no active version" is the absence of a policy; a placeholder version and a resolution
     // fault are POLICY_UNRESOLVED too, and are faults: the submit is refused with the retryable
@@ -231,7 +261,7 @@ export async function evaluateSafety(
     // hash-frozen by the policy-definition snapshot from its first merge to main, so the correction
     // lives here, in amendment A-25 and in the plan.)
     if (isNoActiveVersion(error)) return noPolicy;
-    throw new AppError(DIAGNOSIS_SAFETY_POLICY_UNAVAILABLE, { cause: error });
+    return unreadable(error);
   }
 }
 

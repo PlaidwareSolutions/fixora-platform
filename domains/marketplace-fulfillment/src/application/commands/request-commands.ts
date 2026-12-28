@@ -12,7 +12,11 @@ import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfi
 import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
-import { isOpenOffer, withdrawOffer } from '../../domain/state-machines/job-offer-operations.js';
+import {
+  isLiveOffer,
+  isOpenOffer,
+  withdrawOffer,
+} from '../../domain/state-machines/job-offer-operations.js';
 import {
   cancelRequest,
   startMatching as startMatchingRule,
@@ -32,7 +36,7 @@ import { BOOKING_BLOCKS_POLICY_NAME } from '../../policies/booking-blocks.js';
 import { blockContextOf } from '../../domain/state-machines/booking-blocks.js';
 import { regionZoneOf } from './region-zone.js';
 import { schedulingContextOf } from './scheduling-context.js';
-import { escalateRequest } from './escalation.js';
+import { escalateRequest, openOfferExists } from './escalation.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -330,6 +334,13 @@ export interface EscalateManualDispatchInput {
   readonly requestId: string;
   /** A closed, upper-case reason code (recorded; never free text). */
   readonly reasonCode: string;
+  /**
+   * The matching job's own escalation after its failures: an offer a technician still holds is an answer
+   * to come, so the escalation is refused (`FULFILLMENT_OPEN_OFFER_EXISTS`) and nothing is written. An
+   * offer made after this read moves the request's version, so the escalation fails on its claim. Never
+   * set for a person, whose escalation withdraws the open offers.
+   */
+  readonly keepLiveOffer?: true;
 }
 
 export async function escalateManualDispatch(
@@ -366,10 +377,15 @@ export async function escalateManualDispatch(
       };
     }
     const request = await loadOrThrow(runtime, tx, requestId);
+    const at = runtime.clock();
+    if (input.keepLiveOffer === true) {
+      const offers = await runtime.offers.listOffersForRequest(tx, requestId);
+      if (offers.some((offer) => isLiveOffer(offer, at))) throw openOfferExists();
+    }
     const records = await escalateRequest(runtime, tx, request, {
       reasonCode: input.reasonCode,
       actor,
-      at: runtime.clock(),
+      at,
     });
     // a person's escalation, and since FIX-FUL-009 second review item 1 the matching job's (its
     // `JOB_FAILED` routing), as the other dispatch steps (D-11): the system actor, its registered key as

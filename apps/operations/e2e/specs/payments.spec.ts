@@ -136,7 +136,7 @@ test('the exceptions: open items, cases and a payment by its identifier', async 
   const field = page.getByLabel('Payment identifier');
   await field.fill('not one');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
-  await expect(field).toHaveAccessibleDescription(/not a full identifier/);
+  await expect(field).toHaveAccessibleDescription(/not a full reference/);
   await axe(page);
   await field.fill(paymentId(1));
   await page.getByTestId('open-payment').click();
@@ -439,9 +439,17 @@ test('an unknown outcome: ask the provider, see its answer, and only then confir
   await enter(page, ps, paymentPath(1));
   const ask = `ask-${operationId(1)}`;
   const settle = `confirm-${operationId(1)}`;
+  await expect(panel(page, ask)).toBeVisible();
   await expect(panel(page, settle)).toHaveCount(0);
   await giveReason(page, ask);
-  await confirm(page, ask);
+  await review(page, ask).click();
+  // said before the click
+  await expect(page.getByTestId(`${ask}-statement`)).toContainText(
+    'people of the company being paid cannot do this',
+  );
+  await panel(page, ask)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
   await expect(panel(page, settle)).toBeVisible();
   await expect(panel(page, settle).getByTestId('provider-found')).toContainText(
     'confirmed the request to charge the card $300.00, with the amount $300.00',
@@ -450,7 +458,14 @@ test('an unknown outcome: ask the provider, see its answer, and only then confir
   await expect(page.getByTestId('charged')).toHaveText('Nothing');
   await axe(page);
   await giveReason(page, settle);
-  await confirm(page, settle);
+  await review(page, settle).click();
+  // said before the click
+  await expect(page.getByTestId(`${settle}-statement`)).toContainText(
+    'people of the company being paid cannot do this',
+  );
+  await panel(page, settle)
+    .getByRole('button', { name: /^Confirm: / })
+    .click();
   await expect(done(page)).toContainText('confirmed and applied');
   await expect(page.getByTestId('payment-state')).toHaveText('Charged');
   expect(posts(ps).map((r) => (r.body as { action: string }).action)).toEqual(['READ', 'CONFIRM']);
@@ -688,7 +703,7 @@ for (const [name, readAgain] of READ_AGAIN) {
     ps.loseAnswers = 3;
     await enter(page, ps, paymentPath(1));
     await askRefund(page);
-    await expect(refusal(page)).toContainText('its result is not known');
+    await expect(refusal(page)).toContainText('it may have been made');
     const reads = ps.requestsTo(/^GET .*\/payments\/[^/]+$/).length;
     await readAgain(page);
     await expect
@@ -1339,7 +1354,7 @@ test('a release that was made while its answer was lost is found again, and made
   await enter(page, ps, payoutPath(1));
   await giveReason(page, 'payout-release');
   await confirm(page, 'payout-release');
-  await expect(refusal(page)).toContainText('its result is not known');
+  await expect(refusal(page)).toContainText('it may have been sent');
   // the panel was replaced: the focus is on the notice, not lost
   await expect(page.locator('div:focus > [data-refusal]')).toBeVisible();
   await confirm(page, 'payout-ask-again');

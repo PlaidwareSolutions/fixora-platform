@@ -37,14 +37,14 @@ async function enter(
   ds: DispatchStub,
   path: string,
   me: MeAnswer = DISPATCHER_ME,
-): Promise<{ logs: string[] }> {
+): Promise<{ logs: string[]; stubs: Awaited<ReturnType<typeof stub>> }> {
   const logs: string[] = [];
   page.on('console', (message) => logs.push(message.text()));
   const stubs = await stub(page, me);
   stubs.handler = ds.handler;
   await page.goto(path);
   await signInWithEmailCode(page);
-  return { logs };
+  return { logs, stubs };
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -106,8 +106,8 @@ test('the open exceptions: what the server listed, with the navigation entry and
   const rows = page.locator('[data-section="dispatch-list"] tbody tr');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toContainText('Waiting for a person (manual dispatch)');
-  await expect(rows.nth(0)).toContainText('NO_ELIGIBLE_CANDIDATE');
-  await expect(rows.nth(2)).toContainText('ASSIGNED_TECHNICIAN_UNAVAILABLE');
+  await expect(rows.nth(0)).toContainText('No eligible candidate');
+  await expect(rows.nth(2)).toContainText('Assigned technician unavailable');
   await axe(page);
   await page.getByRole('link', { name: `Open request ${requestId(1).slice(0, 8)}` }).click();
   await expect(page.getByTestId('request-state')).toHaveText(
@@ -117,6 +117,36 @@ test('the open exceptions: what the server listed, with the navigation entry and
   for (const read of ds.requests) expect(read.authorization).toMatch(/^Bearer /);
   expect(posts(ds)).toHaveLength(0);
   noViolations(ds);
+});
+
+test('a request whose booked times are over: the list and the request say so', async ({ page }) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { state: 'MANUAL_DISPATCH', reason: 'NO_WINDOWS' })];
+  await enter(page, ds, '/ops/dispatch');
+  await expect(page.locator('[data-section="dispatch-list"] tbody tr')).toContainText(
+    'The booked times are over or missing',
+  );
+  await page.getByRole('link', { name: `Open request ${requestId(1).slice(0, 8)}` }).click();
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'The booked times are over or missing NO_WINDOWS',
+  );
+  noViolations(ds);
+});
+
+test('a full list says that more may be waiting; a shorter one does not', async ({ page }) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = Array.from({ length: 49 }, (_, i) =>
+    serviceRequest(i + 1, { state: 'MANUAL_DISPATCH', reason: 'NO_ELIGIBLE_CANDIDATE' }),
+  );
+  await enter(page, ds, '/ops/dispatch');
+  const rows = page.locator('[data-section="dispatch-list"] tbody tr');
+  await expect(rows).toHaveCount(49);
+  await expect(page.getByTestId('dispatch-list-full')).toHaveCount(0);
+  ds.serviceRequests.push(serviceRequest(50, { state: 'MANUAL_DISPATCH', reason: null }));
+  await page.getByRole('button', { name: /refresh/i }).click();
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByTestId('dispatch-list-full')).toContainText('more may be waiting');
+  await axe(page);
 });
 
 test('an empty list says so and does not suggest a fault', async ({ page }) => {
@@ -161,7 +191,9 @@ test('the dispatch legs (AC-1): start matching, generate, read candidates, offer
   await expect(page.getByTestId('request-state')).toHaveText(
     'Waiting for a person (manual dispatch)',
   );
-  await expect(page.getByTestId('request-reason')).toHaveText('NO_ELIGIBLE_TECHNICIAN');
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'No eligible technician NO_ELIGIBLE_TECHNICIAN',
+  );
   await panel(page, 'assign')
     .getByLabel('Technician', { exact: true })
     .selectOption(technicianId(2));
@@ -350,12 +382,12 @@ test('assign refusals: yourself, and a technician the eligibility check refuses;
   const assign = panel(page, 'assign');
   await assign.getByLabel('Technician', { exact: true }).selectOption('other');
   await expect(assign.getByRole('button', { name: 'Review and confirm' })).toBeDisabled();
-  await assign.getByLabel('Technician identifier').fill(technicianId(3));
+  await assign.getByLabel('Technician reference').fill(technicianId(3));
   await confirm(page, 'assign');
   await expect(refusal(page)).toHaveAttribute('data-refusal', 'not_eligible');
   await expect(refusal(page).getByTestId('refusal-reasons')).toContainText('FIXTURE_NOT_ELIGIBLE');
   expect(ds.find(requestId(1))?.state).toBe('MANUAL_DISPATCH');
-  await assign.getByLabel('Technician identifier').fill(technicianId(4));
+  await assign.getByLabel('Technician reference').fill(technicianId(4));
   await confirm(page, 'assign');
   await decided(page, 'is assigned');
   expect(ds.requestsTo(/\/assign$/).map((r) => r.body)).toEqual([
@@ -482,7 +514,7 @@ test('the takeover a person decides on (AC-1): a request the list does not hold 
   ];
   await enter(page, ds, '/ops/dispatch');
   await expect(page.locator('[data-section="dispatch-list"] tbody tr')).toHaveCount(1);
-  const field = page.getByLabel(/^Request identifier/);
+  const field = page.getByLabel(/^Request reference/);
   await field.fill('not-an-id');
   await expect(field).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByTestId('open-by-id')).toHaveCount(0);
@@ -589,6 +621,82 @@ test('review I-1: after a command only the server’s newest read counts: what a
   await expect(page.getByTestId('request-version')).toHaveText(String(record?.version));
   await expect(panel(page, 'assign')).toHaveCount(0);
   await expect(panel(page, 'take-over')).toBeVisible();
+  noViolations(ds);
+});
+
+type Stubs = Awaited<ReturnType<typeof stub>>;
+
+/** The server carries the command out and its answer never arrives, for as long as `on` is true. */
+function loseAnswers(ds: DispatchStub, stubs: Stubs, end: string): { on: boolean } {
+  const net = { on: true };
+  stubs.handler = (request) => {
+    const answer = ds.handler(request);
+    return net.on && request.path.endsWith(end)
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  return net;
+}
+
+test('an offer whose answer was lost, with no policy active since: pressing again is the same request, and the offer stays', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'OFFERING',
+      reason: null,
+      version: 2,
+      candidates: [stubCandidate(1), stubCandidate(2)],
+    }),
+  ];
+  const { stubs } = await enter(page, ds, workbench(1));
+  const net = loseAnswers(ds, stubs, '/offer');
+  await confirm(page, 'offer');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  expect(ds.find(requestId(1))?.liveOffer).toBe(true);
+  net.on = false;
+  ds.policyActive = false;
+  await expect(panel(page, 'offer').getByRole('button').first()).toBeEnabled();
+  await confirm(page, 'offer');
+  await decided(page, 'This request had already been carried out');
+  await expect(page.getByTestId('request-state')).not.toContainText('manual dispatch');
+  expect(ds.find(requestId(1))).toMatchObject({ liveOffer: true, state: 'OFFERING' });
+  expect(new Set(posts(ds).map((r) => r.key)).size).toBe(1);
+  await axe(page);
+  noViolations(ds);
+});
+
+test('an assignment refused after one without an answer: the instruction stays, and it is said of this try only', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, { state: 'MANUAL_DISPATCH', candidates: [stubCandidate(1)] }),
+  ];
+  await enter(page, ds, workbench(1));
+  const refuse = (status: number, code: string, times: number): void => {
+    ds.failNext = {
+      match: /\/assign$/,
+      times,
+      answer: { status, body: { error: { code, message: 'x', retryable: false, details: {} } } },
+    };
+  };
+  refuse(500, 'INTERNAL_ERROR', 20);
+  await confirm(page, 'assign');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  refuse(422, 'FULFILLMENT_NOT_ELIGIBLE', 1);
+  await expect(panel(page, 'assign').getByRole('button').first()).toBeEnabled();
+  await confirm(page, 'assign');
+  const said = page.locator('[data-refusal="not_eligible"]');
+  await expect(said).toContainText(
+    'The reasons it named are listed below. Nothing was changed. This answer is about this try only: an earlier try had no clear answer',
+  );
   noViolations(ds);
 });
 

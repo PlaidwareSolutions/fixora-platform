@@ -268,6 +268,51 @@ describe('FIX-ENG-007 Part B: the marketing unsubscribe link', () => {
     expect(audits.flat()).toHaveLength(1);
   });
 
+  test('FIX-VS-011 (G-HO-017-2): a promotional email rechecks the switch-on: a preference from before it is refused, one changed at it is honoured', async () => {
+    const switchedOnAt = new Date('2031-06-01T00:00:00.000Z');
+    const w = world('switched-on', () =>
+      newWorld(db, {
+        promotionalDelivery: 'TEST',
+        promotionalPolicy: { evaluate: PERMIT },
+        extra: {
+          unsubscribeLinks: links,
+          emailChannel: channel(true),
+          deliveryAddress: address,
+          emailSwitchOn: { switchedOnAt: switchedOnAt.toISOString(), decisionRecord: 'test' },
+        },
+      }),
+    );
+    sent.length = 0;
+    for (const [changedAt, reason] of [
+      [new Date(switchedOnAt.getTime() - 1), 'PREFERENCE_NOT_ENABLED'],
+      [null, 'PREFERENCE_NOT_ENABLED'],
+      // the next check: quiet hours still refuse every email (OD-W7-10)
+      [switchedOnAt, 'QUIET_HOURS_UNCONFIGURED'],
+    ] as const) {
+      // Customer & Identity answers "granted and enabled" each time; only the date differs
+      const { recipient } = await promoted(w);
+      if (changedAt !== null) {
+        await uow((tx) =>
+          preferenceProjectionRepository.projectPreference(tx, {
+            userId: recipient,
+            channel: 'EMAIL',
+            topic: 'marketing',
+            enabled: true,
+            sourceOccurredAt: changedAt,
+          }),
+        );
+      }
+      await runJob(w.worker.sendNotificationJob);
+      const email = (await noticesFor(recipient)).find((n) => n.channel === 'EMAIL');
+      expect(email).toMatchObject({ state: 'FAILED_FINAL', final_reason: 'NOT_ELIGIBLE' });
+      const [refused] = (
+        await readAuditEvents(db(), { actorId: actorOf('engagement.send-notification').id })
+      ).filter((r) => r.resource_id === email?.id);
+      expect(refused?.after_summary).toMatchObject({ eligibility_reason: reason });
+    }
+    expect(sent).toEqual([]);
+  });
+
   test('after the click every promotional notice is refused SUPPRESSED and a service notice is still delivered (B17)', async () => {
     const w = main();
     const { recipient, noticeId } = await promoted();

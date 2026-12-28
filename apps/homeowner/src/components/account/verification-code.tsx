@@ -87,7 +87,7 @@ export function VerificationCode({
       </button>
       {resent ? <p role="status">We sent a new code.</p> : null}
       <p>
-        <button type="button" disabled={busy} onClick={again}>
+        <button type="button" className="secondary" disabled={busy} onClick={again}>
           Send a new code
         </button>
       </p>

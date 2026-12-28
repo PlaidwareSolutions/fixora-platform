@@ -12,6 +12,7 @@ import {
   REJECTION_PATHS,
   SCOPE_CHANGE_STATUSES,
   WORK_ORDER_STATES,
+  WORK_STARTS,
 } from '../../domain/value-objects/vocabulary.js';
 import { useTestDatabase } from './service.test-support.js';
 
@@ -144,6 +145,7 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
   test('every vocabulary equals its named CHECK', async () => {
     const pairs: readonly (readonly [string, readonly string[]])[] = [
       ['work_orders_state_check', WORK_ORDER_STATES],
+      ['work_orders_work_start_check', WORK_STARTS],
       ['technician_findings_source_type_check', FINDING_SOURCE_TYPES],
       ['scope_changes_status_check', SCOPE_CHANGE_STATUSES],
       ['completion_evidence_evidence_kind_check', EVIDENCE_KINDS],
@@ -257,6 +259,8 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'technician_id',
         'state',
         'state_changed_at',
+        // G-FUL-002-1 step 2 (migration 0164): kept by the database, also after CANCELLED
+        'work_start',
         'version',
         'created_at',
         'updated_at',

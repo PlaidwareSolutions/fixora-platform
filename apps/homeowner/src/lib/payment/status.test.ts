@@ -173,6 +173,20 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
     expect(refreshDelay({ kind: 'inactive' })).toBeUndefined();
   });
 
+  it('H-5: 5 s while the server says the raise waits, also when the payment read moments later has its answer', () => {
+    // the two reads of one refresh are two moments: the provider answered between them
+    const between = data(view({ state: 'AUTHORIZED', requests: ['RESOLVED', 'RESOLVED'] }));
+    if (between.kind !== 'payment') throw new Error('fixture');
+    const at = (standing: (typeof HOLD_RAISES)[number]): ServicePayment => ({
+      ...between,
+      raise: { standing, paymentId: PAY, version: 2 },
+    });
+    expect(refreshDelay(at('WAITING'))).toBe(PAYMENT_POLL.waitingMs);
+    for (const standing of HOLD_RAISES.filter((s) => s !== 'WAITING')) {
+      expect(refreshDelay(at(standing)), standing).toBe(PAYMENT_POLL.movingMs);
+    }
+  });
+
   it('review round 2026-12-01 MAJOR-1: after an unsettled send a CREATED payment (or none yet) is read every 5 s', () => {
     expect(refreshDelay(data(view({ state: 'CREATED' })), true)).toBe(PAYMENT_POLL.waitingMs);
     expect(refreshDelay(data(null, true, false), true)).toBe(PAYMENT_POLL.waitingMs);

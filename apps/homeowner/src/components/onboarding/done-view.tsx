@@ -2,7 +2,11 @@ import Link from 'next/link';
 
 import type { PropertyTwinResponse } from '@fixora/api-client';
 
-import { equipmentLabel, systemLabel } from '../../lib/onboarding-property/equipment';
+import {
+  currentSystemCategory,
+  equipmentLabel,
+  systemLabel,
+} from '../../lib/onboarding-property/equipment';
 import { statusLabel } from '../../lib/onboarding-property/status';
 import { ROUTES } from '../../lib/routes';
 
@@ -11,7 +15,8 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
   const { property } = twin;
   const address = property.address;
   return (
-    <section aria-labelledby="done-heading" data-testid="done">
+    <section aria-labelledby="done-heading" data-testid="done" className="card form-page">
+      <span aria-hidden="true" className="icon-chip" data-icon="check" />
       <h1 id="done-heading" tabIndex={-1}>
         Your home is added
       </h1>
@@ -40,9 +45,11 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
       ) : (
         <>
           <h2>What you added</h2>
-          <ul>
+          <ul className="plain-rows">
             {twin.systems.map((system) => (
-              <li key={system.system_id}>{systemLabel(system.category_key)}</li>
+              <li key={system.system_id}>
+                {systemLabel(currentSystemCategory(twin, system.system_id))}
+              </li>
             ))}
             {twin.equipment.map((item) => (
               <li key={item.equipment_id}>{equipmentLabel(item.category_key)}</li>
@@ -50,11 +57,13 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
           </ul>
         </>
       )}
-      <p>
-        <Link href={ROUTES.propertyFor(property.property_id)}>See your home</Link>
-      </p>
-      <p>
-        <Link href={ROUTES.home}>Back to home</Link>
+      <p className="actions">
+        <Link href={ROUTES.propertyFor(property.property_id)} className="button">
+          See your home
+        </Link>
+        <Link href={ROUTES.home} className="button secondary">
+          Back to home
+        </Link>
       </p>
     </section>
   );
