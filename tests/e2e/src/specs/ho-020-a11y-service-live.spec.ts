@@ -517,9 +517,12 @@ test.describe
 
     // another week holds nothing; "Next visit" or "Today" and the arrows lead back
     await page.getByRole('button', { name: 'Previous week' }).click();
-    await expect(page.getByTestId('calendar-empty')).toHaveText(/No visit on this day/);
+    await expect(page.getByTestId('calendar-empty')).toContainText('No open visit on this day.');
     await page.getByRole('button', { name: 'Next visit' }).click();
     await expect(card).toHaveCount(1);
+    // it was the last one, so its button is gone and the focus stands on the day
+    await expect(page.getByRole('button', { name: 'Next visit' })).toHaveCount(0);
+    await expect(page.locator('#calendar-chosen')).toBeFocused();
     await card.getByRole('link', { name: 'View service' }).click();
     await expect(page).toHaveURL(new RegExp(`/diagnose/request\\?request=${visit.requestId}$`));
   });

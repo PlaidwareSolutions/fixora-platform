@@ -232,6 +232,31 @@ test('a page that fails while it is drawn is reported once, by its code only', a
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your household');
 });
 
+test('a date typed key by key stays in the field, and the calendar moves only to a date that can be meant', async ({
+  page,
+  baseURL,
+}) => {
+  const person = await mintPrincipal('homeowner');
+  await createHouseholdFor(person);
+  await open(page, baseURL ?? '', '/calendar', person.token);
+  const field = page.getByLabel('Go to a date');
+  const month = page.getByTestId('calendar-month');
+  const before = (await month.textContent()) ?? '';
+  const year = String(new Date().getFullYear() + 1);
+  // the month is the first part of the field
+  await field.click({ position: { x: 20, y: 20 } });
+  await page.keyboard.type(`0305${year.slice(0, 3)}`);
+  await expect(field).toHaveValue(`0${year.slice(0, 3)}-03-05`);
+  await expect(month).toHaveText(before);
+  await page.keyboard.type(year.slice(3));
+  await expect(field).toHaveValue(`${year}-03-05`);
+  await expect(month).toHaveText(`March ${year}`);
+  // a date nobody means is not kept once the field is left
+  await field.fill('1200-01-01');
+  await field.blur();
+  await expect(field).toHaveValue(`${year}-03-05`);
+});
+
 test('every day of the calendar is wide enough to tap on every phone, in one row from 360 px', async ({
   page,
   baseURL,

@@ -19,6 +19,7 @@ import { StateView } from '../state-view';
 export interface ServicesRead {
   readonly view: ServicesView;
   readonly homes: readonly ServiceHome[];
+  readonly properties: readonly PropertyResponse[];
   readonly parts: readonly Part[];
   readonly retry: () => void;
 }
@@ -60,6 +61,7 @@ function OfHomes({
   return children({
     view: state.data,
     homes,
+    properties,
     parts: [list, { stale: isStale(state), retry }],
     retry,
   });
