@@ -377,8 +377,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   const grant = async (narration: boolean): Promise<void> => {
     await guard.current.run(async () => {
       setBusy(true);
-      const media = await flow.grantConsent('media_capture');
-      const audio = media.ok && narration ? await flow.grantConsent('audio_narration') : media;
+      const media = await flow.grantConsent('media_capture', requirements);
+      const audio =
+        media.ok && narration ? await flow.grantConsent('audio_narration', requirements) : media;
       if (!alive()) return;
       setBusy(false);
       if (!media.ok) {
