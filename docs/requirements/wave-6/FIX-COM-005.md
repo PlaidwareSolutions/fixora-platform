@@ -79,6 +79,8 @@ The subject of this requirement; set by the plan following the FIX-FUL-005 and F
 
 Evidence, box by box: plan part "Completion evidence" (`docs/implementation/FIX-COM-005-plan.md`), read again on 2026-12-28. Test money only, with the scripted stand-in for the provider. What still blocks live keys is listed there.
 
+**The hold of a job that ended (box 4), decided 2026-12-28:** recommended option, confirmed by the part-owner on 2026-12-28, test money only. A card hold is released by itself only when work never started, also when the technician was already on the way; in every other case a person decides (`docs/01-business/founder-decisions/owner-decision-2026-12-28-card-hold-only-before-work.md`). Real money stays a separate decision.
+
 ## Hand-off from FIX-COM-003 (2026-11-25)
 
 Acceptance item added by the FIX-COM-003 review (`docs/implementation/FIX-COM-003-plan.md`, D-14). It adds to the criteria above.
