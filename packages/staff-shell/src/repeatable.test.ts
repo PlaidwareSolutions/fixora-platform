@@ -65,7 +65,10 @@ describe('a refusal while an earlier press has no clear answer', () => {
   function presses() {
     const drafts = createDraftStore(() => 1);
     return (answer: ApiResult<string>, about: unknown = 'B') =>
-      repeatable<string, { ok: boolean; refusal?: { id: string; earlierUnknown?: true } }>(
+      repeatable<
+        string,
+        { ok: boolean; refusal?: { id: string; earlierUnknown?: true; earlierSettled?: true } }
+      >(
         drafts,
         { scope: 's', about, settled: refusedWith('IN_FORCE') },
         () => Promise.resolve(answer),
@@ -94,7 +97,10 @@ describe('a refusal while an earlier press has no clear answer', () => {
 
   it('is marked no more once a refusal says that it is in force', async () => {
     const press = presses();
+    expect((await press(inForce)).refusal).toEqual({ id: 'refused' });
     await press(lost);
+    // what is in force may be what the earlier press made
+    expect((await press(inForce)).refusal).toEqual({ id: 'refused', earlierSettled: true });
     expect((await press(inForce)).refusal).toEqual({ id: 'refused' });
     expect((await press(refused)).refusal).toEqual({ id: 'refused' });
   });

@@ -41,6 +41,8 @@ export interface Refusal<Id extends string = BaseRefusalId> {
   readonly reference: string;
   /** An earlier press had no clear answer: "nothing was changed" is not said alone (`withEarlier`). */
   readonly earlierUnknown?: true;
+  /** It says what is in force, and an earlier press without a clear answer may have made that. */
+  readonly earlierSettled?: true;
   /** Why, in plain words from a closed set of `details`; no server prose. */
   readonly because?: string;
 }

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { proposeAiRollout } from './ai/ai-api';
 import type { CommandDeps } from './commands/command-api';
 import { grantEntitlement } from './ecosystem/ecosystem-api';
+import { ecosystemCopy, ecosystemRefusalCopy } from './ecosystem/refusals';
 import { proposeRollout } from './flags/flags-api';
 import { json, ok, problem, setup } from './test-api';
 import { assignRole, proposeChange } from './users/users-api';
@@ -242,6 +243,23 @@ it.each(ABOUT)(
     expect((await first(deps)).refusal?.earlierUnknown).toBe(true);
   },
 );
+
+it('an entitlement that is there after an earlier try without an answer: that try may have written it', async () => {
+  const { deps, lose, up } = await server('ECOSYSTEM_WRITE_CONFLICT');
+  const press = async () => {
+    const answer = await grantEntitlement(deps, ID, 'WEBHOOK_TEST', 'FIXTURE');
+    if (answer.ok) throw new Error('expected a refusal');
+    return ecosystemRefusalCopy(answer.refusal);
+  };
+  lose('all');
+  await press();
+  up();
+  expect((await press()).body).toContain(
+    'An earlier try had no clear answer and may have written it.',
+  );
+  // what became of that try is known from here on
+  expect(await press()).toEqual(ecosystemCopy('write_conflict'));
+});
 
 it('a role the account holds already is named as the reason', async () => {
   const { deps, state } = await server('IDENTITY_TRANSITION_NOT_ALLOWED', ROLE_HELD);
