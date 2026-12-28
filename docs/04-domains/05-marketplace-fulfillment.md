@@ -530,3 +530,9 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended, unless the work was completed.
 - **The staff list (section 8).** After the start `step` stays `NO_STEP_YET` and the new field `step_after_start` says `END_VISIT_WORK_STARTED`; the new field `work_completed` says that the started work is completed. The published values are unchanged, because a client may not know a new one (API contract specification section 31).
 - **A start or a completion in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and work that was completed in the instant of the ending (`WORK_COMPLETED_IN_ENDED_VISIT`), and Operations opens a case. After the second one nobody else is sent.
+
+# Amendment 2026-12-28: FIX-COM-005 box 4 (the visits of an assignment, for Commerce)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds one read and no command, event, state, table, route or permission.
+
+- **Section 8, Query contract.** `GetArrivedVisits` (new query, internal; no route): the visits of one assignment on which the technician arrived, each with its id and the time. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No person, address or reason.

@@ -613,3 +613,9 @@ Recorded under the owner's standing delegation for specification amendments (202
 - **Section 9, Published events.** `WORK_COMPLETED_IN_ENDED_VISIT` v1, with the same fields, is published once for a work order whose work was completed while its assignment ended by a takeover or a cancellation: both were written in the same instant. The work is finished and nobody else is to be sent.
 - **Consumed events (section 10).** `APPOINTMENT_CANCELLED` (Marketplace Fulfillment) and this domain's own `WORK_STARTED`. After each, the domain reads its work orders of that request and, through the Fulfillment port, whether their assignment has ended. Each reader runs after its own side was committed, so the later one always sees both facts, whichever came first. A Fulfillment that cannot answer is retried, never read as "the job goes on".
 - **What it does not do.** No work order moves. Staff close it with `CloseWorkOrderAfterAssignmentEnded`. No payment, hold or fee is touched. The hold is kept for a person to decide.
+
+# Amendment 2026-12-28: FIX-COM-005 box 4 (the photos and parts of a job, for Commerce)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03). It adds one read and no command, event, state, table, route or permission.
+
+- **Section 8, Query contract.** `GetJobRecords` (new query, internal; no route): the uploaded photos and the recorded parts of one work order, each with its id and the time, and the name of a part. A part that was corrected is not listed. Commerce reads it when staff decide whether work on a job that ended unfinished is charged. No price, person or picture.
