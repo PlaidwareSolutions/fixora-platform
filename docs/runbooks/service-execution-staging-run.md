@@ -121,7 +121,7 @@ Run phases 2 to 6 on a slow connection (the browser's 3G setting, or a weak sign
 
 | # | Who | Do | Expected |
 | --- | --- | --- | --- |
-| 1 | Technician | **Scope**: describe the work, labor `49.99`, "Confirm the scope of work", then "Yes, confirm this scope and price" | refused: "This price is too low for a job", "The lowest total Fixora accepts for a job is $50.00. Nothing was saved. ..."; the words and the amount are still there. **Only with N17 active; otherwise skip this row, or 49.99 becomes the price of the job** |
+| 1 | Technician | **Scope**: describe the work, labor `49.99`, "Confirm the scope of work", then "Yes, confirm this scope and price" | refused: "This price is too low for this job", "The lowest total Fixora accepts for this job is $50.00. Nothing was saved. ..."; the words and the amount are still there. **Only with N17 active; otherwise skip this row, or 49.99 becomes the price of the job** |
 | 2 | Technician | change the labor to `125.50`, "Confirm the scope of work", check the total, confirm | "Scope confirmed. Fixora confirmed it." |
 | 3 | Homeowner | open the scope page | "Version 1" and the words |
 | 4 | Technician | "Start work" | "Work started. Fixora confirmed it." |

@@ -1,3 +1,4 @@
+-- 0168_policy-version-trade-scope.sql (C-10)
 -- owner: trust-risk
 --
 -- C-10 (founder direction 6 of 2026-12-28; ADR-0010 PE-2 as amended): a policy version may be
