@@ -276,7 +276,17 @@ test('a written result for a case held for a person: the exact request, then the
   const form = panel(page, 'conclude');
   await expect(page.getByTestId('result-duty')).toContainText('do the repair themselves');
   await expect(page.getByTestId('usable-count')).toHaveText('1');
+  const trade = form.getByLabel('Trade the household can book');
   await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  // the reviewer must answer: nothing is chosen for them, and a retired trade is not offered
+  await expect(trade.locator('option')).toHaveText([
+    'Choose one',
+    'HVAC',
+    'Plumbing',
+    'No trade fits (the household cannot book)',
+  ]);
+  await expect(press(form, 'Review and confirm')).toBeDisabled();
+  await trade.selectOption('PLUMBING');
   await form.getByLabel('Scope note for the household').fill('inspect the blower');
   await form.getByLabel(/Private note/).fill('my private note');
   await axe(page);
@@ -285,6 +295,7 @@ test('a written result for a case held for a person: the exact request, then the
   await expect(page.getByTestId('conclude-statement')).toContainText(
     'preliminary result that a person wrote',
   );
+  await expect(page.getByTestId('conclude-statement')).toContainText('can book a Plumbing visit');
   await expect(form.getByLabel('Recommendation code')).toBeDisabled();
   await axe(page);
   await press(form, 'Confirm: Write the result').click();
@@ -294,6 +305,7 @@ test('a written result for a case held for a person: the exact request, then the
   expect(sent[0]?.body).toEqual({
     expected_version: 7,
     recommendation_code: 'CODE_ONE',
+    trade_code: 'PLUMBING',
     scope_content: { summary: 'inspect the blower' },
     notes: 'my private note',
   });
@@ -336,6 +348,7 @@ test('conclude refusals keep the typed text; the same body reuses its key and an
   const form = panel(page, 'conclude');
   const code = form.getByLabel('Recommendation code');
   await expect(code).toBeVisible();
+  await form.getByLabel('Trade the household can book').selectOption('HVAC');
   const attempt = async (value: string): Promise<void> => {
     await code.fill(value);
     await press(form, 'Review and confirm').click();
@@ -387,6 +400,7 @@ test('free text is refused for invited users: the scope refusal is shown and the
   await enter(page, rs, open(1));
   const form = panel(page, 'conclude');
   await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await form.getByLabel('Trade the household can book').selectOption('none');
   await form.getByLabel('Scope note for the household').fill('some words');
   await press(form, 'Review and confirm').click();
   await press(form, 'Confirm: Write the result').click();
@@ -400,6 +414,36 @@ test('free text is refused for invited users: the scope refusal is shown and the
   expect(
     (rs.requestsTo(/conclude-with-result$/)[1]?.body as Record<string, unknown>).scope_content,
   ).toBeUndefined();
+});
+
+test('a reviewer who may not read the trades types the code; an unknown one is refused and kept; none is an answer', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.trades = null;
+  rs.reviews = [review(1, { hold_reasons: HELD_PERSON })];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'conclude');
+  const trade = form.getByLabel(/^Trade the household can book/);
+  await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await expect(press(form, 'Review and confirm')).toBeDisabled();
+  await trade.fill('ROOFING');
+  await axe(page);
+  await press(form, 'Review and confirm').click();
+  await press(form, 'Confirm: Write the result').click();
+  await expect(refusal(page)).toContainText('Fixora does not know that trade');
+  await expect(trade).toHaveValue('ROOFING');
+  await form.getByLabel(/No trade fits/).check();
+  await press(form, 'Review and confirm').click();
+  await expect(page.getByTestId('conclude-statement')).toContainText('cannot book');
+  await press(form, 'Confirm: Write the result').click();
+  await expect(page.getByTestId('done')).toBeVisible();
+  expect(rs.requestsTo(/conclude-with-result$/).map((r) => r.body)).toEqual([
+    { expected_version: 7, recommendation_code: 'CODE_ONE', trade_code: 'ROOFING' },
+    { expected_version: 7, recommendation_code: 'CODE_ONE' },
+  ]);
+  noViolations(rs);
 });
 
 test('a refused case: the safety close is the only action, an unapproved reference is refused, an approved one closes it', async ({
@@ -508,6 +552,7 @@ test('another reviewer sees the review read only; losing it between the read and
   await page.goto(open(2));
   const form = panel(page, 'conclude');
   await form.getByLabel('Recommendation code').fill('CODE_ONE');
+  await form.getByLabel('Trade the household can book').selectOption('PLUMBING');
   await press(form, 'Review and confirm').click();
   rs.steal(2);
   await press(form, 'Confirm: Write the result').click();
