@@ -88,8 +88,8 @@ Leave the switch at `down`. Merges to `main` may go on: a restart does not lose 
 
 ## Closing (also when a session stops early)
 
-1. Staff: disable the integration, once the lead accepts the run. A variable name can be registered only once in an environment, for one integration. If the run has to be repeated, keep this integration and use it again; for a new integration the owner sets one more `INTEGRATION_SECRET_...` variable with the same value.
-2. Owner: `INTEGRATION_SCRIPTED_PARTNER` to `off` on both, redeploy both, then delete `INTEGRATION_SECRET_TEST_RECEIVER` from both.
+1. Staff: disable the integration, once the lead accepts the run. A variable name can be registered only once in an environment, for one integration. If the run has to be repeated, keep this integration and use it again; for a new integration the owner sets one more `INTEGRATION_SECRET_...` variable with the same value, on **both** `fixora-api`, which checks the name, and `fixora-worker`, which signs with it.
+2. Owner: `INTEGRATION_SCRIPTED_PARTNER` to `off` on both, redeploy both, then delete `INTEGRATION_SECRET_TEST_RECEIVER` from both, and any variable added for a repeat.
 3. Lead: the POST of B4 answers 404 again; neither start log names the scripted partner; `apply.mjs verify` reports no difference.
 4. The dispatch run's own closing.
 
