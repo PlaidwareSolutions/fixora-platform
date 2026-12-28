@@ -205,8 +205,8 @@ describe.each(REPEATABLE)(
 );
 
 /**
- * As the server runs it: the matching policy is read before an open offer is looked for, so without
- * one the request goes to a person and its open offer is withdrawn.
+ * As the server runs it: while an offer is live a second one is refused, with or without a matching
+ * policy; without a live offer and without a policy the request goes to a person.
  */
 describe('an offer whose answer was lost', () => {
   function matching() {
@@ -215,15 +215,14 @@ describe('an offer whose answer was lost', () => {
       state,
       run: (): Answer => {
         if (state.manual) return no('FULFILLMENT_PRECONDITION_NOT_MET');
+        if (state.live !== undefined) return no('FULFILLMENT_OPEN_OFFER_EXISTS');
         if (!state.policy) {
           state.manual = true;
-          state.live = undefined;
           return ok(
             { routed_to: 'MANUAL_DISPATCH', reason: 'NO_ACTIVE_POLICY', admitted: 0, offer: null },
             200,
           );
         }
-        if (state.live !== undefined) return no('FULFILLMENT_OPEN_OFFER_EXISTS');
         state.made += 1;
         state.live = state.made === 1 ? A : B;
         return ok(offered(state.live), 200);
@@ -231,7 +230,7 @@ describe('an offer whose answer was lost', () => {
     };
   }
 
-  it('no policy meanwhile: the next press is the same request, and the live offer is not withdrawn', async () => {
+  it('no policy meanwhile: the next press is the same request, and it is told as carried out before', async () => {
     const server = matching();
     const { deps, net, up, keys } = await replaying(server.run);
     net.mode = 'lost';
@@ -241,8 +240,11 @@ describe('an offer whose answer was lost', () => {
     expect(await offerJob(deps, 's', A)).toEqual({ ok: true, data: offered(A), replayed: true });
     expect(server.state).toMatchObject({ live: A, manual: false, made: 1 });
     expect(new Set(keys).size).toBe(1);
-    // it was answered, so only a press after it is a new request
-    expect(await offerJob(deps, 's', A)).toMatchObject({ ok: true, replayed: false });
+    // it was answered, so only a press after it is a new request, refused while the offer is live
+    expect(await offerJob(deps, 's', A)).toMatchObject({
+      ok: false,
+      refusal: { id: 'open_offer' },
+    });
     expect(new Set(keys).size).toBe(2);
   });
 

@@ -183,10 +183,9 @@ export function generateCandidates(
 }
 
 /**
- * Its key is kept after a lost answer: the server reads the matching policy before it looks for an
- * open offer, so a second run without a policy withdraws the offer the first one made and hands the
- * request to a person, and with more than one open offer allowed it makes another. A replay is told as
- * such; only a press after it is a new request.
+ * Its key is kept after a lost answer: a second run is refused while an offer is live, but it makes
+ * another where the policy allows more than one, and once the first one was declined it goes to the
+ * next technician. A replay is told as such; only a press after it is a new request.
  */
 export function offerJob(
   deps: DispatchDeps,

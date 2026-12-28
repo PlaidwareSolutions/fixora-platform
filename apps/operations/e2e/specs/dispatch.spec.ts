@@ -611,7 +611,7 @@ function loseAnswers(ds: DispatchStub, stubs: Stubs, end: string): { on: boolean
   return net;
 }
 
-test('an offer whose answer was lost, with no policy active since: pressing again does not withdraw it', async ({
+test('an offer whose answer was lost, with no policy active since: pressing again is the same request, and the offer stays', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
