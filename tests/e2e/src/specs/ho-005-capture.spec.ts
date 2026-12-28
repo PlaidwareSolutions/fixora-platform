@@ -940,7 +940,8 @@ test('closing with an unsaved change asks first, and leaving the page with unsen
   await window_.getByRole('button', { name: 'Turn right' }).click();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
-  await expect(window_.getByTestId('file-unsaved')).toBeVisible();
+  await expect(window_.getByTestId('file-unsaved')).toBeInViewport();
+  await expect(window_.getByRole('button', { name: 'Save changes' })).toBeFocused();
   await checkAccessibility();
   await window_.getByRole('button', { name: 'Save changes' }).click();
   await expect(window_.getByTestId('file-saved')).toHaveText('Your change is saved.');

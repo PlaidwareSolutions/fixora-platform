@@ -201,6 +201,7 @@ export function FileWindow({
   /** The person is closing with a change they have not saved. */
   const [leaving, setLeaving] = useState(false);
   const closeButton = useRef<HTMLButtonElement | null>(null);
+  const saveButton = useRef<HTMLButtonElement | null>(null);
   // still on this device: it may be changed or removed
   const editable = stage === 'device';
   useEffect(() => {
@@ -212,6 +213,10 @@ export function FileWindow({
     // the button that was pressed went away with the change it saved
     if (saved && !saving) closeButton.current?.focus();
   }, [saved, saving]);
+  useEffect(() => {
+    // the question stands below the photo: the answer to it comes into view with the focus
+    if (leaving) saveButton.current?.focus();
+  }, [leaving]);
 
   const take = (next: Blob): void => {
     const refused = onChange(next);
@@ -357,7 +362,7 @@ export function FileWindow({
       ) : null}
       <p className="actions">
         {unsaved ? (
-          <button type="button" disabled={saving} onClick={() => void save()}>
+          <button type="button" ref={saveButton} disabled={saving} onClick={() => void save()}>
             {saving ? 'Saving' : 'Save changes'}
           </button>
         ) : null}
