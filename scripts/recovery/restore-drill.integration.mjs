@@ -173,6 +173,7 @@ function drill(source, hooks = {}) {
 function cleanup(source) {
   const lines = [];
   const code = runCleanup({
+    environment: 'development',
     transport: createLocalTransport({ databaseUrl: urlOf(source), root: repoRoot }),
     out: (text) => lines.push(text),
   });

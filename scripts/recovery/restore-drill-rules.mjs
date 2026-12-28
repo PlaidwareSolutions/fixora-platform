@@ -44,6 +44,28 @@ export const SCRATCH_PATTERN = /^restore_drill_\d{12}$/;
 /** The marker every scratch database carries (`COMMENT ON DATABASE`); the drop requires it (D4). */
 export const DRILL_MARKER = 'fixora restore drill FIX-DATA-006';
 
+/** The id of one Production run (FIX-PROD-001): its marker carries it, so only that run's copy goes. */
+export function assertRunId(runId) {
+  if (typeof runId !== 'string' || !/^[0-9a-f]{32}$/.test(runId)) {
+    throw new DrillError('RESTORE_DRILL_TARGET', 'the run id is not 32 hexadecimal digits');
+  }
+  return runId;
+}
+
+/** The marker of the scratch database of one Production run. */
+export const productionMarker = (runId) =>
+  `fixora restore drill FIX-PROD-001 run ${assertRunId(runId)}`;
+
+/** A marker the scripts may carry: one of the two forms above, so no unchecked text reaches SQL. */
+function assertMarker(marker) {
+  if (
+    marker !== DRILL_MARKER &&
+    !/^fixora restore drill FIX-PROD-001 run [0-9a-f]{32}$/.test(marker)
+  )
+    throw new DrillError('RESTORE_DRILL_TARGET', 'the scratch marker is not one of the drill');
+  return marker;
+}
+
 /** Per-step timeout (D5; an engineering choice listed in OD-DATA-006-07). */
 export const STEP_TIMEOUT_MS = 600_000;
 
@@ -104,6 +126,8 @@ export const LOGICAL_RESTORE_LABEL = 'logical restore duration, not an RTO measu
 export const DRILL_CODES = Object.freeze({
   RESTORE_DRILL_ENVIRONMENT: 2,
   RESTORE_DRILL_TARGET: 2,
+  RESTORE_DRILL_CONFIRMATION: 2,
+  RESTORE_DRILL_LIVE: 2,
   RESTORE_DRILL_STALE: 2,
   RESTORE_DRILL_TOOLING: 2,
   RESTORE_DRILL_DEPLOYING: 2,
@@ -231,14 +255,62 @@ function ledgerSql(side) {
   ].join('\n');
 }
 
+/**
+ * Production only (FIX-PROD-001): stops the session unless it is on the server the preflight proved
+ * to be the restored copy. First in every script that writes, in the same session as the write, so
+ * a name that starts to lead to another server in between changes nothing there.
+ */
+function sameServerSql(server) {
+  if (server === undefined) return [];
+  if (!/^\d{1,20}$/.test(server.system) || !/^\d{1,20}$/.test(server.started)) {
+    throw new DrillError('RESTORE_DRILL_TARGET', 'the server identity is not two plain numbers');
+  }
+  return [
+    `DO $guard$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_control_system() WHERE system_identifier = ${server.system} AND ${STARTED} = ${server.started}) THEN RAISE EXCEPTION 'another server'; END IF; END $guard$;`,
+  ];
+}
+
+/** The start of the server process in microseconds: two servers never share it, one always has it. */
+const STARTED = '(extract(epoch from pg_postmaster_start_time()) * 1000000)::bigint';
+
+/** Production only: who a server is and whether anything else uses it. Reads, and nothing else. */
+export function identityScript() {
+  const body = [
+    '  echo "DRILL probe=ok"',
+    psql(
+      [
+        "SELECT 'DRILL system=' || system_identifier FROM pg_control_system();",
+        `SELECT 'DRILL started=' || ${STARTED};`,
+        "SELECT 'DRILL database=' || current_database();",
+        "SELECT 'DRILL recovery=' || CASE WHEN pg_is_in_recovery() THEN 'yes' ELSE 'no' END;",
+        "SELECT 'DRILL sessions=' || count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname IS NOT NULL AND coalesce(backend_type, 'client backend') = 'client backend';",
+      ].join('\n'),
+      { onError: 10 },
+    ),
+  ].join('\n');
+  return wrap(1, body);
+}
+
+/** What `identityScript` said; a missing or repeated value is left out, which the rules refuse. */
+export function identityOf(records) {
+  const one = (key) => {
+    const values = records.filter((record) => Object.hasOwn(record, key));
+    return values.length === 1 ? values[0][key] : undefined;
+  };
+  return Object.fromEntries(
+    ['system', 'started', 'database', 'recovery', 'sessions'].map((key) => [key, one(key)]),
+  );
+}
+
 /** The leftover scratch databases on the server, each with whether it carries the marker. */
-const leftoverSql = `SELECT 'DRILL leftover=' || datname || ' marked=' || CASE WHEN shobj_description(oid, 'pg_database') = '${DRILL_MARKER}' THEN 'yes' ELSE 'no' END FROM pg_database WHERE datname ~ '^restore_drill_[0-9]{12}$' ORDER BY datname;`;
+const leftoverSql = (marker) =>
+  `SELECT 'DRILL leftover=' || datname || ' marked=' || CASE WHEN shobj_description(oid, 'pg_database') = '${assertMarker(marker)}' THEN 'yes' ELSE 'no' END FROM pg_database WHERE datname ~ '^restore_drill_[0-9]{12}$' ORDER BY datname;`;
 
 /**
  * Step 1 on the database side: the probe, the client tools and their majors, the server's major,
  * the source database's name and every leftover scratch database (D3 step 1).
  */
-export function preflightScript() {
+export function preflightScript({ marker = DRILL_MARKER } = {}) {
   const body = [
     '  echo "DRILL probe=ok"',
     '  for tool in psql pg_dump pg_restore; do',
@@ -251,7 +323,7 @@ export function preflightScript() {
       [
         "SELECT 'DRILL server_major=' || (current_setting('server_version_num')::int / 10000);",
         "SELECT 'DRILL source=' || current_database();",
-        leftoverSql,
+        leftoverSql(marker),
       ].join('\n'),
       { onError: 10 },
     ),
@@ -260,10 +332,10 @@ export function preflightScript() {
 }
 
 /** Cleanup's listing: the probe and every leftover scratch database (D4, `cleanup`). */
-export function leftoverScript() {
+export function leftoverScript({ marker = DRILL_MARKER } = {}) {
   const body = [
     '  echo "DRILL probe=ok"',
-    psql(["SELECT 'DRILL source=' || current_database();", leftoverSql].join('\n'), {
+    psql(["SELECT 'DRILL source=' || current_database();", leftoverSql(marker)].join('\n'), {
       onError: 10,
     }),
   ].join('\n');
@@ -292,12 +364,14 @@ export function apiPreflightScript(workdir = DEFAULT_API_WORKDIR) {
 }
 
 /** Step 2: create the scratch database from `template0` and mark it (D3 step 2). */
-export function createScript(name) {
+export function createScript(name, { marker = DRILL_MARKER, server } = {}) {
   assertScratchName(name);
+  assertMarker(marker);
   const body = psql(
     [
+      ...sameServerSql(server),
       `CREATE DATABASE "${name}" TEMPLATE template0;`,
-      `COMMENT ON DATABASE "${name}" IS '${DRILL_MARKER}';`,
+      `COMMENT ON DATABASE "${name}" IS '${marker}';`,
     ].join('\n'),
     { onError: 20 },
   );
@@ -312,11 +386,12 @@ export function createScript(name) {
  * is never a mismatch. `pg_dump`'s own status is kept through a file, since POSIX `sh` has no
  * `pipefail`.
  */
-export function restoreScript(name) {
+export function restoreScript(name, { server } = {}) {
   assertScratchName(name);
   const body = [
     psql(
       [
+        ...sameServerSql(server),
         countSql('before'),
         ledgerSql('before'),
         "SELECT 'DRILL restore_start_ms=' || (extract(epoch from clock_timestamp()) * 1000)::bigint;",
@@ -397,12 +472,14 @@ export function localMigrateScript() {
  * name matches the pattern, it carries the marker and it is not the connected database; the check
  * and the drop are one statement on the server (`\gexec`). Then report whether it remains (D4).
  */
-export function dropScript(name) {
+export function dropScript(name, { marker = DRILL_MARKER, server } = {}) {
   assertScratchName(name);
+  assertMarker(marker);
   const body = psql(
     [
-      `SELECT 'DRILL target=' || CASE WHEN shobj_description(oid, 'pg_database') = '${DRILL_MARKER}' THEN 'marked' ELSE 'unmarked' END FROM pg_database WHERE datname = '${name}';`,
-      `SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname = '${name}' AND datname ~ '^restore_drill_[0-9]{12}$' AND shobj_description(oid, 'pg_database') = '${DRILL_MARKER}' AND datname <> current_database() \\gexec`,
+      ...sameServerSql(server),
+      `SELECT 'DRILL target=' || CASE WHEN shobj_description(oid, 'pg_database') = '${marker}' THEN 'marked' ELSE 'unmarked' END FROM pg_database WHERE datname = '${name}';`,
+      `SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname = '${name}' AND datname ~ '^restore_drill_[0-9]{12}$' AND shobj_description(oid, 'pg_database') = '${marker}' AND datname <> current_database() \\gexec`,
       `SELECT 'DRILL remaining=' || count(*) FROM pg_database WHERE datname = '${name}';`,
     ].join('\n'),
     { onError: 60 },
@@ -830,6 +907,7 @@ export function evidenceRecord(state) {
             pending_count: state.plan.pendingCount,
           },
     scratch_dropped: state.dropped,
+    ...(state.production === undefined ? {} : { production: state.production }),
     result: state.result,
     code: state.code ?? null,
   };
