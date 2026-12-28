@@ -1508,7 +1508,13 @@ async function onReadKept(
   // still pending needs an item of its own: it stays open until the provider's record is clear
   const pending = showed === 'PENDING';
   const open = (await itemsAboutRequest(runtime, tx, intent)).find(
-    (i) => i.status === 'OPEN' && (pending ? isPendingItem(intent, i) : AWAITS_PERSON.has(i.kind)),
+    (i) =>
+      i.status === 'OPEN' &&
+      (pending
+        ? isPendingItem(intent, i)
+        : AWAITS_PERSON.has(i.kind) &&
+          // the pending one does not say that money went back, and a person may now close it
+          !(showed === 'PAID_OTHERWISE' && isPendingItem(intent, i))),
   );
   const kind =
     read.finding === 'SUCCEEDED' || pending ? 'CONFIRMATION_REQUIRED' : 'PROVIDER_ANSWER_CONFLICT';

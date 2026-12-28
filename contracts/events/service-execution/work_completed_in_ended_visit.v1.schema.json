@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fixora:events:service_execution:work_completed_in_ended_visit:v1",
+  "title": "fixora.service_execution.work_completed_in_ended_visit payload, version 1",
+  "description": "The work of a work order was completed in the same instant in which its visit was ended, so its assignment ended for another reason than the completion: a person has to look at it, and nobody else is to be sent. Published once for each work order. Registered by G-FUL-002-1 step 3. Identifiers and an instant only; never why the visit ended, a person, a price or an address.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["work_order_id", "service_request_id", "assignment_ended_at"],
+  "properties": {
+    "work_order_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "service_request_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "assignment_ended_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

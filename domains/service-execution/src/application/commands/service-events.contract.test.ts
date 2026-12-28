@@ -47,11 +47,13 @@ import {
   workOrderClosedEvent,
   workOrderCreatedEvent,
   workStartedEvent,
+  workCompletedInEndedVisitEvent,
+  workStoppedUnfinishedEvent,
   workTaskCompletedEvent,
 } from './service-events.js';
 
 /**
- * FIX-SVC-004 (plan sections 3 and 4, D-1 to D-3; G-COM-004-1 step 1): the sixteen events are registered with strict
+ * FIX-SVC-004 (plan sections 3 and 4, D-1 to D-3; G-COM-004-1 step 1): the eighteen events are registered with strict
  * payloads of identifiers, closed codes, counts and instants; every builder output is a valid
  * envelope once the outbox wraps it; the table from transition records to events is exhaustive.
  */
@@ -249,6 +251,14 @@ const BUILT: readonly (readonly [string, OutboxEventInput])[] = [
     'WORK_ORDER_CANCELLED',
     workOrderCancelledEvent(context, workOrder('CANCELLED'), 'ASSIGNMENT_ENDED'),
   ],
+  [
+    'WORK_STOPPED_UNFINISHED',
+    workStoppedUnfinishedEvent(context, { ...workOrder('IN_PROGRESS'), workStart: 'STARTED' }, T),
+  ],
+  [
+    'WORK_COMPLETED_IN_ENDED_VISIT',
+    workCompletedInEndedVisitEvent(context, workOrder('COMPLETED'), T),
+  ],
 ];
 
 /** What the outbox does with an input: it adds the identity and the clock, then validates the whole envelope. */
@@ -284,8 +294,8 @@ const classificationOf = (constant: string, version: number) =>
     ? 'CONFIDENTIAL'
     : 'INTERNAL';
 
-describe('FIX-SVC-004: the sixteen Service Execution events', () => {
-  test('all sixteen are registered, owned by Service Execution, with the class and classification of the plan; two also at version 2 (FIX-SVC-006)', () => {
+describe('FIX-SVC-004: the eighteen Service Execution events', () => {
+  test('all eighteen are registered, owned by Service Execution, with the class and classification of the plan; two also at version 2 (FIX-SVC-006)', () => {
     const raw = JSON.parse(readFileSync(`${root}/contracts/events/registry.json`, 'utf8')) as {
       events: {
         owner: string;
@@ -303,7 +313,7 @@ describe('FIX-SVC-004: the sixteen Service Execution events', () => {
     expect(registered.map(key).sort()).toEqual(
       [...SERVICE_EVENTS, ...RETIRED_SERVICE_EVENTS].map(key).sort(),
     );
-    expect(registered).toHaveLength(19);
+    expect(registered).toHaveLength(21);
     expect(SERVICE_EVENTS.filter((e) => e.version === 2).map((e) => e.constant)).toEqual(
       VERSION_2_EVENTS,
     );
@@ -340,6 +350,36 @@ describe('FIX-SVC-004: the sixteen Service Execution events', () => {
       expect(validateEvent(contracts, candidate).ok, `${name} without ${key}`).toBe(false);
     }
     expect(validateEvent(contracts, envelopeOf(input, { description: 'x' })).ok, name).toBe(false);
+  });
+
+  test('WORK_STOPPED_UNFINISHED is refused unless work had started, was not completed and the assignment ended', () => {
+    const build = (state: WorkOrder['state'], workStart: WorkOrder['workStart'], at?: Date) =>
+      workStoppedUnfinishedEvent(context, { ...workOrder(state), workStart }, at);
+    expect(build('CANCELLED', 'STARTED', T).payload).toEqual({
+      work_order_id: id(30),
+      service_request_id: id(1),
+      assignment_ended_at: T.toISOString(),
+    });
+    for (const start of ['NOT_STARTED', 'NOT_KNOWN'] as const) {
+      expect(() => build('CANCELLED', start, T), start).toThrow(TypeError);
+    }
+    for (const state of ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'] as const) {
+      expect(() => build(state, 'STARTED', T), state).toThrow(TypeError);
+    }
+    expect(() => build('IN_PROGRESS', 'STARTED')).toThrow(TypeError);
+  });
+
+  test('WORK_COMPLETED_IN_ENDED_VISIT is refused unless the work was completed and the assignment ended', () => {
+    for (const state of ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'] as const) {
+      const built = workCompletedInEndedVisitEvent(context, workOrder(state), T);
+      expect(built.payload.assignment_ended_at, state).toBe(T.toISOString());
+    }
+    for (const state of ['IN_PROGRESS', 'CANCELLED'] as const) {
+      const wrong = () => workCompletedInEndedVisitEvent(context, workOrder(state), T);
+      expect(wrong, state).toThrow(TypeError);
+    }
+    const noEnd = () => workCompletedInEndedVisitEvent(context, workOrder('COMPLETED'), undefined);
+    expect(noEnd).toThrow(TypeError);
   });
 
   test('no payload carries free text, an equipment fact, a bucket, an object key, a price or an address', () => {
