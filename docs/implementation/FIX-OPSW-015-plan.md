@@ -211,20 +211,26 @@ G-OPSW-015-2 and G-OPSW-015-5 are done (section 9). G-OPSW-015-4 stands as decid
 **G-OPSW-015-5.** The home reads two things. The count of open AI reviews comes from its own read and was the only one with the fault: refused, it left the tile without a number and without a word; refused on a later read, it showed the old number as if it were new. Now:
 
 - The tile says "Number not known", or "N open when last read". It never shows 0 or nothing in place of a number it does not have.
-- An alert says what happened, gives the reason and the support reference, and offers "Read the number again". Where a code is needed, it offers "Enter the code". After a retry that works the focus moves to the number.
+- The number is read once with every read of the queues, so by the same interval and the same rules (not in a hidden tab, not offline), and the page's own "Last read" is true of it. A person who sees only the reviews has it read again by the same rules on its own.
+- Where "Last read" is not true of it, because it could not be read or was read at another moment, the number says when it was read.
+- A notice says what happened and why, gives the support reference and offers "Read the number again". Where a code is needed, it offers "Enter the code". Only the sentences are the alert: while reads keep failing the same way nothing in them changes, so a screen reader says them once. When the notice goes while the focus is in it, the focus moves to the number.
+- An answer without the list of reviews is a failed read; before, it threw and the page read for ever. The queues are guarded in the same way.
 - Every other count stays and stays usable.
 - **The other counts** (queues, "My cases", incidents) come from one read of their own. Its failure already shows an alert with a reference and keeps the last numbers with a notice, so nothing changed there.
 
 **G-OPSW-015-2.** The approved lists (A-29, A-30) apply only when the diagnosis composition runs as a release, and no test over HTTP did. The API's test support can now start it that way. `ops-review-not-approved.integration.test.ts` sends a code, a scope and a guidance reference that are not on the list through the real pipeline and the real `Authorizer`: each is refused by its own code, nothing is written, and the approved value is then accepted.
 
-**It cannot be switched on in a deployed environment.** No setting turns it on: it exists only as an argument of a function under `src/test-support`. `not-deployed.test.ts` holds that no built module imports that folder or a domain's `testing` entry, that the build leaves the folder out and the service starts from the build, and that the composition refuses to start in Production or with a database that is not on this machine.
+**It cannot be switched on in a deployed environment.** No setting turns it on: it exists only as an argument of a function under `src/test-support`. `not-deployed.test.ts` reads the program the build compiles: it takes in no test file however an import is written, and no text in its code, comments apart, names that folder or a domain's `testing` entry (a path put together from pieces is not seen; the build leaves the folder out). The service starts from the build, and that the composition refuses to start in Production or with a database that is not on this machine.
 
 | Check | Result |
 | --- | --- |
 | The new tests of the home on the old screen | 5 of 5 fail, and the refused count in `baseline.spec.ts`; all pass on the new one |
 | The code and scope refusals with the old test composition | 2 of 3 fail (200 instead of 422) |
-| A module of the service exporting from `test-support` | `not-deployed.test.ts` fails |
+| The new tests of the count's age, the missing list and the alert on the screen before the review | 7 of 11 fail on the old screen; 11 of 11 pass on the new one |
+| `main.ts` with `import(/* x */ "./test-support/...")`, or with that path in a variable | `not-deployed.test.ts` fails, both |
 | The refusal to run in Production or elsewhere removed | 4 of its 7 tests fail |
-| Full Operations browser suite | 590 of 590 |
+| Full Operations browser suite | 596 of 596 |
 
-**FIX-OPSW-005 AC-18** stays unticked: its wording asks for one test over the whole chain with each refusal, and the proof is in two files. A reviewer may judge that enough.
+**FIX-OPSW-005 AC-18.** The independent reviewer (2026-12-28) kept the box open because "each refusal" was not covered: no API integration test named five of the codes. `ops-review-refusals.integration.test.ts` adds four of them (trade unknown, trades unreadable, a completed review, no file store) and three more that were missing (a state that has passed, a case and a review that do not exist). The fifth, `DIAGNOSIS_ANALYSIS_STALE`, is raised only by the worker's own command: no operation a reviewer can call raises it. With that, every other Diagnosis refusal the review screens name is proved over HTTP, as are the version conflict and a reused key. The box still stays open: the general refusals `DIAGNOSIS_WRITE_REJECTED` and `DIAGNOSIS_WRITE_CONFLICT` and the two sign-in refusals (second factor, recent sign-in) are not sent through these operations, and the criterion asks for one test where there are three files.
+
+**Review of 2026-12-28 at `071701d67` (changes required), settled:** the age of the count, the answer without the list, the alert and the search of the built modules, as described above.
