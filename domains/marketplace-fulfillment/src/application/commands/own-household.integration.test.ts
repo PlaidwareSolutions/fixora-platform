@@ -329,8 +329,12 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
     const later = () => {
       world.setNow(new Date(world.now.getTime() + 1_000));
     };
-    /** A refused visit whose record is written while a takeover of the request commits. */
-    const refusedDuringTakeover = async (requestId: string, userId: string) => {
+    /** A refused visit whose record is written while a takeover of the request, and `then`, commit. */
+    const refusedDuringTakeover = async (
+      requestId: string,
+      userId: string,
+      then: () => Promise<unknown> = () => Promise.resolve(),
+    ) => {
       let moved = false;
       const during: NonNullable<WorldOptions['refusalDatabase']> = {
         transaction: (work) =>
@@ -343,6 +347,7 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
                   moved = true;
                   later();
                   await takeOver(requestId);
+                  await then();
                   later();
                 }
                 return tx.query(sql, values as never);
@@ -365,6 +370,15 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
       });
       later();
       await assign(requestId, otherTech.technicianId);
+      expect(await staffView(requestId)).toEqual({ listed: [], byId: 'STAFF_TAKEOVER' });
+    });
+
+    test('nor about another technician who was assigned in the same moment', async () => {
+      const { requestId, offeredTech, otherTech } = await partyWith();
+      await refusedDuringTakeover(requestId, offeredTech.userId, () =>
+        assign(requestId, otherTech.technicianId),
+      );
+      // the record is later than the new assignment, and it is about somebody else
       expect(await staffView(requestId)).toEqual({ listed: [], byId: 'STAFF_TAKEOVER' });
     });
 

@@ -18,7 +18,7 @@
 | D-8 | Moving an agreed visit | the assembly is asked for the availability only and never answers "eligible" in that mode | the household read, which would hold up an agreed visit while it is down |
 | D-9 | Data class | `fulfillment_decisions` stays `INTERNAL` here: the class is written in the table's comment and a test holds the two equal, so `CONFIDENTIAL` needs a migration. Proposed as a follow-up; what an account deletion does to the rows stays OD-FUL-RET-01 | a change of the registry alone |
 | D-10 | Data class, follow-up (2026-12-28; recommended option taken under the part-owner's standing instruction) | migration `0165` (a provisional number) names `fulfillment_decisions` `CONFIDENTIAL`, and the retention registry with it. The comment only: no right, row or retention rule changes; OD-FUL-RET-01 stays open | leaving D-9 as it was |
-| D-11 | A record written while the request is taken over | the dispatch view counts `ASSIGNED_TECHNICIAN_UNAVAILABLE` only while the assignment it is about is live, as the list does | a lock in the second transaction: the refused command's transaction is still open and waits for it |
+| D-11 | A record written while the request is taken over | the dispatch view counts `ASSIGNED_TECHNICIAN_UNAVAILABLE` only while the assignment it is about is live, as the list does. Known limit: when a takeover and a new assignment of the same technician both commit while the record is being written, it counts for the new assignment; staff see a flag with no problem behind it until the job is reassigned, and nothing is blocked | a lock in the second transaction: the refused command's transaction is still open and waits for it |
 
 ## Tests
 
