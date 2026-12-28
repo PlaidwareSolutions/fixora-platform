@@ -454,7 +454,7 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
     expect(html).not.toMatch(/Finding saved|Fixora confirmed it/);
   });
 
-  it('a try with no answer says "may or may not"; not taken says it was not saved', () => {
+  it('a try with no answer says "may or may not"; not taken claims nothing of an earlier try', () => {
     const lost = render({ phase: 'ready', view: view() }, EMPTY, {
       kind: 'queued',
       operation,
@@ -467,7 +467,9 @@ describe('FIX-TECH-016: a finding kept in the offline queue (D-8, D-9)', () => {
       operation,
       lastTry: 'not_delivered',
     });
-    expect(refused).toContain('It was not saved.');
+    expect(refused).toContain(
+      'Fixora did not take the last try. An earlier try may have been saved.',
+    );
   });
 
   it('a queued finding answered with a conflict keeps the text and says it will not be sent again', () => {

@@ -300,14 +300,9 @@ export type ConfirmSettled =
   /** No answer could be had: it may or may not have been confirmed, the key is kept. */
   | { readonly kind: 'confirm_unconfirmed' }
   /**
-   * Review m1: the request pipeline refused it before any route ran (`API_ACTOR_NOT_REGISTERED`
-   * is thrown after authentication and before the operation claim and the handler): nothing was
-   * saved, the key is resolved. No reason is claimed.
-   */
-  /**
-   * Review m1: an answer this table does not know (for example `IDENTITY_ACCOUNT_RESTRICTED`, which
-   * no scope route lists). Not proved to be before any write, so it is treated as unknown: the key
-   * is KEPT and the screen says it may or may not have been confirmed, with the support reference.
+   * Review m1: the account is refused, or an answer this table does not know. It does not say what
+   * became of an earlier try of the same key: the key is KEPT and the screen says it may or may not
+   * have been confirmed, with the support reference.
    */
   | { readonly kind: 'confirm_failed'; readonly state: string; readonly reference: string };
 
@@ -321,8 +316,7 @@ export type StartSettled =
   | { readonly kind: 'start_key_reused' }
   | { readonly kind: 'start_not_delivered' }
   | { readonly kind: 'start_unconfirmed' }
-  /** Review m1: refused by the pipeline before any route ran; nothing changed, the key is resolved. */
-  /** Review m1: an answer this table does not know: unknown, the key is kept. */
+  /** Review m1: the account is refused, or an answer this table does not know: unknown, the key is kept. */
   | { readonly kind: 'start_failed'; readonly state: string; readonly reference: string };
 
 /**
@@ -369,7 +363,6 @@ const NOT_TAKEN: ReadonlySet<string> = new Set([
   'session_expired',
   'provider_unavailable',
 ]);
-/** Review m1: refused by the pipeline before any route ran (`API_ACTOR_NOT_REGISTERED`). */
 
 const preconditionOf = (failure: ApiFailure): unknown =>
   failure.kind === 'api' && Object.hasOwn(failure.details, 'precondition')

@@ -184,7 +184,7 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   confirm_unconfirmed:
     'It may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
   confirm_failed:
-    'This app could not read the answer from Fixora, so it may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
+    'The last answer from Fixora does not say whether it was taken, so it may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
   confirm_offline:
     'A scope is confirmed only while Fixora can check it, so it is never kept to send later. Your words are kept below; confirm again once you are connected.',
   started: 'Fixora now holds the work on this job as started.',
@@ -199,7 +199,7 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   start_unconfirmed:
     'It may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
   start_failed:
-    'This app could not read the answer from Fixora, so it may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
+    'The last answer from Fixora does not say whether it was taken, so it may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
   start_offline: 'Nothing was kept to send later. Start work again once you are connected.',
 });
 

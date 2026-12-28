@@ -329,7 +329,7 @@ test.describe('Scope change (mocked states)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
-    const commands = sentTo(page, '/scope-changes');
+    const commands = sentTo(page, '/scope-changes/v2');
     let sent = false;
     await mock(page, {
       scope: (route) =>

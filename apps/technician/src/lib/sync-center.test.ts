@@ -267,7 +267,9 @@ describe('AC-1: the queued findings (S-2)', () => {
   it('the last try is worded: "may or may not" only when no answer came', () => {
     expect(lastTryWords(undefined)).toBeUndefined();
     expect(lastTryWords({ kind: 'unconfirmed' })).toContain('may or may not');
-    expect(lastTryWords({ kind: 'not_delivered' })).toContain('It was not saved');
+    expect(lastTryWords({ kind: 'not_delivered' })).toContain(
+      'Fixora did not take the last try. An earlier try may have been saved.',
+    );
   });
 });
 

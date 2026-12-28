@@ -402,7 +402,7 @@ function QueuedView({
       {lastTry === undefined ? null : (
         <p data-testid="finding-queued-last-try">
           {lastTry === 'not_delivered'
-            ? 'Fixora could not take it on the last try. It was not saved.'
+            ? 'Fixora did not take the last try. An earlier try may have been saved. Sending it again cannot record it twice.'
             : 'The last try got no answer, so it may or may not have been saved. Sending it again cannot record it twice.'}
         </p>
       )}

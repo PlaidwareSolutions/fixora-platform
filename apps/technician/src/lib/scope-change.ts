@@ -335,8 +335,7 @@ export type RequestSettled =
   | { readonly kind: 'request_not_delivered' }
   /** No answer could be had: it may or may not have been saved, the key is kept. */
   | { readonly kind: 'request_unconfirmed' }
-  /** Refused by the pipeline before any route ran (`API_ACTOR_NOT_REGISTERED`): nothing was saved. */
-  /** An answer this table does not know: unknown, the key is KEPT, with the support reference. */
+  /** The account is refused, or an answer this table does not know: unknown, the key is KEPT. */
   | { readonly kind: 'request_failed'; readonly state: string; readonly reference: string };
 
 /** What the screen shows once the server has answered the path after a rejection. */

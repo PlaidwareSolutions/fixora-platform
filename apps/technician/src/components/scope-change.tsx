@@ -211,7 +211,7 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   request_unconfirmed:
     'It may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',
   request_failed:
-    'This app could not read the answer from Fixora, so it may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',
+    'The last answer from Fixora does not say whether it was taken, so it may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',
   request_offline:
     'A change is requested only while Fixora can check it, so it is never kept to send later. Your words are kept below; request it again once you are connected.',
   path_recorded:
@@ -227,7 +227,7 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   path_unconfirmed:
     'It may or may not have been recorded. Checking with Fixora sends the same choice again and cannot record it twice.',
   path_failed:
-    'This app could not read the answer from Fixora, so it may or may not have been recorded. Checking with Fixora sends the same choice again and cannot record it twice.',
+    'The last answer from Fixora does not say whether it was taken, so it may or may not have been recorded. Checking with Fixora sends the same choice again and cannot record it twice.',
   path_offline: 'Nothing was kept to send later. Record your choice again once you are connected.',
 });
 
