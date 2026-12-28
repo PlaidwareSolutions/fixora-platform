@@ -1,0 +1,261 @@
+# G-FUL-002-1 - Proposal: staff help to stop a job after the technician has set out
+
+**Status: proposal. Documents only; nothing here is built.** It follows the founder direction of 2026-12-28: staff-assisted cancellation after dispatch, protected pay once work starts, a way out of every case, nobody stranded. It extends [the plan of pull request #980](G-FUL-002-1-plan.md).
+**Review tier when built:** HIGH for almost every part.
+**Not decided here:** any amount, any fee, any refund rule, any customer-facing legal wording. Items marked *(proposal)* are engineering's and need a yes.
+
+## 1. In plain words
+
+- **Before the technician sets out**, nothing changes: the homeowner cancels for free.
+- **After that**, the homeowner contacts Fixora and a staff member stops the visit. Staff choose what happens next: close the job, send somebody else, or plan a new visit.
+- **Today staff cannot do this.** Once a technician is on the way, no Fixora screen or staff command can stop the visit. A suspended technician on the way leaves the homeowner stuck, and a suspension cannot be lifted.
+- **Once work has started**, staff can still stop the job, but Fixora must not by itself free the card hold or charge the card. A person decides about the money.
+- **No fee is charged** until amounts and wording are approved.
+
+**Example.** Ali is on his way to Maria's home and is suspended. Today Maria waits and nobody can help. With this proposal a staff member ends Ali's visit with the reason "technician suspended", Maria gives new times, and staff assign Sam. Ali's visit stays in the history as it was.
+
+## 2. What happens today
+
+Checked in the code, on this branch with `main` at `efc856d6b` merged in. "Main" is the code without #980; "with #980" is this branch. The numbers in brackets point to the evidence in section 2.2.
+
+### 2.1 Every state
+
+**The card hold is the same in every row: nothing frees it today** [1]. A hold can exist from the moment the technician has confirmed scope and price and the homeowner has asked for it. It stays until staff charge it or the bank lets it lapse. Charging is refused once the job was taken back or its work order was cancelled [2].
+
+| # | State | Who can cancel or replace, and how | What happens to visit, assignment, work order | A way out? |
+| --- | --- | --- | --- | --- |
+| 1 | Looking for a technician, offered, or waiting for staff | Homeowner: `CancelServiceRequest`. Staff: matching, offer, escalate, `AssignTechnician` | Offers are withdrawn. No visit, assignment or work order of this round | **Partly.** Staff cannot close it, also when no technician exists or the homeowner cannot be reached [3] |
+| 2 | Assigned, no visit planned | Homeowner: `CancelServiceRequest`. Staff: `TakeOverServiceRequest`. Technician: nothing hands the job back | Assignment ends. The work order stays open until staff close it or a replacement supersedes it | Yes |
+| 3 | Visit planned or confirmed | As 2. Homeowner or technician can also cancel or move only the visit | As 2, and the visit becomes `CANCELLED` | Yes |
+| 4 | Assigned, the last visit was cancelled | As 2. The same technician may plan again | Request stays `SCHEDULED`, assignment stays live | Yes, but **no list shows it** [4] |
+| 5 | Visit confirmed, its time is over, nobody came | As 3 | Nothing changes by itself. "No-show" exists as a state but no command sets it [5] | Yes, but **nobody is told** |
+| 6 | **On the way**, technician active | Technician: only "arrived". Staff: nobody. Homeowner on main: by API only, no screen; with #980: nobody | On main the homeowner's call closes the request and leaves the visit "on the way" for good | **None before arrival** [6] |
+| 7 | **On the way**, technician suspended | Nobody. On main only the homeowner's API call | The technician cannot press "arrived". The request is on the staff list, with nothing to press | **STRANDED** [6] [7] |
+| 8 | **Arrived, work not started**, technician active (also: homeowner not at home, or changed their mind) | Technician: only start the work. Staff: nobody | Nothing ends the visit | **STRANDED unless the work is done** [6] |
+| 9 | **Arrived, work not started**, technician suspended | Nobody | As 7 | **STRANDED** |
+| 10 | **Work under way**, technician active | Technician: complete, or ask for a change. Homeowner: only answer a change | No general stop | **STRANDED if either side wants to stop** and no change was rejected |
+| 11 | **Work under way**, technician suspended | Nobody | Work order stays `IN_PROGRESS`; staff close refuses, the assignment is live [8] | **STRANDED** |
+| 12 | Change waits for the homeowner's answer | Homeowner: approve or reject. No time limit (OD-W5-06) | If the technician is suspended, the answer helps nobody | **STRANDED** if the technician is suspended, or if the homeowner is the technician (OD-SVC-005-01) |
+| 13 | Change rejected, technician suspended before choosing a path | Nobody | Only the technician may record the path | **STRANDED** |
+| 14 | **Change rejected, "stop" chosen and confirmed by staff** | Nobody. On main only the homeowner's API call | Work order `CANCELLED`, but the visit stays "arrived", the assignment stays live and the request stays `SCHEDULED` [9] | **STRANDED.** New finding: #980 also closes the only exit of this one |
+| 15 | Assignment ended, work order still open | Staff: `CloseWorkOrderAfterAssignmentEnded`, or a replacement supersedes it before the work starts | Work order becomes `CANCELLED` | Yes. Nothing prompts anyone |
+| 16 | **Taken over, and the homeowner's times are over** | Homeowner: cancel and book again | Staff can assign somebody, but no visit can be planned: times are stored only at booking and no command adds new ones [10] | **STRANDED as a request** |
+| 17 | Work completed | Homeowner on main: by API still "cancels" a finished job; with #980: refused | Assignment ended `WORK_COMPLETED`; visit stays "arrived", request stays `SCHEDULED`. The job can be charged | Nobody waits. The request has no "done" state |
+| 18 | Older requests cancelled while a visit was under way | Staff close the work order (15) | The visit stays "on the way" or "arrived" on a closed request | The visit row never ends |
+
+**Nine rows are stranded:** 7 to 13 (the visit cannot be ended), 14 (the work order ended, the visit did not) and 16 (no new times). One command opens 7 to 14, a second one opens 16.
+
+### 2.2 Evidence
+
+`F` is `domains/marketplace-fulfillment/src`, `S` is `domains/service-execution/src`, `C` is `domains/commerce/src`.
+
+| Ref | Fact | Where |
+| --- | --- | --- |
+| 1 | The only payment states and moves; none frees a hold | `C/domain/state-machines/transitions.ts:58-70`. The release is in #910 and #912, not on `main` |
+| 2 | A charge asks for an approved price; a job taken back, or a cancelled or closed work order, refuses it | `C/application/commands/runtime.ts:219-222`, `:293-305`; `assignment-standing.ts:34-49` |
+| 3 | "Unfulfilled" is a state with no command; the one cancel route is the homeowner's and checks that they made the request | `F/domain/state-machines/transitions.ts:103`; `F/application/commands/request-commands.ts:450`; `apps/api/src/routes/fulfillment.ts:700-703` |
+| 4 | The staff list holds requests to place and those whose technician was suspended or blocked | `F/application/queries/queries.ts:205-234` |
+| 5 | The no-show move is in the table and in a pure function; no command calls it and it announces no event | `F/domain/state-machines/transitions.ts:128`; `appointment-operations.ts:312`; `F/application/commands/outbox-sink.ts:85` |
+| 6 | From "on the way" and "arrived" there is no cancel move; the takeover refuses; so does the cancellation with #980 | `F/domain/state-machines/transitions.ts:122-129`; `takeover-commands.ts:142`; `request-commands.ts:467`; tests `takeover.integration.test.ts:367`, `:452` |
+| 7 | A technician who is not active is refused at every step; a suspension has no way back | `F/application/commands/appointment-commands.ts:117-122`; `domains/marketplace-supply/src/domain/state-machines/transitions.ts:80-82` (OD-SUP-003-02) |
+| 8 | Every work step needs an active technician and a live assignment; the staff close needs an ended one | `S/application/commands/context.ts:56-77`; `S/domain/state-machines/work-order-operations.ts:658` |
+| 9 | Confirming "stop" moves the work order only. The event `WORK_ORDER_CANCELLED` is read by the Operations timeline, not by Fulfillment | `S/application/commands/staff-commands.ts:463-518`; the domain manifests |
+| 10 | The homeowner's times are written once, at booking; every planned visit is checked against them; moving a visit needs one that is still planned | `request-commands.ts:261` (the only caller); `appointment-commands.ts:314`, `:334-341`, `:412-428` |
+| 11 | A replacement supersedes the old work order only before the work started; later it is refused until staff close the old one | `S/application/commands/staff-commands.ts:142-187` |
+| 12 | A charge must equal the latest hold and the latest approved price; a hold can only rise | `C/domain/state-machines/payment-operations.ts:364`, `:491-505` |
+| 13 | Nobody but staff opens an incident, it changes nothing else, and it is refused while no reason list is approved | `domains/trust-risk/src/application/commands/open-incident.ts:45-69` |
+| 14 | `dispatch.assign` is held by `platform_admin` and `ops_agent`; the staff close and incidents by `platform_admin` only | migrations `0048`, `0102`, `0077`, `0069` |
+
+## 3. The target
+
+### 3.1 One staff command: `EndVisitUnderWay` *(proposal)*
+
+Owned by Marketplace Fulfillment. It ends one visit that is on the way or has arrived, and says what happens next, in one transaction.
+
+| Input | Meaning |
+| --- | --- |
+| request, visit, `expected_version` | What the person saw. If it changed, the answer is `VERSION_CONFLICT` |
+| `next_step` | `CLOSE`: the job ends. `REPLACE`: another technician. `NEW_VISIT`: the same technician comes again |
+| `reason_code` | From the closed list in 3.3 |
+| `work_started_seen` | The person confirms that they know the work has started. Needed only then |
+
+| Next step | Visit | Assignment | Request | Work order (Service Execution, separately) |
+| --- | --- | --- | --- | --- |
+| `CLOSE` | `CANCELLED`, or `NO_SHOW` | Ended, `REQUEST_CANCELLED` | `CANCELLED` | Staff close it with today's command |
+| `REPLACE` | the same | Ended, `STAFF_TAKEOVER` | `MANUAL_DISPATCH` | Superseded by the replacement; if work had started, staff close it first |
+| `NEW_VISIT` | the same | Stays | Stays `SCHEDULED` | Stays |
+
+- **No new state and no new end reason.** Both end reasons are known to every reader, so Commerce and Service Execution keep working. The times "set out" and "arrived" stay on the visit.
+- **It is not a general cancel of a work order.** OD-SVC-003-01 stands: a work order still ends only after its assignment ended.
+- `CLOSE` also works in rows 1 to 5, when a homeowner calls and cannot do it alone. It is free there, as if they had pressed it.
+- It refuses a completed job (`WORK_COMPLETED`), and it also accepts a visit left open on an older closed request (row 18).
+
+### 3.2 Who may do it *(proposal)*
+
+- Permission `dispatch.assign`, as for the takeover. No new permission.
+- Two factors and a sign-in from the last 15 minutes, as for the takeover.
+- **An independent person:** not the technician of the job or a technician of the same company, not the person who asked for the job, not a member of that household. The takeover does not check this today; it should get the same rule.
+- If independence cannot be read, the command refuses and can be tried again. **One exemption:** a safety reason goes through and the audit row says `INDEPENDENCE_NOT_CHECKED`. Somebody known not to be independent is always refused. This is the rule of #1026.
+- An AI support agent never runs it. It collects the facts and hands over to a person.
+
+### 3.3 Reasons *(proposal, provisional until an owner approves the list)*
+
+`HOMEOWNER_ASKED_TO_STOP`, `HOMEOWNER_NOT_HOME`, `TECHNICIAN_SUSPENDED`, `TECHNICIAN_CANNOT_CONTINUE`, `TECHNICIAN_DID_NOT_COME`, `EMERGENCY_ON_SITE`, `SAFETY_CONCERN`, `RECORDED_IN_ERROR`.
+
+Codes only, never free text. `HOMEOWNER_NOT_HOME` and `TECHNICIAN_DID_NOT_COME` set the visit to `NO_SHOW`, only after its time began; before that it becomes `CANCELLED` with the same reason. Both come with step 7 of section 7; step 1 accepts the other six. A reason records what happened. It punishes nobody and charges nothing.
+
+### 3.4 Each case
+
+| Case | Staff do | What the homeowner sees | What the technician sees | Then |
+| --- | --- | --- | --- | --- |
+| Homeowner wants to stop, technician on the way or arrived, **no work yet** | `CLOSE` | "Contact Fixora to stop this visit", then: the visit was stopped, no fee | The visit was stopped; the address is gone | Staff close the work order. Hold: section 5 |
+| Homeowner wants to stop **after work started** | First look at the job. `CLOSE` only with `work_started_seen` | The job was stopped; Fixora is looking at the payment; nothing was charged | The job was stopped; recorded work and parts stay | A case for a person about the money. No automatic step |
+| Technician **suspended**, on the way or on site | `REPLACE`, or `CLOSE` if the homeowner prefers | The technician cannot come or continue. Never why | The visit is no longer theirs (as today after a takeover) | New times, then assign |
+| Technician **cancels or cannot continue** | `REPLACE`. Before setting out the technician cancels the visit alone, as today | As above | A message that it was recorded | As above. Row 4 must appear on the staff list |
+| Technician **did not come** | `REPLACE` or `NEW_VISIT`. Never set out: today's takeover also works | The visit did not happen; no fee | Recorded as a no-show | A list for staff shows visits whose time is over (row 5) |
+| **Homeowner not at home** | `NEW_VISIT` or `CLOSE`. One staff member hears both sides first | We could not meet you. Choose new times | Recorded | New times. No fee today |
+| **Emergency or safety incident** | People first: nobody waits for Fixora. Then `CLOSE` or `REPLACE`, reason `EMERGENCY_ON_SITE` or `SAFETY_CONCERN`, and an incident | Neutral text; the wording waits for counsel | Neutral text | Ending the visit **must not depend on the incident**: today no incident can be recorded until a reason list is approved |
+| **Change rejected, "stop" confirmed** (row 14) | `CLOSE` or `REPLACE` | The job was stopped | The job was stopped | Work order is over already |
+| **Assignment ended, work order open** (row 15) | Staff close, as today | Nothing new | No access, as today | Put on the staff home, so that somebody looks |
+| **Staff member made a mistake** | An ended visit is never reopened. After `REPLACE`: assign the same technician again. After `CLOSE`: the homeowner books again from the same result | The correction | The new assignment | The wrong entry stays; the new one names it. A freed hold does not come back: the homeowner is asked again |
+
+### 3.5 New times: `ProvideNewTimes` *(proposal)*
+
+Without it, `REPLACE` often leads straight to row 16: the visit was today, so the homeowner's times are over.
+
+- The homeowner gives new times on the request while no visit is planned. Staff may enter them when the homeowner tells them.
+- The booking rules for times apply. Older times stay in the history, marked as replaced.
+- If the homeowner gives none, the request stays with staff on their list, and staff can close it.
+
+## 4. Rules for the build
+
+1. **Each domain writes only its own rows.** Fulfillment ends the visit, assignment and request. Service Execution closes its work order. Commerce decides about its hold. No step writes for another.
+2. **Has the work started?** Fulfillment does not know and gets no new query to Service Execution. The API route reads it from Service Execution and hands it to the command, as the incident route does. If it cannot be read, the command refuses. A race cannot cost money: Commerce asks Service Execution itself.
+3. **Events go through the outbox in the same transaction.** Used again: `APPOINTMENT_CANCELLED`, `MANUAL_DISPATCH_REQUIRED`. New, later: `APPOINTMENT_NO_SHOW` and `SERVICE_REQUEST_CANCELLED` (reserved in the specification, no producer today). No event carries the reason, a name or an address.
+4. **Repeats.** The same key answers the same result and writes nothing.
+5. **Races.** Every command here writes the request row first, under the version it read.
+
+| At the same moment | Result |
+| --- | --- |
+| Technician sets out or arrives | One wins. If the technician wins, staff get `VERSION_CONFLICT`, look again and send again |
+| Homeowner cancels before the technician sets out | One wins, as #980 proves |
+| Technician starts the work | Both can succeed. The work order is then "under way" with an ended assignment: staff can close it, and Commerce sees that work started |
+| Technician completes the work | Both can succeed. The completion stands and stays payable (`assignment-standing.ts:40-43`). The screen reads the work order again before a replacement is assigned: a completed work order blocks a new one, so staff use `CLOSE` |
+| Staff press charge | Nothing here touches a payment. A charge already sent stands; #911 tells a person |
+
+6. **History is kept.** Nothing is deleted or rewritten. Each use adds a decision row and an audit row: who, when, the reason, the next step, before and after, whether work had started, whether independence was checked.
+7. **Privacy.** The homeowner never reads that a technician was suspended. The technician never reads the homeowner's reason. A technician whose assignment ended loses address and case at once, as today.
+8. **No automatic consequence.** An incident, a suspension or a passed time never ends a visit by itself. It puts the job on a list.
+
+## 5. Money: nothing is decided
+
+### 5.1 Safe behaviour until amounts are approved
+
+| Situation | Hold | Charge | Who decides |
+| --- | --- | --- | --- |
+| Stopped before work started | To be freed whole, with nothing charged, once #910 and #912 are live. Until then it lapses at the bank | None | Nobody has to |
+| Stopped after work started, or nobody can tell | **Kept. Never freed by itself** | **Never charged by itself** | A person, with a case |
+| Completed first | Kept | Staff press charge, as today | A person |
+
+**The limit.** A hold is not a guarantee. A bank lets it lapse, after about 7 days by ADR-0021, and after the stop Commerce refuses the charge (evidence 2). So the hold only keeps the choice open for a few days. The lasting protection is the record: approved scope and price, tasks, parts, times and photos stay.
+
+### 5.2 #910 and #912 must change before they merge
+
+**This is the most important conflict.** #910 frees the hold when a job ended "before the work was completed" (`hold-release.ts`, `readJobEnd`, at `bfa98814c`), and #912 does that every five minutes without a person. A job stopped **in the middle of the work** would lose its hold automatically. That contradicts "once work starts, protect payment". The owner's answer of 2026-12-24 (free the whole hold, by itself) did not mention work already done.
+
+**Change:** free the hold by itself only if Service Execution says that the work never started. Started or not known: keep it and tell a person. Row 14 reaches this today, without anything from this proposal.
+
+### 5.3 Paying for part of the work
+
+Not possible today, in any order. A charge must equal the full approved price that is on hold (evidence 12), so neither half the price nor a new lower price after the hold can be charged. It waits for:
+
+- **OD-COM-001-01**: may a charge be lower than the hold?
+- **OD-COM-003-02**: an approved change at an equal or lower price.
+- **OD-W6-06** and **OD-W6-12**: the rule and the customer's agreement (counsel).
+
+**Proposed basis when decided:** only work under an approved scope, only recorded tasks and installed parts, never more than the approved price. A price has one total for labor and one for materials, and a recorded part has no price of its own. So a person must name the share and the homeowner must see it.
+
+### 5.4 Where fees would attach
+
+| | Dispatch fee | Diagnostic fee |
+| --- | --- | --- |
+| Policy name *(proposal)* | `commerce.dispatch-fee` | `commerce.diagnostic-fee` |
+| Fact it would need | The technician had set out | The technician had arrived and recorded a finding; the work had not started |
+| Reasons that could lead to it | `HOMEOWNER_ASKED_TO_STOP`, `HOMEOWNER_NOT_HOME` | the same |
+| Reasons that never lead to it | Everything on the technician's or Fixora's side, emergency, safety, an error | the same |
+| Amount | **(Placeholder). None is named** | **(Placeholder). None is named** |
+
+- Versioned policies with amount, currency and a `placeholder` mark, set by trade and market. The pattern is `service.minimum-job-price`: a marked version is refused in Production.
+- **No active version means no fee**, in every environment.
+- **Even with an amount a fee could not be collected yet.** The card is held only after scope and price are confirmed, so there is often no hold when a technician is on the way. The customer has not agreed to a fee. And a charge must equal an approved price.
+- Open as well: who receives the fee (the contractor is the seller, FD-11), and Fixora's share of it.
+
+## 6. Pull request #980
+
+**Recommendation: keep the rule, do not merge it now. Merge it right after steps 1 and 3 of section 7.**
+
+| | |
+| --- | --- |
+| Why the rule is right | It closes a real hole: by API a homeowner can cancel in the middle of the work or after it. The direction says that staff help after dispatch, so the homeowner's own cancellation ends there |
+| Why not alone | It removes the only exit of rows 7, 9, 11, 13 and 14 while staff have none. The direction says: never leave a customer stranded |
+| What waiting costs | Little. No screen offers the call, no real payment exists, and there are no real customers. **It must be merged before beta** |
+| What stays | The refusal, its code, the race proof, all tests |
+| What changes | The answer tells the homeowner to contact Fixora. The plan names row 14. The note "an owner must confirm" can go: the direction of 2026-12-28 decides that staff help after dispatch |
+
+## 7. Implementation plan
+
+Small pull requests, in this order. Migration numbers are the next free ones when each branch joins `main`.
+
+| Step | What | Tier | Files | Migration or contract | Waits for | Can start now? |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `EndVisitUnderWay` with `CLOSE` and `REPLACE`, **before work started** and for row 14; staff `CLOSE` for rows 1 to 5; the independence rule, for the takeover too | HIGH | Fulfillment: `transitions.ts`, `appointment-operations.ts`, a new command file, `staff-reasons.ts`, `outbox-sink.ts`; API route and composition; `staff-script.md`; specification amendment | One new staff route. No migration | #1024 to merge first (the household check) | **Yes** |
+| 2 | Service Execution records when work started and answers it in `GetApprovedScopeVersion` | HIGH | Service Execution work order, facade; Commerce port type only | One column. Older rows: known from their state, else "not known" | nothing | **Yes** |
+| 3 | Step 1 also **after work started**, with `work_started_seen` and a case for a person | HIGH | As 1, Operations case link | Field in the same contract | 1, 2 | After 1 and 2 |
+| 4 | **#980** as it is, with the new answer text | HIGH | This branch | None | 1, 3 | Ready |
+| 5 | The hold is freed by itself only if the work never started (5.2) | HIGH | #910 and #912: `hold-release.ts`, `ended-jobs.ts`, both compositions, ADR-0023 | No more than #910 has | 2; #869 and #781 merged | **After #869 and #781** |
+| 6 | `ProvideNewTimes` | HIGH | Fulfillment windows, one homeowner and one staff route | Mark replaced times: one column | nothing | **Yes** |
+| 7 | `NEW_VISIT` and no-shows; `StartWork` also checks that this visit has arrived | HIGH | Fulfillment, Service Execution | New event `APPOINTMENT_NO_SHOW` | 1, 6 | After 1 and 6 |
+| 8 | Staff lists: visit time over, no visit planned, ended assignment with an open work order | STANDARD | Fulfillment and Service Execution reads, staff home | Added fields | 1 | **Yes** |
+| 9 | Operations screens for 1, 3, 6, 7. Today's screen says that no operation can help | STANDARD | `apps/operations` dispatch | None | 1, 3, 6 | After 1 |
+| 10 | Homeowner and technician screens and notices | HIGH (a new event) | `apps/homeowner`, `apps/technician`, Engagement | `SERVICE_REQUEST_CANCELLED` | 1; wording from counsel, marked (Placeholder) until then | After 1 |
+| 11 | Fee policies without amounts | HIGH | Commerce policies | Policy definitions | Owners: section 9; #869, #781 | No |
+| 12 | Pay for part of the work | HIGH | Commerce | To be planned | OD-COM-001-01, OD-COM-003-02, OD-W6-06; 2, 5 | No |
+
+**Between steps 3 and 5 no hold is at risk:** `main` has no release at all. **#912 must not go live before step 5 is in it.**
+
+**Other pull requests.** #869 (`1c5ff473e`) and #781 (`1dc4ddac5`) stay untouched: steps 1 to 4 and 6 to 10 change no payment command. Steps with a new route also change the API contract file, as #869 and #781 do: they can be built now, and before each merge somebody checks that both still merge without a new commit; if not, the step waits for them. Steps 5, 11 and 12 share Commerce documents and the wave 6 register with them and therefore wait. #911 tells a person about a charge on a job taken back; it fits and needs no change. #1026 is only the pattern for the safety exemption. The specification of Fulfillment is changed by #1024 and by step 1: whichever is second keeps both texts.
+
+**Tests, for steps 1, 3, 6 and 7.** Every row of section 2.1 as a case, on a real database; nothing written on every refusal; both orders of each race in section 4; the same key twice; a stale version; each kind of person who is not independent, and facts that cannot be read, with and without a safety reason; the old visit unchanged except for its state; the event carries no reason; the whole way "suspended on the way, ended, new times, another technician, work done, charged". For step 5: started, not started and not known, in the news and in the regular check. Each guard is broken once by hand to see its test fail.
+
+## 8. Conflicts with recorded decisions
+
+| # | Direction of 2026-12-28 | Recorded | Proposed answer |
+| --- | --- | --- | --- |
+| 1 | Once work starts, protect payment | 2026-12-24 and ADR-0023 RH-1, RH-3: the whole hold is freed by itself when a job is cancelled before the charge | Narrow it to jobs whose work never started (5.2) |
+| 2 | Staff-assisted cancellation after dispatch | OD-FUL-008-01 refuses the takeover of a visit under way; OD-W4-10 leaves the time after dispatch open | Answered by section 3: options A and B together, one command |
+| 3 | The same | 2026-12-26, answer 5: after "on the way" it "stays as it is today" | The later direction replaces that sentence. No fee stays |
+| 4 | The same | Founder round 21, OD-SVC-003-02: "the homeowner cannot cancel once the technician has arrived" was not chosen | The chosen answer (staff close) stays and is used again. The homeowner asks staff |
+| 5 | The same | OD-SVC-003-01: no general cancel of a work order | Kept (3.1) |
+| 6 | Nobody stranded | OD-SVC-004-01: the person who confirms "stop" then takes the job over or asks the homeowner to cancel | **Does not work:** the takeover refuses an arrived visit, and with #980 the cancellation does too. Step 1 gives the way |
+| 7 | Release holds on a free cancellation | Decided 2026-12-24; not on `main` | #910 and #912, after step 5. No screen lets a homeowner cancel a whole job either |
+| 8 | Dispatch and diagnostic fees | OD-W6-03: the card is held only after scope and price are confirmed. The record of 2026-12-26 speaks of a payment "on hold" before the technician sets out | A fee needs its own decision on when the card is held |
+| 9 | Pay for authorized work | OD-COM-001-01: only the exact approved price can be charged | Owner's answer needed (5.3) |
+| 10 | Safety paths | OD-W5-14: an incident has no automatic consequence, and none can be recorded without an approved reason list | Ending the visit does not depend on it. The list is needed before beta |
+| 11 | Suspension paths | OD-SUP-003-02: a suspension cannot be lifted | Unchanged; so an exit without the technician is required |
+
+## 9. Questions for the owners and counsel
+
+| # | Question | Recommended |
+| --- | --- | --- |
+| Q1 | If a job stops after work started, does the hold wait for a person instead of being freed by itself? | **Yes** |
+| Q2 | May staff stop a job in the middle of the work when the homeowner asks? | **Yes**, one independent person with a reason |
+| Q3 | May a homeowner be charged less than the approved price for work done in part? (counsel) | **Yes**, only for approved and recorded work, after the homeowner has seen the amount |
+| Q4 | Are the eight reasons in 3.3 right? | **Yes, as a provisional list** |
+| Q5 | May a fee ever follow from a technician's, Fixora's or a safety reason? | **No** |
+| Q6 | When is the card held for a dispatch fee, and what does the customer agree to? (counsel) | **Decide together with the amounts.** Until then no fee |
+
+## 10. What was checked, and how
+
+- **Read in the code:** every state, move, refusal, route, permission and payment rule in section 2, and the release rule in #910 and #912 at the heads `bfa98814c` and `7580e36e4`.
+- **Read in tests, not run again for this proposal:** the refusals on a real database. The unit tests of Fulfillment pass on the merged branch.
+- **Known from documents only:** how long a bank keeps a hold (ADR-0021), what counsel was asked, and what #1024 and #1026 do beyond their descriptions.

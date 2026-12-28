@@ -4,6 +4,8 @@
 **Branch:** `req/request-cancel-after-setting-out`, from `origin/main` at `4768fcf9f`.
 **Recommended option taken under the part-owner's standing instruction, not a separate answer.** The owner's answer 5 of 2026-12-26 (`docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`) says that cancelling is free until the technician is on the way. Nothing is decided for the time after that. The safe option is to refuse.
 
+> **Read this first (2026-12-28).** The founder directed that staff help with a cancellation after dispatch and that no customer or job is left stranded. [The proposal for it](G-FUL-002-1-staff-cancellation-proposal.md) recommends to keep the rule below, and to merge it only once staff can end a visit under way. It also found a second dead end that this rule would close: a change was rejected, staff confirmed "stop", and the visit stays "arrived" (row 14 there).
+
 ## What was wrong
 
 | # | Fact | Where |
