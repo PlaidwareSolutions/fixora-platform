@@ -21,6 +21,7 @@ import {
   type PropertyContext,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
 import {
@@ -108,6 +109,7 @@ describe('FIX-DIAG-002 review fixes', () => {
         mediaLimits: LIMITS,
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
       audit: async (tx, input) => {
@@ -834,6 +836,7 @@ describe('FIX-DIAG-002 review fixes', () => {
         mediaLimits: LIMITS,
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
     });
     const none = { app: noneApp };

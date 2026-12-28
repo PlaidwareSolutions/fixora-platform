@@ -108,6 +108,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Cancelling before the technician is on the way stays free. After that staff-assisted cancellation is wanted; engineering reads this as staff cancelling for the customer. Not built. There must be a path for suspension, no-shows, emergencies and safety incidents. **Still open:** who may cancel then, what it costs, and the paths themselves. Conflicts C-2 to C-4 of the record.
+
 **Decided in part 2026-11-16 (founder, round 17): the suspended-but-assigned halves (FIX-VS-004 GAP-1 and GAP-2) and decline reasons.** GAP-1: every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a non-ACTIVE assignee with the proof the diagnostic-brief route already uses; the frozen visit surfaces to a person through the OD-W5-02 exception path. GAP-2: one audited staff transition from ASSIGNED or SCHEDULED to MANUAL_DISPATCH (actor and reason recorded; the assignment and open offers withdrawn), after which the proven person-resolves path (`assignTechnician`) takes over; a Marketplace Fulfillment specification amendment with wording closed at the consuming plan. The two `test.fails` pins in the FIX-VS-004 suite become matrix rows when built (built by FIX-FUL-008, `docs/implementation/FIX-FUL-008-plan.md`; its open items are OD-FUL-008-01 and 02). Decline reasons stay absent for the pilot (FIX-TECH-003 hand-off H-1): a decline carries no reason until matching data needs one. Cancellation, no-show and unfulfilled-request rules remain open with counsel.
 
 **Decided in part 2026-12-26 (a part-owner, answer 5 of the owner record of that day): a homeowner cancels free until the technician is on the way.** The server already refuses the cancellation of a visit from "on the way" on, and nothing is charged; the screen now says so (G-HO-009-1, `docs/implementation/G-HO-009-1-plan.md`). **Still open, with counsel:** what a cancellation costs from "on the way" on and who may cancel then. Two facts for that answer: (1) the API lets the requester cancel the whole request after the technician set out, and after the work, while the visit keeps its state; no screen offers it, and the branch `req/request-cancel-after-setting-out` refuses it from "on the way" on; (2) no screen lets a homeowner end the whole job before that point either, only a visit.
@@ -130,6 +132,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** With no availability set nobody is available and the request goes to manual dispatch.
 
 ### OD-W4-12 Bookable trades and urgency in the pilot (founder)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). "Emergencies" is read as an emergency during a job. Only standard urgency is booked, as before (C-15).
 
 **Decided 2026-11-10 (lead-adopted under the owner's standing auto-adopt rule, round 12; the founder may overrule): option A.** Bookable trades are those Diagnosis supports and for which licensed technicians exist; standard urgency only. The options and recommendation below stay as the record.
 
@@ -204,6 +208,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **FIX-FUL-006 (2026-11-24):** not built there. Option A needs a homeowner command that replaces the request's windows with blocks the booking offer lists and returns the visit to the technician for placement (an appointment transition, a count, an event), on the appointment state machine FIX-FUL-008 is changing; handed off (FIX-FUL-006 plan H-2). The booking offer's computation is reusable for the replacement blocks.
 - **Placeholder until decided (fails closed).** `allowed_actions.reschedule.windows` on the homeowner's appointment is always empty, so the screen shows no reschedule; the command is unchanged and the technician's reschedule is offered as the server allows.
 ### OD-FUL-008-01 A staff takeover while the technician is on the way or has arrived (founder, with OD-W4-10; raised by the FIX-FUL-008 plan, D-5; restated by its review, M2)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Nobody and no work order may be left stranded, so "keep refusing" (option A) cannot be the last word. The direction chooses no option; engineering proposes B, a person first records how the visit ended. The placeholder below stands until that is built. Conflict C-4 of the record.
 
 **Open (fails closed). A founder item:** the refusal narrows round 17's "from `ASSIGNED`/`SCHEDULED`", and the answer depends on OD-W4-10 (no-show and cancellation).
 

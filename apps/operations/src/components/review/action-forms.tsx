@@ -4,7 +4,7 @@ import type { HumanReviewQueueEntry } from '@fixora/api-client';
 
 import { useServices } from '../../lib/app-context';
 import { CODE_PATTERN, MAX_NOTE_LENGTH, guidanceVersionOf } from '../../lib/review/bodies';
-import type { Refusal } from '../../lib/review/refusals';
+import { type Refusal, type ReviewStep, reviewRefusal } from '../../lib/review/refusals';
 import {
   type ReviewDeps,
   closeReview,
@@ -38,9 +38,10 @@ export interface ActionProps {
   readonly onNotice: (refusal: Refusal | undefined) => void;
 }
 
-function useHandlers(props: ActionProps) {
+function useHandlers(props: ActionProps, step: ReviewStep = 'decide') {
   return {
-    onRefusal: (refusal: Refusal) => {
+    onRefusal: (answer: Refusal) => {
+      const refusal = reviewRefusal(answer, step);
       props.onNotice(refusal);
       if (refusal.effect === 'second_factor') props.onBlock(refusal);
       else if (refusal.effect === 'refetch') props.onRefetch();
@@ -61,7 +62,7 @@ export function StartAction(props: ActionProps) {
     <ActionPanel
       id="start"
       title="Start review"
-      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it, and no operation reassigns a review."
+      statement="Starting names you as the reviewer of this review. Only you can then close or conclude it. Do not start it if you asked for this case or belong to its household: Fixora refuses that, and another reviewer must take it."
       valid
       action={action}
       onConfirm={() => {
@@ -74,6 +75,44 @@ export function StartAction(props: ActionProps) {
         });
       }}
     />
+  );
+}
+
+const TAKE_OVER_TITLE = 'Take over from a reviewer who may not review this case';
+
+/**
+ * A review another person started, when that person may not review the case (Diagnosis amendment
+ * A-57). The queue read does not say whether they may, so the panel says the condition and the server
+ * decides: for a reviewer who may, nothing changes and the refusal reads the list again. It is the
+ * start operation, sent on a review under way.
+ */
+export function TakeOverAction(props: ActionProps) {
+  const { entry, deps } = props;
+  const action = useAction();
+  const handlers = useHandlers(props, 'take_over');
+  return (
+    <ActionPanel
+      id="take-over"
+      title={TAKE_OVER_TITLE}
+      statement="Fixora now checks whether the reviewer who started this review may review the case. If they may, nothing changes and the review stays with them. If they may not, you become its reviewer, and the change is recorded with both names."
+      valid
+      action={action}
+      onConfirm={() => {
+        props.onNotice(undefined);
+        void action.run('start', () => startReview(deps, entry.review_id, entry.case_version), {
+          onOk: () => {
+            props.onRefetch();
+          },
+          ...handlers,
+        });
+      }}
+    >
+      <p>
+        You normally do nothing here: a review stays with the reviewer who started it, also when it
+        takes long. Use this only when that reviewer asked for the case or belongs to its household,
+        so that they may not review it. If they asked you to close the case for safety, do it now.
+      </p>
+    </ActionPanel>
   );
 }
 
@@ -94,7 +133,7 @@ export function closeStatement(heldForPerson: boolean): string {
 export function SafetyCloseAction(props: ActionProps & { readonly heldForPerson?: boolean }) {
   const { entry, deps } = props;
   const action = useAction(REVIEW_COMPLETED_REPORTS);
-  const handlers = useHandlers(props);
+  const handlers = useHandlers(props, 'safety_close');
   const [guidanceId, setGuidanceId] = useDraft(`${scope(entry)}:guidance-id`);
   const [guidanceVersion, setGuidanceVersion] = useDraft(`${scope(entry)}:guidance-version`);
   const version = guidanceVersionOf(guidanceVersion);

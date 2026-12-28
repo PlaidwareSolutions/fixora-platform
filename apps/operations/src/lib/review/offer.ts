@@ -30,7 +30,11 @@ export type ReviewOffer =
   | { readonly kind: 'none' }
   /** Not started: the reviewer may start it, which names them. */
   | { readonly kind: 'start' }
-  /** Started by someone else, or the signed-in user is not known: read only. */
+  /**
+   * Started by someone else, or the signed-in user is not known: read only. Beside `another_reviewer`
+   * the screen offers the take-over (A-57), which the server allows only when that reviewer may not
+   * review the case; the queue entry does not say so.
+   */
   | { readonly kind: 'read_only'; readonly why: 'another_reviewer' | 'user_unknown' }
   /** Escalated or refused: the safety close and nothing else. */
   | { readonly kind: 'safety_close_only'; readonly why: 'escalation_recorded' | 'check_refused' }

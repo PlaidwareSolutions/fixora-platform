@@ -138,6 +138,7 @@ import {
   composeDiagnosis,
   createMediaConsentAdapter,
   createDiagnosisBookingReader,
+  createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
   createRetentionHoldAdapter,
   createSafetyPolicyAdapter,
@@ -482,6 +483,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       tradeCatalog: createTradeCatalogAdapter(
         createMarketplaceSupplyFacade({ database: decisionDatabase }),
       ),
+      propertyAccess: createDiagnosisPropertyAccessAdapter(identityFacade),
       environment: config.runtime.APP_ENV,
       // FIX-DIAG-011 review M-1: the rollout approval re-reads both staff grants in its transaction
       staffGrants: customerIdentity.application.staffGrants,

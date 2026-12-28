@@ -119,6 +119,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-04 Safety rules, review thresholds and do-it-yourself guidance (FD-03, FD-04, founder; counsel for wording)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Emergencies and safety incidents need a path, and safety escalation comes first in the order of work. Which answers stop a case, the thresholds and the wording stay open. G-HO-004-1 below is the first step (C-14).
+
 **Partly decided 2026-11-05 (section 1): no DIY in Wave 2, how an escalated case ends, and refused cases. The hazard list, the review thresholds and the wording stay open.**
 
 - **Question.** Which conditions always stop automation (gas smell, smoke, arcing, active flooding, possible structural problems are given only as examples in the business plan section 4.5), when must a person review, and is any "you may fix this yourself" guidance allowed at all?
@@ -271,6 +273,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Blocks.** Seeing evidence in the application.
   - **Who.** Owner (deployment variable and manifest, FIX-OPSW-005 hand-off H-11).
   - **Recommendation.** Name exactly the one origin per environment; no wildcard.
+  - **2026-12-28.** The recommended option taken under the part-owner's standing instruction, now that the host is known: the storage endpoint of `deploy/cloudflare/r2/<environment>.json`, in the manifests of Development and Staging. Live once a person applies it (FIX-OPSW-005 plan, H-11).
 - **OD-OPSW-005-02 A reviewer read of the approved lists.**
   - **Question.** Should the Diagnosis domain serve the approved guidance references and recommendation codes to a reviewer, so the screen offers a choice instead of a typed value?
   - **Why it matters.** Today a reviewer types a reference or a code and learns of an unapproved one from the refusal; the production composition supplies neither list yet (counsel's).
@@ -283,6 +286,7 @@ Raised by FIX-OPSW-005 (`docs/requirements/wave-2/FIX-OPSW-005.md`, plan section
   - **Question (b), founder.** What happens to a review whose named reviewer is gone, since no operation reassigns a review? And should `completeHumanReview` check the named reviewer? It does not today: another administrator can complete or send back a review through the API.
   - **Blocks.** (a) invited users (hand-off H-13f); (b) a clean ending for a stranded review (H-13b, H-13e).
   - **Recommendation.** (a) Decide with counsel before invited users; until then the screen says what really happens. (b) A hand-over by a second administrator with a reason, audited, and the named-reviewer check as the other two commands have it; neither built.
+  - **2026-12-28.** One part of (b) is built as the recommended option taken under the part-owner's standing instruction: a review whose named reviewer is **not independent of the case** (they asked for it, or belong to its household) can be taken over by an independent reviewer, audited (Diagnosis amendment A-57). A reviewer who is gone, and the named-reviewer check on `completeHumanReview`, are not built and stay as recorded here.
   - **2026-11-07.** (b) adopted by the lead under the owner's standing auto-adopt rule (not a founder answer; not built). (a) stays open for the founder and counsel, and is now a question in the counsel brief (section 10).
   - **2026-11-11 (round 14).** Counsel approved the implemented default (round 14, 2026-11-11): question (a), the household wording and record for a close with no safety concern, is approved as implemented (OD-OPSW-005-03 (a) DECIDED on that basis). Counsel-approved template and recommendation-code lists for invited users are still to come and stay fail-closed.
 

@@ -191,6 +191,11 @@ ports:
     provider: marketplace-supply
     operation: ListTrades
     kind: query
+  # Amendment A-57: a reviewer is independent of the case (the fact Service Execution reads, OD-SVC-003-04)
+  - port: PropertyAccess
+    provider: customer-identity
+    operation: GetPropertyAccess
+    kind: query
 # Repository & Workspace Specification section 6 and Architecture Constitution section 14; the same
 # for every domain. Per-domain narrowing is not defined by the specifications.
 allowed_dependencies:

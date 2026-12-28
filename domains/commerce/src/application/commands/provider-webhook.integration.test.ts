@@ -42,6 +42,7 @@ import {
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
 import { intentRepository } from '../../infrastructure/repositories/intent-repository.js';
+import { reconciliationRepository } from '../../infrastructure/repositories/records-repositories.js';
 import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import { answerOnResolvedIntent } from './advance.js';
 import { reconcilePaymentCommand } from './reconcile.js';
@@ -1515,7 +1516,19 @@ describe('FIX-COM-004 Part 2: the provider webhook recorder (ProcessProviderWebh
     expect(await intentOf(operationId)).toMatchObject({ resolution: 'RECONCILIATION' });
     const [declined] = await itemsOf(paymentId);
     if (declined === undefined) throw new Error('setup: no item');
-    await resolve(STAFF, paymentId, declined.id);
+    // FIX-COM-005 box 4: only a report said declined, so its last alert cannot be closed any more
+    expect((await appRejection(resolve(STAFF, paymentId, declined.id))).details).toEqual({
+      reason: 'REQUEST_STUCK',
+    });
+    // one that a person closed before that rule
+    await inTx((tx) =>
+      reconciliationRepository.resolveReconciliationItem(tx, {
+        id: declined.id,
+        version: 1,
+        resolvedByUserId: STAFF,
+        resolvedAt: world.now,
+      }),
+    );
     const lateId = `evt_late_${randomUUID().slice(0, 8)}`;
     const { outcome } = await deliver(lateId, {
       subject: 'CAPTURE',
