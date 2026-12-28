@@ -37,6 +37,10 @@ export function addressFields(address: PropertyResponse['address']): AddressFiel
   };
 }
 
+/** Whether two values of the form are the same address part as the server records it. */
+export const sameAddressPart = (a: string, b: string): boolean =>
+  a.trim().toUpperCase() === b.trim().toUpperCase();
+
 export type AddressErrors = Partial<Record<keyof AddressFields, string>>;
 
 const ZIP = /^(\d{5})(?:-(\d{4}))?$/;

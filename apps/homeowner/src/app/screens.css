@@ -637,6 +637,18 @@ details.more > summary::after {
   font-size: 0.875rem;
   font-weight: 600;
 }
+.clash {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+}
+.clash > span {
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 /* a mark a rule keeps: to be read, not to be shouted */
 .workspace main :is(.quiet-mark, p[role='note'], p[data-testid$='not-for-release']) {
   width: fit-content;

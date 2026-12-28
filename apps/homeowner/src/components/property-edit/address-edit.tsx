@@ -2,7 +2,7 @@
 
 import type { PropertyResponse } from '@fixora/api-client';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
@@ -11,16 +11,20 @@ import {
   addressFields,
   buildAddressPayload,
   payloadKey,
+  sameAddressPart,
   validateAddress,
 } from '../../lib/onboarding-property/address';
 import type { Failure } from '../../lib/onboarding-property/out-state';
 import { useAlive } from '../../lib/onboarding-property/use-alive';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
+import { answerClash, typeInto, useDraft } from '../../lib/onboarding-property/rebase';
 import { addressLine } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
-import { AddressFormView } from '../onboarding/address-form';
+import { ADDRESS_LABELS, AddressFormView } from '../onboarding/address-form';
 import { StateView } from '../state-view';
+import { ChangedMeanwhile, ClashChoice } from './changed-meanwhile';
 import { EditGate } from './edit-gate';
+import { OpenVisitNotice } from './open-visit-notice';
 
 const HEADING = 'Change the address';
 
@@ -56,8 +60,14 @@ function AddressEdit({
   const { api } = useServices();
   const commands = useCommandBook(recheck);
   const alive = useAlive();
-  // what the person types stays through a re-read; the version sent is always the newest one read
-  const [fields, setFields] = useState<AddressFields>(() => addressFields(property.address));
+  // what the person types stays through a re-read; the version sent is that of the record the form
+  // was last compared with
+  const [draft, setDraft] = useDraft(
+    property.version,
+    addressFields(property.address),
+    sameAddressPart,
+  );
+  const fields = draft.typed;
   const [errors, setErrors] = useState<AddressErrors>({});
   const [unchanged, setUnchanged] = useState(false);
   const [failure, setFailure] = useState<Failure | undefined>(undefined);
@@ -73,15 +83,16 @@ function AddressEdit({
     const found = validateAddress(fields);
     setErrors(found);
     setFailure(undefined);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0 || draft.clashes.length > 0) return;
+    setDraft((current) => ({ ...current, moved: [] }));
     const key = payloadKey(property.property_id, fields);
-    const same = key === payloadKey(property.property_id, addressFields(property.address));
+    const same = key === payloadKey(property.property_id, draft.base);
     setUnchanged(same);
     if (same) return;
-    const outcome = await commands.run('address', `${String(property.version)}|${key}`, (intent) =>
+    const outcome = await commands.run('address', `${String(draft.version)}|${key}`, (intent) =>
       api.call('updatePropertyAddress', {
         params: { propertyId: property.property_id },
-        body: { expected_version: property.version, address: buildAddressPayload(fields) },
+        body: { expected_version: draft.version, address: buildAddressPayload(fields) },
         idempotencyKey: intent.idempotencyKey,
         correlationId: intent.correlationId,
       }),
@@ -98,6 +109,21 @@ function AddressEdit({
   };
 
   if (saved !== undefined) return <AddressSaved property={saved} />;
+  const notes: Partial<Record<keyof AddressFields, ReactNode>> = {};
+  for (const name of draft.clashes) {
+    notes[name] = (
+      <ClashChoice
+        id={`addr-${name}-note`}
+        inputId={`addr-${name}`}
+        label={ADDRESS_LABELS[name]}
+        saved={draft.base[name]}
+        onAnswer={(keep) => {
+          setDraft((current) => answerClash(current, name, keep));
+        }}
+      />
+    );
+  }
+  const changed = draft.clashes.length > 0 || draft.moved.length > 0;
   return (
     <div className="form-page">
       <AddressFormView
@@ -107,13 +133,15 @@ function AddressEdit({
         busyLabel="Saving"
         fields={fields}
         errors={errors}
+        notes={notes}
         busy={commands.pending !== undefined}
         onChange={(name, value) => {
           setUnchanged(false);
-          setFields((current) => ({ ...current, [name]: value }));
+          setDraft((current) => typeInto(current, name, value));
         }}
         onSubmit={() => void submit()}
       >
+        <OpenVisitNotice property={property} />
         <p className="help">
           If you moved, <Link href={ROUTES.propertyOnboarding}>add your new home</Link> instead:
           what is recorded here belongs to this one. If a visit is already booked, tell{' '}
@@ -124,7 +152,8 @@ function AddressEdit({
             Nothing has changed yet.
           </p>
         ) : null}
-        {failure === undefined ? null : (
+        <ChangedMeanwhile draft={draft} labels={ADDRESS_LABELS} />
+        {failure === undefined || (changed && failure.state === 'conflict') ? null : (
           <>
             {failure.state === 'forbidden' ? (
               <p role="alert">Your account cannot change this home.</p>

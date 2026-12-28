@@ -661,6 +661,14 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Placeholder until decided (fails closed).** The OD-W7-07 placeholder: the completion page is read-only with no sign-off button; the OD-W5-09 audited person path stays the only way to record sign-off.
 - **Note 2026-11-29 (FIX-HO-014 Part 2 built on its branch; not merged).** Server only: key `work-order.signoff` (household owner role) seeded by Customer & Identity migration `0096`, the homeowner path `recordCustomerSignoffAsHomeowner`, `can_sign_off` on `GetServiceOutcome`, and the OD-W7-13 refusal (`SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`: production serves no statement). The G-HO-014-1 key is not in `0096` (lead ruling 2026-11-29, below under G-HO-014-1). The completion page still offers no sign-off (the client control is a later part); `docs/implementation/FIX-HO-014-plan.md` section 9.
 
+### OD-HO-ADDRESS-1 May the address of a home be changed while a visit there is open (founder; raised by the independent review of the homeowner app, 2026-12-27)
+
+- **Question.** A visit is booked with the address the home had then. May a homeowner still correct the address while that visit is open, and if so, who tells the technician?
+- **Why.** The technician may go to the old address. Blocking every correction would also stop somebody who wants to fix a wrong street number before the visit.
+- **Blocks.** Nothing. Today the change is allowed, the page warns when the person has an open visit at that home and asks them to tell support. A visit that someone else in the household booked is not seen (G-HO-CALENDAR-1).
+- **Options.** (A) Keep the warning. (B) Block the change while a visit is open and send the person to support. (C) Allow it and send the new address to the contractor and technician; this needs server work.
+- **Engineering recommendation.** A until real visits are booked, then C.
+
 ### G-HO-CALENDAR-1 No read lists the visits another member of the household booked (lead; raised by the independent review of the homeowner calendar, 2026-12-27)
 
 - **Question.** `ListCaseServiceRequests` answers only the requests its caller made. The homeowner calendar and `/services` therefore cannot show a member a visit that someone else in the household booked. May the server get a read of the open visits of a home for every person who may read the home, and what may that person see of them (the time and trade only, or also the technician and the status)?

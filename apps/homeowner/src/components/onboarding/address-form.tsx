@@ -19,6 +19,15 @@ const FIELDS: readonly {
   { name: 'postal', label: 'ZIP code', autoComplete: 'postal-code' },
 ];
 
+/** What each field is called, for a sentence about it. */
+export const ADDRESS_LABELS: Readonly<Record<keyof AddressFields, string>> = Object.freeze({
+  line1: 'Street address',
+  line2: 'Unit',
+  city: 'City',
+  region: 'State',
+  postal: 'ZIP code',
+});
+
 export function AddressFormView({
   heading = 'Add your home',
   lead = 'Tell us where your home is. We use the address to find out whether Fixora serves it.',
@@ -26,6 +35,7 @@ export function AddressFormView({
   busyLabel = 'Checking',
   fields,
   errors,
+  notes = {},
   busy,
   households = [],
   householdId = '',
@@ -40,6 +50,8 @@ export function AddressFormView({
   readonly busyLabel?: string;
   readonly fields: AddressFields;
   readonly errors: AddressErrors;
+  /** What is said beside one field, such as a value someone else saved there meanwhile. */
+  readonly notes?: Partial<Record<keyof AddressFields, ReactNode>>;
   readonly busy: boolean;
   /** The households a new home can go to; a choice is shown when there are several. */
   readonly households?: readonly string[];
@@ -81,6 +93,11 @@ export function AddressFormView({
       <div className="fields">
         {FIELDS.map((field) => {
           const error = errors[field.name];
+          const note = notes[field.name];
+          const describedBy = [
+            ...(error === undefined ? [] : [`addr-${field.name}-error`]),
+            ...(note === undefined ? [] : [`addr-${field.name}-note`]),
+          ].join(' ');
           return (
             <p key={field.name} className={field.name === 'line1' ? 'wide' : undefined}>
               <label htmlFor={`addr-${field.name}`}>{field.label}</label>
@@ -91,7 +108,7 @@ export function AddressFormView({
                 autoComplete={field.autoComplete}
                 value={fields[field.name]}
                 aria-invalid={error === undefined ? undefined : true}
-                aria-describedby={error === undefined ? undefined : `addr-${field.name}-error`}
+                aria-describedby={describedBy === '' ? undefined : describedBy}
                 onChange={(event) => {
                   onChange(field.name, event.target.value);
                 }}
@@ -101,6 +118,7 @@ export function AddressFormView({
                   {error}
                 </span>
               )}
+              {note}
             </p>
           );
         })}

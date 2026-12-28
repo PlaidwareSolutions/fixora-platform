@@ -1,16 +1,34 @@
 'use client';
 
-import { type PropertyTwinResponse, isUuid } from '@fixora/api-client';
+import { type ClientState, type PropertyTwinResponse, isUuid } from '@fixora/api-client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { type ReactNode, Suspense } from 'react';
+import { type ReactNode, Suspense, useState } from 'react';
 
-import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
+import {
+  type AccessState,
+  usePropertyAccess,
+} from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
 import { PendingAccess } from '../property/property-views';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
 
+/** The server's own no: the home is not (or no longer) this person's to see. Nothing of it stays. */
+const REFUSED: ReadonlySet<ClientState> = new Set([
+  'forbidden',
+  'not_found',
+  'account_restricted',
+  'not_registered',
+]);
+
+const isExpired = (access: AccessState): boolean =>
+  access.phase === 'error' && access.state === 'session_expired';
+
+/**
+ * Once open, the form stays mounted with what was typed: a later read that fails is said beside it.
+ * It goes away only on a refusal, a sign-out (`Protected`) or when the home is archived.
+ */
 function Gated({
   heading,
   children,
@@ -20,27 +38,34 @@ function Gated({
 }) {
   const raw = useSearchParams().get('property');
   const { access, recheck } = usePropertyAccess(isUuid(raw) ? raw : undefined);
+  const [kept, setKept] = useState<PropertyTwinResponse | undefined>(undefined);
+  const refused = access.phase === 'error' && REFUSED.has(access.state);
+  const latest = access.phase === 'ready' ? access.twin : refused ? undefined : kept;
+  if (latest !== kept) setKept(latest);
+  const twin = latest?.property.property_id === raw ? latest : undefined;
   if (!isUuid(raw)) return <StateView state="not_found" pageHeading={heading} />;
-  if (access.phase === 'loading') return <StateView state="loading" />;
-  if (access.phase === 'pending') {
-    return (
-      <>
-        <h1>{heading}</h1>
-        <PendingAccess waiting={false} onRecheck={recheck} />
-      </>
-    );
+  if (twin === undefined) {
+    if (access.phase === 'pending') {
+      return (
+        <>
+          <h1>{heading}</h1>
+          <PendingAccess waiting={false} onRecheck={recheck} />
+        </>
+      );
+    }
+    if (access.phase === 'error') {
+      return (
+        <StateView
+          state={access.state}
+          reference={access.failure.correlationId}
+          onRetry={recheck}
+          pageHeading={heading}
+        />
+      );
+    }
+    return <StateView state="loading" />;
   }
-  if (access.phase === 'error') {
-    return (
-      <StateView
-        state={access.state}
-        reference={access.failure.correlationId}
-        onRetry={recheck}
-        pageHeading={heading}
-      />
-    );
-  }
-  if (access.twin.property.status === 'ARCHIVED') {
+  if (twin.property.status === 'ARCHIVED') {
     return (
       <>
         <h1>{heading}</h1>
@@ -48,7 +73,51 @@ function Gated({
       </>
     );
   }
-  return children(access.twin, recheck);
+  return (
+    <>
+      <NotReadAgain phase={access.phase} expired={isExpired(access)} onRetry={recheck} />
+      {children(twin, recheck)}
+    </>
+  );
+}
+
+/** Beside the open form: the newest state of the home could not be read; nothing typed is lost. */
+function NotReadAgain({
+  phase,
+  expired,
+  onRetry,
+}: {
+  readonly phase: AccessState['phase'];
+  readonly expired: boolean;
+  readonly onRetry: () => void;
+}) {
+  // while the session has ended, `Protected` asks for the sign-in above the form
+  if (phase === 'ready' || expired) return null;
+  if (phase === 'loading') {
+    return (
+      <p role="status" className="notice" data-testid="reading-again">
+        Reading your home again.
+      </p>
+    );
+  }
+  return (
+    <div role="alert" className="notice" data-testid="not-read-again">
+      <p>We could not read your home again. What you typed is kept on this page.</p>
+      <p>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            // the button goes away with the new read: the focus goes to the page's heading
+            document.querySelector<HTMLElement>('main h1')?.focus();
+            onRetry();
+          }}
+        >
+          Try again
+        </button>
+      </p>
+    </div>
+  );
 }
 
 /** An archived home is kept as it is: the server refuses every change to it. */

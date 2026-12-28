@@ -62,12 +62,14 @@ the message), with the correlation id as the support reference on an unexpected 
 
 ## Property onboarding (FIX-HO-002)
 
-| Route                                         | What it shows                                                                                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/property/onboard`                           | address form, zone check, creation (the property stays `DRAFT`, no activation), the out-of-area choices (waitlist with its own consent, or save) |
-| `/property/onboard/equipment?property=<uuid>` | the optional equipment step: a system, equipment, optional model and serial; Skip writes nothing                                                 |
-| `/property/onboard/done?property=<uuid>`      | the confirmation, with the status the server returns                                                                                             |
-| `/waitlist`                                   | my entries with Leave, and the consent with a separate Withdraw (leaves each entry first, then withdraws, stopping on the first failure)         |
+| Route                                             | What it shows                                                                                                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/property/onboard`                               | address form, zone check, creation (the property stays `DRAFT`, no activation), the out-of-area choices (waitlist with its own consent, or save)                            |
+| `/property/onboard/equipment?property=<uuid>`     | the optional equipment step: a system, equipment, optional model and serial; Skip writes nothing; with `&back=list` it was opened from the equipment list and returns there |
+| `/property/onboard/done?property=<uuid>`          | the confirmation, with the status the server returns                                                                                                                        |
+| `/property/address?property=<uuid>`               | corrects the address of a home that is set up; a change someone else saved meanwhile is shown, never overwritten unseen; warns when a visit the person booked there is open |
+| `/property/equipment/<uuid>/edit?property=<uuid>` | corrects the model and serial number of one item, one request for each changed number; says which one was saved when the other was not                                      |
+| `/waitlist`                                       | my entries with Leave, and the consent with a separate Withdraw (leaves each entry first, then withdraws, stopping on the first failure)                                    |
 
 The address lives only in component memory (never a storage area, cookie or URL). A property created in
 this tab is remembered by id in memory (`src/lib/property/recent-creation.ts`); only for such an id does

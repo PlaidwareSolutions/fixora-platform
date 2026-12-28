@@ -232,6 +232,248 @@ test('a confirmed number, a person without the right and an archived home are sa
   await expect(page.getByRole('link', { name: 'Add equipment' })).toHaveCount(0);
 });
 
+/** Another person of the household saves a change while the form is open. */
+async function otherSaves(
+  owner: TestPrincipal,
+  propertyId: string,
+  change:
+    | { readonly address: Partial<Record<'line1' | 'line2' | 'city', string>> }
+    | { readonly equipmentId: string; readonly type: 'model' | 'serial'; readonly value: string },
+): Promise<void> {
+  const { version } = await homeOf(owner, propertyId);
+  if ('address' in change) {
+    data(
+      await api(owner, 'POST', `/properties/${propertyId}/address`, {
+        expected_version: version,
+        address: { ...FIXTURE_ADDRESS, ...change.address },
+      }),
+      200,
+      'updatePropertyAddress',
+    );
+    return;
+  }
+  data(
+    await api(
+      owner,
+      'POST',
+      `/properties/${propertyId}/equipment/${change.equipmentId}/identification`,
+      { expected_version: version, identifier_type: change.type, value: change.value },
+    ),
+    200,
+    'identifyEquipment',
+  );
+}
+const numbersOf = async (owner: TestPrincipal, propertyId: string) =>
+  data<{ equipment: { identifiers: { model: string | null; serial: string | null } }[] }>(
+    await api(owner, 'GET', `/properties/${propertyId}/twin`),
+    200,
+    'getPropertyTwin',
+  ).equipment[0]?.identifiers;
+
+test('equipment: a number someone else saved meanwhile is kept, and one both changed is asked about', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const equipmentId = await furnace(owner, propertyId);
+  const url = `/property/equipment/${equipmentId}/edit?property=${propertyId}`;
+  const model = page.getByLabel('Model number');
+  const serial = page.getByLabel('Serial number');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  const meanwhile = page.getByTestId('changed-meanwhile');
+
+  // the other person changes the number this person did not touch: it is shown and stays theirs
+  await page.goto(url);
+  await model.fill('FX-MINE');
+  await otherSaves(owner, propertyId, { equipmentId, type: 'serial', value: 'SN-OTHER' });
+  await save.click();
+  await expect(meanwhile).toContainText('The form now shows the saved value for: Serial number.');
+  await expect(page.locator('main [data-state="conflict"]')).toHaveCount(0);
+  await expect(serial).toHaveValue('SN-OTHER');
+  await expect(model).toHaveValue('FX-MINE');
+  await save.click();
+  await expect(page).toHaveURL(new RegExp(`/property/equipment/${equipmentId}\\?property=`));
+  expect(await numbersOf(owner, propertyId)).toEqual({ model: 'FX-MINE', serial: 'SN-OTHER' });
+
+  // both change the same number: nothing is sent before the person has chosen
+  await page.goto(url);
+  await model.fill('FX-MINE-2');
+  await otherSaves(owner, propertyId, { equipmentId, type: 'model', value: 'FX-OTHER-2' });
+  await save.click();
+  const choice = page.getByRole('group', { name: 'Model number' });
+  await expect(choice).toContainText('Someone else saved: FX-OTHER-2');
+  await expect(meanwhile).toContainText('You both changed: Model number.');
+  await checkAccessibility();
+  await expect(model).toHaveValue('FX-MINE-2');
+  await save.click();
+  expect(await numbersOf(owner, propertyId)).toMatchObject({ model: 'FX-OTHER-2' });
+  await choice.getByRole('button', { name: 'Use the saved one' }).click();
+  await expect(model).toHaveValue('FX-OTHER-2');
+  await expect(model).toBeFocused();
+  await expect(choice).toHaveCount(0);
+  await save.click();
+  await expect(page.getByText('Nothing has changed yet.')).toBeVisible();
+
+  // and with "Keep mine" the typed number is sent, now over the change the person has seen
+  await model.fill('FX-MINE-3');
+  await otherSaves(owner, propertyId, { equipmentId, type: 'model', value: 'FX-OTHER-3' });
+  await save.click();
+  await choice.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(model).toBeFocused();
+  await save.click();
+  await expect(page).toHaveURL(new RegExp(`/property/equipment/${equipmentId}\\?property=`));
+  expect(await numbersOf(owner, propertyId)).toEqual({ model: 'FX-MINE-3', serial: 'SN-OTHER' });
+});
+
+test('address: a part someone else saved meanwhile is kept, and one both changed is asked about', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const url = `/property/address?property=${propertyId}`;
+  const unit = page.getByLabel('Unit (optional)');
+  const save = page.getByRole('button', { name: 'Save the address' });
+
+  await page.goto(url);
+  await unit.fill('Unit 7');
+  await otherSaves(owner, propertyId, { address: { line1: '5 Other Lane' } });
+  await save.click();
+  await expect(page.getByTestId('changed-meanwhile')).toContainText(
+    'The form now shows the saved value for: Street address.',
+  );
+  await expect(street(page)).toHaveValue('5 Other Lane');
+  await expect(unit).toHaveValue('Unit 7');
+  await save.click();
+  await expect(page.getByTestId('address-saved')).toContainText('5 Other Lane, Unit 7');
+  expect(await homeOf(owner, propertyId)).toMatchObject({
+    address: { line1: '5 Other Lane', line2: 'Unit 7' },
+  });
+
+  await page.goto(url);
+  await street(page).fill('6 My Lane');
+  await otherSaves(owner, propertyId, { address: { line1: '7 Other Lane', line2: 'Unit 7' } });
+  await save.click();
+  const choice = page.getByRole('group', { name: 'Street address' });
+  await expect(choice).toContainText('Someone else saved: 7 Other Lane');
+  await checkAccessibility();
+  await expect(street(page)).toHaveValue('6 My Lane');
+  await save.click();
+  expect(await homeOf(owner, propertyId)).toMatchObject({ address: { line1: '7 Other Lane' } });
+  await choice.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(street(page)).toBeFocused();
+  await save.click();
+  await expect(page.getByTestId('address-saved')).toContainText('6 My Lane, Unit 7');
+});
+
+test('a later read of the home that fails keeps the form and what was typed; only a refusal takes it away', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const equipmentId = await furnace(owner, propertyId);
+  const answer = (status: number, code: string) =>
+    page.route(/\/properties\/[^/]+\/twin$/, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({
+            status,
+            headers: {
+              'access-control-allow-origin': WEB_ORIGIN,
+              'access-control-expose-headers': 'x-correlation-id',
+              'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c',
+            },
+            json: { error: { code, message: 'x', retryable: false, details: {} } },
+          })
+        : route.fallback(),
+    );
+  const model = page.getByLabel('Model number');
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await page.goto(`/property/equipment/${equipmentId}/edit?property=${propertyId}`);
+  await model.fill('FX-TYPED');
+  await otherSaves(owner, propertyId, { equipmentId, type: 'serial', value: 'SN-OTHER' });
+  await answer(503, 'DATABASE_UNAVAILABLE');
+  await save.click();
+  const notRead = page.getByTestId('not-read-again');
+  await expect(notRead).toContainText('What you typed is kept on this page.');
+  await expect(model).toHaveValue('FX-TYPED');
+  await checkAccessibility();
+
+  // trying again keeps it too, and the focus is not lost with the button
+  await page.unrouteAll();
+  await notRead.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  await expect(page.getByLabel('Serial number')).toHaveValue('SN-OTHER');
+  await expect(notRead).toHaveCount(0);
+  await expect(model).toHaveValue('FX-TYPED');
+
+  // the server says no: the home is not this person's to see any more
+  await otherSaves(owner, propertyId, { equipmentId, type: 'serial', value: 'SN-OTHER-2' });
+  await answer(404, 'PROPERTY_NOT_FOUND');
+  await save.click();
+  await expect(page.locator('main [data-state="not_found"]')).toBeVisible();
+  await expect(page.locator('main form')).toHaveCount(0);
+});
+
+test('one number saved and the other refused is said as it is, and Save stays off until the page changes', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const equipmentId = await furnace(owner, propertyId);
+  const sent: string[] = [];
+  let refuseSerial = true;
+  await page.route(/\/equipment\/[^/]+\/identification$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postData() ?? '';
+    sent.push(body);
+    if (!refuseSerial || !body.includes('"serial"')) return route.fallback();
+    return route.fulfill({
+      status: 403,
+      headers: {
+        'access-control-allow-origin': WEB_ORIGIN,
+        'access-control-expose-headers': 'x-correlation-id',
+        'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c',
+      },
+      json: {
+        error: { code: 'AUTHORIZATION_DENIED', message: 'x', retryable: false, details: {} },
+      },
+    });
+  });
+  await page.goto(`/property/equipment/${equipmentId}/edit?property=${propertyId}`);
+  await page.getByLabel('Model number').fill('FX-1');
+  await page.getByLabel('Serial number').fill('SN-1');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByTestId('partly-saved')).toHaveText(
+    'Model number saved. Serial number was not.',
+  );
+  expect(await numbersOf(owner, propertyId)).toEqual({ model: 'FX-1', serial: null });
+  expect(sent).toHaveLength(2);
+
+  // the next try sends the serial number only; the button stays off while the next page is awaited
+  refuseSerial = false;
+  let open = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  await page.route(/\/property\/equipment\/[^/]+\?.*_rsc=/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(async () => (await numbersOf(owner, propertyId))?.serial).toBe('SN-1');
+  await expect(page.locator('main form button[type="submit"]')).toBeDisabled();
+  expect(sent).toHaveLength(3);
+  open();
+  await expect(page).toHaveURL(new RegExp(`/property/equipment/${equipmentId}\\?property=`));
+  expect(sent).toHaveLength(3);
+});
+
 test('text at 200% on the smallest phone: both forms fit', async ({ page, signInAs }) => {
   const owner = await signInAs('homeowner');
   const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));

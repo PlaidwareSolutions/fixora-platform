@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { EMPTY_ADDRESS, addressFields, buildAddressPayload } from './address';
-import { changedIdentifiers, identifierEditErrors, identifiersOf } from './identifier-edit';
+import {
+  changedIdentifiers,
+  identifierEditErrors,
+  identifiersOf,
+  partlySaved,
+} from './identifier-edit';
 
 const recorded = identifiersOf({ model: 'FX-100', serial: null });
 
@@ -38,5 +43,35 @@ describe('the address a correction starts from', () => {
     };
     expect(buildAddressPayload(addressFields(address))).toEqual(address);
     expect(addressFields(null)).toEqual(EMPTY_ADDRESS);
+  });
+});
+
+describe('one number saved and the next not', () => {
+  const LABEL = { model: 'Model number', serial: 'Serial number' };
+  const api = (status: number) =>
+    ({
+      kind: 'api',
+      status,
+      code: 'X',
+      message: 'm',
+      retryable: false,
+      details: {},
+      correlationId: 'c',
+    }) as const;
+
+  it('says which is which; a lost answer is only not confirmed', () => {
+    expect(partlySaved(LABEL, ['model'], 'serial', api(422))).toBe(
+      'Model number saved. Serial number was not.',
+    );
+    for (const failure of [api(503), { kind: 'timeout', correlationId: 'c' } as const]) {
+      expect(partlySaved(LABEL, ['model'], 'serial', failure)).toBe(
+        'Model number saved. Serial number is not confirmed yet.',
+      );
+    }
+  });
+
+  it('says nothing when no other number was saved', () => {
+    expect(partlySaved(LABEL, [], 'model', api(422))).toBeUndefined();
+    expect(partlySaved(LABEL, ['model'], 'model', api(422))).toBeUndefined();
   });
 });
