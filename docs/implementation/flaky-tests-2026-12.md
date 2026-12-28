@@ -130,8 +130,14 @@ intercepts nothing; the next page of the new build removes it.
 
 **Fix:** the switched-off worker deletes the caches and unregisters on install. An unregistered worker
 answers no later page load, also while its takeover is held back (0 of 20 in the same measurement).
-A build file that an open old page asks for meanwhile can be put into the cache again; the takeover or
-the next page of the new build deletes it.
+
+**Remaining gap (not new):** an old page that is still open can fill the caches again after this
+clean-up: with public build files, and with the kept home summary (which holds the address) and service
+history, which the page itself writes (`keep()` in `lib/offline/kept-reads.ts`). Closing that page does
+not remove them. The next page load of the new build does, and signing out clears the kept summary and
+history (by reading, not tested here). If the person never returns, they stay on the device. The
+switched-off build also still keeps the summary and history when it shows those pages (by reading);
+a follow-up is to stop that.
 
 **Tests:** two unit cases; a browser case in which the page keeps asking during the takeover. The tests
 that register another script now wait until the app has registered its own on that load.

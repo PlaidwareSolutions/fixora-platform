@@ -96,7 +96,8 @@ self.addEventListener('activate', function (event) {
     (async function () {
       await deleteCaches();
       if (!ENABLED) {
-        // again: a page that was still open may have filled a cache or registered meanwhile
+        // again: a page that was still open may have registered or filled a cache meanwhile, with
+        // build files or with the kept home summary and service history (kept-reads.ts)
         await self.registration.unregister();
         return;
       }
