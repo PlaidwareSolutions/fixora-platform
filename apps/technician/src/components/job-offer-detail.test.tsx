@@ -132,6 +132,22 @@ describe('the offer detail states (FIX-TECH-003)', () => {
     expect(out).not.toMatch(/Accepted\./);
   });
 
+  it('while it checks it says so, keeps the button, and stays not final', () => {
+    const detail: Detail = {
+      phase: 'unconfirmed',
+      offer: offer(),
+      action: 'accept',
+      checking: true,
+    };
+    const out = html(detail);
+    expect(out).toContain('data-testid="checking"');
+    expect(out).toContain('not final');
+    expect(out).toMatch(/<button type="button">Check with Fixora/);
+    expect(out).not.toContain('disabled');
+    expect(announcementOf(detail)).toBe('Checking with Fixora.');
+    expect(html({ ...detail, checking: false })).not.toContain('data-testid="checking"');
+  });
+
   it('accepted shows the assignment as the server reveals it and nothing more', () => {
     const out = html({
       phase: 'settled',

@@ -272,6 +272,13 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<string[]> {
 
 const ALLOW_BOTH = { allowed_actions: ['RESCHEDULE', 'CANCEL'] };
 
+/** The stored send goes, as when another tab settled it. */
+async function dropStored(page: Page): Promise<void> {
+  await page.evaluate((key) => {
+    localStorage.removeItem(key);
+  }, INTENTS_KEY);
+}
+
 async function storedIntents(page: Page): Promise<unknown> {
   return page.evaluate((key) => {
     const raw = localStorage.getItem(key);
@@ -666,6 +673,50 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     expect(await storedIntents(page)).toHaveLength(1);
   });
 
+  test('checked twice once the stored send is gone: only the newest read is shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const reads: ((body: unknown) => Promise<void>)[] = [];
+    const holdRead: Handler = async (route) => {
+      const body = await new Promise((resolve) => {
+        reads.push(async (value) => {
+          resolve(value);
+          await page.waitForResponse((r) => r.request() === route.request());
+        });
+      });
+      return answer(route, 200, body);
+    };
+    let holding = false;
+    await mock(page, {
+      one: (route) =>
+        holding ? holdRead(route) : answer(route, 200, { data: read('SCHEDULED', ALLOW_BOTH) }),
+      cancel: (route) => route.abort('failed'),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('cancel').click();
+    await page.getByLabel('Another reason').check();
+    await page.getByTestId('send-cancel').click();
+    await expect(page.getByTestId('check')).toBeVisible();
+    // opened again, the page holds no copy of its own: the device's store is all there is
+    await page.reload();
+    await expect(page.getByTestId('check')).toBeVisible();
+    await dropStored(page);
+    holding = true;
+    await page.getByTestId('check').click();
+    await expect.poll(() => reads.length).toBe(1);
+    await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+    await page.getByTestId('check').click();
+    await expect.poll(() => reads.length).toBe(2);
+    await reads[1]?.({ data: read('CANCELLED') });
+    await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
+    await reads[0]?.({ data: read('SCHEDULED', ALLOW_BOTH) });
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('appointment-state')).toHaveText('Cancelled.');
+    await expect(page.getByTestId('cancel')).toHaveCount(0);
+  });
+
   test('refusals are read by code and claim no reason the code does not prove', async ({
     page,
     signInAs,
@@ -914,6 +965,52 @@ test.describe('the availability editor (OD-W4-11)', () => {
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(new Set(posts.map((p) => p.body)).size).toBe(1);
     expect(posts.length).toBeGreaterThanOrEqual(4);
+  });
+
+  test('checked twice once the stored save is gone: only the newest list is shown', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const reads: ((body: unknown) => Promise<void>)[] = [];
+    const holdRead: Handler = async (route) => {
+      const body = await new Promise((resolve) => {
+        reads.push(async (value) => {
+          resolve(value);
+          await page.waitForResponse((r) => r.request() === route.request());
+        });
+      });
+      return answer(route, 200, body);
+    };
+    let holding = false;
+    await mock(page, {
+      availabilityGet: (route) =>
+        holding ? holdRead(route) : answer(route, 200, heldAvailability(4, held)),
+      availabilitySet: (route) => route.abort('failed'),
+    });
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('check')).toBeVisible();
+    // opened again, the page holds no copy of its own: the device's store is all there is
+    await page.reload();
+    await expect(page.getByTestId('check')).toBeVisible();
+    await dropStored(page);
+    holding = true;
+    await page.getByTestId('check').click();
+    await expect.poll(() => reads.length).toBe(1);
+    await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+    await page.getByTestId('check').click();
+    await expect.poll(() => reads.length).toBe(2);
+    await reads[1]?.(heldAvailability(6, []));
+    await expect(page.getByTestId('add-window')).toBeVisible();
+    await expect(page.getByTestId('held-window')).toHaveCount(0);
+    await reads[0]?.(heldAvailability(4, held));
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId('held-window')).toHaveCount(0);
+    await expect(page.getByLabel('Window 1 starts (UTC)')).toHaveCount(0);
   });
 
   test('a half-filled row is not sent; a refusal reads neutrally and keeps what was typed; a conflict loads the server list', async ({

@@ -172,6 +172,34 @@ test.describe('the visits beside a slow or failing job list', () => {
     await expect(page.getByTestId('time-choices')).toBeVisible();
   });
 
+  test('while the job list is still being read a refresh does not ask for it a second time', async ({
+    page,
+  }) => {
+    await signIn(page, visit.technician.token);
+    const release: (() => void)[] = [];
+    await page.route(JOBS, async (route) => {
+      await new Promise<void>((resolve) => {
+        release.push(resolve);
+      });
+      await route.continue();
+    });
+    await page.goto('/schedule');
+    await expect(page.getByTestId('open-appointment')).toBeVisible();
+    expect(release).toHaveLength(1);
+    const again = page.waitForResponse((r) => r.url().includes('/technician/appointments'));
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await again;
+    await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    await page.waitForTimeout(300);
+    expect(release).toHaveLength(1);
+    release[0]?.();
+    await expect(page.locator('main')).toContainText('Plumbing');
+    // once it answered, a refresh asks for it again
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => release.length).toBe(2);
+    release[1]?.();
+  });
+
   test('a job list that never answered: the visits stand in UTC and the page says why', async ({
     page,
   }) => {

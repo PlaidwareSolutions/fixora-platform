@@ -482,13 +482,17 @@ export function AvailabilityEditor({
 
   useEffect(() => {
     live.current = true;
+    // read through a function: `live` changes while a read is awaited, which narrowing cannot see
+    // `live` is shared by every load: an earlier load's late answer is not this one's
+    let mine = true;
+    const isLive = (): boolean => mine && live.current;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
         () => loadAvailability(api, technicianId, correlationId),
         isExpiredAnswer,
       );
-      if (!live.current) return;
+      if (!isLive()) return;
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
@@ -510,6 +514,7 @@ export function AvailabilityEditor({
       }
     })();
     return () => {
+      mine = false;
       live.current = false;
     };
   }, [api, session, reporter, technicianId, ownerId, attempt, show, store, adopt]);

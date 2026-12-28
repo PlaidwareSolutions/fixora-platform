@@ -699,6 +699,213 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(await storedIntents(page)).toEqual([]);
   });
 
+  /** An offer whose acceptance got no answer; every later offer read waits until it is released. */
+  async function unanswered(page: Page, assignmentRead?: (route: Route) => Promise<void>) {
+    let holding = false;
+    const reads: ((state: string) => void)[] = [];
+    await mockDetail(page, {
+      read: async (route) => {
+        if (!holding) return answer(route, 200, { data: offer() });
+        const state = await new Promise<string>((resolve) => {
+          reads.push(resolve);
+        });
+        return answer(route, 200, { data: offer(state) });
+      },
+      accept: (route) => route.abort('failed'),
+      ...(assignmentRead === undefined ? {} : { assignment: assignmentRead }),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    const check = page.getByRole('button', { name: 'Check with Fixora' });
+    await expect(check).toBeVisible();
+    // opened again, the page holds no copy of its own: the device's store is all there is
+    await page.reload();
+    await expect(check).toBeVisible();
+    holding = true;
+    return { reads, check };
+  }
+  /** The stored response goes, as when another tab settled it. */
+  const dropStored = (page: Page) =>
+    page.evaluate((key) => {
+      localStorage.removeItem(key);
+    }, INTENTS_KEY);
+
+  for (const held of ['offer', 'assignment'] as const) {
+    test(`checked twice once the stored response is gone: only the newest read is shown (the older one waits for its ${held})`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      let release = (): void => undefined;
+      let asked = 0;
+      const { reads, check } = await unanswered(page, async (route) => {
+        asked += 1;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return answer(route, 200, { data: assignment() });
+      });
+      await dropStored(page);
+      await check.click();
+      await expect.poll(() => reads.length).toBe(1);
+      if (held === 'assignment') {
+        reads[0]?.('ACCEPTED');
+        await expect.poll(() => asked).toBe(1);
+      }
+      await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+      await check.click();
+      await expect.poll(() => reads.length).toBe(2);
+      reads[1]?.('WITHDRAWN');
+      const newest = page.locator('[data-state="withdrawn"]');
+      await expect(newest).toBeVisible();
+      if (held === 'assignment') release();
+      else reads[0]?.('OFFERED');
+      await page.waitForTimeout(500);
+      await expect(newest).toBeVisible();
+      await expect(page.getByTestId('accept')).toHaveCount(0);
+      await expect(page.getByTestId('assignment')).toHaveCount(0);
+    });
+  }
+
+  /** An unconfirmed acceptance; from `up` on the server takes the response. */
+  async function lostAcceptance(page: Page, read?: (route: Route) => Promise<void>) {
+    const world = { up: false };
+    const posts = recordPosts(page);
+    await mockDetail(page, {
+      ...(read === undefined ? {} : { read }),
+      accept: (route) => (world.up ? answer(route, 200, accepted()) : route.abort('failed')),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    const check = page.getByRole('button', { name: 'Check with Fixora' });
+    await expect(check).toBeVisible();
+    const before = posts.length;
+    return { world, posts, check, sentSince: () => posts.length - before };
+  }
+
+  test('a check that fails can be tapped again and then works', async ({ page, signInAs }) => {
+    await signInAs('homeowner');
+    let failing = false;
+    let failed = 0;
+    const { world, posts, check, sentSince } = await lostAcceptance(page, (route) => {
+      if (!failing) return answer(route, 200, { data: offer() });
+      failed += 1;
+      return answer(route, 503, error('DATABASE_UNAVAILABLE'));
+    });
+    failing = true;
+    await check.click();
+    await expect.poll(() => failed).toBe(1);
+    await expect(page.getByTestId('checking')).toHaveCount(0);
+    await expect(page.getByTestId('live-region')).toContainText('could not confirm');
+    expect(sentSince()).toBe(0);
+    failing = false;
+    world.up = true;
+    await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+    await check.click();
+    await expect(page.getByTestId('assignment')).toBeVisible();
+    expect(sentSince()).toBe(1);
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+  });
+
+  for (const stalled of ['offer', 'person'] as const) {
+    test(`the headers of a check's ${stalled} read arrive and its body stalls: the next check works, and the late body changes and sends nothing`, async ({
+      page,
+      signInAs,
+      checkAccessibility,
+    }) => {
+      await signInAs('homeowner');
+      const path =
+        stalled === 'offer' ? `/technician/job-offers/${OFFER}` : '/me/organization-memberships';
+      // a mocked route cannot hold back a body alone, so the page's own fetch does
+      await page.addInitScript((end) => {
+        const real = window.fetch.bind(window);
+        const held: ((body: string) => void)[] = [];
+        const world = window as unknown as { stall: boolean; held: typeof held };
+        world.stall = false;
+        world.held = held;
+        window.fetch = (input, init) => {
+          const url = input instanceof Request ? input.url : input.toString();
+          if (!world.stall || !url.endsWith(end)) return real(input, init);
+          const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+              held.push((text) => {
+                controller.enqueue(new TextEncoder().encode(text));
+                controller.close();
+              });
+            },
+          });
+          return Promise.resolve(
+            new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }),
+          );
+        };
+      }, path);
+      const { world, posts, check, sentSince } = await lostAcceptance(page);
+      const stall = (on: boolean) =>
+        page.evaluate((value) => {
+          (window as unknown as { stall: boolean }).stall = value;
+        }, on);
+      const waiting = () =>
+        page.evaluate(() => (window as unknown as { held: unknown[] }).held.length);
+      await stall(true);
+      await check.click();
+      await expect.poll(waiting).toBe(1);
+      await expect(page.getByTestId('checking')).toContainText('Checking with Fixora');
+      await expect(page.getByTestId('live-region')).toHaveText('Checking with Fixora.');
+      await expect(check).toBeEnabled();
+      await checkAccessibility();
+      await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+      expect(sentSince()).toBe(0);
+      await stall(false);
+      world.up = true;
+      await check.click();
+      await expect(page.getByTestId('assignment')).toBeVisible();
+      expect(sentSince()).toBe(1);
+      await page.evaluate(
+        (body) => {
+          (window as unknown as { held: ((text: string) => void)[] }).held[0]?.(body);
+        },
+        JSON.stringify(
+          stalled === 'offer' ? { data: offer() } : { data: { user_id: USER, memberships: [] } },
+        ),
+      );
+      await page.waitForTimeout(500);
+      await expect(page.getByTestId('assignment')).toBeVisible();
+      expect(sentSince()).toBe(1);
+      expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+      expect(await storedIntents(page)).toEqual([]);
+    });
+  }
+
+  test('two checks both told the offer is open send the response once', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let holding = false;
+    const reads: (() => void)[] = [];
+    const { world, check, sentSince } = await lostAcceptance(page, async (route) => {
+      if (holding) {
+        await new Promise<void>((resolve) => {
+          reads.push(resolve);
+        });
+      }
+      return answer(route, 200, { data: offer() });
+    });
+    holding = true;
+    world.up = true;
+    await check.click();
+    await expect.poll(() => reads.length).toBe(1);
+    await page.waitForTimeout(600); // past the guard that holds the second half of a double tap
+    await check.click();
+    await expect.poll(() => reads.length).toBe(2);
+    reads[0]?.();
+    await page.waitForTimeout(300);
+    expect(sentSince()).toBe(0); // the older one sends nothing
+    reads[1]?.();
+    await expect(page.getByTestId('assignment')).toBeVisible();
+    expect(sentSince()).toBe(1);
+  });
+
   test('the inbox links an open offer to its detail', async ({ page, signInAs }) => {
     await signInAs('homeowner');
     await page.route(`${API_ORIGIN}/api/v1/me/organization-memberships`, (route) =>

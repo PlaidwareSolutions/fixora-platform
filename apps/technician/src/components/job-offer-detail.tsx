@@ -24,6 +24,7 @@ import {
 } from '../lib/offer-actions';
 import { closedCopy, phaseOf } from '../lib/offers';
 import { routeOfferResponse } from '../lib/offline-taps';
+import { createOpenings } from '../lib/openings';
 import { loadOwner, ownerAllows } from '../lib/owner';
 import {
   type IntentStore,
@@ -66,6 +67,8 @@ export type Detail =
       readonly action: OfferAction;
       /** Shown from a stored response on opening (review MAJOR-1): it does not take focus. */
       readonly initial?: boolean;
+      /** "Check with Fixora" is reading; the button stays usable, so a read that hangs can be left. */
+      readonly checking?: boolean;
     }
   | {
       readonly phase: 'settled';
@@ -335,6 +338,7 @@ export function announcementOf(detail: Detail): string {
         ? 'Sending your acceptance. It is not confirmed yet.'
         : 'Sending your decline. It is not confirmed yet.';
     case 'unconfirmed':
+      if (detail.checking === true) return 'Checking with Fixora.';
       return detail.action === 'accept'
         ? 'We could not confirm your acceptance. It is not final.'
         : 'We could not confirm your decline. It is not final.';
@@ -472,6 +476,11 @@ function DetailContent({
                 out; this cannot create a second{' '}
                 {detail.action === 'accept' ? 'assignment' : 'response'}.
               </p>
+              {detail.checking === true ? (
+                <p data-testid="checking">
+                  Checking with Fixora. If this takes long, you can check again.
+                </p>
+              ) : null}
               <p>
                 <button type="button" onClick={handlers.check}>
                   Check with Fixora
@@ -579,6 +588,10 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
   const [store] = useState<IntentStore>(() => deviceIntentStore());
   const live = useRef(true);
   const sendingRef = useRef(false);
+  /** The POST itself is on its way: from here on no newer turn may take over. */
+  const postingRef = useRef(false);
+  /** Each check and each send is one turn; only the newest may change anything or send. */
+  const [turns] = useState(createOpenings);
   const offerRef = useRef<DetailOffer | undefined>(undefined);
   /** FIX-TECH-OWNER-BIND: the signed-in person as the server names them; the owner of the stored response. */
   const ownerRef = useRef<string | undefined>(undefined);
@@ -599,6 +612,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
     async (offer: DetailOffer, action: OfferAction, intent: PendingIntent) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
+      const newest = turns.open();
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out;
         // anyone else (or no answer) and nothing is sent
@@ -609,6 +623,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           createCorrelation().correlationId,
           {
             failed: (failure) => {
+              if (!newest()) return;
               show({
                 phase: 'error',
                 state: classifyFailure(failure),
@@ -616,6 +631,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
               });
             },
             other: (ownerId) => {
+              if (!newest()) return;
               ownerRef.current = ownerId;
               show({ phase: 'loading' });
               setAttempt((n) => n + 1);
@@ -623,6 +639,9 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           },
         );
         if (gate === undefined) return;
+        // a newer check took over while the person was read: that one sends, or nobody does
+        if (!newest()) return;
+        postingRef.current = true;
         show({ phase: 'sending', offer, action });
         let settled =
           action === 'accept'
@@ -651,24 +670,30 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         if (settled.kind === 'unconfirmed') show({ phase: 'unconfirmed', offer, action });
         else show({ phase: 'settled', offer, settled });
       } finally {
-        sendingRef.current = false;
+        // a turn that was taken over holds neither: they are the newer turn's
+        if (newest()) {
+          sendingRef.current = false;
+          postingRef.current = false;
+        }
       }
     },
-    [api, bound, reporter, show, store],
+    [api, bound, reporter, show, store, turns],
   );
 
   // first load: read the offer, then reconcile a stored intent against it (D6.4)
   useEffect(() => {
     live.current = true;
     // read through a function: `live` changes while a read is awaited, which narrowing cannot see
-    const isLive = (): boolean => live.current;
+    // `live` is shared by every load: an earlier load's late answer is not this one's
+    let mine = true;
+    const isLive = (): boolean => mine && live.current;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
         () => loadOffer(api, offerId, correlationId),
         isExpiredAnswer,
       );
-      if (!live.current) return;
+      if (!isLive()) return;
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
@@ -715,16 +740,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       } else if (offer.state === 'ACCEPTED') {
         // accepted already (this tab's earlier answer or the person's other device): the assignment
         // as the server reveals it, or the plain state when it cannot be read
-        show({
-          phase: 'settled',
-          offer,
-          settled: await settleAcceptedRead(api, offer, correlationId),
-        });
+        const settled = await settleAcceptedRead(api, offer, correlationId);
+        if (isLive()) show({ phase: 'settled', offer, settled });
       } else {
         show({ phase: 'settled', offer, settled: settleState(offer.state) });
       }
     })();
     return () => {
+      mine = false;
       live.current = false;
     };
   }, [api, session, reporter, offerId, attempt, run, show, store]);
@@ -798,11 +821,19 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       if (offer !== undefined) show({ phase: 'ready', offer, confirmingDecline: false });
     },
     // "Check with Fixora": the offer is read again first; the stored response is sent with the SAME
-    // key only if the server still offers it (review MAJOR-1), else the server's state is shown
+    // key only if the server still offers it (review MAJOR-1), else the server's state is shown.
+    // The newest tap wins: a read may hang without end, so an older check is left where it is and
+    // its answer, whenever it comes, changes and sends nothing
     check: () => {
+      if (postingRef.current) return;
+      const newest = turns.open();
+      sendingRef.current = false; // a send that had not left yet is taken over
+      if (live.current) {
+        setDetail((held) => (held.phase === 'unconfirmed' ? { ...held, checking: true } : held));
+      }
       const offer = offerRef.current;
       const stored = offer === undefined ? undefined : store.get(offer.id, ownerRef.current);
-      if (offer === undefined || stored === undefined || sendingRef.current) {
+      if (offer === undefined || stored === undefined) {
         setAttempt((n) => n + 1);
         return;
       }
@@ -810,6 +841,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
         // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
         if (!bound.current()) return;
+        if (!newest()) return; // a newer check has taken over
         if (!again.ok) {
           // nothing was sent; the stored response stays for the next tap
           show({ phase: 'unconfirmed', offer, action: stored.action });
@@ -825,11 +857,12 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         if (step.kind === 'confirm_declined') {
           show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
         } else if (step.kind === 'confirm_accepted') {
-          show({
-            phase: 'settled',
-            offer: again.data,
-            settled: await settleAcceptedRead(api, again.data, createCorrelation().correlationId),
-          });
+          const settled = await settleAcceptedRead(
+            api,
+            again.data,
+            createCorrelation().correlationId,
+          );
+          if (newest()) show({ phase: 'settled', offer: again.data, settled });
         } else if (again.data.state === 'OFFERED') {
           show({ phase: 'ready', offer: again.data, confirmingDecline: false });
         } else {
