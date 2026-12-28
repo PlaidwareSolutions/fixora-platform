@@ -27,7 +27,7 @@ export const WORK_ORDER_STATES = Object.freeze([
 export type WorkOrderState = (typeof WORK_ORDER_STATES)[number];
 
 /**
- * Whether work had started (G-FUL-002-1 step 2, migration `0164`), kept also after `CANCELLED`. The
+ * Whether work had started (G-FUL-002-1 step 2, migration `0163`), kept also after `CANCELLED`. The
  * database sets it from the state; no command writes it. `NOT_KNOWN`: a work order that was cancelled
  * before the fact was kept and does not tell. A decision about money reads everything except
  * `NOT_STARTED` as started.

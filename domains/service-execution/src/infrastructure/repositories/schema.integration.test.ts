@@ -259,7 +259,7 @@ describe('FIX-SVC-001 AC-1, AC-2, AC-4: the service schema', () => {
         'technician_id',
         'state',
         'state_changed_at',
-        // G-FUL-002-1 step 2 (migration 0164): kept by the database, also after CANCELLED
+        // G-FUL-002-1 step 2 (migration 0163): kept by the database, also after CANCELLED
         'work_start',
         'version',
         'created_at',

@@ -10,7 +10,7 @@ import { createWorkOrder, refusal, useTestDatabase } from './service.test-suppor
 import { workOrderRepository as repo } from './work-order-repository.js';
 
 /**
- * G-FUL-002-1 step 2 (migration `0164`): whether work had started is kept by the database, also after
+ * G-FUL-002-1 step 2 (migration `0163`): whether work had started is kept by the database, also after
  * the work order is `CANCELLED`, so nobody can later take a started job for one that never began.
  */
 
@@ -103,7 +103,7 @@ describe('G-FUL-002-1 step 2: whether work had started', () => {
   test('the rows from before the migration: known from the state or from recorded work, else NOT_KNOWN', async () => {
     const sql = readFileSync(
       new URL(
-        '../../../../../platform/database/migrations/0164_service-work-start.sql',
+        '../../../../../platform/database/migrations/0163_service-work-start.sql',
         import.meta.url,
       ),
       'utf8',
