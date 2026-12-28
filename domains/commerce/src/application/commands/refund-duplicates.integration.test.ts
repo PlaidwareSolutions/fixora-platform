@@ -31,6 +31,7 @@ import {
   appRejection,
   useTestDatabase,
 } from '../../infrastructure/repositories/commerce.test-support.js';
+import { COMMERCE_SYSTEM_ACTORS } from './actors.js';
 import {
   type Job,
   type World,
@@ -488,10 +489,10 @@ describe('one refund, not two: news about the first one while a second one waits
     await report(first, 'CONFIRMED');
     await lookedAt(first);
     await notSent(second, before);
-    const audited = await rows(
-      `SELECT actor_type, after_summary FROM platform.audit_events
-        WHERE resource_id = $1 AND action = 'payment.refund.not-sent'`,
-      [first.paymentId],
+    const audited = (
+      await readAuditEvents(db(), { actorId: COMMERCE_SYSTEM_ACTORS['commerce.provider-answer'] })
+    ).filter(
+      (row) => row.resource_id === first.paymentId && row.action === 'payment.refund.not-sent',
     );
     expect(audited).toMatchObject([
       {
