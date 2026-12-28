@@ -115,7 +115,7 @@ test.describe.serial('FIX-VS-012 a partner outage does not reach a homeowner', (
     );
   const openItems = async (): Promise<readonly Item[]> =>
     data<{ items: Item[] }>(
-      await api(staff, 'GET', '/manage/integrations/attention-items?limit=100'),
+      await api(staff, 'GET', '/manage/integrations/attention-items'),
       200,
       'listAttentionItems',
     ).items;
@@ -152,7 +152,7 @@ test.describe.serial('FIX-VS-012 a partner outage does not reach a homeowner', (
         await expect(home.getByTestId('appointment')).toHaveAttribute('data-outcome', outcome);
         seen.push(outcome);
       };
-      await look('confirmed');
+      await look('scheduled');
       for (const step of ['en-route', 'arrived'] as const) {
         data(
           await api(
@@ -164,7 +164,7 @@ test.describe.serial('FIX-VS-012 a partner outage does not reach a homeowner', (
           200,
           step,
         );
-        await look(step);
+        await look(step === 'en-route' ? 'enroute' : 'arrived');
       }
     } finally {
       await home.context().close();
@@ -205,7 +205,7 @@ test.describe.serial('FIX-VS-012 a partner outage does not reach a homeowner', (
     await confirm('create-partner', 'The partner was created');
     partnerId =
       data<{ items: { id: string; partner_key: string }[] }>(
-        await api(staff, 'GET', '/manage/partners?limit=100'),
+        await api(staff, 'GET', '/manage/partners'),
         200,
         'listPartners',
       ).items.find((p) => p.partner_key === PARTNER)?.id ?? '';
@@ -216,7 +216,7 @@ test.describe.serial('FIX-VS-012 a partner outage does not reach a homeowner', (
     await expect(state()).toHaveText('Draft');
     integrationId =
       data<{ items: { id: string; partner_id: string }[] }>(
-        await api(staff, 'GET', '/manage/integrations?limit=100'),
+        await api(staff, 'GET', '/manage/integrations'),
         200,
         'listIntegrations',
       ).items.find((i) => i.partner_id === partnerId)?.id ?? '';
@@ -264,8 +264,8 @@ test.describe.serial('FIX-VS-012 a partner outage does not reach a homeowner', (
 
     healthy = await visit(browser);
     expect(healthy).toEqual({
-      seen: ['confirmed', 'en-route', 'arrived'],
-      request: ['ASSIGNED', expect.any(Number)],
+      seen: ['scheduled', 'enroute', 'arrived'],
+      request: ['SCHEDULED', expect.any(Number)],
       appointment: ['ARRIVED', expect.any(Number)],
     });
   });

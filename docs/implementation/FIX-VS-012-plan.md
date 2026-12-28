@@ -132,4 +132,6 @@ Tests and test support only. No production code, route, table, event, configurat
 
 **A fact shown by the first worker test.** The deployed worker composes no partner, so a waiting delivery stays waiting: not attempted, not failed, not lost. It goes out once a lane with a partner runs.
 
+**Broken by hand, each caught:** the item for a person is not raised (worker and browser test); one of the six jobs is not on the worker's schedule (worker test).
+
 **Rollback:** revert; only tests and this document change.
