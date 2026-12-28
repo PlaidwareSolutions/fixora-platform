@@ -18,6 +18,7 @@ import { useComplaintList } from '../../lib/complaints/use-complaint-data';
 import { readableCode } from '../../lib/words';
 import { useDraft } from '../../lib/review/use-draft';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { OpenedRecord, type OpenedNow, openedNow } from '../claims/opened-record';
 import { ClaimCommand } from '../claims/claim-forms';
 import { ClaimNotice } from '../claims/claim-notice';
 import { QueueWaiting, useWaitingQueue } from '../queues/waiting-in-queue';
@@ -77,7 +78,7 @@ function OpenComplaintForm({
   readonly onOpened: (workOrderId: string) => void;
 }) {
   const deps = useClaimDeps();
-  const [opened, setOpened] = useState<string | undefined>(undefined);
+  const [opened, setOpened] = useState<OpenedNow | undefined>(undefined);
   const [workOrder, setWorkOrder] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-work-order`);
   const [subject, setSubject] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-subject`);
   const [category, setCategory] = useDraft(`${COMPLAINT_LIST_SCOPE}:open-category`);
@@ -95,21 +96,20 @@ function OpenComplaintForm({
       <h2 id="open-complaint-title">Open a complaint</h2>
       {notice === undefined ? null : <ClaimNotice refusal={notice} />}
       {opened === undefined ? null : (
-        <p className="way-on" data-testid="opened-complaint">
-          <Link href={`/ops/complaints/${encodeURIComponent(opened)}`}>
-            Open the new complaint {shortRef(opened)}
-          </Link>
-        </p>
+        <OpenedRecord noun="complaint" path="/ops/complaints" opened={opened} />
       )}
       <ClaimCommand
         context={{
           onDone: () => undefined,
-          onRefetch: () => undefined,
+          onRefetch: () => {
+            onOpened(wo);
+          },
           onBlock,
           onNotice: setNotice,
         }}
         reports={COMPLAINT_REPORTS}
         id="complaint-open"
+        readBack
         reportAs="open_complaint"
         title="Open a complaint on a work order"
         statement="This opens a complaint about the job, the technician on it or the contractor on it, with the category code you typed, which must be on the approved list of complaint categories in force; Fixora refuses any other code. No text or party is taken. No block, suspension, eligibility effect, payout hold or notification follows (the placeholder rule)."
@@ -122,13 +122,20 @@ function OpenComplaintForm({
               })
             : openComplaint(deps, wo, kind, code)
         }
-        done={(data) => {
-          setWorkOrder('');
-          setSubject('');
-          setCategory('');
+        done={(answer) => {
+          const next = openedNow(answer.record.complaint_id, answer, COMPLAINT_STATUS, [
+            'RESOLVED',
+            'CLOSED',
+          ]);
+          // closed since: what was typed stays, so confirming again opens a new one
+          if (next.earlier?.ended !== true) {
+            setWorkOrder('');
+            setSubject('');
+            setCategory('');
+          }
           // a link, not a redirect: the person moves when they choose (no programmatic navigation)
-          setOpened(data.complaint_id);
-          onOpened(data.work_order_id);
+          setOpened(next);
+          onOpened(answer.record.work_order_id);
           return 'The complaint is open.';
         }}
       >

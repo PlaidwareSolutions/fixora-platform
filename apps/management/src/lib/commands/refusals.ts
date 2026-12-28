@@ -39,6 +39,10 @@ export interface Refusal<Id extends string = BaseRefusalId> {
   readonly effect: RefusalEffect;
   /** The support reference: the correlation identifier of the call. */
   readonly reference: string;
+  /** An earlier press had no clear answer: "nothing was changed" is not said alone (`withEarlier`). */
+  readonly earlierUnknown?: true;
+  /** Why, in plain words from a closed set of `details`; no server prose. */
+  readonly because?: string;
 }
 
 export interface Mapped<Id extends string> {
