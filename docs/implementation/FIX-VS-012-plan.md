@@ -116,3 +116,20 @@ Every job run is held to its exact summary (`acknowledged`, `retrying`, `failed_
 | m-8: "nothing written" compared a few counts | A hash of every row of every Ecosystem table |
 
 **Not done here, still open for Part 2:** the partner adapter composed in `fixora-worker` by configuration; the Management browser and Staging run; the jobs on the worker's schedule; the forced outage during a homeowner journey on Staging. The requirement is IN PROGRESS, not DONE.
+
+### Part 2a, the repository half of Part 2 (2026-12-28)
+
+Tests and test support only. No production code, route, table, event, configuration or price changed. **The requirement stays IN PROGRESS.**
+
+| Section 5 asks for | Built here | Still open |
+| --- | --- | --- |
+| The Management browser, no mocked server | `tests/e2e/src/specs/vs-012-partner-outage.spec.ts`: the built Management app, its own server, the real API composition and PostgreSQL. Staff do every step on the partner page: partner, integration, endpoint (a private address is refused first), credential reference, test, entitlement, activation, test delivery | The same on Staging, behind the real sign-in and Cloudflare Access |
+| The partner down while a homeowner's journey runs | The same file. One delivery and one health check are kept waiting inside the partner. Meanwhile a visit is booked, offered, accepted, scheduled, and followed by the homeowner on the real screen up to the technician's arrival. It ends exactly like the visit made with the partner healthy | The journey on Staging |
+| Failed deliveries end in a recorded manual resolution | The delivery fails for good after its attempts. A person finds the item on the page and resolves it with a code. It is not sent again, and the integration does not move by itself | The run record on Staging |
+| The jobs on the worker's schedule | `apps/worker/src/ecosystem-schedule.integration.test.ts`: the deployed worker with its real intervals runs all six jobs; two lanes side by side send each delivery once, and raise one item each for the delivery and the health check | A partner composed in the deployed worker: a plan of its own |
+
+**Stand-ins.** The partner is the scripted one (OD-W10-03 A), inside the API composition, with the worker's own consumers and jobs on a real scheduler. Only the timings are shorter: rounds of 300 ms and three attempts. The sign-in provider's backend is the stand-in every browser test uses. No network call leaves the machine.
+
+**A fact shown by the first worker test.** The deployed worker composes no partner, so a waiting delivery stays waiting: not attempted, not failed, not lost. It goes out once a lane with a partner runs.
+
+**Rollback:** revert; only tests and this document change.

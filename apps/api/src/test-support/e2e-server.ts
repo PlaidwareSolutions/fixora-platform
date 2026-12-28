@@ -63,7 +63,6 @@ import {
   composeEngagementApplication,
   createEngagementContactFactsAdapter,
 } from '../composition/engagement.js';
-import { composeEcosystemApplication } from '@fixora/domain-ecosystem/application';
 import { createSupplyApplication } from '@fixora/domain-marketplace-supply/application';
 import {
   PROPERTY_CREATED_CONSUMER,
@@ -178,6 +177,7 @@ import { SUPPLY_POLICY_DEFINITIONS } from '../supply-policy-definitions.js';
 import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 import { assertLocalTestRun } from './e2e-guard.js';
+import { createE2ePartner } from './e2e-partner.js';
 import { E2E_ENTRY_CLIENT_KEY, createE2ePayments } from './e2e-payments.js';
 import { SAMPLE_MINIMUM_PRICE, SAMPLE_MINIMUM_PRICE_REASON } from './minimum-price.js';
 
@@ -611,6 +611,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   // history and the technician-confirmed facts), switched through `POST /home/consumers` (off by
   // default: no earlier spec's completed job reaches the home's history)
   const homeLearning = createHomeLearning({ database, outbox, logger });
+  // FIX-VS-012 Part 2a: the scripted partner and the worker's integration lane over it, switched
+  // through `POST /partner/lane` (off by default: no earlier spec's event becomes a delivery)
+  const partner = createE2ePartner({ database, outbox, logger });
   const dispatcher = createOutboxDispatcher({
     database,
     logger,
@@ -621,6 +624,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           ...fulfillmentConsumers,
           ...serviceConsumers,
           ...engagementConsumers,
+          ...partner.consumers(),
         ]) {
           if (consumer.eventType !== event.event_type) continue;
           if (!consumer.versions.includes(event.event_version)) continue;
@@ -1049,10 +1053,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           },
           // FIX-ENG-002: the Engagement routes over the real application, as the bootstrap
           engagement: { application: engagementApplication },
-          // FIX-ECO-002: the Ecosystem staff routes, as the bootstrap (no partner adapter)
-          ecosystem: {
-            application: composeEcosystemApplication({ database, logger, outbox }),
-          },
+          // FIX-ECO-002: the Ecosystem staff routes; FIX-VS-012 Part 2a: over the scripted partner
+          ecosystem: { application: partner.application },
           // FIX-PLAT-009: the staff reads of platform records, on the request pool, as the bootstrap
           platformRecords: { reads: createPlatformRecordReads({ database }) },
           // FIX-PLAT-010: the feature flag administration, as the bootstrap (no flag declared)
@@ -1920,6 +1922,27 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, 200, { outcomes: await homeLearning.runRedeliveries() });
           return;
         }
+        // FIX-VS-012 Part 2a: the scripted partner up, holding or down; the lane on or off; and what
+        // the partner was sent
+        if (request.method === 'POST' && url.pathname === '/partner/mode') {
+          const body = (await readJson(request)) as { mode?: unknown };
+          send(response, partner.setMode(body.mode) ? 204 : 400, {});
+          return;
+        }
+        if (request.method === 'POST' && url.pathname === '/partner/lane') {
+          const body = (await readJson(request)) as { on?: unknown };
+          if (typeof body.on !== 'boolean') {
+            send(response, 400, {});
+            return;
+          }
+          await partner.setLane(body.on);
+          send(response, 204, {});
+          return;
+        }
+        if (request.method === 'GET' && url.pathname === '/partner/state') {
+          send(response, 200, partner.state());
+          return;
+        }
         // FIX-TECH-003: counts the browser run left (assignments and offer states), ids and counts only
         if (request.method === 'GET' && url.pathname === '/fulfillment/rows') {
           const requestId = url.searchParams.get('request_id') ?? '';
@@ -1986,6 +2009,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         });
       });
       await storage.close();
+      await partner.setLane(false);
       dispatching.abort();
       await dispatchLoop;
       await server.close(1000);
