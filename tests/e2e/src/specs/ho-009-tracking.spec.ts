@@ -248,7 +248,7 @@ test('an assigned request says no visit time is set, links to the calendar, and 
   await open(page);
   const none = page.getByTestId('request-no-visit');
   await expect(none).toContainText('No visit time is set for this request yet.');
-  await expect(none.getByRole('link', { name: 'your calendar' })).toHaveAttribute(
+  await expect(none.getByRole('link', { name: 'Open your calendar' })).toHaveAttribute(
     'href',
     '/calendar',
   );

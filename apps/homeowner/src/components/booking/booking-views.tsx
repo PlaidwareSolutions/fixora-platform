@@ -371,10 +371,15 @@ export function RequestOutcomeView({
         <h2 data-testid="request-title">{copy.title}</h2>
         <p data-testid="request-text">{copy.text}</p>
         {outcome === 'assigned' && noVisit ? (
-          <p data-testid="request-no-visit">
-            No visit time is set for this request yet. Once it is, you will see it here and in{' '}
-            <Link href={ROUTES.calendar}>your calendar</Link>.
-          </p>
+          <div data-testid="request-no-visit">
+            <p>
+              No visit time is set for this request yet. Once it is, you will see it here and in
+              your calendar.
+            </p>
+            <p>
+              <Link href={ROUTES.calendar}>Open your calendar</Link>
+            </p>
+          </div>
         ) : null}
         {stale ? (
           <p className="notice stale" data-testid="request-stale">
