@@ -133,7 +133,13 @@ describe('the appointment panel (FIX-HO-009)', () => {
     );
     // nothing says "confirmed" unless the visit read from the server proves it
     expect(panel(model('scheduled'))).not.toMatch(/confirmed/i);
-    for (const statement of ['time_changed', 'visit_changed', 'reading', 'unclear'] as const)
+    for (const statement of [
+      'time_changed',
+      'visit_changed',
+      'reading',
+      'replaced',
+      'unclear',
+    ] as const)
       expect(panel(model('scheduled'), 'view', { statement })).not.toMatch(/confirmed/i);
     expect(panel(model('scheduled'), 'view', { statement: 'time_changed' })).toContain(
       'The time of this visit was changed since. The time shown here is the one Fixora holds now.',
@@ -141,6 +147,18 @@ describe('the appointment panel (FIX-HO-009)', () => {
     expect(panel(model('scheduled'), 'view', { statement: 'visit_changed' })).toContain(
       'This visit was changed since. What is shown here is what Fixora holds now.',
     );
+  });
+  it('does not say "now" of a visit that may be out of date', () => {
+    for (const statement of ['time_changed', 'visit_changed', 'unclear'] as const) {
+      expect(panel(model('scheduled'), 'view', { statement })).toContain('holds now');
+      const old = panel(model('scheduled'), 'view', { statement, stale: true });
+      expect(old).not.toContain('holds now');
+      expect(old).toMatch(/was changed since\.|could not confirm your change\./);
+      expect(old).toContain('This may be out of date.');
+    }
+    const reading = panel(model('replaced'), 'view', { statement: 'replaced' });
+    expect(reading).toContain('We are reading your visit again.');
+    expect(reading).not.toMatch(/answered|could not confirm/);
   });
   it('the sending submit stays focusable (aria-disabled, not disabled)', () => {
     const html = panel(model('scheduled'), 'cancel', { sending: true });

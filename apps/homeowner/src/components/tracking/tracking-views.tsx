@@ -133,8 +133,18 @@ const STATEMENT: Readonly<Record<Statement, string>> = Object.freeze({
     'The time of this visit was changed since. The time shown here is the one Fixora holds now.',
   visit_changed: 'This visit was changed since. What is shown here is what Fixora holds now.',
   reading: 'Fixora has answered. We are reading your visit again.',
+  replaced: 'We are reading your visit again.',
   unclear: 'We could not confirm your change. What is shown here is what Fixora holds now.',
 });
+
+/** While what is shown may be out of date, it is not said to be what Fixora holds now. */
+const STALE_STATEMENT: Readonly<Partial<Record<Statement, string>>> = Object.freeze({
+  time_changed: 'The time of this visit was changed since.',
+  visit_changed: 'This visit was changed since.',
+  unclear: 'We could not confirm your change.',
+});
+const statementText = (statement: Statement, stale: boolean): string =>
+  (stale ? STALE_STATEMENT[statement] : undefined) ?? STATEMENT[statement];
 
 export type Mode = 'view' | 'reschedule' | 'cancel';
 
@@ -184,7 +194,7 @@ export function AppointmentPanelView({
           ? 'Sending your change. Please wait.'
           : statement === undefined
             ? ''
-            : STATEMENT[statement]}
+            : statementText(statement, stale)}
       </p>
       <p data-testid="appointment-text">{copy.text}</p>
       {isUnderway(model.outcome) ? <p data-testid="cancel-closed">{CANCEL_CLOSED}</p> : null}

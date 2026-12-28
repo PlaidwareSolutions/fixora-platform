@@ -41,6 +41,12 @@ describe('what the visit read after a reschedule proves', () => {
     for (const answered of [true, false])
       expect(statementOf(moved(answered), shown(NEXT, 'scheduled', OTHER))).toBe('time_changed');
   });
+  it('compares the end as well as the start', () => {
+    const longer = { ...ASKED, endsAt: '2030-03-03T18:00:00.000Z' };
+    const earlier = { ...ASKED, startsAt: '2030-03-03T14:00:00.000Z' };
+    for (const window of [longer, earlier])
+      expect(statementOf(moved(), shown(NEXT, 'scheduled', window))).toBe('time_changed');
+  });
   it('says the visit was changed since when it was cancelled, replaced or closed, or cannot be read', () => {
     for (const outcome of ['cancelled', 'replaced', 'closed', 'unscheduled', 'neutral'] as const)
       expect(statementOf(moved(), shown(NEXT, outcome, ASKED)), outcome).toBe('visit_changed');
@@ -75,6 +81,10 @@ describe('without an answer', () => {
     }
     expect(isStillOpen(moved(true), shown(APPT, 'scheduled', OTHER))).toBe(false);
     expect(statementOf(undefined, shown(APPT, 'scheduled', OTHER))).toBeUndefined();
+  });
+  it('a visit already replaced is still being read: the change is not called unconfirmed', () => {
+    for (const acted of [moved(false), cancelled(false)])
+      expect(statementOf(acted, shown(APPT, 'replaced', OTHER))).toBe('replaced');
   });
   it('a send still running, a timeout and a server failure are unclear; a refusal is not', () => {
     const api = (status: number, code: string): ApiFailure => ({

@@ -23,10 +23,17 @@ export type ActedOn = {
 
 /**
  * What the screen may say of a change. `reading`: answered, and the visit has not been read again
- * yet. `unclear`: no answer came, and the visit shown can no longer take the change.
+ * yet. `replaced`: no answer came, and the visit that took this one's place is
+ * not read yet. `unclear`: no answer came, and the visit shown can no longer take the change.
  */
 export type Statement =
-  'rescheduled' | 'cancelled' | 'time_changed' | 'visit_changed' | 'reading' | 'unclear';
+  | 'rescheduled'
+  | 'cancelled'
+  | 'time_changed'
+  | 'visit_changed'
+  | 'reading'
+  | 'replaced'
+  | 'unclear';
 
 /** The failure does not say whether the change was made (no answer, or the same send still running). */
 export const isUnclear = (failure: ApiFailure): boolean =>
@@ -54,7 +61,9 @@ export function statementOf(
   if (acted === undefined || isStillOpen(acted, shown)) return undefined;
   if (shown.id === acted.appointmentId) {
     if (acted.step === 'cancel' && shown.outcome === 'cancelled') return 'cancelled';
-    return acted.answered ? 'reading' : 'unclear';
+    if (acted.answered) return 'reading';
+    // the request, read beside it, names the visit that took its place: nothing is known until then
+    return shown.outcome === 'replaced' ? 'replaced' : 'unclear';
   }
   if (acted.step === 'cancel' || !stands(shown.outcome) || shown.window === undefined)
     return 'visit_changed';
