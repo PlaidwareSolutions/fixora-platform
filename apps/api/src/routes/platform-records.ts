@@ -315,11 +315,11 @@ export function revealedAuditId(request: ApiRequest): string {
 /** The reveal's body: exactly `{ reason }`, held to the staff reason bounds. */
 export function readRevealReason(request: ApiRequest): string {
   const body: unknown = request.body;
-  const fields: string[] = [];
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new AppError(PLATFORM_RECORD_REASON_REQUIRED, { details: { fields: ['reason'] } });
   }
-  for (const key of Object.keys(body)) if (key !== 'reason') fields.push(key);
+  const unknownFields = Object.keys(body).filter((key) => key !== 'reason');
+  const fields = [...unknownFields];
   const reason: unknown = (body as Record<string, unknown>).reason;
   if (
     typeof reason !== 'string' ||
@@ -332,6 +332,7 @@ export function readRevealReason(request: ApiRequest): string {
   if (fields.length > 0 || typeof reason !== 'string') {
     throw new AppError(PLATFORM_RECORD_REASON_REQUIRED, {
       details: { fields: [...new Set(fields)].sort() },
+      unknownFields,
     });
   }
   return reason;

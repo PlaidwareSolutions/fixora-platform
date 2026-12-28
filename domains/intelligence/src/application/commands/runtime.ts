@@ -111,9 +111,13 @@ export function requireOutbox(runtime: IntelligenceRuntime, operation: string): 
   return runtime.outbox;
 }
 
-export function requestInvalid(fields: readonly string[]): AppError {
+export function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
   return new AppError(INTELLIGENCE_REQUEST_INVALID, {
     details: { fields: [...new Set(fields)].sort() },
+    unknownFields,
   });
 }
 
@@ -146,7 +150,7 @@ export function readBody(
   if (body === undefined || body === null) return Object.freeze({});
   if (!isRecord(body) || Array.isArray(body)) throw requestInvalid(['body']);
   const unknown = Object.keys(body).filter((field) => !allowed.includes(field));
-  if (unknown.length > 0) throw requestInvalid(unknown);
+  if (unknown.length > 0) throw requestInvalid(unknown, unknown);
   return body;
 }
 
