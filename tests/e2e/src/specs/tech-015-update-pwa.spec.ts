@@ -409,6 +409,10 @@ test.describe.serial('the worker on a real job', () => {
     // the brief, the findings and the scope of a real job, through full and client-side navigation
     await page.goto(`/jobs/${j.requestId}/brief`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    // the heading is there before the brief is: leaving now would drop its request
+    await expect
+      .poll(() => responses.seen.some((entry) => entry.includes('/diagnostic-brief')))
+      .toBe(true);
     await page.goto(`/jobs/${j.requestId}/findings`);
     await expect(page.getByRole('heading', { name: 'Findings', level: 1 })).toBeVisible();
     await page.getByRole('link', { name: 'My jobs', exact: true }).click();
