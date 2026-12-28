@@ -387,6 +387,65 @@ main .file-rows {
   width: 8rem;
   accent-color: var(--accent);
 }
+/* beside a preview the name keeps room for itself; the buttons go to the next line */
+.file-rows .thumb + .row-text {
+  flex: 1 1 7rem;
+}
+.file-rows .thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.thumb > :is(canvas, video) {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+  pointer-events: none;
+}
+.file-window.card {
+  width: min(42rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  color: var(--text);
+  background: var(--surface);
+}
+.file-window::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.file-stage {
+  display: grid;
+  place-items: center;
+  margin: 0.75rem 0;
+}
+.file-stage > :is(canvas, video) {
+  max-width: 100%;
+  max-height: 55dvh;
+  border-radius: 14px;
+}
+.file-stage > audio {
+  width: 100%;
+}
+.crop label {
+  display: block;
+  margin-top: 0.75rem;
+}
+.crop input {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  accent-color: var(--accent);
+}
 .capture video {
   width: 100%;
   border-radius: 18px;
@@ -800,14 +859,45 @@ main:has(.form-page) .test-mark {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.workspace main :is(button, a.button) {
-  max-width: 100%;
-}
 .workspace main fieldset {
   min-width: 0;
 }
 .workspace .split > * {
   min-width: 0;
+}
+/* a card with a name only: the name is tall enough to tap at (the whole card is the link's own area) */
+.workspace .tile-text > a:only-child {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.workspace main :is(button, a.button) {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+/* a notification choice is one row: its name, state and note in one cell, and the switch at the end */
+[data-testid='preference-choice'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  gap: 0.25rem 1rem;
+  align-items: center;
+}
+[data-testid='preference-choice'] > * {
+  grid-column: 1 / -1;
+}
+[data-testid='preference-choice']:has(> .choice-switch) > .choice-text {
+  grid-column: 1;
+}
+.choice-text > .notice-head {
+  justify-content: flex-start;
+}
+.workspace main .choice-text > .help {
+  margin: 0.25rem 0 0;
+}
+.workspace main [data-testid='preference-choice'] > .choice-switch {
+  grid-area: 1 / 2;
+  margin: 0;
 }
 /* two answers of the same weight */
 .actions.even > button {
@@ -824,4 +914,7 @@ main:has(.form-page) .test-mark {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+[data-testid='consents'] .notice-head {
+  justify-content: flex-start;
 }
