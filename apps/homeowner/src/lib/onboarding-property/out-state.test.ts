@@ -13,6 +13,7 @@ describe('the out-of-area state for a new address', () => {
     consentGranted: true,
     joined: true,
     joinFailure: failure,
+    joinUnconfirmed: true,
     createFailure: failure,
     areaServed: true,
   };
@@ -22,6 +23,7 @@ describe('the out-of-area state for a new address', () => {
     expect(next.joined).toBe(false);
     expect(next.consentChecked).toBe(false);
     expect(next.joinFailure).toBeUndefined();
+    expect(next.joinUnconfirmed).toBe(false);
     expect(next.createFailure).toBeUndefined();
     expect(next.areaServed).toBe(false);
   });

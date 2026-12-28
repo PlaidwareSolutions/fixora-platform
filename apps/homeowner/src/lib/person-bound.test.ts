@@ -427,11 +427,17 @@ describe('every command hook binds once per mount (source scan; the hooks have n
       );
     });
   }
-  it('the capture and intake flows bind at creation and default every command to it', () => {
-    for (const path of ['./capture/flow.ts', './diagnose/flow.ts']) {
+  it('the capture and intake flows bind at creation and send every command on it', () => {
+    for (const [path, sentOn] of [
+      // the capture flow has no other session to choose: `run` takes none
+      ['./capture/flow.ts', /await submitCommand<T>\(\{\s*session: owner,/],
+      ['./diagnose/flow.ts', /session: SubmitSession = owner,/],
+    ] as const) {
       const source = read(path);
       expect(source).toContain('const owner = deps.session.bind();');
-      expect(source).toContain('session: SubmitSession = owner,');
+      expect(source).toMatch(sentOn);
+      // one place only, so no command goes round it
+      expect(source.match(/await submitCommand/g)).toHaveLength(1);
       expect(source).not.toMatch(/deps\.session\.bind\(\)[\s\S]*deps\.session\.bind\(\)/);
     }
   });

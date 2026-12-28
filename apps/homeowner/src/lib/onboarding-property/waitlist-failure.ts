@@ -20,3 +20,7 @@ const NOT_CONFIRMED: Readonly<Record<WaitlistStep, string>> = {
 /** What is said of a step that did not finish: without a clear answer it is never said to have failed. */
 export const waitlistStepText = (step: WaitlistStep, failure: ApiFailure): string =>
   (isOutcomeUnknown(failure) ? NOT_CONFIRMED : NOT_DONE)[step];
+
+/** Shown when an answer said that the person joined and the server's list does not. */
+export const JOIN_NOT_CONFIRMED =
+  'We could not confirm that you are on the waitlist. To join, make sure the box above is checked and try again.';
