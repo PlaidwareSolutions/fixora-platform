@@ -38,7 +38,7 @@ import {
   isLegalCaseTransition,
   legalOperations,
 } from './transitions.js';
-import { completeHumanReview, startHumanReview } from './review-operations.js';
+import { completeHumanReview, startHumanReview, takeOverHumanReview } from './review-operations.js';
 
 function refusal(work: () => unknown): AppError {
   try {
@@ -82,6 +82,12 @@ function call(operation: CaseOperation, status: CaseStatus): CaseOperationResult
     }
     case 'startHumanReview':
       return startHumanReview(c, reviewFor(c, 'REQUESTED'), REVIEWER);
+    case 'takeOverHumanReview':
+      return takeOverHumanReview(
+        c,
+        { ...reviewFor(c, 'IN_PROGRESS'), reviewerUserId: c.userId },
+        { reviewerUserId: REVIEWER, replacedUserId: c.userId },
+      );
     case 'completeHumanReview':
       return completeHumanReview(c, reviewFor(c, 'IN_PROGRESS'), {
         outcome: 'RESULT_READY',
