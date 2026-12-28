@@ -37,13 +37,15 @@ export function CaseLinkSection({
   const onRefusal = useRefusalHandler(context);
   const about = subject === 'TECHNICIAN' ? 'technician' : 'company';
   return (
-    <section aria-labelledby="case-title" data-section="case-link">
+    <section className="card" aria-labelledby="case-title" data-section="case-link">
       <h2 id="case-title">Operations case</h2>
       {link === undefined ? null : (
         <p role="status" data-testid="case-linked" data-how={link.how}>
           {link.how === 'opened'
             ? `A credential case was opened for this ${about}: `
-            : `A working credential case already exists for this ${about}, so none was opened: `}
+            : link.how === 'earlier'
+              ? `This request had already opened a credential case for this ${about}. Check its state in the case: `
+              : `A working credential case already exists for this ${about}, so none was opened: `}
           {permissions.includes(OPS_CASE_READ_PERMISSION) ? (
             <Link href={`/ops/cases/${link.caseId}`} data-testid="case-link">
               case {shortRef(link.caseId)}

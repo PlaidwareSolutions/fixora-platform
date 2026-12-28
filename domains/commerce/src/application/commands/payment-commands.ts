@@ -31,7 +31,9 @@ import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
+import { isEndedPaymentCharged } from './ended-payments.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
+import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
 import { reasonText } from './reason-text.js';
 import { untakenHoldsNeedReview } from './untaken-holds.js';
@@ -404,6 +406,8 @@ export async function capturePaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
     const fee = await feePolicyOf(runtime, payment, actor);
+    // G-COM-005-24: an ended payment of this job was charged after all: this one would be the second
+    if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = requestCapture(payment, {
@@ -491,6 +495,7 @@ export async function retryDeclinedCaptureCommand(
     if (payment === undefined) throw new Error(`${name}: the payment vanished`);
     // an ask added since the list was read moved the version (its command saved the payment)
     requireExpectedVersion(payment.version, input.expectedVersion);
+    if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = retryDeclinedCapture(payment, {
@@ -580,9 +585,9 @@ export async function refundPaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     // FIX-COM-005 F-1 (section 14): the decision's policy name and version go on the audit row
     const decided = await decidePolicy(runtime, REFUND_POLICY_NAME, payment, actor);
-    // G-COM-005-2: no refund leaves a DISPUTED payment, and this one is about to be: the provider
-    // reported its dispute before the capture was recorded, and the sweep has not joined it yet
-    if (await runtime.providerEvents.hasUnjoinedDispute(tx, paymentId)) {
+    // G-COM-005-2, G-COM-002-26: no refund leaves a DISPUTED payment. This one does not read so, but
+    // the provider reported a dispute of it, and that waits to be joined or for a person
+    if (await isDisputeOnlyReported(runtime, tx, payment)) {
       throw precondition('DISPUTE_REPORTED');
     }
     const captures = await runtime.payments.listCaptures(tx, paymentId);

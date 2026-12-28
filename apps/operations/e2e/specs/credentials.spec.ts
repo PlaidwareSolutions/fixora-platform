@@ -30,6 +30,7 @@ const REFUSED_STATUS = /Failed to load resource/;
 interface World {
   readonly cs: CredentialStub;
   readonly logs: string[];
+  readonly stubs: Awaited<ReturnType<typeof stub>>;
 }
 
 async function enter(page: Page, cs: CredentialStub, path: string): Promise<World> {
@@ -42,7 +43,7 @@ async function enter(page: Page, cs: CredentialStub, path: string): Promise<Worl
   );
   await page.goto(path);
   await signInWithEmailCode(page);
-  return { cs, logs };
+  return { cs, logs, stubs };
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -114,7 +115,7 @@ test('queue: what the server listed, paged, with the navigation entry, rule R-1 
   });
 
   // an active technician is not in any list: it is opened by its identifier (G-OPSW-007-2)
-  await page.getByLabel(/Technician identifier/).fill(technicianId(4));
+  await page.getByLabel(/Technician reference/).fill(technicianId(4));
   await page.getByTestId('open-by-id').click();
   await expect(page.getByTestId('technician-status')).toHaveText('Active');
   await expect(panel(page, 'suspend')).toBeVisible();
@@ -452,6 +453,49 @@ test('the server’s policy refusals: the clear-reason mismatch, the step gate w
   expect(sent.length).toBeGreaterThan(0);
   expect(new Set(sent.map((r) => r.key)).size).toBe(1);
   expect(sent[0]?.body).toEqual({ provider_key: 'fixture-provider', provider_reference: 'ref-1' });
+  noViolations(cs);
+});
+
+test('a background check whose answer was lost, and a newer one since: confirming again records none twice and names no outcome', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new CredentialStub();
+  cs.technicians = [technician(1, { status: 'REVIEW' })];
+  cs.checkOutcome = 'FIXTURE_CLEAR';
+  const { stubs } = await enter(page, cs, workbench(1));
+  let lost = true;
+  stubs.handler = (request) => {
+    const answer = cs.handler(request);
+    return lost && request.path.endsWith('/background-checks')
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  const check = panel(page, 'background-check');
+  await check.getByLabel(/Provider key/).fill('fixture-provider');
+  await check.getByLabel(/reference of the check/).fill('ref-1');
+  await confirm(page, 'background-check');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  lost = false;
+  // a newer check, recorded somewhere else, with another outcome
+  cs.checkOutcome = 'FIXTURE_CONSIDER';
+  const record = cs.find(technicianId(1));
+  if (record !== undefined) record.status = 'APPROVED';
+  const reads = () => cs.requestsTo(new RegExp(`^GET .*/technicians/${technicianId(1)}$`)).length;
+  const before = reads();
+  await confirm(page, 'background-check');
+  const said = page.getByTestId('done');
+  await expect(said).toContainText('This background check was already recorded');
+  await expect(said).not.toContainText('FIXTURE_');
+  // the technician is read again, and the page shows that state
+  await expect.poll(reads).toBeGreaterThan(before);
+  await expect(panel(page, 'activate')).toBeVisible();
+  const sent = cs.requestsTo(/background-checks$/);
+  expect(new Set(sent.map((r) => r.key)).size).toBe(1);
   noViolations(cs);
 });
 

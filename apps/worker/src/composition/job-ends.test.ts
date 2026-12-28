@@ -19,6 +19,7 @@ const portsOf = (
                 serviceRequestId: 'request',
                 assignmentId: 'first',
                 workOrderState: 'CANCELLED',
+                workStart: 'STARTED',
                 current: null,
                 changePending: false,
               } as never)
@@ -32,10 +33,11 @@ const portsOf = (
 const taken = { serviceRequestId: 'request', endedAt: ENDED, endReason: 'STAFF_TAKEOVER' };
 
 describe('createJobEndPorts', () => {
-  test('carries the state of the work order and its own assignment; an unknown one stays undefined', async () => {
+  test('carries the state of the work order, whether work was started, and its own assignment; an unknown one stays undefined', async () => {
     const { approvedScope } = portsOf({});
     expect(await approvedScope.approvedScope('known')).toMatchObject({
       workOrderState: 'CANCELLED',
+      workStart: 'STARTED',
       assignmentId: 'first',
     });
     expect(await approvedScope.approvedScope('other')).toBeUndefined();

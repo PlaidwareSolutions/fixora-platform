@@ -79,6 +79,7 @@ export function ClaimCommand<T>({
   valid = true,
   send,
   done,
+  readBack = false,
   children,
   reports = CLAIM_REPORTS,
 }: {
@@ -91,6 +92,8 @@ export function ClaimCommand<T>({
   readonly valid?: boolean;
   readonly send: () => Promise<ClaimResult<T>>;
   readonly done: (data: T) => string;
+  /** An answer that did not arrive reads the page again (`onRefetch`). */
+  readonly readBack?: boolean;
   readonly children?: ReactNode;
   /** The section 15 names reported; the claim names unless a complaint or incident screen says. */
   readonly reports?: ActionReportNames;
@@ -110,7 +113,10 @@ export function ClaimCommand<T>({
           onOk: (data, replayed) => {
             context.onDone(`${done(data)}${applied(replayed)}`);
           },
-          onRefusal,
+          onRefusal: (refusal) => {
+            onRefusal(refusal);
+            if (readBack && refusal.effect === 'retry') context.onRefetch();
+          },
         });
       }}
     >
@@ -127,7 +133,7 @@ export const STEP_STATEMENT = {
   close:
     'This closes the decided claim. A closed claim no longer holds the payout of its work order; Commerce applies that, not this screen. It needs a sign-in from the last 15 minutes and cannot be undone.',
   withdraw:
-    'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production the server refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',
+    'This withdraws a claim opened in error: it is closed with no outcome, and it no longer holds the payout of its work order. In Production Fixora refuses it for the person who opened the claim. It needs a sign-in from the last 15 minutes and cannot be undone.',
 } as const;
 
 const STEP_TITLE = {
@@ -178,24 +184,26 @@ function EvidenceForm({
         return 'The evidence reference is recorded.';
       }}
     >
-      <label htmlFor="claim-evidence-kind">Kind of record</label>
-      <select
-        id="claim-evidence-kind"
-        value={kind}
-        onChange={(event) => {
-          setKind(event.target.value);
-        }}
-      >
-        <option value="">Choose</option>
-        {EVIDENCE_KINDS.map((k) => (
-          <option key={k} value={k}>
-            {EVIDENCE_KIND[k]}
-          </option>
-        ))}
-      </select>
+      <div className="field">
+        <label htmlFor="claim-evidence-kind">Kind of record</label>
+        <select
+          id="claim-evidence-kind"
+          value={kind}
+          onChange={(event) => {
+            setKind(event.target.value);
+          }}
+        >
+          <option value="">Choose</option>
+          {EVIDENCE_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {EVIDENCE_KIND[k]}
+            </option>
+          ))}
+        </select>
+      </div>
       <CheckedField
         id="claim-evidence-reference"
-        label="Its identifier"
+        label="Its reference"
         value={reference}
         invalid={reference !== '' && !isUuid(id)}
         error={NOT_AN_IDENTIFIER}
@@ -223,27 +231,29 @@ function DecideForm({
       id="claim-decide"
       reportAs="decide_claim"
       title="Decide the claim"
-      statement="This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; the server refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone."
+      statement="This records your decision with the outcome code you typed, which must be on the approved list of claim outcomes in force; Fixora refuses any other code and, in Production, the person who opened the claim. It moves nothing else: no remediation, refund or payout follows from this screen. It needs a sign-in from the last 15 minutes and cannot be undone."
       valid={OUTCOME_PATTERN.test(code)}
       send={() => decideClaim(deps, scope, claimId, version, code)}
       done={(data) => `The claim is decided (outcome ${data.outcome_code ?? 'none'}).`}
     >
-      <label htmlFor="claim-outcome">Outcome code (from the approved list)</label>
-      <input
-        id="claim-outcome"
-        value={outcome}
-        autoComplete="off"
-        spellCheck={false}
-        aria-invalid={outcome !== '' && !OUTCOME_PATTERN.test(code)}
-        aria-describedby="claim-outcome-hint"
-        onChange={(event) => {
-          setOutcome(event.target.value);
-        }}
-      />
-      <p id="claim-outcome-hint" className="hint">
-        Upper-case letters, digits and underscores. This screen has no read of the approved list, so
-        none is shown.
-      </p>
+      <div className="field">
+        <label htmlFor="claim-outcome">Outcome code (from the approved list)</label>
+        <input
+          id="claim-outcome"
+          value={outcome}
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={outcome !== '' && !OUTCOME_PATTERN.test(code)}
+          aria-describedby="claim-outcome-hint"
+          onChange={(event) => {
+            setOutcome(event.target.value);
+          }}
+        />
+        <p id="claim-outcome-hint" className="hint">
+          Capital letters, digits and underscores, as on the approved list. The list cannot be shown
+          here yet.
+        </p>
+      </div>
     </ClaimCommand>
   );
 }

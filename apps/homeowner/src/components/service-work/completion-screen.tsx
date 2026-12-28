@@ -291,11 +291,8 @@ function CompletionScreen({ requestId }: { readonly requestId: string }) {
           controls={controls}
         />
       ) : null}
-      <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="completion-request-link">
-          Back to your request
-        </Link>{' '}
-        · <Link href={ROUTES.support}>Contact support</Link>
+      <p className="foot-links">
+        <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
   );
@@ -306,7 +303,14 @@ export function ServiceCompletionPage({ requestId }: { readonly requestId: strin
     <Protected>
       <h1>Completed work</h1>
       {isUuid(requestId) ? (
-        <CompletionScreen key={requestId} requestId={requestId} />
+        <>
+          <CompletionScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="completion-request-link">
+              Back to your request
+            </Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}

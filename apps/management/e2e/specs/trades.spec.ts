@@ -1,6 +1,14 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
-import { axe, expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
+import {
+  axe,
+  expectConsoleErrors,
+  signInWithEmailCode,
+  stub,
+  test,
+  openAll,
+  openPanel,
+} from '../fixtures';
 import {
   NO_TRADES_ME,
   RETIRED_SKILL_ID,
@@ -32,6 +40,7 @@ const panel = (page: Page, id: string): Locator => page.locator(`[data-action="$
 const posts = (ts: TradesStub) => ts.requests.filter((r) => r.method === 'POST');
 
 async function review(page: Page, id: string): Promise<Locator> {
+  await openPanel(page, id);
   await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
   const statement = page.getByTestId(`${id}-statement`);
   await expect(statement).toBeVisible();
@@ -46,7 +55,8 @@ async function confirm(page: Page, id: string): Promise<void> {
 
 const ready = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { level: 1, name: 'Trades and skills' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Trade: PLUMBING' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Plumbing' })).toBeVisible();
+  await openAll(page);
 };
 
 const trade = (page: Page, code: string): Locator => page.locator(`[data-trade="${code}"]`);
@@ -59,9 +69,14 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await enter(page, ts);
     await ready(page);
     await expect(trade(page, 'PLUMBING').getByTestId('state').first()).toHaveText('Active');
-    await expect(trade(page, 'PLUMBING').getByRole('cell', { name: 'LEAK_REPAIR' })).toBeVisible();
+    await expect(trade(page, 'PLUMBING').locator('[data-skill="LEAK_REPAIR"]')).toBeVisible();
+    // the codes themselves are one line lower, for who needs them
+    await expect(trade(page, 'PLUMBING').locator('[data-codes] code')).toContainText([
+      'PLUMBING',
+      'LEAK_REPAIR',
+    ]);
     await expect(trade(page, 'OLD_TRADE').getByTestId('state').first()).toHaveText(
-      'Retired on 2026-11-20',
+      'Retired on 20 Nov 2026',
     );
     // a skill of a retired trade is retired by derivation and offers no control
     await expect(
@@ -87,19 +102,23 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await page.getByLabel('New trade code').fill('HVAC');
     const statement = await review(page, 'create-trade');
     await expect(statement.getByTestId('create-trade-code')).toHaveText('HVAC');
-    await expect(statement).toContainText('power action');
+    await expect(statement).toContainText('sign-in from the last 15 minutes');
     expect(posts(ts)).toEqual([]);
     await confirm(page, 'create-trade');
     await expect(page.getByTestId('outcome')).toContainText('The trade was created');
-    await expect(page.getByRole('heading', { level: 2, name: 'Trade: HVAC' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'HVAC' })).toBeVisible();
     await expect(page.getByLabel('New trade code')).toHaveValue('');
 
     const id = `create-skill-${TRADE_ID}`;
-    await page.getByLabel('New skill code for PLUMBING').fill('PIPE_FITTING');
+    await page.getByLabel('New skill code for Plumbing').fill('PIPE_FITTING');
     await expect((await review(page, id)).getByTestId(`${id}-code`)).toHaveText('PIPE_FITTING');
     await confirm(page, id);
     await expect(page.getByTestId('outcome')).toContainText('PIPE_FITTING under PLUMBING');
-    await expect(trade(page, 'PLUMBING').getByRole('cell', { name: 'PIPE_FITTING' })).toBeVisible();
+    await expect(trade(page, 'PLUMBING').locator('[data-skill="PIPE_FITTING"]')).toBeVisible();
+    await openAll(page);
+    await expect(
+      trade(page, 'PLUMBING').locator('[data-codes]').getByText('PIPE_FITTING', { exact: true }),
+    ).toBeVisible();
 
     expect(posts(ts).map((r) => [r.path, r.body])).toEqual([
       ['/api/v1/manage/trades', { trade_code: 'HVAC' }],
@@ -177,7 +196,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await ready(page);
 
     const skillPanel = `retire-skill-${SKILL_ID}`;
-    await page.getByLabel('Reason code for retiring LEAK_REPAIR of PLUMBING').fill('MISTYPED');
+    await page.getByLabel('Reason code for retiring Leak repair of Plumbing').fill('MISTYPED');
     await expect((await review(page, skillPanel)).getByTestId(`${skillPanel}-reason`)).toHaveText(
       'MISTYPED',
     );
@@ -185,17 +204,17 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await expect(page.getByTestId('outcome')).toContainText('The skill was retired');
     await expect(
       trade(page, 'PLUMBING').locator('[data-skill="LEAK_REPAIR"]').getByTestId('state'),
-    ).toHaveText(/^Retired on \d{4}-\d{2}-\d{2}$/);
+    ).toHaveText(/^Retired on \d{1,2} [A-Z][a-z]{2} \d{4}$/);
     await expect(panel(page, skillPanel)).toHaveCount(0);
 
     const tradePanel = `retire-trade-${TRADE_ID}`;
-    await page.getByLabel('Reason code for retiring PLUMBING').fill('NO_LONGER_OFFERED');
+    await page.getByLabel('Reason code for retiring Plumbing').fill('NO_LONGER_OFFERED');
     const statement = await review(page, tradePanel);
     await expect(statement).toContainText('It has no active skill.');
     await confirm(page, tradePanel);
     await expect(page.getByTestId('outcome')).toContainText('The trade was retired');
     await expect(trade(page, 'PLUMBING').getByTestId('state').first()).toHaveText(
-      /^Retired on \d{4}-\d{2}-\d{2}$/,
+      /^Retired on \d{1,2} [A-Z][a-z]{2} \d{4}$/,
     );
     await expect(panel(page, `create-skill-${TRADE_ID}`)).toHaveCount(0);
 
@@ -213,7 +232,7 @@ test.describe('the trades screen (FIX-MGMT-003)', () => {
     await enter(page, ts);
     await ready(page);
     const tradePanel = `retire-trade-${TRADE_ID}`;
-    await page.getByLabel('Reason code for retiring PLUMBING').fill('NO_LONGER_OFFERED');
+    await page.getByLabel('Reason code for retiring Plumbing').fill('NO_LONGER_OFFERED');
     await expect(await review(page, tradePanel)).toContainText(
       'Its active skill is retired with it: no technician can be given it afterwards.',
     );

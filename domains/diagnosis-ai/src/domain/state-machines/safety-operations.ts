@@ -40,7 +40,8 @@ import { type DiagnosisSettings, assertSettings, isApprovedSafetyGuidance } from
  * of 2026-11-05). SERVICE-ONLY, like the operations of FIX-DIAG-003: they trust the facts their
  * caller read (the latest stored safety check, the media assets, the analyses) and are pure.
  *
- * - `routeHeldCaseToReview` moves a held case from `MEDIA_PROCESSING` to `REVIEW_REQUIRED`. It
+ * - `routeHeldCaseToReview` moves a held case from `MEDIA_PROCESSING`, or an unpublished result of a
+ *   case whose check does not allow one (G-HO-004-1), to `REVIEW_REQUIRED`. It
  *   stores no check and changes none: the refusal is read, unchanged, before and after.
  * - `closeWithSafetyGuidance` is the only operation that ends a safety-sticky case. The reviewer is
  *   a recorded person (the user the review names), the guidance reference must be approved, and the
@@ -184,7 +185,8 @@ export function routeHeldCaseToReview(
   assertCase(c, operation);
   requireLegalOperation(c, operation);
   const refused = safetyCheckRefused(input.check);
-  const failed = mediaFailed(input.assets);
+  // a result that waits to be published is held by its safety check alone, not by a bad upload
+  const failed = c.status === 'MEDIA_PROCESSING' && mediaFailed(input.assets);
   if (!refused && !failed) throw new AppError(DIAGNOSIS_CASE_NOT_HELD);
   const bases: RouteBasis[] = [];
   const reasons: FallbackReason[] = [];

@@ -175,7 +175,7 @@ export const SIGNOFF_INTERIM_LABEL = INTERIM_LABEL;
 /**
  * The sign-off wording. The statement is OD-W7-07 option A's meaning ("the work was completed as
  * described", founder round 19) as INTERIM wording pending counsel (OD-W7-13): test environments
- * only, labelled. The rest is presentation, marked not for release with the statement.
+ * only, labelled. The rest is presentation, a draft as the statement is.
  */
 export const SIGNOFF_WORDS = Object.freeze({
   heading: 'Sign-off',
@@ -190,10 +190,9 @@ export const SIGNOFF_WORDS = Object.freeze({
   support: 'Fixora support can help',
 });
 
-/** "Report a problem" (OD-W7-07 A: recorded, reaches a person). Placeholder wording, not for release. */
+/** "Report a problem" (OD-W7-07 A: recorded, reaches a person). Draft wording. */
 export const PROBLEM_WORDS = Object.freeze({
   heading: 'Report a problem',
-  notForRelease: 'Placeholder text, not for release.',
   explain:
     'Tell Fixora what is wrong with the completed work. A person at Fixora reads what you send.',
   open: 'Report a problem',

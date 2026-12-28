@@ -71,9 +71,9 @@ Set by the plan following the FIX-VS-001 to FIX-VS-005 records.
 
 ## Acceptance Criteria
 
-- [ ] CI run of every catalogue notice passes, including consent withdrawal and duplicate delivery.
+- [x] CI run of every catalogue notice passes, including consent withdrawal and duplicate delivery. Evidence: `apps/api/src/vs-010-notifications.integration.test.ts`, tests 0 (the proof is held to Engagement's own catalogue), 1 (every notice from its producer), 2 (duplicates), 3a and 3b (withdrawal), each over every entry.
 - [ ] Staging run passes in the browsers the plan names.
-- [ ] Forced delivery failure leaves the business record unchanged and ends in a recorded manual resolution.
+- [ ] Forced delivery failure leaves the business record unchanged and ends in a recorded manual resolution. Proved in the repository for every catalogue notice (test 4 of the same suite) and on screens (`tests/e2e/src/specs/vs-010-notifications.spec.ts` test 4); the Staging run is left (plan section 8 item 4).
 - [ ] Completion record lists the channels proved, the consumers handed on (payment, campaign) and any notice not yet covered.
 
 ## Tests

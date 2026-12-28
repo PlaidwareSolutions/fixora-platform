@@ -8,6 +8,8 @@ export {
   WEB_ORIGIN,
 } from './ports.js';
 export { CONTRACTOR_ORIGIN } from './contractor.js';
+export { OPERATIONS_ORIGIN, startStaffProvider } from './operations.js';
+export type { StaffProvider } from './operations.js';
 export { HOMEOWNER_ENV, TECHNICIAN_ENV, webServers } from './servers.js';
 export type { WebServerEntry } from './servers.js';
 export {
@@ -24,12 +26,21 @@ export {
   failProvider,
   mintPrincipal,
   renewPrincipal,
+  SAFETY_QUESTION,
+  askSafetyQuestion,
   scriptSafety,
   restoreProvider,
   rowsByCorrelation,
 } from './control.js';
 export type { CorrelationRows, E2eProfile, SignInFacts, TestPrincipal } from './control.js';
-export { IdentitySimulator, SIM_MIN_PASSWORD, installIdentityProvider, serverLogs } from './idp.js';
+export {
+  IdentitySimulator,
+  SIM_MIN_PASSWORD,
+  installIdentityProvider,
+  requestLines,
+  serverLogs,
+} from './idp.js';
+export { expectPickerFocus } from './picker-focus.js';
 export { FIXTURE_SESSION_KEY, expect, test } from './fixtures.js';
 export type { HomeownerFixtures } from './fixtures.js';
 export { FOUR_CATEGORIES, TWIN_IDS, twinBody, twinFact } from './twin-fixtures.js';
@@ -49,6 +60,7 @@ export type { ApiAnswer } from './home-fixtures.js';
 export {
   GUIDANCE,
   allowedInReview,
+  answerSafetyQuestions,
   concludedCase,
   finishReview,
   readyCase,
@@ -99,6 +111,7 @@ export {
   runEngagementJob,
   setEngagementConsumers,
 } from './engagement-fixtures.js';
+export { deliverNotice, switchNoticesOn } from './notices.js';
 export type { NoticeRow } from './engagement-fixtures.js';
 export { runHomeRedeliveries, setHomeConsumers } from './home-learning-fixtures.js';
 export {
@@ -106,3 +119,4 @@ export {
   servesMalformedOnPurpose,
   takeContractViolations,
 } from './contract-mocks.js';
+export { answerNextPayment, holdsAsked, raisesAsked } from './payment-fixtures.js';

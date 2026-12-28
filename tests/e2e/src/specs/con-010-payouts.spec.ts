@@ -65,7 +65,10 @@ test.describe('FIX-CON-010: the payout report (unmocked)', () => {
     expect(answer.contractor_id).toBe(company.organizationId);
     expect(answer.payouts).toEqual([]);
     await signIn(page, company.admin);
-    await page.getByRole('link', { name: 'Payouts' }).click();
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Payouts' })
+      .click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Payouts');
     await expect(page.getByTestId('payouts-empty')).toHaveText('No payout recorded yet.');
     await expect(page.getByRole('button', { name: 'Export CSV' })).toHaveCount(0);

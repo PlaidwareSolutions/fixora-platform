@@ -86,6 +86,8 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   // G-COM-002-2: the provider was not reached or did not take the request. Nobody declined the card, so
   // no PAYMENT_AUTHORIZATION_FAILED (a fraud signal); the reconciliation item announces it to a person
   'Payment:endUntakenAuthorization': NO_EVENT,
+  // G-COM-005-14: the hold ended before it was charged; as above, nobody declined the card
+  'Payment:endUnchargedPayment': NO_EVENT,
   // G-COM-004-1 step 3 (ADR-0023): the ask is no fact yet; its end is announced
   'Payment:requestAuthorizationRelease': NO_EVENT,
   'Payment:withdrawReleaseToHold': NO_EVENT,

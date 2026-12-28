@@ -69,6 +69,8 @@ export interface TradeCandidates {
 export interface TechnicianMatchingFacts {
   readonly technicianId: string;
   readonly contractorId: string;
+  /** The technician's own user, `null` while they are invited and have none. */
+  readonly userId: string | null;
   readonly skillIds: readonly string[];
   readonly availability: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
   readonly coverage: AreaCoverage;
@@ -120,6 +122,12 @@ export interface MarketplaceSupplyFacade {
    * rejects and is never read as "no technicians" (ADR-0011 S6).
    */
   technicianIdsOfContractor(contractorId: string): Promise<readonly string[]>;
+  /**
+   * G-FUL-002-1: which of these technician rows are exactly `ACTIVE`, for Fulfillment's staff list. A
+   * suspended, a deactivated and an unknown row are all absent. A failed read rejects and is never read
+   * as "none" (ADR-0011 S6).
+   */
+  activeTechniciansAmong(technicianIds: readonly string[]): Promise<readonly string[]>;
   /**
    * Whose technician this is (FIX-RISK-012 D-7): the contractor they belong to and their own user,
    * `null` while they are invited and have none; `null` as a whole for an unknown technician or an id
@@ -181,6 +189,7 @@ export function createMarketplaceSupplyFacade(options: {
         return Object.freeze({
           technicianId: technician.id,
           contractorId: technician.contractorId,
+          userId: technician.userId,
           skillIds: aggregate.skillIds,
           availability: Object.freeze(
             aggregate.availability.map((w) =>
@@ -247,6 +256,11 @@ export function createMarketplaceSupplyFacade(options: {
       if (!isUuid(contractorId)) return Object.freeze([]);
       return database.transaction((tx) =>
         technicianRepository.listTechnicianIdsOfContractor(tx, contractorId),
+      );
+    },
+    async activeTechniciansAmong(technicianIds: readonly string[]) {
+      return database.transaction((tx) =>
+        technicianRepository.listActiveTechnicianIdsAmong(tx, technicianIds),
       );
     },
     async technicianEligibilityFacts(technicianId: string) {

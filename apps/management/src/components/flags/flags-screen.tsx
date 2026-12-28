@@ -4,6 +4,7 @@ import type { FeatureFlagListResponse, FeatureFlagResponse } from '@fixora/api-c
 import { StateView } from '@fixora/staff-shell';
 import { useEffect, useState } from 'react';
 
+import { plainName } from '../../lib/plain';
 import { holds } from '../../lib/access';
 import { useServices } from '../../lib/app-context';
 import { useCommandDeps } from '../../lib/commands/use-command-deps';
@@ -18,9 +19,10 @@ import {
   shortId,
 } from '../../lib/flags/rules';
 import { useShell } from '../../lib/shell-context';
+import { whenText } from '../../lib/when';
 import type { Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Changes, Codes, Empty, Reading, ScreenHead } from '../common/screen';
 import {
   ChangeForm,
   DecisionForm,
@@ -41,8 +43,7 @@ import {
 const REPORT = Object.freeze({ name: 'flags_load_failed', route: '/manage/flags' });
 
 /** A time as the server sent it, in UTC (review nit: say the zone). */
-const at = (value: string | null): string =>
-  value === null ? 'never' : `${value.slice(0, 10)} ${value.slice(11, 16)} UTC`;
+const at = (value: string | null): string => whenText(value, 'never');
 
 function Flag({
   flag,
@@ -63,45 +64,64 @@ function Flag({
   const allowed = rollout === undefined ? undefined : decisionsFor(rollout, me);
   const mine = rollout !== undefined && rollout.proposed_by === me;
   return (
-    <section aria-labelledby={`flag-${key}`} data-flag={key}>
-      <h2 id={`flag-${key}`}>{key}</h2>
-      <dl>
-        <dt>What it controls</dt>
-        <dd>{flag.description}</dd>
-        <dt>Owner</dt>
-        <dd>{flag.owner}</dd>
-        <dt>Version</dt>
-        <dd data-testid={`${key}-version`}>
-          {flag.version === 0
-            ? 'none yet: no state, so it is off everywhere'
-            : `${String(flag.version)}, since ${at(flag.updated_at)}`}
-        </dd>
+    <section className="card record" aria-labelledby={`flag-${key}`} data-flag={key}>
+      <div className="record-head">
+        <div>
+          <h2 id={`flag-${key}`}>{plainName(key)}</h2>
+        </div>
+        {rollout === undefined ? null : <span className="chip">Proposal waiting</span>}
+      </div>
+      <p>{flag.description}</p>
+      <dl className="pairs">
+        <div>
+          <dt>Owner</dt>
+          <dd>{flag.owner}</dd>
+        </div>
+        <div>
+          <dt>Version</dt>
+          <dd data-testid={`${key}-version`}>
+            {flag.version === 0
+              ? 'none yet: it is off everywhere'
+              : `${String(flag.version)}, since ${at(flag.updated_at)}`}
+          </dd>
+        </div>
       </dl>
       <h3>Rules in force</h3>
       <RuleList rules={flag.rules} testId={`${key}-rules`} />
+      <Codes title="Its name in the code" items={[{ name: plainName(key), code: key }]} />
       {rollout === undefined ? null : (
-        <section aria-labelledby={`rollout-${key}`} data-rollout={rollout.feature_flag_rollout_id}>
+        <section
+          className="part"
+          aria-labelledby={`rollout-${key}`}
+          data-rollout={rollout.feature_flag_rollout_id}
+        >
           <h3 id={`rollout-${key}`}>
             {rollout.kind === 'rollback' ? 'A rollback' : 'A change'} waiting for a second person
           </h3>
-          <dl>
-            <dt>Proposed by</dt>
-            <dd>
-              <span title={rollout.proposed_by}>
-                {mine ? 'you' : `account ${shortId(rollout.proposed_by)}`}
-              </span>{' '}
-              on {at(rollout.proposed_at)}
-            </dd>
-            <dt>Against version</dt>
-            <dd>{String(rollout.expected_version)}</dd>
+          <dl className="pairs">
+            <div>
+              <dt>Proposed by</dt>
+              <dd>
+                <span title={rollout.proposed_by}>
+                  {mine ? 'you' : `account ${shortId(rollout.proposed_by)}`}
+                </span>{' '}
+                on {at(rollout.proposed_at)}
+              </dd>
+            </div>
+            <div>
+              <dt>Against version</dt>
+              <dd>{String(rollout.expected_version)}</dd>
+            </div>
             {rollout.kind === 'rollback' ? (
               <>
-                <dt>Restores the rules of version</dt>
-                <dd>{String(rollout.restores_version ?? rollout.expected_version - 1)}</dd>
+                <div>
+                  <dt>Restores the rules of version</dt>
+                  <dd>{String(rollout.restores_version ?? rollout.expected_version - 1)}</dd>
+                </div>
               </>
             ) : null}
           </dl>
-          <p id={`${key}-proposed-label`}>Proposed rules:</p>
+          <h4 id={`${key}-proposed-label`}>Proposed rules</h4>
           <RuleList
             rules={rollout.rules}
             testId={`${key}-proposed`}
@@ -114,7 +134,7 @@ function Flag({
             </p>
           ) : null}
           {context === undefined || !canDecide || allowed === undefined ? null : (
-            <>
+            <Changes label={`Decide the proposal for ${plainName(key)}`}>
               {allowed.approve && !moved ? (
                 <DecisionForm
                   context={context}
@@ -124,7 +144,10 @@ function Flag({
                   mine={mine}
                 />
               ) : mine ? (
-                <p data-testid={`approve-${rollout.feature_flag_rollout_id}-not-offered`}>
+                <p
+                  className="help"
+                  data-testid={`approve-${rollout.feature_flag_rollout_id}-not-offered`}
+                >
                   You proposed this, so you may not approve it: another administrator must.
                 </p>
               ) : null}
@@ -137,19 +160,19 @@ function Flag({
                   mine={mine}
                 />
               ) : null}
-            </>
+            </Changes>
           )}
         </section>
       )}
       {context === undefined || !canPropose ? null : rollout === undefined ? (
-        <>
+        <Changes label={`Change ${plainName(key)}`}>
           {/* keyed by version (review m-1): an untyped draft follows the rules in force; a typed
               one is kept in the draft store across a re-read */}
           <ChangeForm key={flag.version} context={context} flag={flag} />
           {canRollBack(flag.version) ? <RollbackForm context={context} flag={flag} /> : null}
-        </>
+        </Changes>
       ) : (
-        <p className="notice" data-testid={`${key}-one-at-a-time`}>
+        <p className="help" data-testid={`${key}-one-at-a-time`}>
           One proposal per flag at a time: a new change can be proposed once this one is decided.
         </p>
       )}
@@ -210,24 +233,27 @@ export function FlagsScreen() {
 
   return (
     <>
-      <h1>Feature flags</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="release-control-only">
-        A feature flag selects between two versions of the code while a change is rolled out. It
-        never grants a permission, records consent or replaces a safety or business rule: those stay
-        on the server whatever a flag says. Only flags declared in code are listed; a new flag is
-        added in code, not here.
-      </p>
-      <p className="notice" data-testid="no-exposure">
-        How many requests each flag turned on is not shown yet: no read of it exists.
-      </p>
+      <ScreenHead
+        title="Feature flags"
+        lead="Which of two versions of the code a request gets while a change is rolled out."
+        guard="A flag never grants a permission, records consent or replaces a safety or business rule: those stay on the server whatever a flag says."
+        again={{ what: 'the flags', onClick: refresh, disabled: reading }}
+        aboutTitle="What a flag can and cannot do"
+        about={
+          <>
+            <p data-testid="release-control-only">
+              A feature flag selects between two versions of the code while a change is rolled out.
+              Only flags the engineers have built into the service are listed; a new one is added by
+              them, not here.
+            </p>
+            <p data-testid="no-exposure">
+              How many requests each flag turned on is not shown yet: the service does not offer it.
+            </p>
+          </>
+        }
+      />
       {outcome === undefined ? null : <FlagOutcomeView outcome={outcome} />}
-      <p>
-        <button type="button" onClick={refresh} disabled={reading}>
-          Read the flags again
-        </button>
-      </p>
-      {state.phase === 'loading' ? <p role="status">Reading the flags.</p> : null}
+      {state.phase === 'loading' ? <Reading>Reading the flags.</Reading> : null}
       {state.phase === 'failed' ? (
         <RefusalNotice
           id={state.refusal.id}
@@ -247,7 +273,11 @@ export function FlagsScreen() {
       ) : null}
       {state.phase === 'ready' ? (
         state.data.feature_flags.length === 0 ? (
-          <p data-testid="no-flags">No flag is declared in code yet.</p>
+          <div data-testid="no-flags">
+            <Empty icon="flag" title="No feature flag yet.">
+              A flag appears here once the engineers have built it into the service.
+            </Empty>
+          </div>
         ) : (
           state.data.feature_flags.map((flag) => (
             <Flag

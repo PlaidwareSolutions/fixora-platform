@@ -5,9 +5,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import { type ReactNode, useEffect, useRef } from 'react';
 
 import { useServices, useSessionStatus } from '../lib/app-context';
+import { NAV_ICON, currentEntry } from '../lib/nav-icons';
 import { ROLE_LABEL, navFor } from '../lib/org-context';
 import { useOrganization } from '../lib/organization';
 import { ROUTES } from '../lib/routes';
+import { MainMenu } from './main-menu';
 
 /**
  * The app frame (FIX-CON-001 D-8): a skip link, the header with the role-aware navigation and the
@@ -36,7 +38,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const signedIn = status === 'signed_in' || status === 'session_expired';
   const entries = view.phase === 'ready' ? navFor(view.role) : [];
   return (
-    <>
+    <div className={signedIn ? 'workspace' : undefined}>
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -44,18 +46,25 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         <Link href={signedIn ? ROUTES.dashboard : ROUTES.entry} className="brand">
           Fixora for contractors
         </Link>
-        <nav aria-label="Main">
+        <MainMenu path={pathname}>
           <ul>
             {entries.map((entry) => (
-              <li key={entry.href}>
-                <Link href={entry.href}>{entry.label}</Link>
+              <li key={entry.href} data-icon={NAV_ICON[entry.href]}>
+                <Link
+                  href={entry.href}
+                  aria-current={currentEntry(pathname, entry.href, ROUTES.dashboard)}
+                >
+                  {entry.label}
+                </Link>
               </li>
             ))}
             {view.phase === 'ready' ? (
-              <li data-testid="shell-role">{ROLE_LABEL[view.role]}</li>
+              <li className="shell-role" data-testid="shell-role">
+                {ROLE_LABEL[view.role]}
+              </li>
             ) : null}
             {signedIn ? (
-              <li>
+              <li data-icon="exit">
                 <button
                   type="button"
                   onClick={() => {
@@ -69,11 +78,11 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
           </ul>
-        </nav>
+        </MainMenu>
       </header>
       <main id="main" ref={main} tabIndex={-1}>
         {children}
       </main>
-    </>
+    </div>
   );
 }

@@ -73,11 +73,17 @@ export function PendingFlow() {
   }
   if (result.phase === 'error') {
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Your account is almost ready"
+      />
     );
   }
   return (
-    <section aria-labelledby="pending-heading" data-state="account_pending">
+    <section className="narrow card" aria-labelledby="pending-heading" data-state="account_pending">
+      <span className="icon-chip" data-icon="message" aria-hidden="true" />
       <h1 id="pending-heading">Your account is almost ready</h1>
       <p>
         We need to confirm your email address before you can create your household.
@@ -109,8 +115,8 @@ export function PendingFlow() {
       ) : (
         <p>Sign out and sign in again to get a new code.</p>
       )}
-      <p>
-        <button type="button" onClick={signOut}>
+      <p className="actions">
+        <button type="button" className="secondary" onClick={signOut}>
           Sign out
         </button>{' '}
         <Link href={ROUTES.support}>Contact support</Link>

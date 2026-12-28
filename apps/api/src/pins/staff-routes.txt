@@ -14,6 +14,7 @@ authorizeOpsManualAction
 capturePayment
 capturePaymentV2
 checkCaptureAgain
+checkPaymentDisputes
 closeClaim
 closeComplaint
 closeOpsCase
@@ -49,6 +50,7 @@ declineRoleChange
 defineAnalyticsMetric
 degradeIntegration
 disableIntegration
+endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
@@ -94,6 +96,7 @@ getPolicyDecision
 getPolicyVersion
 getRejectionPath
 getRetentionHolds
+getSafetyAnswers
 getSegment
 getUser
 getWaitlistDemand
@@ -139,6 +142,7 @@ listTechnicianActivationReview
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers
+listVisitsForStaff
 listWorkOrdersForServiceRequestAsStaff
 mapExternalIdentifier
 offerJob
@@ -177,6 +181,7 @@ releasePayout
 releaseRetentionHold
 renameCommunity
 renameServiceRegion
+renewPayeeOnboardingAddress
 repeatPayoutRelease
 requestEventRedelivery
 resolveAttentionItem
@@ -185,6 +190,7 @@ resolveExternalIdentifier
 resolveOpsCase
 resolveReconciliationItem
 resolveUnmatchedReconciliationItem
+restartParkedEvent
 retirePolicyVersion
 retireSkill
 retireTrade
@@ -226,3 +232,4 @@ validateCampaign
 validatePolicyVersion
 verifyCredential
 withdrawClaim
+withdrawUnsentRefund

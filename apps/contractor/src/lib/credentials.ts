@@ -35,6 +35,21 @@ export const EMPTY_FORM: CredentialForm = Object.freeze({
   expiresOn: '',
 });
 
+/** What a renewal repeats of the record it renews: the company's own earlier kind and code. */
+export type Renewal = Pick<CredentialForm, 'kind' | 'code'>;
+
+/**
+ * The renewal of a record. A renewal is a new credential with the same code (the server has no other
+ * way), so the code goes out exactly as it is on file. Insurance is renewed on its own screen, and a
+ * kind this app does not know cannot be sent by it.
+ */
+export function renewalOf(
+  credential: Pick<SupplyCredentialResponse, 'kind' | 'credential_code'>,
+): Renewal | undefined {
+  const { kind, credential_code: code } = credential;
+  return kind === 'LICENSE' || kind === 'OTHER' ? { kind, code } : undefined;
+}
+
 export type FormField =
   'code' | 'licenseNumber' | 'issuingAuthority' | 'jurisdiction' | 'issuedOn' | 'expiresOn';
 
@@ -140,6 +155,10 @@ export const UPLOAD_PROBLEM_COPY: Readonly<Record<UploadProblem, string>> = Obje
   not_stored: 'The document did not arrive intact. Choose the file and try again.',
   try_again: 'That upload could not be completed. Choose the file and try again.',
 });
+
+/** An upload without a clear answer: Fixora may hold the document already. */
+export const UPLOAD_UNCONFIRMED =
+  'We could not confirm whether Fixora received this document. Check your connection, then try again with the same document before you choose another one.';
 
 /** The line under the list: no promise about who reviews or when (OD-W3-11 is partial). */
 export const REVIEW_NOTE =

@@ -12,6 +12,8 @@ export const ROUTES = Object.freeze({
   forgotPassword: '/forgot-password',
   /** FIX-HO-021: the page the reset message links to; carries a token in its address (read once, removed at once). */
   resetPassword: '/reset-password',
+  /** The Account page: homes, household, choices of this person and device, sign out. */
+  account: '/account',
   /** FIX-HO-021: list, add and remove passkeys. */
   accountPasskeys: '/account/passkeys',
   /** FIX-ID-006: consents, closing the account and asking for deletion. */
@@ -19,6 +21,14 @@ export const ROUTES = Object.freeze({
   onboardingTerms: '/onboarding/terms',
   onboardingHousehold: '/onboarding/household',
   home: '/home',
+  /** The home page with one of several homes chosen. */
+  homeFor: (propertyId: string) => `/home?home=${encodeURIComponent(propertyId)}`,
+  /** How Fixora works, in four short steps: offered once on the home page, kept on the Account page. */
+  welcome: '/welcome',
+  /** The open services of every home. */
+  services: '/services',
+  /** The visits of every home by day. */
+  calendar: '/calendar',
   household: (householdId: string) => `/households/${encodeURIComponent(householdId)}`,
   accountPending: '/account/pending',
   accountRestricted: '/account/restricted',
@@ -36,6 +46,15 @@ export const ROUTES = Object.freeze({
   /** FIX-HO-003: the property dashboard (the picker when the household has several homes). */
   property: '/property',
   propertyFor: (propertyId: string) => `/property?property=${encodeURIComponent(propertyId)}`,
+  /** Correct the address of a home (the owner's Flutter app; `updatePropertyAddress`). */
+  propertyAddress: (propertyId: string) =>
+    `/property/address?property=${encodeURIComponent(propertyId)}`,
+  /** The equipment step, opened from a home that is already set up: it returns to the list. */
+  propertyAddEquipment: (propertyId: string) =>
+    `/property/onboard/equipment?property=${encodeURIComponent(propertyId)}&back=list`,
+  /** Correct the model and serial number of one item. */
+  propertyEquipmentEdit: (propertyId: string, equipmentId: string) =>
+    `/property/equipment/${encodeURIComponent(equipmentId)}/edit?property=${encodeURIComponent(propertyId)}`,
   /** FIX-HO-003: the read-only equipment list of one property. */
   propertyEquipmentList: (propertyId: string) =>
     `/property/equipment?property=${encodeURIComponent(propertyId)}`,

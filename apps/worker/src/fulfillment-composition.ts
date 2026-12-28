@@ -10,7 +10,7 @@
  * source to its provider's own facade or reader, one read at depth 1 (ADR-0011 S2, P2). It decides
  * nothing: the one assembly is Marketplace Fulfillment's `createCandidatePool`, and every rule stays
  * with its owner (Supply's coverage and eligibility, Trust & Risk's requirement set and block state,
- * Home Intelligence's geography).
+ * Home Intelligence's geography, Customer & Identity's property access).
  */
 import {
   BOOKING_BLOCKS_POLICY_NAME,
@@ -27,6 +27,10 @@ import type {
   RegionTimeZonePort,
   TechnicianIdentityPort,
 } from '@fixora/domain-marketplace-fulfillment/application';
+import {
+  type CustomerIdentityFacade,
+  createCustomerIdentityFacade,
+} from '@fixora/domain-customer-identity';
 import {
   type HomeIntelligenceFacade,
   createHomeIntelligenceFacade,
@@ -60,6 +64,7 @@ export interface CandidatePoolDeps {
     MarketplaceSupplyFacade,
     'techniciansForTrade' | 'technicianMatchingFacts' | 'evaluateTechnicianEligibility'
   >;
+  readonly identity: Pick<CustomerIdentityFacade, 'getPropertyAccess'>;
   readonly requirements: Pick<ComplianceRequirementsReader, 'requirementsFor'>;
   readonly blocks: Pick<EligibilityBlockStateReader, 'stateOf'>;
   /** Whether Home Intelligence knows the id as a service region (geography by route). */
@@ -107,6 +112,8 @@ export function createEligibilitySources(
         })
       ).state,
     regionKnown: (serviceRegionId: string) => deps.regionKnown(serviceRegionId),
+    propertyIdsOfUser: async (userId: string) =>
+      (await deps.identity.getPropertyAccess(userId)).propertyIds,
     evaluate: (technicianId: string, outside: Parameters<EligibilitySourcesPort['evaluate']>[1]) =>
       deps.supply.evaluateTechnicianEligibility(technicianId, outside),
   });
@@ -154,8 +161,8 @@ export interface FulfillmentPorts {
 
 /**
  * The three outside ports of Fulfillment, wired the same way in both deployables: Supply's facade,
- * Trust & Risk's requirement reader, block reader and facade (with the decided-values allowlist) and
- * Home Intelligence's facade, every one over `decisionDatabase`.
+ * Trust & Risk's requirement reader, block reader and facade (with the decided-values allowlist), Home
+ * Intelligence's facade and Customer & Identity's, every one over `decisionDatabase`.
  */
 export function composeFulfillmentPorts(deps: FulfillmentPortsDeps): FulfillmentPorts {
   const database = deps.decisionDatabase;
@@ -164,6 +171,7 @@ export function composeFulfillmentPorts(deps: FulfillmentPortsDeps): Fulfillment
   return Object.freeze({
     pool: createCandidatePoolAdapter({
       supply,
+      identity: createCustomerIdentityFacade({ database }),
       requirements: createComplianceRequirementsReader({
         database,
         declared: deps.declared,

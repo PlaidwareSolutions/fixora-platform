@@ -86,9 +86,15 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-05 Platform fee shape, minimum ticket and processor fees (FD-12; founder)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Minimum job prices and "payment processing thresholds" must be configurable by trade and market. No value is named, so with no approved amount still no minimum applies. A minimum can be set by area today, not by trade (C-10). What a "payment processing threshold" is, and whether dispatch and diagnostic fees belong to Fixora or to the contractor (C-7), is not said.
+
+**Placeholders only, 2026-12-26 (a part-owner):** for the lowest job price, and for blocking a job too small to cover the card fee. No amount was named, so both stay open. Engineering's reading, not the part-owner's words: a placeholder is marked, refused in Production and never an approved value. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`.
+
 **Percentage decided 2026-12-01 (owner, decision card 20:24 UTC): 15% of the job**, deducted from the contractor's share; the contractor also absorbs the card processing fee (the round-18 shape, unchanged). Record `docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`. It is the value of the first `commerce.platform-fee` policy version (`feeRateBps: 1500`); **no version is created or activated in code or migrations**: entering, approving and activating it stays an owner step in each environment, and until then capture refuses as below. Notes: the 15% was offered as an unresearched starting point; the owner can change it later with a new policy version. **Still open:** a minimum ticket; any variation by trade or market.
 
 **Decided in part 2026-12-24 (a part-owner):** a quote below the minimum job price is blocked. The amount stays open, and with no approved amount no minimum applies. Record `docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`.
+
+**The block, 2026-12-26 (G-SVC-006-1, `docs/implementation/G-SVC-006-1-plan.md`; it takes effect when its pull request merges).** The technician's price, on a confirmation and on every scope change, is refused below the active version of `service.minimum-job-price`. The sentence above stands: **with no active version no minimum applies, in every environment**. A minimum may be set for a country, a state, a market or a region; the one for the area of the job applies. A version marked as a placeholder acts outside Production only: Production refuses to approve or activate one, or one whose amount waits for a decision. If one is active there all the same it counts as no approved amount, with an audit entry and a record for staff, and an approved minimum of a wider area still applies. The part-owner's answers of 2026-12-26 were "just put a placeholder" for the amount and "put it on a placeholder" for jobs too small to cover the card fee; this one block answers both, and no card fee is computed. **Still open, before live money:** the amount, whether it differs by trade or market, and whether it is high enough to cover the card fee. **Also open:** a job approved at 40 before a minimum of 50 is set cannot be changed to 40 or 45, only to 50 or more. Should a job that is already approved keep the old rule?
 
 **Decided in part 2026-11-23 (founder, round 18): the shape.** Fixora's fee is a percentage of the job, deducted from what the contractor receives; the contractor absorbs the card processing fee out of their share. The percentage is not decided (FD-12): it is a policy value set later, and with no active version the fee fails closed. Minimum ticket and any trade or market variation are not decided.
 
@@ -101,7 +107,13 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-06 Cancellation and refund rules (FD-12; founder with counsel; carried from OD-W4-10)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation before "on the way" is confirmed, with release of the hold. After dispatch staff-assisted cancellation is wanted; engineering reads this as staff cancelling for the customer, and it is not built. A dispatch and a diagnostic fee must be configurable. Once work starts, payment for it is protected. Refunds need authorized handling, a reason, an audit record and no duplicates. **Still open:** who may cancel after dispatch, every amount, the refund policy, and how statement 3 fits the full release of 2026-12-24 (C-5 to C-8).
+
+**Decided in part 2026-12-26 (a part-owner):** cancelling is free until the technician is on the way, and the payment is on hold until then. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** the fee for a later cancellation (none was named), who may cancel then, the refund rules below, and counsel's review.
+
 **Decided in part 2026-12-01 (owner, decision card 20:37 UTC): the platform fee on a refund.** On a refund Fixora returns its 15% fee in proportion: a full refund returns all of it, a partial refund returns the same share. Record `docs/01-business/founder-decisions/owner-decision-2026-12-01-payment-provider-and-platform-fee.md`; built as ADR-0021 SC-3 item 5 (Stripe's `refund_application_fee`; the returned amount is the provider's). **The rest stays open:** when a homeowner may cancel and what is charged, when a refund is given, who may issue one, whether any refund is automatic, and the payee's share on a refund after payout; the placeholder below stands for them.
+
+**Decided in part 2026-12-26 (a part-owner, answer 5 of the owner record of that day): cancelling is free until the technician is on the way.** Nothing had to be built for it. The record also says that the payment is on hold until then. It can be on hold then: the technician may confirm the scope and price before setting out, and the card may be held from that moment; more often this happens on site (OD-W6-03). **Nothing releases a hold when a visit or a job is cancelled today.** That is step 3 of G-COM-004-1 (#910, #912), which is paused. **No fee was named for a later cancellation**, so none exists and none is mentioned (`docs/implementation/G-HO-009-1-plan.md`).
 
 - **Question.** When may a homeowner cancel and what is charged? When is a refund given, full or partial, and who may issue one (staff only, with what sign-in strength, with a second person above any amount)? Is a refund ever automatic? What happens to the payee's share on a refund after payout?
 - **Blocks.** `RefundPayment` rules and its policy; FIX-COM-005's authorization matrix; live money.
@@ -359,6 +371,8 @@ As drafted before the decision (the record): **Drafted 2026-11-25 (engineering, 
 
 ### OD-COM-001-01 May a capture differ from the approved price, and what then happens to the fee and the payee's share (founder; raised by the FIX-COM-001 plan, reframed in its review; links OD-W6-03, OD-W6-05, OD-W6-17)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Dispatch and diagnostic fees, and payment for work done so far, may need a charge that differs from the approved price. The direction does not answer this question; it makes the answer necessary (C-5). The placeholder below stands.
+
 - **What is already answered.** The fee's basis is the exact price the homeowner approved for a named scope version: ADR-0018 M-12, accepted by the owner on 2026-11-24. FIX-COM-001 records each fee with that scope version and the approved price, and the database holds both.
 - **Question.** May a capture ever be for a different amount than the approved price it was held for (a partial capture, or a capture after a price change the homeowner has not approved), and if so: is the fee still the stated percentage of the approved price, or does the capture change it, and who carries a shortfall (Fixora's fee or the contractor's share)?
 - **Why.** OD-W6-03 lets the hold rise after the first authorization, and whether a provider can capture less than it holds is a selection criterion still to confirm (OD-W6-17 criterion 2). The schema takes a fee only on a capture equal to the approved price.
@@ -476,6 +490,19 @@ Not a founder decision. An intent whose first attempt committed but whose after-
 ### G-COM-002-5 A staff READ whose status read fails reports only a warning code (lead item; raised by the review of the CI-flake fix, draft PR #517)
 
 Not a founder decision; behaviour unchanged. The bound status read a staff `READ` asks for (`resolvePaymentCall`, through `guarded` in `platform/payments/src/reads.ts`) turns ANY thrown value from the adapter into `PROVIDER_OUTCOME_UNKNOWN`: a provider that is down, but also a programming defect in the adapter or a lasting `PROVIDER_REJECTED` (bad credentials, a revoked key). Since the CI-flake fix a failed read settles nothing, so every such READ answers `resolved: false` with the intent's item open and one warning line (`commerce: a bound status read did not settle the call`, the error code only). A lasting fault would therefore look like an ordinary unclear call on every READ. **Now:** not reachable: no provider is composed in any deployable (OD-W6-17). **Owed before a provider is connected:** a counter or an alert on that warning (by error code), or a redacted `cause` carried to the log, so a lasting adapter fault is told apart from a provider that cannot answer. Owner: the lead.
+**Partly answered 2026-12-25 (G-COM-002-31, on its branch):** when the worker's own checks get no answer from the provider five counted times in a row, staff see one record under Job failures. A staff `READ` that fails is still a log line only.
+
+### G-COM-002-31 Nobody is told when a payment check keeps failing (lead item; registered 2026-12-25). **Blocks live keys until this fix is merged.**
+
+Not a founder decision. Example: the check that looks at Ali's $87 payout breaks as a whole, every five minutes. Fixora only writes a line to a log, so nobody mends it and Ali waits.
+
+- **What was there:** a single request, report or payout that fails already gets an item of its own. A check that breaks as a whole, an item that cannot be written, and a provider that answers nothing did not.
+- **Built (its own pull request; `docs/implementation/G-COM-002-31-plan.md`):** after five counted failures in a row, at least 30 minutes apart, one record appears under Job failures in the Operations app. The first run that works closes it. The count survives a restart of the worker, now also for the check of one payout.
+- **The number** is the one the provider check already uses for one dispute: the recommended option, taken under the part-owner's standing instruction. It sends no message to anybody (OD-W11-22 stays open).
+- **It moves no money,** sends nothing again and changes no payout.
+- **What stays open:** a worker that does not run at all, a payment check that hangs, or a database that is away, tells nobody. That needs a limit on the age of the last success (OD-DATA-007-01), and stays with Z-54 of the readiness checklist.
+- **Three low points of the second review, open and none of them moves money:** the record about the provider can stand although the provider works again, when the only charge left still has no fee (L-1); one line of the payout check has no test of its own (L-2); a worker that restarts often closes a record later when more than 100 payouts wait (L-3). See section 4 of the plan.
+
 ### G-COM-002-6 No payout is created (lead item, with OD-W6-17 and OD-W6-05; raised by the FIX-COM-002 Part 3 plan, P3-1, P3-D1)
 
 **Owner decision 2026-12-02 (decision card 16:19 UTC): a card fee at or above the payee share is decided by staff, case by case.** The `PAYOUT_NOT_CREATED` item below is the decided behaviour, not a placeholder. Record `docs/01-business/founder-decisions/owner-decision-2026-12-02-commerce-retry-disputes-onboarding-fee-shortfall.md`. The wider FD-11 F-6 question stays open.
@@ -511,7 +538,9 @@ Not a founder decision. (a) The payments port's `onboardPayee` creates the accou
 
 **(b) built 2026-12-24 for test money** (`RecoverPayeeAccount`; `docs/implementation/G-COM-002-9-plan.md`, section 6): both parts above, the announcement, and a command that looks for the account, confirms it or sends the same request again. **(a) stays open:** an account that was found gets no new hosted address, and the Stripe adapter still withholds the onboarding call.
 
-**This still blocks live keys.** With a real provider, a company whose account was found, or whose address lapsed, cannot finish its setup, and after 23 hours with nothing found it stays refused until the provider confirms in writing. When the provider answered with two different accounts and none is stored, the conflict item can be neither recovered nor closed either (as G-COM-002-9); no command says which account is right, and an engineer must act. Nothing is held today: no deployed service composes a payment provider.
+**(a) built 2026-12-25 for test money** (`RenewPayeeOnboardingAddress`; `docs/implementation/G-COM-002-9-plan.md`, section 7). Staff ask for a new setup address on the company's page. Refused: a member of the company, a company without a stored account, one with an open item about its account, and one whose setup is finished. **Left of (a):** the Stripe adapter withholds this call together with the onboarding call, until the account configuration is decided. A sandbox run must then show it, and whether Stripe ends the earlier address.
+
+**This still blocks live keys.** With a real provider, a company whose account was found, or whose address lapsed, cannot finish its setup until the Stripe adapter offers the calls of (a), and after 23 hours with nothing found it stays refused until the provider confirms in writing. When the provider answered with two different accounts and none is stored, the conflict item can be neither recovered nor closed either (as G-COM-002-9); no command says which account is right, and an engineer must act. Nothing is held today: no deployed service composes a payment provider.
 
 ### G-COM-002-8 After the release call, a later provider fact about a payout reaches a person only (lead item; raised by the FIX-COM-002 Part 3 plan, P3-D1, P3-D7)
 
@@ -557,7 +586,7 @@ Not a founder decision. Example: a report says a contractor's payout failed. Str
 
 **Built 2026-12-24 (plan `docs/implementation/G-COM-002-13-plan.md`; on `main` since 2026-12-25, #815).** The provider's own answer is kept in the transaction that completes the call, for holds, raises, charges, refunds and payouts. The sweep compares each answer nobody compared and opens one item for a contradiction. A payout retry is refused as soon as a contradicting answer is saved, also before anyone was told; an answer that agrees delays no retry. The retry judges the saved answer, not the moment of the comparison, so (b) is covered and legitimate retries are not blocked.
 
-**What stays open:** a contradicting answer from before this change was never stored and cannot be found again. And when the sweep itself does not run, no alert fires: the age of its last success is measured, but its alert limit is not set (OD-DATA-007-01). Staff then see a refused retry (`EARLIER_ANSWER_IN_CONFLICT`) and no item, until the sweep runs again. A limit for this job is owed before live keys.
+**What stays open:** a contradicting answer from before this change was never stored and cannot be found again. And when the sweep itself does not run, no alert fires: the age of its last success is measured, but its alert limit is not set (OD-DATA-007-01). Staff then see a refused retry (`EARLIER_ANSWER_IN_CONFLICT`) and no item, until the sweep runs again. A limit for this job is owed before live keys. **Note of 2026-12-25 (G-COM-002-31, on its branch):** a sweep that runs and keeps failing is now told to staff; one that does not run at all is not.
 
 ### G-COM-002-14 A second hold, raise or refund can be sent while the first may still succeed (lead item; raised by the follow-up to pull request #762). **Blocks live keys.**
 
@@ -629,30 +658,35 @@ Not a founder decision. Example: staff send Ali $400. Stripe's report says that 
 
 - **Part 1, built 2026-12-25 (FIX-COM-002 plan, Part 19).** Stripe's own "paid" and "failed" reports can arrive without our request number. Such a report now counts for a request when it names exactly a payout that the request's own answer or another report named. "Paid" stops the retry; only a later "failed" about the same payout lets it go, not a person who closes the item. The background job opens one conflict item that names the payout. The report itself moves nothing.
 - **A report that does carry our request number but names another payout** is told to a person in the same way. One that arrives while the request is already with a person is kept with that person's item.
-- **Part 2, not built (owed before any live provider key is composed).** Every payout Fixora makes carries our request number in Stripe's own record of it. The webhook reader does not read it there (ADR-0021 SC-5). Reading it, for payout events only, needs a dated amendment of that decision record. It may stop a retry and name the request to staff; it may not move a payout until a sandbox run shows that the events carry it.
+- **Part 2, built 2026-12-25 (FIX-COM-002 plan, Part 21; ADR-0021, amendment 2026-12-25).** Every payout Fixora makes carries our request number in Stripe's own record of it. Fixora now reads it there too. "Paid" about a payout that names our request stops the retry, and a person gets a conflict item on that payout. It never moves a payout, because that number can be edited at Stripe. A number that is not ours, disagrees with what Fixora recorded, or belongs to another company's request is not believed: a person gets the report instead.
+  - **Still open:** a sandbox run must show that Stripe's "paid" and "failed" events carry the number.
+- **A report that is still being saved while a retry goes out, closed 2026-12-25 (P21-D5), except one case.** The retry now waits until the report is saved, and then stops. One that Stripe delivers after the retry was sent cannot stop it.
+  - **The case left open:** two reports about a payout Fixora does not know are being saved at the same moment. The first carries our number; the second says "paid" and names nothing. The second cannot see the first yet, so the retry does not wait for it and goes out. A person gets an item afterwards.
+- **One report, two payouts of the same company (registered 2026-12-25, not built).** One report links a payout at Stripe to the request of payout A, and the payout's own data names the request of payout B. Both retries are refused, but the item is opened on one of them only, so nobody is told why the other is refused. A second item needs a second lock and two items for one report in the background job, so it is a change of its own.
 - **Part 3, designed and not built (owed before any live provider key is composed).** A report that names neither a request nor a known payout still holds nothing back. Its item (`UNMATCHED_PAYOUT`) names no payout.
+  - **The same when the number was edited at Stripe.** A payout Fixora does not know, whose number was replaced by garbage or by one that is not ours, lets the retry through. Staff get only that item.
   - **Design adopted 2026-12-25** by the engineering lead under a part-owner's standing instruction of 2026-12-24, not a separate answer; test money only. The payments port says whether a payout belongs to the paid company's account. A "paid" or "made" report for that company, not older than its earlier request, stops the retry. The amount need not match.
   - **What ends it:** the report is joined to a request; or a person closes the item with a reason, and a different person retries. This changes rule D-4 of `docs/implementation/G-COM-004-9-plan.md` for payouts once it is built.
   - **Risk:** a payout that Stripe makes by itself, or that somebody makes in Stripe's dashboard, stops that company's retries until a person looks.
 
-### G-COM-002-21 No payment can be created once the work is completed, and one could name the wrong company (lead item; raised in review, reproduced on `main` at 55d752d16). **Blocks live keys until merged.**
+### G-COM-002-21 No payment can be created once the work is completed, and one could name the wrong company (lead item; raised in review, reproduced on `main` at 55d752d16). **Built and merged (#864; its open end with #883).**
 
 Not a founder decision. OD-COM-004-01 lets a payment be created through completion and customer review. Example: Ali's Plumbing finishes the repair and the homeowner has no card on file yet. She can never pay.
 
 - **Why.** Completion ends the technician's assignment, and Commerce looked for the company of a live assignment only (`COMMERCE_PARTIES_UNAVAILABLE`).
 - **Also found: the wrong company.** Staff take a priced job back from Ali and assign Ben. Until Ben's work order is made, Ali's is still open, and a payment created on it named Ben's company. Commerce looked by service request, not by work order.
-- **Built 2026-12-25 (on its branch).** The company comes from the work order's own assignment: a live one, or one ended by the completion. Any other end (takeover, cancellation, an unrecorded or unknown reason) names nobody and the payment is refused. Service Execution's `GetApprovedScopeVersion` now also answers the work order's assignment; Fulfillment answers how it ended. The rule is one function in Commerce, `assignmentStandingOf`, for G-COM-002-22 and the release of G-COM-004-1 too.
+- **Built 2026-12-25 (#864, merged).** The company comes from the work order's own assignment: a live one, or one ended by the completion. Any other end (takeover, cancellation, an unrecorded or unknown reason) names nobody and the payment is refused. Service Execution's `GetApprovedScopeVersion` now also answers the work order's assignment; Fulfillment answers how it ended. The rule is one function in Commerce, `assignmentStandingOf`, for G-COM-002-22 and the release of G-COM-004-1 too.
 - **A request cancelled after the work was completed can still be paid**, once Fulfillment has received the completion event. The work was done, and the homeowner is the one who asks (lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24; test money only).
 - **Completed, then cancelled or taken over before Fulfillment has received the completion event:** refused until G-COM-002-22, which corrects it: the work was done, so the company is paid.
 
-### G-COM-002-22 A payment made before a job was taken back can still be held and charged (lead item; proven while building G-COM-002-21). **Blocks live keys.**
+### G-COM-002-22 A payment made before a job was taken back can still be held and charged (lead item; proven while building G-COM-002-21). **Built and merged (#883). What remains is G-COM-002-27, which blocks live keys.**
 
 Not a founder decision. Example: the homeowner's payment names Ali. Staff then take the job back from Ali, or the homeowner cancels it. The card can still be held, and staff can still press charge, for Ali.
 
 - **Proven** over HTTP with the real takeover and the real cancellation, and a scripted provider (`payment-after-completion.integration.test.ts`; the fix turned that test round).
 - **Why.** The hold and the charge read the approved price and the state of the work order. They do not ask how its assignment ended, and the work order stays open until the next one replaces it, or a person closes it. After that they are refused.
 - **The contractor is not paid out:** the payout is set up but never becomes payable, because it needs the completion of that work order, which can no longer come.
-- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-22-plan.md`).** The card entry, the hold, the raise, the charge and another try of a declined charge ask the same question about the assignment, also just before the send. Work the company completed stays payable. A hold already made is G-COM-004-1.
+- **Built 2026-12-25 (#883, merged; `docs/implementation/G-COM-002-22-plan.md`).** The card entry, the hold, the raise, the charge and another try of a declined charge ask the same question about the assignment, also just before the send. Work the company completed stays payable. A hold already made is G-COM-004-1.
 - **What remains:** a takeover in the moment between the last check and the send. The charge is then made once and no payout becomes payable. Nobody is told: G-COM-002-27.
 
 ### G-COM-002-27 A charge can land on a job that was taken back during the call, and nobody is told (lead item; found in the review of #883). **Blocks live keys.**
@@ -664,7 +698,7 @@ Not a founder decision. Example: staff press charge for Ali's job. While the car
 - **Owed before any live provider key is composed, not built:** when a charge is recorded, ask once more how the job stands. If it was taken back before the work was completed, open an item for a person. The charge itself stays recorded.
 - **The opposite order, also rare (second review of #883, simulated):** a takeover lands while the technician's completion is still being saved, and both of Commerce's questions fall in between. Finished work is then closed as taken back: the payment stays `CAPTURE_PENDING`, a new charge is refused and an item is open. No money moves. **Owed before live keys:** a way to charge that finished work.
 
-### G-COM-002-23 A refund of a closed or cancelled job was recorded and never sent (lead item; found while building G-COM-002-22). **Blocks live keys until this fix is merged.**
+### G-COM-002-23 A refund of a closed or cancelled job was recorded and never sent (lead item; found while building G-COM-002-22). **Built and merged (#877). One part stays open and blocks live keys: G-COM-005-13, checklist Z-63.**
 
 Not a founder decision. Example: a job is closed and staff refund Maria $100. Fixora wrote the refund down, but just before the send it asked whether the job may still be charged. The answer was no, so Maria got nothing.
 
@@ -673,28 +707,31 @@ Not a founder decision. Example: a job is closed and staff refund Maria $100. Fi
 - **A refund that was already held back:** staff ask for it again with `RefundPayment` and then close the old item. A refund that ended without reaching the provider no longer counts. An open, unclear, declined or retried one still counts.
 - **Paid twice, found in review and fixed on the branch.** The provider refused a refund of $120, staff asked again, and the first was then reported paid. The second was still sent: $240 on a charge of $125.50. Now all refunds that were or may be paid are added up once more just before the send, and a report that arrives before the send stops it.
 - **What cannot be stopped:** a report that arrives after the second refund was sent. A person gets an item of its own about it.
-- **Not closed, and it keeps blocking live keys after this fix is merged:** a report with no usable name. It names neither Fixora's request nor a refund Fixora knows, so it cannot be joined to the payment and stops nothing: a refused refund that was paid after all could be paid twice. A refused refund often has no reference to match. This is point 5 of G-COM-005-13 (checklist Z-63), and it blocks until the sandbox check shows what Stripe really sends.
+- **Not closed, and it still blocks live keys:** a report with no usable name. It names neither Fixora's request nor a refund Fixora knows, so it cannot be joined to the payment and stops nothing: a refused refund that was paid after all could be paid twice. A refused refund often has no reference to match. This is point 5 of G-COM-005-13 (checklist Z-63), and it blocks until the sandbox check shows what Stripe really sends.
 - **Two more found in review, each with an entry of its own that blocks live keys:** G-COM-002-25 and G-COM-002-26.
 - **Closing the old item:** a person closes it, before or after the new refund is sent. Nothing closes it by itself.
 - **What stays:** the old request stays listed as asked for, and never completes.
 - **Checked in reverse:** the check has one caller. A payout, its repeat, a read and a report from the provider do not pass through it. A payout has a check of its own, which asks about the payout and not about the job's price.
 - **Not known:** nothing here was tried with real Stripe.
+- **Added 2026-12-28, for test money (recommended option taken under the part-owner's standing instruction):** a refund that was asked for before news about an earlier one is not sent after a person dealt with that news. Staff ask for it again. `docs/implementation/G-COM-002-23-refund-news-plan.md`.
 
-### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Blocks live keys.**
+### G-COM-002-25 A refused refund that is later reported as declined can never be asked for again (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
 
 Not a founder decision. Example: staff refund Maria $120 and the provider refuses the request. A moment later its report says the same: declined. No money moved, but that $120 can no longer be refunded.
 
-- **Proven:** `RefundPayment` answers `REFUND_EXCEEDS_REFUNDABLE`, `RetryDeclinedRefund` answers `DECLINE_NOT_PROVEN`, and closing the item changes nothing. If staff had already asked again and the report comes before the send, the new refund is closed as not sent and the amount is stuck in the same way.
-- **Why:** a refund that took nothing stops counting only when no report at all is about it (`refundsThatTookNothing` asks `hasReportOfCall`). A report that says "declined" is a report too.
-- **It fails closed:** too little can be refunded, never too much. Maria can be paid back only outside Fixora.
-- **Proposed fix, not built (it needs a review of its own):** a report that says declined takes no money. For a refund that was never sent, or whose every attempt was answered with a "no", count it only when a report says anything else than declined. `wasRefundReported` already asks that, also by the references the call named. An attempt with no clear answer ("could not be reached") is not a "no", so that refund keeps counting. The check before the send stays, so a later "paid" report still stops the second refund.
+- **Before:** a refund that took nothing stopped counting only when no report at all was about it. A report that says "declined" is a report too, so the amount was stuck for good, also when staff had already asked again. Too little could be refunded, never too much.
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-25-plan.md`).** For a refund that was never sent, or whose only try was refused, only a report that says something else than declined counts. The check before the send stays, so a later "paid" report still stops the second refund.
+- **Stricter in two places.** A refund whose provider could not be reached now counts, also once its request is closed. And a "paid" report that names only a reference which an earlier "declined" report named is connected to that refund.
+- **What remains:** a "paid" report with no name Fixora knows (point 5 of G-COM-005-13). What real Stripe sends is not known.
 
-### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys.**
+### G-COM-002-26 A refund is still sent when the payment becomes disputed after staff asked for it (lead item; proven in the review of #877). **Blocks live keys until this fix is merged.**
 
 Not a founder decision. Example: staff refund Maria $120. Before it is sent, her bank reports that she disputes the charge. The refund is sent anyway, and the bank may take the same money back as well.
 
-- **Proven:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, is refused. That is not asked again just before the send. The refund goes out once. Fixora then cannot record it, because no refund leaves a `DISPUTED` payment: it stays `REQUESTED`, and a person gets the item `PROVIDER_FACT_REFUSED`.
-- **Likely remedy (owed before any live provider key is composed), not built:** ask it again in the claim, under the payment's lock, for a payment that is `DISPUTED` or has a reported dispute that is not joined yet. Nothing is then sent and a person gets an item. A dispute that is reported after the send cannot be stopped.
+- **Before:** a refund asked for on a payment that is already `DISPUTED`, or whose dispute was reported, was refused. That was not asked again just before the send. The refund went out once. Fixora then could not record it, because no refund leaves a `DISPUTED` payment: it stayed `REQUESTED`, and a person got the item `PROVIDER_FACT_REFUSED`.
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-26-plan.md`).** It is asked again just before the send, under the payment's lock. Nothing is sent, and a person gets the item `PROVIDER_CALL_NOT_SENT`. A refund that was tried before, on a payment whose dispute was only reported, stays open, so a mistaken report cannot leave it stuck.
+- **Also closed: a dispute Fixora could not record.** A partly refunded payment can never read `DISPUTED`, so its dispute is only an item for a person. A second refund was accepted and sent all the same. Now no refund is accepted or sent while such an item is open. Closing it, after a look at the provider, frees the refund. Recommended option, taken under the part-owner's standing instruction; it refuses more than before, never less.
+- **What remains:** a dispute reported after the send cannot be stopped. What real Stripe does is not tested.
 
 ### G-COM-002-24 A false item holds a retry back when the sweep applied the report (lead item; found while following up pull request #762)
 
@@ -702,6 +739,38 @@ Not a founder decision. It never sends money twice; it only stops a retry until 
 
 - **What happened.** Stripe reports that a payout failed, without our request number, before its answer to our request arrives, so the report waits. The answer then says "pending" about the same payout. The sweep applies the report, and staff retry at once. Fixora compared the answer only with reports applied on arrival, found none, and opened an item saying that the answers disagree.
 - **Built 2026-12-25** (FIX-COM-002 plan, Part 14, P14-D6). Reports that the sweep applied are compared too. No money rule changes: another payout, or a report that names none, still opens the item.
+
+### G-COM-002-29 A refund that was tried and not paid cannot be given up (raised by the reviews of #900 and #905; proven by test). **Blocks live keys.**
+
+Not a founder decision. No staff command ends a refund that was tried, not even when everybody knows it must not be paid. Three cases; the first two fail closed (too little can be refunded in Fixora, never too much):
+
+- **Tried twice.** Example: the first try of Maria's $120 refund could not reach the provider, and the provider refused the second. The request is closed, staff close its item, and the $120 can never be refunded. `RefundPayment` answers `REFUND_EXCEEDS_REFUNDABLE`, `WithdrawUnsentRefund` `REFUND_SENT` and `RetryDeclinedRefund` `DECLINE_NOT_PROVEN`. A `READ` helps only if the provider shows the refund as paid. This was so before #905.
+- **Tried once, and then an earlier refund was reported paid.** The second refund may never be sent, so its request is closed. Its amount goes on counting beside the paid one, so less of the rest can be refunded than is left. Before #905 it did not count. Keeping the request open does not solve this: its item could never be closed, and an open item also holds back the contractor's payout.
+- **A real dispute of a partly refunded payment.** Example: Maria got $5 back, and a refund of $6 more could not reach the provider. Then she disputes the charge at her bank, and wins. Such a payment never reads `DISPUTED`, so the $6 request stays open. Its item cannot be closed (`INTENT_OPEN`) and the refund cannot be withdrawn (`REFUND_SENT`). **Harm:** if staff close the dispute's items, a `READ` sends the $6 as well, and Maria may have the same money twice.
+- **Until it is built, in the first two cases:** do not close the item of such a refund. Give the money back at the provider.
+- **In the third case:** staff keep the dispute's item open and never use `READ` on that refund (`docs/runbooks/payment-dispute-item.md`). The contractor's payout waits as long.
+- **Proposed, not built (it needs a review of its own):** a staff command that gives up such a refund, by a second person, after a read at the provider that shows nothing was paid. How sure such a read is depends on the sandbox run (checklist Z-63). The time limit of G-COM-005-25 has to come together with it: a limit alone would leave a refund that can be neither sent nor ended.
+- **Question for an owner (2026-12-28, not needed for test money):** may a staff member give up a refund that was sent, once 23 hours have passed and the provider's own record shows it as not paid? The answers of 2026-12-24 say that a refund which was sent is never withdrawn, so nothing was built. **Recommended:** yes, by a second person who did not ask for the refund. Until then its amount keeps counting, and the money is given back at the provider.
+
+### G-COM-002-32 A refund that was sent again and paid can go out with no item that says so (raised by the second review of #900; proven by test; older than #900). **Built 2026-12-28 for test money.**
+
+Not a founder decision. Example: Maria's refund could not reach the provider. Staff send it again, and this time the provider pays. While it does, her bank reports a dispute.
+
+- **What happens:** the payment now reads `DISPUTED`, and no refund leaves a disputed payment, so Fixora cannot record it. The request has an item from the first try, "the provider did not take it" (`PROVIDER_NOT_APPLIED`), and a request has one item only (`openReconciliation` in `advance.ts`). No other item is opened.
+- **Harm:** the item says the opposite of what happened. Once it is closed, no item says that the money went out, and the refund still reads as asked for. The bank may then give the same money back as well.
+- **A refund that was never tried before** gets the right item (`PROVIDER_FACT_REFUSED`).
+- **Remedy, not built:** when the answer to a request contradicts the item it already has, open one more item that says so, as for a request that had ended (`openUnlinkedItem`). Owner: the lead.
+
+**Built 2026-12-28 (test money).** When the provider confirms a request whose item says that nothing was taken, and Fixora cannot record it, the payment gets a second item (`PROVIDER_FACT_REFUSED`) that says so. The first one keeps its kind.
+
+### G-COM-002-33 An unclear look at an ended refund can hold back the rest of the payment (lead item; raised by the review of the duplicate-refund work, 2026-12-28; reproduced there). **Built 2026-12-28 for test money. Its rest blocks live keys.**
+
+Not a founder decision. Staff may ask the provider what its record shows for a refund whose request has ended. Two cases have no way out in Fixora. Both fail closed: too little can be refunded, never too much.
+
+- **Pending first, and then something else.** The provider shows the refund as pending once. After that only "paid, exactly as asked" or "not paid" ends the case. When it shows the refund as paid for another amount, as not found, or in an answer nobody can read, the item cannot be closed (`CONFIRMATION_WAITING`) and nothing more of the payment is refunded (`EARLIER_REQUEST_UNDECIDED`).
+- **A declined refund whose own answer named no provider reference.** It was sent again, then shown as paid for another amount or in an answer nobody can read, and later as not paid. It goes on counting, because Fixora does not keep which refund the earlier answer was about, so the two cannot be compared. The Stripe adapter puts a reference on every refund answer it returns.
+- **Built (migration `0166`, a provisional number):** Fixora keeps what every such answer showed and which refund of the provider's it was about (`platform.payment_closed_call_reads`, `showed` and `showed_reference`). A later "paid for another amount" of the same refund ends the pending state and opens an item that a person can close. A later "not paid" of the same refund, or of the one the call itself named, clears what an earlier answer showed: the refund stops counting, and the contractor's payout can go (G-COM-005-28).
+- **Still open:** a refund that is pending once and then only not found, or shown in answers nobody can read, keeps its item, because it may still be paid. Staff ask again until the provider's record is clear. If it never is, only G-COM-002-29 can end it. Owner: the lead.
 
 ### G-COM-002-9 An unknown customer-reference outcome holds the payer with no reconciliation item and no staff close (lead item; raised by the G-COM-002-1 build and its review). **Blocks live keys.**
 
@@ -711,17 +780,23 @@ Not a founder decision. When `createCustomerReference` (G-COM-002-1, `PreparePay
 
 **(2) built 2026-12-24 for test money (on its branch; `docs/implementation/G-COM-002-9-plan.md`, section 5; ADR-0019, amendment 2026-12-24, part B):** `RecoverCustomerRecord` looks for the record, confirms it, or sends the same request again under the same id within 23 hours, so Stripe answers a repeat with the first result and makes no second record. **Still blocks live keys:** the rule is accepted for test money only, the sandbox list in ADR-0019 has not been run, and after 23 hours with nothing found the payer stays held.
 
-**Also still open: two different answers.** When Stripe answered with two different records and none is stored, the conflict item can be neither recovered nor closed (`NOT_RECOVERABLE`, `INTENT_OPEN`), and the payer stays held until an engineer acts. That is the safe side: nothing wrong is stored. It needs a staff command that says which record is right. **Not built; blocks live keys.** The different answer itself can also be lost: G-COM-002-28.
+**Also still open: two different answers.** When Stripe answered with two different records and none is stored, the conflict item can be neither recovered nor closed (`NOT_RECOVERABLE`, `INTENT_OPEN`), and the payer stays held until an engineer acts. That is the safe side: nothing wrong is stored. It needs a staff command that says which record is right. **Not built; blocks live keys.** The different answer itself could also be lost: G-COM-002-28. **Since that fix one more case ends here:** the first answer arrives while staff send the request again, and the repeat names another record. Before, the second record was stored and the first was forgotten. Now neither is stored, and the homeowner or the company stays held until an engineer acts.
 
 ### G-COM-002-28 A second, different customer record or company account can go unnoticed (lead item; reproduced in the review of #884 and #885). **Blocks live keys.**
 
 Not a founder decision. Example: Stripe's answer about Ana's customer record is lost. Staff look, find record A and confirm it. Then Stripe's late answer arrives after all and names record B.
 
 - **Normally** a person is told: a conflict item opens, and Fixora keeps A.
-- **The gap.** If the server stops in the moment between comparing the two answers and opening that item, nothing is left of B: no item, no saved answer. Nobody learns that Stripe made two records.
-- **Why.** Fixora saves such an answer only for calls that move money (G-COM-002-13). `platform/payments/src/calls.ts` keeps nothing for a customer record or a company's account.
+- **The gap (before the fix).** If the server stops in the moment between comparing the two answers and opening that item, nothing is left of B: no item, no saved answer. Nobody learns that Stripe made two records.
+- **Why.** Fixora saved such an answer only for calls that move money (G-COM-002-13), and nothing for a customer record or a company's account.
 - **Harm.** No money moves. The unused record or account stays at Stripe, unknown to Fixora.
-- **Likely remedy (owed before any live provider key is composed).** Keep the answer of these two calls too, and let the background job open the item, as G-COM-002-13 does for payments. **Not built.**
+- **Built 2026-12-25 (on its branch; `docs/implementation/G-COM-002-28-plan.md`).** A second, different record or account is kept in the moment Fixora sees it. The background job then opens the item, also after a restart, once. While a difference is kept, no confirmation or repeat by staff stores either record. A server that is just storing its own answer still does, and the person is told as well. Fixora chooses nothing, sends nothing and removes nothing at Stripe.
+- **Four more ways to the same loss were found and closed:** a record staff saw, when the request itself was answered with another before they confirmed (Fixora now reads Stripe's list again at the confirmation); the first answer arriving while the request is on its way again; staff confirming one record while Stripe answers with another; an answer that names a record another request holds. The one about a record staff saw needed no stop at all.
+- **What remains, and blocks live keys. Not built:**
+  - If the server stops after Stripe answered and before Fixora saved the answer, only Stripe knows the second record. Closing that needs a search at Stripe after each confirmation.
+  - Looking keeps nothing. If staff saw a record and the request was then answered with another, Fixora compares only when they confirm what they saw. If they look again instead and confirm the answer that is shown as arrived, or close the item by hand, nobody is told.
+  - If staff confirm what they saw and Stripe's list no longer shows it (removed there, or a late list), Fixora ends the item with its own record and nobody is told, although the time staff named shows they saw another one. Rare; found in the second review of #925.
+  - A first answer that arrives while the request is sent again is kept, but no page shows it. If the repeat is lost too and Stripe lists nothing, staff read "none found" although Fixora knows a record. Showing it needs a new answer of the staff command and a change of the page.
 
 ### OD-COM-002-03 May a member of the payee company capture or refund (owner; raised by the FIX-COM-002 review, MINOR-5; beside OD-W6-08's second-person question)
 
@@ -765,6 +840,7 @@ Not a founder decision. Example: Stripe's answer about Ana's customer record is 
 - **Question.** Must the staff member who starts or recovers a company's account be another person than the one who releases that company's payouts?
 - **Why.** Example: Sam is a platform administrator. Sam starts the setup of Ali's Plumbing and receives the setup address at Stripe. Whoever has that address enters the bank account. If Sam keeps it, enters another bank account and later releases the payouts, the money goes to the wrong place, and nobody else had to look.
 - **Today.** The role `platform_admin` holds both permissions, `payee.onboard` and `payout.release`. Both actions need two factors, a recent sign-in and a reason, and are audited. Members of the company itself are refused for a payout and for recovering the account. Test money only, and the Stripe adapter still withholds the setup call.
+- **Added 2026-12-25.** Making a new setup address (G-COM-002-11 a) gives one person more chances to receive an address.
 - **Options.** (A) One person may do both (today). (B) A second person releases the payouts of a company whose account the first one set up. (C) Two roles, so that nobody holds both permissions.
 - **Not covered elsewhere.** OD-COM-002-04 is about closing a conflict and then retrying; the owner decision of 2026-12-24 is about disputes and stuck payouts.
 
@@ -940,6 +1016,8 @@ The requirement names media ids as claim evidence. Work media live in `service.c
 
 ### G-COM-004-1 A cancelled work order's payment and hold, handed on from G-SVC-003-02-1 (lead item; raised by the FIX-COM-004 plan, D-12)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation comes with release of the hold; once work has started, payment for it is protected. Until a founder answers how the two fit, the release by itself does not merge (C-1, C-8).
+
 Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creating or authorizing a payment, or keeping a hold, for a cancelled work order. A work order reaches `CANCELLED` today (supersession on reassignment after a staff takeover; `ConfirmRejectionPath` with `CANCEL`).
 
 - **(a) Built 2026-11-27 by FIX-COM-004 Part 1, review fix round (MAJOR-1).** Service Execution's facade already answers the work-order state (`workOrderState`); the Commerce adapter now carries it through the `ApprovedScope` port, and `approvedPriceFrom` (read by `CreatePayment`, `AuthorizePayment`, `AdjustAuthorization` and `CapturePayment`) refuses a `CANCELLED` work order with `COMMERCE_APPROVED_PRICE_UNAVAILABLE` (`details.reason` `WORK_ORDER_CANCELLED`) and a state Commerce does not know with `WORK_ORDER_STATE_UNKNOWN` (fail closed), before any write or provider call. Since the re-review (N-1) no call is **sent** for such a work order either: immediately before a send (a call with no record yet, or a re-send of one the provider did not take, by a staff `READ` or a replayed key), the advance reads the state through the same port; on `CANCELLED` it sends nothing and closes the intent with a `WORK_ORDER_NOT_CHARGEABLE` item, and on an unknown or unreadable state (or no port) it sends nothing and leaves that item open for a person. **Not refused:** the answer to a call already sent before the cancellation is still applied (a hold or a capture can land after the cancel), `RefundPayment` reads no approved price and is unaffected, and the worker's sweep sends nothing at all. `CLOSED` refuses the same way since OD-COM-004-01 was decided (2026-11-28; reason `WORK_ORDER_CLOSED`).
@@ -957,8 +1035,11 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Step 3, second part, built 2026-12-25 (on its branch):** the news of a cancelled work order asks for the release, and a regular check sends it and finds every other ended job. The residual risk above ends in an environment when `docs/runbooks/card-hold-release.md` was followed there.
 
+**Changed 2026-12-28 (founder direction 3; C-8):** a hold is freed by itself only when no work was started. Otherwise a person gets the case. Safe recommended option under the part-owner's standing instruction; the founder's confirmation (F-2) is needed before live keys.
+
 **Left open by step 3:**
 
+- **For the founder (F-2, C-5): a job that ended after work was started.** Nothing frees the hold or takes a part of it: it stays until the card's bank drops it. Which amount the company is owed, and who may free the rest, is not decided, so no command for it is built.
 - **For the owner, with OD-W6-12: the homeowner's sentences.** None is approved for "your card hold is being freed" and "your card hold was freed, nothing was charged". Until then the page shows what it shows for a held card, also while a refused release waits, and afterwards no hold at all, under its approved title "Not authorized yet".
 - **Blocks live keys (engineering): a release that was sent and did not free the hold.** The provider refused it, or says that the hold was charged, or could not be reached and the work was completed meanwhile. The payment stays `VOID_PENDING` with an open item: it cannot be charged and no command settles it. Only a later report that the hold is gone ends it, and only after a refusal. Not built in step 3, because the provider's answers must be seen in the sandbox first (ADR-0023 RH-10). When nothing was ever sent there is a way back.
 - **Blocks live keys (engineering): the failures of the regular check are counted in the memory of one worker.** Frequent restarts, or several workers in turn, can delay or prevent the item that tells a person about a job that cannot be read. The check itself keeps trying. A shared count needs a table; `EvaluatePayouts` has the same limit.
@@ -1080,6 +1161,8 @@ A dispute report finds its payment by the charge it names. One that names no cha
 
 Fixora records one dispute per payment and one outcome per dispute. When the provider reports a second dispute of the same charge, or `LOST` after `WON`, the report is refused and a person gets a `PROVIDER_FACT_REFUSED` item. **Now (fails closed):** the payout is refused from then on, also after the item is closed, and no command lifts it. The payment screen does not show the second dispute or the new outcome. **Remedy:** record both, with the states and events they need, by a dated amendment to the Commerce specification. Owner: the lead.
 
+**Built 2026-12-24 for test money (plan `docs/implementation/FIX-COM-005-plan.md`, section "Disputes that the reports cannot settle", on its branch; Commerce amendment of the same date).** A second dispute is recorded beside the first. A changed outcome is still refused with an item, and the payout waits; a staff member can now ask the provider for every dispute of the payment (`CheckPaymentDisputes`). Only when it shows all of them won may another person release the payout. **Three rules, each lead-adopted at the recommended option under a part-owner's standing instruction of 2026-12-24, not a separate answer:** (a) the provider's current record may outrank older or same-second reports, but only through that check, never by a report alone; (b) whoever asked is refused the release; (c) test money only. **Stays open and blocks live keys:** the owners look at the three rules again, and the check runs once against the Stripe sandbox. A lost dispute still waits for G-COM-005-6.
+
 ### G-COM-005-6 Who bears a lost dispute, and the provider's dispute fee (owner, with counsel; raised by the ended-dispute amendment of 2026-12-24; links OD-COM-003-03, OD-W6-13, FD-11 F-6). **Blocks live keys.**
 
 When the homeowner wins, the bank takes the money back and the provider may charge a fee. **Now (fails closed):** the contractor's payout stays refused, and nothing is charged to anyone. If the payout was already sent, nothing takes it back. **Question for the owner:** when a homeowner wins a dispute, who carries the loss and the fee: Fixora, the contractor, or a split by the reason of the dispute? No option is recommended here: it depends on the contractor agreement and on counsel.
@@ -1091,6 +1174,8 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 **Remedy, before live keys.** (1) Check in the Stripe sandbox which events follow a win, in what order and with what status. (2) Proposed, not built: the adapter reads an update whose status is `won`, `lost` or `warning_closed` as the matching closing stage. It needs no migration and no published contract change; it does change the mapping in ADR-0021 SC-6, so it needs a dated note there. An update that really shows the dispute open still refuses. Late updates must not simply be ignored. Owner: the lead.
 
 **Two rare refusals stay silent** (nothing is sent, and nobody is told): a second "won" report dated earlier than the first, which makes an update in between count as later than the win; and an update for the same dispute that names no charge, or one Fixora does not hold, which is kept without the payment. The remedy above should cover both.
+
+**Built 2026-12-24 for test money, with G-COM-005-5 (same plan section and amendment).** An update that says the dispute is closed is read as its closing. An update that shows it open at or after a win still refuses the payout, and the staff check of G-COM-005-5 can end that. Both silent refusals now tell a person. **Stays open and blocks live keys:** part (1) of the remedy, the sandbox run, is not done, so the mapping is not proven against Stripe.
 
 ### G-COM-005-9 Payouts that no command moves (lead item; raised by the review of #740). **Blocks live keys.**
 
@@ -1132,11 +1217,14 @@ The provider's time has whole seconds, and the Stripe adapter reads every `charg
 
 - Stripe clearly refused the payout's last request, **and that request had exactly one attempt**. Example of why: a $400 release is recorded as "could not be reached", although Stripe received it. A second person repeats it, and Stripe refuses the repeat with `401`. The last result now reads "refused", but the first attempt may still pay. A new payout has a new id, so Stripe would pay twice.
 - Every earlier request of the payout is settled too: refused or declined at its only attempt, or a payout that Stripe made and then reported as failed. A repeat that was declined does not count: it says nothing about the first attempt.
+  - **Added 2026-12-25 (G-COM-005-19).** One more kind of earlier request counts as settled. The last request still needs exactly one attempt.
+    - Sent more than once: Stripe answered every attempt, and reported the payout as failed. Decided by a part-owner on 2026-12-25 (option A), for test money only; looked at again before real money. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`.
+    - A request that Stripe never answered does **not** count, also when Stripe reported its payout as failed. That answer does not cover it. It is an open gap (G-COM-005-26).
 - No provider report about the payout is recorded. **The one exception** is the reports of an earlier payout that Stripe made and that ended as failed.
 - No `PROVIDER_ANSWER_CONFLICT` item is open, and the person is not the one who closed such an item about this payout (OD-COM-002-04).
 - Every check runs again.
 
-A refused or declined repeat stays under the ending of question A: blocked until Stripe confirms. **C has nothing behind it** when a report carries neither Fixora's id nor a Stripe reference that Fixora knows: Fixora cannot link it to the payout, and the new id does not protect.
+A refused or declined repeat stays under the ending of question A: blocked until Stripe confirms. **Note of 2026-12-25, an exception (G-COM-005-19):** when Stripe answered every attempt and then reports the payout as failed, staff may retry it; decided by a part-owner on 2026-12-25 (option A), for test money only; looked at again before real money. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`. **C has nothing behind it** when a report carries neither Fixora's id nor a Stripe reference that Fixora knows: Fixora cannot link it to the payout, and the new id does not protect.
 
 **D. Fixora stopped the payout at the last second** (item 1 above). Staff press Pay to send a contractor $400. At the same moment a report arrives that the homeowner disputes the charge, so Fixora sends nothing. Later the bank decides for the contractor. May staff start that payout again?
 
@@ -1214,7 +1302,63 @@ With exactly these conditions D also covers a payout withheld for another reason
 
 ### G-COM-005-19 A payout reported failed after a refused repeat cannot be paid (lead item; raised by the join of G-COM-005-9 and G-COM-002-19). **Blocks live keys.**
 
-Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed. The payout is `FAILED`, but staff cannot retry it (`EARLIER_REQUEST_UNDECIDED`): the call's last answer is about Ben's request and says nothing about Ana's. **Now:** no money can go out twice; the payout waits, and no command pays it. **What would settle it:** Stripe's own record of every payout named for that request, read by Fixora, showing that each one failed. **Likely remedy:** the read and confirm of G-COM-005-9 (pull request #823). It covers only a payout that is still `RELEASE_PENDING`, so it must also take a `FAILED` one in this state. Not a looser guard. **Deadline:** before live keys. Owner: the lead.
+Ana releases $400 and Stripe is too busy. Ben sends the same request again, and Stripe refuses or declines it. Then Stripe reports the payout of that request as failed.
+
+**Built 2026-12-25 for test money.** Staff may then retry. The entry first said "not a looser guard"; a part-owner decided it on 2026-12-25 (option A: staff may pay again once Stripe has answered every attempt and reported the payout as failed), for test money only; looked at again before real money. Record: `docs/01-business/founder-decisions/owner-decision-2026-12-25-three-answers.md`. The retry is allowed only when all of these hold:
+
+- **Every attempt has its own kept answer** from Stripe (G-COM-002-13), and none of those answers says that a payout was made. The same conditions hold when a report settled the request while the repeat was under way. An attempt that never answered, or whose answer was not kept, still refuses.
+- **Every payout that a report about the request names has failed**, by the last report about that payout, in the order Stripe dates them. Reported made and later failed is a failed payout (added after the review of pull request #869).
+- **Every payout that one of Stripe's own answers names has its own "failed" report** (added 2026-12-27, after an outside review). Example: Stripe declines the repeat and names payout X, and then reports that payout Y failed. Until then the failure of Y alone let the retry through; now X must be reported failed too.
+- **No attempt is left unexplained** (added 2026-12-27). Stripe answers a repeated request number with its first result, so one failed payout stands for every attempt. Two different payouts show that it did not. Then a request sent three times with two failed payouts refuses: the third attempt may have made a payout nobody named. This also holds after a person confirmed the failure of the named ones.
+- **No report ever said that one of them was paid**, also not one that later failed. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing.
+- **Every report names its payout.**
+- **Stripe reported the failure.** An answer to the repeat that says "declined" and names a payout is not that report: the payout is then `FAILED`, and retry refuses until the report comes.
+
+**A request sent once and refused is judged as before:** any report about it refuses a new one, also one that says "failed", because the two statements contradict each other.
+
+**When the allowed retry is refused or withheld too**, staff may start the payout again (`StartPayoutAgain`). It accepts a request that was sent more than once under the same conditions as the retry. **Since 2026-12-27** that includes a request that a report settled while the repeat was under way: the answers kept for every attempt count, as they do for the retry. Before, "start again" refused it for good, and no other way out existed: a person can read at Stripe only the last request of a payout, never one that failed and was replaced. The part-owner's answer of 2026-12-25 covers it by its words: Stripe answered every attempt and reported the payout as failed. It stays stricter in one point: a request that Stripe never answered refuses, also when its payout was reported failed (G-COM-005-26).
+
+**Payouts that still get stuck, and what frees them:**
+
+| What happened | What staff can do | What frees it |
+| --- | --- | --- |
+| The allowed retry finds Stripe too busy, or cannot reach it. The same holds after any failure that Stripe reported | Nothing. "Send again" refuses after any report about the payout (`PROVIDER_REPORTED`), and "start again" refuses because the retry may have arrived (`EARLIER_REQUEST_UNDECIDED`) | A report from Stripe that carries the retry's request number as its request key; a person then reads the payout at Stripe and confirms it. One that names the retry only in the payout's own data does not (G-COM-002-20). If the retry never arrived, no report comes and no command exists |
+| Stripe was too busy once, a second person asked to send again, and the "failed" report arrives before that goes out | Nothing. The payout is `FAILED`. Retry refuses, because a report about a request sent once and not taken contradicts it (`EARLIER_REQUEST_UNDECIDED`); send again, start again and the read at Stripe refuse too | No command exists |
+| The "failed" report came without our request key, after "made" had come with it, also when the payout's own data names our request: that data never moves a payout (G-COM-002-20) | Nothing. The payout stays `RELEASED`; retry and the read at Stripe are both refused, because the call's own record names no payout. A person gets an item | A "failed" report with our request key. **To check in the sandbox:** whether Stripe's own "failed" reports have it |
+| The payout was reported paid, then failed | Nothing | No command exists |
+| "Made" is dated after "failed", or at the same moment and received after it | Nothing | A later "failed" report about that payout |
+| An attempt without its own kept answer; an own answer that says a payout was made; a report that names no payout | Nothing | No command exists |
+| Stripe declined the repeat with an answer that names a payout, and no report says that it failed | Nothing. Retry refuses (`EARLIER_REQUEST_UNDECIDED`) | Stripe's "failed" report about that payout |
+| Stripe was too busy once. Stripe's "made" report arrived before the answer to the repeat, that answer agreed ("pending", the same payout), and the payout then failed | Nothing | No command exists: G-COM-005-32 |
+| Stripe never answered a request, its payout was reported failed, and the retry was then refused, withheld or too busy | Nothing | No command exists: G-COM-005-26 |
+| Two or more payouts are named for one request that was sent more often than that | Nothing, also when all of them failed | No command exists |
+
+**Remedy (owed before live keys):** one command for these payouts, that reads every payout named for the request at Stripe and lets a person confirm it, also when the payout is `FAILED` or `RELEASED`; and one for a retry that was too busy after a reported failure. **Owner:** the lead.
+
+**What Fixora cannot see (a way to pay twice):**
+
+- Stripe answered wrongly "refused" to the repeat, made a second payout, and never reported it, **or reported it with nothing Fixora can recognise**: no request key, none of our numbers in the payout's own data (or an edited one), and a payout Fixora does not know. Such a "paid" report is only kept, and the retry goes out (G-COM-002-20, part 3, not built). One that names our request in the payout's own data now stops it (part 2). The same request number is the guard against the second payout: Stripe answers a repeated number with the first result (its documentation, not our proof).
+- A "paid" report that is still being saved while the retry is claimed now makes that send wait, and stops it (G-COM-002-20). Two cases stay: a report Fixora cannot recognise, also the second of two such reports saved at the same moment; and one that Stripe delivers after the send was claimed.
+
+### G-COM-005-26 A payout with a request that Stripe never answered cannot be started again (lead item; raised by the review of #869, 2026-12-25). **Blocks live keys.**
+
+Ana releases $400 and no answer ever comes back. Stripe then reports that payout as failed. Ben retries, which is allowed, and Stripe refuses the retry because something in the setup is wrong. The setup is fixed. **Nobody can pay the $400:** "start again", retry and "send again" all refuse.
+
+**Why it refuses.** Without an answer Fixora cannot know that the reported payout is the only one that request made. A part-owner decided on 2026-12-25 (option A) that staff may pay again once Stripe has answered every attempt **and** reported the payout as failed. A request without an answer is not covered, so Fixora fails closed. No money moves twice; the contractor waits.
+
+**What staff see.** The payout's page offers no button and says to tell the commerce lead. If the refusal shows (`EARLIER_REQUEST_UNDECIDED`), it says that Stripe may never answer the earlier request and that pressing again does not help.
+
+**What is not stricter.** The ordinary retry, while every request of the payout moved it: it accepts a request sent once, once no answer can come any more and Stripe reported the failure (G-COM-002-19, P18-D2). That was so before and is unchanged. Once a request of the payout was refused or withheld, the retry asks the stricter rule too.
+
+**Remedy (owed before live keys):** the command named under G-COM-005-19, which reads every payout named for the request at Stripe and lets a second person confirm it. It must also settle a request that a later one replaced: the read of today works only on the last one. **Owner:** the lead. Not a question to the owner.
+
+### G-COM-002-30 An old answer that contradicted its record was never kept (lead item; raised by the review of #837)
+
+Fixora keeps every own answer of Stripe since migration 0152 (G-COM-002-13). Before it, an answer that contradicted what a report had already settled was not saved. **Now:** for a payout request from before that migration, the check before a retry cannot see such an answer, for example one that named a second payout. Only calls made with test money, or with no real provider at all, are that old: no payment provider is selected in any environment. **Remedy:** before live keys, confirm that no real payout request predates the migration. If one does, a person reads it at Stripe before a retry. **The same gap in a request that was sent twice** (review of #869): when the last answer is "pending" or "succeeded", neither the retry nor "start again" checks that the answer to the first attempt was kept. Only a request from before the migration can lack it: since then the answer is saved together with the state that lets the request be sent again. That first answer was "too busy", and the repeat used the same request number. **Deadline:** before live keys. Owner: the lead.
+
+### G-COM-005-23 A payout the provider was too busy for stays stuck when its releaser judged a dispute (lead item; raised by the second review of #826, 2026-12-25). **Blocks live keys.**
+
+Ana releases $400 and Stripe is too busy. Then the homeowner disputes the charge, and Ana asks for a check of the disputes, or closes the item about it. The dispute ends in the company's favour. Ben cannot send the same request again: that is refused for everybody, because Ana released it and also judged the dispute (`SECOND_PERSON_NEEDED`). Ben cannot start it again either: nobody knows whether Ana's request reached Stripe (`EARLIER_REQUEST_UNDECIDED`). **Now:** no money can go out twice; the payout waits, and while Stripe reports nothing about it no command pays it. **Avoided by** letting somebody else ask for the check and close the items (`docs/runbooks/payment-dispute-item.md`). **What would settle it:** a rule for who may send the same request again in this case, or proof from Stripe that the first request never went out (way 2 of G-COM-005-9, not built). Not a looser guard. **Deadline:** before live keys. Owner: the lead.
 
 ### G-HO-013-H5-1 A raise the card provider keeps declining has no other way (lead item; raised by FIX-HO-013 H-5). **Blocks live keys.**
 
@@ -1247,17 +1391,118 @@ Owner: the lead, with whoever holds the sandbox access.
 
 Four cases stop at a person with no command that finishes them. (a) The provider reports a charge for an attempt it had declined, and nobody tried again: the attempt is closed, so `ReconcilePayment` refuses it. (b) The second attempt's answer is unknown and no report of it arrives: the chosen provider's status read finds nothing for a capture (ADR-0021 SC-7), so `READ` settles nothing. This is also what a hold that is gone looks like (`payment_intent_unexpected_state`). (c) A capture the provider rejected for another reason than the card stays `CAPTURE_PENDING`. (d) A capture that was sent more than once and then declined is not proven declined, so it cannot be tried again. **Placeholder (fails closed):** the payment stays `CAPTURE_PENDING`, a person has an item, no further attempt is possible and no payout exists. **Remedy to design:** a staff `READ` of the hold itself that shows a completed or cancelled charge, confirmed by a person, as an amendment to ADR-0019 PC-5 and ADR-0021 SC-7. **Deadline:** before live keys, with G-COM-005-11. Owner: the lead.
 
+**Built 2026-12-24 (its own pull request; test money only):** the remedy above, for a charge the hold shows as made. A staff member asks for the provider's record of the hold, and one staff member confirms it by name (ADR-0019 PC-5, third amendment; ADR-0021 SC-7). It covers all four cases when the money was taken. **Still open before live keys:** the sandbox proof (G-COM-005-11), and a hold shown as cancelled (G-COM-005-14).
+
 **Changed 2026-12-25 (FIX-COM-005 box 4).** Case (c) is solved for test money: a charge that the provider rejected at its only send may be tried again by staff. Cases (a) and (d) stay, and the last item about them can no longer be closed (`REQUEST_STUCK`).
 
 ### G-COM-005-13 What a declined refund does at the provider is not proven, and two outcomes have no command (lead item; raised by the declined-refund plan of 2026-12-24). **Blocks live keys.**
 
 1. **Not proven.** Whether the provider can still pay a refund whose request it declined. Try it in the sandbox: a refused refund, its status later, and every event about it. If it can, sending it again risks paying twice. The provider also lists a refund as pending first and may report its failure later. Such a report is no proof under the rule, so that refund cannot be sent again; whether it should be is part of this check. **The check must also establish which reference Stripe returns with a refusal** (point 5).
 2. **A failed refund that was paid after all.** It counts again and a person has an item. No command records it as completed, so the payment's state does not show it.
-3. **A new refund that was not sent,** because a report about the first one arrived in between. Its request is closed, it stays `REQUESTED` and keeps counting. No command withdraws it, so that amount cannot be refunded again. **Built 2026-12-25 (G-COM-002-23):** a refund that was never sent no longer counts, so the rest can be refunded. The first refund counts again, so nothing is paid twice.
+3. **A new refund that was not sent,** because a report about the first one arrived in between. Its request is closed, it stays `REQUESTED` and kept counting. **Built:** a refund that was never sent no longer counts, so the rest can be refunded (G-COM-002-23, 2026-12-25), and staff can withdraw it with a reason, which also closes its item (`WithdrawUnsentRefund`, 2026-12-24, test money only). The first refund counts again, so nothing is paid twice.
 4. **A declined refund while a charge amount differs** (added 2026-12-25, review of #795). While the item of `CheckCaptureAgain` about a charge with another amount is open, the refund cannot be sent again (`RECONCILIATION_ITEM_OPEN`), and staff cannot close that item until the amounts agree (`AMOUNT_DIFFERS`).
 5. **An early "paid" report that nothing connects** (added 2026-12-25, review of #795). A report can come before the refund's call has answered and name only the provider's reference. When the decline then names no reference, or another one, nothing connects the two, and the refund can be sent again: the homeowner could be paid twice. A refusal without a reference may be the common case at Stripe, so the sandbox check of point 1 must establish what Stripe really returns. This one does not fail closed. The same holds for a refund that was refused and asked for again (G-COM-002-23): this point blocks live keys until the sandbox check is done, whatever else is merged.
+6. **A refund shown as paid whose reference another refund of the payment already holds.** Its confirmation is refused, because one refund at the provider is one refund here. Then nothing records it, its alert stays open, and no other refund of that payment is possible. **Remedy to design:** a person establishes which of the two it is. Owner: the lead.
 
-**Now (fails closed, except point 5):** in case 4 nothing is refunded again until the amounts agree. In cases 2 and 3 less can be refunded than is really left, never more. **Remedy to design:** a staff step that records the outcome a person established, confirmed as `ReconcilePayment` is. Owner: the lead.
+**Now (fails closed, except point 5):** in case 4 nothing is refunded again until the amounts agree. In cases 2 and 6 less can be refunded than is really left, never more. **Remedy to design:** a staff step that records the outcome a person established, confirmed as `ReconcilePayment` is. Owner: the lead.
+
+**Case 2 built 2026-12-24 (its own pull request; test money only):** staff ask for the provider's record of the refund, and one staff member confirms it by name (ADR-0019 PC-5, second amendment). A refund that was replaced meanwhile counts again as soon as the record shows it as paid, and the new one is not sent.
+
+### G-COM-005-14 A payment whose hold was cancelled at the provider waits for its charge for good (lead item; split from G-COM-005-12, 2026-12-24). **Built 2026-12-28 for test money.** **A rule for live money stays owed (G-COM-006-1).**
+
+When staff ask about a charge and the provider shows the hold as cancelled, nothing was charged and nothing can be charged on it any more. Fixora keeps that finding and shows it, but no state or command records it. **Placeholder (fails closed):** the payment stays `CAPTURE_PENDING`, its item stays open, another try is refused by the provider and goes to a person, and no payout exists. **Remedy to decide:** a state for a payment whose hold ended before the charge, and what follows (a new hold with the homeowner present, or a person). It belongs with G-COM-006-1, a hold that lapses. **Deadline:** before live keys. Owner: the lead.
+
+**Corrected 2026-12-25 (completion evidence of FIX-COM-005).** Until then the item could be closed by hand, and nothing showed the payment any more. It now stays (`REQUEST_STUCK`). **Still not in sight:** a charge that was declined once, or never sent, whose hold is then more than 7 days old. Its item may be closed (decision S-6 of the FIX-COM-005 plan), another try is refused (`HOLD_LAPSED`), and the payment stays `CAPTURE_PENDING` with nothing that shows it. No money moved. **Recommended:** the same remedy, a payment whose hold ended before the charge ends, and the homeowner enters a card again; until it is built, such an item stays open too.
+
+**Built 2026-12-28 (test money; the recommended option above, under the standing instruction).** When a read shows the hold as cancelled, a person confirms that read and the payment ends as `AUTH_FAILED`; a card may then be entered again. When no charge was ever sent, closing the last item ends the payment once the hold is older than seven days. Until then the last item about a waiting charge stays, also after one decline or when nothing was sent. Nothing ends once anything said that the hold was charged.
+
+### G-COM-005-15 A hold of another amount than asked leaves the payment waiting for good (lead item; raised by the review of FIX-COM-005 box 4, 2026-12-24)
+
+Fixora asks for one amount and the provider holds another. Fixora never uses that hold, so the payment stayed `AUTHORIZATION_PENDING` and the homeowner could not enter a card again. **Built 2026-12-25 (test money only):** once Fixora has read at the provider that this hold is cancelled, a named staff member confirms that read with a reason and the payment ends (ADR-0019 PC-5, fourth amendment). **Still open before live keys:** the sandbox proof that a cancelled hold reads as in the hand-written examples (with G-COM-005-11), a hold reported without a reference, two different holds for one request, and a raise of a hold to another amount than asked. In each a person keeps the item. **Not seen at all, and owed before live keys:** a second hold that the provider reports without naming Fixora's request or the first hold. Fixora cannot tie it to the payment, so the payment can end and a new card can be held beside it; the report is on record, but not on the payment (found by the review of part 2, 2026-12-25). **No ending yet, and owed before live keys:** a wrong hold that the provider reports as charged (added after the independent review, 2026-12-25). **Placeholder (fails closed):** the payment cannot end and no new card is held for the job, also when the report came after the payment ended; the payment keeps an open item that cannot be closed. Staff tell the commerce lead. **Remedy to design:** how such a charge is settled and recorded. Owner: the lead.
+
+### G-COM-005-16 A charge or a refund of another amount than asked has no way out (lead item; raised by the completion evidence of FIX-COM-005, 2026-12-25). **Blocks live keys.**
+
+The provider answers a charge or a refund with another amount. Nothing is recorded and a person gets an alert. **Now (fails closed):** the last alert about a charge cannot be closed while the payment waits (`REQUEST_STUCK`, #847), the charge stays `CAPTURE_PENDING` and no payout exists; a refund keeps counting. A refund's alert stays closable on purpose, because an open alert about a refund stops every further refund of the payment. **Known limit of #847 (its review, LOW):** a charge was declined once and its alert is closed; later a report of that charge arrives that matches no attempt. The payment then has no open alert of its own and every further try is refused (`CHARGE_REPORTED`); only the general list of unmatched reports shows it. Nothing is charged twice. The staff list also shows only the 50 oldest open items, so alerts that stay may push newer ones out of sight. **Remedy before live keys:** a rule for what is recorded, then a staff command, and an alert on the payment for such a late report. Owner: the lead.
+
+### G-COM-005-17 A refund the provider refused to take, for another reason than a decline, had no way out (lead item; raised by the review of FIX-COM-005 box 4, 2026-12-24). **Its rest blocks live keys.**
+
+Such a refund moved nothing, but it stayed `REQUESTED`, kept counting, and could not be sent again. **Built 2026-12-24 (test money only):** staff may send it again when it was sent exactly once (`RetryDeclinedRefund`). **Still open before live keys:** a refund that was sent more than once and is then refused or declined, and a refund the provider made for another amount. No command records, repeats or withdraws one. It stays `REQUESTED` and counts in full. While its alert is open, no other refund of the payment is possible; once staff have looked at it and closed the alert, the rest of a refund made for another amount can be refunded. The same holds for a declined refund of a payment whose charged amount Stripe shows differently (G-COM-005-9, `AMOUNT_DIFFERS`). It fails closed: less can be refunded, never more. Owner: the lead.
+
+### G-COM-005-20 A request whose own answer and the provider's record name different amounts has no way on (lead item; raised by the review of G-COM-005-12, 2026-12-24). **Blocks live keys.**
+
+The provider answered that it paid or charged one amount, and its record later shows another. Nothing can say which is right, so the confirmation is refused (`REPORT_DISAGREES`) for everybody. **Placeholder (fails closed):** the refund stays `REQUESTED` and nothing more of that payment is refunded, or the payment stays `CAPTURE_PENDING` and no payout exists; a person has the item, which shows the difference. **Remedy to design:** a second person establishes the amount at the provider, or the amount is corrected. Owner: the lead.
+
+### G-COM-005-21 Which fee the provider took is not known when a charge was tried twice with different fees (lead item; raised by the review of #888, 2026-12-25). **Blocks live keys.**
+
+Example: a job costs $125.50. The first try carries a fee of $12.55 and is answered "declined", but the card was charged. The fee rule then changes to 20%, and a second try with $25.10 is refused. The hold shows that $125.50 was charged, not by which try. Recording the second fee would pay the contractor $12.55 too little. **Placeholder (fails closed):** nobody can record that charge (`FEES_DIFFER`). The payment stays `CAPTURE_PENDING`, a person keeps the item, the card is not asked again, and no payout exists. **Remedy to build, owed before live keys:** the read also returns the fee the provider really took (Stripe keeps it on the charge as `application_fee_amount`; Fixora reads only the card fee today), and the split is recorded from the request that carried exactly that fee. The sandbox run of G-COM-005-11 shows it first. Owner: the lead.
+
+### G-COM-005-22 The staff timeline does not show that a refund was withdrawn (lead item; raised by the review of #836, 2026-12-25)
+
+Staff refund $50, Fixora stops it before it is sent, and staff withdraw it. The timeline then shows "refund requested" and no end, because it is built from events and a withdrawal publishes none. The payment page and the audit record do show it, and no amount is wrong. A declined refund that was sent again leaves its first request open in the same way. None of Commerce's 15 event types says it: `REFUND_COMPLETED` would be false. **Remedy, not built:** a new event for a refund that ended without being paid, with its own contract and a line in the timeline (Commerce section 9). Owner: the lead.
+
+### G-COM-005-24 A new card can be charged although the old, wrong hold is reported as charged afterwards (lead item; found and reproduced by the second review of #858, 2026-12-25). **Built 2026-12-28 for test money.**
+
+Example: Fixora asks for a hold of $300 on Ben's card and the provider holds $280. The order that goes wrong:
+
+1. Fixora reads at the provider that the $280 hold is gone, and a staff member confirms it. The first payment ends.
+2. Ben enters a card again, and $300 is held for a second payment.
+3. Only now the provider reports that the old $280 hold was charged.
+
+The first payment gets an open item, which cannot be closed. But the second payment shows nothing, and charging it is accepted, so Ben can pay $280 and $300 for one job. It needs a provider that contradicts itself: it showed the hold as cancelled and later reports a charge of it. When the report comes before step 2, no new card is held (G-COM-005-15). **Today:** nothing stops the charge. Whoever sees the item on the first payment must look for a second payment of the job. **Remedy, not built:** a charge asks whether a wrong hold of an earlier payment of the same job was reported as charged, and is refused then; the second payment gets an open item too. Owner: the lead.
+
+**Built 2026-12-28 (test money).** Once anything says that the hold of an ended payment of the job was charged, no other card is held and no other hold is charged for that job (`CHARGE_REPORTED`), asked at the button and again in the claim. A charge that was already sent when the news comes cannot be stopped; the item on the ended payment tells a person.
+
+### G-COM-005-25 A raise, a charge or a refund the provider did not take can be sent again without a time limit (lead item; found and reproduced by the second review of #863, 2026-12-25; older than that pull request). **Built 2026-12-28 for test money.** **The sandbox run stays owed before live keys.**
+
+Example: staff refund $50, and Stripe answers that it did not take the request. The request stays open. Two days later a staff member presses "Send again what the provider did not take", and Fixora sends the same request under the same id. Stripe promises to treat an id as the same request only for 24 hours; after that it may be a new one (ADR-0019, amendment 2026-12-24). **Harm:** none while "not taken" is true. If the first request did arrive after all, the money can move twice.
+
+**Today:** only a person's `READ` (`ReconcilePayment`) sends such a request again; the background job and a repeated key do not. The checks before a send (the job, reports, earlier requests, what may still be refunded) apply, but none looks at the time. The page tells staff to look at the provider first when the first try is older than 24 hours. A payout, a customer record and a company account have a limit: 23 hours from the first claim, checked in the claim by the database's clock. **Remedy, not built:** the same limit for these three requests, and a rule for what ends such a request after it. Owner: the lead.
+
+**Built 2026-12-28 (test money; recommended option under the standing instruction).** A raise, a charge or a refund goes out again for 23 hours after its first claim only, by the database's clock, asked in the claim before every other check. After that nothing is sent: the request is closed, its item stays, and the same `READ` asks the provider's record about a charge or a refund. A refund that ends this way still counts (G-COM-002-29).
+
+### G-COM-005-27 A new card could be held although a dispute showed that the wrong hold was charged (lead item; found by the join of #826, 2026-12-25). **Built 2026-12-25 for test money.**
+
+Example: Fixora asks for $300, the provider holds $280, and that hold is charged. The homeowner's bank disputes the $280, and only the dispute reaches Fixora. A read then shows the hold as cancelled. Until now staff could end the payment, and the homeowner could enter a card again: two charges for one job were possible.
+
+**Now:** a dispute that names the wrong hold counts as a report that it was charged (G-COM-005-15). The payment cannot end (`CHARGE_REPORTED`), no new card is held for the job, and the last alert about the hold stays open. Recommended option taken under the part-owner's standing instruction; for test money only, looked at again before live keys.
+
+**Still open, before live keys:**
+
+- The dispute comes after the payment ended. No new card is held, but the payment itself shows no alert. A person finds the dispute as an unmatched one, about a day later, and may close that item.
+- The dispute comes after the new card was sent to the provider, or at the same moment: G-COM-005-24.
+- The dispute names no payment of the provider's, only the charge made from it (Stripe's `ch_`): Fixora does not recognise the hold.
+
+Owner: the lead.
+
+### G-COM-005-28 A payout was refused for good after a refund that took nothing (lead item; found at the join of #826, 2026-12-25). **Built 2026-12-28 for test money. Its rest blocks live keys.**
+
+Example: staff refund $50 by mistake and the provider says no. No money went back, and still the contractor's payout could never be released (`REFUND_RECORDED`).
+
+**Now:** the release rule leaves out a refund that provably took nothing, once a person closed the items about it. The refund stays recorded as it is; one that was sent is never withdrawn. A report or a read that says it was paid refuses the payout again, also at the last moment before the send. Recommended option taken under the part-owner's standing instruction; `docs/implementation/G-COM-005-28-plan.md`.
+
+**Still open, before live keys:**
+
+- A refund the provider could not be reached for, that is unclear, or that was sent more than once still stops the payout, and no command ends that (G-COM-002-29). **The same for a refund that was tried and not taken, on a payment that became disputed,** when the provider could not be reached.
+- What the contractor's share is after a refund that was paid has no answer yet (OD-W6-06). A refund that was paid while the dispute was being reported stays in the way on purpose.
+- A report that the refund was paid, received after the payout was sent, stops nothing. A person gets an item about it.
+
+Owner: the lead.
+
+### G-COM-005-29 A hold whose answer and report disagree, or whose request id was already used, has no way out (lead item; reproduced in the completion evidence of FIX-COM-005, 2026-12-25). **Blocks live keys.**
+
+Example: Fixora asks for a hold of $300 on Ben's card. The provider reports that it holds the money, and its own answer says that the card was declined. Nobody can say which is true. The same happens when, through a defect, the request number already carried another request.
+
+- **Now (fails closed):** the payment stays `AUTHORIZATION_PENDING`, no new card is taken for the job (`COMMERCE_LIVE_PAYMENT_EXISTS`), nothing can be charged, and staff cannot ask the provider again because the request is closed.
+- **Found and corrected 2026-12-25:** the item could be closed by hand, and then no list showed the payment. The last one now stays (`REQUEST_STUCK`), also for a charge that nothing proves took no money.
+- **Remedy, not built:** as for a hold of another amount (G-COM-005-15): Fixora reads at the provider that no hold is left, a named person confirms that read, and the payment ends. **Deadline:** before live keys. Owner: the lead.
+
+### G-COM-005-32 A payout that failed cannot be paid again when Stripe's report beat its answer to the repeat (lead item; found and reproduced by the last review of #869, 2026-12-25). **Built 2026-12-28 for test money.**
+
+Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stripe's report "payout X was made" arrives first, and then its answer to Ben's request, "payout X is pending", which agrees. Later Stripe reports that payout X failed. **Nobody can pay the $400:** retry refuses for good (`EARLIER_REQUEST_UNDECIDED`), although every attempt answered and X failed. Had the answer come before the report, the same payout could be retried.
+
+**Why it refuses.** The report settles the request while the repeat is out, so the answer is only kept beside it. Fixora then uses its strict rule, where an own answer that says a payout was made refuses a new one (G-COM-005-19). It fails closed, and `main` refused it before that rule too: nothing is paid twice, the contractor waits. **This order of events is ordinary, not rare.** **The same order for a request sent once (reproduced 2026-12-27):** the retry works there, but when that retry is refused or withheld, "start again" refuses for good, because the answer that came second is only kept beside the request. **Remedy, not built:** use the strict rule only when the last kept answer is a "no", or the command named under G-COM-005-19, which reads the payout at Stripe. **Deadline:** before live keys. Owner: the lead.
+
+**Built 2026-12-28 (test money).** The strict rule holds only when the last kept answer is a "no". After a last "pending" or "succeeded" the request is judged as any other: every attempt answered, and every payout that was made failed. The same for a request sent once, when staff start the payout again.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
@@ -1283,7 +1528,7 @@ Not a founder decision. The specification asks that "download/export actions sho
 
 ### G-HO-013-1 No homeowner screen raises the card hold after extra work is approved (lead item; raised 2026-12-25 by the FIX-VS-007 plan, P-2; first noted as H-5 of the FIX-HO-013 plan)
 
-Not a founder decision: OD-W6-03 already says that the hold rises on approved extra work. **Now:** `AdjustAuthorization` has a route, only the payer may call it, and the homeowner application never sends it; its source scan forbids it. **Effect (fails closed):** after an approved change the hold keeps the earlier price, the charge for the new price is refused, and a person has to help. **Remedy:** the homeowner raises the hold on a screen, under FIX-HO-013. It is being built as H-5 of that plan (#868). Needed for FIX-VS-007 Part 2 (box 2, the scope change in the browser). An approved price equal to or below the hold stays OD-COM-003-02. Owner: the lead.
+Not a founder decision: OD-W6-03 already says that the hold rises on approved extra work. **Now:** `AdjustAuthorization` has a route, only the payer may call it, and the homeowner application never sends it; its source scan forbids it. **Effect (fails closed):** after an approved change the hold keeps the earlier price, the charge for the new price is refused, and a person has to help. **Remedy:** the homeowner raises the hold on a screen, under FIX-HO-013. It is being built as H-5 of that plan (#868). Needed for FIX-VS-007 Part 2 (box 2, the scope change in the browser). An approved price equal to or below the hold stays OD-COM-003-02. Owner: the lead. **Built 2026-12-25** (#868): the payment page asks for the raise. A browser test shows it on Fixora's real server with a scripted card provider (`ho-013-payment-live.spec.ts`).
 
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 

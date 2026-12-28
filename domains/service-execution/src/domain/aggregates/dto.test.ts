@@ -28,6 +28,7 @@ const workOrder: WorkOrder = {
   technicianId: id(4),
   state: 'TECH_REVIEW',
   stateChangedAt: at,
+  workStart: 'NOT_STARTED',
   version: 3,
   createdAt: at,
   updatedAt: at,

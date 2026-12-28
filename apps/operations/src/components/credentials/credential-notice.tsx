@@ -1,4 +1,7 @@
+import { withEarlier } from '@fixora/staff-shell';
+
 import { type CredentialRefusal, credentialCopy } from '../../lib/credentials/refusals';
+import { Coded } from '../blocks';
 
 /** One refusal of the server, in its own words and with the support reference (FIX-OPSW-007 D-8). */
 export function CredentialNotice({ refusal }: { readonly refusal: CredentialRefusal }) {
@@ -6,12 +9,12 @@ export function CredentialNotice({ refusal }: { readonly refusal: CredentialRefu
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
       <p className="notice-title">{copy.title}</p>
-      <p>{copy.body}</p>
+      <p>{withEarlier(copy.body, refusal.earlierUnknown)}</p>
       {refusal.reasonCodes === undefined ? null : (
-        <ul aria-label="Reasons the server named" data-testid="refusal-reasons">
+        <ul aria-label="Reasons Fixora named" data-testid="refusal-reasons">
           {refusal.reasonCodes.map((code) => (
             <li key={code}>
-              <code>{code}</code>
+              <Coded code={code} />
             </li>
           ))}
         </ul>

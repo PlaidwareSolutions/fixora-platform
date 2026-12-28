@@ -73,7 +73,11 @@ export type Resolution =
 
 type Match = 'applies' | 'moved-ancestor' | 'no';
 
-function inForce(candidate: ResolutionCandidate, at: number): boolean {
+/** `ACTIVE` and inside its window at `at` (epoch milliseconds). */
+export function inForce(
+  candidate: Pick<ResolutionCandidate, 'state' | 'effectiveFrom' | 'effectiveTo'>,
+  at: number,
+): boolean {
   if (candidate.state !== 'ACTIVE' || candidate.effectiveFrom === null) return false;
   return (
     candidate.effectiveFrom.getTime() <= at &&

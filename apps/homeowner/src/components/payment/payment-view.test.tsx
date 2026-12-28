@@ -6,20 +6,21 @@ import { PAY, WO, paymentBody, scopeBody } from '../../lib/payment/fixtures.test
 import { COMMAND_WORDS } from '../../lib/payment/commands';
 import type { EntryResult } from '../../lib/payment/entry';
 import { parseAuthorizedScope, parsePayment, type PaymentView } from '../../lib/payment/read';
-import { NOT_FOR_RELEASE, RAISE_COPY, STATUS_COPY } from '../../lib/payment/status';
+import { BEING_PREPARED, RAISE_COPY, STATUS_COPY } from '../../lib/payment/status';
 import { render, testServices } from '../../lib/test-services';
 import { EntryUnavailable, PROVIDER_ENTRY_WORDS, PaymentEntry } from './payment-entry';
 import { PaymentLink } from './payment-link';
 import {
   HoldRaiseSection,
   NoticeView,
-  NotForRelease,
+  DraftWording,
   OfferSection,
   RETURN_WORDS,
   ScopeSection,
   StatusSection,
   StepUp,
 } from './payment-view';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const view = (o: Parameters<typeof paymentBody>[0]): PaymentView => {
@@ -69,9 +70,9 @@ describe('FIX-HO-013 D-4: what is being authorized', () => {
     expect(unpriced).not.toContain('$');
   });
 
-  it('OD-W6-12: the not-for-release mark is a note', () => {
-    expect(renderToStaticMarkup(<NotForRelease />)).toBe(
-      `<p role="note" data-testid="payment-not-for-release">${NOT_FOR_RELEASE}</p>`,
+  it('OD-W6-12: the draft wording ends with the placeholder mark', () => {
+    expect(renderToStaticMarkup(<DraftWording />)).toBe(
+      `<p class="help">${BEING_PREPARED} <small class="placeholder" data-status="not-for-release" data-testid="payment-not-for-release">${PLACEHOLDER}</small></p>`,
     );
   });
 });

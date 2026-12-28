@@ -2,6 +2,7 @@ import type { CurrencyCode, Money, Rate } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import type {
+  DisputeCheckFinding,
   DisputeOutcome,
   DisputeStatus,
   OperationAggregate,
@@ -251,6 +252,8 @@ export interface Dispute {
  * joined by the payment, by the charge one of its captures holds, or by its dispute's reference.
  */
 export interface DisputeReport {
+  /** Commerce's id of the recorded provider event. */
+  readonly id: string;
   /** `null` on a row written before the stage was kept (migration 0149). */
   readonly stage: ProviderDisputeStage | null;
   readonly providerReference: string | null;
@@ -260,6 +263,22 @@ export interface DisputeReport {
   readonly recorded: boolean;
   /** Whether an item about it is still `OPEN`. */
   readonly itemOpen: boolean;
+  /** Fixora's time (database clock) when the report was received. */
+  readonly receivedAt: Date;
+}
+
+/** What the provider showed when a staff member asked for every dispute of a payment (G-COM-005-5). */
+export interface DisputeCheck {
+  readonly finding: DisputeCheckFinding;
+  /** Fixora's time (database clock) just before the provider was asked. */
+  readonly startedAt: Date;
+  /** The dispute reports from before that time which were known when the finding was made. */
+  readonly knownReports: number;
+}
+
+export interface NewDisputeCheck extends DisputeCheck {
+  readonly paymentId: string;
+  readonly askedByUserId: string;
 }
 
 export interface NewDispute {
@@ -402,6 +421,12 @@ export interface PaymentRepository {
    * transaction (G-COM-005-3). `undefined` when no capture of that provider holds it.
    */
   lockPaymentOfCapture(
+    tx: Transaction,
+    provider: string,
+    providerReference: string,
+  ): Promise<string | undefined>;
+  /** G-COM-005-8: the payment a recorded dispute belongs to, locked the same way. */
+  lockPaymentOfDispute(
     tx: Transaction,
     provider: string,
     providerReference: string,
@@ -638,8 +663,16 @@ export interface ReconciliationRepository {
    * `PROVIDER_FACT_REFUSED` item counts only when the refused report is about a dispute. An
    * `UNMATCHED_DISPUTE` item names no payment, so it counts when its report turned out to be about a
    * dispute of this one (G-COM-004-9).
+   * Whoever asked the provider for the payment's disputes counts as well (G-COM-005-5).
    */
   closedDisputeItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
+  /**
+   * G-COM-005-28: whether this person closed an item that held the payout because of a refund of the
+   * payment: one about a refund whose answers disagree or that needs a person to confirm it, or an
+   * `UNMATCHED_REFUND` item that was closed after a refund of this payment was asked for. That one
+   * names no payment, and held every one with a refund that took nothing.
+   */
+  closedRefundItem(tx: Transaction, paymentId: string, userId: string): Promise<boolean>;
   /** G-COM-005-9: whether this person closed an item recorded for this provider call. */
   closedItemOfOperation(tx: Transaction, operationId: string, userId: string): Promise<boolean>;
   /**
@@ -741,6 +774,12 @@ export interface ProviderEventFact {
   readonly outcome: 'CONFIRMED' | 'DECLINED' | 'UNKNOWN';
   readonly amount: Money | null;
   readonly echoedOperationId: string | null;
+  /**
+   * G-COM-002-20 (migration 0160): the request a payout report's own data names, when it belongs to
+   * the company whose account sent the report; `UNCLEAR` otherwise, `null` when it names none. It
+   * stops a retry and is shown to a person; it never applies the report.
+   */
+  readonly namedRequest: string | null;
   readonly ask:
     | {
         readonly kind: 'RECORDED';
@@ -833,6 +872,14 @@ export interface SweepFact {
   readonly swept: boolean;
 }
 
+/** One report about a refund, a charge or a hold, as `listRequestReports` answers it. */
+export interface RequestReport {
+  readonly outcome: ProviderEventFact['outcome'];
+  readonly providerReference: string | null;
+  readonly amount: Money | null;
+  readonly storedAt: Date;
+}
+
 export interface ProviderEventRepository {
   /** The same `(provider, providerEventId)` twice is `COMMERCE_WRITE_CONFLICT` (invariant 3). */
   recordProviderEvent(tx: Transaction, input: NewProviderEvent): Promise<ProviderEvent>;
@@ -853,12 +900,21 @@ export interface ProviderEventRepository {
    * asked under this operation id as anything but declined; applied or not, joined or not, and
    * whatever became of its item. A report that came before the call answered may name only the
    * provider's reference: it counts once the sweep joined it to this operation, and before that when
-   * it names one of `references`, the provider objects the call itself named.
+   * it names one of `references`, the provider objects the call itself named, or one that another report
+   * of this refund named (G-COM-002-25: "declined" with the request's id, then "paid" without it).
    */
   hasReportedRefund(
     tx: Transaction,
     input: { readonly operationId: string; readonly references: readonly string[] },
   ): Promise<boolean>;
+  /**
+   * The same reports, without those that were applied: whether one waits for the sweep or for a person,
+   * and when a person last closed the item of one (the database's clock).
+   */
+  refundReportStanding(
+    tx: Transaction,
+    input: { readonly operationId: string; readonly references: readonly string[] },
+  ): Promise<{ readonly unsettled: boolean; readonly settledAt: Date | null }>;
   /**
    * G-COM-002-14: the provider reference each decline reported about this operation named (`null`
    * when it named none), whatever was done with the report.
@@ -881,6 +937,14 @@ export interface ProviderEventRepository {
       readonly operationIds: readonly string[];
       readonly holdReferences: readonly string[];
     },
+  ): Promise<boolean>;
+  /**
+   * G-COM-005-27: whether a recorded dispute names one of these provider objects as the charge it
+   * disputes. Only a charge can be disputed, so the object was charged; whatever became of the dispute.
+   */
+  isDisputedCharge(
+    tx: Transaction,
+    input: { readonly provider: string; readonly references: readonly string[] },
   ): Promise<boolean>;
   /** G-COM-002-2: whether any provider report about this call is recorded, joined to it or still held. */
   hasReportOfCall(tx: Transaction, operationId: string): Promise<boolean>;
@@ -906,6 +970,21 @@ export interface ProviderEventRepository {
     options?: { readonly lock?: boolean },
   ): Promise<SweepFact | undefined>;
   /**
+   * G-COM-005-12, G-COM-005-13: every report recorded about a refund or a charge, by the calls it
+   * joined or named, or by the provider's reference, applied or not. `storedAt` is the database's own
+   * time.
+   */
+  listRequestReports(
+    tx: Transaction,
+    input: {
+      readonly provider: string;
+      readonly subject: 'REFUND' | 'CAPTURE' | 'AUTHORIZATION';
+      readonly operationIds: readonly string[];
+      /** `null`: only the reports that joined one of these requests. */
+      readonly providerReference: string | null;
+    },
+  ): Promise<readonly RequestReport[]>;
+  /**
    * G-COM-002-10: the paid and failed reports recorded about a payout call, by the call it joined or
    * by the payout's provider reference (a report not joined yet), that were not applied.
    */
@@ -928,6 +1007,21 @@ export interface ProviderEventRepository {
     payoutId: string,
     named: readonly { readonly operationId: string; readonly providerReference: string }[],
   ): Promise<readonly PayoutRequestReport[]>;
+  /** G-COM-005-15: the request for a hold whose own report names this hold, the earliest. */
+  findHoldRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
+  /**
+   * G-COM-005-28: whether this provider reported a refund as anything but declined that no request of
+   * Fixora's is known for, and that no person has dealt with.
+   */
+  hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
+  /** The refund request that a report names together with this provider refund, the earliest. */
+  findRefundRequestOfReference(
+    tx: Transaction,
+    input: { readonly provider: string; readonly providerReference: string },
+  ): Promise<string | undefined>;
   /** G-COM-002-20: the payout request whose own report names this provider payout, the earliest. */
   findPayoutRequestOfReference(
     tx: Transaction,
@@ -945,6 +1039,7 @@ export interface ProviderEventRepository {
    * G-COM-005-9: the provider payout each report about this release call named (`null` when it named
    * none), one entry for each report: joined to the call, still held, or without any request id but
    * about one of `providerReferences` or a payout another report of this call named.
+   * `namedOnly` (G-COM-002-20): only the payout's own data at the provider names this call.
    */
   payoutReportsOfCall(
     tx: Transaction,
@@ -953,7 +1048,13 @@ export interface ProviderEventRepository {
       readonly operationId: string;
       readonly providerReferences: readonly string[];
     },
-  ): Promise<readonly { readonly providerReference: string | null; readonly declined: boolean }[]>;
+  ): Promise<
+    readonly {
+      readonly providerReference: string | null;
+      readonly declined: boolean;
+      readonly namedOnly: boolean;
+    }[]
+  >;
   /**
    * G-COM-002-19: whether a report that the payout named `providerReference` failed was applied to
    * this release call. The same report again then says nothing new.
@@ -984,11 +1085,12 @@ export interface ProviderEventRepository {
   hasReportedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
   /** Every dispute report held for the payment, whatever became of it (amendment 2026-12-24). */
   listDisputeReports(tx: Transaction, paymentId: string): Promise<readonly DisputeReport[]>;
-  /**
-   * G-COM-005-2: whether such a report came before the capture and is not applied to the payment yet:
-   * the payment does not read `DISPUTED`, although the provider said it is.
-   */
-  hasUnjoinedDispute(tx: Transaction, paymentId: string): Promise<boolean>;
+  /** G-COM-005-5: the database clock, read just before the provider is asked for the disputes. */
+  disputeCheckStart(tx: Transaction): Promise<Date>;
+  /** Append only: what one check found. */
+  recordDisputeCheck(tx: Transaction, input: NewDisputeCheck): Promise<void>;
+  /** The check that started last, or `null` when nobody asked. */
+  latestDisputeCheck(tx: Transaction, paymentId: string): Promise<DisputeCheck | null>;
   /**
    * G-COM-005-2: one failed attempt of the sweep on a fact, recorded unless the last one recorded is
    * less than `spacingMs` before it; the number recorded so far.
@@ -1013,6 +1115,40 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly limit: number; readonly unmatchedBefore: Date },
   ): Promise<readonly FactAwaitingPerson[]>;
+}
+
+// the failures in a row of a scheduled check (G-COM-002-31) ------------------------------------
+
+/** The scheduled checks whose failures in a row are counted. */
+export const COUNTED_CHECKS = Object.freeze([
+  /** `ReconcilePayments`, record-only: open requests, saved answers and the evaluation run itself. */
+  'PAYMENT_REQUESTS',
+  /** `ReconcileProviderFacts` and `CreateCapturePayouts`: what the provider reported. */
+  'PROVIDER_REPORTS',
+  /** The reads those two ask the provider for: no question got an answer. */
+  'PROVIDER_ANSWERS',
+  /** `EvaluatePayouts`, for one payout. */
+  'PAYOUT_ELIGIBILITY',
+] as const);
+export type CountedCheck = (typeof COUNTED_CHECKS)[number];
+
+/** What failed: a check as a whole, or the check of one payout. */
+export type CheckSubject =
+  | { readonly check: Exclude<CountedCheck, 'PAYOUT_ELIGIBILITY'> }
+  | { readonly check: 'PAYOUT_ELIGIBILITY'; readonly payoutId: string };
+
+export interface CheckFailureRepository {
+  /**
+   * One failure, counted unless it is less than `spacingMs` from the last counted one. Answers the
+   * failures in a row and whether this one was counted. Two replicas count one after the other.
+   */
+  countFailure(
+    tx: Transaction,
+    subject: CheckSubject,
+    input: { readonly errorCode: string; readonly failedAt: Date; readonly spacingMs: number },
+  ): Promise<{ readonly failures: number; readonly counted: boolean }>;
+  /** The check works again: back to none. Answers the failures there were. */
+  clearFailures(tx: Transaction, subject: CheckSubject): Promise<number>;
 }
 
 // customer payment profile reference ------------------------------------------------------------

@@ -22,7 +22,7 @@ A look that is not a failure sets the count back to none.
 
 - **E-1. The item kind is `SWEEP_ADVANCE_FAILED`, which exists.** `ReconcilePayments` uses it for a request it could not finish, and `EvaluatePayouts` is part of the same job. So there is no migration, no new table and no change of an event contract, and no worker has to be replaced in a certain order. `PAYOUT_NOT_CREATED` does not fit: this payout exists.
 - **E-2. "Keeps failing" is five counted failures in a row, at least 30 minutes apart**, so two hours at the earliest. These are the numbers of `disputeAttempts` and `disputeAttemptSpacingMs`, where the provider sweep asks the same question: how often may one money record fail before a person gets it. The spacing is there so an outage of a few minutes cannot use the count up. One failure is enough for a stuck request in `ReconcilePayments`, because it would block the batch; here the walk moves on by itself. Age alone does not work: a payout can wait for weeks for a good reason, and then one short fault would open an alert.
-- **E-3. The count is kept in memory,** as the job's place in its walk is. A restart counts again from none. See section 5.
+- **E-3. The count is kept in the database** (`commerce.check_failures`) since 2026-12-25 (G-COM-002-31). Earlier text, superseded: it was kept in memory, and a restart counted again from none.
 - **E-4. One open item per payout,** checked under the payment's lock. When a person closes it and the evaluation still fails, the next look opens one again, as `PAYOUT_NOT_CREATED` does (G-COM-005-9).
 - **E-5. A good evaluation later does not close the item.** A person closes it with `ResolveReconciliationItem`, with a reason and an audit row. It is not about a dispute, so whoever closes it may also release the payout.
 - **E-6. The item moves nothing.** The payout is still evaluated on every walk. Nothing is released, held or sent because of the item.
@@ -42,7 +42,7 @@ The same steps for staff are in `docs/runbooks/payment-dispute-item.md`.
 
 ## 5. What stays open
 
-- **A worker that restarts more often than every two hours never reaches the count.** The run is still reported as `partial` when an evaluation throws. A count that survives a restart needs a table.
+- Solved on 2026-12-25 (G-COM-002-31): a worker that restarts more often than every two hours now reaches the count too.
 - **A long outage of Trust & Risk opens one item for each payout that waits only for its answer.** That follows from one item per payout.
 
 - **While the item is open, a declined refund of that payment cannot be sent again** once pull request #795 is on `main`: it refuses while any other item of the payment is open. Closing the item ends that.

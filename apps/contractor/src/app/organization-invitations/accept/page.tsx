@@ -1,9 +1,23 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
+import { Front } from '../../../components/front';
 import { useServices } from '../../../lib/app-context';
 import { type Handoff, handoffOf } from '../../../lib/invitation-handoff';
+import { ROUTES } from '../../../lib/routes';
+
+type Stopped = Exclude<Handoff, { readonly kind: 'forward' }>;
+
+const WORDS: Readonly<Record<Stopped['kind'], string>> = {
+  malformed:
+    'That link looks incomplete. Open it again from your email, or ask your company to send a new invitation.',
+  not_configured:
+    'This invitation cannot be accepted from this link yet. Ask your company administrator to send the invitation again, or contact Fixora support.',
+  no_link:
+    'Open the link from your email to accept your invitation. If you do not have it, ask your company to send a new one.',
+};
 
 /**
  * `/organization-invitations/accept` (Invitation acceptance D7): the invitation link is issued on
@@ -13,7 +27,7 @@ import { type Handoff, handoffOf } from '../../../lib/invitation-handoff';
  */
 export default function InvitationHandoffPage() {
   const { settings } = useServices();
-  const [handoff, setHandoff] = useState<Handoff | undefined>(undefined);
+  const [handoff, setHandoff] = useState<Stopped | undefined>(undefined);
   const done = useRef(false);
   useEffect(() => {
     if (done.current) return; // a strict-mode re-run finds the fragment already removed
@@ -30,26 +44,27 @@ export default function InvitationHandoffPage() {
     });
   }, [settings.technicianAppOrigin]);
   return (
-    <>
+    <Front points={false}>
       <h1>Your invitation</h1>
       {handoff === undefined ? (
-        <p role="status">Opening your invitation.</p>
-      ) : handoff.kind === 'malformed' ? (
-        <p role="alert">
-          That link looks incomplete. Open it again from your email, or ask your company to send a
-          new invitation.
-        </p>
-      ) : handoff.kind === 'not_configured' ? (
-        <p role="alert">
-          This invitation cannot be accepted from this link yet. Ask your company administrator to
-          send the invitation again, or contact Fixora support.
+        <p role="status" className="lead">
+          Opening your invitation.
         </p>
       ) : (
-        <p role="alert">
-          Open the link from your email to accept your invitation. If you do not have it, ask your
-          company to send a new one.
-        </p>
+        <>
+          <div className="state">
+            <span
+              className="icon-chip"
+              data-icon={handoff.kind === 'no_link' ? 'message' : 'link'}
+              aria-hidden="true"
+            />
+            <p role="alert">{WORDS[handoff.kind]}</p>
+          </div>
+          <p>
+            <Link href={ROUTES.entry}>Go to Fixora for contractors</Link>
+          </p>
+        </>
       )}
-    </>
+    </Front>
   );
 }

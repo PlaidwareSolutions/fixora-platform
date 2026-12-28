@@ -117,6 +117,18 @@ export type EventRedeliveryResponse = {
   readonly completed_at: string | null;
 };
 
+/** The parked event and the reason it is started again (G-PROD-006-2). The reason is kept in the audit row only. */
+export type RestartParkedEventRequest = {
+  readonly event_id: string;
+  readonly reason: string;
+};
+
+/** The event that was started again, and when (G-PROD-006-2). */
+export type ParkedEventRestartResponse = {
+  readonly event_id: string;
+  readonly restarted_at: string;
+};
+
 /** One page of persistent job and delivery failures, newest last failure first (FIX-PLAT-009). Identifiers, codes, counts and times only. */
 export type JobFailureListResponse = {
   readonly job_failures: ReadonlyArray<{
@@ -2032,13 +2044,19 @@ export type AiRolloutListResponse = {
   readonly next_after: string | null;
 };
 
-/** The open human reviews, oldest first. */
+/** The open human reviews: first the cases with a yes to a safety question, then those with a safety question that has no readable answer, then the others, each oldest first (G-HO-004-1). */
 export type HumanReviewQueueResponse = {
+  readonly safety_answers: {
+    readonly waiting_count: number;
+    readonly not_ready_count: number;
+    readonly newest_submitted_at: string | null;
+  };
   readonly reviews: readonly HumanReviewQueueEntry[];
 };
 
 /** A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving; and (amendment A-40) who started it, whether a safety escalation is recorded and how many times the case already went back for more evidence. */
 export type HumanReviewQueueEntry = {
+  readonly safety_answer_attention: "YES" | "UNCLEAR" | null;
   readonly review_id: string;
   readonly diagnostic_case_id: string;
   readonly status: string;
@@ -2054,9 +2072,10 @@ export type HumanReviewQueueEntry = {
   readonly evidence_returns_used: number;
 };
 
-/** The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only. */
+/** The held cases, those with a safety answer that needs a person first (a yes, then an unreadable or missing one), then oldest first. A reviewer can route one in MEDIA_PROCESSING or PRELIMINARY_RESULT_READY; one in SUBMITTED or ANALYZING is listed for its safety answer and moves on by itself. Identifiers, versions, closed reasons and times only. */
 export type HeldCasesResponse = {
   readonly cases: ReadonlyArray<{
+    readonly safety_answer_attention: "YES" | "UNCLEAR" | null;
     readonly diagnostic_case_id: string;
     readonly version: number;
     readonly status: string;
@@ -2064,6 +2083,26 @@ export type HeldCasesResponse = {
     readonly usable_media_count: number;
     readonly uploads_in_progress_count: number;
     readonly updated_at: string;
+  }>;
+};
+
+/** The safety questions of a case under review and what was answered, for its reviewer. It never says that a case is safe. */
+export type SafetyAnswersResponse = {
+  readonly diagnostic_case_id: string;
+  readonly question_set_id: string;
+  readonly question_set_version: number;
+  readonly answers: ReadonlyArray<{
+    readonly question_key: string;
+    readonly prompt: string | null;
+    readonly kind: "question" | "statement" | "unknown";
+    readonly answer: "yes" | "no" | "unanswered" | "unreadable";
+    readonly earlier_answers: ReadonlyArray<"yes" | "no" | "unanswered" | "unreadable">;
+    readonly attention: "YES" | "UNCLEAR" | null;
+    readonly answered_at: string | null;
+    readonly answered_under: {
+      readonly question_set_id: string;
+      readonly question_set_version: number;
+    } | null;
   }>;
 };
 
@@ -2169,6 +2208,16 @@ export type SetAvailabilityRequest = {
     readonly starts_at: string;
     readonly ends_at: string;
   }>;
+};
+
+/** SetAvailabilityRequest from staff, with a reason code. The server refuses a request without one, or with one outside its fixed list (400 SUPPLY_REQUEST_INVALID, field reason_code); it is optional in this schema only so that the change stays compatible for clients generated before it. */
+export type OverrideAvailabilityRequest = {
+  readonly expected_version: number;
+  readonly windows: ReadonlyArray<{
+    readonly starts_at: string;
+    readonly ends_at: string;
+  }>;
+  readonly reason_code?: string;
 };
 
 /** The complete zone set of a contractor or one technician, at the contractor version the caller read. Each zone names a service region, a postal code, or both, and optionally a trade. */
@@ -2835,6 +2884,49 @@ export type TakeOverServiceRequestResponse = {
   readonly cancelled_appointment_ids: readonly string[];
 };
 
+/** The request version the staff member read, what happens next and a closed reason code (never free text). */
+export type EndVisitUnderWayRequest = {
+  readonly expected_version: number;
+  readonly next_step: "REPLACE" | "CLOSE";
+  readonly reason_code: string;
+};
+
+/** The request as it now is, the assignment that ended, the ids of the visits that were cancelled and the checks that could not be made and were passed over for safety (empty in every other case). */
+export type EndVisitUnderWayResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly ended_assignment: StaffAssignmentResponse;
+  readonly cancelled_appointment_ids: readonly string[];
+  readonly not_checked: ReadonlyArray<"INDEPENDENCE_NOT_CHECKED" | "WORK_STATE_NOT_CHECKED">;
+};
+
+/** The live jobs that only staff can move on, the visits that ended before every check could be made (newest first), and what could not be read. */
+export type VisitsForStaffResponse = {
+  readonly visits: readonly VisitForStaffResponse[];
+  readonly ended_not_checked: readonly VisitNotCheckedResponse[];
+  readonly not_read: ReadonlyArray<"TECHNICIAN_STATUS" | "WORK_STATE" | "MORE_JOBS" | "MORE_NOT_CHECKED">;
+};
+
+/** One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet. */
+export type VisitForStaffResponse = {
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly trade_code: string;
+  readonly visit_state: string | null;
+  readonly technician_active: boolean | null;
+  readonly work: "NOT_STARTED" | "STARTED" | "STOP_CONFIRMED" | "NOT_KNOWN";
+  readonly step: "TAKE_OVER" | "END_VISIT_REPLACE" | "END_VISIT_CLOSE" | "READ_AGAIN" | "NO_STEP_YET";
+};
+
+/** A visit that was ended for safety without one check. ended_by_you: another person has to look at it. */
+export type VisitNotCheckedResponse = {
+  readonly service_request_id: string;
+  readonly not_checked: "INDEPENDENCE_NOT_CHECKED" | "WORK_STATE_NOT_CHECKED";
+  readonly ended_at: string;
+  readonly ended_by_you: boolean;
+};
+
 /** The assignment a manual dispatch created and the request as it now is. */
 export type AssignTechnicianResponse = {
   readonly assignment: StaffAssignmentResponse;
@@ -2903,6 +2995,20 @@ export type PayeeOnboardingResponse = {
   } | null;
 };
 
+/** RenewPayeeOnboardingAddress (G-COM-002-11 a): a reason recorded in the audit only. The company is the path's; nothing else is taken from the client. */
+export type RenewPayeeOnboardingAddressRequest = {
+  readonly reason: string;
+};
+
+/** A new setup address of a contractor company (G-COM-002-11 a): the company, and the provider's hosted address with its validity. Answered once and never stored. Never the company's provider reference or any key. */
+export type PayeeOnboardingAddressResponse = {
+  readonly payee_organization_id: string;
+  readonly onboarding: {
+    readonly url: string;
+    readonly valid_until: string;
+  };
+};
+
 /** PreparePaymentEntry takes nothing from the client: the payment, its payer and its payee are read by the server (G-COM-002-1). Send an empty object. */
 export type PreparePaymentEntryRequest = Readonly<Record<string, never>>;
 
@@ -2953,12 +3059,19 @@ export type RetryDeclinedRefundRequest = {
   readonly reason: string;
 };
 
-/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. */
+/** A refund that was never sent, withdrawn (G-COM-005-13): the version read and a reason recorded in the audit. */
+export type WithdrawUnsentRefundRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
+};
+
+/** A staff reconciliation of one provider call of the payment (FIX-COM-002 D-6): its operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a refund, a charge or a hold of another amount than asked whose request was closed requires it (COMMERCE_REQUEST_INVALID without it), a charge or such a hold whose answer was lost is confirmed only with it, and it is refused with READ (G-COM-005-13, G-COM-005-12, G-COM-005-15). */
 export type ReconcilePaymentRequest = {
   readonly expected_version: number;
   readonly operation_id: string;
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
+  readonly provider_read_id?: string;
 };
 
 /** A staff reconciliation of one release call of the payout (FIX-COM-002 Part 8): the payout's version, the release request's operation id, READ or CONFIRM, and a reason recorded in the audit. provider_read_id is the id of the provider_read being confirmed: CONFIRM of a payout never reported on, or of a stuck one, requires it (COMMERCE_REQUEST_INVALID without it), and it is refused with READ (G-COM-002-10). */
@@ -2968,6 +3081,12 @@ export type ReconcilePayoutRequest = {
   readonly action: "READ" | "CONFIRM";
   readonly reason: string;
   readonly provider_read_id?: string;
+};
+
+/** A staff check of a payment's disputes at the provider (G-COM-005-5): the payment's version and a reason recorded in the audit. */
+export type CheckPaymentDisputesRequest = {
+  readonly expected_version: number;
+  readonly reason: string;
 };
 
 /** A staff check of a charge whose amount differs (G-COM-005-9): the payment version read and a reason recorded in the audit. No amount: the provider record decides. */
@@ -3279,6 +3398,12 @@ export type StaffPaymentResponse = {
     readonly resolution: "APPLIED" | "RECONCILIATION" | null;
     readonly resolved_at: string | null;
     readonly reconciliation_item_id: string | null;
+    readonly refund_id: string | null;
+    readonly provider_read: {
+      readonly id: string;
+      readonly found: "SUCCEEDED" | "DECLINED" | "NOTHING";
+      readonly read_at: string;
+    } | null;
     readonly provider_answer: ProviderAnswer;
   }>;
   readonly reconciliation_items: ReadonlyArray<{
@@ -3300,6 +3425,11 @@ export type StaffPaymentResponse = {
     readonly opened_at: string;
     readonly resolved_at: string | null;
   }>;
+  readonly dispute_check: {
+    readonly finding: "ALL_WON" | "OPEN" | "LOST" | "OTHER" | "UNKNOWN_DISPUTE" | "MISSING_DISPUTE" | "NOT_READ";
+    readonly allows_payout: boolean;
+    readonly checked_at: string;
+  } | null;
   readonly payouts: ReadonlyArray<{
     readonly id: string;
     readonly state: "NOT_ELIGIBLE" | "ELIGIBLE" | "HOLD" | "RELEASE_PENDING" | "RELEASED" | "PAID" | "FAILED";
@@ -3976,7 +4106,7 @@ export type NotificationDeliveryStatusResponse = {
 /** A new Operations case (FIX-OPS-002 D-3): a case kind of the closed catalogue and a record of another domain by reference. The subject type must be one the kind allows. */
 export type CreateOpsCaseRequest = {
   readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM" | "PAYMENT" | "CAMPAIGN";
-  readonly subject_type: "CAMPAIGN_RUN" | "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
+  readonly subject_type: "CAMPAIGN_RUN" | "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "INCIDENT" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
   readonly subject_id: string;
 };
 
@@ -4066,10 +4196,12 @@ export type OpsQueueListResponse = {
     readonly open_case_count: number;
     readonly oldest_opened_at: string | null;
     readonly my_case_count: number;
+    readonly untaken_incident_count: number;
+    readonly newest_untaken_incident_opened_at: string | null;
   }>;
 };
 
-/** One queue's cases that are not CLOSED, oldest first. */
+/** One queue's cases that are not CLOSED, oldest first; open incident cases before all others, the untaken ones first (G-OPS-004-10). */
 export type OpsQueueCasePageResponse = {
   readonly queue: {
     readonly id: string;
@@ -5402,6 +5534,12 @@ export interface OperationTypes {
     readonly body: ReviewVersionRequest;
     readonly data: CaseTransitionResponse;
   };
+  readonly getSafetyAnswers: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SafetyAnswersResponse;
+  };
   readonly getAITrace: {
     readonly params: { readonly diagnosticId: string; };
     readonly query: undefined;
@@ -5449,6 +5587,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: undefined;
     readonly data: EventRedeliveryResponse;
+  };
+  readonly restartParkedEvent: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: RestartParkedEventRequest;
+    readonly data: ParkedEventRestartResponse;
   };
   readonly listFeatureFlags: {
     readonly params: undefined;
@@ -5930,6 +6074,12 @@ export interface OperationTypes {
     readonly body: StartPayeeOnboardingRequest;
     readonly data: PayeeOnboardingResponse;
   };
+  readonly renewPayeeOnboardingAddress: {
+    readonly params: { readonly organizationId: string; };
+    readonly query: undefined;
+    readonly body: RenewPayeeOnboardingAddressRequest;
+    readonly data: PayeeOnboardingAddressResponse;
+  };
   readonly getPaymentAsStaff: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -5960,6 +6110,12 @@ export interface OperationTypes {
     readonly body: CapturePaymentRequest;
     readonly data: PaymentCommandResponse;
   };
+  readonly checkPaymentDisputes: {
+    readonly params: { readonly paymentId: string; };
+    readonly query: undefined;
+    readonly body: CheckPaymentDisputesRequest;
+    readonly data: PaymentCommandResponse;
+  };
   readonly reconcilePayment: {
     readonly params: { readonly paymentId: string; };
     readonly query: undefined;
@@ -5988,6 +6144,12 @@ export interface OperationTypes {
     readonly params: { readonly paymentId: string; readonly refundId: string; };
     readonly query: undefined;
     readonly body: RetryDeclinedRefundRequest;
+    readonly data: PaymentCommandResponse;
+  };
+  readonly withdrawUnsentRefund: {
+    readonly params: { readonly paymentId: string; readonly refundId: string; };
+    readonly query: undefined;
+    readonly body: WithdrawUnsentRefundRequest;
     readonly data: PaymentCommandResponse;
   };
   readonly getPayoutAsStaff: {
@@ -6236,6 +6398,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: MatchCandidatesResponse;
   };
+  readonly endVisitUnderWay: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: EndVisitUnderWayRequest;
+    readonly data: EndVisitUnderWayResponse;
+  };
   readonly escalateManualDispatch: {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
@@ -6305,7 +6473,7 @@ export interface OperationTypes {
   readonly overrideTechnicianAvailability: {
     readonly params: { readonly technicianId: string; };
     readonly query: undefined;
-    readonly body: SetAvailabilityRequest;
+    readonly body: OverrideAvailabilityRequest;
     readonly data: TechnicianResponse;
   };
   readonly recordBackgroundCheck: {
@@ -6421,6 +6589,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: PrivilegedAccountRequest;
     readonly data: UserAccountResponse;
+  };
+  readonly listVisitsForStaff: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: VisitsForStaffResponse;
   };
   readonly getWaitlistDemand: {
     readonly params: undefined;

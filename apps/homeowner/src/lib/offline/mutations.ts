@@ -44,6 +44,7 @@ export const OTHER_MUTATIONS: Readonly<Partial<Record<OperationId, string>>> = O
   addPropertySystem: 'onboarding record',
   addEquipment: 'onboarding record',
   identifyEquipment: 'onboarding record',
+  updatePropertyAddress: 'typed address, sent with the version read',
   createDiagnosticCase: 'a draft case, no decision',
   recordIntakeAnswer: 'a draft answer, no decision',
   requestMediaUpload: 'upload step (FIX-HO-005 resumes it)',

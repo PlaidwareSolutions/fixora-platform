@@ -1,5 +1,9 @@
 import type { Transaction } from '@fixora/platform-database';
-import { readPaymentCall, readPaymentCallStanding } from '@fixora/platform-payments';
+import {
+  closedCallLastShown,
+  readPaymentCall,
+  readPaymentCallStanding,
+} from '@fixora/platform-payments';
 
 import type {
   Payment,
@@ -22,8 +26,8 @@ export const isCaptureAttempt = (intent: ProviderCallIntent): boolean =>
   intent.providerOperation === 'capture';
 
 /**
- * What the call's own answer proves about the money: `DECLINED` or `REJECTED` when this capture took
- * none, `null` when that is not proven (`ownAnswer`). By who settled the call's record:
+ * What the call's own answer proves about the money: `DECLINED` or `REJECTED` when this charge or
+ * refund took none, `null` when that is not proven (`ownAnswer`). By who settled the call's record:
  * - its own answer, also one that agrees with an earlier report: proof. The provider spoke about this
  *   very request, and the call is over. It declined the card, or it rejected the request for another
  *   reason (G-COM-005-12 c). "Unavailable" is neither: that request may be sent again as it is;
@@ -72,6 +76,10 @@ export async function isChargeReported(
   attempts: readonly ProviderCallIntent[],
   about: readonly ReconciliationItem[],
 ): Promise<boolean> {
+  // G-COM-005-12: the provider's own record showed the hold charged when a person asked
+  for (const attempt of attempts) {
+    if ((await closedCallLastShown(tx, attempt.operationId)) === 'SUCCEEDED') return true;
+  }
   return (
     (await runtime.providerEvents.hasReportedCharge(tx, {
       paymentId: payment.id,
@@ -102,8 +110,9 @@ export async function readCaptureStanding(
   for (const attempt of attempts) {
     const proven = await tookNothing(tx, attempt);
     if (proven === null) everyDeclineProven = false;
-    if (proven === 'REJECTED' && attempt.reconciliationItemId !== null) {
-      settled.add(attempt.reconciliationItemId);
+    if (proven !== 'REJECTED') continue;
+    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, attempt.operationId)) {
+      settled.add(item.id);
     }
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);

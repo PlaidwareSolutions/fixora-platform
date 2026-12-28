@@ -18,6 +18,7 @@ import {
   type SignoffSectionProps,
   noticeWords,
 } from './completion-controls';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const signoff = (over: Partial<SignoffSectionProps> = {}): SignoffSectionProps => ({
@@ -120,7 +121,7 @@ describe('FIX-HO-014 H-8: the report-a-problem control', () => {
     expect(off).not.toMatch(/<button|<textarea/);
     const on = renderToStaticMarkup(<ProblemSection {...problem()} />);
     expect(on).toContain('data-testid="completion-problem-open"');
-    expect(on).toContain(PROBLEM_WORDS.notForRelease);
+    expect(on).toContain(PLACEHOLDER);
     expect(on).not.toContain('<textarea');
   });
 

@@ -136,6 +136,7 @@ describe('what the script may call', () => {
     // G-COM-002-9: settling a customer record calls the provider itself and takes no idempotency key
     const CLOSED = new Set([
       'startPayeeOnboarding',
+      'renewPayeeOnboardingAddress',
       'recoverCustomerRecord',
       'recoverPayeeAccount',
       'previewPolicy',
@@ -181,6 +182,17 @@ describe('what the script may call', () => {
         'POST',
         '/api/v1/manage/work-orders/{workOrderId}/rejection-path/confirm',
       ],
+    ]) {
+      const operation = selectOperation(operations, operationId);
+      assert.deepEqual([operation.method, operation.path], [method, path], operationId);
+      if (method === 'POST') assert.equal(operation.idempotent, true, operationId);
+    }
+  });
+
+  test('G-FUL-002-1: staff list the jobs only they can move on and end such a visit, with no change to this script', () => {
+    for (const [operationId, method, path] of [
+      ['listVisitsForStaff', 'GET', '/api/v1/manage/visits-for-staff'],
+      ['endVisitUnderWay', 'POST', '/api/v1/manage/service-requests/{requestId}/end-visit'],
     ]) {
       const operation = selectOperation(operations, operationId);
       assert.deepEqual([operation.method, operation.path], [method, path], operationId);

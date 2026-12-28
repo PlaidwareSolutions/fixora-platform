@@ -1,0 +1,176 @@
+import type { StaffPaymentResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import {
+  OPERATION_ID,
+  PAYMENT_ID,
+  PERSON_ID,
+  READ_ID,
+  REFUND_ID,
+  intent,
+  payment,
+  refund,
+  usd,
+} from '../../lib/payments/fixtures';
+import type { PaymentIntent } from '../../lib/payments/offer';
+import { type PaymentDeps, paymentScope } from '../../lib/payments/payment-api';
+import { createReleaseKeys } from '../../lib/payments/release-keys';
+import { ShellContext } from '../../lib/shell-context';
+import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import type { PaymentContext } from './payment-forms';
+import { PaymentBody } from './payment-workbench';
+
+/**
+ * The buttons of a refund that did not go through, on the payment's page (FIX-OPSW-008). Which case
+ * offers which button is the table of `refund-offer.test.ts`; what is sent is proved in the browser
+ * suite (`e2e/specs/refunds.spec.ts`).
+ */
+const noop = (): void => undefined;
+const BOTH = ['payment.refund', 'payment.reconcile'];
+
+function page(
+  data: StaffPaymentResponse,
+  permissions: readonly string[] = BOTH,
+  heldRefund = false,
+  /** The read that was shown when this person asked for a new one; `none` when there was none. */
+  asked?: string,
+): string {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  if (asked !== undefined) {
+    services.drafts.set(`${paymentScope(data.id)}:read-asked:${OPERATION_ID}`, asked);
+  }
+  const items = new Map<string, string>();
+  const keys = createReleaseKeys(() => ({
+    getItem: (name) => items.get(name) ?? null,
+    setItem: (name, value) => void items.set(name, value),
+    removeItem: (name) => void items.delete(name),
+  }));
+  if (heldRefund) {
+    keys.keep(PERSON_ID, PAYMENT_ID, {
+      kind: 'refund',
+      version: 3,
+      amount: usd(2000),
+      reason: 'Late',
+      key: READ_ID,
+    });
+  }
+  const context: PaymentContext = {
+    deps: { drafts: services.drafts } as unknown as PaymentDeps,
+    onDone: noop,
+    onRefetch: noop,
+    onBlock: noop,
+    onNotice: noop,
+  };
+  return render(
+    services,
+    <ShellContext.Provider value={{ userId: PERSON_ID, staleLists: undefined, permissions }}>
+      <PaymentBody payment={data} context={context} notice={null} keys={keys} />
+    </ShellContext.Provider>,
+  );
+}
+
+const closed = (
+  status: PaymentIntent['provider_answer']['status'],
+  overrides: Partial<PaymentIntent> = {},
+): StaffPaymentResponse =>
+  payment({
+    // a state in which the page offers nothing else about money
+    state: 'REFUNDED',
+    refunds: [refund()],
+    intents: [
+      intent({
+        command: 'RefundPayment',
+        amount: usd(5000),
+        refund_id: REFUND_ID,
+        resolution: 'RECONCILIATION',
+        resolved_at: '2026-12-20T11:05:00.000Z',
+        provider_answer: { status, amount: null, needs_confirmation: false },
+        ...overrides,
+      }),
+    ],
+  });
+const PAID = {
+  provider_read: {
+    id: READ_ID,
+    found: 'SUCCEEDED' as const,
+    read_at: '2026-12-21T09:30:00.000Z',
+  },
+};
+const actions = (markup: string): string[] =>
+  [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
+
+describe('the buttons on the page', () => {
+  it('a declined refund is checked or sent again; one never sent is withdrawn', () => {
+    expect(actions(page(closed('DECLINED')))).toEqual([
+      `refund-check-${REFUND_ID}`,
+      `refund-send-again-${REFUND_ID}`,
+    ]);
+    expect(actions(page(closed('NOT_ASKED')))).toEqual([`refund-withdraw-${REFUND_ID}`]);
+  });
+
+  it('one the provider refused to take is sent again too, and is never called declined', () => {
+    const markup = page(closed('NOT_APPLIED'));
+    expect(actions(markup)).toEqual([
+      `refund-check-${REFUND_ID}`,
+      `refund-send-again-${REFUND_ID}`,
+    ]);
+    expect(markup).toContain('Send the refund that the provider did not take again: $50.00');
+    expect(markup).not.toContain('Send the declined refund again');
+    expect(page(closed('DECLINED'))).toContain('Send the declined refund again: $50.00');
+  });
+
+  it('one the provider shows as paid is confirmed, with the time and the amount of the read', () => {
+    const markup = page(closed('DECLINED', PAID));
+    expect(actions(markup)).toEqual([`refund-confirm-${REFUND_ID}`, `refund-check-${REFUND_ID}`]);
+    expect(markup).toMatch(
+      /data-testid="refund-found-[^"]+">Asked [^<]*2026[^<]* with exactly \$50\.00\./,
+    );
+  });
+
+  it('once asked again, the older read is named as older and is not confirmed', () => {
+    const check = `refund-check-${REFUND_ID}`;
+    const line = (markup: string): string =>
+      /data-testid="refund-read-[^"]+">([^<]*)</.exec(markup)?.[1] ?? '';
+    const held = page(closed('DECLINED', PAID), BOTH, false, READ_ID);
+    expect(actions(held)).toEqual([check]);
+    expect(line(held)).toMatch(/not here yet.*older answer, from .*2026/);
+    // the first question: there is no older one to name
+    const first = line(page(closed('UNKNOWN'), BOTH, false, 'none'));
+    expect(first).toContain('not here yet');
+    expect(first).not.toContain('older');
+    // another read than the one shown then: it is the answer
+    const newer = page(closed('DECLINED', PAID), BOTH, false, 'none');
+    expect(actions(newer)).toEqual([`refund-confirm-${REFUND_ID}`, check]);
+    expect(line(newer)).toMatch(/^Asked /);
+  });
+
+  it('each permission shows its own buttons only, and the page says that some are missing', () => {
+    const both = closed('DECLINED');
+    expect(actions(page(both, ['payment.refund']))).toEqual([`refund-send-again-${REFUND_ID}`]);
+    expect(actions(page(both, ['payment.reconcile']))).toEqual([`refund-check-${REFUND_ID}`]);
+    for (const only of BOTH) expect(page(both, [only])).toContain('not-your-action');
+    expect(actions(page(closed('NOT_ASKED'), ['payment.reconcile']))).toEqual([]);
+    expect(actions(page(closed('DECLINED', PAID), ['payment.refund']))).toEqual([]);
+    expect(page(both)).not.toContain('not-your-action');
+    expect(actions(page(both, []))).toEqual([]);
+  });
+
+  it('beside a refund with no answer nothing is sent again, and nothing is called missing', () => {
+    const markup = page(closed('DECLINED'), BOTH, true);
+    expect(actions(markup)).toEqual([`refund-check-${REFUND_ID}`, 'payment-refund-again']);
+    expect(markup).not.toContain('not-your-action');
+  });
+
+  it('a paid refund has no button, and a given-up one is not shown as waited for', () => {
+    const paid = closed('DECLINED', PAID);
+    const at = '2026-12-21T10:00:00.000Z';
+    expect(
+      actions(page({ ...paid, refunds: [refund({ status: 'COMPLETED', completed_at: at })] })),
+    ).toEqual([]);
+    const over = page({ ...closed('NOT_ASKED'), refunds: [refund({ failed_at: at })] });
+    expect(actions(over)).toEqual([]);
+    expect(over).toContain('no-action');
+    expect(over).toContain('$50.00: given up');
+    expect(over).not.toContain('not known to be refunded');
+  });
+});

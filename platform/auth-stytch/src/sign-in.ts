@@ -14,6 +14,12 @@ import type {
 import { isRecord } from '@fixora/shared-types';
 
 import { type StytchConfig, type StytchSettings, stytchSettingsFrom } from './config.js';
+import {
+  type AuthProviderObservers,
+  type AuthProviderOperation,
+  type AuthProviderOutcome,
+  createCallWatch,
+} from './observe.js';
 import { EXPIRED_ERROR_TYPES, INVALID_ERROR_TYPES, STYTCH_PROVIDER_NAME } from './provider.js';
 
 /**
@@ -29,8 +35,8 @@ import { EXPIRED_ERROR_TYPES, INVALID_ERROR_TYPES, STYTCH_PROVIDER_NAME } from '
  * - An enrolment is refused when the person already has a verified authenticator (FIX-SEC-004 D13a).
  * - The authenticator step sends no duration either: a factor joins the session, never extends it.
  *
- * Logs nothing. A failure carries a stable reason only: never the secret, a token, a code, an address
- * or the vendor's answer.
+ * Reports each call by a closed outcome only (`observe.ts`). A failure carries a stable reason only:
+ * never the secret, a token, a code, an address or the vendor's answer.
  */
 
 /** The vendor's API host per environment (vendor documentation; not configuration). */
@@ -61,7 +67,7 @@ const CONTROL = /\p{Cc}/u;
 const LOOPBACK_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{1,5}$/;
 const CONFIGURATION_ERROR_TYPES = new Set(['unauthorized_credentials']);
 
-export interface StytchServerSignInOptions {
+export interface StytchServerSignInOptions extends AuthProviderObservers {
   /** The loaded `stytch` section with the three Stytch keys; `AUTH_PROVIDER` is not consulted. */
   readonly config: StytchConfig;
   readonly appEnv?: string;
@@ -117,6 +123,8 @@ function sessionOf(body: Record<string, unknown>): ProviderSession | undefined {
   });
 }
 
+const holdsSession = (body: Record<string, unknown>): boolean => sessionOf(body) !== undefined;
+
 /** Why a step failed, from the vendor's refusal (as the browser adapter maps it, FIX-SEC-004). */
 function reasonOf(answer: Answer): ServerSignInFailureReason {
   if (answer.kind !== 'refused') return 'unavailable';
@@ -166,6 +174,51 @@ function enrolmentOf(body: Record<string, unknown>): StartEnrolmentServerOutcome
   return { kind: 'started', enrolment };
 }
 
+const SESSION_REFUSALS = [...INVALID_ERROR_TYPES, ...EXPIRED_ERROR_TYPES];
+const CODE_REFUSALS = [
+  'otp_code_not_found',
+  'otp_expired',
+  'totp_code_not_found',
+  'totp_code_expired',
+];
+
+/**
+ * The provider's names for a refusal of what the person presented, per operation; used for the report
+ * only, never for what the person is told. A read and an enrolment present nothing of the person's, so
+ * neither has one. Unverified against a live project, as the names above: a name missing here is
+ * reported as a provider failure, never hidden.
+ */
+const REFUSALS: Readonly<
+  Record<Exclude<AuthProviderOperation, 'session_check'>, ReadonlySet<string>>
+> = {
+  session_refresh: new Set(SESSION_REFUSALS),
+  session_revoke: new Set(SESSION_REFUSALS),
+  email_code_send: new Set(['email_not_found', 'user_not_found']),
+  email_code_confirm: new Set(CODE_REFUSALS),
+  authenticator_read: new Set(),
+  authenticator_enrol: new Set(),
+  authenticator_confirm: new Set([...CODE_REFUSALS, ...SESSION_REFUSALS]),
+};
+
+/** How a `4xx` answer is reported: the person's own refusal, or a fault of the provider or the project. */
+function refusalOutcome(
+  operation: keyof typeof REFUSALS,
+  status: number,
+  type: string | undefined,
+): AuthProviderOutcome {
+  if (status === 429) return 'throttled';
+  if (type === undefined) return 'unreadable';
+  if (CONFIGURATION_ERROR_TYPES.has(type)) return 'credentials_rejected';
+  return REFUSALS[operation].has(type) ? 'refused' : 'unreadable';
+}
+
+/** How a call that broke off is reported: by the status that did arrive when that says it, else by the loss. */
+function brokenOffOutcome(status: number | undefined, timedOut: boolean): AuthProviderOutcome {
+  if (status === 429) return 'throttled';
+  if (status !== undefined && status >= 500) return 'provider_error';
+  return timedOut ? 'timeout' : 'unreachable';
+}
+
 export function createStytchServerSignInProvider(
   options: StytchServerSignInOptions,
 ): ServerSignInProvider {
@@ -186,11 +239,22 @@ export function createStytchServerSignInProvider(
   const basic = (): string =>
     `Basic ${Buffer.from(`${settings.projectId}:${settings.secret.reveal()}`, 'utf8').toString('base64')}`;
 
-  async function call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Answer> {
+  const watch = createCallWatch(options);
+
+  /** `usable` tells the report whether a `200` answer holds what the caller needs from it. */
+  async function call(
+    operation: keyof typeof REFUSALS,
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    usable: (answer: Record<string, unknown>) => boolean = () => true,
+  ): Promise<Answer> {
+    const report = watch(operation);
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
     }, timeoutMs);
+    let status: number | undefined;
     try {
       const response = await http(`${host}${path}`, {
         method,
@@ -203,6 +267,7 @@ export function createStytchServerSignInProvider(
         redirect: 'error',
         signal: controller.signal,
       });
+      status = response.status;
       const text = await response.text();
       let parsed: unknown;
       try {
@@ -211,18 +276,24 @@ export function createStytchServerSignInProvider(
         parsed = undefined;
       }
       if (response.status === 200) {
-        return isRecord(parsed) ? { kind: 'ok', body: parsed } : { kind: 'unavailable' };
+        if (!isRecord(parsed)) {
+          report('unreadable', response.status);
+          return { kind: 'unavailable' };
+        }
+        if (usable(parsed)) report('ok');
+        else report('unreadable', response.status);
+        return { kind: 'ok', body: parsed };
       }
       if (response.status >= 400 && response.status < 500) {
-        const type = isRecord(parsed) ? parsed.error_type : undefined;
-        return {
-          kind: 'refused',
-          status: response.status,
-          type: typeof type === 'string' ? type : undefined,
-        };
+        const named = isRecord(parsed) ? parsed.error_type : undefined;
+        const type = typeof named === 'string' ? named : undefined;
+        report(refusalOutcome(operation, response.status, type), response.status);
+        return { kind: 'refused', status: response.status, type };
       }
+      report(response.status >= 500 ? 'provider_error' : 'unreadable', response.status);
       return { kind: 'unavailable' };
     } catch {
+      report(brokenOffOutcome(status, controller.signal.aborted), status);
       return { kind: 'unavailable' };
     } finally {
       clearTimeout(timer);
@@ -230,7 +301,11 @@ export function createStytchServerSignInProvider(
   }
 
   async function hasAuthenticator(subject: string): Promise<boolean | undefined> {
-    const answer = await call('GET', `/v1/users/${encodeURIComponent(subject)}`);
+    const answer = await call(
+      'authenticator_read',
+      'GET',
+      `/v1/users/${encodeURIComponent(subject)}`,
+    );
     if (answer.kind !== 'ok') return undefined;
     const totps = answer.body.totps;
     return (
@@ -252,10 +327,13 @@ export function createStytchServerSignInProvider(
     name: STYTCH_PROVIDER_NAME,
 
     async sendEmailCode(email: string): Promise<SendEmailCodeOutcome> {
-      const answer = await call('POST', '/v1/otps/email/send', {
-        email,
-        expiration_minutes: EMAIL_CODE_MINUTES,
-      });
+      const answer = await call(
+        'email_code_send',
+        'POST',
+        '/v1/otps/email/send',
+        { email, expiration_minutes: EMAIL_CODE_MINUTES },
+        (body) => isToken(body.email_id ?? body.method_id),
+      );
       if (answer.kind === 'ok') {
         const id = answer.body.email_id ?? answer.body.method_id;
         return isToken(id)
@@ -274,18 +352,24 @@ export function createStytchServerSignInProvider(
 
     async confirmEmailCode(attempt: BearerCredential, code: string): Promise<SessionOutcome> {
       if (!CODE.test(code)) return fail('invalid');
-      const answer = await call('POST', '/v1/otps/authenticate', {
-        method_id: attempt.reveal(),
-        code,
-        session_duration_minutes: SESSION_MINUTES,
-      });
+      const answer = await call(
+        'email_code_confirm',
+        'POST',
+        '/v1/otps/authenticate',
+        { method_id: attempt.reveal(), code, session_duration_minutes: SESSION_MINUTES },
+        holdsSession,
+      );
       return signedIn(answer, reasonOf);
     },
 
     async refresh(sessionToken: BearerCredential): Promise<RefreshOutcome> {
-      const answer = await call('POST', '/v1/sessions/authenticate', {
-        session_token: sessionToken.reveal(),
-      });
+      const answer = await call(
+        'session_refresh',
+        'POST',
+        '/v1/sessions/authenticate',
+        { session_token: sessionToken.reveal() },
+        holdsSession,
+      );
       if (answer.kind === 'ok') {
         const session = sessionOf(answer.body);
         return session === undefined
@@ -314,10 +398,13 @@ export function createStytchServerSignInProvider(
       if (has === undefined) return fail('unavailable');
       // trust on first use only: re-enrolment is the support path (FIX-SEC-004 D13a)
       if (has) return fail('not_supported');
-      const answer = await call('POST', '/v1/totps', {
-        user_id: subject,
-        expiration_minutes: TOTP_ENROLMENT_MINUTES,
-      });
+      const answer = await call(
+        'authenticator_enrol',
+        'POST',
+        '/v1/totps',
+        { user_id: subject, expiration_minutes: TOTP_ENROLMENT_MINUTES },
+        (body) => enrolmentOf(body).kind === 'started',
+      );
       return answer.kind === 'ok' ? enrolmentOf(answer.body) : fail(enrolmentReason(answer));
     },
 
@@ -328,18 +415,20 @@ export function createStytchServerSignInProvider(
     ): Promise<SessionOutcome> {
       if (!CODE.test(code)) return fail('invalid');
       if (!isSubject(subject)) return fail('expired');
-      const answer = await call('POST', '/v1/totps/authenticate', {
-        user_id: subject,
-        totp_code: code,
-        session_token: sessionToken.reveal(),
+      const answer = await call(
+        'authenticator_confirm',
+        'POST',
+        '/v1/totps/authenticate',
         // no duration: the factor joins the held session and must not extend it (review note;
         // whether the vendor extends a session without one is checked live, G-SEC-005-1)
-      });
+        { user_id: subject, totp_code: code, session_token: sessionToken.reveal() },
+        holdsSession,
+      );
       return signedIn(answer, reasonOf);
     },
 
     async revoke(sessionToken: BearerCredential): Promise<boolean> {
-      const answer = await call('POST', '/v1/sessions/revoke', {
+      const answer = await call('session_revoke', 'POST', '/v1/sessions/revoke', {
         session_token: sessionToken.reveal(),
       });
       if (answer.kind === 'ok') return true;

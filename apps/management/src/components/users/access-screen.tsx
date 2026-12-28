@@ -31,10 +31,12 @@ import {
   readRoles,
   readUsers,
 } from '../../lib/users/users-api';
+import { plainName } from '../../lib/plain';
+import { dayText } from '../../lib/when';
 import { useShell } from '../../lib/shell-context';
 import type { Outcome } from '../common/command';
-import { NotForRealData } from '../common/not-for-real-data';
 import { RefusalNotice } from '../common/refusal-notice';
+import { Empty, Reading, ScreenHead } from '../common/screen';
 import { DecisionForm, type UserFormContext, UserOutcomeView } from './forms';
 
 /**
@@ -88,42 +90,55 @@ export function UserRows({
   readonly users: readonly StaffUserResponse[];
   readonly caption: string;
 }) {
-  if (users.length === 0) return <p data-testid="no-users">No account matches.</p>;
+  const { userId: me } = useShell();
+  if (users.length === 0) {
+    return (
+      <div data-testid="no-users">
+        <Empty icon="account" title="No account matches." />
+      </div>
+    );
+  }
   return (
-    <table>
-      <caption>{caption}</caption>
-      <thead>
-        <tr>
-          <th scope="col">Account</th>
-          <th scope="col">Status</th>
-          <th scope="col">Roles</th>
-          <th scope="col">Created</th>
-        </tr>
-      </thead>
-      <tbody>
-        {users.map((user) => (
-          <tr key={user.user_id} data-user={user.user_id}>
-            <th scope="row">
-              <Link href={`/manage/access/${user.user_id}`} title={user.user_id}>
-                Account {shortId(user.user_id)}
-              </Link>
-            </th>
-            <td>
-              {STATUS_TEXT[user.status]}
-              {user.erased ? ' (erased)' : ''}
-            </td>
-            <td>
+    <ul className="rows" aria-label={caption}>
+      {users.map((user) => (
+        <li key={user.user_id} data-user={user.user_id}>
+          <span className="icon-chip" data-icon="account" aria-hidden="true" />
+          <div className="row-text">
+            <Link
+              className="row-title"
+              href={`/manage/access/${user.user_id}`}
+              title={user.user_id}
+            >
+              Account {shortId(user.user_id)}
+              {user.user_id === me ? ' (you)' : ''}
+            </Link>
+            <span className="row-note">
               {user.role_assignments.length === 0
-                ? 'none'
-                : user.role_assignments.map((assignment) => assignment.role_key).join(', ')}
-            </td>
-            <td>{user.created_at.slice(0, 10)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+                ? 'No role'
+                : user.role_assignments
+                    .map((assignment) => plainName(assignment.role_key))
+                    .join(', ')}
+              . Created {dayText(user.created_at)}.
+            </span>
+          </div>
+          <span className="chip" data-tone={STATUS_TONE[user.status]}>
+            {STATUS_TEXT[user.status]}
+            {user.erased ? ' (erased)' : ''}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
+
+/** The word says the state; the tint only helps. */
+export const STATUS_TONE: Readonly<Record<StaffUserResponse['status'], string | undefined>> =
+  Object.freeze({
+    ACTIVE: 'good',
+    SUSPENDED: 'stop',
+    PENDING_VERIFICATION: 'wait',
+    CLOSED: undefined,
+  });
 
 const STATUSES = ['', 'ACTIVE', 'SUSPENDED', 'PENDING_VERIFICATION', 'CLOSED'] as const;
 
@@ -186,21 +201,24 @@ function UserList({
         <RefusalNotice id={refusal.id} copy={userCopy(refusal.id)} reference={refusal.reference} />
       )}
       {next === undefined && refusal === undefined ? (
-        <p role="status">Reading the accounts.</p>
+        <Reading>Reading the accounts.</Reading>
       ) : null}
       {next === undefined ? null : (
         <UserRows users={users} caption="Accounts, oldest identifier first" />
       )}
       {typeof next === 'string' ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            more(next);
-          }}
-        >
-          Show more accounts
-        </button>
+        <div className="actions">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => {
+              more(next);
+            }}
+          >
+            Show more accounts
+          </button>
+        </div>
       ) : null}
     </div>
   );
@@ -230,12 +248,8 @@ function FindByEmail() {
     });
   };
   return (
-    <section aria-labelledby="find-heading">
+    <section className="card" aria-labelledby="find-heading">
       <h2 id="find-heading">Find an account by email</h2>
-      <p>
-        The address is compared exactly as stored (no change of case). It is sent in the request
-        body, never in the address bar, and the lookup is recorded without it.
-      </p>
       <form onSubmit={onSubmit}>
         <label htmlFor="find-email">Email address</label>
         <input
@@ -248,10 +262,19 @@ function FindByEmail() {
             setEmail(event.target.value);
           }}
         />
-        <button type="submit" disabled={!valid || busy}>
-          {busy ? 'Finding' : 'Find'}
-        </button>
+        <div className="actions">
+          <button type="submit" disabled={!valid || busy}>
+            {busy ? 'Finding' : 'Find'}
+          </button>
+        </div>
       </form>
+      <details className="more">
+        <summary>How the address is used</summary>
+        <p>
+          The address is compared exactly as stored (no change of case). It is sent in the request
+          body, never in the address bar, and the lookup is recorded without it.
+        </p>
+      </details>
       {answer === undefined ? null : answer.ok ? (
         <UserRows users={answer.users} caption="Accounts with this exact address" />
       ) : (
@@ -280,12 +303,9 @@ function Proposals({
 }) {
   return (
     <section aria-labelledby="proposals-heading" data-testid="proposals">
-      <h2 id="proposals-heading">Staff role changes waiting for a second person</h2>
-      <p className="notice">
-        A staff role is given or taken only when one administrator proposes it and another approves
-        it. The proposer may not approve; the person who would receive a role may not approve it;
-        the person a proposal is about may not decline one they did not make.
-      </p>
+      <div className="section-title">
+        <h2 id="proposals-heading">Staff role changes waiting for a second person</h2>
+      </div>
       {cut ? (
         <p className="notice" data-testid="proposals-cut">
           More changes are waiting than are shown: the oldest are listed first. Decide these to see
@@ -293,38 +313,37 @@ function Proposals({
         </p>
       ) : null}
       {proposals.length === 0 ? (
-        <p>None is waiting.</p>
+        <Empty icon="check" title="None is waiting." />
       ) : (
         proposals.map((request) => {
           const allowed = decisionsFor(request, me);
           return (
             <section
               key={request.role_change_request_id}
+              className="card"
               data-request={request.role_change_request_id}
             >
               <h3>
-                {request.kind === 'assign' ? 'Give' : 'Take away'} {request.role_key}
+                {request.kind === 'assign' ? 'Give' : 'Take away'} {plainName(request.role_key)}
               </h3>
-              <dl>
-                <dt>Account</dt>
-                <dd>
-                  <Link href={`/manage/access/${request.user_id}`} title={request.user_id}>
-                    Account {shortId(request.user_id)}
-                  </Link>
-                  {request.user_id === me ? ' (you)' : ''}
-                </dd>
-                <dt>Proposed by</dt>
-                <dd>
-                  {request.proposed_by === me ? 'you' : `account ${shortId(request.proposed_by)}`}{' '}
-                  on {request.proposed_at.slice(0, 10)}
-                </dd>
-              </dl>
+              <p className="help">
+                For{' '}
+                <Link href={`/manage/access/${request.user_id}`} title={request.user_id}>
+                  Account {shortId(request.user_id)}
+                </Link>
+                {request.user_id === me ? ' (you)' : ''}. Proposed by{' '}
+                {request.proposed_by === me ? 'you' : `account ${shortId(request.proposed_by)}`} on{' '}
+                {dayText(request.proposed_at)}.
+              </p>
               {context === undefined || !canDecide ? null : (
                 <>
                   {allowed.approve ? (
                     <DecisionForm context={context} request={request} decision="approve" />
                   ) : (
-                    <p data-testid={`approve-${request.role_change_request_id}-not-offered`}>
+                    <p
+                      className="help"
+                      data-testid={`approve-${request.role_change_request_id}-not-offered`}
+                    >
                       You may not approve this change: another administrator must.
                     </p>
                   )}
@@ -337,6 +356,14 @@ function Proposals({
           );
         })
       )}
+      <details className="more">
+        <summary>How a staff role change is approved</summary>
+        <p>
+          A staff role is given or taken only when one administrator proposes it and another
+          approves it. The proposer may not approve; the person who would receive a role may not
+          approve it; the person a proposal is about may not decline one they did not make.
+        </p>
+      </details>
     </section>
   );
 }
@@ -393,87 +420,101 @@ export function AccessScreen() {
 
   return (
     <>
-      <h1>Accounts and access</h1>
-      <NotForRealData />
-      <p className="notice" data-testid="identifiers-only">
-        Accounts are shown by identifier, status and roles only. A person&apos;s contact addresses
-        are shown only through a recorded reveal on the account&apos;s page.
-      </p>
-      {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
-      {holds(shell.permissions, USER_FIND_BY_EMAIL_PERMISSION) ? <FindByEmail /> : null}
-      <section aria-labelledby="list-heading">
-        <h2 id="list-heading">Accounts</h2>
-        <label htmlFor="filter-status">Status</label>
-        <select
-          id="filter-status"
-          value={status}
-          onChange={(event) => {
-            setStatus(event.target.value as UserFilter['status']);
-          }}
-        >
-          {STATUSES.map((value) => (
-            <option key={value} value={value}>
-              {value === '' ? 'Any status' : STATUS_TEXT[value]}
-            </option>
-          ))}
-        </select>
-        {roles === undefined ? null : (
-          <>
-            <label htmlFor="filter-role">Holding the role</label>
-            <select
-              id="filter-role"
-              value={roleKey}
-              onChange={(event) => {
-                setRoleKey(event.target.value);
-              }}
-            >
-              <option value="">Any role or none</option>
-              {roles.map((role) => (
-                <option key={role.role_key} value={role.role_key}>
-                  {role.role_key}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
-        <UserList key={`${status}|${roleKey}`} status={status} roleKey={roleKey} />
-      </section>
-      {canReadRoles ? (
-        <>
-          <p>
-            <button type="button" onClick={refresh} disabled={reading}>
-              Read the role changes again
-            </button>
+      <ScreenHead
+        title="Accounts and access"
+        lead="Who has an account, which roles it holds, and the role changes waiting for approval."
+        guard="Every lookup by email and every reveal of contact addresses is recorded."
+        again={
+          canReadRoles
+            ? { what: 'the role changes', onClick: refresh, disabled: reading }
+            : undefined
+        }
+        aboutTitle="What is shown of a person"
+        about={
+          <p data-testid="identifiers-only">
+            Accounts are shown by identifier, status and roles only. A person&apos;s contact
+            addresses are shown only through a recorded reveal on the account&apos;s page.
           </p>
-          {state.phase === 'loading' ? <p role="status">Reading the role changes.</p> : null}
-          {state.phase === 'failed' ? (
-            <RefusalNotice
-              id={state.refusal.id}
-              copy={userCopy(state.refusal.id)}
-              reference={state.refusal.reference}
-            />
+        }
+      />
+      {outcome === undefined ? null : <UserOutcomeView outcome={outcome} />}
+      <div className="split">
+        <section aria-labelledby="list-heading">
+          <h2 id="list-heading">Accounts</h2>
+          <div className="fields">
+            <div>
+              <label htmlFor="filter-status">Status</label>
+              <select
+                id="filter-status"
+                value={status}
+                onChange={(event) => {
+                  setStatus(event.target.value as UserFilter['status']);
+                }}
+              >
+                {STATUSES.map((value) => (
+                  <option key={value} value={value}>
+                    {value === '' ? 'Any status' : STATUS_TEXT[value]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {roles === undefined ? null : (
+              <div>
+                <label htmlFor="filter-role">Holding the role</label>
+                <select
+                  id="filter-role"
+                  value={roleKey}
+                  onChange={(event) => {
+                    setRoleKey(event.target.value);
+                  }}
+                >
+                  <option value="">Any role or none</option>
+                  {roles.map((role) => (
+                    <option key={role.role_key} value={role.role_key}>
+                      {plainName(role.role_key)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+          <UserList key={`${status}|${roleKey}`} status={status} roleKey={roleKey} />
+        </section>
+        <div>
+          {holds(shell.permissions, USER_FIND_BY_EMAIL_PERMISSION) ? <FindByEmail /> : null}
+          {canReadRoles ? (
+            <>
+              {state.phase === 'loading' ? <Reading>Reading the role changes.</Reading> : null}
+              {state.phase === 'failed' ? (
+                <RefusalNotice
+                  id={state.refusal.id}
+                  copy={userCopy(state.refusal.id)}
+                  reference={state.refusal.reference}
+                />
+              ) : null}
+              {state.phase === 'ready' && state.stale !== undefined ? (
+                <RefusalNotice
+                  id={state.stale.id}
+                  copy={{
+                    title: 'The role changes could not be read again',
+                    body: 'What is shown may be out of date, so every decision is switched off until a read succeeds.',
+                  }}
+                  reference={state.stale.reference}
+                />
+              ) : null}
+              {state.phase === 'ready' && state.data.proposals !== undefined ? (
+                <Proposals
+                  cut={state.data.proposalsCut}
+                  proposals={state.data.proposals}
+                  context={context}
+                  canDecide={holds(shell.permissions, ROLE_CHANGE_DECIDE_PERMISSION)}
+                  me={shell.userId}
+                />
+              ) : null}
+            </>
           ) : null}
-          {state.phase === 'ready' && state.stale !== undefined ? (
-            <RefusalNotice
-              id={state.stale.id}
-              copy={{
-                title: 'The role changes could not be read again',
-                body: 'What is shown may be out of date, so every decision is switched off until a read succeeds.',
-              }}
-              reference={state.stale.reference}
-            />
-          ) : null}
-          {state.phase === 'ready' && state.data.proposals !== undefined ? (
-            <Proposals
-              cut={state.data.proposalsCut}
-              proposals={state.data.proposals}
-              context={context}
-              canDecide={holds(shell.permissions, ROLE_CHANGE_DECIDE_PERMISSION)}
-              me={shell.userId}
-            />
-          ) : null}
-        </>
-      ) : null}
+        </div>
+      </div>
     </>
   );
 }

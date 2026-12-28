@@ -140,6 +140,37 @@ describe('FIX-HO-020 D-3: the event catalog is the source of truth', () => {
     expect(seen).toBeGreaterThanOrEqual(6);
   });
 
+  it('T-TS-7 every event of a thing Fixora created carries the correlation id of the command that created it', () => {
+    const created: readonly (readonly [file: string, token: string, event: string])[] = [
+      [
+        'app/onboarding/household/page.tsx',
+        "'household_created_viewed'",
+        'household_created_viewed',
+      ],
+      [
+        'components/onboarding/onboard-flow.tsx',
+        'FIRST_TASK_EVENTS.propertyCreated',
+        'property_created_viewed',
+      ],
+      ['lib/diagnose/flow.ts', "'diagnostic_started'", 'diagnostic_started'],
+      ['lib/capture/flow.ts', 'FIRST_TASK_EVENTS.diagnosisSent', 'capture_submitted'],
+      [
+        'lib/booking/use-booking.ts',
+        'FIRST_TASK_EVENTS.serviceRequestSent',
+        'booking_request_sent',
+      ],
+    ];
+    for (const [file, token, event] of created) {
+      expect(eventOf(event)?.fields, event).toContain('correlationId');
+      const text = code(join(SRC, file));
+      const start = text.indexOf(token);
+      expect(start, `${file} reports ${event}`).toBeGreaterThan(-1);
+      // the rest of that one report call
+      const call = text.slice(start, text.indexOf(');', start));
+      expect(call, `${file}: ${event}`).toContain('outcome.intent.correlationId');
+    }
+  });
+
   it('T-TS-6 the event catalogue document lists exactly the catalog, with each kind and its fields', () => {
     const doc = readFileSync(CATALOGUE, 'utf8');
     const rows = [...doc.matchAll(/^\| `([a-z_]+)` \| (funnel|error) \| ([^|]*) \|/gm)].map(

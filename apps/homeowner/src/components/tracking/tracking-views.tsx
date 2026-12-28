@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 
 import { ROUTES } from '../../lib/routes';
 import type { ActionRefusalKind } from '../../lib/tracking/action-refusal';
+import type { Statement } from '../../lib/tracking/after-action';
 import {
   type AppointmentOutcome,
   type AppointmentView as Model,
@@ -12,6 +13,7 @@ import {
   canChange,
   isUnderway,
 } from '../../lib/tracking/appointment-view';
+import { CANCEL_CLOSED, CANCEL_FREE, CANCEL_VISIT_ONLY } from '../../lib/tracking/cancel-words';
 import type { TechnicianRow } from '../../lib/tracking/technician';
 import { useStepFocus, windowLabel } from '../booking/booking-views';
 
@@ -106,7 +108,7 @@ export function ActionRefusalView({
         </p>
       ) : null}
       <p>
-        <button type="button" onClick={onBack} data-testid="action-back">
+        <button className="secondary" type="button" onClick={onBack} data-testid="action-back">
           Back to your appointment
         </button>
       </p>
@@ -124,6 +126,26 @@ const REASON_LABEL: Readonly<Record<string, string>> = Object.freeze({
 export const reasonLabel = (code: string): string =>
   Object.hasOwn(REASON_LABEL, code) ? (REASON_LABEL[code] ?? 'Another reason') : 'Another reason';
 
+const STATEMENT: Readonly<Record<Statement, string>> = Object.freeze({
+  rescheduled: 'Fixora confirmed the new time.',
+  cancelled: 'Fixora confirmed the cancellation.',
+  time_changed:
+    'The time of this visit was changed since. The time shown here is the one Fixora holds now.',
+  visit_changed: 'This visit was changed since. What is shown here is what Fixora holds now.',
+  reading: 'Fixora has answered. We are reading your visit again.',
+  replaced: 'We are reading your visit again.',
+  unclear: 'We could not confirm your change. What is shown here is what Fixora holds now.',
+});
+
+/** While what is shown may be out of date, it is not said to be what Fixora holds now. */
+const STALE_STATEMENT: Readonly<Partial<Record<Statement, string>>> = Object.freeze({
+  time_changed: 'The time of this visit was changed since.',
+  visit_changed: 'This visit was changed since.',
+  unclear: 'We could not confirm your change.',
+});
+const statementText = (statement: Statement, stale: boolean): string =>
+  (stale ? STALE_STATEMENT[statement] : undefined) ?? STATEMENT[statement];
+
 export type Mode = 'view' | 'reschedule' | 'cancel';
 
 export function AppointmentPanelView({
@@ -131,7 +153,7 @@ export function AppointmentPanelView({
   stale,
   mode: requestedMode,
   sending,
-  confirmed,
+  statement,
   onMode,
   onReschedule,
   onCancel,
@@ -142,7 +164,8 @@ export function AppointmentPanelView({
   readonly stale: boolean;
   readonly mode: Mode;
   readonly sending: boolean;
-  readonly confirmed: 'rescheduled' | 'cancelled' | undefined;
+  /** What the visit read from the server proves of a change the person sent. */
+  readonly statement: Statement | undefined;
   readonly onMode: (mode: Mode) => void;
   readonly onReschedule: (w: ArrivalWindow) => void;
   readonly onCancel: (reasonCode: string) => void;
@@ -169,30 +192,32 @@ export function AppointmentPanelView({
       <p role="status" aria-live="polite" data-testid="appointment-status">
         {sending
           ? 'Sending your change. Please wait.'
-          : confirmed === 'rescheduled'
-            ? 'Fixora confirmed the new time.'
-            : confirmed === 'cancelled'
-              ? 'Fixora confirmed the cancellation.'
-              : ''}
+          : statement === undefined
+            ? ''
+            : statementText(statement, stale)}
       </p>
       <p data-testid="appointment-text">{copy.text}</p>
+      {isUnderway(model.outcome) ? <p data-testid="cancel-closed">{CANCEL_CLOSED}</p> : null}
       {model.window === undefined || model.outcome === 'cancelled' ? null : (
-        <p data-testid="appointment-window">{windowLabel(model.window, model.timeZone)}</p>
+        <p className="when" data-testid="appointment-window">
+          {windowLabel(model.window, model.timeZone)}
+        </p>
       )}
       {stale ? (
-        <p data-testid="appointment-stale">
+        <p className="notice stale" data-testid="appointment-stale">
           {isUnderway(model.outcome)
             ? "We don't have a recent update on this visit. What is shown is the last we received."
             : 'This may be out of date.'}{' '}
-          <button type="button" onClick={onRetry}>
+          <button className="secondary" type="button" onClick={onRetry}>
             Try again
           </button>
         </p>
       ) : null}
       {mode === 'view' ? (
-        <p>
+        <p className="actions">
           {hasReschedule ? (
             <button
+              className="secondary"
               type="button"
               onClick={() => {
                 onMode('reschedule');
@@ -204,6 +229,7 @@ export function AppointmentPanelView({
           ) : null}{' '}
           {hasCancel ? (
             <button
+              className="secondary"
               type="button"
               onClick={() => {
                 onMode('cancel');
@@ -283,7 +309,7 @@ function RescheduleForm({
           </p>
         ))}
       </fieldset>
-      <p>
+      <p className="actions">
         <button
           type="submit"
           aria-disabled={sending || chosen === undefined}
@@ -291,7 +317,13 @@ function RescheduleForm({
         >
           {sending ? 'Sending' : 'Ask for this time'}
         </button>{' '}
-        <button type="button" onClick={onBack} disabled={sending} data-testid="reschedule-back">
+        <button
+          className="secondary"
+          type="button"
+          onClick={onBack}
+          disabled={sending}
+          data-testid="reschedule-back"
+        >
           Keep the current time
         </button>
       </p>
@@ -322,6 +354,9 @@ function CancelForm({
     >
       <fieldset>
         <legend>Why are you cancelling this appointment?</legend>
+        <p data-testid="cancel-terms">
+          {CANCEL_FREE} {CANCEL_VISIT_ONLY}
+        </p>
         {reasons.map((code) => (
           <p key={code}>
             <label>
@@ -339,7 +374,7 @@ function CancelForm({
           </p>
         ))}
       </fieldset>
-      <p>
+      <p className="actions">
         <button
           type="submit"
           aria-disabled={sending || picked === undefined}
@@ -347,7 +382,13 @@ function CancelForm({
         >
           {sending ? 'Sending' : 'Confirm cancellation'}
         </button>{' '}
-        <button type="button" onClick={onBack} disabled={sending} data-testid="cancel-back">
+        <button
+          className="secondary"
+          type="button"
+          onClick={onBack}
+          disabled={sending}
+          data-testid="cancel-back"
+        >
           Keep the appointment
         </button>
       </p>

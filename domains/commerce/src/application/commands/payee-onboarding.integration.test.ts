@@ -538,6 +538,21 @@ describe('FIX-COM-002 Part 11: StartPayeeOnboarding', () => {
     expect(await references(id)).toHaveLength(1);
   });
 
+  test('a member of the company is refused before any write or provider call; a member of another is not', async () => {
+    const id = company();
+    const member = randomUUID();
+    world.memberships.set(member, [randomUUID(), id]);
+    expect((await appRejection(start(id, { as: member }))).code).toBe(
+      'COMMERCE_ACTOR_NOT_PERMITTED',
+    );
+    expect(await asks(id)).toEqual([]);
+    expect(await readAuditEvents(db(), { actorId: member })).toEqual([]);
+    expect(fake.scripts.onboardPayee.callCount).toBe(0);
+    world.memberships.set(member, [randomUUID()]);
+    fake.scripts.onboardPayee.script(account(`acct_${randomUUID()}`));
+    expect((await start(id, { as: member })).onboarding).not.toBeNull();
+  });
+
   test('every refusal comes before any write or provider call', async () => {
     const id = company();
     const unknown = randomUUID();

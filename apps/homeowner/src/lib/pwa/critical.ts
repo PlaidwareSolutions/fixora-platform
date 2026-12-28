@@ -32,6 +32,8 @@ export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   // FIX-HO-002: the address and the equipment step
   [ROUTES.propertyOnboarding]: 'typed address',
   [pathOf(ROUTES.propertyOnboardEquipment(SEGMENT))]: 'typed equipment',
+  [pathOf(ROUTES.propertyAddress(SEGMENT))]: 'typed address',
+  [pathOf(ROUTES.propertyEquipmentEdit(SEGMENT, SEGMENT))]: 'typed model and serial number',
   // FIX-HO-001 and FIX-HO-021: sign-in (code and passkey ceremonies), the sign-in return, account forms
   [ROUTES.signIn]: 'code entry and passkey ceremony',
   [ROUTES.authCallback]: 'sign-in return',
@@ -57,7 +59,11 @@ export const CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
 export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freeze({
   [ROUTES.entry]: 'entry screen, no form',
   [ROUTES.home]: 'read only',
+  [ROUTES.services]: 'read only',
+  [ROUTES.calendar]: 'read only',
+  [ROUTES.welcome]: 'words to read, nothing typed',
   [ROUTES.support]: 'read only',
+  [ROUTES.account]: 'links and single-tap choices, nothing typed',
   [ROUTES.accountRestricted]: 'read only',
   [ROUTES.waitlist]: 'single-tap actions, nothing typed',
   [ROUTES.property]: 'read only',

@@ -43,6 +43,7 @@ export function createJobEndPorts(sources: JobEndSources): JobEndPorts {
           serviceRequestId: view.serviceRequestId,
           assignmentId: view.assignmentId,
           workOrderState: view.workOrderState,
+          workStart: view.workStart,
           current:
             view.current === null
               ? null

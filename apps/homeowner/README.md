@@ -14,28 +14,45 @@ contracts `@fixora/api-client` (generated from the contract), `@fixora/auth-clie
 and session controller) and the browser E2E harness `tests/e2e`. Record:
 `docs/implementation/FIX-HO-001-plan.md`.
 
+## The founder's mobile design
+
+`/home`, `/account` and the phone's header follow the founder's mobile app (`src/app/phone.css` over the
+shared theme). On a phone the header keeps the logo, the notifications and the person; every other link of
+the menu is a row of `/account`. The appearance (system, light, dark) is a cookie of this device
+(`src/lib/appearance.ts`): the server draws the first frame in it, so nothing flashes and no script has to
+be allowed in the content security policy.
+
+`/services` lists the open and the cancelled requests of all the person's homes, put together from existing
+reads (`src/lib/services/load.ts`: the cases of each home, the caller's requests of each case, then the
+visit and the work). Finished work is in `/history`. The case list answers the 20 newest of a home and has
+no next page, so the page says when older ones may be missing.
+
 ## Routes (FIX-HO-001 D9)
 
-| Route                   | What it shows                                                                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                     | the public entry screen; a signed-in person goes to `/home`                                                                         |
-| `/sign-in`              | the methods the composed provider offers; keeps the deep link asked for before sign-in                                              |
-| `/auth/callback`        | completes an OAuth return; the query string is removed from the address bar at once                                                 |
-| `/onboarding/terms`     | registers the principal if needed, then the placeholder terms ("not for release"); no consent control (AC-06)                       |
-| `/onboarding/household` | creates the first household; the creator is its `owner` (ADR-0012 R20)                                                              |
-| `/home`                 | the authenticated home: the household and the role label the server returns, and "Add your home" (FIX-HO-002's `/property/onboard`) |
-| `/households/[id]`      | the household read; denied and missing states show no data                                                                          |
-| `/account/pending`      | an account whose email is not verified yet (OD-ID-002-02); resend a code, enter it, sign out (FIX-HO-021)                           |
-| `/sign-up`              | create an account with a password; always ends at "Check your email" (FIX-HO-021)                                                   |
-| `/forgot-password`      | ask for a reset message; the same answer for any address (FIX-HO-021)                                                               |
-| `/reset-password`       | the page the reset message links to; token read once and removed from the address; `no-referrer` (FIX-HO-021)                       |
-| `/account/passkeys`     | list, add and remove passkeys; the server's recent sign-in check first (FIX-HO-021)                                                 |
-| `/account/restricted`   | a suspended or closed account, with the support path                                                                                |
-| `/support`              | the support path (placeholder, not for release)                                                                                     |
+| Route                   | What it shows                                                                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                     | the public entry screen; a signed-in person goes to `/home`                                                                                                                                                 |
+| `/sign-in`              | the methods the composed provider offers; keeps the deep link asked for before sign-in                                                                                                                      |
+| `/auth/callback`        | completes an OAuth return; the query string is removed from the address bar at once                                                                                                                         |
+| `/onboarding/terms`     | registers the principal if needed, then the placeholder terms ("not for release"); no consent control (AC-06)                                                                                               |
+| `/onboarding/household` | creates the first household; the creator is its `owner` (ADR-0012 R20)                                                                                                                                      |
+| `/home`                 | the authenticated home: the address, open services and requests, the home passport, the trades, the household and the role label the server returns, and "Add your home" (FIX-HO-002's `/property/onboard`) |
+| `/account`              | homes, household, appearance of this device, notification choices, passkeys, privacy, support and sign out                                                                                                  |
+| `/services`             | the open and the cancelled requests and cases of all the person's homes                                                                                                                                     |
+| `/welcome`              | how the app works, in four short steps with Back, Next and Skip; offered once on `/home` and always reachable from `/account`; it gates nothing                                                             |
+| `/calendar`             | the open visits the person booked, by day; says that visits booked by others in the household are not shown; a calendar file made on the device                                                             |
+| `/households/[id]`      | the household read; denied and missing states show no data                                                                                                                                                  |
+| `/account/pending`      | an account whose email is not verified yet (OD-ID-002-02); resend a code, enter it, sign out (FIX-HO-021)                                                                                                   |
+| `/sign-up`              | create an account with a password; always ends at "Check your email" (FIX-HO-021)                                                                                                                           |
+| `/forgot-password`      | ask for a reset message; the same answer for any address (FIX-HO-021)                                                                                                                                       |
+| `/reset-password`       | the page the reset message links to; token read once and removed from the address; `no-referrer` (FIX-HO-021)                                                                                               |
+| `/account/passkeys`     | list, add and remove passkeys; the server's recent sign-in check first (FIX-HO-021)                                                                                                                         |
+| `/account/restricted`   | a suspended or closed account, with the support path                                                                                                                                                        |
+| `/support`              | the support path: example contact details, marked, and what a person can already do                                                                                                                         |
 
 Where `GET /me` sends the person is `src/lib/onboarding.ts` (server data only). The terms step is
 the interim rule of plan D13 (shown while the person belongs to no household) until change request
-HO1-F1 puts the terms state on `GET /me`; the version token `placeholder-0-not-for-release` can
+HO1-F1 puts the terms state on `GET /me`; the version token `placeholder-1-not-for-release` can
 never be mistaken for a released version (OD-ID-001-01 stays open).
 
 Every async surface renders loading, success, a recoverable error with retry, or a terminal error,
@@ -45,19 +62,23 @@ the message), with the correlation id as the support reference on an unexpected 
 
 ## Property onboarding (FIX-HO-002)
 
-| Route                                         | What it shows                                                                                                                                    |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/property/onboard`                           | address form, zone check, creation (the property stays `DRAFT`, no activation), the out-of-area choices (waitlist with its own consent, or save) |
-| `/property/onboard/equipment?property=<uuid>` | the optional equipment step: a system, equipment, optional model and serial; Skip writes nothing                                                 |
-| `/property/onboard/done?property=<uuid>`      | the confirmation, with the status the server returns                                                                                             |
-| `/waitlist`                                   | my entries with Leave, and the consent with a separate Withdraw (leaves each entry first, then withdraws, stopping on the first failure)         |
+| Route                                             | What it shows                                                                                                                                                               |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/property/onboard`                               | address form, zone check, creation (the property stays `DRAFT`, no activation), the out-of-area choices (waitlist with its own consent, or save)                            |
+| `/property/onboard/equipment?property=<uuid>`     | the optional equipment step: a system, equipment, optional model and serial; Skip writes nothing; with `&back=list` it was opened from the equipment list and returns there |
+| `/property/onboard/done?property=<uuid>`          | the confirmation, with the status the server returns                                                                                                                        |
+| `/property/address?property=<uuid>`               | corrects the address of a home that is set up; a change someone else saved meanwhile is shown, never overwritten unseen; warns when a visit the person booked there is open |
+| `/property/equipment/<uuid>/edit?property=<uuid>` | corrects the model and serial number of one item, one request for each changed number; says which one was saved when the other was not                                      |
+| `/waitlist`                                       | my entries with Leave, and the consent with a separate Withdraw (leaves each entry first, then withdraws, stopping on the first failure)                                    |
 
 The address lives only in component memory (never a storage area, cookie or URL). A property created in
 this tab is remembered by id in memory (`src/lib/property/recent-creation.ts`); only for such an id does
 `waitForPropertyAccess` wait for the access grant (404 only, bounded, then a pending state with a manual
 re-check). The wait bound is recorded below ("Access-grant wait bound", FIX-VS-001 AC-16). The client holds no ZIP,
-zone, market, time-zone or compatibility table (`scripts/check-homeowner-geography.mjs`); the only
+zone, market or time-zone table (`scripts/check-homeowner-geography.mjs`); the only
 geography literal is the country `US` in `src/lib/onboarding-property/address.ts`. The equipment step
+offers only the kinds that fit the chosen system, from a copy of the domain's list that a unit test holds
+equal to it (HO2-F2 would publish it); the server still refuses a mismatch. It
 sends only the contract's fields: the contract has no write for brand or approximate age (HO2-F1), so the
 step ships without them. The waitlist consent wording and the privacy statements are governed
 placeholders marked "not for release" (`waitlist-copy.ts`, FD-14 F-1). Funnel events added:

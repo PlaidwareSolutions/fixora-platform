@@ -176,6 +176,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
     const appended: EventEnvelope[] = [];
     let rollBackAfter: string | undefined;
     let workOrderState = 'SCOPE_CONFIRMED';
+    const workStart = 'NOT_STARTED';
     // the real outbox; when armed, the transaction fails after this event was appended
     const armed: Outbox = {
       ...outbox,
@@ -200,6 +201,7 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
             serviceRequestId: job.serviceRequestId,
             assignmentId: job.serviceRequestId,
             workOrderState,
+            workStart,
             current: { scopeVersionId: job.serviceRequestId, total: PRICE },
             changePending: false,
           }),
@@ -785,7 +787,8 @@ describe('FIX-COM-004: every Commerce event through the real outbox and dispatch
                   workOrderId,
                   serviceRequestId: 'request',
                   assignmentId: 'assignment',
-                  workOrderState: 'IN_PROGRESS',
+                  workOrderState: 'SCOPE_CONFIRMED',
+                  workStart: 'NOT_STARTED',
                   current: null,
                   changePending: false,
                 } as never),

@@ -72,6 +72,8 @@ export interface StartOptions {
   readonly caches: CacheStorageLike | undefined;
   readonly enabled: boolean;
   readonly reload: () => void;
+  /** Cancels a load that is still pending (`window.stop`). */
+  readonly stopLoading: () => void;
   readonly setTimer?: (callback: () => void, ms: number) => unknown;
 }
 
@@ -110,6 +112,8 @@ export function createUpdateController(options: UpdateControllerOptions): Update
   let reloadedBeforeTakeover = false;
   /** A reload is due but the page entered a critical workflow: it runs when the hold ends. */
   let reloadDeferred = false;
+  /** The first reload is hung and must be replaced: the next reload cancels it first. */
+  let replaceHungLoad = false;
 
   const set = (change: Partial<UpdateSnapshot>): void => {
     const next = { ...snapshot, ...change };
@@ -141,6 +145,14 @@ export function createUpdateController(options: UpdateControllerOptions): Update
     reloaded = true;
     reloadDeferred = false;
     reloadedBeforeTakeover = requested && !takenOver;
+    if (replaceHungLoad) {
+      replaceHungLoad = false;
+      report('error', 'pwa_update_failed', 'reload_retried');
+      // G-HO-018-FLAKE-2: the browser drops a reload identical to one still pending, so the hung one
+      // is cancelled first. Only here, right before the reload: it also cancels every request the
+      // page is sending
+      started.stopLoading();
+    }
     started.reload();
   };
 
@@ -172,9 +184,11 @@ export function createUpdateController(options: UpdateControllerOptions): Update
       // asking for the reload again replaces the hung load with one the new worker serves. A reload
       // that already replaced the page never runs this.
       if (reloadedBeforeTakeover) {
+        // the person may have moved into a critical workflow since: then it waits, like every reload
         reloadedBeforeTakeover = false;
-        report('error', 'pwa_update_failed', 'reload_retried');
-        started?.reload();
+        replaceHungLoad = true;
+        reloaded = false;
+        reloadWhenFree();
         return;
       }
       if (requested) {
@@ -236,6 +250,12 @@ export function createUpdateController(options: UpdateControllerOptions): Update
         return;
       }
       watch(registration, container);
+      // Switched on again while a page from before the switch-off is still open: the browser brings
+      // that page's registration back, the old worker still active and the switched-off one waiting
+      // to replace it, and looks for nothing newer. The next load is then handed to the old worker,
+      // which is stopped under it, and hangs. Asking for the newest build here puts it in the
+      // switched-off one's place. For an ordinary waiting build this is the check every load does
+      if (registration.waiting !== null) await check();
     },
     getSnapshot: () => snapshot,
     subscribe(listener) {

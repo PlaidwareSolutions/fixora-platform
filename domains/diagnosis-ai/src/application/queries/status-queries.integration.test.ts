@@ -23,6 +23,7 @@ import {
   STATUS_STEPS,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
 } from '../../contracts/application.js';
 import {
@@ -33,6 +34,7 @@ import {
   registerVersions,
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { confirmed } from '../commands/safety-answers.test-support.js';
 
 /**
  * FIX-HO-006, amendments A-32 and A-33, on a real PostgreSQL through the real commands: every step
@@ -109,6 +111,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       telemetry,
       governance: { settings, mediaLimits: LIMITS },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
       audit: recordAuditEvent,
@@ -140,11 +143,13 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
   async function draft(ctx = newProperty()): Promise<Held> {
     const userId = newId();
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: user(userId),
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     return { caseId: created.data.diagnostic_case_id, version: created.data.version, userId, ctx };
   }
@@ -227,10 +232,14 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       }),
     );
 
-  const intakeNotice = async (caseId: string, outcome: string): Promise<string | undefined> =>
-    (await inTx(() => app.queries.getIntakeQuestions(caseId))).outcome_notices.find(
+  /** The sentence of an outcome as the status shows it: the step beside it carries the draft mark. */
+  const intakeNotice = async (caseId: string, outcome: string): Promise<string | undefined> => {
+    const text = (await inTx(() => app.queries.getIntakeQuestions(caseId))).outcome_notices.find(
       (n) => n.outcome === outcome,
     )?.text;
+    expect(text).toMatch(/ \(Placeholder\)$/);
+    return text?.replace(/ \(Placeholder\)$/, '');
+  };
 
   // ---- the steps ------------------------------------------------------------------------------
 
@@ -248,8 +257,8 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       latest_analysis_outcome: null,
       review_status: null,
     });
-    expect(read.notice.title).toMatch(/^PLACEHOLDER \(not for release\)/);
-    expect(read.notice.text).toMatch(/not been sent/);
+    expect(read.notice.title).toBe('Not sent yet');
+    expect(read.notice.text).toMatch(/have not sent this case yet.* \(Placeholder\)$/);
     // nothing but the contract's keys: no answer, key, note, reviewer, policy or reason
     expect(Object.keys(read).sort()).toEqual(
       [
@@ -304,7 +313,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       review_status: 'IN_PROGRESS',
       safety_notice: review,
     });
-    expect(withPerson.notice.text).toMatch(/a person is reviewing/);
+    expect(withPerson.notice.text).toMatch(/A person on our team is reviewing/);
 
     // the named reviewer closes it with guidance: the stop, with the server's stop wording
     await inTx((tx) =>
@@ -493,7 +502,7 @@ describe('FIX-HO-006: the household status and the open-case list', () => {
       settings.maxWaitSeconds = 3600;
       const stuck = await status(received.caseId);
       expect(stuck.stuck).toBe(true);
-      expect(stuck.stuck_notice).toMatch(/^PLACEHOLDER \(not for release\)/);
+      expect(stuck.stuck_notice).toMatch(/^This is taking longer than we expected\./);
       // a person's wait is not "stuck"
       expect(await status(waiting.caseId)).toMatchObject({
         step: 'WAITING_FOR_PERSON',

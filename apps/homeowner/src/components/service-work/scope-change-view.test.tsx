@@ -13,7 +13,6 @@ import type { Answer } from '../../lib/service-work/decision';
 import {
   CONFIRM_WORDS,
   ChangeDetails,
-  DECISION_NOT_FOR_RELEASE,
   DECISION_WORDS,
   DecisionControls,
   type DecisionControlsProps,
@@ -22,6 +21,7 @@ import {
   noticeFor,
 } from './scope-change-view';
 import { WORK_COPY, WorkStatusCard } from './work-status';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const AT = '2030-03-01T15:30:00.000Z';
@@ -119,7 +119,7 @@ describe('FIX-HO-012 D-3, D-4: the change page', () => {
         `${String(canApprove)} ${String(canReject)}`,
       ).toBe(canApprove);
       expect(html.includes('data-testid="change-reject"')).toBe(canReject);
-      expect(html.includes(DECISION_NOT_FOR_RELEASE)).toBe(canApprove || canReject);
+      expect(html.includes(PLACEHOLDER)).toBe(canApprove || canReject);
       expect(html.includes('data-testid="change-no-answer"')).toBe(!canApprove && !canReject);
     }
   });
@@ -277,7 +277,7 @@ describe('FIX-HO-022 (gap G-P2a-2): the prices of the change', () => {
     expect(html).toContain('data-testid="change-price-change" data-direction="higher"');
     expect(html.match(/data-testid="change-price-change"/g)).toHaveLength(1);
     // the answer wording beside it is still marked not for release, and nothing is promised
-    expect(html).toContain(DECISION_NOT_FOR_RELEASE);
+    expect(html).toContain(PLACEHOLDER);
     expect(PROMISE.test(html), html).toBe(false);
   });
 
@@ -355,7 +355,7 @@ describe('review note-7: the confirm state (lead-adopted 2026-11-27)', () => {
       expect(html).toContain(CONFIRM_WORDS[answer].heading);
       expect(html).toContain(CONFIRM_WORDS[answer].confirm);
       expect(html).toContain(CONFIRM_WORDS.back);
-      expect(html).toContain(DECISION_NOT_FOR_RELEASE);
+      expect(html).toContain(PLACEHOLDER);
       expect(html).not.toContain('data-testid="change-approve"');
       expect(html).not.toContain('data-testid="change-reject"');
       // focus target: the heading is focusable (the screen moves focus to it when it opens)

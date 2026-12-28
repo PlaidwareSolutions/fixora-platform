@@ -127,10 +127,12 @@ const QUEUE_JOBS = 'G-PROD-005-1 (owner decision 2026-12-24, 30 days)';
 export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Commerce: payments are a record the law requires; what points at the person's provider account is not decided
   'commerce.aggregate_operations': none(MESSAGE_KEYS),
+  'commerce.check_failures': linked(PAYMENT, COMMERCE),
   'commerce.customer_payment_profile_references': leaves([id({ open: COMMERCE })], {
     set: { provider_customer_reference: 'cus_{code}' },
   }),
   'commerce.customer_reference_intents': leaves([id({ open: COMMERCE })]),
+  'commerce.dispute_checks': linked(PAYMENT, COMMERCE, { asked_by_user_id: STAFF }),
   'commerce.disputes': linked(PAYMENT, COMMERCE),
   'commerce.payee_amounts': linked(PAYMENT, COMMERCE),
   'commerce.payee_onboarding_intents': none(ORGANIZATION, { asked_by_user_id: STAFF }),
@@ -181,7 +183,14 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.estimate_versions': leaves([words({ open: DIAGNOSIS })]),
   'diagnosis.estimates': linked(CASE, DIAGNOSIS),
   'diagnosis.human_reviews': erased({ exempt: { reviewer_user_id: STAFF } }),
-  'diagnosis.intake_answers': erased(),
+  // the question set and its version are stored together or not at all; neither is personal
+  'diagnosis.intake_answers': erased({
+    set: {
+      question_set_id: 'question-set',
+      question_set_version: '1',
+      earlier_answers: '{yes}',
+    },
+  }),
   'diagnosis.label_read_calls': none(TECHNICAL),
   'diagnosis.media_assets': erased({
     set: {
@@ -407,7 +416,10 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Platform
   'platform.audit_events': leaves([id({ kept: FD14_3 }), words({ open: AUDIT_WORDS })], {
     set: { resource_type: 'user', resource_id: '{person}' },
-    exempt: { before_summary: 'states and counts', after_summary: 'states and counts' },
+    exempt: {
+      before_summary: 'states, counts and the times a technician can work',
+      after_summary: 'states, counts and the times a technician can work',
+    },
   }),
   'platform.event_redeliveries': none(TECHNICAL, { requested_by_user_id: STAFF }),
   'platform.feature_flag_rollouts': none(CATALOGUE, {
@@ -439,7 +451,9 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
     },
   }),
   'platform.outbox_events': leaves([id({ expires: FD14_8 })], { writtenByRun: true }),
+  'platform.payment_call_answer_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_call_answers': linked(PAYMENT, COMMERCE),
+  'platform.payment_closed_call_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_payout_reads': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_call_amounts': linked(PAYMENT, COMMERCE),
   'platform.payment_provider_calls': linked(PAYMENT, COMMERCE),

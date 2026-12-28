@@ -7,7 +7,7 @@ import type { MetadataRoute } from 'next';
  * the short name are generated placeholders until the owner supplies the brand (OD-TECH-015-02). No
  * permission, push sender or share target is asked for (push is Wave 7).
  */
-export const THEME_COLOR = '#0b5cad';
+export const THEME_COLOR = '#086450';
 export const BACKGROUND_COLOR = '#ffffff';
 
 export const MANIFEST: MetadataRoute.Manifest = Object.freeze({

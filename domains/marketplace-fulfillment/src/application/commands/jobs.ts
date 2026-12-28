@@ -1,9 +1,11 @@
-import type { Transaction } from '@fixora/platform-database';
+import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { describeError } from '@fixora/platform-observability';
 import { type UnresolvedValue, isUnresolved } from '@fixora/platform-policy';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
+import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
+import { SERVICE_REQUEST_MACHINE, targetOf } from '../../domain/state-machines/transitions.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { type FulfillmentJobRuntime, derivedOperationId, systemActorOf } from './job-runtime.js';
 import { generateMatchCandidates, offerJob } from './matching-commands.js';
@@ -31,10 +33,13 @@ import { escalateManualDispatch, startMatching } from './request-commands.js';
  * records one `JOB_ERROR_<STEP>` dispatch attempt (the code only). The next run skips the request until
  * `base x 2^(failures - 1)` (capped) has passed since the last failure; after the configured number of
  * consecutive failures the request is routed to manual dispatch with the reason `JOB_FAILED`, which
- * publishes `MANUAL_DISPATCH_REQUIRED` and is listed by `ListOpenDispatchExceptions`. A `CREATED`
- * request has no edge to manual dispatch (FIX-FUL-003): it keeps recording failures at the capped
- * backoff and is counted (hand-off H-8). The numbers are engineering settings passed in by the worker
- * (guard G-6), never founder values.
+ * publishes `MANUAL_DISPATCH_REQUIRED` and is listed by `ListOpenDispatchExceptions`. An offer a
+ * technician holds by then is left alone: the request goes on once it is answered or lapses. A request
+ * that move fails for gets the write-once `JOB_FAILED` marker, so staff see it at once. Only a `CREATED`
+ * one leaves the jobs with it (it has no edge to manual dispatch, FIX-FUL-003; hand-off H-8): any other
+ * keeps its place, and the step and then the move are tried again after each backoff, up to the cap. So
+ * no request is ever out of the jobs and out of the staff list. The numbers are engineering settings
+ * passed in by the worker (guard G-6), never founder values.
  */
 
 export const EXPIRE_JOB_OFFERS_JOB_NAME = 'fulfillment-expire-job-offers';
@@ -122,7 +127,7 @@ async function failureTail(
   return { failures, lastAt, attempts: attempts.length };
 }
 
-/** What the list queries leave out in SQL: requests waiting out their backoff or already marked terminal. */
+/** What the list queries leave out in SQL: requests waiting out their backoff. */
 const backoffOf = (now: Date, retry: RetrySettings) => ({
   now,
   baseMs: retry.backoffBaseMs,
@@ -136,14 +141,14 @@ function backoffMs(retry: RetrySettings, failures: number): number {
   return Math.min(retry.backoffMaxMs, delay);
 }
 
-/** The write-once `JOB_FAILED` decision: a request no state edge can send to a person is still listed. */
+/** The write-once `JOB_FAILED` decision: a request a job could not send to a person is still listed. `false`: marked before. */
 async function markTerminal(
   deps: FulfillmentJobRuntime,
   job: string,
   requestId: string,
-): Promise<void> {
+): Promise<boolean> {
   const { runtime, database } = deps;
-  await database.transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     const first = await claimOperation(
       runtime,
       tx,
@@ -151,13 +156,14 @@ async function markTerminal(
       derivedOperationId(job, 'terminal-marker', requestId),
       'RecordTerminalJobFailure',
     );
-    if (!first) return;
+    if (!first) return false;
     await runtime.decisions.appendDecision(tx, {
       serviceRequestId: requestId,
       decisionCode: JOB_FAILED_REASON,
       reasonCodes: [JOB_FAILED_REASON],
       evaluatedAt: runtime.clock(),
     });
+    return true;
   });
 }
 
@@ -259,30 +265,48 @@ async function guarded(
   }
   if (failures < retry.maxConsecutiveFailures) return false;
   try {
-    await database.transaction((tx) =>
-      escalateManualDispatch(runtime, tx, {
+    const marked = await database.transaction(async (tx) => {
+      const decisions = await runtime.decisions.listDecisions(tx, requestId);
+      await escalateManualDispatch(runtime, tx, {
         actor: systemActorOf(runtime, MATCHING_JOB_KEY),
         operationId: derivedOperationId(job, 'terminal', requestId, String(failures)),
         requestId,
         reasonCode: JOB_FAILED_REASON,
-      }),
-    );
-    counts.escalated += 1;
+        keepLiveOffer: true,
+      });
+      return decisions.some((decision) => decision.decisionCode === JOB_FAILED_REASON);
+    });
+    // once per request: one that was marked is counted already
+    if (!marked) counts.escalated += 1;
     logger.error('fulfillment job failed terminally; the request needs a person', {
       service_request_id: requestId,
       step,
       failures,
     });
   } catch (error) {
-    // a request in CREATED has no edge to manual dispatch (FIX-FUL-003): a write-once terminal marker
-    // makes it a dispatch exception and stops further JOB_ERROR accumulation (review item 3)
-    await markTerminal(deps, job, requestId).catch((markError: unknown) => {
+    // another actor reached the request first (an offer is live, or its claim won): nobody has to be
+    // asked now, so it is not marked for staff either. The failure stays recorded, so the next failed
+    // step after that offer escalates
+    if (await overtaken(error, movedOn)) {
+      logger.info('fulfillment job left a request another actor moved', {
+        service_request_id: requestId,
+        step,
+        failures,
+        ...describeError(error),
+      });
+      return false;
+    }
+    // the write-once marker makes the request a dispatch exception. In CREATED, which has no edge to
+    // manual dispatch (FIX-FUL-003), it also ends the automatic tries (review item 3); anywhere else the
+    // move itself failed (a lost connection), so it is tried again after the backoff
+    const marked = await markTerminal(deps, job, requestId).catch((markError: unknown) => {
       logger.error('fulfillment job could not record its terminal marker', {
         service_request_id: requestId,
         ...describeError(markError),
       });
+      return false;
     });
-    counts.escalated += 1;
+    if (marked) counts.escalated += 1;
     logger.error('fulfillment job failed terminally and could not route the request', {
       service_request_id: requestId,
       step,
@@ -291,6 +315,20 @@ async function guarded(
     });
   }
   return false;
+}
+
+const OVERTAKEN: ReadonlySet<string> = new Set([
+  FULFILLMENT_OPEN_OFFER_EXISTS.code,
+  VERSION_CONFLICT.code,
+]);
+
+/** Whether the terminal escalation failed because another actor wrote the request, not on its own. */
+async function overtaken(
+  error: unknown,
+  movedOn: (() => Promise<boolean>) | undefined,
+): Promise<boolean> {
+  if (isAppError(error) && OVERTAKEN.has(error.code)) return true;
+  return movedOn !== undefined && (await readTwice(movedOn)) === true;
 }
 
 /** A re-read asked twice: its answer, or `undefined` when both reads failed. */
@@ -324,6 +362,10 @@ function movedFrom(
       return offers.some((offer) => LIVE_OFFER.includes(offer.state));
     });
 }
+
+/** Whether the transition table can send a request in this state to manual dispatch. */
+const canReachAPerson = (state: ServiceRequestState): boolean =>
+  targetOf(SERVICE_REQUEST_MACHINE, state, 'escalateToManualDispatch') !== undefined;
 
 function stopped(context: JobRunContext): boolean {
   return context.signal.aborted || context.boundReached();
@@ -436,6 +478,8 @@ export function createMatchServiceRequest(options: {
       const requests = await database.transaction((tx) =>
         jobs.listRequestsInState(tx, {
           state: phase.from,
+          // the marker ends the tries only where no edge leads to a person
+          ...(canReachAPerson(phase.from) ? {} : { without: JOB_FAILED_REASON }),
           limit: settings.pageSize,
           backoff: backoffOf(runtime.clock(), retry),
         }),

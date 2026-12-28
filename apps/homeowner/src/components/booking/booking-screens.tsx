@@ -14,6 +14,7 @@ import { ROUTES } from '../../lib/routes';
 import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { BookingForm, NoOfferView, RefusalView, SentView } from './booking-views';
+import { CaseState } from '../diagnose/case-state';
 
 /**
  * `/diagnose/book?case=<uuid>` (FIX-HO-008; FIX-FUL-006): the offer is read from Fulfillment's
@@ -44,7 +45,12 @@ function BookScreen({ caseId }: { readonly caseId: string }) {
   if (state.phase === 'loading' || state.phase === 'pending') return <StateView state="loading" />;
   if (state.phase === 'error') {
     return (
-      <StateView state={state.state} reference={state.failure.correlationId} onRetry={retry} />
+      <CaseState
+        state={state.state}
+        reference={state.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Request a technician"
+      />
     );
   }
   if (offer === undefined) return <NoOfferView caseId={caseId} />;
@@ -103,6 +109,7 @@ function Booking({
           reference={state.outcome.failure.correlationId}
           alwaysRetry
           onRetry={reset}
+          pageHeading="Request a technician"
           retryAfterMs={state.outcome.retryAfterMs}
         />
       );
@@ -148,7 +155,8 @@ function Booking({
 
 function BookEntry() {
   const caseId = useSearchParams().get('case');
-  if (caseId === null || !isUuid(caseId)) return <StateView state="not_found" />;
+  if (caseId === null || !isUuid(caseId))
+    return <CaseState state="not_found" pageHeading="Request a technician" />;
   return <BookScreen caseId={caseId} />;
 }
 

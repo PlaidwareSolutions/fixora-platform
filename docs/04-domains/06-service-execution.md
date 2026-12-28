@@ -588,3 +588,19 @@ Recorded under the owner's decision of 2026-12-24, item 3 (`docs/01-business/fou
 # Amendment 2026-12-25: `GetApprovedScopeVersion` answers the assignment (section 8; G-COM-002-21)
 
 The facade read also answers `assignmentId`, the assignment the work order was made for. It is fixed at creation. Commerce reads the payee from it. It reaches no client.
+
+# Amendment 2026-12-26: G-SVC-006-1 (a price below the minimum job price is refused)
+
+Recorded under the owner decision of 2026-12-24, item 2 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-payee-signup-minimum-price-job-results.md`; OD-W6-05). The text above is unchanged and reads together with this note, which adds no command, query, event, state, table or permission (`docs/implementation/G-SVC-006-1-plan.md`).
+
+- **`ConfirmScope`, `RequestScopeChange` (section 7).** The total of the technician's price must be at least the minimum job price in force, compared in whole minor units of one currency. Below it the command is refused with the minimum, so the technician sees why. Exactly the minimum is accepted. A refusal writes nothing. This supersedes, for these two commands, the statements that no minimum exists here.
+- **Policy integration (section 14).** The minimum is the active version of the declared policy `service.minimum-job-price`, evaluated through Trust & Risk for the geography stored on the service request (read through the Fulfillment port). With no active version for that area no minimum applies (OD-W6-05, 2026-12-24). If the area is not known, the price is refused only while a minimum is in force somewhere. An amount that waits for a decision, or a version marked as a placeholder in Production, is no approved amount: the version of the next wider area is asked, so it hides no approved minimum. Without one no minimum applies and the audit row says `PLACEHOLDER_NOT_APPLIED`. Staff get one open record per such version on the list of failed jobs in the same transaction; the next accepted price after that version is no longer in force closes it. A version that is invalid or in another currency refuses every price until a person corrects or retires it. The decision holds the work order id and no price. No amount is decided and none is written in code.
+- **What is not judged again.** A repeat of an accepted request, a price already recorded, and the homeowner's approval of a change that is already waiting.
+
+# Amendment 2026-12-28: `GetApprovedScopeVersion` answers whether work had started (section 8; G-FUL-002-1 step 2)
+
+Recorded under the delegated authority of the engineering lead for spec amendments, under founder direction 3 of 2026-12-28 (payment for authorized work and materials is protected). The text above is unchanged and reads together with this note, which adds no command, event, state or permission (`docs/implementation/G-FUL-002-1-step-2-plan.md`).
+
+- **Aggregate.** A work order keeps `work_start`: `NOT_STARTED`, `STARTED` or `NOT_KNOWN`. It becomes `STARTED` when the work order enters `IN_PROGRESS`, and it stays so in every later state, `CANCELLED` included. The database keeps it from the state; no command writes it.
+- **Query contract.** The facade read also answers `workStart`. It reaches no client. A reader that decides about money treats every value except `NOT_STARTED` as started.
+- **Older rows.** A work order that was cancelled before this note and has no task, part or scope change is `NOT_KNOWN`. It is never counted as "not started".

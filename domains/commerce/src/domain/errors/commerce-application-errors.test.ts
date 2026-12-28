@@ -5,7 +5,7 @@ import { COMMERCE_ERRORS } from './commerce-errors.js';
 import { COMMERCE_RULE_ERRORS } from './commerce-rule-errors.js';
 
 describe('the stable application errors (FIX-COM-002 D-19)', () => {
-  test('sixteen codes, owned, fixed text, unique across the three Commerce lists', () => {
+  test('twenty codes, owned, fixed text, unique across the three Commerce lists', () => {
     const codes = [...COMMERCE_ERRORS, ...COMMERCE_RULE_ERRORS, ...COMMERCE_APPLICATION_ERRORS].map(
       (error) => error.code,
     );
@@ -18,8 +18,13 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
       // FIX-COM-002 Part 11 (plan P11-D6): the onboarding start's four refusals
       'COMMERCE_PAYEE_ALREADY_ONBOARDED',
       'COMMERCE_PAYEE_NOT_FOUND',
+      'COMMERCE_PAYEE_NOT_ONBOARDED',
       'COMMERCE_PAYEE_ONBOARDING_HELD',
       'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
+      // G-COM-002-11 (a): with NOT_ONBOARDED, the refusals of a new setup address
+      'COMMERCE_PAYEE_SETUP_ADDRESS_REFUSED',
+      'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
+      'COMMERCE_PAYEE_SETUP_FINISHED',
       // G-COM-002-1 (plan D-10): the card entry's two refusals
       'COMMERCE_PAYMENT_ENTRY_HELD',
       'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
@@ -42,6 +47,7 @@ describe('the stable application errors (FIX-COM-002 D-19)', () => {
       'COMMERCE_PORT_UNAVAILABLE',
       'COMMERCE_PAYMENT_ENTRY_UNAVAILABLE',
       'COMMERCE_PAYEE_ONBOARDING_UNAVAILABLE',
+      'COMMERCE_PAYEE_SETUP_ADDRESS_UNAVAILABLE',
     ]);
   });
 });

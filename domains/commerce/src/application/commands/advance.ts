@@ -8,9 +8,13 @@ import {
   type PaymentCallRequest,
   type PaymentCallResult,
   type PaymentProviderFact,
+  type KeptClosedCallRead,
   type StatusReadScope,
   callPaymentProvider,
   isPaymentCallInLease,
+  isPaymentCallInRepeatWindow,
+  latestClosedCallRead,
+  readClosedCall,
   markAnswerCompared,
   readPaymentCall,
   readPaymentCallStanding,
@@ -42,8 +46,26 @@ import type { CommerceEventActor, CommerceFact } from '../ports/ports.js';
 import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
+import { isEndedPaymentCharged } from './ended-payments.js';
 import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
-import { refundsFitTheCharge, replacedRefundsStillFailed } from './refund-attempts.js';
+import {
+  AWAITS_PERSON,
+  isPendingItem,
+  isStepRecorded,
+  itemsAboutRequest,
+  providerReadStanding,
+  repeatsConfirmedRead,
+  wrongHoldReference,
+} from './provider-record.js';
+import {
+  countFailedRefundAgain,
+  failCountedRefundAgain,
+  noDisputeOfRefund,
+  refundsFitTheCharge,
+  replacedRefundsStillFailed,
+  triedRefundWaits,
+} from './refund-attempts.js';
+import { refundNewsSinceAsked } from './refund-news.js';
 import {
   type CommerceRuntime,
   handOver,
@@ -392,7 +414,12 @@ export async function compareWithApplied(
     itemId: await openUnlinkedItem(runtime, tx, intent, kind, { ...options, fact }),
   });
   if (fact.outcome === 'UNKNOWN') return item('PROVIDER_OUTCOME_UNKNOWN');
-  if (fact.needsConfirmation) return item('PROVIDER_ANSWER_CONFLICT');
+  if (fact.needsConfirmation) {
+    // G-COM-005-12: news about a lost call that repeats what a person confirmed needs nobody again
+    return (await repeatsConfirmedRead(tx, intent, fact))
+      ? 'ALREADY_APPLIED'
+      : item('PROVIDER_ANSWER_CONFLICT');
+  }
   let compared;
   try {
     compared = await applyFact(runtime, tx, intent, fact, { source }, 'COMPARE');
@@ -667,7 +694,27 @@ export async function compareOnResolvedIntent(
   outcome: CallOutcome,
   run: AdvanceRun,
 ): Promise<boolean> {
-  if (outcome.kind === 'RESULT' && outcome.conflict) {
+  const recorded = await isStepRecorded(runtime, tx, intent);
+  const said = outcome.kind === 'RESULT' ? outcome.result : undefined;
+  if (
+    recorded &&
+    intent.resolution === 'RECONCILIATION' &&
+    said?.status === 'SUCCEEDED' &&
+    said.fact?.origin.kind === 'PROVIDER_RESPONSE'
+  ) {
+    // G-COM-005-13: a person recorded this refund from the provider's own record. The call's late
+    // "succeeded" is compared with it alone, not with the decline that ended the request before: one
+    // that agrees opens nothing
+    const compared = await compareWithApplied(
+      runtime,
+      tx,
+      intent,
+      said.fact,
+      { kind: 'PROVIDER_RESPONSE', operationId: said.fact.origin.operationId },
+      { actor: run.actor },
+    );
+    return compared !== 'ALREADY_APPLIED';
+  } else if (outcome.kind === 'RESULT' && outcome.conflict) {
     // FIX-COM-004 Part 2 (P2-D6; ADR-0019 PC-5a, PC-9): the answer disagrees with a settlement the
     // call record received meanwhile (an early webhook, a bound read); nothing picks one of the
     // two, a person reconciles them. This holds for an intent resolved RECONCILIATION too: its own
@@ -686,11 +733,7 @@ export async function compareOnResolvedIntent(
       fact: 'fact' in outcome.result ? outcome.result.fact : null,
     });
     return true;
-  } else if (
-    intent.resolution === 'APPLIED' &&
-    outcome.kind === 'RESULT' &&
-    outcome.result.status === 'NOT_APPLIED'
-  ) {
+  } else if (recorded && outcome.kind === 'RESULT' && outcome.result.status === 'NOT_APPLIED') {
     // re-review MINOR-A: the provider says it did not process a call whose step a webhook already
     // applied: a real disagreement (PENDING and UNKNOWN say nothing against it and stay quiet)
     await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_ANSWER_CONFLICT', {
@@ -698,7 +741,7 @@ export async function compareOnResolvedIntent(
     });
     return true;
   } else if (
-    intent.resolution === 'APPLIED' &&
+    recorded &&
     outcome.kind === 'RESULT' &&
     (outcome.result.status === 'SUCCEEDED' || outcome.result.status === 'DECLINED') &&
     outcome.result.fact !== null &&
@@ -941,11 +984,30 @@ export async function applyEstablished(
     }
     if (asksReconciliation(error)) {
       // FIX-COM-003 hand-off: a refusal on a provider path records the fact for a person
-      return openReconciliation(runtime, tx, intent, 'PROVIDER_FACT_REFUSED', {
+      const kind = 'PROVIDER_FACT_REFUSED';
+      const linkedId = intent.reconciliationItemId;
+      const linked =
+        linkedId === null
+          ? undefined
+          : await runtime.reconciliation.loadReconciliationItem(tx, linkedId);
+      const handed = await openReconciliation(runtime, tx, intent, kind, {
         resolve: true,
         fact,
         actor,
         ...about,
+      });
+      if (linked === undefined || !UNTAKEN_ITEM_KINDS.has(linked.kind)) return handed;
+      // G-COM-002-32: the request's one item is of an earlier try and says that the provider took
+      // nothing. The provider now says that it did, so that gets an item of its own
+      return Object.freeze({
+        kind: 'RECONCILIATION',
+        reconciliationKind: kind,
+        reconciliationItemId: await openUnlinkedItem(runtime, tx, intent, kind, {
+          actor,
+          fact,
+          ...about,
+        }),
+        resolved: true,
       });
     }
     throw error;
@@ -1197,8 +1259,9 @@ async function withholdIfNotChargeable(
 
 /**
  * G-COM-004-1 step 3: the same moment for a release, the other way round. It is sent only while the job
- * is ended and its work was not completed. Otherwise nothing is sent and a person gets the item. Work
- * that was completed first is charged as usual, so the ask is taken back (`withdrawRelease`); else the
+ * is ended and no work was started. Otherwise nothing is sent and a person gets the item. Work that was
+ * completed first is charged as usual, and work that was started, or may have been, is not given up by
+ * Fixora itself, so in both cases the ask is taken back (`withdrawRelease`); else the
  * request stays open, so their READ asks everything again. When another domain cannot be read, nothing
  * is sent and nobody is told yet: the next run tries again, and the record-only sweep tells a person
  * about a release that is still not sent after its margin.
@@ -1219,16 +1282,17 @@ async function withholdIfJobNotEnded(
     throw error;
   }
   if (end === 'ENDED') return undefined;
-  return end === 'COMPLETED_FIRST'
+  return end === 'COMPLETED_FIRST' || end === 'WORK_MAY_HAVE_STARTED'
     ? withdrawRelease(runtime, operationId, run)
     : releaseNotSent(runtime, operationId, run);
 }
 
 /**
- * The way back of a release that was never sent and never should be: the work was completed first, or the
- * card may have been charged. In one transaction, under the request's lock and then the payment's, the
- * request is closed and the payment stands again where it stood before the ask, so staff can charge the
- * work or settle the charge. A person gets the item and closes it.
+ * The way back of a release that was never sent and never should be: the work was completed first, work
+ * was started or may have been, or the card may have been charged. In one transaction, under the
+ * request's lock and then the payment's, the request is closed and the payment stands again where it
+ * stood before the ask, so staff can charge the work or settle the charge. A person gets the item and
+ * closes it.
  *
  * Only while the call's record shows no attempt at all and no report is about this request. Any attempt,
  * also one that says it did not reach the provider, leaves everything as it is. A claim commits its record
@@ -1334,13 +1398,28 @@ export function intentStillOpen(
   };
 }
 
+/** Why a refund is not sent: the fixed codes of its audit row. */
+export type RefundBlock =
+  /** A dispute of the payment was reported. */
+  | 'DISPUTE'
+  /** The refund it replaces is not known to have failed any more. */
+  | 'REPLACED_REFUND_IN_DOUBT'
+  /** With the other refunds it would give back more than was charged. */
+  | 'EXCEEDS_CHARGE'
+  /** A person dealt with news about another refund after this one was asked for. */
+  | 'NEWS_SINCE_ASKED';
+
 /**
- * A refund sent in place of an earlier one that must not be sent (FIX-COM-005, plan F-8;
- * G-COM-002-23): since the staff member asked, something said that an earlier one was paid.
+ * A refund that must not be sent any more: since the staff member asked, something said that an earlier
+ * one was paid (FIX-COM-005, plan F-8; G-COM-002-23), or that the payment is disputed (G-COM-002-26).
  */
 export class RefundRetryBlocked extends Error {
-  constructor() {
-    super('advance: an earlier refund may have been paid, so this one may not be sent');
+  constructor(
+    readonly by: RefundBlock,
+    /** The request of the other refund that the news was about. */
+    readonly aboutOperationId: string | null = null,
+  ) {
+    super('advance: the money may already have gone back, so this refund may not be sent');
     this.name = 'RefundRetryBlocked';
   }
 }
@@ -1372,6 +1451,10 @@ async function earlierAttemptsStillDeclined(
 ): Promise<void> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
   if (intent === undefined || !isCaptureAttempt(intent)) return;
+  const own = await runtime.payments.loadPayment(tx, intent.paymentId);
+  if (own === undefined) throw new Error('advance: the intent names no payment');
+  // G-COM-005-24: an ended payment of the same job was charged after all
+  if (await isEndedPaymentCharged(runtime, tx, own)) throw new CaptureRetryBlocked();
   const earlier = await otherCaptureAttempts(runtime, tx, intent);
   if (earlier.length === 0) return;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
@@ -1384,6 +1467,59 @@ async function earlierAttemptsStillDeclined(
     if (isAppError(error)) throw new CaptureRetryBlocked();
     throw error;
   }
+}
+
+/**
+ * G-COM-005-25 (ADR-0019 PC-3): a raise, a charge or a refund that the provider did not take, first
+ * claimed so long ago that the provider may no longer know its operation id. Sent again it could be a
+ * second request, so it is not.
+ */
+export class RepeatWindowOver extends Error {
+  constructor() {
+    super('advance: the time in which this request may be sent again is over');
+    this.name = 'RepeatWindowOver';
+  }
+}
+
+/**
+ * The claim's check of the time since the first claim, on the database's clock. A first send passes. The
+ * release of a hold has no such limit (G-COM-004-1): asked twice it moves no money and frees nothing more,
+ * the provider answers a second one that the hold is gone, and closed it could never be asked again.
+ */
+async function requireRepeatWindow(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<void> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent?.providerOperation === 'releaseAuthorization') return;
+  if (!(await isPaymentCallInRepeatWindow(tx, operationId))) throw new RepeatWindowOver();
+}
+
+/**
+ * The end of a request that may not be sent again (G-COM-005-25): it is closed and stays with a person,
+ * under the item it has. What became of it is asked of the provider's own record, and "done" is confirmed
+ * (`ReconcilePayment`). Otherwise a raise can be asked for again; the payment of a charge ends once its
+ * hold is gone (G-COM-005-14); and a refund goes on counting, so it can never be paid twice, because one
+ * that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
+ */
+async function endAfterRepeatWindow(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome> {
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.request.not-sent-again',
+    resource: { type: 'payment', id: intent.paymentId },
+    after: {
+      operation_id: intent.operationId,
+      refund_id: intent.refundId,
+      reason_code: 'REPEAT_WINDOW_OVER',
+    },
+  });
+  return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', { resolve: true, actor });
 }
 
 const WITHHELD = Object.freeze({ kind: 'IN_PROGRESS' as const });
@@ -1475,6 +1611,241 @@ export async function advancePaymentIntent(
   );
 }
 
+/** G-COM-002-5: counted by error code, so a lasting refusal is told apart from an unclear call. */
+function reportUnsettledRead(runtime: CommerceRuntime, errorCode: string): void {
+  try {
+    runtime.logger.warn('commerce: a bound status read did not settle the call', {
+      operation: 'ReconcilePayment',
+      error_code: errorCode,
+    });
+    runtime.counter.add(1, {
+      operation: 'ReconcilePaymentRead',
+      result: 'unsettled',
+      error_code: errorCode,
+    });
+  } catch {
+    // telemetry never fails the work it observes
+  }
+}
+
+/**
+ * A person's READ of a refund or a charge whose request ended without a result (G-COM-005-13,
+ * G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): the provider's record of
+ * exactly that refund, or of the hold the charge was asked on, read outside any transaction and kept
+ * beside the call record, and audited with who asked and what it said. Nothing moves: money shown as
+ * moved waits for `CONFIRM`, with an open item that says so, or one opened here. The read, its audit
+ * row and the item are saved together, so money is never known as moved while nothing tells a person.
+ * `undefined` when the
+ * request may not be asked about, or is open and the record shows nothing to confirm.
+ */
+async function askTheRecord(
+  runtime: CommerceRuntime,
+  operationId: string,
+  actor: CommerceEventActor,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  const providers = requireProviders(runtime);
+  const asked = await database.transaction(async (tx) => {
+    const intent = await runtime.intents.loadIntent(tx, operationId);
+    if (intent === undefined || (await providerReadStanding(runtime, tx, intent)) !== 'ASK') {
+      return undefined;
+    }
+    const scope = await statusReadScopeOf(runtime, tx, operationId);
+    if (intent.providerOperation === 'authorize') {
+      const holdReference = await wrongHoldReference(runtime, tx, intent);
+      if (holdReference === undefined) throw new Error('advance: the wrong hold has no reference');
+      return { scope: { holdReference } };
+    }
+    if (intent.providerOperation !== 'capture') return { scope };
+    const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
+      (a) => a.id === intent.paymentAuthorizationId,
+    );
+    if (hold?.providerReference === null || hold === undefined) {
+      throw new Error('advance: the hold the intent names has no provider reference');
+    }
+    return { scope: { holdReference: hold.providerReference } };
+  });
+  if (asked === undefined) return undefined;
+  let outcome: AdvanceOutcome | undefined;
+  const read = await readClosedCall(
+    database,
+    providers,
+    operationId,
+    {
+      correlationId: getContext()?.correlation_id ?? operationId,
+      cancellation: NEVER_CANCELLED,
+    },
+    asked.scope,
+    async (tx, kept) => {
+      outcome = await onReadKept(runtime, tx, operationId, actor, kept);
+    },
+  );
+  if (read.kind === 'READ' && read.failureCode !== null) {
+    reportUnsettledRead(runtime, read.failureCode);
+  }
+  return outcome;
+}
+
+/** What a kept read of a refund or charge means here, in the transaction that keeps it. */
+async function onReadKept(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+  actor: CommerceEventActor,
+  read: KeptClosedCallRead,
+): Promise<AdvanceOutcome | undefined> {
+  // the call's record is held by the row just written, then the request, then the payment: the order
+  // of a claim and of a report
+  const intent = await runtime.intents.lockIntent(tx, operationId);
+  if (intent === undefined) throw new Error('advance: the intent vanished');
+  await runtime.audit(tx, {
+    // the person who asked (the composition passes them as the actor of a READ)
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.reconcile.read-result',
+    resource: { type: 'payment', id: intent.paymentId },
+    after: {
+      operation_id: operationId,
+      refund_id: intent.refundId,
+      provider_read: read.finding,
+      // what it showed when that proves nothing: paid otherwise, still pending, or not readable
+      provider_showed: read.showed,
+      provider_read_id: read.readId,
+    },
+  });
+  if (read.finding === 'NOTHING' && intent.providerOperation === 'authorize') {
+    const told = await tellOfUnclearHold(runtime, tx, intent, actor, read.readId);
+    if (told !== undefined) return told;
+  }
+  // a refund shown as paid for another amount or under another name, as still pending, or in an answer
+  // nobody can read: nothing can be confirmed from it, and a person is told
+  const showed = intent.providerOperation === 'refund' ? read.showed : null;
+  if (
+    read.finding === 'DECLINED' &&
+    (await failCountedRefundAgain(runtime, tx, intent, read.readId))
+  ) {
+    await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'FAILED');
+  }
+  if (read.finding !== 'SUCCEEDED' && showed === null) {
+    return intent.resolution === null ? undefined : resolutionOf(runtime, tx, operationId);
+  }
+  if (await tellOfChargeAfterTheEnd(runtime, tx, intent, read.finding)) {
+    return Object.freeze({
+      kind: 'RECONCILIATION' as const,
+      reconciliationKind: 'PROVIDER_ANSWER_CONFLICT' as const,
+      reconciliationItemId: await openUnlinkedItem(
+        runtime,
+        tx,
+        intent,
+        'PROVIDER_ANSWER_CONFLICT',
+        {
+          actor,
+        },
+      ),
+      resolved: true,
+    });
+  }
+  // recorded meanwhile, by a colleague or a report: nothing is left to confirm
+  if ((await providerReadStanding(runtime, tx, intent)) !== 'ASK') {
+    return Object.freeze({ kind: 'ALREADY_APPLIED' as const });
+  }
+  await runtime.payments.lockPayment(tx, intent.paymentId);
+  // a refund that another one replaced counts again when the record says that money went back, as after
+  // a report that it was paid. An answer that says neither leaves it as the provider first answered: it
+  // would count for good, and the homeowner could not get what is still owed. The open item holds every
+  // other refund meanwhile
+  if (read.finding === 'SUCCEEDED' || showed === 'PAID_OTHERWISE') {
+    if (await countFailedRefundAgain(runtime, tx, intent)) {
+      await auditRefundChanged(runtime, tx, intent, actor, read.readId, 'REQUESTED');
+    }
+  }
+  // an item that only says "declined" or "unknown" tells nobody that the provider shows it done. One
+  // still pending needs an item of its own: it stays open until the provider's record is clear
+  const pending = showed === 'PENDING';
+  const open = (await itemsAboutRequest(runtime, tx, intent)).find(
+    (i) =>
+      i.status === 'OPEN' &&
+      (pending
+        ? isPendingItem(intent, i)
+        : AWAITS_PERSON.has(i.kind) &&
+          // the pending one does not say that money went back, and a person may now close it
+          !(showed === 'PAID_OTHERWISE' && isPendingItem(intent, i))),
+  );
+  const kind =
+    read.finding === 'SUCCEEDED' || pending ? 'CONFIRMATION_REQUIRED' : 'PROVIDER_ANSWER_CONFLICT';
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: kind,
+    reconciliationItemId:
+      open?.id ?? (await openUnlinkedItem(runtime, tx, intent, kind, { actor })),
+    resolved: true,
+  });
+}
+
+/**
+ * G-COM-005-14: a colleague's read, asked before a person confirmed that the hold is gone, comes back
+ * after that and shows the hold as charged. The payment ended, so nothing else would tell of it.
+ */
+async function tellOfChargeAfterTheEnd(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  finding: KeptClosedCallRead['finding'],
+): Promise<boolean> {
+  if (!isCaptureAttempt(intent) || finding !== 'SUCCEEDED') return false;
+  return (await runtime.payments.lockPayment(tx, intent.paymentId))?.state === 'AUTH_FAILED';
+}
+
+/** G-COM-002-23: a read made a refund count again, or fail again; the record says which read. */
+async function auditRefundChanged(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  readId: string,
+  status: 'REQUESTED' | 'FAILED',
+): Promise<void> {
+  await runtime.audit(tx, {
+    actor: { type: actor.type, id: actor.id },
+    action: 'payment.refund.changed-by-read',
+    resource: { type: 'payment', id: intent.paymentId },
+    after: {
+      operation_id: intent.operationId,
+      refund_id: intent.refundId,
+      refund_status: status,
+      provider_read_id: readId,
+    },
+  });
+}
+
+/**
+ * G-COM-005-15: a colleague's read, asked before a person confirmed that the wrong hold is gone, comes
+ * back after that and shows nothing. It is newer than the confirmed one, so it is no proof that the hold
+ * is gone, and it stands in the way of a new card. The payment ended and its items are closed, so
+ * without an item of its own the homeowner would wait and nobody would know. Closing it after a look at
+ * the provider lets a new card through. `undefined`: the payment still waits, with an open item, or a
+ * newer read is there.
+ */
+async function tellOfUnclearHold(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  actor: CommerceEventActor,
+  readId: string,
+): Promise<AdvanceOutcome | undefined> {
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment?.state !== 'AUTH_FAILED') return undefined;
+  if ((await latestClosedCallRead(tx, intent.operationId))?.id !== readId) return undefined;
+  const open = (await itemsAboutRequest(runtime, tx, intent)).find((i) => i.status === 'OPEN');
+  return Object.freeze({
+    kind: 'RECONCILIATION' as const,
+    reconciliationKind: 'PROVIDER_OUTCOME_UNKNOWN' as const,
+    reconciliationItemId:
+      open?.id ??
+      (await openUnlinkedItem(runtime, tx, intent, 'PROVIDER_OUTCOME_UNKNOWN', { actor })),
+    resolved: true,
+  });
+}
+
 async function advanceInContext(
   runtime: CommerceRuntime,
   operationId: string,
@@ -1487,7 +1858,13 @@ async function advanceInContext(
   const prepared = await database.transaction((tx) =>
     prepare(runtime, tx, operationId, options.paymentMethodReference),
   );
-  if (prepared.kind === 'RESOLVED') return Object.freeze(prepared);
+  if (prepared.kind === 'RESOLVED') {
+    const about =
+      options.read === true && !recordOnly
+        ? await askTheRecord(runtime, operationId, options.actor ?? PROVIDER_ANSWER_ACTOR)
+        : undefined;
+    return about ?? Object.freeze(prepared);
+  }
   if (providers !== undefined && prepared.provider !== providers.provider) {
     throw new TypeError('advancePaymentIntent: the composed provider is not the payment provider');
   }
@@ -1525,39 +1902,74 @@ async function advanceInContext(
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
         await stillOpen(tx);
+        // before every other check: whatever they say, this request is not sent any more
+        await requireRepeatWindow(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
-        if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
-          throw new RefundRetryBlocked();
+        if (!(await noDisputeOfRefund(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked('DISPUTE');
         }
-        if (!(await refundsFitTheCharge(runtime, tx, operationId))) throw new RefundRetryBlocked();
+        if (!(await replacedRefundsStillFailed(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked('REPLACED_REFUND_IN_DOUBT');
+        }
+        if (!(await refundsFitTheCharge(runtime, tx, operationId))) {
+          throw new RefundRetryBlocked('EXCEEDS_CHARGE');
+        }
         await withholdBehindEarlierRequest(runtime, tx, operationId);
+        const about = await refundNewsSinceAsked(runtime, tx, operationId);
+        if (about !== undefined) throw new RefundRetryBlocked('NEWS_SINCE_ASKED', about);
         await requireReleaseStillSafe(runtime, tx, operationId);
       },
-    }).catch((error: unknown) => {
-      if (error instanceof ReleaseBlocked) {
-        return error.mayBeCharged ? ('MAY_BE_CHARGED' as const) : ('RELEASE_BLOCKED' as const);
-      }
-      return error instanceof CaptureRetryBlocked || error instanceof RefundRetryBlocked
-        ? ('RETRY_BLOCKED' as const)
-        : answerWithheld(error);
-    });
-    if (sent === 'MAY_BE_CHARGED') return withdrawRelease(runtime, operationId, run);
-    if (sent === 'RELEASE_BLOCKED') return releaseNotSent(runtime, operationId, run);
-    if (sent === 'RETRY_BLOCKED') {
+    }).catch((error: unknown) =>
+      error instanceof CaptureRetryBlocked ||
+      error instanceof RefundRetryBlocked ||
+      error instanceof RepeatWindowOver ||
+      error instanceof ReleaseBlocked
+        ? error
+        : answerWithheld(error),
+    );
+    if (sent instanceof ReleaseBlocked) {
+      return sent.mayBeCharged
+        ? withdrawRelease(runtime, operationId, run)
+        : releaseNotSent(runtime, operationId, run);
+    }
+    if (sent instanceof Error) {
       // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did
       // not take keeps its own item (PROVIDER_NOT_APPLIED), which says so too
-      return database.transaction(async (tx) => {
+      const closed = await database.transaction(async (tx) => {
         const intent = await runtime.intents.lockIntent(tx, operationId);
         if (intent === undefined) throw new Error('advance: the intent vanished');
         if (intent.resolution !== null) {
           return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
         }
         if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
+        if (sent instanceof RepeatWindowOver) {
+          return endAfterRepeatWindow(runtime, tx, intent, run.actor);
+        }
+        const waits =
+          sent instanceof RefundRetryBlocked &&
+          sent.by === 'DISPUTE' &&
+          (await triedRefundWaits(runtime, tx, intent));
+        if (sent instanceof RefundRetryBlocked && !waits) {
+          await runtime.audit(tx, {
+            actor: { type: run.actor.type, id: run.actor.id },
+            action: 'payment.refund.not-sent',
+            resource: { type: 'payment', id: intent.paymentId },
+            after: {
+              operation_id: operationId,
+              refund_id: intent.refundId,
+              reason_code: sent.by,
+              about_operation_id: sent.aboutOperationId,
+            },
+          });
+        }
         return openReconciliation(runtime, tx, intent, 'PROVIDER_CALL_NOT_SENT', {
-          resolve: true,
+          resolve: !waits,
           actor: run.actor,
         });
       });
+      if (!(sent instanceof RepeatWindowOver) || options.read !== true) return closed;
+      // the person who asked wants to know what became of it: the same READ asks the provider's record
+      return (await askTheRecord(runtime, operationId, run.actor)) ?? closed;
     }
     outcome = sent;
     if (isWithheld(outcome)) {
@@ -1604,23 +2016,14 @@ async function advanceInContext(
       // this, a READ whose read failed threw out of its after-commit step instead of answering the
       // item (CI run 46230548152, the READ racing the command's own advance)
       if (!isProviderFailure(error)) throw error;
-      try {
-        runtime.logger.warn('commerce: a bound status read did not settle the call', {
-          operation: 'ReconcilePayment',
-          error_code: error.code,
-        });
-        // G-COM-002-5 (FIX-COM-006 Part 2, plan P2-D13): counted by error code, so a lasting
-        // PROVIDER_REJECTED (a revoked or wrong key) is told apart from an unclear call on a
-        // dashboard before any environment composes the provider
-        runtime.counter.add(1, {
-          operation: 'ReconcilePaymentRead',
-          result: 'unsettled',
-          error_code: error.code,
-        });
-      } catch {
-        // telemetry never fails the work it observes
-      }
+      // G-COM-002-5 (FIX-COM-006 Part 2, plan P2-D13)
+      reportUnsettledRead(runtime, error.code);
       resolved = Object.freeze({ kind: 'UNRESOLVED' as const });
+    }
+    if (resolved.kind === 'UNRESOLVED') {
+      // G-COM-005-12: a charge leaves nothing at the provider to find by its id, so its hold is read
+      const about = await askTheRecord(runtime, operationId, run.actor);
+      if (about !== undefined) return about;
     }
     if (resolved.kind === 'RESOLVED' || resolved.kind === 'NOT_OPEN') {
       const saved = await database.transaction((tx) => readUncomparedAnswer(tx, operationId));

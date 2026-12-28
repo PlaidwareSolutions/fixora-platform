@@ -1,9 +1,11 @@
+import { type Money, money } from '@fixora/money';
 import type { Transaction } from '@fixora/platform-database';
 
 import { type MoneyOperation, isMoneyOperation } from './ports.js';
 import type { PaymentCallResult, PaymentCallState } from './record.js';
 import {
   FIND_CALL_OF_ANSWER_SQL,
+  INSERT_CALL_ANSWER_AMOUNT_SQL,
   INSERT_CALL_ANSWER_SQL,
   LIST_CALL_ANSWERS_SQL,
   LIST_UNCOMPARED_ANSWERS_SQL,
@@ -25,7 +27,7 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function checkTransaction(tx: unknown, where: string): void {
+export function checkTransaction(tx: unknown, where: string): void {
   if (
     typeof tx !== 'object' ||
     tx === null ||
@@ -36,7 +38,7 @@ function checkTransaction(tx: unknown, where: string): void {
   }
 }
 
-function checkOperationId(operationId: unknown, where: string): void {
+export function checkOperationId(operationId: unknown, where: string): void {
   if (typeof operationId !== 'string' || !UUID.test(operationId)) {
     throw new TypeError(`${where}: operationId must be a lower-case uuid`);
   }
@@ -49,7 +51,11 @@ function checkOperationId(operationId: unknown, where: string): void {
 export async function keepOwnAnswer(
   tx: Transaction,
   call: { readonly operationId: string; readonly attempt: number; readonly operation: string },
-  answer: { readonly state: PaymentCallState; readonly reference: string | null },
+  answer: {
+    readonly state: PaymentCallState;
+    readonly reference: string | null;
+    readonly answered: Money | null;
+  },
   conflict: boolean,
 ): Promise<void> {
   if (!isMoneyOperation(call.operation) || answer.state === 'UNKNOWN') return;
@@ -59,6 +65,13 @@ export async function keepOwnAnswer(
     answer.state,
     conflict,
     answer.reference,
+  ]);
+  if (answer.answered === null) return;
+  await tx.query(INSERT_CALL_ANSWER_AMOUNT_SQL, [
+    call.operationId,
+    call.attempt,
+    answer.answered.currency,
+    answer.answered.amountMinor.toString(),
   ]);
 }
 
@@ -130,10 +143,14 @@ export async function markAnswerCompared(
   return (await latest(tx, operationId))?.compared === true ? 'SEEN' : 'NONE';
 }
 
-/** What the call itself answered to one attempt, and the provider object it named. */
+/** What the call itself answered to one attempt, and the provider object and amount it named. */
 export interface OwnAnswer {
   readonly state: PaymentCallState;
+  /** The answer contradicts what had settled the call. */
+  readonly conflict: boolean;
   readonly providerReference: string | null;
+  /** `null` when it named none, or was saved before amounts were kept. */
+  readonly amount: Money | null;
 }
 
 /**
@@ -148,12 +165,23 @@ export async function listOwnAnswers(
   checkOperationId(operationId, 'listOwnAnswers');
   const { rows } = await tx.query<{
     readonly state: PaymentCallState;
+    readonly conflict: boolean;
     readonly provider_reference: string | null;
+    readonly amount_minor: string | null;
+    readonly currency: string | null;
     readonly [column: string]: unknown;
   }>(LIST_CALL_ANSWERS_SQL, [operationId]);
   return Object.freeze(
     rows.map((row) =>
-      Object.freeze({ state: row.state, providerReference: row.provider_reference }),
+      Object.freeze({
+        state: row.state,
+        conflict: row.conflict,
+        providerReference: row.provider_reference,
+        amount:
+          row.amount_minor === null || row.currency === null
+            ? null
+            : money(BigInt(row.amount_minor), row.currency),
+      }),
     ),
   );
 }
@@ -208,15 +236,29 @@ export async function listUncomparedAnswers(
   if (input.operations.length === 0 || !input.operations.every((o) => isMoneyOperation(o))) {
     throw new TypeError(`${where}: operations must name money calls`);
   }
+  return readAnswersPage(tx, LIST_UNCOMPARED_ANSWERS_SQL, input.operations, input, where);
+}
+
+/** Internal: one page of a list statement, for `listUncomparedAnswers` and `listUncomparedRecords`. */
+export async function readAnswersPage(
+  tx: Transaction,
+  sql: string,
+  operations: readonly string[],
+  input: { readonly savedBefore: Date; readonly limit: number; readonly after?: string | null },
+  where: string,
+): Promise<UncomparedAnswersPage> {
   if (!Number.isInteger(input.limit) || input.limit < 1) {
     throw new TypeError(`${where}: limit must be a positive integer`);
   }
   // the cursor keeps the database's own text of the instant: a Date would drop its microseconds
   const [savedAt = null, operationId = null] = input.after?.split('|') ?? [];
-  const { rows } = await tx.query<AnswerRow & { readonly cursor: string }>(
-    LIST_UNCOMPARED_ANSWERS_SQL,
-    [input.operations, input.savedBefore, savedAt, operationId, input.limit],
-  );
+  const { rows } = await tx.query<AnswerRow & { readonly cursor: string }>(sql, [
+    operations,
+    input.savedBefore,
+    savedAt,
+    operationId,
+    input.limit,
+  ]);
   return Object.freeze({
     answers: rows.map(uncompared),
     next: rows.length < input.limit ? null : (rows.at(-1)?.cursor ?? null),

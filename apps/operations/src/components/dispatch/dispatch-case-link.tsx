@@ -42,13 +42,15 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
   const mayOpen = permissions.includes(OPS_CASE_CREATE_PERMISSION);
   const mayRead = permissions.includes(OPS_CASE_READ_PERMISSION);
   return (
-    <section aria-labelledby="dispatch-case-title" data-section="case-link">
+    <section className="card" aria-labelledby="dispatch-case-title" data-section="case-link">
       <h2 id="dispatch-case-title">Operations case</h2>
       {link === undefined ? null : (
         <p role="status" data-testid="case-linked" data-how={link.how}>
           {link.how === 'opened'
             ? 'A dispatch case was opened for this request: '
-            : 'A working dispatch case already exists for this request, so none was opened: '}
+            : link.how === 'earlier'
+              ? 'This request had already opened a dispatch case. Check its state in the case: '
+              : 'A working dispatch case already exists for this request, so none was opened: '}
           {mayRead ? (
             <Link href={`/ops/cases/${link.caseId}`} data-testid="case-link">
               case {shortRef(link.caseId)}
@@ -58,7 +60,7 @@ export function DispatchCaseLinkSection({ context }: { readonly context: Dispatc
           )}
           . Its notes, assignment and manual actions are in the case. A takeover of this request is
           proposed, authorized and carried out there, so that it is recorded on the case. Refresh
-          asks the server again.
+          asks Fixora again.
         </p>
       )}
       {link === undefined && !mayOpen ? (

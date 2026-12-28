@@ -195,7 +195,8 @@ function serviceFactConsumer(
  * G-COM-004-1 step 3 (ADR-0023 RH-3): the ask for the release is recorded with the event, so no charge
  * is possible from here on. Nothing is sent here: the regular check does that, after asking again what
  * became of the job. A work order cannot be cancelled once its work was completed (Service Execution
- * specification section 5), so the event itself says that the company did not finish. When a charge or an
+ * specification section 5), so the event itself says that the company did not finish. Whether work was
+ * started it does not say: the check asks that before the send, and takes the ask back (`jobEndOf`). When a charge or an
  * open request is in the way, nothing is written: the regular check looks at that payment again.
  */
 function workOrderCancelledConsumer(runtime: CommerceRuntime): CommerceEventConsumer {

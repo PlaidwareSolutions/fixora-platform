@@ -178,3 +178,45 @@ Run on the branch with its own PostgreSQL 16, its own ports and the pinned Chrom
 - Not run: the rest of the `chromium` and `technician` projects, `pwa` and `technician-pwa`, the integration suites, CI, anything on Staging.
 
 **Proved here:** on real screens, a technician's accept and visit time reach the homeowner's inbox through the real outbox, consumer and send job; the preference set on the screen decides the next notice; a final failure leaves the job as it was and is closed by a person. **Not proved here:** the worker process, Redis and the schedule (S2, S3; Part 1 proves them in CI), the other four notices on a screen, a real channel failure (S4), the Operations app's screens, the gauges, real sign-in, a phone-width browser, and everything on Staging. All of that which section 8 lists stays with **Part 2b**.
+
+## 11. Repository proof over the catalogue itself (2026-12-25)
+
+Read again against the code on `main`: what criteria 1 and 3 still lacked without Staging. Tier **STANDARD**, as Part 1 (section 1): the diff is tests and documents only, but it is the exit proof of a P0 row and ticks a criterion. No product file, route, contract, migration, permission or wording changes. Status stays `IN PROGRESS`.
+
+### 11.1 What was missing
+
+| Criterion | Gap found | Now, in `apps/api/src/vs-010-notifications.integration.test.ts` |
+| --- | --- | --- |
+| 1, every catalogue notice | The six notices were a list copied into the suite, so a seventh would have gone unproved in silence | The list is Engagement's `NOTIFICATION_CATALOGUE`. Test 0 holds each entry's event, record type, topic and channels, and the worker's notice consumers, to the proof; a new notice, a new channel or another record type fails it. Tests 1 to 4 each run every entry |
+| 1, real producer | `PRIVACY_EXPORT_READY` was appended by the test (D-2) | The homeowner asks on the real route and Customer & Identity's own assembly job builds the copy and announces it, over a memory store. Still fixtures: the three other domains' section files |
+| 1, duplicate delivery | `WORK_COMPLETED` only | Test 2: every notice's event, once through the real dispatcher and BullMQ and once with the processed marker lost |
+| 1, withdrawal | Preference: `DIAGNOSTIC_RESULT_READY` only. Consent basis: `PRIVACY_EXPORT_READY` only | Tests 3a and 3b: every notice, created and unsent when the homeowner switches both topics off, or loses the right to read notices; each withheld once, never resent. After the loss, a new event creates no notice |
+| 3, forced failure | `DIAGNOSTIC_RESULT_READY` only; the record's status and version compared | Test 4: every notice fails for good; the whole business record behind each (case, request and assignment, appointment, scope change and versions, work order, data copy) and its events are the same before the failure and after the resolution; each reaches its own Operations case, worked to closure by a person |
+
+For tests 3a, 3b and 4 a second diagnostic result stands for the first, whose notice an earlier send run may already have delivered.
+
+### 11.2 Broken by hand
+
+One rule at a time, then restored and rebuilt. C2 to C5 break it for one notice the older suite did not try.
+
+| Break | Rule changed | Tests red |
+| --- | --- | --- |
+| C1 | A seventh entry in `NOTIFICATION_CATALOGUE`, with no proof | 0 (the catalogue and the proof differ), and 1 to 4 (`the journey produces no WORK_PAUSED: prove it here`) |
+| C2 | The preference is ignored for `PRIVACY_EXPORT_READY` only | 3a (`expected 'DELIVERED' to be 'QUEUED'`); 4 followed, because 3a stopped with the topics off |
+| C3 | The consent basis is ignored for `SCOPE_CHANGE_REQUESTED` only | 3b |
+| C4 | A replay of `TECHNICIAN_ASSIGNED` past the marker makes a second notice | 2 |
+| C5 | A failed delivery touches the assignment (written in the stand-in, since no production path does it) | 4 |
+
+### 11.3 Not covered here
+
+- **Staging:** criterion 2, and the Staging half of criterion 3 (section 8 item 4). Criterion 3 stays open for it.
+- **Payment notices:** the catalogue holds none. Commerce now publishes `PAYMENT_CAPTURED` and `PAYOUT_FAILED` (FIX-COM-004), and Engagement records both as not consumed because no notice exists (`ENGAGEMENT_CONSUMERS_NOT_BUILT`; OD-W7-18 option A). Adding one is an owner decision with customer wording; when it is added, test 0 fails until it is proved.
+- **Wording:** no template is part of the product; staff write each one. Until a template exists for a notice, its event is recorded for a person and the homeowner is not told (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`). The six wordings are needed on Staging before the run.
+- **An unknown answer** still reaches a person through the audit row and the gauge only (section 7), and a resolution is recorded on the Operations case, not on the notice (G-ENG-005-1).
+- **Transient failures to the end of their retries** are proved in the domain (`failures.integration.test.ts`), not through the worker process: the wait is minutes.
+
+### 11.4 Checks
+
+- The suite: 7 of 7, about 65 seconds, on the restored code and again after joining the latest `main`.
+- `@fixora/api` unit tests 1836 of 1836; its types and lint clean.
+- Not run: the full API integration suite (CI runs it), the browser suites (no file of theirs changed), Staging.

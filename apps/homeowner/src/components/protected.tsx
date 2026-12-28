@@ -66,6 +66,7 @@ export function Protected({ children }: { readonly children: ReactNode }) {
     return (
       <StateView
         state="provider_unavailable"
+        pageHeading="Sign in"
         onRetry={() => {
           void session.restore();
         }}

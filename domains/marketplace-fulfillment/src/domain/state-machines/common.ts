@@ -60,6 +60,13 @@ export const PRECONDITIONS = Object.freeze([
   'EXPIRY_NOT_AFTER_OFFER',
   // FIX-FUL-008 (OD-FUL-008-01): a takeover while the visit is under way is refused
   'VISIT_UNDER_WAY',
+  // G-FUL-002-1 step 1, `EndVisitUnderWay`: no visit is on the way or arrived (the takeover is the way)
+  'VISIT_NOT_UNDER_WAY',
+  // the work has started, or a stop that staff confirmed ended it: sending somebody else is refused
+  'WORK_STARTED',
+  'STOP_CONFIRMED',
+  // closing needs the stop that staff confirmed after a rejected change
+  'STOP_NOT_CONFIRMED',
 ] as const);
 export type Precondition = (typeof PRECONDITIONS)[number];
 

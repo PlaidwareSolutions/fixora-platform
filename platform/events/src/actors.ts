@@ -53,7 +53,7 @@ export interface SystemActorRegistry {
  * `version`; no entry is ever removed or changed.
  */
 export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
-  version: 49,
+  version: 51,
   entries: Object.freeze([
     Object.freeze({
       key: 'anonymous',
@@ -1267,13 +1267,34 @@ export const SYSTEM_ACTORS: SystemActorRegistry = Object.freeze({
       description:
         'The Growth consumer of WORK_COMPLETED (FIX-VS-011 plan F-1, F-3, OD-W9-10 A): records, once per event and recipient, the fact that a home whose reminder was sent later had a job completed. It claims no cause, moves no recipient and publishes no event.',
     }),
-    // G-COM-004-1 step 3: version 49 (a provisional number; renumbered if another lane takes it first)
+    // G-OPS-004-8 (plan D-4): version 49, the Operations case intake of a complaint (renumbered at
+    // merge if another change takes 49)
+    Object.freeze({
+      key: 'operations.complaint-opened',
+      actor_id: '5e75f75e-5da6-481d-9d55-68e961ba9255',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 49,
+      description:
+        "The Operations case intake of COMPLAINT_OPENED v1 (Trust & Risk) (G-OPS-004-8, plan D-1, D-4; OD-W8-15 A): opens a COMPLAINT_CLAIM case about the complaint in its kind's queue, or links the signal to the working case of that kind about that complaint; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, decides nothing of the complaint and reads no other schema.",
+    }),
+    // G-OPS-004-9 (plan D-5): the intake of a recorded incident (version 50, provisional until merge)
+    Object.freeze({
+      key: 'operations.incident-opened',
+      actor_id: 'b97c8ca6-bac8-4284-989a-c93ec04bf1eb',
+      kind: 'consumer',
+      owner: 'operations',
+      since: 50,
+      description:
+        "The Operations case intake of INCIDENT_OPENED v1 (Trust & Risk) (G-OPS-004-9, plan D-1, D-5; owner answer of 2026-12-26): opens a SAFETY case about the incident in its kind's queue, or links the signal to the working case of that kind about that incident; the actor of the case, its signal record, its audit row and its OPS_CASE_CREATED. It assigns no person, sets no severity, decides nothing of the incident and reads no other schema.",
+    }),
+    // G-COM-004-1 step 3: version 51 (a provisional number; renumbered if another lane takes it first)
     Object.freeze({
       key: 'commerce.release-hold',
       actor_id: '70914ce7-3608-4893-b29f-0692b604d889',
       kind: 'job',
       owner: 'FIX-COM-004',
-      since: 49,
+      since: 51,
       description:
         'The Commerce consumer of WORK_ORDER_CANCELLED and the regular check of the holds of ended jobs in fixora-worker (G-COM-004-1 step 3, ADR-0023; test money): asks for the release of the whole card hold of a job that ended before a charge, sends that release once, and hands a hold it cannot free to a person. It never charges a card and records no fee. The actor of the audit rows, Commerce events and reconciliation items it writes.',
     }),

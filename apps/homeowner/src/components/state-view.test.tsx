@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
@@ -39,5 +41,23 @@ describe('StateView', () => {
     for (const state of ['loading', 'empty', 'unexpected', 'offline', 'forbidden'] as const) {
       expect(html({ state })).toContain(`data-state="${state}"`);
     }
+  });
+});
+
+/**
+ * FIX-HO-020: a state that takes the place of the page keeps the page's heading. No browser journey
+ * reaches every one of these, so each file is held to the number of such states it has.
+ */
+describe('a state in place of the page names the page (FIX-HO-020 plan 7.2)', () => {
+  it.each([
+    ['components/tracking/tracking-screens.tsx', 'Your request', 2],
+    ['components/booking/booking-screens.tsx', 'Request a technician', 3],
+    ['app/onboarding/terms/page.tsx', 'Terms of service', 2],
+    ['components/privacy/privacy-flow.tsx', 'Privacy', 3],
+    ['components/onboarding/waitlist-flow.tsx', 'Your waitlist', 2],
+  ] as const)('%s: "%s", %i times', (file, heading, times) => {
+    const text = readFileSync(resolve(import.meta.dirname, '..', file), 'utf8');
+    const named = [...text.matchAll(/pageHeading="([^"]+)"/g)].map((m) => m[1]);
+    expect(named).toEqual(Array.from({ length: times }, () => heading));
   });
 });

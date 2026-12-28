@@ -6,9 +6,10 @@ import { useEffect, useRef } from 'react';
 import { Protected } from '../../../components/protected';
 import { StateView } from '../../../components/state-view';
 import { useServices } from '../../../lib/app-context';
-import { TERMS_PLACEHOLDER } from '../../../lib/onboarding';
+import { TERMS_DRAFT, TERMS_PLACEHOLDER } from '../../../lib/onboarding';
 import { ROUTES } from '../../../lib/routes';
 import { useCommand, useLoad } from '../../../lib/use-server';
+import { Placeholder } from '../../../components/placeholder';
 
 function Terms() {
   const { api, reporter } = useServices();
@@ -53,7 +54,12 @@ function Terms() {
 
   if (result.phase === 'error')
     return (
-      <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
+      <StateView
+        state={result.state}
+        reference={result.failure.correlationId}
+        onRetry={retry}
+        pageHeading="Terms of service"
+      />
     );
   if (registration.outcome !== undefined && !registration.outcome.ok) {
     return (
@@ -63,17 +69,21 @@ function Terms() {
         retryAfterMs={registration.outcome.retryAfterMs}
         onRetry={register}
         alwaysRetry
+        pageHeading="Terms of service"
       />
     );
   }
   if (!context?.registered) return <StateView state="loading" />;
   return (
-    <>
+    <div className="narrow card">
+      <span className="icon-chip" data-icon="file" aria-hidden="true" />
       <h1>Terms of service</h1>
       <article aria-label="Terms of service" className="notice">
         <p>
-          <strong>Placeholder — not for release.</strong> The terms of service are being prepared.
-          Version <code>{TERMS_PLACEHOLDER.version}</code>.
+          {TERMS_DRAFT} <Placeholder status="not-for-release" />
+        </p>
+        <p className="help">
+          Version <code data-testid="terms-version">{TERMS_PLACEHOLDER.version}</code>
         </p>
       </article>
       {acceptance.outcome !== undefined && !acceptance.outcome.ok ? (
@@ -108,7 +118,7 @@ function Terms() {
       >
         Accept and continue
       </button>
-    </>
+    </div>
   );
 }
 

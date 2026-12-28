@@ -59,6 +59,8 @@ Nothing here blocks the start of label reading (FIX-DIAG-013).
 
 ### OD-W12-06 The consent for voice input
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). **Option A at rule level:** voice input needs a separate, explicit, revocable consent, and a way without voice stays. Counsel's wording is open, so the consent still cannot be granted and voice stays off (C-17).
+
 - **Kind.** Must ask, with counsel.
 - **Background.** `audio_narration` was written for the diagnosis video, and technicians have no voice consent.
 - **Options.** (A) A new, separate consent for voice input, for homeowners and technicians. (B) Widen `audio_narration` to cover dictation, with a matching technician consent.

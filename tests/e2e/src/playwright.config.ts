@@ -30,16 +30,19 @@ export default defineConfig({
       // FIX-HO-018: the service worker specs run in their own project (below)
       // (FIX-HO-011, FIX-HO-012: and the homeowner's unmocked scope journeys, whose visits need
       // those fixtures)
+      // (FIX-HO-013: and the homeowner's card hold on the real server, whose visit needs them)
       // (FIX-CON-009: and the contractor job report's unmocked journey, whose visit needs them too)
       testIgnore: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
         /ho-01[89]-.*\.spec\.ts$/,
-        /ho-01[124]-.*-live\.spec\.ts$/,
+        /ho-01[1-4]-.*-live\.spec\.ts$/,
         // FIX-HO-020: the service screens' accessibility and telemetry journey (its visit needs them)
         /ho-020-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the technician's "Fitted to" on the parts screen
         /svc-008-.*\.spec\.ts$/,
+        // FIX-VS-009: the refused manual action on the Operations screen (its visit needs them)
+        /vs-009-.*\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -70,12 +73,14 @@ export default defineConfig({
       // FIX-CON-009: the job report's unmocked journey (it opens the contractor app at its own origin)
       testMatch: [
         /(tech|ful)-\d+-.*\.spec\.ts$/,
-        /ho-01[124]-.*-live\.spec\.ts$/,
+        /ho-01[1-4]-.*-live\.spec\.ts$/,
         // FIX-HO-020: the service screens' accessibility and telemetry journey (its visit needs them)
         /ho-020-.*-live\.spec\.ts$/,
         /con-009-.*-live\.spec\.ts$/,
         // FIX-SVC-008 Part B: the parts screen's "Fitted to" (unmocked journey and mocked states)
         /svc-008-.*\.spec\.ts$/,
+        // FIX-VS-009: the refused manual action on the real Operations screen
+        /vs-009-.*\.spec\.ts$/,
       ],
       // FIX-TECH-015: the worker specs run in technician-pwa (below)
       testIgnore: /tech-015-.*-pwa\.spec\.ts$/,
