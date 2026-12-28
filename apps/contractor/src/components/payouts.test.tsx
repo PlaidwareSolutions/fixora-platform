@@ -92,6 +92,31 @@ describe('the payouts screen (FIX-CON-010)', () => {
     }
   });
 
+  it('FIX-COM-005 box 4: what was decided about an unfinished job, and that it is not a payout', () => {
+    const jobs = [
+      {
+        work_order_id: row.work_order_id,
+        outcome: 'CHARGED',
+        amount: { amount_minor: 4_000, currency: 'USD' },
+        decided_at: '2026-11-30T10:00:00.000Z',
+      },
+      {
+        work_order_id: '66666666-6666-4666-8666-666666666662',
+        outcome: 'NOTHING_CHARGED',
+        amount: null,
+        decided_at: '2026-11-29T10:00:00.000Z',
+      },
+    ];
+    const markup = body({ kind: 'current', report: report([], { unfinished_jobs: jobs }) });
+    expect(markup).toContain('The homeowner was charged: 40.00 USD');
+    expect(markup).toContain('Nothing was charged to the homeowner');
+    expect(markup).toContain('It is not a payout.');
+    // no payout came of it, so there is nothing to export
+    expect(markup).toContain(NONE_YET);
+    expect(markup).not.toContain('payouts-export');
+    expect(body({ kind: 'current', report: report([row]) })).not.toContain('unfinished-job');
+  });
+
   it('older payouts beyond the bound are said to be left out of the screen and the export', () => {
     expect(body({ kind: 'current', report: report([row], { has_more: true }) })).toContain(
       'Older payouts are not listed here or in the export.',

@@ -216,6 +216,21 @@ function ServiceWork({
 }
 
 /**
+ * FIX-COM-005 box 4: nobody is on the request now, but its work may have ended after it was started, and
+ * then the payment page says what was charged. The way there is shown where a work order existed.
+ */
+function EndedWorkPayment({ requestId }: { readonly requestId: string }) {
+  const { api } = useServices();
+  const { state } = useRevalidatingLoad(
+    (correlationId, signal) => loadServiceWork(api, requestId, correlationId, signal),
+    `service-work:${requestId}`,
+  );
+  return state.phase === 'success' && state.data.kind === 'work' ? (
+    <PaymentLink requestId={requestId} />
+  ) : null;
+}
+
+/**
  * `/diagnose/request?request=<uuid>`: the server's state of one request, polled only while it can
  * change. The appointment card is the one the request names as current (FIX-FUL-007 D-6, D-9), never
  * one taken from the address.
@@ -313,7 +328,9 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
             )
           }
         </ServiceWork>
-      ) : null}
+      ) : (
+        <EndedWorkPayment requestId={requestId} />
+      )}
     </>
   );
 }

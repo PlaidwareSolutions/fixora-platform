@@ -136,11 +136,14 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     ]);
   });
 
-  it('an inactive request reads nothing more; a status for another work order is unreadable', async () => {
-    const inactive = fake({ getServiceRequest: request('CANCELLED') });
+  it('an inactive request without a work order shows no payment; a status for another work order is unreadable', async () => {
+    const inactive = fake({
+      getServiceRequest: request('CANCELLED'),
+      listWorkOrdersForServiceRequest: { work_orders: [] },
+    });
     const one = await loadServicePayment(inactive.api, REQUEST, C);
     expect(one !== 'pending' && one.ok ? one.data.kind : '').toBe('inactive');
-    expect(inactive.calls).toHaveLength(1);
+    expect(inactive.calls).toHaveLength(2);
     const other = fake({
       getServiceRequest: request('SCHEDULED'),
       listWorkOrdersForServiceRequest: list,
@@ -149,6 +152,102 @@ describe('FIX-HO-013 D-2: the payment read and its call bound', () => {
     const two = await loadServicePayment(other.api, REQUEST, C);
     expect(two !== 'pending' && two.ok ? two.data.kind : '').toBe('unreadable');
     expect(other.calls).toHaveLength(3);
+  });
+
+  describe('FIX-COM-005 box 4: a charge for work that was not completed is never hidden', () => {
+    const WO_2 = '55555555-5555-4555-8555-555555555556';
+    const PAY_2 = '99999999-9999-4999-8999-999999999998';
+    const two = { work_orders: [list.work_orders[0], { ...list.work_orders[0], id: WO_2 }] };
+    /** Answers by work order and payment, so an older job's money can differ from the current one's. */
+    const byWork = (
+      state: string,
+      works: unknown,
+      payments: Record<string, ReturnType<typeof paymentBody>>,
+      status: Record<string, number> = {},
+    ) => {
+      const calls: string[] = [];
+      const api = {
+        call: (operation: string, input: { params?: Record<string, string> }) => {
+          calls.push(operation);
+          const code = status[operation];
+          if (code !== undefined)
+            return Promise.resolve({
+              ok: false,
+              failure: {
+                kind: 'api',
+                status: code,
+                code: code === 503 ? 'COMMERCE_PORT_UNAVAILABLE' : 'AUTH_FORBIDDEN',
+                correlationId: C,
+              },
+            });
+          const id = input.params?.workOrderId ?? '';
+          const of = payments[id];
+          const data: Record<string, unknown> = {
+            getServiceRequest: request(state),
+            listWorkOrdersForServiceRequest: works,
+            getPaymentStatus: statusBody(of ?? null, id),
+            getCurrentScope: scopeBody({ workOrderId: id }),
+            getPayment: Object.values(payments).find((p) => p.id === input.params?.paymentId),
+          };
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            data: data[operation],
+            replayed: false,
+            correlationId: C,
+          });
+        },
+      } as unknown as Pick<ApiClient, 'call'>;
+      return { api, calls };
+    };
+    const load = async (api: Pick<ApiClient, 'call'>) => {
+      const answer = await loadServicePayment(api, REQUEST, C);
+      if (answer === 'pending' || !answer.ok) throw new Error('not read');
+      return answer.data;
+    };
+    const charged = paymentBody({ state: 'CAPTURED', capture: 4000, unfinished: { minor: 4000 } });
+
+    it('nobody is on the request any more: every ended work order is asked for its charge', async () => {
+      const seen = await load(byWork('CANCELLED', two, { [WO]: charged }).api);
+      expect(seen.kind).toBe('ended');
+      if (seen.kind !== 'ended') return;
+      expect(seen.charges.map((c) => [c.id, c.unfinishedCharge?.chargedFor])).toEqual([
+        [PAY, 'WORK'],
+      ]);
+    });
+
+    it('a new work order took its place: the earlier charge stands beside the current payment', async () => {
+      const seen = await load(
+        byWork('SCHEDULED', two, {
+          [WO]: charged,
+          [WO_2]: paymentBody({ id: PAY_2, workOrderId: WO_2, state: 'AUTHORIZED', holds: [100] }),
+        }).api,
+      );
+      expect(seen.kind).toBe('payment');
+      if (seen.kind !== 'payment') return;
+      expect(seen.payment?.id).toBe(PAY_2);
+      expect(seen.earlier.map((c) => c.id)).toEqual([PAY]);
+    });
+
+    it('an ended job without such a charge shows none, and an uncharged payment is not read', async () => {
+      const held = byWork('CANCELLED', list, { [WO]: paymentBody({ state: 'AUTH_FAILED' }) });
+      expect((await load(held.api)).kind).toBe('inactive');
+      expect(held.calls).not.toContain('getPayment');
+      const usual = paymentBody({ state: 'CAPTURED', capture: 18550 });
+      expect((await load(byWork('CANCELLED', list, { [WO]: usual }).api)).kind).toBe('inactive');
+    });
+
+    it('a refusal tells nothing; a read that failed is never "no payment to show"', async () => {
+      for (const operation of ['listWorkOrdersForServiceRequest', 'getPaymentStatus']) {
+        for (const code of [403, 404]) {
+          const { api } = byWork('CANCELLED', list, { [WO]: charged }, { [operation]: code });
+          expect((await load(api)).kind, `${operation} ${String(code)}`).toBe('inactive');
+        }
+        const { api } = byWork('CANCELLED', list, { [WO]: charged }, { [operation]: 503 });
+        const answer = await loadServicePayment(api, REQUEST, C);
+        expect(answer !== 'pending' && !answer.ok, operation).toBe(true);
+      }
+    });
   });
 
   it('a payment body for another payment is unreadable, never shown', async () => {

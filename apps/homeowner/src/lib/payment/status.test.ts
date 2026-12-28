@@ -33,6 +33,7 @@ const data = (payment: PaymentView | null, priced = true, workMoves = true): Ser
   scope: { text: 'x', price: priced && price !== undefined ? price : null },
   payment,
   raise: null,
+  earlier: [],
 });
 
 describe('FIX-HO-013 D-4: the status copy table', () => {
@@ -130,6 +131,7 @@ describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
         scope: null,
         payment: null,
         raise: null,
+        earlier: [],
       }),
     ).toBe('none');
     expect(offerOf(data(view({ state: 'CREATED' })))).toBe('authorize');
@@ -141,6 +143,7 @@ describe('FIX-HO-013 D-5: the offer follows the server state only', () => {
     expect(offerOf(data(view({ state: 'CREATED', release: 'RELEASED' })))).toBe('none');
     expect(offerOf(data(view({ state: 'AUTHORIZED', release: 'PENDING' })))).toBe('none');
     expect(offerOf({ kind: 'unreadable' })).toBe('none');
+    expect(offerOf({ kind: 'ended', charges: [view({ state: 'CAPTURED' })] })).toBe('none');
   });
 });
 
@@ -173,6 +176,18 @@ describe('FIX-HO-013 D-11: the server is read again while the payment can move',
     expect(refreshDelay(data(null, true, false))).toBeUndefined();
     expect(refreshDelay({ kind: 'none' })).toBe(PAYMENT_POLL.movingMs);
     expect(refreshDelay({ kind: 'inactive' })).toBeUndefined();
+    // FIX-COM-005 box 4: the charge of an ended job, as any other charge
+    const ended = (...o: Parameters<typeof view>[0][]): ServicePayment => ({
+      kind: 'ended',
+      charges: o.map(view),
+    });
+    expect(
+      refreshDelay(
+        ended({ state: 'REFUNDED' }, { state: 'CAPTURE_PENDING', requests: ['WAITING'] }),
+      ),
+    ).toBe(PAYMENT_POLL.waitingMs);
+    expect(refreshDelay(ended({ state: 'CAPTURED' }))).toBe(PAYMENT_POLL.movingMs);
+    expect(refreshDelay(ended({ state: 'REFUNDED' }))).toBeUndefined();
   });
 
   it('H-5: 5 s while the server says the raise waits, also when the payment read moments later has its answer', () => {
