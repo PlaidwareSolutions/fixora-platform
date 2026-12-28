@@ -326,6 +326,72 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
       expect((await staffView(requestId)).byId).toBe('STAFF_TAKEOVER');
     });
 
+    const later = () => {
+      world.setNow(new Date(world.now.getTime() + 1_000));
+    };
+    /** A refused visit whose record is written while a takeover of the request, and `then`, commit. */
+    const refusedDuringTakeover = async (
+      requestId: string,
+      userId: string,
+      then: () => Promise<unknown> = () => Promise.resolve(),
+    ) => {
+      let moved = false;
+      const during: NonNullable<WorldOptions['refusalDatabase']> = {
+        transaction: (work) =>
+          db().transaction((tx) =>
+            work({
+              ...tx,
+              query: async (sql: string, values?: readonly unknown[]) => {
+                // the assignment was read as live; the time of the record is not taken yet
+                if (!moved && !sql.includes('fulfillment.assignments')) {
+                  moved = true;
+                  later();
+                  await takeOver(requestId);
+                  await then();
+                  later();
+                }
+                return tx.query(sql, values as never);
+              },
+            } as typeof tx),
+          ),
+      };
+      expect(await refusal(plan(requestId, userId, { refusalDatabase: during }))).toEqual(REFUSED);
+      expect(moved).toBe(true);
+      // the record is there, and it is later than the takeover
+      expect(await flags(requestId)).toHaveLength(1);
+    };
+
+    test('a takeover that commits while the record is being written: staff read the takeover', async () => {
+      const { requestId, offeredTech, otherTech } = await partyWith();
+      await refusedDuringTakeover(requestId, offeredTech.userId);
+      expect(await staffView(requestId)).toEqual({
+        listed: [['MANUAL_DISPATCH', 'STAFF_TAKEOVER']],
+        byId: 'STAFF_TAKEOVER',
+      });
+      later();
+      await assign(requestId, otherTech.technicianId);
+      expect(await staffView(requestId)).toEqual({ listed: [], byId: 'STAFF_TAKEOVER' });
+    });
+
+    test('nor about another technician who was assigned in the same moment', async () => {
+      const { requestId, offeredTech, otherTech } = await partyWith();
+      await refusedDuringTakeover(requestId, offeredTech.userId, () =>
+        assign(requestId, otherTech.technicianId),
+      );
+      // the record is later than the new assignment, and it is about somebody else
+      expect(await staffView(requestId)).toEqual({ listed: [], byId: 'STAFF_TAKEOVER' });
+    });
+
+    test('nor does that record speak about a new assignment of the same technician', async () => {
+      const { requestId, offeredTech } = await partyWith();
+      await refusedDuringTakeover(requestId, offeredTech.userId);
+      // the home is no longer one of theirs
+      homes.clear();
+      later();
+      await assign(requestId, offeredTech.technicianId);
+      expect(await staffView(requestId)).toEqual({ listed: [], byId: 'STAFF_TAKEOVER' });
+    });
+
     test('another refusal is not told as this one, and neither is a check that could not be made', async () => {
       const { requestId, offeredTech } = await partyWith();
       failing = 'homes';
