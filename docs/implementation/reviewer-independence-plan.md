@@ -42,4 +42,5 @@ The case becomes `CLOSED` and the review `COMPLETED` with the outcome `SAFETY_ES
 
 - A field in the review queue that says whether the named reviewer is independent (a contract change), so that the take-over panel shows only where it applies.
 - `completeHumanReview` does not check the named reviewer (OD-OPSW-005-03 (b)).
+- The rule reads current access to the home, the same reading as OD-SVC-003-04, and has its limits. Reading household membership as well is a follow-up for this domain, Service Execution and Fulfillment together.
 - A reviewer who is not independent can still read the evidence of a case and route a held case to review; neither decides anything.
