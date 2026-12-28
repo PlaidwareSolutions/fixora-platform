@@ -26,6 +26,7 @@ import type {
   ReviewStatus,
   TranscriptSource,
 } from '../../domain/value-objects/vocabulary.js';
+import type { SafetyAnswerValue } from '../../domain/value-objects/safety-answers.js';
 import { toNumber } from './sql.js';
 
 /** Row shapes of the `diagnosis` tables and their mappers; the only place a column name meets a domain field. */
@@ -62,9 +63,20 @@ export interface AnswerRow extends QueryRow {
   readonly question_key: string;
   readonly answer: JsonValue;
   readonly answered_at: Date;
+  readonly question_set_id: string | null;
+  readonly question_set_version: number | null;
+  readonly earlier_answers: SafetyAnswerValue[] | null;
 }
 export const toAnswer = (row: AnswerRow): IntakeAnswer =>
-  Object.freeze({ questionKey: row.question_key, answer: row.answer, answeredAt: row.answered_at });
+  Object.freeze({
+    questionKey: row.question_key,
+    answer: row.answer,
+    answeredAt: row.answered_at,
+    ...(row.question_set_id === null || row.question_set_version === null
+      ? {}
+      : { questionSet: { id: row.question_set_id, version: row.question_set_version } }),
+    ...(row.earlier_answers === null ? {} : { earlier: Object.freeze([...row.earlier_answers]) }),
+  });
 
 export interface MediaRow extends QueryRow {
   readonly id: string;

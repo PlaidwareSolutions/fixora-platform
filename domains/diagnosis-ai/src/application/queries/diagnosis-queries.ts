@@ -12,6 +12,14 @@ import {
 import type { DiagnosisSettings } from '../../domain/state-machines/settings.js';
 import { isStopRecorded, isStuck, statusStep } from '../../domain/state-machines/status-step.js';
 import type { CaptureWording } from '../../domain/value-objects/capture-requirements.js';
+import {
+  readSafetyAnswers,
+  safetyAnswerRule,
+  safetyAttention,
+  safetyRank,
+} from '../../domain/value-objects/safety-answers.js';
+import { waitingSafetyAnswers } from '../../infrastructure/repositories/safety-answer-repository.js';
+import type { DiagnosticCaseAggregate } from '../../domain/aggregates/model.js';
 import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
 import { PLACEHOLDER_MARK, withoutMark } from '../../domain/value-objects/placeholder-mark.js';
 import {
@@ -34,6 +42,7 @@ import {
   type HumanReviewQueueResponse,
   type OpenCasesResponse,
   type PreliminaryResultResponse,
+  type SafetyAnswersResponse,
   type TechnicianBriefMediaResponse,
   type TechnicianDiagnosticBriefResponse,
   resultTradeCode,
@@ -124,10 +133,22 @@ export const getDiagnosticCase = (
 /**
  * `GetIntakeQuestions` (A-17): the governed question set for a case. The case must exist (the route
  * has already authorised the caller on its property); the set is the same for every case until
- * OD-W2-03 defines how it depends on trade and problem, and holds no personal data.
+ * OD-W2-03 defines how it depends on trade and problem, and holds no personal data. What a question
+ * means is the server's own reading and is left out (G-HO-004-1).
  */
 export const getIntakeQuestions = (deps: QueryDeps, caseId: string): Promise<IntakeQuestionSet> =>
-  withCase(deps, caseId, () => Promise.resolve(deps.intakeQuestions));
+  withCase(deps, caseId, () =>
+    Promise.resolve({
+      ...deps.intakeQuestions,
+      questions: deps.intakeQuestions.questions.map((q) => ({
+        question_key: q.question_key,
+        section: q.section,
+        prompt: q.prompt,
+        answer_type: q.answer_type,
+        required: q.required,
+      })),
+    }),
+  );
 
 /**
  * `GetCaptureRequirements` (A-23): what a client needs before and during capture, all of it server
@@ -373,6 +394,65 @@ function signedAsset(store: ObjectStore, a: MediaAsset) {
   };
 }
 
+/** L4: a reviewer reads a case while it waits for or is under review, not at will. */
+async function assertUnderReview(
+  deps: QueryDeps,
+  tx: Transaction,
+  aggregate: DiagnosticCaseAggregate,
+): Promise<void> {
+  const { id, status } = aggregate.case;
+  if (status === 'REVIEW_REQUIRED' || status === 'REVIEWING') return;
+  if ((await deps.runtime.reviews.findOpenReview(tx, id)) === undefined) {
+    throw new AppError(DIAGNOSIS_CASE_NOT_UNDER_REVIEW);
+  }
+}
+
+/**
+ * `GetSafetyAnswers` (G-HO-004-1): each safety question of a case under review with its answer, for
+ * the reviewer. It needs no storage, so it answers while the photos cannot be read. The audit row says
+ * that the answers were read and how many there are, never which question or what was answered.
+ */
+export function getSafetyAnswers(
+  deps: QueryDeps,
+  input: { readonly caseId: string; readonly actor: UserActor },
+): Promise<SafetyAnswersResponse> {
+  const actor = assertUserActor(input.actor, 'GetSafetyAnswers');
+  return withCase(deps, input.caseId, async (tx, aggregate) => {
+    await assertUnderReview(deps, tx, aggregate);
+    const set = deps.intakeQuestions;
+    const stored = new Map(aggregate.intakeAnswers.map((a) => [a.questionKey, a]));
+    const answers = readSafetyAnswers(deps.runtime.safetyQuestions, aggregate.intakeAnswers);
+    await deps.runtime.audit(tx, {
+      actor: auditActor(actor),
+      action: 'diagnostic-safety-answers.read',
+      resource: { type: 'diagnostic_case', id: aggregate.case.id },
+      after: { question_count: answers.length },
+    });
+    return Object.freeze({
+      diagnostic_case_id: aggregate.case.id,
+      question_set_id: set.question_set_id,
+      question_set_version: set.version,
+      answers: answers.map((a) => {
+        const row = stored.get(a.questionKey);
+        const under = row?.questionSet ?? null;
+        return Object.freeze({
+          question_key: a.questionKey,
+          prompt: a.prompt,
+          kind: a.kind,
+          answer: a.answer,
+          earlier_answers: a.earlier,
+          attention: a.attention,
+          answered_at: row?.answeredAt.toISOString() ?? null,
+          answered_under:
+            under === null
+              ? null
+              : { question_set_id: under.id, question_set_version: under.version },
+        });
+      }),
+    });
+  });
+}
+
 /** The reviewer evidence read (D-21): verified private media, short-lived links, audited. */
 export function getDiagnosticEvidence(
   deps: QueryDeps,
@@ -382,15 +462,7 @@ export function getDiagnosticEvidence(
   const actor = assertUserActor(input.actor, 'GetDiagnosticEvidence');
   return withCase(deps, input.caseId, async (tx, aggregate) => {
     if (store === undefined) throw new AppError(DIAGNOSIS_STORAGE_UNAVAILABLE);
-    // L4: a reviewer reads evidence while the case waits for or is under review, not at will
-    const open = await deps.runtime.reviews.findOpenReview(tx, aggregate.case.id);
-    if (
-      open === undefined &&
-      aggregate.case.status !== 'REVIEW_REQUIRED' &&
-      aggregate.case.status !== 'REVIEWING'
-    ) {
-      throw new AppError(DIAGNOSIS_CASE_NOT_UNDER_REVIEW);
-    }
+    await assertUnderReview(deps, tx, aggregate);
     const assets = verifiedOriginals(aggregate.mediaAssets);
     await deps.runtime.audit(tx, {
       actor: auditActor(actor),
@@ -423,16 +495,28 @@ export function listHumanReviewQueue(
 ): Promise<HumanReviewQueueResponse> {
   return deps.database.transaction(async (tx) => {
     const statuses: ReviewStatus[] = ['REQUESTED', 'IN_PROGRESS'];
+    const rule = safetyAnswerRule(deps.runtime.safetyQuestions);
     const lists = await Promise.all(
-      statuses.map((status) => deps.runtime.reviews.listReviewsByStatus(tx, status, limit)),
+      statuses.map((status) => deps.runtime.reviews.listReviewsByStatus(tx, status, limit, rule)),
     );
-    const reviews = lists
-      .flat()
-      .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
+    const found = [];
+    for (const review of lists.flat()) {
+      const aggregate = await deps.runtime.cases.loadCase(tx, review.diagnosticCaseId);
+      const attention =
+        aggregate === undefined
+          ? null
+          : safetyAttention(deps.runtime.safetyQuestions, aggregate.intakeAnswers);
+      found.push({ review, aggregate, rank: safetyRank(attention) });
+    }
+    const waiting = await waitingSafetyAnswers(tx, rule);
+    const reviews = found
+      .sort(
+        (a, b) =>
+          a.rank - b.rank || a.review.requestedAt.getTime() - b.review.requestedAt.getTime(),
+      )
       .slice(0, limit);
     const entries = [];
-    for (const review of reviews) {
-      const found = await deps.runtime.cases.loadCase(tx, review.diagnosticCaseId);
+    for (const { review, aggregate: found } of reviews) {
       const summary = found === undefined ? undefined : await holdSummary(deps.runtime, tx, found);
       // A-40: what decides the legal actions of a review, read from the case's own history
       const analyses =
@@ -449,13 +533,21 @@ export function listHumanReviewQueue(
           hold_reasons: summary?.reasons ?? [],
           usable_media_count: summary?.usableMedia ?? 0,
           uploads_in_progress_count: summary?.uploadsInProgress ?? 0,
+          safety_answer_attention: summary?.safetyAnswers ?? null,
           reviewer_user_id: review.reviewerUserId,
           safety_escalation_recorded: escalationRecorded(analyses),
           evidence_returns_used: evidenceReturns(analyses, reviewsOfCase),
         }),
       );
     }
-    return Object.freeze({ reviews: entries });
+    return Object.freeze({
+      reviews: entries,
+      safety_answers: Object.freeze({
+        waiting_count: waiting.count,
+        not_ready_count: waiting.notReady,
+        newest_submitted_at: waiting.newestAt?.toISOString() ?? null,
+      }),
+    });
   });
 }
 

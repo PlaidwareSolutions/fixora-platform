@@ -1318,6 +1318,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           send(response, done ? 204 : 400, {});
           return;
         }
+        // G-HO-004-1: asks one more safety question, whose yes is a danger, until told to stop
+        if (request.method === 'POST' && url.pathname === '/diagnosis/safety-question') {
+          const body = (await readJson(request)) as { case_id?: unknown };
+          if (typeof body.case_id === 'string') await diagnosis.safetyQuestion.ask(body.case_id);
+          else diagnosis.safetyQuestion.stop();
+          send(response, 204, {});
+          return;
+        }
         // FIX-HO-006 D8: one step of the scripted pipeline, by the real commands as the AI worker
         if (request.method === 'POST' && url.pathname === '/diagnosis/advance') {
           const body = (await readJson(request)) as { case_id?: unknown; step?: unknown };

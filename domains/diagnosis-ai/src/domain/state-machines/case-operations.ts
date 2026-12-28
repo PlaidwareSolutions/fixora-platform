@@ -189,6 +189,16 @@ export function applyAnalysisResult(
         }),
       );
     }
+    // G-HO-004-1: a refusing check wins over the model here as well: a person reads the case first
+    if (safetyPolicy !== null && !safetyPolicy.allowsResult) {
+      return result(
+        c,
+        transitionRecord(c, operation, 'REVIEW_REQUIRED', {
+          ...base,
+          fallbackReasons: ['SAFETY_POLICY_BLOCKS_RESULT'],
+        }),
+      );
+    }
     return evidenceReturnAllowed(evidenceReturns(earlier, history.reviews), settings)
       ? result(c, transitionRecord(c, operation, 'DRAFT', base))
       : result(
