@@ -680,10 +680,11 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // FIX-ENG-007 D-10: the keyring that verifies an unsubscribe link; absent, every link is refused
       ...(unsubscribeLinks === undefined ? {} : { unsubscribeLinks }),
     });
-    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. No
-    // partner adapter is composed (OD-W10-03 A) unless FIX-VS-012's switch is on; the credential variables are read by name only from
-    // the process environment's INTEGRATION_SECRET_* variables; the destination guard resolves
-    // through the operating system's resolver. Since FIX-ECO-004 its events go through the outbox
+    // FIX-ECO-002 (plan D-9, D-10, D-17): the Ecosystem staff application on the request pool. The
+    // credential variables are read by name only from the process environment's INTEGRATION_SECRET_*
+    // variables; the destination guard resolves through the operating system's resolver. Since
+    // FIX-ECO-004 its events go through the outbox. A partner is composed only while FIX-VS-012's
+    // switch is on (OD-W10-03 A)
     const ecosystem = composeEcosystem({
       database,
       outbox,

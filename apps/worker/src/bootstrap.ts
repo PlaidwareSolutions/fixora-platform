@@ -767,9 +767,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               };
         // FIX-ECO-004 (plan D-13, D-18; OD-W10-16 A): the Ecosystem consumers (the held report and the
         // three delivery consumers, which only create deliveries) and the integration lane's six jobs,
-        // over the worker's outbox. No partner adapter is composed (OD-W10-03 A) unless FIX-VS-012's
-        // switch is on: a delivery or probe is deferred, never attempted. Signing secrets are read by name only, and only the
-        // INTEGRATION_SECRET_* variables are resolvable
+        // over the worker's outbox. Signing secrets are read by name only, and only the
+        // INTEGRATION_SECRET_* variables are resolvable. Without a partner, a delivery or probe is
+        // deferred, never attempted; one is composed only while FIX-VS-012's switch is on (OD-W10-03 A)
         const ecosystem = createEcosystemWorker({
           database,
           outbox,

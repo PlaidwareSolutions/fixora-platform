@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { SecretValue } from '@fixora/platform-config';
 import {
   type Database,
+  type Transaction,
   REQUEST_POOL_SETTINGS,
   createDatabase,
   databaseSection,
@@ -15,17 +16,18 @@ import {
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
 import { createKeyring, signDelivery } from '@fixora/platform-integrations';
-import { createLogger, createMemorySink } from '@fixora/platform-observability';
+import { createLogger, createMemorySink, runWithContext } from '@fixora/platform-observability';
 import { readPins } from '@fixora/test-utils/pins';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import { startApi } from './bootstrap.js';
 import type * as CommerceComposition from './composition/commerce.js';
+import type * as EcosystemComposition from './composition/ecosystem.js';
 import type { ListeningAddress } from './http/server.js';
 
 /** What the bootstrap composed Commerce with; the real composition runs unchanged. */
 type CommerceDeps = Parameters<(typeof CommerceComposition)['composeCommerceApplication']>[0];
-const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[] }));
+const composedWith = vi.hoisted(() => ({ commerce: [] as unknown[], ecosystem: [] as unknown[] }));
 vi.mock('./composition/commerce.js', async (original) => {
   const real = await original<typeof CommerceComposition>();
   return {
@@ -33,6 +35,20 @@ vi.mock('./composition/commerce.js', async (original) => {
     composeCommerceApplication: (deps: CommerceDeps) => {
       composedWith.commerce.push(deps);
       return real.composeCommerceApplication(deps);
+    },
+  };
+});
+
+/** The Ecosystem application the bootstrap composed; the real composition runs unchanged. */
+type EcosystemApplication = ReturnType<(typeof EcosystemComposition)['composeEcosystem']>;
+vi.mock('./composition/ecosystem.js', async (original) => {
+  const real = await original<typeof EcosystemComposition>();
+  return {
+    ...real,
+    composeEcosystem: (deps: Parameters<typeof real.composeEcosystem>[0]) => {
+      const application = real.composeEcosystem(deps);
+      composedWith.ecosystem.push(application);
+      return application;
     },
   };
 });
@@ -386,6 +402,85 @@ describe('fixora-api bootstrap against the real database', () => {
       ]);
       expect(JSON.stringify(on.records)).not.toContain(VALUE);
     }
+  });
+
+  test("FIX-VS-012 Part 2b: a staff connection test follows the API's own switch: passed while answering, not passed while down", async () => {
+    const staff = { type: 'user' as const, userId: randomUUID() };
+    const by = () => ({ actor: staff, operationId: randomUUID() });
+    const outcomes: unknown[] = [];
+    for (const mode of ['answering', 'down']) {
+      // a variable's name is registered once, for one integration
+      const variable = `INTEGRATION_SECRET_CONNECTION_${mode.toUpperCase()}`;
+      const controller = new AbortController();
+      let listening: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        listening = resolve;
+      });
+      const run = startApi({
+        source: {
+          ...source(`connection-${mode}`),
+          INTEGRATION_SCRIPTED_PARTNER: mode,
+          INTEGRATION_SECRET_TEST_RECEIVER: 'vs012-receiver-secret-0123456789abcdef-0123',
+          [variable]: 'vs012-connection-secret-0123456789abcdef-01',
+        },
+        signal: controller.signal,
+        sink: createMemorySink(),
+        onListening: listening,
+      });
+      try {
+        await Promise.race([ready, run]);
+        // the application this start composed, with the partner its own switch chose
+        const { commands } = composedWith.ecosystem.at(-1) as EcosystemApplication;
+        const tx = <T>(work: (t: Transaction) => Promise<T>): Promise<T> => {
+          if (database === undefined) throw new Error('not initialised');
+          const handle = database;
+          return runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+            handle.transaction(work),
+          );
+        };
+        const partner = await tx((t) =>
+          commands.createPartner(t, {
+            ...by(),
+            partnerKey: `connection-${mode}`,
+            displayName: 'Scripted Partner',
+          }),
+        );
+        const created = await tx((t) =>
+          commands.createIntegration(t, {
+            ...by(),
+            partnerId: partner.aggregateId,
+            adapterKey: 'scripted-partner',
+          }),
+        );
+        const at = (expectedVersion: number) => ({
+          ...by(),
+          integrationId: created.aggregateId,
+          expectedVersion,
+        });
+        const signed = await tx((t) =>
+          commands.rotateIntegrationCredential(t, {
+            ...at(created.data.version),
+            add: {
+              purpose: 'INBOUND_VERIFICATION',
+              webhook_endpoint_id: null,
+              variable_name: variable,
+            },
+          }),
+        );
+        const configured = await tx((t) =>
+          commands.configureIntegration(t, at(signed.data.version)),
+        );
+        const tested = await tx((t) => commands.testIntegration(t, at(configured.data.version)));
+        outcomes.push([mode, tested.data.outcome]);
+      } finally {
+        controller.abort();
+        await run;
+      }
+    }
+    expect(outcomes).toEqual([
+      ['answering', 'PASSED'],
+      ['down', 'AMBIGUOUS'], // a time-out is never a pass
+    ]);
   });
 
   test('G-COM-004-3: the API asks Trust & Risk itself for the open claims of a work order', async () => {
