@@ -15,7 +15,7 @@ import {
 } from '@fixora/domain-trust-risk';
 import { stytchSection } from '@fixora/platform-auth-stytch';
 import {
-  type ObjectStore,
+  type ListableObjectStore,
   createPrivacyExportStorage,
   createR2ObjectStore,
   optionalStorageSection,
@@ -314,7 +314,7 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
   // are set (a partial set is refused here, by key); absent, Diagnosis keeps its
   // DIAGNOSIS_STORAGE_UNAVAILABLE refusal
   const storageSettings = optionalStorageSettingsFrom(config.storage);
-  const objectStore: ObjectStore | undefined =
+  const objectStore: ListableObjectStore | undefined =
     storageSettings === undefined
       ? undefined
       : (options.createObjectStore ?? createR2ObjectStore)({ settings: storageSettings });

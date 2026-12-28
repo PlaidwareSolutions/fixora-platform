@@ -343,7 +343,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | X-4 | Threat model written; every Critical and High finding fixed or accepted | Engineering; owner | blocking | 8 High findings in `security-threat-model.md`: 1 mitigated, 7 await an owner decision |
 | X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | not run: FIX-PROD-003 has the scenarios, and no volume is stated (OD-W11-10) |
 | X-6 | Each outside service made to fail on purpose | Engineering | blocking | FIX-PROD-004 not started |
-| X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | In CI with a made-up person (FIX-PROD-005); not yet on Staging. What the copy must hold is open (G-PROD-005-3) |
+| X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | In CI with a made-up person (FIX-PROD-005); not yet on Staging. Requests, jobs and own problem reports are in the copy (decided 2026-12-28); the other areas are open (G-PROD-005-3) |
 | X-8 | Every incident guide exists with a named person | Engineering; owner | blocking | One guide missing; no person named |
 | X-9 | This checklist complete and signed | Owner | blocking | Not ready to present |
 
@@ -450,7 +450,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case that the staff home names first (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built |
 | Z-97 | G-HO-004-1: which answers to a safety question stop a case, and what the household is then told, is not decided | Owner and counsel (OD-W2-04); then Engineering | blocking | Blocks the beta; gate RG-36. Built 2026-12-28 (amendment A-58): a yes always reaches a person, first in the lists and with a notice on the staff home, and the reviewer reads the answers. Open: the list of answers that stop a case, the final questions and wording, and paging (Z-96) |
 | Z-98 | G-HO-CONSENT-1: a person whose photo, voice or privacy consent was given under an earlier wording is not asked again, and a second grant records no newer version | Engineering | blocking | Due before real consent wording is released. The version is recorded with a new consent and is in the consent history; renewing it needs a server change (`domains/customer-identity`). Not built |
-| Z-99 | G-COM-002-33: an unclear look at an ended refund can hold back the rest of the payment | Engineering | blocking | "Blocks live keys". Two cases, reproduced in the review: "pending" and then an answer that is neither "paid as asked" nor "not paid"; and a declined refund without a provider reference. Fails closed: no money goes out twice. Not built |
+| Z-99 | G-COM-002-33: an unclear look at an ended refund can hold back the rest of the payment | Engineering | blocking | "Blocks live keys". Built for test money. Still needed: an end for a refund that is shown as pending and after that never clearly. Fails closed: no money goes out twice |
 
 ## 14. Refusals that stay
 

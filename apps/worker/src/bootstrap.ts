@@ -17,10 +17,14 @@ import {
   FULFILLMENT_AGGREGATE_OPERATION_RETENTION,
   composeFulfillmentApplication,
   createFulfillmentWorker,
+  createPrivacyExportConsumer as createFulfillmentExportConsumer,
+  openOwnRequestIds,
 } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  type PrivacyExportSectionDeps,
   SERVICE_AGGREGATE_OPERATION_RETENTION,
   composeServiceApplication,
+  createPrivacyExportConsumer as createServiceExportConsumer,
   createServiceFulfillmentPort,
   createServiceWorker,
 } from '@fixora/domain-service-execution/application';
@@ -67,6 +71,7 @@ import {
   type Database,
   createDatabase,
   databaseSection,
+  type Transaction,
 } from '@fixora/platform-database';
 import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events';
 import { type FlagDefinition, createFlagCatalog } from '@fixora/platform-feature-flags';
@@ -114,7 +119,7 @@ import {
   retentionExpirySection,
   retentionExpirySettingsFrom,
 } from '@fixora/platform-retention';
-import { CONSUMER_MARKER_WINDOW } from '@fixora/platform-idempotency';
+import { CONSUMER_MARKER_WINDOW, type EventConsumer } from '@fixora/platform-idempotency';
 import { createScheduler } from '@fixora/platform-scheduler';
 import {
   createPrivacyExportStorage,
@@ -206,6 +211,25 @@ import {
   assertWorkerRetention,
   workerRetentionOf,
 } from './retention.js';
+
+/**
+ * The two sections of a person's copy that hold what they booked (FIX-PROD-005 plan section 17).
+ * Service Execution does not know who booked a job, so it asks Marketplace Fulfillment here,
+ * and both ask Customer & Identity which homes the person can open now.
+ */
+export function createBookingExportConsumers(
+  section: Omit<PrivacyExportSectionDeps, 'openOwnRequestIds'>,
+  openHomes: (tx: Transaction, userId: string) => Promise<ReadonlySet<string>>,
+): readonly EventConsumer[] {
+  return [
+    createFulfillmentExportConsumer({ ...section, openHomes }),
+    createServiceExportConsumer({
+      ...section,
+      openOwnRequestIds: async (tx, userId) =>
+        openOwnRequestIds(tx, userId, await openHomes(tx, userId)),
+    }),
+  ];
+}
 
 /**
  * The retention classes this deployable expires, bound to their owner's operation by class id
@@ -813,6 +837,9 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 createDiagnosisPrivacyExportConsumer(exportSection),
                 // FIX-ENG-004 D-11 (OD-ENG-001-02 A): Identity now expects the engagement section
                 engagement.privacyExportConsumer(exportSection),
+                // FIX-PROD-005 plan section 17: what the person booked, and only the homes
+                // they can open now; each fact is asked of its owner in the writer's own transaction
+                ...createBookingExportConsumers(exportSection, customerIdentity.openHomes),
               ]),
           ...trustRisk.consumers,
           ...supply.consumers,

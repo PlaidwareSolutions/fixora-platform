@@ -555,6 +555,7 @@ describe('FIX-ID-006 Part C activation: the privacy export is composed only from
           signRead: unused,
           inspect: unused,
           delete: unused,
+          list: unused,
         } as unknown as ReturnType<
           NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
         >;

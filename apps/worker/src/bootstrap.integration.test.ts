@@ -313,6 +313,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-execution.technician-arrived',
         // G-SVC-DEL-1: the Service Execution held report in the account-deletion run
         'service-execution.erasure-held-report',
+        // G-FUL-002-1 step 3: started work whose assignment has ended
+        'service-execution.work-started',
+        'service-execution.visit-cancelled',
         // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
         'engagement.diagnostic-result-ready',
         'engagement.technician-assigned',
@@ -815,6 +818,7 @@ describe('fixora-worker bootstrap against real services', () => {
           signRead: never('signRead'),
           inspect: never('inspect'),
           delete: never('delete'),
+          list: never('list'),
         }) as unknown as ReturnType<
           NonNullable<Parameters<typeof startWorker>[0]['createObjectStore']>
         >,
@@ -827,6 +831,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'diagnosis-ai.privacy-export',
         // FIX-ENG-004 D-11: Identity now expects the engagement section
         'engagement.privacy-export',
+        // FIX-PROD-005 plan section 17: and what the person booked
+        'marketplace-fulfillment.privacy-export',
+        'service-execution.privacy-export',
       ]) as string[],
     });
     expect(

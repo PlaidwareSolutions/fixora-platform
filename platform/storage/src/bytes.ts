@@ -10,7 +10,7 @@ import {
 import type { SecretValue } from '@fixora/platform-config';
 
 import { isObjectKey } from './keys.js';
-import type { ObjectStore } from './store.js';
+import type { ListableObjectStore } from './store.js';
 
 /**
  * Server-side object bytes (FIX-ID-006 Part C, plan C8): the port a domain job uses to write an
@@ -18,7 +18,7 @@ import type { ObjectStore } from './store.js';
  * links of `ObjectStore`. Additive, as `delete` was for FIX-DIAG-008. The key is a platform key
  * (`isObjectKey`); no key, link or byte reaches a log or an error.
  */
-export interface ObjectBytesStore extends ObjectStore {
+export interface ObjectBytesStore extends ListableObjectStore {
   /**
    * Writes the bytes under the key. An object that already exists under the key counts as written
    * (the signed `if-none-match` refuses an overwrite, and a retried writer must succeed). A write that
@@ -45,7 +45,7 @@ const PROVIDER = 'r2';
  * request the link names.
  */
 export function withObjectBytes(
-  store: ObjectStore,
+  store: ListableObjectStore,
   options: { readonly fetch?: typeof fetch } = {},
 ): ObjectBytesStore {
   const http = options.fetch ?? fetch;
@@ -55,6 +55,7 @@ export function withObjectBytes(
     signRead: store.signRead.bind(store),
     inspect: store.inspect.bind(store),
     delete: store.delete.bind(store),
+    list: store.list.bind(store),
     async write(key, object, context) {
       if (!isObjectKey(key)) throw new TypeError('write: needs a valid key');
       const cancellation = context.cancellation;
@@ -171,6 +172,11 @@ export interface PrivacyExportStorage {
     expiresInSeconds?: number,
   ): { readonly url: SecretValue; readonly expiresAt: Date };
   remove(exportId: string, name: string, context: ProviderCallContext): Promise<void>;
+  /**
+   * The names stored for the export, whichever version of the program wrote them (at most 1,000, see
+   * `ListableObjectStore`).
+   */
+  names(exportId: string, context: ProviderCallContext): Promise<readonly string[]>;
 }
 
 export function createPrivacyExportStorage(store: ObjectBytesStore): PrivacyExportStorage {
@@ -194,6 +200,14 @@ export function createPrivacyExportStorage(store: ObjectBytesStore): PrivacyExpo
       return { url: signed.url, expiresAt: signed.expiresAt };
     },
     remove: (exportId, name, context) => store.delete(privacyExportKey(exportId, name), context),
+    async names(exportId, context) {
+      const prefix = privacyExportKey(exportId, PRIVACY_EXPORT_BUNDLE).slice(
+        0,
+        -(PRIVACY_EXPORT_BUNDLE.length + 1),
+      );
+      const keys = await store.list(prefix, context);
+      return keys.map((key) => key.slice(prefix.length + 1));
+    },
   };
   return Object.freeze(port);
 }

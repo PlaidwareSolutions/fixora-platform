@@ -6,11 +6,12 @@ import type { WorkOrderState } from '../../domain/value-objects/vocabulary.js';
 
 /**
  * Whether work has started, for the staff who end a visit in Marketplace Fulfillment (G-FUL-002-1 step
- * 1). Service Execution owns the fact and says it in four words; the state of a work order stays here.
+ * 1). Service Execution owns the fact and says it in five words; the state of a work order stays here.
  * Assignment ids and a word only: no price, task, note or person. The API route reads it on the decision
  * pool and hands it over (ADR-0011 S4). A failed read rejects and is never "not started" (S6).
  */
-export type VisitWorkState = 'NOT_STARTED' | 'STARTED' | 'STOP_CONFIRMED' | 'NOT_KNOWN';
+export type VisitWorkState =
+  'NOT_STARTED' | 'STARTED' | 'STOP_CONFIRMED' | 'COMPLETED' | 'NOT_KNOWN';
 
 /** Every state before `startWork`. A `Record`, so a new state must be placed on purpose. */
 const WORK_OF_STATE: Readonly<Record<WorkOrderState, VisitWorkState>> = Object.freeze({
@@ -25,10 +26,10 @@ const WORK_OF_STATE: Readonly<Record<WorkOrderState, VisitWorkState>> = Object.f
   SCOPE_CHANGE_PENDING: 'STARTED',
   CUSTOMER_APPROVED: 'STARTED',
   CUSTOMER_REJECTED: 'STARTED',
-  COMPLETED: 'STARTED',
-  CUSTOMER_REVIEW: 'STARTED',
-  CLOSED: 'STARTED',
-  // superseded or closed by staff: whether work had started is no longer visible (proposal step 2)
+  COMPLETED: 'COMPLETED',
+  CUSTOMER_REVIEW: 'COMPLETED',
+  CLOSED: 'COMPLETED',
+  // superseded or closed by staff, which needs an ended assignment: no live visit has one
   CANCELLED: 'NOT_KNOWN',
 });
 

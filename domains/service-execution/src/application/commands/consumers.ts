@@ -10,8 +10,10 @@ import { isRecord } from '@fixora/shared-types';
 
 import {
   ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE,
+  APPOINTMENT_CANCELLED_EVENT_TYPE,
   TECHNICIAN_ARRIVED_EVENT_TYPE,
   TECHNICIAN_ASSIGNED_EVENT_TYPE,
+  WORK_STARTED,
 } from '../../contracts/events.js';
 import type { WorkOrder } from '../../domain/aggregates/model.js';
 import {
@@ -29,7 +31,6 @@ import {
   type VisitFact,
   dueVisitMoves,
 } from '../../domain/state-machines/work-order-operations.js';
-import { isUuid } from '../../domain/value-objects/checks.js';
 import { derivedOperationId } from '../../domain/value-objects/operation-ids.js';
 import {
   type ServiceRuntime,
@@ -39,7 +40,13 @@ import {
   handOver,
   systemActorOf,
 } from './runtime.js';
+import { eventIdOf, logged, uuidField } from './consumer-support.js';
 import { ERASURE_HELD_REPORT_CONSUMER, onAccountErasureRequested } from './erasure-held-report.js';
+import {
+  VISIT_CANCELLED_CONSUMER,
+  WORK_STARTED_CONSUMER,
+  onStoppedWork,
+} from './stopped-work-commands.js';
 import { TECHNICIAN_ASSIGNED_CONSUMER, createWorkOrderCommand } from './staff-commands.js';
 import { VISIT_OPERATIONS } from './technician-commands.js';
 
@@ -59,17 +66,24 @@ import { VISIT_OPERATIONS } from './technician-commands.js';
  * never dropped silently.
  */
 
-export { ERASURE_HELD_REPORT_CONSUMER, TECHNICIAN_ASSIGNED_CONSUMER };
+export {
+  ERASURE_HELD_REPORT_CONSUMER,
+  TECHNICIAN_ASSIGNED_CONSUMER,
+  VISIT_CANCELLED_CONSUMER,
+  WORK_STARTED_CONSUMER,
+};
 export const TECHNICIAN_ARRIVED_CONSUMER = 'service-execution.technician-arrived';
 
 /**
  * The consumers' registry keys are their names (system-actor registry version 21; the held report of
- * G-SVC-DEL-1, version 28).
+ * G-SVC-DEL-1, version 28; the two of `stopped-work-commands.ts`, version 51).
  */
 export const SERVICE_CONSUMER_NAMES = Object.freeze([
   TECHNICIAN_ASSIGNED_CONSUMER,
   TECHNICIAN_ARRIVED_CONSUMER,
   ERASURE_HELD_REPORT_CONSUMER,
+  WORK_STARTED_CONSUMER,
+  VISIT_CANCELLED_CONSUMER,
 ] as const);
 
 /** The audit actions of the two "a person must act" records (OD-W5-02; plan section 5). */
@@ -95,33 +109,6 @@ const nothingToDo = (error: { readonly code: string; readonly details?: unknown 
   (error.code === SERVICE_PRECONDITION_NOT_MET.code &&
     isRecord(error.details) &&
     error.details.precondition === 'REQUEST_CLOSED');
-
-const eventIdOf = (name: string, event: EventEnvelope): string => {
-  const id = typeof event.event_id === 'string' ? event.event_id.toLowerCase() : '';
-  if (!isUuid(id)) throw new TypeError(`${name}: the event id is not a uuid`);
-  return id;
-};
-
-const uuidField = (name: string, event: EventEnvelope, field: string): string => {
-  if (!isRecord(event.payload)) throw new TypeError(`${name}: the payload is not an object`);
-  const value = event.payload[field];
-  const id = typeof value === 'string' ? value.toLowerCase() : value;
-  if (!isUuid(id)) throw new TypeError(`${name}: ${field} is not a uuid`);
-  return id;
-};
-
-function logged(
-  runtime: ServiceRuntime,
-  consumer: string,
-  outcome: string,
-  fields: Readonly<Record<string, string>>,
-): void {
-  try {
-    runtime.logger.info('service consumer', { consumer, outcome, ...fields });
-  } catch {
-    // telemetry never fails the work
-  }
-}
 
 /** `TECHNICIAN_ASSIGNED` -> `CreateWorkOrder` for the assignment (outline A-1; FIX-SVC-002 H-1). */
 async function onTechnicianAssigned(
@@ -338,6 +325,19 @@ export function createServiceConsumers(runtime: ServiceRuntime): readonly EventC
       ERASURE_HELD_REPORT_CONSUMER,
       ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE,
       onAccountErasureRequested,
+    ),
+    // G-FUL-002-1 step 3: started work whose assignment has ended, seen from both sides
+    consumer(
+      runtime,
+      WORK_STARTED_CONSUMER,
+      WORK_STARTED.eventType,
+      onStoppedWork(WORK_STARTED_CONSUMER),
+    ),
+    consumer(
+      runtime,
+      VISIT_CANCELLED_CONSUMER,
+      APPOINTMENT_CANCELLED_EVENT_TYPE,
+      onStoppedWork(VISIT_CANCELLED_CONSUMER),
     ),
   ]);
 }

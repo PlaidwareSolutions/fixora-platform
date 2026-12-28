@@ -135,7 +135,13 @@ export type {
   RecordedWebhookFact,
   WebhookSettlementOutcome,
 } from './webhook-facts.js';
-export { closedCallLastShown, latestClosedCallRead, readClosedCall } from './closed-calls.js';
+export {
+  type ClosedCallDoubt,
+  closedCallDoubts,
+  closedCallLastShown,
+  latestClosedCallRead,
+  readClosedCall,
+} from './closed-calls.js';
 export type {
   ClosedCallFinding,
   ClosedCallRead,
