@@ -1,5 +1,6 @@
 import type {
   ApiClient,
+  CaptureRequirementsResponse,
   CommandOutcome,
   ConsentStateResponse,
   DiagnosticCaseResponse,
@@ -11,6 +12,7 @@ import type { BoundSession, SessionController } from '@fixora/auth-client';
 import { type SubmitSession, isExpiredAnswer, submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
 import { type ClientReporter, FIRST_TASK_EVENTS } from '../reporting';
+import { wordingVersion } from '../wording-version';
 import { purposeOf } from './limits';
 import { type MediaEvent, type MediaState, nextState } from './media-state';
 import { type PutOutcome, type Transport, type UploadLink, putObject } from './uploader';
@@ -187,12 +189,19 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
   };
 
   return Object.freeze({
-    /** Grants one media consent through the existing consent operation (never offline: it is a command). */
-    async grantConsent(consentType: 'media_capture' | 'audio_narration') {
-      const outcome = await run<ConsentStateResponse>(`consent:${consentType}`, '', (intent) =>
+    /**
+     * Grants one media consent through the existing consent operation (never offline: it is a
+     * command), recorded with the wording the person read: the capture set and its version.
+     */
+    async grantConsent(
+      consentType: 'media_capture' | 'audio_narration',
+      wording: Pick<CaptureRequirementsResponse, 'wording_set_id' | 'version'>,
+    ) {
+      const version = wordingVersion(wording);
+      const outcome = await run<ConsentStateResponse>(`consent:${consentType}`, version, (intent) =>
         deps.api.call('grantConsent', {
           params: { consentType },
-          body: {},
+          body: { policy_or_terms_version: version },
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
         }),

@@ -5,7 +5,7 @@ import type { WaitlistEntryResponse } from '@fixora/api-client';
 
 import { WAITLIST_COPY } from '../../lib/onboarding-property/waitlist-copy';
 import { ROUTES } from '../../lib/routes';
-import { TestMark } from '../test-mark';
+import { Placeholder } from '../placeholder';
 
 /** `/waitlist`: entries with Leave, and the consent with its separate Withdraw (D7). */
 export function WaitlistView({
@@ -65,8 +65,9 @@ export function WaitlistView({
             ? 'You agreed to be contacted when Fixora serves your area.'
             : 'You have not agreed to be contacted about the waitlist.'}
         </p>
-        <p>{WAITLIST_COPY.leaveExplainer}</p>
-        <TestMark>{WAITLIST_COPY.explainerNote}</TestMark>
+        <p>
+          {WAITLIST_COPY.leaveExplainer} <Placeholder status="not-for-release" />
+        </p>
         {consentGranted ? (
           <button className="secondary" type="button" disabled={busy} onClick={onWithdraw}>
             Withdraw my consent

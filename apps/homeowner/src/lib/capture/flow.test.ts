@@ -179,6 +179,21 @@ function setup(
   };
 }
 
+describe('a media consent', () => {
+  it('is recorded with the capture wording the person read; new wording is a new request', async () => {
+    const { flow, calls } = setup();
+    await flow.grantConsent('media_capture', { wording_set_id: 'capture-set', version: 2 });
+    await flow.grantConsent('audio_narration', { wording_set_id: 'capture-set', version: 2 });
+    await flow.grantConsent('media_capture', { wording_set_id: 'capture-set', version: 3 });
+    expect(calls.map((c) => [c.operation, c.params?.consentType, c.body])).toEqual([
+      ['grantConsent', 'media_capture', { policy_or_terms_version: 'capture-set/2' }],
+      ['grantConsent', 'audio_narration', { policy_or_terms_version: 'capture-set/2' }],
+      ['grantConsent', 'media_capture', { policy_or_terms_version: 'capture-set/3' }],
+    ]);
+    expect(new Set(calls.map((c) => c.key)).size).toBe(3);
+  });
+});
+
 describe('the upload of one file (AC-04, AC-05, AC-06)', () => {
   it('requests a link, sends the file to storage, confirms, and only then is UPLOADED', async () => {
     const t = setup();
