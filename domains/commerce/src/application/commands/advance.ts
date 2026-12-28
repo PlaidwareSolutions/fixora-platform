@@ -1441,8 +1441,8 @@ export class CaptureRetryBlocked extends Error {
  * as everywhere), every earlier attempt is still proven declined, none was reported charged, and the
  * hold is younger than the provider's limit now, not only when the staff member pressed. A report that
  * names its attempt locks the payment before it is recorded, so it is either seen here or comes after
- * the claim. One that names only the hold joins no attempt and locks nothing: it is seen here once it
- * is recorded, and one recorded at the same moment may be missed (G-COM-004-9).
+ * the claim. One that names only the hold joins no attempt; it locks the payment as well, before it is
+ * committed, once Fixora knows whose hold it is (G-COM-005-24).
  */
 async function earlierAttemptsStillDeclined(
   runtime: CommerceRuntime,

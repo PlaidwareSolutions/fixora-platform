@@ -148,6 +148,20 @@ describe('resolveReportConflict', () => {
     assert.equal(s.worktrees(), 1);
   });
 
+  test('a list of files that could not be read is never taken as "no symbolic links"', () => {
+    const s = setup({ symlink: true });
+    const cutOff = (command, args, options) =>
+      args.includes('ls-files')
+        ? { status: 1, stdout: '100644 abc 0\ta.txt\n', stderr: 'ENOBUFS' }
+        : sh(command, args, options);
+    const out = call(s, { run: cutOff });
+    assert.equal(out.resolved, false);
+    assert.equal(out.retry, true);
+    assert.match(out.reason, /could not be listed/);
+    assert.equal(s.branchHead(), s.headSha);
+    assert.equal(s.worktrees(), 1);
+  });
+
   test('a deleted branch is refused, not retried forever', () => {
     const s = setup();
     s.g(s.work, 'push', '-q', 'origin', '--delete', 'feat/x');
@@ -220,5 +234,23 @@ describe('resolveReportConflict', () => {
       `AUTHORIZATION: basic ${Buffer.from('x-access-token:secret-token').toString('base64')}`,
     );
     assert.equal(env.GIT_TERMINAL_PROMPT, '0');
+  });
+});
+
+describe('sh', () => {
+  test('an output far over 1 MiB is read whole', () => {
+    const size = 5 * 1024 * 1024;
+    const out = sh(process.execPath, ['-e', `process.stdout.write('x'.repeat(${String(size)}))`]);
+    assert.equal(out.status, 0);
+    assert.equal(out.stdout.length, size);
+  });
+
+  test('a command cut off is a failure, also when it ends with 0', () => {
+    const stubborn = `process.on('SIGTERM', () => {});
+      process.stdout.write('x'.repeat(5000), () => setTimeout(() => process.exit(0), 200));`;
+    const out = sh(process.execPath, ['-e', stubborn], { maxBuffer: 1000 });
+    assert.notEqual(out.status, 0);
+    assert.match(out.stderr, /ENOBUFS/);
+    assert.notEqual(sh('no-such-command-here', []).status, 0);
   });
 });

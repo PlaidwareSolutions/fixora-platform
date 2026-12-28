@@ -51,8 +51,9 @@ export const STATUS_COPY: Readonly<Record<PaymentState | 'checking', StatusCopy>
     support: false,
   },
   AUTH_FAILED: {
-    title: 'The card was not authorized',
-    text: 'The card provider did not authorize the card. Nothing was charged. You can try again with a card.',
+    // also a payment that was held and then ended (G-COM-005-14)
+    title: 'No card is authorized',
+    text: 'Fixora holds no amount on your card for this payment. Nothing was charged. You can try again with a card.',
     support: true,
   },
   CAPTURE_PENDING: {

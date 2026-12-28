@@ -109,8 +109,8 @@ Written from the gate check, which fails when this table and the code disagree. 
 | H-6 | Release order wording in the manifest and the specification | Engineering | met | Amendments of 2026-12-01 in `railway-cloudflare-deployment-manifest.md` and `initial-deployment-specification.md` |
 | H-7 | Whether Production must run the exact tested build | Owner | blocking | OD-W11-07 open |
 | H-8 | Backups, recovery targets, storage protection | Owner; counsel | blocking | OD-W11-05 open. RG-02 |
-| H-9 | Hand-offs of the Staging restore drill | Engineering | blocking | The drill passed on Staging and Development (`docs/runbooks/restore-drill.md`, drill log 2026-11-01); FIX-PROD-001, -004 and -005 have not started |
-| H-10 | Testing of retention and deletion (FD-14 F-5) | Engineering | blocking | FIX-PROD-005 is READY, not started |
+| H-9 | Hand-offs of the Staging restore drill | Engineering | blocking | The drill passed on Staging and Development (`docs/runbooks/restore-drill.md`, drill log 2026-11-01). FIX-PROD-005 is IN PROGRESS: its drill shows what a restore does to an erasure (plan section 13). FIX-PROD-001 and -004: see their own rows |
+| H-10 | Testing of retention and deletion (FD-14 F-5) | Engineering | blocking | FIX-PROD-005: the drill runs in CI; Staging and the open questions remain |
 | H-11 | Erasure is switched off | Owner; counsel | blocking | RG-32 |
 | H-12 | One storage key opens the whole bucket | Owner; engineering | blocking | TM-I-03 open in `security-threat-model.md`. RG-04 |
 | H-13 | The beta entry list | Owner | blocking | Section 6 below |
@@ -316,7 +316,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | FIX-PROD-002 | Threat model | Engineering; owner | blocking | IN PROGRESS, Part 1 of 3; Part 2 written except payments |
 | FIX-PROD-003 | Load test | Engineering | blocking | IN PROGRESS, Parts 1 and 1b |
 | FIX-PROD-004 | Failure drills | Engineering | blocking | READY |
-| FIX-PROD-005 | Export and erasure test | Engineering | blocking | READY |
+| FIX-PROD-005 | Export and erasure test | Engineering | blocking | IN PROGRESS: the drill runs in CI |
 | FIX-PROD-006 | Incident guides | Engineering | blocking | IN PROGRESS, Part 1 of 2 |
 | FIX-PROD-008 | Turning the switches on | Engineering; owner | blocking | READY |
 | FIX-VS-007 | Payment + payout foundation end-to-end | Engineering | blocking | READY |
@@ -343,7 +343,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 | X-4 | Threat model written; every Critical and High finding fixed or accepted | Engineering; owner | blocking | 8 High findings in `security-threat-model.md`: 1 mitigated, 7 await an owner decision |
 | X-5 | Load test at the stated pilot volume | Engineering; owner | blocking | not run: FIX-PROD-003 has the scenarios, and no volume is stated (OD-W11-10) |
 | X-6 | Each outside service made to fail on purpose | Engineering | blocking | FIX-PROD-004 not started |
-| X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | FIX-PROD-005 not started |
+| X-7 | Export and erasure of a made-up person, start to end | Engineering; counsel | blocking | In CI with a made-up person (FIX-PROD-005); not yet on Staging. What the copy must hold is open (G-PROD-005-3) |
 | X-8 | Every incident guide exists with a named person | Engineering; owner | blocking | One guide missing; no person named |
 | X-9 | This checklist complete and signed | Owner | blocking | Not ready to present |
 

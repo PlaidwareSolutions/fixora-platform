@@ -42,8 +42,10 @@ export async function isEverSaidCharged(
 }
 
 /**
- * Whether an ended payment of the same job may have been charged after all. Each is locked first, as a
- * report about its hold locks it before it is saved: the report is seen here, or comes after the caller.
+ * Whether an ended payment of the same job may have been charged after all. Each is locked first. A
+ * report that names its request, or only a hold Fixora knows, locks it too before it is committed: it is
+ * seen here, or comes after the caller. A dispute locks nothing: one recorded at the same moment may be
+ * missed.
  */
 export async function isEndedPaymentCharged(
   runtime: Records,
