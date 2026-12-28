@@ -772,6 +772,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     if (item.state !== 'REMOVED') return;
     item.blob = undefined;
     item.handle = undefined;
+    // React keeps what the last drawing was given; one more drawing lets go of the picture there too
+    if (alive()) setItems([...itemsRef.current]);
   };
 
   const withdraw = async (): Promise<void> => {
