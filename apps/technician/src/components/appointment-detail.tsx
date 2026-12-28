@@ -1232,7 +1232,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           },
           {
             still: () =>
-              stillStored(store.get(appointment.id, intent.ownerId), intent.idempotencyKey) !==
+              stillStored(store.peek(appointment.id, intent.ownerId), intent.idempotencyKey) !==
               undefined,
             gone: () => {
               // overtaken: the read under way shows what is kept
@@ -1464,7 +1464,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         show({ phase: 'ready', appointment, form: 'none', blocked: true });
         return;
       }
-      const intent = store.get(appointment.id, ownerRef.current);
+      const intent = store.peek(appointment.id, ownerRef.current);
       if (intent !== undefined) void run(appointment, action, intent);
     },
     [run, show, store],
@@ -1537,7 +1537,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const stored =
         appointment === undefined
           ? undefined
-          : stillStored(store.get(appointment.id, ownerRef.current), shownKey);
+          : stillStored(store.peek(appointment.id, ownerRef.current), shownKey);
       if (appointment !== undefined && stored !== undefined && isAppointmentAction(stored.action)) {
         void run(appointment, stored.action, stored);
       } else {

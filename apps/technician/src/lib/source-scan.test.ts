@@ -1585,7 +1585,9 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     let seen = 0;
     for (const name of screens) {
       const text = code(join(SRC, name));
-      for (const span of [...callSpans(text, 'store.get'), ...callSpans(text, 'store.resolve')]) {
+      for (const span of ['store.get', 'store.peek', 'store.resolve'].flatMap((call) =>
+        callSpans(text, call),
+      )) {
         seen += 1;
         expect(span, name).toMatch(/,/);
       }
@@ -1642,6 +1644,33 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
         /still: \(\) =>\s*stillStored\([\s\S]{1,80}?, intent\.idempotencyKey\) !==\s*undefined,\s*gone: /,
       );
     }
+  });
+
+  it('only a screen being loaded reads with get, which removes what another person left; a button or a send peeks', () => {
+    const loads: Record<string, number> = {
+      'components/appointment-detail.tsx': 1,
+      'components/availability.tsx': 1,
+      'components/findings.tsx': 1,
+      'components/job-offer-detail.tsx': 2,
+      'components/parts.tsx': 1,
+      'components/scope-change.tsx': 1,
+      'components/scope.tsx': 1,
+      'components/tasks.tsx': 1,
+      'components/visit-time.tsx': 1,
+    };
+    for (const file of files) {
+      const name = file.slice(SRC.length).replace(/^\//, '');
+      const text = code(file);
+      expect(callSpans(text, 'store.get').length, name).toBe(loads[name] ?? 0);
+      expect(text, name).not.toMatch(/stillStored\(\s*store\.get\(/);
+      // each store of this device knows when its page was opened
+      if (/export function device\w*IntentStore\(/.test(text)) {
+        expect(text, name).toMatch(/return create\w*IntentStore\([^;]*, thisPage\(\)\);/);
+      }
+    }
+    // the home screen shows no stored send, so it removes them itself
+    const home = code(join(SRC, 'components/technician-context.tsx'));
+    expect(home).toMatch(/store\.claim\(fresh\.userId\);/);
   });
 
   it('G-OWNER-BIND-1: every gated send goes out on gate.session and its answer is used only after gate.stopped()', () => {

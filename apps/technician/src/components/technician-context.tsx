@@ -333,9 +333,13 @@ export function TechnicianContextScreen() {
   // a step whose answer was lost and that Fixora now shows as done leaves nothing to check
   const fresh = result.phase === 'success' ? result.data : undefined;
   useEffect(() => {
-    if (fresh?.kind !== 'profiles') return;
+    if (fresh === undefined) return;
+    const store = deviceActionIntentStore();
+    // Fixora just named the person: a step somebody else left before this page was opened goes
+    store.claim(fresh.userId);
+    if (fresh.kind !== 'profiles') return;
     dropFinishedSteps(
-      deviceActionIntentStore(),
+      store,
       fresh.userId,
       fresh.profiles.map((profile) => profile.technician),
     );

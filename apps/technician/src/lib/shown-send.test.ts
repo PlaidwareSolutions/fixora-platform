@@ -39,6 +39,112 @@ const options = {
   generateId: () => `aaaaaaaa-aaaa-4aaa-8aaa-${String((made += 1)).padStart(12, '0')}`,
 };
 
+const B = 'user-b';
+/** The three stores as one tab sees them, for whoever is signed in there. */
+const SHARED = {
+  offers: (storage: ReturnType<typeof device>, now: () => number, openedAt: number) => {
+    const store = createIntentStore(storage, { ...options, now, openedAt });
+    return {
+      begin: (who: string) => store.begin('offer-1', who, 'accept')?.idempotencyKey,
+      load: (who: string) => store.get('offer-1', who)?.idempotencyKey,
+      press: (who: string) => store.peek('offer-1', who)?.idempotencyKey,
+      forget: (who: string, key: string) => {
+        store.resolve('offer-1', who, key);
+      },
+    };
+  },
+  visits: (storage: ReturnType<typeof device>, now: () => number, openedAt: number) => {
+    const store = createActionIntentStore(storage, { ...options, now, openedAt });
+    return {
+      begin: (who: string) => {
+        const begun = store.begin('visit-1', who, 'cancel', {});
+        return begun.kind === 'intent' ? begun.intent.idempotencyKey : undefined;
+      },
+      load: (who: string) => store.get('visit-1', who)?.idempotencyKey,
+      press: (who: string) => store.peek('visit-1', who)?.idempotencyKey,
+      forget: (who: string, key: string) => {
+        store.resolve('visit-1', who, key);
+      },
+    };
+  },
+  jobs: (storage: ReturnType<typeof device>, now: () => number, openedAt: number) => {
+    const store = createFindingIntentStore(storage, { ...options, now, openedAt });
+    return {
+      begin: (who: string) => {
+        const begun = store.begin(REQUEST, who, WORK_ORDER, 'record', BODY);
+        return begun.kind === 'intent' ? begun.intent.idempotencyKey : undefined;
+      },
+      load: (who: string) => store.get(REQUEST, who)?.idempotencyKey,
+      press: (who: string) => store.peek(REQUEST, who)?.idempotencyKey,
+      forget: (_who: string, key: string) => {
+        store.resolve(REQUEST, key);
+      },
+    };
+  },
+};
+
+describe.each(Object.entries(SHARED))('two people, two tabs of one device: %s', (_name, open) => {
+  let clock = 0;
+  const now = () => clock;
+
+  it('the old page of one person leaves the send another person made since: pressed, sent, forgotten or read again', () => {
+    const storage = device();
+    clock = 100;
+    const old = open(storage, now, 100);
+    old.load(A);
+    // A signed out and B signed in, in another tab; B's send gets no answer
+    clock = 200;
+    const theirs = open(storage, now, 200);
+    const key = theirs.begin(B) ?? '';
+    clock = 300;
+    expect(old.press(A)).toBeUndefined();
+    expect(theirs.press(B)).toBe(key);
+    old.forget(A, 'aaaaaaaa-aaaa-4aaa-8aaa-ffffffffffff');
+    expect(theirs.press(B)).toBe(key);
+    // the old page still reads as A for a moment: B's send is newer than the page
+    expect(old.load(A)).toBeUndefined();
+    expect(theirs.press(B)).toBe(key);
+    // both have a send for the same thing: each keeps their own
+    const mine = old.begin(A) ?? '';
+    expect(mine).not.toBe(key);
+    expect([old.press(A), theirs.press(B)]).toEqual([mine, key]);
+    old.forget(A, mine);
+    expect([old.press(A), theirs.press(B)]).toEqual([undefined, key]);
+    // and B's is there after a reload
+    expect(open(storage, now, 400).load(B)).toBe(key);
+  });
+
+  it('a page opened later removes what another person left, and shows and reuses nothing of it', () => {
+    const storage = device();
+    clock = 100;
+    const key = open(storage, now, 50).begin(A) ?? '';
+    clock = 300;
+    const next = open(storage, now, 200);
+    // a button alone removes nothing, however old it is
+    expect(next.press(B)).toBeUndefined();
+    expect(open(storage, now, 200).press(A)).toBe(key);
+    expect(next.load(B)).toBeUndefined();
+    expect(open(storage, now, 200).load(A)).toBeUndefined();
+    expect(next.begin(B)).not.toBe(key);
+  });
+
+  it('a send the device took, and could not be read back at once, is on the device all the same', () => {
+    const storage = device();
+    clock = 100;
+    const tab = open(storage, now, 50);
+    const write = storage.setItem;
+    storage.setItem = (key, value) => {
+      write(key, value);
+      storage.state.unreadable = true;
+    };
+    const key = tab.begin(A) ?? '';
+    storage.setItem = write;
+    storage.state.unreadable = false;
+    open(storage, now, 60).forget(A, key);
+    expect(tab.press(A)).toBeUndefined();
+  });
+});
+
 /** The three stores, each as one tab sees it: begin a send, read it, forget it. */
 const STORES = {
   offers: (storage: ReturnType<typeof device>) => {

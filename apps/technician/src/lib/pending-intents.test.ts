@@ -166,11 +166,10 @@ describe('FIX-TECH-OWNER-BIND: an offer response is bound to the person who made
 
   it("B's tap on the same offer is a NEW key, never A's (nothing of A's can be sent under B)", () => {
     const storage = device(entry());
-    const made = createIntentStore(storage, { now: () => 2, generateId: ids() }).begin(
-      'o1',
-      B,
-      'accept',
-    );
+    const store = createIntentStore(storage, { now: () => 2, generateId: ids() });
+    // B's screen is loaded before B can tap: A's entry goes then
+    expect(store.get('o1', B)).toBeUndefined();
+    const made = store.begin('o1', B, 'accept');
     expect(made?.idempotencyKey).not.toBe(KEY);
     expect(made?.ownerId).toBe(B);
     expect(storedOwners(storage.raw())).toEqual([B]);

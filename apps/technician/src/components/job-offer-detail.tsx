@@ -642,7 +642,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           },
           {
             still: () =>
-              stillStored(store.get(offer.id, intent.ownerId), intent.idempotencyKey) !== undefined,
+              stillStored(store.peek(offer.id, intent.ownerId), intent.idempotencyKey) !==
+              undefined,
             gone: () => {
               say('elsewhere');
               show({ phase: 'loading' });
@@ -858,7 +859,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       const stored =
         offer === undefined
           ? undefined
-          : stillStored(store.get(offer.id, ownerRef.current), shownKey);
+          : stillStored(store.peek(offer.id, ownerRef.current), shownKey);
       if (offer === undefined || stored === undefined || sendingRef.current) {
         if (offer !== undefined && shownKey !== undefined && stored === undefined) say('elsewhere');
         setAttempt((n) => n + 1);

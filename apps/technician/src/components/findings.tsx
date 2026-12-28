@@ -938,7 +938,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
   /** The owner's unresolved send of this job; nothing while the owner is not known (review M1). */
   const held = useCallback((): FindingIntent | undefined => {
     const owner = ownerRef.current;
-    return owner === undefined ? undefined : store.get(requestId, owner);
+    return owner === undefined ? undefined : store.peek(requestId, owner);
   }, [store, requestId]);
 
   /** FIX-TECH-016: the owner's entry of this job in the offline queue, if any. */

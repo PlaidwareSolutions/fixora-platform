@@ -60,7 +60,7 @@ export function beginStep(
   const payload = { expected_version: version };
   let begun = store.begin(subject, ownerId, action, payload);
   if (begun.kind === 'blocked') {
-    const other = store.get(subject, ownerId);
+    const other = store.peek(subject, ownerId);
     // a send of a LATER version was made on a newer screen: this one is out of date and drops nothing
     if (Number(other?.payload.expected_version) > version) return undefined;
     store.resolve(subject, ownerId, other?.idempotencyKey);

@@ -221,6 +221,48 @@ test.describe
     expect((await fulfillmentRows(world.requestId)).assignments).toBe(1);
   });
 
+  test("offer: A's old tab stays open while B signs in in another: A's button there leaves B's unanswered acceptance, and B's check sends the same key", async ({
+    page,
+    context,
+  }) => {
+    const world = await seedOffers(2);
+    const [mine, theirs] = world.offers;
+    if (mine === undefined || theirs === undefined) throw new Error('two offers were not seeded');
+    await signIn(page, mine.technician.token);
+    await page.goto(`/offers/${mine.offerId}`);
+    await expect(page.getByTestId('accept')).toBeVisible();
+    // no acceptance reaches the server for now, from either tab
+    const accepts = /\/technician\/job-offers\/[^/]+\/accept$/;
+    await context.route(accepts, (route) =>
+      route.request().method() === 'POST' ? route.abort('failed') : route.continue(),
+    );
+    // another tab of the same browser: B signs in and accepts, with no answer
+    const other = await context.newPage();
+    await signIn(other, theirs.technician.token);
+    const sent = posts(other);
+    await other.goto(`/offers/${theirs.offerId}`);
+    await other.getByTestId('accept').click();
+    await expect(other.locator('[data-state="unconfirmed"]')).toContainText('not final');
+    const key = sent[0]?.key;
+    // the old tab: A's button keeps A's own send beside it
+    await page.getByTestId('accept').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toContainText('not final');
+    const kept = (await storedNow(other, OFFER_INTENTS_KEY)) as {
+      ownerId: string;
+      idempotencyKey: string;
+    }[];
+    expect(kept.map((entry) => entry.ownerId).sort()).toEqual(
+      [await userIdOf(mine.technician), await userIdOf(theirs.technician)].sort(),
+    );
+    // B's check is the same send, and Fixora takes it
+    await context.unroute(accepts);
+    await other.getByRole('button', { name: 'Check with Fixora' }).click();
+    await expect(other.locator('[data-state="accepted"]')).toContainText('Fixora confirmed it');
+    expect(key).toBeDefined();
+    expect(new Set(sent.map((post) => post.key))).toEqual(new Set([key]));
+    await other.close();
+  });
+
   test("appointment: A's unanswered en-route tap is emptied at A's sign-out; B's appointment then shows and sends nothing of A's, and an entry A left for it is deleted", async ({
     page,
     context,

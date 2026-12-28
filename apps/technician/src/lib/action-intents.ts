@@ -1,7 +1,7 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import { createSendMemory, storageHolds } from './shown-send';
+import { createSendMemory, storageHolds, thisPage } from './shown-send';
 
 /**
  * The in-flight intent of a technician write (FIX-TECH-004 D6; Client Experience Standard sections 14
@@ -103,8 +103,18 @@ export type Begun =
   | { readonly kind: 'blocked' };
 
 export interface ActionIntentStore {
-  /** The owner's unresolved send for the subject; entries of anyone else are deleted, never returned. */
+  /**
+   * For a screen being loaded, right after the server named the person: the owner's unresolved send
+   * for the subject; entries of anyone else are deleted, never returned.
+   */
   get(subjectId: string, ownerId: OwnerId): ActionIntent | undefined;
+  /**
+   * For a button or a send: the same, but nothing of anyone else is deleted. The screen may be an old
+   * one, and somebody else signed in in another tab by now.
+   */
+  peek(subjectId: string, ownerId: OwnerId): ActionIntent | undefined;
+  /** What `get` deletes, for a screen that is loaded and shows no stored send. */
+  claim(ownerId: OwnerId): void;
   /**
    * The owner's stored intent when it is the same action and payload; a new one (persisted at once)
    * when none; else blocked (blocked too when no owner is known: nothing is stored or sent).
@@ -181,7 +191,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
       isPlain(item.payload) &&
       typeof item.createdAt === 'number' &&
       nowMs - item.createdAt <= ACTION_INTENT_MAX_AGE_MS &&
-      !kept.some((k) => k.subjectId === item.subjectId)
+      !kept.some((k) => k.subjectId === item.subjectId && k.ownerId === item.ownerId)
     ) {
       kept.push({
         subjectId: item.subjectId,
@@ -237,34 +247,47 @@ function writeAll(storage: StorageLike | undefined, intents: readonly ActionInte
 
 export function createActionIntentStore(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
+  options: {
+    readonly now?: () => number;
+    readonly generateId?: IdGenerator;
+    /** When the page was opened; unset, everything of another person is removed on a load. */
+    readonly openedAt?: number;
+  } = {},
 ): ActionIntentStore {
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
+  const openedAt = options.openedAt ?? Number.POSITIVE_INFINITY;
   const holds = (sendKey: string): boolean | undefined =>
     storageHolds(storage, ACTION_INTENTS_STORAGE_KEY, sendKey);
   const memory = createSendMemory<ActionIntent>(holds);
-  /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
-  const ownEntries = (ownerId: string): ActionIntent[] => {
-    const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
+  /**
+   * For a screen being loaded, right after the server named the person: what was on the device before
+   * this page was opened and is not theirs (another person, no owner, malformed) is deleted. What
+   * somebody else sent since, in another tab, stays: it is still needed there. Never for a button or
+   * a send.
+   */
+  const claim = (ownerId: string): void => {
     if (storage !== undefined) {
+      const kept = readAll(storage, now()).filter(
+        (i) => i.ownerId === ownerId || i.createdAt > openedAt,
+      );
       let raw: string | null;
       try {
         raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
       } catch {
         raw = null;
       }
-      // rewrite when anything else was there (another person's entry never stays readable here)
-      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: own })) {
-        writeAll(storage, own);
-      }
+      // rewrite when anything else was there (another person's text never stays readable here)
+      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: kept }))
+        writeAll(storage, kept);
     }
     memory.deleteWhere((held) => held.ownerId !== ownerId);
-    return own;
   };
   const find = (subjectId: string, ownerId: OwnerId): ActionIntent | undefined => {
     if (!known(ownerId)) return undefined;
-    const stored = ownEntries(ownerId).find((i) => i.subjectId === subjectId);
+    const stored = readAll(storage, now()).find(
+      (i) => i.subjectId === subjectId && i.ownerId === ownerId,
+    );
     if (stored !== undefined) {
       memory.note(subjectId, stored);
       return stored;
@@ -291,14 +314,24 @@ export function createActionIntentStore(
         );
       return;
     }
-    if (memory.get(subjectId)?.ownerId === ownerId) memory.delete(subjectId);
+    const held = memory.get(subjectId);
+    if (held?.ownerId === ownerId) {
+      memory.delete(subjectId);
+    }
     writeAll(
       storage,
-      ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
+      readAll(storage, now()).filter((i) => !(i.subjectId === subjectId && i.ownerId === ownerId)),
     );
   };
   return Object.freeze({
-    get: find,
+    get(subjectId: string, ownerId: OwnerId) {
+      if (known(ownerId)) claim(ownerId);
+      return find(subjectId, ownerId);
+    },
+    peek: find,
+    claim(ownerId: OwnerId) {
+      if (known(ownerId)) claim(ownerId);
+    },
     begin(subjectId: string, ownerId: OwnerId, action: ActionKind, payload: Payload): Begun {
       if (!known(ownerId)) return { kind: 'blocked' };
       const existing = find(subjectId, ownerId);
@@ -317,9 +350,15 @@ export function createActionIntentStore(
         payload: Object.freeze({ ...payload }),
         createdAt: now(),
       });
-      // read-merge-write against what the store holds NOW, so another tab's entry for a different subject survives
-      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.subjectId !== subjectId), intent]);
-      memory.keep(subjectId, intent);
+      // read-merge-write against what the store holds NOW, so another tab's entry for a
+      // different subject, and another person's, survives
+      const written = writeAll(storage, [
+        ...readAll(storage, now()).filter(
+          (i) => !(i.subjectId === subjectId && i.ownerId === ownerId),
+        ),
+        intent,
+      ]);
+      memory.keep(subjectId, intent, written);
       return { kind: 'intent', intent };
     },
     dropQueuedTap(subjectId: string): DroppedTap | undefined {
@@ -359,7 +398,7 @@ export function deviceActionIntentStore(): ActionIntentStore {
   } catch {
     storage = undefined;
   }
-  return createActionIntentStore(storage);
+  return createActionIntentStore(storage, thisPage());
 }
 
 /**

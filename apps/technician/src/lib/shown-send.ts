@@ -6,9 +6,20 @@
  *   removed in its place;
  * - a send the device kept and no longer holds was answered or forgotten elsewhere. The copy in this
  *   tab's memory does not bring it back. A send the device never kept lives in memory only.
+ * And one rule when two people use the same browser: a button or a send never touches what another
+ * person's send left on the device. Only a screen being loaded, right after the server named the
+ * person, removes it, and only what was there before this page was opened: a newer one was made by
+ * somebody who signed in in another tab since, and is still needed there.
  */
 interface Send {
   readonly idempotencyKey: string;
+}
+
+/** When this page was opened (epoch milliseconds, device clock), for the stores of this device. */
+export function thisPage(): { readonly openedAt: number } {
+  return {
+    openedAt: typeof performance === 'undefined' ? Date.now() : performance.timeOrigin,
+  };
 }
 
 /** The stored send, only when it is the one shown (or begun); otherwise nothing is sent or removed. */
@@ -35,8 +46,8 @@ export function storageHolds(
 
 /** This tab's copies of the sends it began, one per subject. */
 export interface SendMemory<T extends Send> {
-  /** Keeps a send just begun, after the device was asked to store it. */
-  keep(subject: string, send: T): void;
+  /** Keeps a send just begun, after the device was asked to store it: whether it accepted the write. */
+  keep(subject: string, send: T, written: boolean): void;
   /** A send just read from the device: remembered, should the device refuse the next read. */
   note(subject: string, send: T): void;
   /** The copy, unless the device kept that send and no longer holds it. */
@@ -56,8 +67,9 @@ export function createSendMemory<T extends Send>(
 ): SendMemory<T> {
   const copies = new Map<string, { readonly send: T; readonly stored: boolean }>();
   return Object.freeze({
-    keep(subject: string, send: T) {
-      copies.set(subject, { send, stored: holds(send.idempotencyKey) === true });
+    keep(subject: string, send: T, written: boolean) {
+      // accepted, and then not readable for a moment: it is on the device all the same
+      copies.set(subject, { send, stored: holds(send.idempotencyKey) ?? written });
     },
     note(subject: string, send: T) {
       // a send the device never kept lives only here: it is not replaced

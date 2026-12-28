@@ -1,7 +1,7 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
-import { createSendMemory, storageHolds } from './shown-send';
+import { createSendMemory, storageHolds, thisPage } from './shown-send';
 
 /**
  * The in-flight intent of an offer response (FIX-TECH-003 D6; Client Experience Standard sections
@@ -49,8 +49,16 @@ const known = (ownerId: OwnerId): ownerId is string =>
   typeof ownerId === 'string' && ownerId !== '';
 
 export interface IntentStore {
-  /** The owner's unresolved intent for an offer, if any; anyone else's is deleted, never returned. */
+  /**
+   * For a screen being loaded, right after the server named the person: the owner's unresolved intent
+   * for an offer, if any; anyone else's is deleted, never returned.
+   */
   get(offerId: string, ownerId: OwnerId): PendingIntent | undefined;
+  /**
+   * For a button or a send: the same, but nothing of anyone else is deleted. The screen may be an old
+   * one, and somebody else signed in in another tab by now.
+   */
+  peek(offerId: string, ownerId: OwnerId): PendingIntent | undefined;
   /**
    * The intent to send for this offer and action: the owner's stored one when it is the same action,
    * a new one (persisted at once) otherwise. `undefined` when a DIFFERENT action is still unresolved,
@@ -105,7 +113,7 @@ function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent
       isUuid(e.correlationId) &&
       typeof e.createdAt === 'number' &&
       nowMs - e.createdAt <= INTENT_MAX_AGE_MS &&
-      !kept.some((k) => k.offerId === e.offerId)
+      !kept.some((k) => k.offerId === e.offerId && k.ownerId === e.ownerId)
     ) {
       kept.push({
         offerId: e.offerId,
@@ -120,46 +128,62 @@ function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent
   return kept;
 }
 
-function writeAll(storage: StorageLike | undefined, intents: readonly PendingIntent[]): void {
-  if (storage === undefined) return;
+/** Whether the write was accepted by the device. */
+function writeAll(storage: StorageLike | undefined, intents: readonly PendingIntent[]): boolean {
+  if (storage === undefined) return false;
   try {
     storage.setItem(INTENTS_STORAGE_KEY, JSON.stringify({ version: 1, intents }));
+    return true;
   } catch {
     // storage full or blocked: the intent lives in memory only
+    return false;
   }
 }
 
 export function createIntentStore(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
+  options: {
+    readonly now?: () => number;
+    readonly generateId?: IdGenerator;
+    /** When the page was opened; unset, everything of another person is removed on a load. */
+    readonly openedAt?: number;
+  } = {},
 ): IntentStore {
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
+  const openedAt = options.openedAt ?? Number.POSITIVE_INFINITY;
   // the memory copy keeps the intent when storage refuses to hold it
   const holds = (sendKey: string): boolean | undefined =>
     storageHolds(storage, INTENTS_STORAGE_KEY, sendKey);
   const memory = createSendMemory<PendingIntent>(holds);
-  /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
-  const ownEntries = (ownerId: string): PendingIntent[] => {
-    const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
+  /**
+   * For a screen being loaded, right after the server named the person: what was on the device before
+   * this page was opened and is not theirs (another person, no owner, malformed) is deleted. What
+   * somebody else sent since, in another tab, stays: it is still needed there. Never for a button or
+   * a send.
+   */
+  const claim = (ownerId: string): void => {
     if (storage !== undefined) {
+      const kept = readAll(storage, now()).filter(
+        (i) => i.ownerId === ownerId || i.createdAt > openedAt,
+      );
       let raw: string | null;
       try {
         raw = storage.getItem(INTENTS_STORAGE_KEY);
       } catch {
         raw = null;
       }
-      // rewrite when anything else was there (another person's entry never stays readable here)
-      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: own })) {
-        writeAll(storage, own);
-      }
+      // rewrite when anything else was there (another person's text never stays readable here)
+      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: kept }))
+        writeAll(storage, kept);
     }
     memory.deleteWhere((held) => held.ownerId !== ownerId);
-    return own;
   };
   const find = (offerId: string, ownerId: OwnerId): PendingIntent | undefined => {
     if (!known(ownerId)) return undefined;
-    const stored = ownEntries(ownerId).find((i) => i.offerId === offerId);
+    const stored = readAll(storage, now()).find(
+      (i) => i.offerId === offerId && i.ownerId === ownerId,
+    );
     if (stored !== undefined) {
       memory.note(offerId, stored);
       return stored;
@@ -173,7 +197,11 @@ export function createIntentStore(
     return kept?.ownerId === ownerId ? kept : undefined;
   };
   return Object.freeze({
-    get: find,
+    get(offerId: string, ownerId: OwnerId) {
+      if (known(ownerId)) claim(ownerId);
+      return find(offerId, ownerId);
+    },
+    peek: find,
     begin(offerId: string, ownerId: OwnerId, action: OfferAction) {
       if (!known(ownerId)) return undefined;
       const existing = find(offerId, ownerId);
@@ -187,9 +215,13 @@ export function createIntentStore(
         correlationId: made.correlationId,
         createdAt: now(),
       });
-      // read-merge-write against what the store holds NOW, so another tab's entry for a different offer survives
-      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.offerId !== offerId), intent]);
-      memory.keep(offerId, intent);
+      // read-merge-write against what the store holds NOW, so another tab's entry for a
+      // different offer, and another person's, survives
+      const written = writeAll(storage, [
+        ...readAll(storage, now()).filter((i) => !(i.offerId === offerId && i.ownerId === ownerId)),
+        intent,
+      ]);
+      memory.keep(offerId, intent, written);
       return intent;
     },
     resolve(offerId: string, ownerId: OwnerId, sentKey?: string) {
@@ -207,10 +239,13 @@ export function createIntentStore(
           );
         return;
       }
-      if (memory.get(offerId)?.ownerId === ownerId) memory.delete(offerId);
+      const held = memory.get(offerId);
+      if (held?.ownerId === ownerId) {
+        memory.delete(offerId);
+      }
       writeAll(
         storage,
-        ownEntries(ownerId).filter((i) => i.offerId !== offerId),
+        readAll(storage, now()).filter((i) => !(i.offerId === offerId && i.ownerId === ownerId)),
       );
     },
     list(ownerId: OwnerId) {
@@ -237,7 +272,7 @@ export function deviceIntentStore(): IntentStore {
   } catch {
     storage = undefined;
   }
-  return createIntentStore(storage);
+  return createIntentStore(storage, thisPage());
 }
 
 /**

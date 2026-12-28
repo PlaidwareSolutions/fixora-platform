@@ -988,7 +988,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
           },
           {
             still: () =>
-              stillStored(store.get(requestId, intent.ownerId), intent.idempotencyKey) !==
+              stillStored(store.peek(requestId, intent.ownerId), intent.idempotencyKey) !==
               undefined,
             gone: () => {
               say('elsewhere');
@@ -1198,7 +1198,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     },
     // "Check with Fixora" / "Try again": the same stored key and body, so the server returns the prior result
     check: () => {
-      const stored = stillStored(store.get(requestId, ownerRef.current), shownKey);
+      const stored = stillStored(store.peek(requestId, ownerRef.current), shownKey);
       if (stored?.action === 'schedule') void run(stored);
       else {
         if (shownKey !== undefined) say('elsewhere');
@@ -1209,7 +1209,7 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
     // review 5b: the person may drop a send whose job is gone; it undoes nothing on the server
     forget: () => {
       if (shownKey !== undefined) {
-        if (stillStored(store.get(requestId, ownerRef.current), shownKey) === undefined)
+        if (stillStored(store.peek(requestId, ownerRef.current), shownKey) === undefined)
           say('elsewhere');
         else {
           // whatever was said before is over once the device let it go

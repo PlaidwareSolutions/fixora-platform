@@ -468,7 +468,7 @@ export function AvailabilityEditor({
           saveRefusal(show, onOwnerChanged),
           {
             still: () =>
-              stillStored(store.get(technicianId, ownerId), intent.idempotencyKey) !== undefined,
+              stillStored(store.peek(technicianId, ownerId), intent.idempotencyKey) !== undefined,
             gone: () => {
               droppedRef.current = rowsOf(intent.payload);
               say('elsewhere');
@@ -629,7 +629,7 @@ export function AvailabilityEditor({
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
       const shownKey = editor.phase === 'unconfirmed' ? editor.sendKey : undefined;
-      const stored = stillStored(store.get(technicianId, ownerId), shownKey);
+      const stored = stillStored(store.peek(technicianId, ownerId), shownKey);
       if (stored?.action === 'availability') void run(stored);
       else {
         if (shownKey !== undefined) {

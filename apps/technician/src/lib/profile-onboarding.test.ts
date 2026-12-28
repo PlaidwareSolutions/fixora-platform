@@ -226,6 +226,8 @@ describe('the stored intent of a step', () => {
   it("FIX-TECH-OWNER-BIND: another person's stored step is never taken up (a NEW key) and nothing is begun without an owner", () => {
     const storage = memoryStorage();
     const mine = beginStep(createActionIntentStore(storage), A, 'profile_start', 't1', 1);
+    // B's home screen is loaded before B can tap: A's step goes then
+    createActionIntentStore(storage).claim(B);
     const theirs = beginStep(createActionIntentStore(storage), B, 'profile_start', 't1', 1);
     expect(theirs?.idempotencyKey).toBeDefined();
     expect(theirs?.idempotencyKey).not.toBe(mine?.idempotencyKey);

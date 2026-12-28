@@ -596,7 +596,7 @@ export function TasksScreen({ requestId }: { readonly requestId: string }) {
   /** The owner's unresolved send of this job; nothing while the owner is not known. */
   const held = useCallback((): TaskIntent | undefined => {
     const owner = ownerRef.current;
-    return owner === undefined ? undefined : store.get(requestId, owner);
+    return owner === undefined ? undefined : store.peek(requestId, owner);
   }, [store, requestId]);
 
   const announce = useCallback((next: Outcome | undefined) => {

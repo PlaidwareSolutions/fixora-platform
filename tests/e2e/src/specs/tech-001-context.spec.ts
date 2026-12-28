@@ -532,6 +532,38 @@ test('profile start: the step is forgotten in another tab while Fixora is asked 
   expect(sent).toHaveLength(1);
 });
 
+test('profile start: no answer, then the step is forgotten in another tab: "Try again" sends nothing', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  let reachable = false;
+  const sent = await mockSteps(page, {
+    start: (route) =>
+      reachable ? answer(route, 200, slotRecord('PROFILE_STARTED', 2)) : route.abort('failed'),
+  });
+  await page.goto('/home');
+  await page.getByTestId('profile-start').click();
+  await expect(page.locator('[data-state="profile_unconfirmed"]')).toBeVisible();
+  const before = sent.length;
+  reachable = true;
+  await anotherTab(page, 'fixora.technician.action-intents.v1', 'forgot');
+  await page.getByTestId('profile-again').click();
+  await expectSaidElsewhere(page);
+  await page.waitForTimeout(700); // a send would have gone out by now
+  expect(sent).toHaveLength(before);
+  // the step is still offered, and a new tap sends it once
+  await page.getByTestId('profile-start').click();
+  await expect(page.getByRole('button', { name: 'Submit profile for review' })).toBeVisible();
+  expect(sent).toHaveLength(before + 1);
+});
+
 test('G-OWNER-BIND-1: the profile start answers 401 and the renewal lands on another person: exactly one POST', async ({
   page,
   signInAs,

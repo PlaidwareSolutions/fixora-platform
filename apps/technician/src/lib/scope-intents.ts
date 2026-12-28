@@ -1,4 +1,3 @@
-import type { IdGenerator } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
 import {
@@ -14,6 +13,7 @@ import {
   isPlainRecord,
   storedVersion,
 } from './job-intents';
+import { thisPage } from './shown-send';
 import { type PriceWire, priceToWire, readPrice } from './price-entry';
 
 /**
@@ -76,14 +76,14 @@ const SCOPE_KIND: JobIntentKind<ConfirmBody | StartBody> = Object.freeze({
 
 export function createScopeIntentStore(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
+  options: Parameters<typeof createJobIntentStore>[2] = {},
 ): ScopeIntentStore {
   return createJobIntentStore(SCOPE_KIND, storage, options);
 }
 
 /** The store over this device's storage, or over nothing when the browser refuses access. */
 export function deviceScopeIntentStore(): ScopeIntentStore {
-  return createScopeIntentStore(deviceStorage());
+  return createScopeIntentStore(deviceStorage(), thisPage());
 }
 
 /** OD-W5-12 option A: every unresolved scope send on this device is removed. It undoes nothing on the server. */

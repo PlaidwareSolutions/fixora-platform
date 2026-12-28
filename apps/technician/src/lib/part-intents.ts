@@ -1,4 +1,4 @@
-import { type IdGenerator, isUuid } from '@fixora/api-client';
+import { isUuid } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
 import {
@@ -14,6 +14,7 @@ import {
   isPlainRecord,
   storedVersion,
 } from './job-intents';
+import { thisPage } from './shown-send';
 
 /**
  * The unresolved send of recording an installed part (FIX-TECH-011 D-6): a fourth kind of the job
@@ -89,14 +90,14 @@ const PART_KIND: JobIntentKind<PartBody> = Object.freeze({
 
 export function createPartIntentStore(
   storage: StorageLike | undefined,
-  options: { readonly now?: () => number; readonly generateId?: IdGenerator } = {},
+  options: Parameters<typeof createJobIntentStore>[2] = {},
 ): PartIntentStore {
   return createJobIntentStore(PART_KIND, storage, options);
 }
 
 /** The store over this device's storage, or over nothing when the browser refuses access. */
 export function devicePartIntentStore(): PartIntentStore {
-  return createPartIntentStore(deviceStorage());
+  return createPartIntentStore(deviceStorage(), thisPage());
 }
 
 /** OD-W5-12 option A: every unresolved part send on this device is removed. It undoes nothing on the server. */

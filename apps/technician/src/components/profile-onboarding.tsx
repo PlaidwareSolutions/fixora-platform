@@ -307,6 +307,8 @@ export function ProfileOnboarding({
   const [flow, setFlow] = useState<Flow>({ base: initial, sending: false });
   const live = useRef(true);
   const sendingRef = useRef(false);
+  /** The key of this screen's send while it has no final answer: its buttons mean that very send. */
+  const unanswered = useRef<string | undefined>(undefined);
   const focusRef = useRef<HTMLElement>(null);
   useEffect(() => {
     live.current = true;
@@ -335,12 +337,27 @@ export function ProfileOnboarding({
         show({ base, sending: false, notice: { kind: 'offline' } });
         return;
       }
+      const sentElsewhere = (): void => {
+        unanswered.current = undefined;
+        show({ base, sending: false });
+        onSentElsewhere?.();
+        onOwnerChanged?.();
+      };
+      // answered or forgotten in another tab since: nothing is sent in its place under a new key
+      if (
+        unanswered.current !== undefined &&
+        stillStored(store.peek(subjectOf(action, id), ownerId), unanswered.current) === undefined
+      ) {
+        sentElsewhere();
+        return;
+      }
       const intent = beginStep(store, ownerId, action, id, version);
       if (intent === undefined) {
         // no owner known, or a newer screen has already sent a later step: the record is read again
         onOwnerChanged?.();
         return;
       }
+      unanswered.current = intent.idempotencyKey;
       sendingRef.current = true;
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out
@@ -352,13 +369,9 @@ export function ProfileOnboarding({
           stepRefusal(base, show, onOwnerChanged),
           {
             still: () =>
-              stillStored(store.get(intent.subjectId, ownerId), intent.idempotencyKey) !==
+              stillStored(store.peek(intent.subjectId, ownerId), intent.idempotencyKey) !==
               undefined,
-            gone: () => {
-              show({ base, sending: false });
-              onSentElsewhere?.();
-              onOwnerChanged?.();
-            },
+            gone: sentElsewhere,
           },
         );
         if (gate === undefined) return;
@@ -367,8 +380,10 @@ export function ProfileOnboarding({
         const settled = settleStep(await sendStep(api, gate.session, id, intent));
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
-        if (resolvesStep(settled))
+        if (resolvesStep(settled)) {
           store.resolve(subjectOf(action, id), ownerId, intent.idempotencyKey);
+          unanswered.current = undefined;
+        }
         const route = '/home';
         switch (settled.kind) {
           case 'done':

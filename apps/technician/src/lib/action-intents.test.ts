@@ -295,6 +295,8 @@ describe('FIX-TECH-OWNER-BIND: an unresolved send is bound to the person who mad
   it("B's tap is a NEW key with B's body; A's different send never blocks B", () => {
     const storage = device(entryOf());
     const store = createActionIntentStore(storage, { now: () => 2, generateId: ids() });
+    // B's screen is loaded before B can tap: A's entry goes then
+    expect(store.get('a1', B)).toBeUndefined();
     // the same action and body: still never A's key
     const same = store.begin('a1', B, 'cancel', { reason_code: 'OTHER' });
     expect(same.kind === 'intent' && same.intent.idempotencyKey).not.toBe(KEY);
