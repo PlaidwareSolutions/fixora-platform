@@ -760,7 +760,7 @@ Not a founder decision. Example: Maria's refund could not reach the provider. St
 - **A refund that was never tried before** gets the right item (`PROVIDER_FACT_REFUSED`).
 - **Remedy, not built:** when the answer to a request contradicts the item it already has, open one more item that says so, as for a request that had ended (`openUnlinkedItem`). Owner: the lead.
 
-### G-COM-002-33 An unclear look at an ended refund can hold back the rest of the payment (lead item; raised by the review of the duplicate-refund work, 2026-12-28; proven by test). **Blocks live keys.**
+### G-COM-002-33 An unclear look at an ended refund can hold back the rest of the payment (lead item; raised by the review of the duplicate-refund work, 2026-12-28; reproduced there). **Blocks live keys.**
 
 Not a founder decision. Staff may ask the provider what its record shows for a refund whose request has ended. Two cases have no way out in Fixora. Both fail closed: too little can be refunded, never too much.
 
