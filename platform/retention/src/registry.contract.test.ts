@@ -1259,7 +1259,7 @@ describe('the real retention registry (FD-14 statement 8)', () => {
         'deferred',
         '@fixora/domain-marketplace-fulfillment',
         'fulfillment.fulfillment_decisions',
-        'CONFIDENTIAL',
+        'INTERNAL',
       ],
       [
         'fulfillment-assignment',

@@ -83,7 +83,7 @@ function supplyOver(
           : {
               technicianId,
               contractorId: C,
-              userId: techUser as string | null,
+              userId: techUser,
               skillIds: r.skillIds,
               availability: r.availability,
               coverage: coverageOfArea(r.zones, area),

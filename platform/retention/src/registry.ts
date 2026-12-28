@@ -1763,9 +1763,8 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   fulfillmentRecord(
     'fulfillment-decision',
     'fulfillment.fulfillment_decisions',
-    // a reason code can say that a technician belongs to the household of the job
-    'CONFIDENTIAL',
-    'Versioned policy decisions of a request, with a technician id and reason codes (append only).',
+    'INTERNAL',
+    'Versioned policy decisions of a request (append only).',
     FULFILLMENT_APPEND_ONLY_REASON,
   ),
   fulfillmentRecord(

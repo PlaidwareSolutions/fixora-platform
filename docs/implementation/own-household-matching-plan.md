@@ -16,7 +16,7 @@
 | D-6 | An assignment made before | stays; a new visit is refused and staff can take the request over | ending it automatically |
 | D-7 | A technician who becomes a party after the assignment | the refused new visit leaves `ASSIGNED_TECHNICIAN_UNAVAILABLE` / `TECHNICIAN_OWN_HOUSEHOLD` in a transaction of its own (the decision pool), once for each assignment; the dispatch list reads it as for a suspension | a new list or state; a scan of all assignments (older ones appear with their next refusal) |
 | D-8 | Moving an agreed visit | the assembly is asked for the availability only and never answers "eligible" in that mode | the household read, which would hold up an agreed visit while it is down |
-| D-9 | Data class | `fulfillment_decisions` is `CONFIDENTIAL`; what an account deletion does to it stays OD-FUL-RET-01 | `INTERNAL` |
+| D-9 | Data class | `fulfillment_decisions` stays `INTERNAL` here: the class is written in the table's comment and a test holds the two equal, so `CONFIDENTIAL` needs a migration. Proposed as a follow-up; what an account deletion does to the rows stays OD-FUL-RET-01 | a change of the registry alone |
 
 ## Tests
 
