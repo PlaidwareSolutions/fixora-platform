@@ -72,6 +72,8 @@ interface Screen {
    * rows here: the browser reports and announces that problem.
    */
   readonly submit?: string;
+  /** A signed-in page of words only: it has no read that could fail. */
+  readonly readsNothing?: true;
   /** The row shows a transient state (loading, empty, refused, an outcome): it must be live (A8). */
   readonly announces?: true;
 }
@@ -164,6 +166,14 @@ const SCREENS: readonly Screen[] = [
     path: () => '/calendar',
     marker: 'main [data-testid="calendar-empty"]',
     announces: true,
+  },
+  {
+    page: '/welcome',
+    state: 'the first step',
+    persona: 'owner',
+    path: () => '/welcome',
+    marker: '[data-testid="tour"][data-step="1"]',
+    readsNothing: true,
   },
   {
     page: '/services',
@@ -635,7 +645,9 @@ test.describe('FIX-HO-020 accessibility baseline of the homeowner screens (no vi
     await failProvider();
     try {
       const paths = new Map([
-        ...SCREENS.filter((s) => s.persona !== 'none').map((s) => [s.page, s.path(w)] as const),
+        ...SCREENS.filter((s) => s.persona !== 'none' && s.readsNothing !== true).map(
+          (s) => [s.page, s.path(w)] as const,
+        ),
         ...SERVICE_PAGES.map(
           (template) =>
             [

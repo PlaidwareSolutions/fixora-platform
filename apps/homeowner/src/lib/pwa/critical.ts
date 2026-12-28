@@ -59,6 +59,7 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [ROUTES.home]: 'read only',
   [ROUTES.services]: 'read only',
   [ROUTES.calendar]: 'read only',
+  [ROUTES.welcome]: 'words to read, nothing typed',
   [ROUTES.support]: 'read only',
   [ROUTES.account]: 'links and single-tap choices, nothing typed',
   [ROUTES.accountRestricted]: 'read only',

@@ -456,3 +456,7 @@ The appearance (system, light or dark) is a choice of the device, not of the per
 # Amendment 2026-12-27: section 5, the calendar route
 
 Add `/calendar`: the open visits the signed-in person booked, in every home, by day, one week at a time, from the same server reads as `/services`. The server lists a request only to the person who made it, so a visit that someone else in the household booked is not shown and the page says so; a read for the whole household is a follow-up (G-HO-CALENDAR-1, `docs/execution/wave-7/founder-decisions-needed.md`). It lists a visit only when the server states its time, in the time zone of the home; a finished visit is on `/history`. While a part was refused or unreadable, no day is said to be free. "Save to my own calendar" hands the browser a calendar file made on the device from what the page already shows; nothing is sent, and the file does not follow a later change of the visit. The page is a read, not a critical workflow, and stores nothing on the device.
+
+# Amendment 2026-12-27: section 5, the welcome route
+
+Add `/welcome`: how the app works, in four short steps with Back, Next and Skip. It is offered by a card on `/home` until the person opens or refuses it once on that device, and stays reachable from `/account`; it is never forced and gates nothing (owner instruction of 2026-12-25; the founder's mobile app opened it by itself). The steps promise only what this app does: no choice of a technician, no phone alert, no reminder. The device keeps one flag without a person in it. The page is not a critical workflow.

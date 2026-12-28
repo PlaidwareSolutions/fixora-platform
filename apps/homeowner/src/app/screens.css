@@ -901,6 +901,75 @@ details.more > summary::after {
 [data-testid='consents'] .notice-head {
   justify-content: flex-start;
 }
+/* the short tour: a picture, a name, a sentence; the way on stays at the same place on every step */
+.tour {
+  max-width: 34rem;
+  margin: 0 auto;
+  text-align: center;
+  touch-action: pan-y pinch-zoom;
+}
+.tour-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.workspace main .tour-head > * {
+  margin: 0;
+}
+.tour-picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: min(100%, 17rem);
+  aspect-ratio: 10 / 9;
+  margin: 1.5rem auto;
+  border: 1px solid var(--card-line);
+  border-radius: 9rem 9rem 2rem 2rem;
+  background: var(--hero);
+  box-shadow: var(--card-shadow);
+}
+.tour-picture .house {
+  right: 5%;
+  width: 90%;
+}
+.tour-picture .row-icon {
+  width: 6rem;
+  height: 6rem;
+  stroke-width: 1.25;
+}
+.tour h1:focus,
+.home > .home-title:focus {
+  outline: none;
+}
+.workspace main .tour > .lead {
+  margin-inline: auto;
+}
+.tour > .actions {
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+.tour > .actions > button {
+  flex: 1 1 10rem;
+}
+.tour-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+.workspace main .tour-offer :is(h2, p) {
+  margin: 0;
+}
+@media (min-width: 64rem) {
+  .home > .tour-offer {
+    grid-column: 1 / -1;
+  }
+}
 /* the calendar: seven days in one row; a dot under a day with a visit */
 .calendar-head {
   display: flex;
