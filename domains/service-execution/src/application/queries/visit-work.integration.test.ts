@@ -39,7 +39,8 @@ describe('G-FUL-002-1: workOfRequests', () => {
       ...all(['CREATED', 'ACCEPTED', 'TECH_REVIEW', 'SCOPE_CONFIRMED', 'SCHEDULED'], 'NOT_STARTED'),
       ...all(['EN_ROUTE', 'ARRIVED'], 'NOT_STARTED'),
       ...all(['IN_PROGRESS', 'SCOPE_CHANGE_PENDING', 'CUSTOMER_APPROVED'], 'STARTED'),
-      ...all(['CUSTOMER_REJECTED', 'COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'], 'STARTED'),
+      CUSTOMER_REJECTED: 'STARTED',
+      ...all(['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'], 'COMPLETED'),
       CANCELLED: 'NOT_KNOWN',
     });
   });

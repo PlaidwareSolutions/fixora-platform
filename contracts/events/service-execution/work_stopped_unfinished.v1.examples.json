@@ -1,0 +1,25 @@
+[
+  {
+    "event_id": "0f6a9a3e-6c2b-4f0e-9b1a-000000005160",
+    "event_type": "fixora.service_execution.work_stopped_unfinished",
+    "event_version": 1,
+    "aggregate_type": "WorkOrder",
+    "aggregate_id": "7a3b5c10-4d2e-4f60-8a1b-000000000031",
+    "occurred_at": "2026-12-28T15:30:00.000Z",
+    "recorded_at": "2026-12-28T15:30:02.120Z",
+    "actor_type": "system",
+    "actor_id": "2f7f4e0c-6f0b-4f7e-9d55-3b7f2f6f5a10",
+    "market_id": null,
+    "correlation_id": "7c1d3e5f-2a4b-4c6d-8e0f-000000006160",
+    "causation_id": null,
+    "payload": {
+      "work_order_id": "7a3b5c10-4d2e-4f60-8a1b-000000000031",
+      "service_request_id": "7a3b5c10-4d2e-4f60-8a1b-000000000001",
+      "assignment_ended_at": "2026-12-28T15:30:00.000Z"
+    },
+    "metadata": {
+      "producer": "service-execution",
+      "schema": "fixora.service_execution.work_stopped_unfinished.v1"
+    }
+  }
+]

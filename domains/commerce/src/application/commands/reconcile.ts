@@ -53,8 +53,9 @@ import { isEverSaidCharged, neverChargedAndLapsed } from './ended-payments.js';
 import { reasonText } from './reason-text.js';
 import {
   closingOfChargeItem,
-  closingOfKeptHold,
+  isLastSignOfEndedCharge,
   isLastSignOfStuckRequest,
+  isUndecidedHold,
 } from './stuck-requests.js';
 import { readReleaseStanding } from './hold-release.js';
 import { type CustomerReferenceRuntime, mayEndUntaken } from './held-asks.js';
@@ -692,6 +693,12 @@ export async function resolveReconciliationItemCommand(
     if (request !== undefined && (await mayStillBePaid(runtime, tx, request, item))) {
       throw notApplicable('CONFIRMATION_WAITING');
     }
+    // G-COM-005-24: the hold of an ended payment was said to be charged, and this item is all that shows it
+    if (await isLastSignOfEndedCharge(runtime, tx, payment, item)) {
+      throw notApplicable('REQUEST_STUCK');
+    }
+    // G-COM-004-1: nobody decided yet what becomes of the hold, and this item is all that says so
+    if (await isUndecidedHold(runtime, tx, payment, item)) throw notApplicable('REQUEST_STUCK');
     let ended: PaymentResult | undefined;
     if (
       request !== undefined &&
@@ -713,9 +720,6 @@ export async function resolveReconciliationItemCommand(
       await runtime.payments.savePayment(tx, ended.change);
       await handOver(runtime, tx, name, ended.transitions, personActor(actor));
     }
-    // G-COM-004-1: the money is still on the card, and this item is all that says so
-    const hold = await closingOfKeptHold(runtime, tx, payment, item);
-    if (hold === 'KEPT') throw notApplicable('REQUEST_STUCK');
     // G-COM-005-9: no payout is set up while the amounts differ, so this item is all that shows it
     if (showsDifference(item) && (await differingCapture(runtime, tx, paymentId)) !== undefined) {
       throw notApplicable('AMOUNT_DIFFERS');
@@ -752,8 +756,6 @@ export async function resolveReconciliationItemCommand(
       reason,
       extra: {
         ...(ended === undefined ? {} : { payment_ended: 'NEVER_SENT_AND_LAPSED' }),
-        // nobody freed this hold: the provider keeps none for longer (ADR-0021)
-        ...(hold === 'PRESUMED_EXPIRED' ? { hold_state: hold } : {}),
         reconciliation_item_id: item.id,
         reconciliation_kind: item.kind,
         operation_id: operationId,

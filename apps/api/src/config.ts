@@ -5,12 +5,21 @@ import {
   defineSection,
   field,
 } from '@fixora/platform-config';
+import { MAX_LEASE_MS } from '@fixora/platform-idempotency';
 import { LOG_LEVELS, type LogLevel } from '@fixora/platform-observability';
 
 import { type CorsPolicy, parseCorsOrigins } from './http/cors.js';
 import type { StreamSettings } from './http/stream.js';
 
 const OWNER = 'FIX-API-001';
+
+/**
+ * The lease of an `exclusive` route's key, in request deadlines (FIX-DIAG-013): the handler observes
+ * the deadline, so only a process that stopped leaves a key to its lease. The request limit is at most the
+ * longest lease divided by it, so `MAX_LEASE_MS` covers every request: Commerce relies on that before it
+ * frees the hold of a job taken back (G-COM-004-1).
+ */
+export const EXCLUSIVE_LEASE_DEADLINES = 2;
 
 /**
  * The `api` configuration category (FIX-API-001, decision D6): the three operational settings of
@@ -35,6 +44,7 @@ export const apiSection = defineSection('api', {
   }),
   API_REQUEST_TIMEOUT_MS: field.integer({
     min: 100,
+    max: MAX_LEASE_MS / EXCLUSIVE_LEASE_DEADLINES,
     description:
       'Upper bound on authenticating, reading the body and handling one request, in milliseconds; a slower request is answered with a timeout',
     owner: OWNER,

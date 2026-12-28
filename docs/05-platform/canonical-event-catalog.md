@@ -264,6 +264,8 @@ Use IDs/object references.
 | `SERVICE_OUTCOME_RECORDED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_CLOSED` | `service-execution` | v1 | Business fact |
 | `WORK_ORDER_CANCELLED` | `service-execution` | v1 | Business fact |
+| `WORK_STOPPED_UNFINISHED` | `service-execution` | v1 | Business fact |
+| `WORK_COMPLETED_IN_ENDED_VISIT` | `service-execution` | v1 | Business fact |
 | `PAYMENT_CREATED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZED` | `commerce` | v1 | Business fact |
 | `PAYMENT_AUTHORIZATION_FAILED` | `commerce` | v1 | Business fact |
@@ -586,3 +588,10 @@ Recorded under ADR-0019 PC-7 (a provider report that joins nothing reaches a per
 Recorded under the owner's decision of 2026-12-24 (`docs/01-business/founder-decisions/owner-decision-2026-12-24-cancelled-job-card-hold.md`), ADR-0023 and `docs/implementation/G-COM-004-1-step-3-plan.md`. The one change to the tables above is its row.
 
 - `PAYMENT_AUTHORIZATION_VOIDED` (owner `commerce`) is registered at version 1: the payment, its work order, the amount that was held and the state `VOIDED`; `CONFIDENTIAL`. It says that a hold was freed and nothing was charged. It carries no fee, reason or provider reference.
+
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (`WORK_STOPPED_UNFINISHED` and `WORK_COMPLETED_IN_ENDED_VISIT` registered)
+
+Recorded under the owner's standing delegation for specification amendments (2026-11-03), under statements 3 and 4 of the founder direction of 2026-12-28 (`docs/implementation/G-FUL-002-1-step-3-plan.md`). The one change to the tables above is these two rows in section 11.
+
+- `WORK_STOPPED_UNFINISHED` (owner `service-execution`) is registered at version 1: the work order, its service request and the instant its assignment ended; `INTERNAL`. Work had started and was not completed. Published once for each work order. It carries no reason, person, price or address.
+- `WORK_COMPLETED_IN_ENDED_VISIT` (owner `service-execution`) is registered at version 1 with the same fields and class. The work was completed in the instant in which its visit was ended, so nobody else is to be sent. Published once for each work order.

@@ -57,22 +57,25 @@ const NOT_RELEASED: ReconciliationKind = 'HOLD_NOT_RELEASED';
 const CANNOT_CHECK: ReconciliationKind = 'SWEEP_ADVANCE_FAILED';
 
 /**
- * Tells a person, under the payment's lock, and never beside another open item of the payment, which already
- * has a person look at it. A hold that stays is told once for each payment: its item cannot be closed while
- * the hold is on the card. A job that cannot be read is told again after its item was closed, because nothing
- * else would say that it still lasts. False when nothing was written.
+ * Tells a person, under the payment's lock. A hold that stays is told once for each payment: its item cannot
+ * be closed until the case is decided. When work may be owed (`owed`) it is told beside any other open item,
+ * because another one says nothing about the work and may be closed. Everything else is told only while no
+ * other item is open, because a person then looks at the payment already. A job that cannot be read is told
+ * again after its item was closed, because nothing else would say that it still lasts. False when nothing was
+ * written.
  */
 async function tellOnce(
   runtime: CommerceRuntime,
   tx: Transaction,
   paymentId: string,
   kind: ReconciliationKind,
+  owed: boolean,
 ): Promise<boolean> {
   const payment = await runtime.payments.lockPayment(tx, paymentId);
   if (payment?.state !== 'AUTHORIZED' && payment?.state !== 'CAPTURE_PENDING') return false;
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-  const again = kind === CANNOT_CHECK;
-  if (items.some((i) => i.status === 'OPEN' || (!again && i.kind === kind))) return false;
+  if (!owed && items.some((item) => item.status === 'OPEN')) return false;
+  if (kind === NOT_RELEASED && items.some((item) => item.kind === kind)) return false;
   const item = await runtime.reconciliation.createReconciliationItem(tx, {
     id: runtime.newId(),
     kind,
@@ -146,8 +149,12 @@ export function createReleaseHoldsSweep(
         failed('release_failed', error);
       }
     };
-    const tell = async (paymentId: string, kind: ReconciliationKind): Promise<void> => {
-      if (await database.transaction((tx) => tellOnce(runtime, tx, paymentId, kind))) {
+    const tell = async (
+      paymentId: string,
+      kind: ReconciliationKind,
+      owed = false,
+    ): Promise<void> => {
+      if (await database.transaction((tx) => tellOnce(runtime, tx, paymentId, kind, owed))) {
         count(`item_${kind.toLowerCase()}`);
       }
     };
@@ -203,7 +210,7 @@ export function createReleaseHoldsSweep(
             if (release.kind !== 'NOT_HELD' && settled) await tell(payment.id, NOT_RELEASED);
           }
         } else if (end !== 'RUNNING' && end !== 'JUST_TAKEN_BACK') {
-          await tell(payment.id, NOT_RELEASED);
+          await tell(payment.id, NOT_RELEASED, end !== 'UNKNOWN');
         }
         failures.delete(payment.id);
       } catch (error) {

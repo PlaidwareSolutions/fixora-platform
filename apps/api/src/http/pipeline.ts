@@ -46,6 +46,7 @@ import {
 import { bodyFingerprint, verifyDelivery } from '@fixora/platform-webhooks';
 import { type JsonValue, isRecord } from '@fixora/shared-types';
 
+import { EXCLUSIVE_LEASE_DEADLINES } from '../config.js';
 import { type ActorResolver, type ResolvedActor, readResolvedActor } from './actor.js';
 import { authenticateRequest } from './authentication.js';
 import { ClientDisconnected, readJsonBody, readRawBody } from './body.js';
@@ -92,12 +93,6 @@ import {
   type StreamSettings,
   runStatusStream,
 } from './stream.js';
-
-/**
- * The lease of an `exclusive` route's key, in request deadlines (FIX-DIAG-013): the handler observes
- * the deadline, so only a process that stopped leaves a key to its lease.
- */
-const EXCLUSIVE_LEASE_DEADLINES = 2;
 
 export interface PipelineSettings {
   readonly bodyLimitBytes: number;

@@ -65,8 +65,10 @@ describe('FIX-HO-013 D-4: the status copy table', () => {
     expect(STATUS_COPY.checking.text).toContain('Do not enter your card again');
   });
 
-  it('AC-3: a decline says nothing was charged, offers a new card and names a person', () => {
-    expect(STATUS_COPY.AUTH_FAILED.text).toContain('Nothing was charged');
+  it('AC-3: a decline says that no charge is recorded, offers a new card and names a person', () => {
+    // not "Nothing was charged": a charge can be reported while the new card is refused (G-COM-005-24)
+    expect(STATUS_COPY.AUTH_FAILED.text).toContain('Fixora has recorded no charge');
+    expect(STATUS_COPY.AUTH_FAILED.text).not.toContain('Nothing was charged');
     expect(STATUS_COPY.AUTH_FAILED.support).toBe(true);
     expect(offerOf(data(view({ state: 'AUTH_FAILED' })))).toBe('retry');
   });

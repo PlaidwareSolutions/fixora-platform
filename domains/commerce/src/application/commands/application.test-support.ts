@@ -46,6 +46,7 @@ import {
   reconciliationRepository,
 } from '../../infrastructure/repositories/records-repositories.js';
 import { assignmentStandingOf } from './assignment-standing.js';
+import { TAKEN_BACK_SETTLES_MS } from './hold-release.js';
 import { COMMERCE_COMMANDS_COUNTER, type CommerceRuntime } from './runtime.js';
 
 /**
@@ -90,6 +91,8 @@ export interface World {
   afterScopeRead?: () => void;
   /** Why the assignment of this request ended; its standing then follows the real rule. */
   readonly assignmentEnds: Map<string, string>;
+  /** When the assignment of a service request ended; long ago when not set. */
+  readonly assignmentEndedAt: Map<string, Date | null>;
   /**
    * FIX-COM-005 D-10: what the stand-in's decision says instead of the truth, per policy (a
    * placeholder version label, or another policy's name); absent, the decision is the active one.
@@ -119,6 +122,7 @@ export function newWorld(): World {
     claims: new Map(),
     failScope: false,
     assignmentEnds: new Map(),
+    assignmentEndedAt: new Map(),
     decisionOverrides: new Map(),
     decisions: [],
     previewFails: false,
@@ -235,10 +239,15 @@ export function composeFor(
         if (parties === undefined || endReason === undefined) {
           return Promise.resolve(parties ?? null);
         }
-        const ended = { endedAt: world.now, endReason };
+        // long enough ago that no request from before it is still running, unless a test says otherwise
+        const endedAt =
+          world.assignmentEndedAt.get(id) ??
+          new Date(world.now.getTime() - TAKEN_BACK_SETTLES_MS - 1);
+        const ended = { endedAt, endReason };
         return Promise.resolve({
           ...parties,
           assignmentStanding: assignmentStandingOf(ended, workCompleted),
+          assignmentEndedAt: endedAt,
         });
       },
     },
@@ -311,6 +320,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
     payerUserId: job.payerUserId,
     payeeOrganizationId: job.payeeOrganizationId,
     assignmentStanding: 'LIVE',
+    assignmentEndedAt: null,
   });
   return job;
 }

@@ -585,7 +585,9 @@ test('AC-3: a decline shows nothing charged, the contact and a new card; the ret
   });
   await page.goto(PAGE);
   await expect(page.getByTestId('payment-status-title')).toHaveText('No card is authorized');
-  await expect(page.getByTestId('payment-status-text')).toContainText('Nothing was charged');
+  await expect(page.getByTestId('payment-status-text')).toContainText(
+    'Fixora has recorded no charge',
+  );
   await expect(page.getByTestId('payment-support')).toHaveAttribute('href', '/support');
   await expect(page.getByTestId('payment-start')).toHaveText('Try again with a card');
   await checkAccessibility();
