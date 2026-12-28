@@ -171,6 +171,8 @@ Carried from earlier registers and relevant here (references only, section 3).
 
 ### OD-W11-09 Incident ownership, support hours and paging (founder register FD-15; owner; possible spend) — **Must ask** (Pre-pilot round, L7)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Support is designed as AI-first, with a person for safety, disputes and financial exceptions in every case. The idea of 2026-12-26 is now a design direction, not a requirement. Supplier, channel, hours, people and wording stay open (C-18, C-19).
+
 **Answered in part 2026-12-26 (a part-owner):** an injury or safety incident alerts staff on the staff screens and opens a case. An AI agent that answers customers first is an idea, not a decision. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** every question below. Nobody is paged by an incident (G-OPS-004-10).
 
 - **Question.** During the pilot, who is the escalation owner for each runbook, in which hours is Fixora supported, who is woken up for what, and through which tool?
