@@ -1162,7 +1162,8 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
       failed.push(job.id);
     }
     const lines = sink.records.filter(
-      (record) => record.message === 'media job failed' && failed.includes(String(record.event_id)),
+      (record) =>
+        record.message === 'media job failed' && failed.some((id) => id === record.event_id),
     );
     expect(lines.map((record) => record.step)).toEqual(['ExtractFrames', 'TranscribeMedia']);
   });
