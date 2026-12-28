@@ -59,6 +59,7 @@ describe('the state table (FIX-HO-008 D7)', () => {
       state: 'MATCHING',
       outcome: 'matching',
       currentAppointmentId: undefined,
+      noAppointment: false,
     });
     expect(readRequest({ id: 'x', state: 'MATCHING' })).toBeUndefined();
     expect(readRequest(null)).toBeUndefined();
@@ -77,6 +78,13 @@ describe('the state table (FIX-HO-008 D7)', () => {
         JSON.stringify(bad),
       ).toBeUndefined();
     }
+    // only an explicit null says that there is no visit; a missing or malformed id says nothing
+    const none = (over: object) =>
+      readRequest({ id: ID, state: 'ASSIGNED', ...over })?.noAppointment;
+    expect(none({ current_appointment_id: null })).toBe(true);
+    expect(none({})).toBe(false);
+    for (const other of [APPT, undefined, '', 'nonsense', 42, { id: APPT }])
+      expect(none({ current_appointment_id: other }), JSON.stringify(other)).toBe(false);
     // an inherited key is not the server's answer
     const inherited = Object.create({ current_appointment_id: APPT }) as Record<string, unknown>;
     inherited.id = ID;
