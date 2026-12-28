@@ -186,13 +186,22 @@ describe('serviceExecutionRoutes', () => {
     // FIX-SVC-006 D-3: the route names `price` only to admit it to the two scope bodies and hand
     // it to the command, which parses it (ADR-0018 M-8): the route never reads a figure itself
     const lines = source.split('\n').filter((line) => /price/i.test(line));
+    // G-SVC-006-1: the two refusals of a price are listed for the four operations, by code only
+    const listed = 'errors: [...COMMAND_ERRORS, ...SCOPE_ERRORS, ...PRICE_ERRORS],';
     expect(lines.map((line) => line.trim())).toEqual([
+      '/** G-SVC-006-1: the two operations that take a price, in both published versions. */',
+      'const PRICE_ERRORS: readonly ErrorDefinition[] = Object.freeze([',
+      "error('SERVICE_MINIMUM_PRICE_NOT_USABLE'),",
+      "error('SERVICE_PRICE_BELOW_MINIMUM'),",
+      listed,
       "// FIX-SVC-006: the technician's price, checked by the command (D-3, D-4)",
       "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
       'price: body.price,',
+      listed,
       "// FIX-SVC-006: the technician's price, checked by the command (D-3, D-4)",
       "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
       'price: body.price,',
+      listed,
       // FIX-TECH-021 D-2: the two priced successors share one handler (absent is null, refused by name)
       "const body = readBody(request.body, ['expected_version', 'work_description', 'price']);",
       'price: body.price ?? null,',

@@ -26,6 +26,7 @@ import {
   toPayoutDto,
 } from './payout-commands.js';
 import { earlierRequestsRefuse } from './payout-start-again.js';
+import { closedItemHoldingPayout } from './refund-unpaid.js';
 import { isStuck } from './payout-stuck.js';
 import { reasonText } from './reason-text.js';
 import {
@@ -73,13 +74,13 @@ export async function repeatRefusal(
   if (await earlierAnswerInConflict(runtime, tx, payout.id)) return 'EARLIER_ANSWER_IN_CONFLICT';
   const { askedByUserId: releasedByUserId } = release;
   // G-COM-005-4 and OD-COM-002-04, for both people, the one who released and the one who repeats:
-  // neither closed a dispute's item or a conflict about this payout. `earlierRequestsRefuse` asks about
+  // neither closed an item about a dispute or a refund that held the payout, or a conflict about it. `earlierRequestsRefuse` asks about
   // a conflict only when there is an earlier request
   const { reconciliation } = runtime;
   for (const userId of [releasedByUserId, repeatedByUserId]) {
     if (
       userId !== undefined &&
-      ((await reconciliation.closedDisputeItem(tx, payout.paymentId, userId)) ||
+      ((await closedItemHoldingPayout(runtime, tx, payout.paymentId, userId)) ||
         (await reconciliation.closedPayoutConflict(tx, payout.id, userId)))
     ) {
       return 'SECOND_PERSON_NEEDED';

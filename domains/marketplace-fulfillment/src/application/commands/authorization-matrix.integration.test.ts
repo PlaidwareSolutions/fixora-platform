@@ -343,6 +343,37 @@ describe('FIX-FUL-005: every command against every actor kind (command layer)', 
       otherwise: 'TypeError',
     },
     {
+      // G-FUL-002-1 step 1: the command itself refuses a person with a tie to the job
+      command: 'endVisitUnderWay',
+      make: async () => {
+        const ctx = await scheduled();
+        await inTx((tx) =>
+          app.commands.markTechnicianEnRoute(tx, {
+            actor: user(ctx.offeredTech.userId),
+            operationId: randomUUID(),
+            appointmentId: ctx.appointmentId ?? '',
+          }),
+        );
+        return ctx;
+      },
+      run: async (ctx, actor) => {
+        const version = (await world.loadRequest(ctx.requestId)).version;
+        return inTx((tx) =>
+          app.commands.endVisitUnderWay(tx, {
+            actor,
+            operationId: op(),
+            requestId: ctx.requestId,
+            expectedVersion: version,
+            nextStep: 'REPLACE',
+            reasonCode: 'CUSTOMER_REQUEST',
+            readWork: () => Promise.resolve([]),
+          }),
+        );
+      },
+      expect: { ...ALL_USERS, requester: NOT_PERMITTED, offeredTech: NOT_PERMITTED },
+      otherwise: 'TypeError',
+    },
+    {
       command: 'withdrawAdmission',
       make: async () => {
         const ctx = await offering();

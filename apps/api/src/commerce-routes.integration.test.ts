@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { createDeclaredPolicies } from '@fixora/domain-trust-risk';
 import { type Money, money } from '@fixora/money';
-import { REQUEST_POOL_SETTINGS } from '@fixora/platform-database';
+import { REQUEST_POOL_SETTINGS, type Transaction } from '@fixora/platform-database';
+import { runWithContext } from '@fixora/platform-observability';
 import {
   type ScriptedPaymentProvider,
   createScriptedPaymentProvider,
@@ -844,5 +845,203 @@ describe('FIX-COM-002 Part 1: the Commerce routes', () => {
     expect(fake.sentInputs('capture').at(-1)).toMatchObject({ amount: money(12_550n, 'USD') });
     expect(statements.some((text) => text.includes('commerce.payments'))).toBe(true);
     expect(statements.filter((text) => /\bservice\./.test(text))).toEqual([]);
+  }, 60_000);
+
+  // FIX-COM-005: the Commerce suites stand in for the other domains; these three run on the real ones
+  test('an approved scope change raises the hold to the new price, and a declined charge is taken at the second try, with the real Service Execution and Trust & Risk', async () => {
+    await activateTestPolicies();
+    const { workOrderId: order, id } = await newPayment(6);
+    expect((await hold(id, 'pi_6')).status).toBe(202);
+    await inState(() => staffPayment(id), 'AUTHORIZED');
+
+    // the work starts, the technician proposes a change with a new price and the homeowner approves
+    const base = `/technician/work-orders/${order}`;
+    const scope = await call(
+      'getCurrentScope',
+      'GET',
+      `/work-orders/${order}/scope`,
+      owner.principal,
+    );
+    const started = await call('startWork', 'POST', `${base}/start`, company.tech.principal, {
+      expected_version: (scope.data as { work_order_version: number }).work_order_version,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    const proposed = await call(
+      'requestScopeChangeV2',
+      'POST',
+      `${base}/scope-changes/v2`,
+      company.tech.principal,
+      {
+        expected_version: (started.data as { work_order: { version: number } }).work_order.version,
+        work_description: 'Clear the line and replace the trap.',
+        price: { total: usd(15_000), lines: [{ kind: 'LABOR', amount: usd(15_000) }] },
+      },
+    );
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
+    const raise = async () =>
+      call('adjustAuthorization', 'POST', `/payments/${id}/adjust-authorization`, owner.principal, {
+        expected_version: (await staffPayment(id)).version,
+      });
+    // proposed and not approved: the real read says so, and the hold is not raised
+    const early = await raise();
+    expect(early.status).toBe(409);
+    expect(early.code).toBe('COMMERCE_APPROVED_PRICE_UNAVAILABLE');
+    expect(fake.scripts.adjustAuthorization.callCount).toBe(0);
+    const change = (
+      (
+        await call(
+          'getCustomerApprovalStatus',
+          'GET',
+          `/work-orders/${order}/approval-status`,
+          owner.principal,
+        )
+      ).data as {
+        pending: { scope_change_id: string; version: number; proposed_scope_version_id: string };
+      }
+    ).pending;
+    const approved = await call(
+      'approveScopeChange',
+      'POST',
+      `/work-orders/${order}/scope-changes/${change.scope_change_id}/approve`,
+      owner.principal,
+      {
+        expected_version: change.version,
+        proposed_scope_version_id: change.proposed_scope_version_id,
+      },
+    );
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    fake.scripts.adjustAuthorization.script(succeed(confirmed('pi_6', 15_000n)));
+    const raised = await raise();
+    expect(raised.status, JSON.stringify(raised.body)).toBe(202);
+    await expect.poll(() => fake.scripts.adjustAuthorization.callCount).toBe(1);
+    expect(fake.sentInputs('adjustAuthorization')).toMatchObject([
+      { amount: money(15_000n, 'USD') },
+    ]);
+    await expect
+      .poll(() =>
+        sql(
+          'SELECT amount_minor::text AS held FROM commerce.payment_authorizations WHERE payment_id = $1 ORDER BY sequence_number',
+          [id],
+        ),
+      )
+      .toEqual([{ held: '12550' }, { held: '15000' }]);
+
+    // the charge of the new price is declined; a person tries it again and it is taken
+    const reason = 'the work is done';
+    fake.scripts.capture.script(
+      succeed({
+        status: 'DECLINED',
+        providerReference: 'pi_6',
+        amount: null,
+        occurredAt: new Date(),
+      } satisfies ProviderAnswer),
+    );
+    const charge = async (operationId: string, path: string) =>
+      call(operationId, 'POST', `/manage/payments/${id}/${path}`, staff.principal, {
+        expected_version: (await staffPayment(id)).version,
+        reason,
+      });
+    const first = await charge('capturePaymentV2', 'capture/v2');
+    expect(first.status, JSON.stringify(first.body)).toBe(202);
+    const items = async () =>
+      (
+        (await call('getPaymentAsStaff', 'GET', `/manage/payments/${id}`, staff.principal))
+          .data as {
+          reconciliation_items: { kind: string; status: string }[];
+        }
+      ).reconciliation_items.map((item) => `${item.kind}:${item.status}`);
+    await expect.poll(items).toEqual(['PROVIDER_DECLINED:OPEN']);
+    fake.scripts.capture.script(succeed(confirmed('pi_6', 15_000n)));
+    const second = await charge('retryDeclinedCapture', 'capture/retry');
+    expect(second.status, JSON.stringify(second.body)).toBe(202);
+    await inState(() => staffPayment(id), 'CAPTURED');
+    expect(await items()).toEqual(['PROVIDER_DECLINED:RESOLVED']);
+    expect(fake.sentInputs('capture').at(-1)).toMatchObject({ amount: money(15_000n, 'USD') });
+  }, 60_000);
+
+  test('a real Trust & Risk block on the company stops its payout, at the evaluation and at the release', async () => {
+    await activateTestPolicies();
+    const paid = await newPayment(7);
+    expect((await hold(paid.id, 'pi_7')).status).toBe(202);
+    await inState(() => staffPayment(paid.id), 'AUTHORIZED');
+    fake.scripts.capture.script(succeed(confirmed('pi_7')));
+    await call(
+      'capturePaymentV2',
+      'POST',
+      `/manage/payments/${paid.id}/capture/v2`,
+      staff.principal,
+      { expected_version: (await staffPayment(paid.id)).version, reason: 'the work is done' },
+    );
+    await inState(() => staffPayment(paid.id), 'CAPTURED');
+    // the job reads the fee of every capture that has no payout yet, whatever was captured before
+    fake.scripts.getPaymentStatus.script(
+      ...Array.from({ length: 8 }, () =>
+        succeed({
+          found: true,
+          subject: 'CAPTURE',
+          status: 'SUCCEEDED',
+          providerReference: 'pi_7',
+          amount: money(12_550n, 'USD'),
+          occurredAt: new Date(),
+          processingFee: money(300n, 'USD'),
+        }),
+      ),
+    );
+    const payoutId = await createPayoutOf(a(), {
+      paymentId: paid.id,
+      workOrderId: paid.workOrderId,
+    });
+    const actor = { type: 'user' as const, id: staff.userId };
+    const risk = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
+      runWithContext({ correlation_id: randomUUID(), request_id: randomUUID() }, () =>
+        a().database.transaction(work),
+      );
+    const block = () =>
+      risk((tx) =>
+        a().risk.commands.createEligibilityBlock(tx, {
+          subject: { type: 'contractor', id: company.id },
+          reasonCode: 'MANUAL_STAFF_BLOCK',
+          reason: 'blocked by staff for this test',
+          operationId: randomUUID(),
+          actor,
+        }),
+      );
+    const act = async (step: 'evaluate' | 'release') =>
+      call(
+        step === 'evaluate' ? 'evaluatePayoutEligibility' : 'releasePayout',
+        'POST',
+        `/manage/payouts/${payoutId}/${step}`,
+        staff.principal,
+        {
+          expected_version: (await staffPayout(payoutId)).version,
+          ...(step === 'release' ? { reason: 'the work is done' } : {}),
+        },
+      );
+    const sent = fake.scripts.createPayout.callCount;
+
+    const first = await block();
+    const refused = await act('evaluate');
+    expect(refused.status, JSON.stringify(refused.body)).toBe(200);
+    expect(refused.data).toMatchObject({
+      eligibility: { eligible: false, reasons: ['RISK_HOLD_ACTIVE'] },
+    });
+    expect(await staffPayout(payoutId)).toMatchObject({ state: 'NOT_ELIGIBLE' });
+    await risk((tx) =>
+      a().risk.commands.clearEligibilityBlock(tx, {
+        blockId: first.block.id,
+        reasonCode: 'MANUAL_STAFF_CLEAR',
+        operationId: randomUUID(),
+        actor,
+      }),
+    );
+    expect((await act('evaluate')).status).toBe(200);
+    expect(await staffPayout(payoutId)).toMatchObject({ state: 'HOLD' });
+
+    await block();
+    const stopped = await act('release');
+    expect(stopped.status).toBe(409);
+    expect(stopped.code).toBe('COMMERCE_PAYOUT_NOT_ELIGIBLE');
+    expect(await staffPayout(payoutId)).toMatchObject({ state: 'HOLD' });
+    expect(fake.scripts.createPayout.callCount).toBe(sent);
   }, 60_000);
 });

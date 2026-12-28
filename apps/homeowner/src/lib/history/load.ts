@@ -6,8 +6,8 @@ import { type HistoryEntry, parseHistoryPage } from './read';
 /**
  * The history screen's read (FIX-HO-015 plan D-11): the only caller of `listServiceHistory`, pinned
  * by the source scan. The property is read for its time zone (the instants are shown in it,
- * FIX-HO-003 D5) and, at the same time, the history from its first page up to `pages` pages, following `next_after`,
- * on every load: "Show older work" raises `pages`, a new load key, so every page shown is read
+ * FIX-HO-003 D5) and, at the same time, the history from its first page up to `pages` pages,
+ * following `next_after`, on every load: "Show older work" raises `pages`, a new load key, so every page shown is read
  * afresh. This read stores nothing; FIX-HO-019 keeps the text the screen showed (`lib/offline/kept-reads.ts`, OD-W7-20 A).
  */
 export type HistoryView =

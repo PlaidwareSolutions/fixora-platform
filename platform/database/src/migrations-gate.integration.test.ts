@@ -573,8 +573,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         [ids.scope, ids.workOrder, ids.technician],
       );
       const snapshot = async () => ({
+        // `work_start` (migration 0164) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],
         ),
         scope_versions: await ta().rows(
@@ -593,6 +594,11 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      expect(
+        await ta().rows('SELECT work_start FROM service.work_orders WHERE id = $1', [
+          ids.workOrder,
+        ]),
+      ).toEqual([{ work_start: 'NOT_STARTED' }]);
       // the commerce schema is created empty: nothing is backfilled from Service Execution
       expect(
         await ta().rows<{ tables: string; rows: string }>(
@@ -611,7 +617,8 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
         // G-COM-005-2 (migration 0149): the sweep's failed attempts on a kept dispute make 27
         // G-COM-005-9 (migration 0153): the repeats of a payout release make 28
         // G-COM-005-5 (migration 0161): the staff checks of a payment's disputes make 29
-      ).toEqual([{ tables: '29', rows: '0' }]);
+        // G-COM-002-31 (migration 0162): the failures in a row of a scheduled check make 30
+      ).toEqual([{ tables: '30', rows: '0' }]);
       await db().awaitMigrations({ waitMs: 0 });
     } finally {
       await rm(scratch, { recursive: true, force: true });
@@ -686,8 +693,9 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       ];
       for (const [sql, params] of statements) await ta().rows(sql, params);
       const snapshot = async () => ({
+        // `work_start` (migration 0164) is new to the row: its value is checked after the upgrade
         work_orders: await ta().rows(
-          'SELECT to_jsonb(t) AS row FROM service.work_orders t WHERE id = $1',
+          "SELECT to_jsonb(t) - 'work_start' AS row FROM service.work_orders t WHERE id = $1",
           [ids.workOrder],
         ),
         scope_versions: await ta().rows(
@@ -718,6 +726,11 @@ describe('FIX-DEP-007 migration gate against a real PostgreSQL', () => {
       expect(plan.pending).toEqual([]);
       expect(plan.applied).toEqual([]);
       expect(await snapshot()).toEqual(stored);
+      expect(
+        await ta().rows('SELECT work_start FROM service.work_orders WHERE id = $1', [
+          ids.workOrder,
+        ]),
+      ).toEqual([{ work_start: 'STARTED' }]);
       // the engagement schema is created empty: nothing is projected or backfilled from Identity
       // (nine tables since FIX-ENG-004's engagement.erasure_intents; ten since FIX-ENG-006's
       // engagement.email_send_claims; eleven since FIX-ENG-007's engagement.promotional_sends;

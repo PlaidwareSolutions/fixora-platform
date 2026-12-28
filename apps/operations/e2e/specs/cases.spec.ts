@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect } from '@playwright/test';
 
+import { expectAccessible } from '../baseline-checks';
 import { CASE_AGENT_ME, CASE_ID, CaseStub, OTHER_ID, ADMIN_ID, AGENT_ID } from '../case-stub';
 import { expectConsoleErrors, signInWithEmailCode, stub, test } from '../fixtures';
 
@@ -274,6 +275,28 @@ test('a queue row links to its case workspace', async ({ page }) => {
   );
 });
 
+test('a case about an incident says so under its title until it is resolved (G-OPS-004-10)', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  cs.caseKind = 'SAFETY';
+  cs.subjectType = 'INCIDENT';
+  await enter(page, cs);
+  await expect(page.getByTestId('urgent-mark')).toHaveText('Urgent: incident');
+  await expect(page.getByTestId('incident-no-access')).toContainText('no message is sent.');
+  // the form and the mark the sentence names are on the same page
+  await expect(page.getByRole('heading', { name: 'Assign to a staff member' })).toBeVisible();
+  await expect(page.locator('#assign-staff option', { hasText: 'platform_admin' })).not.toHaveCount(
+    0,
+  );
+  await expectAccessible(page, 'a case about an incident');
+  cs.state = 'RESOLVED';
+  await page.reload();
+  await expect(page.getByTestId('case-state')).toHaveText('Resolved');
+  await expect(page.getByTestId('urgent-mark')).toHaveCount(0);
+  await expect(page.getByTestId('incident-no-access')).toHaveCount(0);
+});
+
 test('a confirmation started before a re-read that changed the case is dropped, never sent (review M-1)', async ({
   page,
 }) => {
@@ -333,4 +356,68 @@ test('the case shows the server’s measure of its age and reads it again with t
   await expect(age.getByTestId('case-age')).toHaveText('3 days');
   await expect(age.getByTestId('case-age-measured')).toHaveText('4 Dec 2026, 09:00 UTC');
   expect(cs.violations).toEqual([]);
+});
+
+test('a note whose answer cannot be read is not called refused; sent again after a Refresh it is added once', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  const answer = cs.handler;
+  let lose = true;
+  // the server writes the note, and its answer arrives without its content
+  cs.handler = (request) => {
+    const given = answer(request);
+    if (request.method !== 'POST' || !lose) return given;
+    lose = false;
+    return { status: 200, body: {} };
+  };
+  await enter(page, cs);
+  const field = panel(page, 'note').getByLabel('Note (staff only)');
+  await field.fill('Written once.');
+  await confirm(page, 'note', 'Add an internal note');
+  const notice = page.locator('[data-refusal="unconfirmed"]');
+  await expect(notice).toContainText('its result is not known');
+  await expect(notice).not.toContainText('refused');
+  await expect(notice.getByTestId('support-reference')).toBeVisible();
+  await expect(field).toHaveValue('Written once.');
+  await expect(notice).toContainText('read the record again first');
+  await axe(page);
+
+  // read again, the case shows the note and has another version; the note is confirmed all the same
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('notes')).toContainText('Written once.');
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.getByText('nothing was applied twice')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  expect(posts(cs)).toHaveLength(2);
+  expect(new Set(posts(cs).map((r) => r.key)).size).toBe(1);
+  expect(cs.notes).toHaveLength(1);
+  expect(cs.violations).toEqual([]);
+});
+
+test('a note that never arrived is refused after the case moved on, and can then be sent afresh', async ({
+  page,
+}) => {
+  expectConsoleErrors(/Failed to load resource/);
+  const cs = new CaseStub();
+  const answer = cs.handler;
+  let lose = true;
+  cs.handler = (request) => {
+    if (request.method !== 'POST' || !lose) return answer(request);
+    // nothing of it reaches the case, which somebody else changes meanwhile
+    lose = false;
+    cs.version += 1;
+    return { status: 200, body: {} };
+  };
+  await enter(page, cs);
+  await panel(page, 'note').getByLabel('Note (staff only)').fill('Sent afresh.');
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.locator('[data-refusal="unconfirmed"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.locator('[data-refusal="conflict"]')).toBeVisible();
+  expect(cs.notes).toHaveLength(0);
+  await confirm(page, 'note', 'Add an internal note');
+  await expect(page.getByTestId('notes')).toContainText('Sent afresh.');
+  expect(cs.notes).toHaveLength(1);
 });

@@ -265,6 +265,74 @@ test.describe('the partners screen (FIX-MGMT-009)', () => {
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
 
+  test('an endpoint whose answer is lost and that is confirmed again after a new read is registered once', async ({
+    page,
+  }) => {
+    const es = new EcosystemStub();
+    const answer = es.handler;
+    let lose = true;
+    es.handler = (request) => {
+      const given = answer(request);
+      if (request.method !== 'POST' || !lose) return given;
+      lose = false;
+      return { status: 200, body: {} };
+    };
+    await enter(page, es);
+    await ready(page);
+    const id = `register-endpoint-${INTEGRATION_ID}`;
+    await page.getByLabel('Endpoint address for Scripted webhook').fill('https://hooks.example/in');
+    await review(page, id);
+    await panel(page, id)
+      .getByRole('button', { name: /^Confirm: / })
+      .click();
+    await expect(page.locator('[data-refusal="unconfirmed"]')).toContainText(
+      'read the record again first',
+    );
+    await page.getByRole('button', { name: 'Refresh the partners' }).click();
+    await expect(page.locator('[data-endpoint]')).toHaveCount(1);
+    await run(page, id, 'nothing was applied twice');
+    expect(posts(es)).toHaveLength(2);
+    expect(new Set(posts(es).map((r) => r.key)).size).toBe(1);
+    expect(es.integration().endpoints).toHaveLength(1);
+  });
+
+  test('an entitlement whose try had no answer and arrived late: the refusal says that the earlier try may have written it', async ({
+    page,
+  }) => {
+    const es = new EcosystemStub();
+    const answer = es.handler;
+    // the first try is on its way while the page reads again, and is carried out before the second
+    let late: (() => unknown) | undefined;
+    es.handler = (request) => {
+      if (request.method !== 'POST') return answer(request);
+      if (late === undefined) {
+        late = () => answer(request);
+        return { status: 200, body: {} };
+      }
+      late();
+      return answer(request);
+    };
+    expectConsoleErrors(/409/);
+    await enter(page, es);
+    await ready(page);
+    const id = `grant-${PARTNER_ID}`;
+    await page.getByLabel('Entitlement to grant to Scripted partner').selectOption('WEBHOOK_TEST');
+    await page.getByLabel('Reason code for the grant to Scripted partner').fill('TEST_DELIVERIES');
+    const confirm = async () => {
+      await review(page, id);
+      await panel(page, id)
+        .getByRole('button', { name: /^Confirm: / })
+        .click();
+    };
+    await confirm();
+    await expect(page.locator('[data-refusal="unconfirmed"]')).toBeVisible();
+    await confirm();
+    await expect(page.locator('[data-refusal="write_conflict"]')).toContainText(
+      'An earlier try had no clear answer and may have written it.',
+    );
+    expect(posts(es)).toHaveLength(2);
+  });
+
   test('two endpoints on one host are told apart wherever one is chosen or retired (review M-1)', async ({
     page,
   }) => {

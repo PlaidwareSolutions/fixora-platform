@@ -53,6 +53,8 @@ test('every row opens its real page, and signing out ends the session', async ({
     ['Passkeys', /\/account\/passkeys$/],
     ['Privacy', /\/account\/privacy$/],
     ['Maintenance', /\/maintenance$/],
+    ['Calendar', /\/calendar$/],
+    ['How Fixora works', /\/welcome$/],
     ['Support', /\/support$/],
   ] as const) {
     await page.goto('/account');
@@ -156,7 +158,7 @@ test('in high contrast the chosen appearance and the header icons can be seen', 
     expect(labels[2]).not.toBe(labels[0]);
     await page.goto('/support');
     for (const name of ['Notifications', 'Open account']) {
-      const icon = await page.getByRole('link', { name }).evaluate((link) => {
+      const icon = await page.getByRole('link', { name, exact: true }).evaluate((link) => {
         const paint = getComputedStyle(link, '::before').backgroundColor;
         return { paint, behind: getComputedStyle(link).backgroundColor };
       });

@@ -887,6 +887,42 @@ describe('FIX-SUP-002 Supply routes through the API', () => {
     expect(JSON.stringify(a().sink.records)).not.toContain(key);
   });
 
+  test('a credential document asked for again: the same key is the same record and link, a new key is a second record', async () => {
+    const c = await company();
+    const slot = await invitedSlot(c);
+    const submitted = await post(
+      c.admin,
+      'submitTechnicianCredential',
+      `/technicians/${slot.id}/credentials`,
+      {
+        credential_code: 'FIXTURE_LICENSE',
+        kind: 'LICENSE',
+        expires_at: '2030-01-01T00:00:00Z',
+        license: { license_number: '1', issuing_authority: 'A', jurisdiction: 'US-TX' },
+      },
+    );
+    const credentialId = submitted.data.id as string;
+    const ask = (key: string) =>
+      a().call({
+        operationId: 'requestCredentialEvidenceUpload',
+        method: 'POST',
+        path: `/api/v1/credentials/${credentialId}/evidence-uploads`,
+        principal: c.admin.principal,
+        key,
+        body: { content_type: 'application/pdf', size_bytes: 100 },
+      });
+    const records = () =>
+      sql('SELECT id FROM supply.evidence_objects WHERE owner_entity_id = $1', [credentialId]);
+    const key = `key-${randomUUID()}`;
+    const first = await ask(key);
+    const again = await ask(key);
+    expect([first.status, again.status]).toEqual([201, 201]);
+    expect(again.data).toEqual(first.data);
+    expect(await records()).toHaveLength(1);
+    await ask(`key-${randomUUID()}`);
+    expect(await records()).toHaveLength(2);
+  });
+
   test('an HTTP retry with the same Idempotency-Key replays the stored answer and creates nothing', async () => {
     const c = await company();
     const key = `key-${randomUUID()}`;

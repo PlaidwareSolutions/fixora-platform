@@ -23,7 +23,10 @@ export const ELIGIBILITY_OUTCOMES = Object.freeze([
 ] as const);
 export type EligibilityOutcome = (typeof ELIGIBILITY_OUTCOMES)[number];
 
-/** The blocks of invariant 4: credential, insurance, policy, trade, zone, availability. */
+/**
+ * The blocks of invariant 4: credential, insurance, policy, trade, zone, availability; and own household
+ * ("independent" as in OD-SVC-003-04): the technician asked for the job or belongs to the household of its home.
+ */
 export const ELIGIBILITY_BLOCKS = Object.freeze([
   'CREDENTIAL',
   'INSURANCE',
@@ -31,8 +34,21 @@ export const ELIGIBILITY_BLOCKS = Object.freeze([
   'TRADE',
   'ZONE',
   'AVAILABILITY',
+  'OWN_HOUSEHOLD',
 ] as const);
 export type EligibilityBlock = (typeof ELIGIBILITY_BLOCKS)[number];
+
+/**
+ * The finding as a technician may be told it: the own-household block is named as the general policy
+ * block, so a refusal says nothing about who asked for the job or where it is.
+ */
+export function findingForTechnician(finding: EligibilityFinding): EligibilityFinding {
+  // read with doubt, as `outcomeOf` does: a malformed finding passes through and stays undetermined
+  const blocks: readonly unknown[] = Array.isArray(finding.blocks) ? finding.blocks : [];
+  if (!blocks.includes('OWN_HOUSEHOLD')) return finding;
+  const told = new Set(finding.blocks.filter((block) => block !== 'OWN_HOUSEHOLD'));
+  return Object.freeze({ ...finding, blocks: Object.freeze([...told.add('POLICY')]) });
+}
 
 /** One technician's eligibility for one request, evaluated by the application layer. */
 export interface EligibilityFinding {

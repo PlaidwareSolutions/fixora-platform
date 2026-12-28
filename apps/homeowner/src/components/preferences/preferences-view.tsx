@@ -33,6 +33,7 @@ export type PreferenceNotice =
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused' }
   | { readonly kind: 'unreadable_answer' }
+  | { readonly kind: 'unconfirmed' }
   /** Review MINOR-3: the confirm state for this choice closed because a read changed it. */
   | { readonly kind: 'confirm_closed'; readonly key: string }
   | undefined;
@@ -48,6 +49,8 @@ export function preferenceNoticeWords(notice: PreferenceNotice): string {
       return CHANGE_COPY.refused;
     case 'unreadable_answer':
       return CHANGE_COPY.unreadable;
+    case 'unconfirmed':
+      return CHANGE_COPY.unconfirmed;
     case 'confirm_closed':
       return CHANGE_COPY.confirmClosed;
   }
@@ -164,19 +167,21 @@ export function ChoiceView({
       data-enabled={choice.enabled ? 'true' : 'false'}
       data-can-enable={choice.canEnable ? 'true' : 'false'}
     >
-      <div className="notice-head">
-        <h3 id={choiceHeadingId(key)} tabIndex={-1}>
-          {name}
-        </h3>
-        <p
-          className="chip"
-          data-tone={choice.enabled ? 'good' : undefined}
-          data-testid="preference-state"
-        >
-          {choice.enabled ? PREFERENCE_WORDS.on : PREFERENCE_WORDS.off}
-        </p>
+      <div className="choice-text">
+        <div className="notice-head">
+          <h3 id={choiceHeadingId(key)} tabIndex={-1}>
+            {name}
+          </h3>
+          <p
+            className="chip"
+            data-tone={choice.enabled ? 'good' : undefined}
+            data-testid="preference-state"
+          >
+            {choice.enabled ? PREFERENCE_WORDS.on : PREFERENCE_WORDS.off}
+          </p>
+        </div>
+        {note === undefined ? null : <p className="help">{note}</p>}
       </div>
-      {note === undefined ? null : <p className="help">{note}</p>}
       {offered === undefined ? (
         <p className="help" data-testid="preference-not-now">
           {PREFERENCE_WORDS.notNow}

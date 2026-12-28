@@ -94,7 +94,10 @@ test('AC-01, AC-07, AC-12: an address in the open zone is saved, access arrives,
   // AC-10: nothing the screens reported carries the address, the ZIP or an identifier
   for (const text of reports) {
     expect(text).not.toContain(FIXTURE_ADDRESS.line1);
-    expect(text).not.toContain(FIXTURE_ZIPS.open[0]);
+    // a random id can hold the same digits by chance, so ids are taken out first
+    expect(
+      text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>'),
+    ).not.toContain(FIXTURE_ZIPS.open[0]);
     expect(text).not.toContain('FX-100');
     expect(text).not.toContain('SN-200');
   }

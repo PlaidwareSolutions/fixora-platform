@@ -62,12 +62,20 @@ describe('FIX-HO-005 source scans', () => {
   it('nothing is logged, stored in the browser, or kept in a cookie', () => {
     for (const file of files) {
       expect(
-        /console\.|localStorage|sessionStorage|indexedDB|document\.cookie|caches\b|URL\.createObjectURL/.test(
+        /console\.|localStorage|sessionStorage|indexedDB|document\.cookie|caches\b/.test(
           code(file),
         ),
         file,
       ).toBe(false);
     }
+  });
+
+  it('only the preview module makes an address of a file in memory, and it drops every one', () => {
+    const makers = files.filter((file) => code(file).includes('createObjectURL'));
+    expect(makers.map((file) => file.slice(SRC.length))).toEqual(['/lib/capture/preview.ts']);
+    const preview = code(makers[0] ?? '');
+    expect(preview.match(/createObjectURL/g)).toHaveLength(1);
+    expect(preview.match(/revokeObjectURL/g)).toHaveLength(1);
   });
 
   it('no module puts a link, a key or a file name into a report', () => {

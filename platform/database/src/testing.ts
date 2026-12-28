@@ -44,6 +44,7 @@ const QUALIFIED_FUNCTION =
  */
 export const BUNDLED_MIGRATION_TABLES: readonly string[] = Object.freeze([
   'commerce.aggregate_operations',
+  'commerce.check_failures',
   'commerce.customer_payment_profile_references',
   'commerce.customer_reference_intents',
   'commerce.dispute_checks',
@@ -451,6 +452,7 @@ export const BUNDLED_MIGRATION_FUNCTIONS: readonly string[] = Object.freeze([
   'service.scope_version_prices_sum_check()',
   'service.scope_version_prices_version_open()',
   'service.work_orders_guard()',
+  'service.work_orders_keep_work_start()',
   'supply.credentials_guard()',
   'supply.evidence_objects_guard()',
   'supply.reference_reject_delete()',

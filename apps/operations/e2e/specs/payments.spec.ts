@@ -661,7 +661,7 @@ for (const [name, readAgain] of READ_AGAIN) {
     ps.loseAnswers = 3;
     await enter(page, ps, paymentPath(1));
     await askRefund(page);
-    await expect(refusal(page)).toContainText('its result is not known');
+    await expect(refusal(page)).toContainText('it may have been made');
     const reads = ps.requestsTo(/^GET .*\/payments\/[^/]+$/).length;
     await readAgain(page);
     await expect
@@ -1312,7 +1312,7 @@ test('a release that was made while its answer was lost is found again, and made
   await enter(page, ps, payoutPath(1));
   await giveReason(page, 'payout-release');
   await confirm(page, 'payout-release');
-  await expect(refusal(page)).toContainText('its result is not known');
+  await expect(refusal(page)).toContainText('it may have been sent');
   // the panel was replaced: the focus is on the notice, not lost
   await expect(page.locator('div:focus > [data-refusal]')).toBeVisible();
   await confirm(page, 'payout-ask-again');

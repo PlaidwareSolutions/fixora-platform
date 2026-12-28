@@ -421,6 +421,22 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
       expect(await statusOf(first.paymentId, first.refundId)).toBe('REQUESTED');
     });
 
+    test('the same, but the new one was tried and not taken: it is closed, for it may never be sent', async () => {
+      const first = await rejected();
+      const second = await retried(first);
+      fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
+      await app.providerCalls.advance(second.ask);
+      await report(first, 'CONFIRMED');
+      expect(await app.providerCalls.advance(second.ask)).toMatchObject({ resolved: true });
+      expect(fake.scripts.refund.callCount).toBe(2);
+      // G-COM-002-29, not solved: 50 was paid, and the closed 50 counts as well, for good
+      await closeItems(first.paymentId);
+      expect((await appRejection(askRefund(first, usd(2_551n)))).details).toMatchObject({
+        rule: 'REFUND_EXCEEDS_REFUNDABLE',
+      });
+      await expect(askRefund(first, usd(2_549n))).resolves.toBeDefined();
+    });
+
     test('rejected at a second attempt: the first one may have paid, so it is not proven', async () => {
       const of = await askRefund(await captured());
       fake.scripts.refund.script(scriptedFailure(PROVIDER_UNAVAILABLE, 'refund'));
@@ -1006,6 +1022,24 @@ describe('FIX-COM-005: a declined refund may be sent again', () => {
         [second.ask.operationId],
       );
       expect(told.map((item) => item.status)).toEqual(['OPEN']);
+    });
+
+    test('the second one withdrawn, or being withdrawn: the first, reported as paid, is not sent again either', async () => {
+      for (let round = 0; round < ROUNDS; round += 1) {
+        const { first, second } = await stopped();
+        const calls = fake.scripts.refund.callCount;
+        const { version } = await paymentOf(first.paymentId);
+        const [withdrawn, again] = await Promise.allSettled([
+          withdraw(second, { version }),
+          retry(first, { version }),
+        ]);
+        expect([withdrawn.status, again.status]).toEqual(['fulfilled', 'rejected']);
+        expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+        // nor after a person closed what is still open about it
+        await closeItems(first.paymentId, OTHER_STAFF);
+        expect(await refused(first)).toEqual(precondition('REFUND_REPORTED_PAID'));
+        expect(fake.scripts.refund.callCount).toBe(calls);
+      }
     });
 
     test('never by the payer or a member of the company, never without a reason or on an old version', async () => {

@@ -1,5 +1,6 @@
-import type { FactResponse, PropertyResponse } from '@fixora/api-client';
+import type { FactResponse, PropertyResponse, PropertyTwinResponse } from '@fixora/api-client';
 
+import { currentSystemCategory } from '../onboarding-property/equipment';
 import { categoryLabel } from './fact-detail';
 import { presentFact } from './provenance';
 
@@ -57,6 +58,11 @@ export function pickerItems(properties: readonly PropertyResponse[]): readonly P
   }));
 }
 
+/** The homes a new diagnosis can be about: the server refuses one for an archived home. */
+export function openHomes(properties: readonly PropertyResponse[]): readonly PropertyResponse[] {
+  return properties.filter((property) => property.status !== 'ARCHIVED');
+}
+
 export type DashboardChoice =
   | { readonly kind: 'empty' }
   | { readonly kind: 'twin'; readonly propertyId: string }
@@ -110,9 +116,9 @@ export interface FactGroup {
   readonly facts: readonly FactResponse[];
 }
 
-/** The twin's current facts grouped by what they are about, headings from the server's own names. */
+/** The twin's current facts grouped by what they are about, headings by the current category. */
 export function groupFacts(twin: {
-  readonly systems: readonly { readonly system_id: string; readonly category_key: string }[];
+  readonly systems: PropertyTwinResponse['systems'];
   readonly equipment: readonly { readonly equipment_id: string; readonly category_key: string }[];
   readonly facts: readonly FactResponse[];
 }): readonly FactGroup[] {
@@ -124,7 +130,10 @@ export function groupFacts(twin: {
       (fact) => fact.subject.system_id === system.system_id && fact.subject.type === 'system',
     );
     if (facts.length > 0)
-      groups.push({ heading: `System: ${categoryLabel(system.category_key)}`, facts });
+      groups.push({
+        heading: `System: ${categoryLabel(currentSystemCategory(twin, system.system_id))}`,
+        facts,
+      });
   }
   for (const item of twin.equipment) {
     const facts = twin.facts.filter((fact) => fact.subject.equipment_id === item.equipment_id);

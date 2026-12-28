@@ -35,6 +35,7 @@ import {
   submitDiagnosticCase,
 } from '../application/commands/case-commands.js';
 import type { Command } from '../application/commands/command-types.js';
+import { answeringRepository } from '../application/commands/safety-answers.js';
 import {
   type AbandonMediaUploadInput,
   type ConfirmMediaUploadInput,
@@ -167,6 +168,7 @@ import {
   getDiagnosticEvidence,
   getIntakeQuestions,
   getPreliminaryResult,
+  getSafetyAnswers,
   getTechnicianBriefMedia,
   getTechnicianDiagnosticBrief,
   CASE_STATE_AGE,
@@ -186,6 +188,10 @@ import {
   DOMAIN,
 } from '../application/commands/runtime.js';
 import { type MediaConsentPort, isMediaConsentPort } from '../application/ports/media-consent.js';
+import {
+  type PropertyAccessPort,
+  isPropertyAccessPort,
+} from '../application/ports/property-access.js';
 import { type TradeCatalogPort, isTradeCatalogPort } from '../application/ports/trade-catalog.js';
 import type { RetentionHoldPort } from '../application/ports/retention-hold.js';
 import { type SafetyPolicyPort, isSafetyPolicyPort } from '../application/ports/safety-policy.js';
@@ -275,6 +281,11 @@ export {
   type DiagnosisBookingReader,
   createDiagnosisBookingReader,
 } from '../application/queries/booking-facts.js';
+export {
+  type PropertyAccessPort,
+  type StaticPropertyAccess,
+  createStaticPropertyAccess,
+} from '../application/ports/property-access.js';
 export {
   type TradeCatalogPort,
   type StaticTradeCatalog,
@@ -498,6 +509,11 @@ export interface DiagnosisApplicationOptions {
    * a trade does not read it.
    */
   readonly tradeCatalog?: TradeCatalogPort;
+  /**
+   * The homes a reviewer may access, read by every command that starts or decides a review. Absent, each
+   * of them is refused `AUTH_AUTHORIZER_UNAVAILABLE` (fail closed).
+   */
+  readonly propertyAccess?: PropertyAccessPort;
   readonly objectStore?: ObjectStore;
   /**
    * Whether a technician may be shown the homeowner's captured media (FIX-TECH-006, OD-W4-15).
@@ -603,6 +619,10 @@ export interface DiagnosisApplication {
     readonly getDiagnosticEvidence: (
       input: Parameters<typeof getDiagnosticEvidence>[2],
     ) => ReturnType<typeof getDiagnosticEvidence>;
+    /** G-HO-004-1: the safety questions of a case under review and what was answered; audited. */
+    readonly getSafetyAnswers: (
+      input: Parameters<typeof getSafetyAnswers>[1],
+    ) => ReturnType<typeof getSafetyAnswers>;
     readonly getAITrace: (caseId: string) => ReturnType<typeof getAITrace>;
     readonly listHumanReviewQueue: (limit?: number) => ReturnType<typeof listHumanReviewQueue>;
     readonly getTechnicianDiagnosticBrief: (
@@ -661,6 +681,9 @@ export function createDiagnosisApplication(
   }
   if (options.tradeCatalog !== undefined && !isTradeCatalogPort(options.tradeCatalog)) {
     throw new TypeError(`${owner}: tradeCatalog must be a TradeCatalogPort`);
+  }
+  if (options.propertyAccess !== undefined && !isPropertyAccessPort(options.propertyAccess)) {
+    throw new TypeError(`${owner}: propertyAccess must be a PropertyAccessPort`);
   }
   if (
     options.environment !== undefined &&
@@ -725,12 +748,18 @@ export function createDiagnosisApplication(
     assertReleaseStatusWording(governance.statusWording);
     assertReleaseResultWording(governance.resultWording);
   }
+  // every reader of a safety check goes through this one, so no answer is overlooked by any of them
+  const safetyQuestions = Object.freeze({
+    questions: intakeQuestions.questions,
+    confirmationKeys: Object.freeze([captureWording.people_in_frame.confirmation_key]),
+  });
+  const app = answeringRepository(applicationRepository, safetyQuestions);
   const transitions = createTransitionService({
     cases: diagnosticCaseRepository,
     analyses: analysisRepository,
     reviews: humanReviewRepository,
     settings: governance.settings,
-    safetyChecks: applicationRepository,
+    safetyChecks: app,
     telemetry,
   });
   const runtime: DiagnosisRuntime = Object.freeze({
@@ -745,10 +774,13 @@ export function createDiagnosisApplication(
     providerCalls: aiProviderCallRepository,
     environment: options.environment,
     rolloutStaffGrants: options.rolloutStaffGrants,
-    app: applicationRepository,
+    app,
+    intakeQuestions,
+    safetyQuestions,
     consent: options.consent,
     safety: options.safety,
     tradeCatalog: options.tradeCatalog,
+    propertyAccess: options.propertyAccess,
     store: options.objectStore,
     mediaLimits: governance.mediaLimits,
     release: options.release === true,
@@ -835,6 +867,8 @@ export function createDiagnosisApplication(
       getPreliminaryResult: (caseId: string) => getPreliminaryResult(deps, caseId),
       getDiagnosticEvidence: (input: Parameters<typeof getDiagnosticEvidence>[2]) =>
         getDiagnosticEvidence(deps, options.objectStore, input),
+      getSafetyAnswers: (input: Parameters<typeof getSafetyAnswers>[1]) =>
+        getSafetyAnswers(deps, input),
       getAITrace: (caseId: string) => getAITrace(deps, caseId),
       listHumanReviewQueue: (limit?: number) => listHumanReviewQueue(deps, limit),
       getTechnicianDiagnosticBrief: (caseId: string) => getTechnicianDiagnosticBrief(deps, caseId),

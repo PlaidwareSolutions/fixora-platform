@@ -40,15 +40,19 @@ describe('the entry page', () => {
     const html = render(testServices(scriptedProvider()).services, <EntryPage />);
     expect(html).not.toContain('data-state=');
     expect(html).toMatch(
-      /<h2 id="how">[\s\S]*role="note"[\s\S]*Test version: do not use with real data<\/summary><p>Placeholder — not for release\.<\/p>/,
+      /<h2 id="how">[\s\S]*data-testid="not-for-release">\(Placeholder\)<\/small><\/p><\/section>/,
     );
   });
 });
 
 it('the support page marks its undecided contact words', () => {
   const html = render(testServices().services, <SupportPage />);
+  // a number kept for fiction and an address no mail can reach, and neither can be called or written to
+  expect(html).toMatch(/\(\d{3}\) 555-01\d\d/);
+  expect(html).toContain('@fixora.example');
+  expect(html).not.toMatch(/tel:|mailto:/);
   expect(html).toMatch(
-    /Contact us<\/h2>[\s\S]*role="note"[\s\S]*Test version: do not use with real data<\/summary><p>Placeholder — not for release\.<\/p>/,
+    /Contact us<\/h2>[\s\S]*not open yet\. <small[^>]*>\(Placeholder\)<\/small><\/p><\/section>/,
   );
 });
 

@@ -7,6 +7,7 @@ import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { createInFlight } from '../../lib/notifications/actions';
+import { currentSystemCategory } from '../../lib/onboarding-property/equipment';
 import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { categoryLabel } from '../../lib/property-dashboard/fact-detail';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -382,12 +383,14 @@ function RecordSection(props: SectionProps) {
 }
 
 /** The subjects of a home, named as the dashboard names them (D-8). */
-export function subjectOptions(twin: Pick<PropertyTwinResponse, 'systems' | 'equipment'>) {
+export function subjectOptions(
+  twin: Pick<PropertyTwinResponse, 'systems' | 'equipment' | 'facts'>,
+) {
   const options: SubjectOption[] = [];
   for (const system of twin.systems) {
     options.push({
       choice: { type: 'system', id: system.system_id },
-      name: `System: ${categoryLabel(system.category_key)}`,
+      name: `System: ${categoryLabel(currentSystemCategory(twin, system.system_id))}`,
     });
   }
   for (const item of twin.equipment) {

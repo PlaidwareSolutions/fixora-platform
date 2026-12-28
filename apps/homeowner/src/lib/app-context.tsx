@@ -112,6 +112,7 @@ function build(settings: ClientSettings): AppServices {
   });
   // FIX-HO-019 D-3: written only by the two approved screens; D-9: cleared when the session ends
   const kept = createKeptReads({
+    enabled: SERVICE_WORKER_ENABLED,
     caches: browserCaches(),
     origin: typeof window === 'undefined' ? 'http://localhost' : window.location.origin,
     onReject: (reason) => {

@@ -92,6 +92,7 @@ defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 disputePropertyFact
+endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
@@ -183,6 +184,7 @@ getReferral
 getRefund
 getRejectionPath
 getRetentionHolds
+getSafetyAnswers
 getScopeHistory
 getScopeHistoryAsTechnician
 getSegment
@@ -276,6 +278,7 @@ listTechnicians
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers
+listVisitsForStaff
 listWarranties
 listWorkOrdersForServiceRequest
 listWorkOrdersForServiceRequestAsStaff

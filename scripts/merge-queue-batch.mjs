@@ -197,8 +197,15 @@ export async function buildBatch({
         stopped = `#${String(m.number)} adds migration ${clash}, which ${onMain.has(clash) ? 'main already has' : 'an earlier member also adds'}`;
         break;
       }
-      const links = git(['ls-tree', '-r', m.headSha]).stdout.split('\n');
-      if (links.some((line) => line.startsWith('120000 '))) {
+      const listed = git(['ls-tree', '-r', m.headSha]);
+      if (listed.status !== 0) {
+        return {
+          built: false,
+          retry: true,
+          reason: `the files of #${String(m.number)} could not be listed (${quoted(listed.stderr)})`,
+        };
+      }
+      if (listed.stdout.split('\n').some((line) => line.startsWith('120000 '))) {
         stopped = `#${String(m.number)} holds symbolic links`;
         break;
       }

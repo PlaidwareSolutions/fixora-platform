@@ -12,7 +12,8 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
  * Not here, by decision: `HUMAN_REVIEW_REQUESTED` (D-3, OD-W8-15 A: Diagnosis's own review queue,
  * shown as a tile) and `TECHNICIAN_SUSPENDED` (D-4, G-OPS-004-3: the event carries no open-work fact).
  * Part B (plan D-21): Commerce's declined capture and failed payout, and Trust & Risk's opened claim.
- * FIX-GROW-006: Growth's failed campaign run.
+ * FIX-GROW-006: Growth's failed campaign run. G-OPS-004-8: Trust & Risk's opened complaint.
+ * G-OPS-004-9: Trust & Risk's opened incident (owner answer of 2026-12-26).
  */
 export interface SignalSubject {
   readonly subjectType: string;
@@ -131,5 +132,20 @@ export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
     CONSUMED_EVENT_TYPES.CAMPAIGN_RUN_FAILED,
     'CAMPAIGN',
     (c, p) => subject('CAMPAIGN_RUN', idOf(c, p, 'campaign_run_id')),
+  ),
+  // G-OPS-004-8 (plan D-1). Trust & Risk: staff recorded a complaint; a person handles it in the
+  // queue claims use (OD-W8-15 A). The case is about the complaint, never its job, its category or
+  // whom it is about, and it decides nothing of the complaint
+  define(
+    'operations.complaint-opened',
+    CONSUMED_EVENT_TYPES.COMPLAINT_OPENED,
+    'COMPLAINT_CLAIM',
+    (c, p) => subject('COMPLAINT', idOf(c, p, 'complaint_id')),
+  ),
+  // G-OPS-004-9 (plan D-1 to D-3). Trust & Risk: staff recorded an incident; a person looks at it in
+  // the safety queue. The case is about the incident, never its job (two incidents on one job would
+  // share one case) or its reason code, and it sets no severity, order or consequence
+  define('operations.incident-opened', CONSUMED_EVENT_TYPES.INCIDENT_OPENED, 'SAFETY', (c, p) =>
+    subject('INCIDENT', idOf(c, p, 'incident_id')),
   ),
 ]);

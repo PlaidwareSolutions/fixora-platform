@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type ApiFailure, classifyFailure, isRetryable } from './failure.js';
+import { type ApiFailure, classifyFailure, isOutcomeUnknown, isRetryable } from './failure.js';
 
 const C = '22222222-2222-4222-8222-222222222222';
 
@@ -57,5 +57,31 @@ describe('classifyFailure', () => {
     expect(isRetryable(api(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'))).toBe(true);
     expect(isRetryable(api(409, 'IDEMPOTENCY_KEY_REUSED'))).toBe(false);
     expect(isRetryable(api(409, 'VERSION_CONFLICT'))).toBe(false);
+  });
+
+  it('says which writes may still have been carried out: no answer, one that cannot be read, a server error', () => {
+    for (const failure of [
+      { kind: 'network', correlationId: C },
+      { kind: 'timeout', correlationId: C },
+      { kind: 'aborted', correlationId: C },
+      { kind: 'malformed', status: 200, correlationId: C },
+      { kind: 'malformed', status: 403, correlationId: C },
+      api(500, 'INTERNAL_UNEXPECTED'),
+      api(503, 'DATABASE_COMMIT_UNKNOWN'),
+      api(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'),
+    ] as const) {
+      expect(isOutcomeUnknown(failure)).toBe(true);
+    }
+    for (const [status, code] of [
+      [401, 'AUTH_CREDENTIAL_EXPIRED'],
+      [403, 'AUTH_FORBIDDEN'],
+      [409, 'VERSION_CONFLICT'],
+      [418, 'SOMETHING_NEW'],
+      [429, 'RATE_LIMITED'],
+    ] as const) {
+      expect(isOutcomeUnknown(api(status, code))).toBe(false);
+    }
+    // the caller gave up before anything was sent
+    expect(isOutcomeUnknown({ kind: 'aborted', correlationId: C, notSent: true })).toBe(false);
   });
 });

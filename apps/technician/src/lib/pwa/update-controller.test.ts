@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { SKIP_WAITING_MESSAGE } from './sw-script';
 import {
@@ -138,6 +138,29 @@ describe('the update controller', () => {
     expect(container.registered).toEqual([
       { url: '/sw.js', options: { scope: '/', updateViaCache: 'none' } },
     ]);
+  });
+
+  it('a worker already waiting at the start is looked past at once: it may be the switched-off one (T-UP-15)', async () => {
+    const calm = await setup();
+    expect(calm.registration.updates).toBe(0);
+    for (const failUpdate of [false, true]) {
+      const registration = new FakeRegistration();
+      registration.waiting = new FakeWorker();
+      registration.failUpdate = failUpdate;
+      const updates = createUpdateController({ report: () => undefined });
+      await updates.start({
+        container: new FakeContainer(registration, false),
+        caches: undefined,
+        enabled: true,
+        reload: () => {
+          throw new Error('reloaded');
+        },
+        stopLoading: () => undefined,
+      });
+      expect(registration.updates).toBe(1);
+      // the page had no worker when it loaded: nothing is offered
+      expect(updates.getSnapshot().status).toBe('idle');
+    }
   });
 
   it('a first install is not an update: nothing is offered (T-UP-2)', async () => {
@@ -504,6 +527,34 @@ describe('the update controller', () => {
     expect(container.registered).toEqual([]);
     expect(registration.unregistered).toBe(1);
     expect(deleted).toEqual(['fixora-technician-static-a']);
+  });
+
+  it('switched off: the clean-up touches no storage that holds unsent work (T-UP-11b)', async () => {
+    const touched: string[] = [];
+    for (const name of ['localStorage', 'sessionStorage', 'indexedDB'])
+      vi.stubGlobal(
+        name,
+        new Proxy(
+          {},
+          {
+            get: (_, key) => {
+              touched.push(`${name}.${String(key)}`);
+              return () => undefined;
+            },
+            deleteProperty: (_, key) => {
+              touched.push(`delete ${name}.${String(key)}`);
+              return true;
+            },
+          },
+        ),
+      );
+    try {
+      const { registration } = await setup({ enabled: false });
+      expect(registration.unregistered).toBe(1);
+      expect(touched).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

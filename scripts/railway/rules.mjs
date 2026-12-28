@@ -1546,6 +1546,7 @@ export const PRODUCTION_ADAPTERS_OFF = Object.freeze({
 export const PRODUCTION_HOST_KEYS = Object.freeze({
   PUBLIC_API_BASE_URL: 'fixora-api',
   PUBLIC_TECHNICIAN_APP_ORIGIN: 'technician-web',
+  PUBLIC_CONTRACTOR_APP_ORIGIN: 'contractor-web',
 });
 
 /**
@@ -1570,6 +1571,7 @@ const PRODUCTION_NO_STORAGE = Object.freeze([
   'R2_ACCOUNT_ID',
   'R2_BUCKET',
   'PUBLIC_STORAGE_ORIGIN',
+  'PUBLIC_EVIDENCE_ORIGIN',
 ]);
 
 /** The sealed migration login `db:migrate` requires in Production (FIX-DEP-008 D-2). */

@@ -12,6 +12,8 @@ import {
   POLICY_BASIS_NO_ACTIVE_VERSION,
   POLICY_UNRESOLVED,
   isNoActiveVersion,
+  noActiveVersionError,
+  undecidedVersionOf,
 } from './errors.js';
 import { assertPolicyAllows, evaluatePolicy, isPolicyDecisionRecord } from './evaluate.js';
 import type { PolicySource } from './source.js';
@@ -189,6 +191,12 @@ describe('evaluatePolicy: fails closed', () => {
     expect(error.details).toBeUndefined();
     // FIX-DIAG-007 review M1: a placeholder is a fault, not the absence of a policy
     expect(isNoActiveVersion(error)).toBe(false);
+    // G-SVC-006-1: the server side can tell this cause, and which version waits; the error cannot
+    expect(undecidedVersionOf(error)).toBe('v3');
+    expect(JSON.stringify(error)).not.toContain('v3');
+    for (const other of [noActiveVersionError(), new AppError(POLICY_UNRESOLVED), null, 'v3']) {
+      expect(undecidedVersionOf(other)).toBeUndefined();
+    }
   });
 
   test('a placeholder read from stored data is recognised the same way', async () => {

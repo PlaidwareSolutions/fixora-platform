@@ -35,6 +35,7 @@ import {
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  createServiceExecutionVisitWork,
   createServiceExecutionCompletedWork,
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
@@ -101,6 +102,7 @@ import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import {
   createDiagnosisBookingReader,
   createMediaConsentAdapter,
+  createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
 import { composeGrowthPorts } from '../composition/growth.js';
@@ -117,6 +119,7 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from '../composition/fulfillment.js';
+import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
@@ -152,6 +155,8 @@ import {
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
+  acceptPlaceholderValues,
+  minimumPriceAlert,
   interimSignoffStatementVersion,
 } from '../composition/service-execution.js';
 import { composeTechnicianBrief } from '../composition/technician-brief.js';
@@ -174,6 +179,7 @@ import { apiRoutes } from '../routes/index.js';
 import { type E2eProfile, createE2eAuthorizer, isE2eProfile } from './e2e-authorizer.js';
 import { assertLocalTestRun } from './e2e-guard.js';
 import { E2E_ENTRY_CLIENT_KEY, createE2ePayments } from './e2e-payments.js';
+import { SAMPLE_MINIMUM_PRICE, SAMPLE_MINIMUM_PRICE_REASON } from './minimum-price.js';
 
 const IDENTITY = Object.freeze({
   service_name: 'fixora-api',
@@ -521,6 +527,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     tradeCatalog: createTradeCatalogAdapter(
       createMarketplaceSupplyFacade({ database: decisionDatabase }),
     ),
+    // the production adapter: a reviewer is independent of the case (A-57)
+    propertyAccess: createDiagnosisPropertyAccessAdapter(identityFacade),
     store: storage.store,
     mediaLimits: {
       allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
@@ -779,6 +787,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // the decision pool; displayed to technicians and read by the booking rule. API-only wiring, not
     // a port of the shared spread
     regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+    jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
     // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
     ...composeFulfillmentPorts({
       decisionDatabase,
@@ -842,6 +851,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   const activateVersion = (
     policyName: string,
     values: Record<string, unknown>,
+    reason = 'E2E fixture policy',
   ): Promise<{ readonly id: string; readonly version: number }> =>
     inContext(async () => {
       const created = await database.transaction((tx) =>
@@ -865,7 +875,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
         risk.approvePolicyVersion(tx, {
           versionId: created.policy_version_id,
           expectedVersion: validated.version,
-          reason: 'E2E fixture policy',
+          reason,
           environment: 'staging',
           approverIsSoleHolder: false,
           actor: policyApprover,
@@ -876,7 +886,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           environment: 'development' as const,
           versionId: approved.policy_version_id,
           expectedVersion: approved.version,
-          reason: 'E2E fixture policy',
+          reason,
           actor: policyApprover,
         }),
       );
@@ -891,6 +901,13 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
   let blocksFixture: { readonly id: string; readonly version: number } | undefined;
   /** FIX-TECH-012: the FIXTURE completion evidence version a spec activated, retired by the spec. */
   let completionFixture: { readonly id: string; readonly version: number } | undefined;
+  // G-SVC-006-1 (OD-W6-05): the test server starts with a sample minimum, so the browser tests
+  // meet the rule; its recorded reason says it is a placeholder
+  await activateVersion(
+    'service.minimum-job-price',
+    { ...SAMPLE_MINIMUM_PRICE },
+    SAMPLE_MINIMUM_PRICE_REASON,
+  );
   const activateFixturePolicy = async (codes: readonly string[]): Promise<void> => {
     await activateVersion(technicianCompliancePolicy.name, {
       requiredCredentialCodes: [...codes],
@@ -962,6 +979,9 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // FIX-HO-014 H-6: as the bootstrap, the interim sign-off statement version this
     // environment serves (development: served; production would read null, OD-W7-13)
     signoffStatementVersion: interimSignoffStatementVersion(IDENTITY.environment),
+    // G-SVC-006-1: as the bootstrap, a sample minimum job price acts outside production
+    acceptPlaceholderValues: acceptPlaceholderValues(IDENTITY.environment),
+    minimumPriceAlert,
   });
   // FIX-VS-005 Part 2a: the worker side of Service Execution, composed as `fixora-worker` composes it
   // (the outbox sink, the lookups of a Fulfillment instance on the decision pool); its consumers are
@@ -1157,6 +1177,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
+            workOfRequests: createServiceExecutionVisitWork({ database: decisionDatabase })
+              .workOfRequests,
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
             // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
             diagnosisCase: (caseId, propertyId) =>
@@ -1294,6 +1316,14 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           const body = (await readJson(request)) as { outcome?: unknown };
           const done = typeof body.outcome === 'string' && scriptSafety(body.outcome);
           send(response, done ? 204 : 400, {});
+          return;
+        }
+        // G-HO-004-1: asks one more safety question, whose yes is a danger, until told to stop
+        if (request.method === 'POST' && url.pathname === '/diagnosis/safety-question') {
+          const body = (await readJson(request)) as { case_id?: unknown };
+          if (typeof body.case_id === 'string') await diagnosis.safetyQuestion.ask(body.case_id);
+          else diagnosis.safetyQuestion.stop();
+          send(response, 204, {});
           return;
         }
         // FIX-HO-006 D8: one step of the scripted pipeline, by the real commands as the AI worker

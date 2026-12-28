@@ -15,6 +15,7 @@ export {
   FINDING_SOURCE_TYPES,
   SCOPE_CHANGE_STATUSES,
   WORK_ORDER_STATES,
+  WORK_STARTS,
 } from '../domain/value-objects/vocabulary.js';
 export type {
   EvidenceKind,
@@ -22,6 +23,7 @@ export type {
   FindingSourceType,
   ScopeChangeStatus,
   WorkOrderState,
+  WorkStart,
 } from '../domain/value-objects/vocabulary.js';
 export type {
   CompletionEvidenceDto,
@@ -67,6 +69,12 @@ export {
   type ServiceExecutionWorkOrderCounts,
   type WorkOrderStateCounts,
 } from '../application/queries/organization-counts.js';
+// G-FUL-002-1 step 1: whether work has started, for the staff who end a visit in Fulfillment
+export {
+  createServiceExecutionVisitWork,
+  type ServiceExecutionVisitWork,
+  type VisitWorkState,
+} from '../application/queries/visit-work.js';
 // FIX-TECH-013 (plan D-6): the work orders named technician rows completed, for Commerce's earnings read
 export {
   createServiceExecutionCompletedWork,

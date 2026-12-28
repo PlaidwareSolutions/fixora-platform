@@ -155,6 +155,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/diagnosis-ai SafetyPolicy trust-risk',
       'domains/diagnosis-ai RetentionHold trust-risk',
       'domains/diagnosis-ai TradeCatalog marketplace-supply',
+      'domains/diagnosis-ai PropertyAccess customer-identity',
       // FIX-ENG-002 D-5: Engagement's ContactFacts query port on Customer & Identity
       'domains/engagement ContactFacts customer-identity',
       // FIX-ENG-004 D-7: the one person a notice is for, from the record's owner
@@ -188,7 +189,12 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment DecidedPolicyValues trust-risk',
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
+      'domains/marketplace-fulfillment PropertyAccess customer-identity',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
+      // G-FUL-002-1 step 1: the independence of the staff member who ends a visit, and the staff list
+      'domains/marketplace-fulfillment JobPartyTechnicians marketplace-supply',
+      'domains/marketplace-fulfillment JobPartyHomes customer-identity',
+      'domains/marketplace-fulfillment JobPartyCompanies customer-identity',
       // FIX-OPS-002 Part 2: the manual-action ports (ADR-0011 S3 manual-action amendment)
       'domains/operations DispatchTakeoverRequestRead marketplace-fulfillment',
       'domains/operations DispatchTakeover marketplace-fulfillment',

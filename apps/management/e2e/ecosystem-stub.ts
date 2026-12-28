@@ -311,7 +311,7 @@ export class EcosystemStub {
     const stored = this.stored.get(key);
     if (stored !== undefined) {
       if (stored.fingerprint !== fingerprint) return err(409, 'INTEGRATION_IDEMPOTENCY_MISMATCH');
-      return stored.answer;
+      return { ...stored.answer, headers: { 'idempotency-replayed': 'true' } };
     }
     const answer = this.apply(route, body);
     // the server keeps only a success for replay: a refusal rolls back with its record (review m-3)

@@ -2044,13 +2044,19 @@ export type AiRolloutListResponse = {
   readonly next_after: string | null;
 };
 
-/** The open human reviews, oldest first. */
+/** The open human reviews: first the cases with a yes to a safety question, then those with a safety question that has no readable answer, then the others, each oldest first (G-HO-004-1). */
 export type HumanReviewQueueResponse = {
+  readonly safety_answers: {
+    readonly waiting_count: number;
+    readonly not_ready_count: number;
+    readonly newest_submitted_at: string | null;
+  };
   readonly reviews: readonly HumanReviewQueueEntry[];
 };
 
 /** A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving; and (amendment A-40) who started it, whether a safety escalation is recorded and how many times the case already went back for more evidence. */
 export type HumanReviewQueueEntry = {
+  readonly safety_answer_attention: "YES" | "UNCLEAR" | null;
   readonly review_id: string;
   readonly diagnostic_case_id: string;
   readonly status: string;
@@ -2066,9 +2072,10 @@ export type HumanReviewQueueEntry = {
   readonly evidence_returns_used: number;
 };
 
-/** The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only. */
+/** The held cases, those with a safety answer that needs a person first (a yes, then an unreadable or missing one), then oldest first. A reviewer can route one in MEDIA_PROCESSING or PRELIMINARY_RESULT_READY; one in SUBMITTED or ANALYZING is listed for its safety answer and moves on by itself. Identifiers, versions, closed reasons and times only. */
 export type HeldCasesResponse = {
   readonly cases: ReadonlyArray<{
+    readonly safety_answer_attention: "YES" | "UNCLEAR" | null;
     readonly diagnostic_case_id: string;
     readonly version: number;
     readonly status: string;
@@ -2076,6 +2083,26 @@ export type HeldCasesResponse = {
     readonly usable_media_count: number;
     readonly uploads_in_progress_count: number;
     readonly updated_at: string;
+  }>;
+};
+
+/** The safety questions of a case under review and what was answered, for its reviewer. It never says that a case is safe. */
+export type SafetyAnswersResponse = {
+  readonly diagnostic_case_id: string;
+  readonly question_set_id: string;
+  readonly question_set_version: number;
+  readonly answers: ReadonlyArray<{
+    readonly question_key: string;
+    readonly prompt: string | null;
+    readonly kind: "question" | "statement" | "unknown";
+    readonly answer: "yes" | "no" | "unanswered" | "unreadable";
+    readonly earlier_answers: ReadonlyArray<"yes" | "no" | "unanswered" | "unreadable">;
+    readonly attention: "YES" | "UNCLEAR" | null;
+    readonly answered_at: string | null;
+    readonly answered_under: {
+      readonly question_set_id: string;
+      readonly question_set_version: number;
+    } | null;
   }>;
 };
 
@@ -2855,6 +2882,49 @@ export type TakeOverServiceRequestResponse = {
   readonly request: ServiceRequestResponse;
   readonly ended_assignment: StaffAssignmentResponse;
   readonly cancelled_appointment_ids: readonly string[];
+};
+
+/** The request version the staff member read, what happens next and a closed reason code (never free text). */
+export type EndVisitUnderWayRequest = {
+  readonly expected_version: number;
+  readonly next_step: "REPLACE" | "CLOSE";
+  readonly reason_code: string;
+};
+
+/** The request as it now is, the assignment that ended, the ids of the visits that were cancelled and the checks that could not be made and were passed over for safety (empty in every other case). */
+export type EndVisitUnderWayResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly ended_assignment: StaffAssignmentResponse;
+  readonly cancelled_appointment_ids: readonly string[];
+  readonly not_checked: ReadonlyArray<"INDEPENDENCE_NOT_CHECKED" | "WORK_STATE_NOT_CHECKED">;
+};
+
+/** The live jobs that only staff can move on, the visits that ended before every check could be made (newest first), and what could not be read. */
+export type VisitsForStaffResponse = {
+  readonly visits: readonly VisitForStaffResponse[];
+  readonly ended_not_checked: readonly VisitNotCheckedResponse[];
+  readonly not_read: ReadonlyArray<"TECHNICIAN_STATUS" | "WORK_STATE" | "MORE_JOBS" | "MORE_NOT_CHECKED">;
+};
+
+/** One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet. */
+export type VisitForStaffResponse = {
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly trade_code: string;
+  readonly visit_state: string | null;
+  readonly technician_active: boolean | null;
+  readonly work: "NOT_STARTED" | "STARTED" | "STOP_CONFIRMED" | "NOT_KNOWN";
+  readonly step: "TAKE_OVER" | "END_VISIT_REPLACE" | "END_VISIT_CLOSE" | "READ_AGAIN" | "NO_STEP_YET";
+};
+
+/** A visit that was ended for safety without one check. ended_by_you: another person has to look at it. */
+export type VisitNotCheckedResponse = {
+  readonly service_request_id: string;
+  readonly not_checked: "INDEPENDENCE_NOT_CHECKED" | "WORK_STATE_NOT_CHECKED";
+  readonly ended_at: string;
+  readonly ended_by_you: boolean;
 };
 
 /** The assignment a manual dispatch created and the request as it now is. */
@@ -4024,7 +4094,7 @@ export type NotificationDeliveryStatusResponse = {
 /** A new Operations case (FIX-OPS-002 D-3): a case kind of the closed catalogue and a record of another domain by reference. The subject type must be one the kind allows. */
 export type CreateOpsCaseRequest = {
   readonly case_kind: "DISPATCH" | "CREDENTIAL" | "SERVICE_RECOVERY" | "NOTIFICATION_FAILURE" | "SAFETY" | "COMPLAINT_CLAIM" | "PAYMENT" | "CAMPAIGN";
-  readonly subject_type: "CAMPAIGN_RUN" | "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
+  readonly subject_type: "CAMPAIGN_RUN" | "CLAIM" | "COMPLAINT" | "CONTRACTOR" | "DIAGNOSTIC_CASE" | "INCIDENT" | "NOTIFICATION" | "PAYMENT" | "PAYOUT" | "SERVICE_REQUEST" | "TECHNICIAN" | "WORK_ORDER";
   readonly subject_id: string;
 };
 
@@ -4114,10 +4184,12 @@ export type OpsQueueListResponse = {
     readonly open_case_count: number;
     readonly oldest_opened_at: string | null;
     readonly my_case_count: number;
+    readonly untaken_incident_count: number;
+    readonly newest_untaken_incident_opened_at: string | null;
   }>;
 };
 
-/** One queue's cases that are not CLOSED, oldest first. */
+/** One queue's cases that are not CLOSED, oldest first; open incident cases before all others, the untaken ones first (G-OPS-004-10). */
 export type OpsQueueCasePageResponse = {
   readonly queue: {
     readonly id: string;
@@ -5450,6 +5522,12 @@ export interface OperationTypes {
     readonly body: ReviewVersionRequest;
     readonly data: CaseTransitionResponse;
   };
+  readonly getSafetyAnswers: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SafetyAnswersResponse;
+  };
   readonly getAITrace: {
     readonly params: { readonly diagnosticId: string; };
     readonly query: undefined;
@@ -6308,6 +6386,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: MatchCandidatesResponse;
   };
+  readonly endVisitUnderWay: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: EndVisitUnderWayRequest;
+    readonly data: EndVisitUnderWayResponse;
+  };
   readonly escalateManualDispatch: {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
@@ -6493,6 +6577,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: PrivilegedAccountRequest;
     readonly data: UserAccountResponse;
+  };
+  readonly listVisitsForStaff: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: VisitsForStaffResponse;
   };
   readonly getWaitlistDemand: {
     readonly params: undefined;

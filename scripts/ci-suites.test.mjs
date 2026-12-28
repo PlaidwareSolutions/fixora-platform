@@ -10,6 +10,7 @@ import {
   INTEGRATION_PARTS,
   STAFF_E2E_PACKAGES,
   UsageError,
+  defaultRun,
   e2eAssignmentProblems,
   e2ePlan,
   expand,
@@ -119,15 +120,50 @@ describe('the browser parts', () => {
     for (const part of Object.keys(E2E_PARTS)) {
       assert.equal(e2ePlan({ part })[0].pkg, E2E_PACKAGE);
     }
-    // the staff suites once, in part 2
-    const staff = Object.keys(E2E_PARTS).filter((part) => e2ePlan({ part }).length === 2);
-    assert.deepEqual(staff, ['2']);
+    // each staff suite once: the management suite whole, the operations suite in two halves
+    const staff = Object.keys(E2E_PARTS).map((part) =>
+      e2ePlan({ part })
+        .slice(1)
+        .map(({ pkg, extra }) => [pkg, ...extra].join(' ')),
+    );
+    assert.deepEqual(staff, [
+      [],
+      ['@fixora/operations-web --shard=1/2'],
+      ['@fixora/management-web --shard=1/1'],
+      ['@fixora/operations-web --shard=2/2'],
+    ]);
     assert.throws(() => e2ePlan({ part: '5' }), UsageError);
   });
 
   test('the assignment covers exactly the config projects and the test:e2e packages', () => {
     const e2ePackages = [E2E_PACKAGE, ...STAFF_E2E_PACKAGES];
     assert.deepEqual(e2eAssignmentProblems({ configProjects: E2E_PROJECTS, e2ePackages }), []);
+    // a staff suite in no part, in two parts, or with a half missing or doubled fails
+    const ops = '@fixora/operations-web';
+    const mgmt = { pkg: '@fixora/management-web', shard: '1/1' };
+    for (const [staff, problem] of [
+      [[], '@fixora/management-web does not run exactly once (shards: none)'],
+      [[mgmt, mgmt], '@fixora/management-web does not run exactly once (shards: 1/1, 1/1)'],
+      [
+        [mgmt, { pkg: ops, shard: '2/2' }],
+        `${ops} does not run exactly once (shards: 1/2, 2/2, 2/2)`,
+      ],
+      [[mgmt, { pkg: '@fixora/x', shard: '1/1' }], '"@fixora/x" is not a staff browser suite'],
+    ]) {
+      const parts = { ...E2E_PARTS, 3: { ...E2E_PARTS[3], staff } };
+      assert.deepEqual(
+        e2eAssignmentProblems({ configProjects: E2E_PROJECTS, e2ePackages, parts }),
+        [problem],
+      );
+    }
+    assert.deepEqual(
+      e2eAssignmentProblems({
+        configProjects: E2E_PROJECTS,
+        e2ePackages,
+        parts: { ...E2E_PARTS, 2: { ...E2E_PARTS[2], staff: [] } },
+      }),
+      [`${ops} does not run exactly once (shards: 2/2)`],
+    );
     // a new project, or a new browser suite, fails until it is given a part
     assert.ok(
       e2eAssignmentProblems({
@@ -213,5 +249,34 @@ describe('running a plan', () => {
     assert.equal(main(['integration'], { GITHUB_EVENT_NAME: 'push' }, run), 2);
     assert.equal(main(['integration'], { GITHUB_EVENT_NAME: 'push', CI_SUITE_PART: 'x' }, run), 2);
     assert.equal(main(['other'], {}, run), 2);
+  });
+});
+
+describe('reading what a command prints', () => {
+  test('a list far over 1 MiB (the browser tests) is read whole', () => {
+    const size = 5 * 1024 * 1024;
+    const result = defaultRun(
+      process.execPath,
+      ['-e', `process.stdout.write('x'.repeat(${String(size)}))`],
+      { capture: true },
+    );
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.length, size);
+  });
+
+  test('a command that fails, or cannot be started, is never read as success', () => {
+    assert.equal(
+      defaultRun(process.execPath, ['-e', 'process.exit(3)'], { capture: true }).status,
+      3,
+    );
+    assert.notEqual(defaultRun('no-such-command-here', [], { capture: true }).status, 0);
+    // cut off, and it ends with 0 all the same
+    const stubborn = `process.on('SIGTERM', () => {});
+      process.stdout.write('x'.repeat(5000), () => setTimeout(() => process.exit(0), 200));`;
+    const cutOff = defaultRun(process.execPath, ['-e', stubborn], {
+      capture: true,
+      maxBuffer: 1000,
+    });
+    assert.notEqual(cutOff.status, 0);
   });
 });

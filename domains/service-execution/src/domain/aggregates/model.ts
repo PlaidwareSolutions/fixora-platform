@@ -11,6 +11,7 @@ import type {
   RejectionPath,
   ScopeChangeStatus,
   WorkOrderState,
+  WorkStart,
 } from '../value-objects/vocabulary.js';
 import type { ScopePrice } from '../value-objects/price.js';
 
@@ -38,6 +39,8 @@ export interface WorkOrder {
   readonly technicianId: string;
   readonly state: WorkOrderState;
   readonly stateChangedAt: Date;
+  /** Kept by the database from the state, also after `CANCELLED` (G-FUL-002-1 step 2). */
+  readonly workStart: WorkStart;
   readonly version: number;
   readonly createdAt: Date;
   readonly updatedAt: Date;

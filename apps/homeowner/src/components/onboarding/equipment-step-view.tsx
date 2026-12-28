@@ -3,12 +3,13 @@ import type { ReactNode, Ref } from 'react';
 import type { PropertyTwinResponse } from '@fixora/api-client';
 
 import {
-  EQUIPMENT_CATEGORIES,
   EQUIPMENT_LABELS,
   type EquipmentCategory,
   SYSTEM_CATEGORIES,
   SYSTEM_LABELS,
   type SystemCategory,
+  currentSystemCategory,
+  equipmentFor,
   equipmentLabel,
   systemLabel,
 } from '../../lib/onboarding-property/equipment';
@@ -39,6 +40,7 @@ export interface UnfinishedItem {
 /** The equipment step (D5): add a system, then equipment with optional model and serial; finish or skip. */
 export function EquipmentStepView({
   twin,
+  later = false,
   values,
   errors,
   busy,
@@ -56,6 +58,8 @@ export function EquipmentStepView({
   labelPhoto,
 }: {
   readonly twin: PropertyTwinResponse;
+  /** Opened from the equipment list: adding more, not a step to skip. */
+  readonly later?: boolean;
   readonly values: EquipmentValues;
   readonly errors: { readonly model?: string | undefined; readonly serial?: string | undefined };
   readonly busy: boolean;
@@ -96,16 +100,23 @@ export function EquipmentStepView({
       </span>
     );
   const added = twin.systems.length > 0 || twin.equipment.length > 0;
+  const systemKey = currentSystemCategory(twin, values.systemId);
   return (
     <>
-      <h1>Tell us about your equipment</h1>
-      <p className="lead">This step is optional. You can skip it and add equipment later.</p>
+      <h1>{later ? 'Add equipment' : 'Tell us about your equipment'}</h1>
+      <p className="lead">
+        {later
+          ? 'Add a system if yours is not listed, then the item that belongs to it.'
+          : 'This step is optional. You can skip it and add equipment later.'}
+      </p>
       {added ? (
         <section aria-labelledby="added-heading">
           <h2 id="added-heading">Added so far</h2>
           <ul data-testid="added-list" className="plain-rows">
             {twin.systems.map((system) => (
-              <li key={system.system_id}>System: {systemLabel(system.category_key)}</li>
+              <li key={system.system_id}>
+                System: {systemLabel(currentSystemCategory(twin, system.system_id))}
+              </li>
             ))}
             {twin.equipment.map((item) => (
               <li key={item.equipment_id}>Equipment: {equipmentLabel(item.category_key)}</li>
@@ -186,7 +197,7 @@ export function EquipmentStepView({
               >
                 {twin.systems.map((system) => (
                   <option key={system.system_id} value={system.system_id}>
-                    {systemLabel(system.category_key)}
+                    {systemLabel(currentSystemCategory(twin, system.system_id))}
                   </option>
                 ))}
               </select>
@@ -201,7 +212,7 @@ export function EquipmentStepView({
                   onChange('equipmentCategory', event.target.value as EquipmentCategory);
                 }}
               >
-                {EQUIPMENT_CATEGORIES.map((key) => (
+                {equipmentFor(systemKey).map((key) => (
                   <option key={key} value={key}>
                     {EQUIPMENT_LABELS[key]}
                   </option>
@@ -286,7 +297,7 @@ export function EquipmentStepView({
           disabled={busy}
           onClick={onFinish}
         >
-          {added ? 'Finish' : 'Skip for now'}
+          {later ? 'Back to the equipment list' : added ? 'Finish' : 'Skip for now'}
         </button>
       </p>
     </>

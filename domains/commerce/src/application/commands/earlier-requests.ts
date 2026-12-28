@@ -14,8 +14,10 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
-import { isHoldReportedCharged, isShownDoneOnly } from './provider-record.js';
+import { tookNothing } from './capture-attempts.js';
+import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundReported } from './refund-attempts.js';
+import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**
@@ -146,6 +148,17 @@ export async function earlierRequestInTheWay(
         return 'EARLIER_REQUEST_UNDECIDED';
       }
       if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
+      // the provider's record showed it as still pending, and does not show it as not paid yet
+      const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
+      for (const item of items) {
+        if (item.status === 'OPEN' && (await mayStillBePaid(runtime, tx, intent, item))) {
+          return 'EARLIER_REQUEST_UNDECIDED';
+        }
+      }
+      // a report that an ended refund was paid, not looked at yet by the sweep or by a person
+      if (operation === 'refund' && (await readRefundNews(runtime, tx, intent)).unsettled) {
+        return 'EARLIER_REQUEST_UNDECIDED';
+      }
       // G-COM-005-15: a hold Fixora never recorded was reported as charged: a new card could be
       // charged a second time, whatever became of the item
       if (await isHoldReportedCharged(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
@@ -163,11 +176,12 @@ export async function requireNoEarlierRequest(
 }
 
 /**
- * The refunds of a payment that ended and took nothing (G-COM-002-23), so they no longer count
- * against what may still be refunded: the request is closed, which stops any later send
- * (`intentStillOpen`), no provider report is about it, the provider's own record never showed it paid, and the
- * call was never made, or its only attempt was answered as not taken. A declined refund still counts: it has rules of its own
- * (OD-COM-003-03). So does one that is open, unclear or was tried more than once.
+ * The refunds of a payment that ended and took nothing (G-COM-002-23), so they no longer count against
+ * what may still be refunded: the request is closed, which stops any later send (`intentStillOpen`); it
+ * was never sent, or its only attempt was refused by the provider; no report says anything but declined
+ * (G-COM-002-25: a report that says "declined" takes no money either); and the provider's own record
+ * never showed it paid. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
+ * one that is open, unclear, was tried more than once, or whose provider could not be reached.
  */
 export async function refundsThatTookNothing(
   runtime: Pick<CommerceRuntime, 'intents' | 'providerEvents'>,
@@ -177,11 +191,9 @@ export async function refundsThatTookNothing(
   const ids = new Set<string>();
   for (const intent of await runtime.intents.listIntentsForPayment(tx, paymentId)) {
     if (intent.refundId === null || intent.resolution !== 'RECONCILIATION') continue;
-    const call = await readPaymentCallStanding(tx, intent.operationId);
-    const neverTaken =
-      call === undefined || (call.ownAnswer === 'NOT_APPLIED' && call.attempts === 1);
-    if (!neverTaken) continue;
-    if (await runtime.providerEvents.hasReportOfCall(tx, intent.operationId)) continue;
+    const neverSent = (await readPaymentCallStanding(tx, intent.operationId)) === undefined;
+    if (!neverSent && (await tookNothing(tx, intent)) !== 'REJECTED') continue;
+    if (await wasRefundReported(runtime, tx, intent.operationId)) continue;
     // G-COM-005-13: the provider's own record showed it paid; it counts, also once a person recorded it
     if ((await closedCallLastShown(tx, intent.operationId)) === 'SUCCEEDED') continue;
     ids.add(intent.refundId);

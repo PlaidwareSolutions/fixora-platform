@@ -127,6 +127,7 @@ const QUEUE_JOBS = 'G-PROD-005-1 (owner decision 2026-12-24, 30 days)';
 export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   // Commerce: payments are a record the law requires; what points at the person's provider account is not decided
   'commerce.aggregate_operations': none(MESSAGE_KEYS),
+  'commerce.check_failures': linked(PAYMENT, COMMERCE),
   'commerce.customer_payment_profile_references': leaves([id({ open: COMMERCE })], {
     set: { provider_customer_reference: 'cus_{code}' },
   }),
@@ -182,7 +183,14 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.estimate_versions': leaves([words({ open: DIAGNOSIS })]),
   'diagnosis.estimates': linked(CASE, DIAGNOSIS),
   'diagnosis.human_reviews': erased({ exempt: { reviewer_user_id: STAFF } }),
-  'diagnosis.intake_answers': erased(),
+  // the question set and its version are stored together or not at all; neither is personal
+  'diagnosis.intake_answers': erased({
+    set: {
+      question_set_id: 'question-set',
+      question_set_version: '1',
+      earlier_answers: '{yes}',
+    },
+  }),
   'diagnosis.label_read_calls': none(TECHNICAL),
   'diagnosis.media_assets': erased({
     set: {

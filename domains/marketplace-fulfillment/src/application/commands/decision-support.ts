@@ -8,7 +8,9 @@ import {
 } from '../../domain/errors/fulfillment-application-errors.js';
 import { FULFILLMENT_ELIGIBILITY_UNDETERMINED } from '../../domain/errors/fulfillment-rule-errors.js';
 import type { EligibilityFinding } from '../../domain/state-machines/eligibility.js';
+import { type TimeWindow, windowStats } from '../../domain/state-machines/windows.js';
 import { ELIGIBILITY_FRESHNESS_POLICY_NAME } from '../../policies/eligibility-freshness.js';
+import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import type { PolicyDecision } from '../ports/policy.js';
 import {
   type Actor,
@@ -16,7 +18,9 @@ import {
   evaluatePolicy,
   recordPolicyDecision,
   recordUnpolicied,
+  valuesOfDecision,
 } from './runtime.js';
+import { arrivalMinutesOf } from './scheduling-context.js';
 
 /**
  * Decision rows the command will write, held until every policy evaluation has finished (ADR-0011
@@ -60,6 +64,49 @@ export class DecisionLedger {
   async flush(): Promise<void> {
     for (const write of this.writes.splice(0)) await write();
   }
+}
+
+/** The decided values of the scheduling policy, or why they cannot be used. */
+export type SchedulingAnswer =
+  | { readonly arrivalMinutes: number; readonly bookable: unknown }
+  /** `unavailable`: only "could not be read now"; anything else is a definite answer. */
+  | { readonly reason: string; readonly unavailable: boolean };
+
+/**
+ * The scheduling policy's answer on the times of a booking (the arrival length above all), judged at the
+ * time of the booking as in every command that reads it.
+ */
+export async function bookedScheduling(
+  runtime: FulfillmentRuntime,
+  ledger: DecisionLedger,
+  request: ServiceRequest,
+  windows: readonly TimeWindow[],
+  actor: Actor,
+): Promise<SchedulingAnswer> {
+  const no = (reason: string, unavailable = false): SchedulingAnswer => ({ reason, unavailable });
+  const answer = await evaluatePolicy(runtime, {
+    policyName: SCHEDULING_POLICY_NAME,
+    request,
+    scope: request.geographyScope,
+    context: { urgency: 'STANDARD', ...windowStats(request.requestedAt, windows) },
+    actor,
+  });
+  if (answer.kind === 'NO_ACTIVE_POLICY') return no('NO_ACTIVE_POLICY');
+  if (answer.kind === 'UNAVAILABLE') return no('POLICY_UNAVAILABLE', true);
+  if (answer.kind !== 'DECIDED') return no('POLICY_UNAVAILABLE');
+  ledger.policy(answer.decision, runtime.clock());
+  if (answer.decision.outcome !== 'allow') {
+    return no(answer.decision.reasonCodes[0] ?? 'VALUES_INVALID');
+  }
+  let values;
+  try {
+    values = await valuesOfDecision(runtime, answer.decision);
+  } catch {
+    return no('POLICY_UNAVAILABLE', true);
+  }
+  const arrivalMinutes = arrivalMinutesOf(values);
+  if (arrivalMinutes === undefined) return no('POLICY_UNAVAILABLE');
+  return { arrivalMinutes, bookable: values.bookableTradeCodes };
 }
 
 /**

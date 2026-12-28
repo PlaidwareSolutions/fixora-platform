@@ -23,6 +23,7 @@ decideClaim
 defineAnalyticsMetric
 degradeIntegration
 disableIntegration
+endVisitUnderWay
 evaluatePayoutEligibility
 executeOpsManualAction
 grantPartnerEntitlement

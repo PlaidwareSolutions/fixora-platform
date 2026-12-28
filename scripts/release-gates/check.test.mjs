@@ -100,6 +100,55 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+describe('the unfinished wording of the homeowner app, in this repository', () => {
+  const report = () => {
+    const out = [];
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
+    return { code, ...JSON.parse(out.join('\n')) };
+  };
+  const WORDING = ['RG-17', 'RG-18', 'RG-19', 'RG-20', 'RG-23'];
+
+  it('still blocks release under the quiet "(Placeholder)" mark, every mark registered', () => {
+    const { code, open, unregistered, stale } = report();
+    assert.equal(code, 1);
+    for (const id of WORDING) {
+      const gate = open.find((entry) => entry.id === id);
+      assert.ok(gate, id);
+      assert.ok(
+        gate.found.some(({ file }) => /^apps\/homeowner\/src\/(?:app|components)\//.test(file)),
+        `${id} is found where a person reads the wording`,
+      );
+    }
+    const ours = ({ file }) => file?.startsWith('apps/homeowner/');
+    const wording = unregistered.filter((x) => ours(x) && x.rules.includes('placeholder'));
+    assert.deepEqual([wording, stale.filter(ours)], [[], []]);
+  });
+});
+
+describe("the server's draft wording of a diagnosis, in this repository", () => {
+  it('still blocks release: every draft set and the mark itself are found', () => {
+    const out = [];
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
+    const { open, stale } = JSON.parse(out.join('\n'));
+    assert.equal(code, 1);
+    const found = open.find(({ id }) => id === 'RG-11').found.map(({ file }) => file);
+    const set = 'domains/diagnosis-ai/src/domain/value-objects/';
+    for (const name of [
+      'intake-questions',
+      'capture-requirements',
+      'result-wording',
+      'status-wording',
+      'placeholder-mark',
+    ]) {
+      assert.ok(found.includes(`${set}${name}.ts`), name);
+    }
+    assert.deepEqual(
+      stale.filter(({ file }) => file?.startsWith(set)),
+      [],
+    );
+  });
+});
+
 describe('release gate check', () => {
   it('lists every open gate, exits 1, and keeps the permanent refusal apart', () => {
     const result = runJson();
@@ -134,6 +183,7 @@ describe('release gate check', () => {
     ['a new undecided value', "export const WINDOW = unresolved('OD-X-01');"],
     ['a new refusing stand-in', 'port: refusingTaxPort,'],
     ['new placeholder wording', 'const text = `Placeholder wording for the receipt`;'],
+    ['a draft sentence with the quiet mark', '<p>Contact us here. (Placeholder)</p>'],
     ['a new deferred decision', "status: 'deferred',"],
     ['a new list nobody configured', 'taxCodes: deps.taxCodes ?? UNCONFIGURED,'],
     ['a new refusal until approval', 'throw new AppError(TAX_TEXT_NOT_APPROVED);'],
@@ -359,6 +409,11 @@ describe('detection', () => {
     assert.deepEqual(lines(text, 'domains/commerce/src/refund.ts'), []);
   });
 
+  it('finds a safety check that counts the answers and does not read them (RG-36)', () => {
+    assert.deepEqual(lines('intakeAnswerCount: aggregate.intakeAnswers.length,'), [1]);
+    assert.deepEqual(lines('intakeAnswers: aggregate.intakeAnswers,'), []);
+  });
+
   it('accepts a tool list that includes Production', () => {
     const text = "const E = ['development', 'staging', 'production'];";
     assert.deepEqual(detectToolLists('scripts/x.mjs', text), []);
@@ -372,6 +427,24 @@ describe('detection', () => {
     assert.deepEqual(
       detectBaseline('f', baseline).map(({ path }) => path),
       ['unresolved.OD-1'],
+    );
+  });
+});
+
+describe('the homeowner support page, in this repository', () => {
+  it('still blocks release while its contact details are examples (RG-20)', () => {
+    const out = [];
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
+    const { open, stale, unregistered } = JSON.parse(out.join('\n'));
+    const page = 'apps/homeowner/src/app/support/page.tsx';
+    assert.equal(code, 1);
+    assert.deepEqual(
+      open.find(({ id }) => id === 'RG-20')?.found.map(({ file }) => file),
+      [page],
+    );
+    assert.deepEqual(
+      [...stale, ...unregistered].filter(({ file }) => file === page),
+      [],
     );
   });
 });

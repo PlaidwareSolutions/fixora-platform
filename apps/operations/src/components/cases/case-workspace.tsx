@@ -21,12 +21,15 @@ import {
   useStaff,
   useTimeline,
 } from '../../lib/cases/use-case-data';
+import { INCIDENT_READ_PERMISSION } from '../../lib/access';
 import { OPS_ESCALATION_REASONS } from '../../lib/reason-codes';
 import { caseStateLabel } from '../../lib/queues/filters';
 import { readableCode } from '../../lib/words';
 import { ShellContext, useShell } from '../../lib/shell-context';
+import { isUrgent } from '../../lib/queues/urgent';
 import { useLiveRefresh, useStreamOpener } from '../../lib/use-live-refresh';
 import { LiveStatus } from '../live-status';
+import { UrgentMark } from '../queues/incident-notice';
 import { shortRef, when } from '../review/labels';
 import { AuditHistorySection } from './audit-history';
 import { CaseAgeSection } from './case-age';
@@ -67,6 +70,7 @@ interface DetailsProps {
 
 /** What the case is about and who holds it. */
 export function CaseFacts({ view, userId }: DetailsProps) {
+  const { permissions } = useShell();
   const c = view.case;
   return (
     <section className="card" aria-labelledby="case-title" data-section="case">
@@ -100,6 +104,30 @@ export function CaseFacts({ view, userId }: DetailsProps) {
               >
                 Open the complaint workbench
               </Link>
+            </>
+          ) : null}
+          {c.subject_type === 'INCIDENT' && permissions?.includes(INCIDENT_READ_PERMISSION) ? (
+            // G-OPS-004-9: a route, no call; the incident page checks its own key
+            <>
+              {' '}
+              <Link
+                href={`/ops/incidents/${encodeURIComponent(c.subject_id)}`}
+                data-testid="incident-link"
+              >
+                Open the incident
+              </Link>
+            </>
+          ) : null}
+          {c.subject_type === 'INCIDENT' &&
+          !permissions?.includes(INCIDENT_READ_PERMISSION) &&
+          caseOffer(view, permissions ?? [], userId).assign ? (
+            // D-12: said only beside the form it names, in the words of that form and its list
+            <>
+              {' '}
+              <span data-testid="incident-no-access">
+                Your account cannot open this incident. Under &apos;Assign to a staff member&apos;,
+                choose a person marked platform_admin, and tell them yourself: no message is sent.
+              </span>
             </>
           ) : null}
           {c.subject_type === 'PAYMENT' || c.subject_type === 'PAYOUT' ? (
@@ -255,6 +283,15 @@ export function CaseActions({
   );
 }
 
+/** Under the page head: the case is about an open incident (G-OPS-004-10 D-1). */
+export function CaseUrgency({ view }: { readonly view: OpsCaseViewResponse }) {
+  return isUrgent(view.case) ? (
+    <p className="urgent-line">
+      <UrgentMark />
+    </p>
+  ) : null;
+}
+
 export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
   const { state, refresh: refreshCase, busy: caseBusy, offline } = useCase(caseId);
   // FIX-OPSW-011 D-1: the case's manual actions, read with the case and again with it
@@ -357,6 +394,7 @@ export function CaseWorkspace({ caseId }: { readonly caseId: string }) {
           }}
         />
       </PageHead>
+      {view === undefined ? null : <CaseUrgency view={view} />}
       {offline ? (
         <OfflineNotice>
           Every action is switched off; the case is read again when you are back online. What you

@@ -62,7 +62,7 @@ A reviewer opens `/ops/ai-review` or a review's workbench (`/ops/ai-review/{revi
 ## Alternative Flows
 
 - The orchestrator is not switched on: the lists are empty and the screen says there is nothing waiting; it does not suggest a fault.
-- A review started by someone else: read-only, with the statement; no operation reassigns a review. (The server does not check the named reviewer on `completeHumanReview`, plan M-10 and H-13e, so the read-only view is presentation, not a guarantee.)
+- A review started by someone else: read-only, with the statement; no operation reassigns a review. (Amended 2026-12-28, Diagnosis amendment A-57: the screen also offers the take-over, which the server allows only when that reviewer is not independent of the case.) (The server does not check the named reviewer on `completeHumanReview`, plan M-10 and H-13e, so the read-only view is presentation, not a guarantee.)
 - The evidence read refused because the case is no longer under review: the screen says so and offers the queue.
 
 ## Failure Flows

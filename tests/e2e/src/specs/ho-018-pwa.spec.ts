@@ -1,8 +1,9 @@
-import type { Page, Response } from '@playwright/test';
+import type { BrowserContext, Page, Response } from '@playwright/test';
 
 import {
   API_ORIGIN,
   STORAGE_ORIGIN,
+  WEB_ORIGIN,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -11,6 +12,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { switchableApp } from '../harness/switchable-worker.js';
 
 /**
  * FIX-HO-018: the homeowner app's manifest, service worker, update flow and install offer, in the
@@ -23,15 +25,42 @@ test.beforeAll(async () => {
   await ensureFixtureZone();
 });
 
-/** Loads a page, waits for the worker, and loads again so the page is controlled. */
+/** Notes on the page when the app has registered its worker. */
+async function noteRegistration(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const container = ServiceWorkerContainer.prototype;
+    const register = Reflect.get(container, 'register');
+    container.register = async function (this: ServiceWorkerContainer, ...args) {
+      const registration = await register.apply(this, args);
+      document.documentElement.dataset.e2eRegistered = 'yes';
+      return registration;
+    };
+  });
+}
+
+const noted = (page: Page) =>
+  page.evaluate(() => document.documentElement.dataset.e2eRegistered === 'yes');
+
+/**
+ * Loads a page, waits for the worker, and loads again so the page is controlled. The app registers
+ * its worker on every load, some time after the page is controlled: that is waited for too, so a test
+ * that registers another script never runs into it (G-HO-018-FLAKE-3).
+ */
 async function controlled(page: Page, path = '/'): Promise<void> {
+  await noteRegistration(page);
   await page.goto(path);
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
   await page.reload();
   await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+    .poll(() =>
+      page.evaluate(
+        () =>
+          navigator.serviceWorker.controller !== null &&
+          document.documentElement.dataset.e2eRegistered === 'yes',
+      ),
+    )
     .toBe(true);
 }
 
@@ -85,6 +114,65 @@ async function deployNextBuild(page: Page): Promise<void> {
     .toBe('installed');
 }
 
+const registered = (page: Page) =>
+  page.evaluate(async () => (await navigator.serviceWorker.getRegistration()) !== undefined);
+
+/**
+ * Stands for the deploy with SERVICE_WORKER_ENABLED = false: the same script, switched off, and
+ * registered from the test, not from the app's page code.
+ */
+async function switchOff(
+  page: Page,
+  context: BrowserContext,
+  meanwhile: () => Promise<void> = () => Promise.resolve(),
+): Promise<void> {
+  // a build file still on its way would be put into the cache again by the old worker
+  await page.waitForLoadState('networkidle');
+  let served = false;
+  await context.route('**/sw.js?ops-off=1', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('var ENABLED = true;', 'var ENABLED = false;');
+    served = body.includes('var ENABLED = false;');
+    await route.fulfill({ response, body });
+  });
+  await meanwhile();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/sw.js?ops-off=1', {
+      scope: '/',
+      updateViaCache: 'none',
+    });
+  });
+  expect(served).toBe(true);
+}
+
+/** The page sends a request about every third of a millisecond until the next worker has installed. */
+const keepAsking = (page: Page) =>
+  page.evaluate(() => {
+    const { port1, port2 } = new MessageChannel();
+    let next = 0;
+    let until = Infinity;
+    void navigator.serviceWorker.getRegistration().then((registration) => {
+      registration?.addEventListener('updatefound', () => {
+        // the old worker is stopped a few milliseconds after this
+        until = performance.now() + 150;
+      });
+    });
+    port1.onmessage = () => {
+      const now = performance.now();
+      if (now >= next) {
+        next = now + 0.3;
+        // only the event at the worker matters: the request itself is dropped at once
+        const dropped = new AbortController();
+        void fetch('/version', { signal: dropped.signal }).catch(() => undefined);
+        setTimeout(() => {
+          dropped.abort();
+        }, 5);
+      }
+      if (now < until) port2.postMessage(0);
+    };
+    port2.postMessage(0);
+  });
+
 const marker = (page: Page) =>
   page.evaluate(() => (window as unknown as { marker?: string }).marker ?? 'reloaded');
 const setMarker = (page: Page, value: string) =>
@@ -129,7 +217,7 @@ async function readyCase(principal: TestPrincipal): Promise<string> {
   const current = await api<{ version: number }>(principal, 'GET', `/diagnostics/${caseId}`);
   const confirmed = await api(principal, 'POST', `/diagnostics/${caseId}/intake-answers`, {
     expected_version: current.body.data?.version,
-    question_key: 'people_in_frame_confirmed',
+    question_key: 'people_in_frame_agreed',
     answer: true,
   });
   if (confirmed.status !== 200) throw new Error(`confirm answered ${String(confirmed.status)}`);
@@ -279,28 +367,62 @@ test.describe('the service worker', () => {
   }) => {
     await controlled(page, '/support');
     expect((await cachedUrls(page)).length).toBeGreaterThan(0);
-    // stands for the deploy with SERVICE_WORKER_ENABLED = false: the same script, switched off
-    let served = false;
-    await context.route('**/sw.js?ops-off=1', async (route) => {
-      const response = await route.fetch();
-      const body = (await response.text()).replace('var ENABLED = true;', 'var ENABLED = false;');
-      served = body.includes('var ENABLED = false;');
-      await route.fulfill({ response, body });
-    });
-    // the registration is made from the test, not from the app's page code
-    await page.evaluate(async () => {
-      await navigator.serviceWorker.register('/sw.js?ops-off=1', {
-        scope: '/',
-        updateViaCache: 'none',
-      });
-    });
-    expect(served).toBe(true);
-    await expect
-      .poll(() =>
-        page.evaluate(async () => (await navigator.serviceWorker.getRegistration()) === undefined),
-      )
-      .toBe(true);
+    await switchOff(page, context);
+    await expect.poll(() => registered(page)).toBe(false);
     await expect.poll(() => cachedUrls(page)).toEqual([]);
+  });
+
+  // G-HO-018-FLAKE-3: a request of an open page in the moment the browser stops the old worker
+  // starts that worker again, and the takeover then waits until it has been idle for 30 seconds
+  test('switched off while an open page keeps asking: the registration and the caches still go at once, and the next load has no worker', async ({
+    page,
+    context,
+  }) => {
+    await controlled(page, '/support');
+    expect((await cachedUrls(page)).length).toBeGreaterThan(0);
+    await switchOff(page, context, () => keepAsking(page));
+    await expect.poll(() => registered(page)).toBe(false);
+    await expect.poll(() => cachedUrls(page)).toEqual([]);
+    await page.reload();
+    expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
+  });
+
+  test('switched on again while a page from before is still open: the next loads answer, and the new build is offered and applied', async ({
+    page,
+    context,
+  }) => {
+    const app = await switchableApp(WEB_ORIGIN);
+    try {
+      await controlled(page, `${app.origin}/`);
+      await page.waitForLoadState('networkidle');
+      await keepAsking(page);
+      app.serve(false);
+      // the browser's own check, as on a return to the tab
+      await page.evaluate(async () => {
+        await (await navigator.serviceWorker.getRegistration())?.update();
+      });
+      await expect.poll(() => registered(page)).toBe(false);
+
+      app.serve(true);
+      const other = await context.newPage();
+      await noteRegistration(other);
+      for (const path of ['/', '/', '/support', '/']) {
+        await other.goto(`${app.origin}${path}`, { timeout: 15_000 });
+        await expect.poll(() => noted(other)).toBe(true);
+        await other.waitForTimeout(500);
+      }
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+      await Promise.all([
+        other.waitForEvent('load'),
+        other.getByRole('button', { name: 'Update now' }).click(),
+      ]);
+      await other.goto(`${app.origin}/support`, { timeout: 15_000 });
+      await expect.poll(() => cachedUrls(other)).not.toEqual([]);
+      expect(await registered(other)).toBe(true);
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'none');
+    } finally {
+      await app.close();
+    }
   });
 });
 
@@ -337,6 +459,7 @@ test.describe('a real journey with the worker in control (review m8, m9)', () =>
       mimeType: 'video/webm',
       buffer: Buffer.alloc(2048, 7),
     });
+    await page.getByRole('button', { name: 'Upload now' }).click();
     await expect(page.getByTestId('asset-state').filter({ hasText: 'Received' })).toHaveCount(1);
     await page.getByRole('button', { name: 'Send my case' }).click();
     await expect(page.getByTestId('capture-sent')).toBeVisible();
@@ -521,8 +644,16 @@ test.describe('the update flow (AC-2)', () => {
       const follow = (path: string) =>
         document.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)?.click();
       const steps = async () => {
+        // the takeover comes in the very moment the critical page appears (G-HO-018-FLAKE-4)
+        const appeared = new Promise<void>((resolve) => {
+          new MutationObserver((_, observer) => {
+            if (state() !== 'applying_held') return;
+            observer.disconnect();
+            resolve();
+          }).observe(document.body, { attributes: true, childList: true, subtree: true });
+        });
         follow('/account/privacy');
-        while (state() !== 'applying_held') await wait(20);
+        await appeared;
         navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
         await wait(1_000);
         const kept = (window as unknown as { marker?: string }).marker;

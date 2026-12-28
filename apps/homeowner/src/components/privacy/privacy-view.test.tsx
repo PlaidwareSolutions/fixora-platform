@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { CONSENT_TYPES, NOT_FOR_RELEASE } from '../../lib/privacy/copy';
+import { CONSENT_TYPES } from '../../lib/privacy/copy';
 import { PrivacyView, type PrivacyViewProps } from './privacy-view';
+import { PLACEHOLDER } from '../placeholder';
 
 const noop = () => undefined;
 const base: PrivacyViewProps = {
@@ -47,10 +48,11 @@ describe('FIX-ID-006 Part A privacy screen', () => {
     expect(html).toContain('Withdrawn on');
   });
 
-  it('AC-11: every explanation carries the not-for-release marker', () => {
+  it('AC-11: every section ends its explanation with the placeholder mark, once', () => {
     const html = render();
-    expect(html).toContain(NOT_FOR_RELEASE);
-    expect(html.split(NOT_FOR_RELEASE).length - 1).toBeGreaterThanOrEqual(3);
+    const sections = html.split('<section').slice(1);
+    expect(sections.length).toBeGreaterThanOrEqual(3);
+    for (const section of sections) expect(section.split(PLACEHOLDER).length - 1, section).toBe(1);
   });
 
   it('shows the deletion states: none, requested with cancel, due without cancel, completed', () => {

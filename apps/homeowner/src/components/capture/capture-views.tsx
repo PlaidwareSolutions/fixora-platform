@@ -6,27 +6,17 @@ import type { FailureReason } from '../../lib/capture/flow';
 import type { Refusal } from '../../lib/capture/limits';
 import type { MediaState } from '../../lib/capture/media-state';
 import { ROUTES } from '../../lib/routes';
-import { TestMark } from '../test-mark';
+import { Thumbnail } from './file-preview';
 
 /**
  * Presentational views of capture and upload (FIX-HO-005). They hold no state beyond what the glue
  * passes and call nothing. Every consent purpose, the people-in-frame statement, the guidance
  * prompts and the declined-capture sentence is the server's (`GetCaptureRequirements`); the words
- * here are labels of controls and plain statements of what the screen is doing. A wording set the
- * server marks `NOT_FOR_RELEASE` carries a visible marker (FD-14, OD-W2-07). Nothing on these
+ * here are labels of controls and plain statements of what the screen is doing. A text that is
+ * not final yet says so itself (FD-14, OD-W2-07); nothing is added beside it. Nothing on these
  * screens says or implies that the safety answers were assessed.
  */
 type Requirements = CaptureRequirementsResponse;
-
-export function WordingMarker({ status }: { readonly status: string }) {
-  if (status !== 'NOT_FOR_RELEASE') return null;
-  return (
-    <TestMark>
-      The consent, people and guidance wording on this page is placeholder text and is not for
-      release. The real wording is decided by Fixora and its counsel.
-    </TestMark>
-  );
-}
 
 export function UnavailableView() {
   return (
@@ -163,6 +153,8 @@ export type CaptureDevice = 'idle' | 'requesting' | 'live' | 'recording' | 'deni
 
 export interface ItemView {
   readonly id: string;
+  /** The file in this page's memory, for its preview. */
+  readonly blob?: Blob;
   readonly label: string;
   readonly sizeText: string;
   readonly state: MediaState;
@@ -193,6 +185,8 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   mismatch: 'The file that arrived was not the file that was sent. It was not kept.',
   attempts_exhausted: 'This file could not be sent after several tries.',
   cancelled: 'This file was stopped because you withdrew your consent.',
+  unconfirmed:
+    'We could not confirm whether Fixora received this file. Try again; it is not added twice.',
   unexpected: 'Something went wrong with this file.',
 };
 
@@ -209,16 +203,28 @@ export function refusalText(refusal: Refusal): string {
 
 function ItemRow({
   item,
+  onOpen,
   onRetry,
   onRemove,
 }: {
   readonly item: ItemView;
+  readonly onOpen: (id: string) => void;
   readonly onRetry: (id: string) => void;
   readonly onRemove: (id: string) => void;
 }) {
   const failed = item.state === 'FAILED';
+  const unconfirmed = failed && item.reason === 'unconfirmed';
   return (
     <li data-testid="asset" data-state={item.state}>
+      {item.blob === undefined ? null : (
+        <Thumbnail
+          blob={item.blob}
+          label={item.label}
+          onOpen={() => {
+            onOpen(item.id);
+          }}
+        />
+      )}
       <span className="row-text">
         <span className="row-title">{item.label}</span>
         <span className="row-note">{item.sizeText}</span>
@@ -226,9 +232,9 @@ function ItemRow({
       <span
         className="chip"
         data-testid="asset-state"
-        data-tone={item.state === 'UPLOADED' ? 'good' : item.state === 'FAILED' ? 'stop' : 'wait'}
+        data-tone={item.state === 'UPLOADED' ? 'good' : failed && !unconfirmed ? 'stop' : 'wait'}
       >
-        {STATE_TEXT[item.state]}
+        {unconfirmed ? 'Not confirmed' : STATE_TEXT[item.state]}
       </span>
       {item.state === 'UPLOADING' && item.progress !== undefined ? (
         <>
@@ -241,7 +247,20 @@ function ItemRow({
           />
         </>
       ) : null}
-      {item.state === 'UPLOADING' ||
+      {item.state === 'SELECTED_OR_CAPTURED' ? (
+        <button
+          type="button"
+          className="secondary"
+          aria-label={`Edit ${item.label}`}
+          onClick={() => {
+            onOpen(item.id);
+          }}
+        >
+          Edit
+        </button>
+      ) : null}
+      {item.state === 'SELECTED_OR_CAPTURED' ||
+      item.state === 'UPLOADING' ||
       item.state === 'UPLOAD_AUTHORIZED' ||
       item.state === 'VALIDATING' ? (
         <>
@@ -249,6 +268,7 @@ function ItemRow({
           <button
             type="button"
             className="secondary"
+            aria-label={`Remove ${item.label}`}
             onClick={() => {
               onRemove(item.id);
             }}
@@ -302,6 +322,8 @@ export function CaptureView({
   noEvidenceConfirmed,
   onNoEvidenceChange,
   sending,
+  recordingNow = false,
+  keptNote,
   accept,
   onStartCamera,
   onRecord,
@@ -310,6 +332,8 @@ export function CaptureView({
   onNarrate,
   onStopNarration,
   onFiles,
+  onOpen,
+  onUploadNow,
   onRetry,
   onRemove,
   onRemoveUnfinished,
@@ -332,6 +356,10 @@ export function CaptureView({
   readonly noEvidenceConfirmed?: boolean;
   readonly onNoEvidenceChange?: (confirmed: boolean) => void;
   readonly sending: boolean;
+  /** A recording or narration is running: the case waits for it. */
+  readonly recordingNow?: boolean;
+  /** Set when a send stopped because a removed file had already arrived. */
+  readonly keptNote?: string | undefined;
   readonly accept: string;
   readonly onStartCamera: () => void;
   readonly onRecord: () => void;
@@ -340,6 +368,9 @@ export function CaptureView({
   readonly onNarrate: () => void;
   readonly onStopNarration: () => void;
   readonly onFiles: (files: FileList) => void;
+  readonly onOpen: (id: string) => void;
+  /** Sends the files ahead of the case, for a long clip or a slow connection. */
+  readonly onUploadNow: () => void;
   readonly onRetry: (id: string) => void;
   readonly onRemove: (id: string) => void;
   readonly onRemoveUnfinished: (id: string) => void;
@@ -380,7 +411,11 @@ export function CaptureView({
             </p>
           ) : null}
           {videoOffered && !live ? (
-            <button type="button" onClick={onStartCamera} disabled={device === 'requesting'}>
+            <button
+              type="button"
+              onClick={onStartCamera}
+              disabled={sending || device === 'requesting'}
+            >
               {device === 'requesting' ? 'Opening the camera' : 'Open the camera'}
             </button>
           ) : null}
@@ -393,7 +428,7 @@ export function CaptureView({
                     Stop recording
                   </button>
                 ) : (
-                  <button type="button" onClick={onRecord}>
+                  <button type="button" onClick={onRecord} disabled={sending}>
                     Start recording
                   </button>
                 )}{' '}
@@ -416,7 +451,7 @@ export function CaptureView({
                   Stop narration
                 </button>
               ) : (
-                <button type="button" className="secondary" onClick={onNarrate}>
+                <button type="button" className="secondary" onClick={onNarrate} disabled={sending}>
                   Record spoken narration
                 </button>
               )}
@@ -432,6 +467,7 @@ export function CaptureView({
               type="file"
               accept={accept}
               multiple
+              disabled={sending}
               onChange={(event) => {
                 const files = event.currentTarget.files;
                 if (files !== null && files.length > 0) onFiles(files);
@@ -448,13 +484,21 @@ export function CaptureView({
           ) : null}
         </section>
         <section className="card">
-          <h2>Your files</h2>
+          <h2 id="your-files" tabIndex={-1}>
+            Your files
+          </h2>
           {items.length === 0 && unfinished.length === 0 ? (
             <p className="help">Nothing added yet.</p>
           ) : null}
           <ul aria-label="Your files" className="file-rows" data-testid="assets">
             {items.map((item) => (
-              <ItemRow key={item.id} item={item} onRetry={onRetry} onRemove={onRemove} />
+              <ItemRow
+                key={item.id}
+                item={item}
+                onOpen={onOpen}
+                onRetry={onRetry}
+                onRemove={onRemove}
+              />
             ))}
             {unfinished.map((entry) => (
               <li key={entry.id} data-testid="unfinished">
@@ -471,11 +515,23 @@ export function CaptureView({
               </li>
             ))}
           </ul>
+          {items.some((item) => item.state === 'SELECTED_OR_CAPTURED') ? (
+            <>
+              <p className="help" data-testid="ready-note">
+                Files marked &quot;Ready to send&quot; are only on this page, and are lost if you
+                leave, close or reload it. Open one to look at it, edit it or remove it. They go to
+                Fixora when you send your case, or now if you prefer.
+              </p>
+              <button type="button" className="secondary" onClick={onUploadNow} disabled={sending}>
+                Upload now
+              </button>
+            </>
+          ) : null}
         </section>
         <section className="card send">
           <h2>Send</h2>
           <p>
-            Sending is the last step. After it, files can no longer be added.
+            Sending is the last step. After it, files can no longer be added or changed.
             {unfinished.length > 0 ? ' Remove the unfinished file first.' : ''}
           </p>
           {noEvidenceText === undefined ? null : (
@@ -495,6 +551,16 @@ export function CaptureView({
                 />{' '}
                 I confirm
               </label>
+            </p>
+          )}
+          {recordingNow ? (
+            <p className="help" data-testid="recording-note">
+              Stop the recording first, so it goes with your case.
+            </p>
+          ) : null}
+          {keptNote === undefined ? null : (
+            <p role="alert" data-testid="kept-note">
+              {keptNote}
             </p>
           )}
           <button type="button" onClick={onSend} disabled={!canSend}>

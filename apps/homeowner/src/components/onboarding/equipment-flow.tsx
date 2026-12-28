@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
+  currentSystemCategory,
   equipmentPayload,
+  fittingEquipment,
   identifierError,
   identifierPayload,
   systemPayload,
@@ -16,6 +18,7 @@ import { useCommandBook } from '../../lib/onboarding-property/use-command-book';
 import { usePropertyAccess } from '../../lib/onboarding-property/use-property-access';
 import { ROUTES } from '../../lib/routes';
 import { LabelPhoto } from '../label-photo/label-photo';
+import { ArchivedHome } from '../property-edit/edit-gate';
 import { StateView, type ViewState } from '../state-view';
 import {
   EquipmentStepView,
@@ -36,7 +39,10 @@ const NUMBERS = ['model', 'serial'] as const;
 export function EquipmentFlow() {
   const { api, reporter } = useServices();
   const router = useRouter();
-  const raw = useSearchParams().get('property');
+  const query = useSearchParams();
+  const raw = query.get('property');
+  // opened from a home that is already set up: no longer a step of adding it
+  const later = query.get('back') === 'list';
   const propertyId = isUuid(raw) ? raw : undefined;
   const { access, recheck } = usePropertyAccess(propertyId);
   const alive = useAlive();
@@ -99,6 +105,13 @@ export function EquipmentFlow() {
       />
     );
 
+  if (access.twin.property.status === 'ARCHIVED')
+    return (
+      <>
+        <h1>Tell us about your equipment</h1>
+        <ArchivedHome propertyId={propertyId} />
+      </>
+    );
   const known = new Set(access.twin.equipment.map((item) => item.equipment_id));
   const twin = {
     ...access.twin,
@@ -128,6 +141,10 @@ export function EquipmentFlow() {
     (twin.systems.some((system) => system.system_id === values.systemId)
       ? values.systemId
       : (twin.systems[twin.systems.length - 1]?.system_id ?? ''));
+  // the server refuses a kind that does not belong to the system: hold one that fits at all times
+  const equipmentCategory =
+    unfinished?.category ??
+    fittingEquipment(currentSystemCategory(twin, systemId), values.equipmentCategory);
   const errors = {
     model: identifierError(values.model),
     serial: identifierError(values.serial),
@@ -201,12 +218,12 @@ export function EquipmentFlow() {
       if (shown !== undefined) setCreated((before) => [...before, shown]);
     };
     if (item === undefined) {
-      const kind = `${systemId}|${values.equipmentCategory}`;
+      const kind = `${systemId}|${equipmentCategory}`;
       const expected = asked?.kind === kind ? asked.version : running;
       const outcome = await commands.run('equipment', `${String(expected)}|${kind}`, (intent) =>
         api.call('addEquipment', {
           params: { propertyId },
-          body: equipmentPayload(expected, systemId, values.equipmentCategory),
+          body: equipmentPayload(expected, systemId, equipmentCategory),
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
         }),
@@ -226,7 +243,7 @@ export function EquipmentFlow() {
       item = {
         equipmentId: added.equipment_id,
         systemId,
-        category: values.equipmentCategory,
+        category: equipmentCategory,
         saved: {},
       };
       setAddedAny(true);
@@ -260,6 +277,10 @@ export function EquipmentFlow() {
   };
 
   const finish = () => {
+    if (later) {
+      router.push(ROUTES.propertyEquipmentList(propertyId));
+      return;
+    }
     reporter.report({
       kind: 'funnel',
       name: addedAny ? 'equipment_step_completed' : 'equipment_step_skipped',
@@ -290,7 +311,8 @@ export function EquipmentFlow() {
   return (
     <EquipmentStepView
       twin={twin}
-      values={{ ...values, systemId }}
+      later={later}
+      values={{ ...values, systemId, equipmentCategory }}
       errors={errors}
       busy={commands.pending !== undefined}
       onChange={(name, value) => {

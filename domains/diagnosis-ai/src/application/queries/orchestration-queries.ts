@@ -1,3 +1,13 @@
+import {
+  type SafetyAttention,
+  safetyAnswerRule,
+  safetyAttention,
+} from '../../domain/value-objects/safety-answers.js';
+import {
+  WAITING_FOR_A_REVIEWER,
+  listCasesNeedingAPerson,
+} from '../../infrastructure/repositories/safety-answer-repository.js';
+import { SAFETY_ANSWER_NEEDS_PERSON } from '../commands/safety-answers.js';
 import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
@@ -70,6 +80,7 @@ export interface HoldSummary {
   readonly reasons: readonly HoldReason[];
   readonly usableMedia: number;
   readonly uploadsInProgress: number;
+  readonly safetyAnswers: SafetyAttention | null;
 }
 
 export async function holdSummary(
@@ -83,8 +94,10 @@ export async function holdSummary(
   const reasons: HoldReason[] = [];
   if (hold === 'REFUSED') reasons.push('SAFETY_CHECK_REFUSED');
   if (hold === 'HELD_FOR_PERSON') {
+    // a check whose policy could not be read holds the case for its answers, not for want of a policy
+    const answers = check?.reasonCodes.includes(SAFETY_ANSWER_NEEDS_PERSON) === true;
     reasons.push(
-      check?.policyName === null || check === undefined
+      (check?.policyName ?? null) === null && !answers
         ? 'NO_ACTIVE_SAFETY_POLICY'
         : 'SAFETY_POLICY_REVIEW_REQUIRED',
     );
@@ -97,6 +110,7 @@ export async function holdSummary(
     reasons: Object.freeze(reasons),
     usableMedia: floor.usable,
     uploadsInProgress: floor.inProgress,
+    safetyAnswers: safetyAttention(runtime.safetyQuestions, aggregate.intakeAnswers),
   });
 }
 
@@ -186,7 +200,20 @@ export function listHeldCases(
     throw new TypeError(`listHeldCases: limit must be an integer from 1 to ${String(HELD_SCAN)}`);
   }
   return database.transaction(async (tx) => {
-    const candidates = await runtime.cases.listCasesByStatus(tx, 'MEDIA_PROCESSING', HELD_SCAN);
+    // G-HO-004-1: a safety answer that needs a person comes first, in whatever status its case waits
+    const answered = await listCasesNeedingAPerson(
+      tx,
+      WAITING_FOR_A_REVIEWER.filter((status) => status !== 'REVIEW_REQUIRED'),
+      safetyAnswerRule(runtime.safetyQuestions),
+      HELD_SCAN,
+    );
+    const seen = new Set(answered.map((c) => c.id));
+    const candidates = [
+      ...answered,
+      ...(await runtime.cases.listCasesByStatus(tx, 'MEDIA_PROCESSING', HELD_SCAN)).filter(
+        (c) => !seen.has(c.id),
+      ),
+    ];
     const cases: HeldCasesResponse['cases'][number][] = [];
     for (const candidate of candidates) {
       const aggregate = await runtime.cases.loadCase(tx, candidate.id);
@@ -202,6 +229,7 @@ export function listHeldCases(
           hold_reasons: reasons,
           usable_media_count: summary.usableMedia,
           uploads_in_progress_count: summary.uploadsInProgress,
+          safety_answer_attention: summary.safetyAnswers,
           updated_at: aggregate.case.updatedAt.toISOString(),
         }),
       );

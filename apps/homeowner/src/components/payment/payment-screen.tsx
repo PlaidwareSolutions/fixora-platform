@@ -36,10 +36,10 @@ import { Protected } from '../protected';
 import { StateView } from '../state-view';
 import { EntryUnavailable, type OpenEntry, PaymentEntry } from './payment-entry';
 import {
+  DraftWording,
   HoldRaiseSection,
   type Notice,
   NoticeView,
-  NotForRelease,
   OfferSection,
   PaymentInactive,
   PaymentNoWorkOrder,
@@ -410,7 +410,6 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
       {data.kind === 'unreadable' ? <PaymentUnreadable onRetry={retry} /> : null}
       {data.kind === 'payment' ? (
         <>
-          <NotForRelease />
           <ScopeSection scope={data.scope} />
           <StatusSection payment={data.payment} stale={state.stale} onRetry={retry} />
           {data.raise === null ? null : (
@@ -448,10 +447,10 @@ function PaymentScreen({ requestId }: { readonly requestId: string }) {
               heading={entryHeading}
             />
           )}
+          <DraftWording />
         </>
       ) : null}
-      <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link> ·{' '}
+      <p className="foot-links">
         <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
