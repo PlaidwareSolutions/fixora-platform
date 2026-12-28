@@ -9645,8 +9645,8 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       for (const answers of [[lost], [busy], [busy, refundAnswer('DECLINED')]]) {
         const s = await charged();
         const refund = await askRefund(s);
-        fake.scripts.refund.script(...answers);
-        for (let sent = 0; sent < answers.length; sent += 1) {
+        for (const answered of answers) {
+          fake.scripts.refund.script(answered);
           await app.providerCalls.advance({ operationId: refund.operationId, read: false });
         }
         // past every command, which refuse it
