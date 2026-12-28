@@ -496,6 +496,8 @@ describe('decision 3: no do-it-yourself outcome exists in Wave 2 (A-14)', () => 
       'completeHumanReview>PRELIMINARY_RESULT_READY',
       // FIX-DIAG-007 (A-20): the named reviewer's own result for a case held for a person
       'concludeHeldCaseWithResult>PRELIMINARY_RESULT_READY',
+      // A-57: another person reviews; the case stays where it is
+      'takeOverHumanReview>REVIEWING',
     ]);
     expect(exits('MEDIA_PROCESSING')).toEqual([
       'cancelCase>CANCELLED',

@@ -7,6 +7,7 @@ import {
   type DiagnosisApplicationOptions,
   type LabelReadingComposition,
   type MediaConsentPort,
+  type PropertyAccessPort,
   type RetentionHoldPort,
   type SafetyPolicyPort,
   type TradeCatalogPort,
@@ -109,6 +110,24 @@ export function createTradeCatalogAdapter(
 }
 
 /**
+ * Amendment A-57: over Customer & Identity's `getPropertyAccess` on the decision pool. An answer that is
+ * not a list rejects, so the command fails closed (ADR-0011 S6).
+ */
+export function createDiagnosisPropertyAccessAdapter(
+  facade: Pick<CustomerIdentityFacade, 'getPropertyAccess'>,
+): PropertyAccessPort {
+  return Object.freeze({
+    async propertyIdsOfUser(userId: string) {
+      const ids: unknown = (await facade.getPropertyAccess(userId)).propertyIds;
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+        throw new Error('the accessible properties are not a list of ids');
+      }
+      return ids;
+    },
+  });
+}
+
+/**
  * FIX-DIAG-011 review M-1 (plan D-20): the approval's staff-grant port over Customer & Identity's
  * `application.staffGrants.lockActiveStaffGrant` (FIX-PLAT-010 D-16), bound to the two rollout
  * permissions: the approver's `ai-rollout.decide`, the proposer's `ai-rollout.propose`. Diagnosis
@@ -132,6 +151,8 @@ export interface DiagnosisCompositionDependencies {
   readonly retentionHold: RetentionHoldPort;
   /** FIX-DIAG-010: Supply's trades for the reviewer's bookable trade (A-52). */
   readonly tradeCatalog: TradeCatalogPort;
+  /** Amendment A-57: the homes a reviewer may access, for the independence of a review. */
+  readonly propertyAccess: PropertyAccessPort;
   readonly environment: AppEnvironment;
   /** FIX-DIAG-011 review M-1: Customer & Identity's staff-grant check, for the rollout approval. */
   readonly staffGrants: StaffGrantChecks;
@@ -173,6 +194,7 @@ export function diagnosisApplicationOptions(
     safety: deps.safety,
     retentionHold: deps.retentionHold,
     tradeCatalog: deps.tradeCatalog,
+    propertyAccess: deps.propertyAccess,
     governance: Object.freeze({
       ...governanceWithEvidenceReturns(GOVERNED_EVIDENCE_RETURNS),
       mediaLimits: deps.mediaLimits ?? null,

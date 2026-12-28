@@ -10,7 +10,7 @@ import {
   reviewFor,
 } from './fixtures.test-support.js';
 import { GOVERNED_SETTINGS_PLACEHOLDER } from './settings.js';
-import { completeHumanReview, startHumanReview } from './review-operations.js';
+import { completeHumanReview, startHumanReview, takeOverHumanReview } from './review-operations.js';
 
 function refusal(work: () => unknown): AppError {
   try {
@@ -61,6 +61,40 @@ describe('startHumanReview', () => {
       ).code,
     ).toBe('DIAGNOSIS_RECORD_MISMATCH');
     expect(() => startHumanReview(c, reviewFor(c, 'REQUESTED'), 'not-a-uuid')).toThrow(TypeError);
+  });
+});
+
+describe('takeOverHumanReview (A-57)', () => {
+  const c = caseAt('REVIEWING');
+  const review = { ...reviewFor(c, 'IN_PROGRESS'), reviewerUserId: c.userId };
+  const people = { reviewerUserId: REVIEWER, replacedUserId: c.userId };
+
+  test('the review names the new person; the case stays REVIEWING and nothing else changes', () => {
+    const out = takeOverHumanReview(c, review, people);
+    expect(out.transition).toMatchObject({ from: 'REVIEWING', to: 'REVIEWING' });
+    expect(out.state.case).toEqual({ id: c.id, status: 'REVIEWING', version: c.version });
+    expect(out.review).toEqual({
+      id: review.id,
+      version: review.version,
+      status: 'IN_PROGRESS',
+      reviewerUserId: REVIEWER,
+      outcome: null,
+      reviewerNotes: review.reviewerNotes,
+      completedAt: null,
+    });
+  });
+
+  test('refused when the review is not under way, or names somebody else than the one replaced', () => {
+    const code = (value: typeof review) =>
+      refusal(() => takeOverHumanReview(c, value, people)).code;
+    expect(code({ ...review, status: 'REQUESTED' })).toBe('DIAGNOSIS_INVALID_STATE_TRANSITION');
+    expect(code({ ...review, status: 'COMPLETED' })).toBe('DIAGNOSIS_REVIEW_COMPLETED');
+    expect(code({ ...review, reviewerUserId: review.id })).toBe(
+      'DIAGNOSIS_INVALID_STATE_TRANSITION',
+    );
+    expect(() => takeOverHumanReview(c, review, { ...people, reviewerUserId: c.userId })).toThrow(
+      TypeError,
+    );
   });
 });
 
