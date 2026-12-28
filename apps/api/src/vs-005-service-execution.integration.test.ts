@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { FULFILLMENT_POLICY_DEFINITIONS } from './fulfillment-policy-definitions.js';
 import { SERVICE_POLICY_DEFINITIONS } from './service-policy-definitions.js';
+import { cancelledDuringTheVisit } from './test-support/cancelled-visit.js';
 import {
   type DiagnosisActors,
   publishedCase,
@@ -1810,10 +1811,11 @@ describe('FIX-VS-005 part 1: service execution end to end (server side)', () => 
       );
       return read?.n === 1;
     });
-    // the forced failure: the homeowner cancels the request during the work
-    ok(
-      await act(
-        'homeowner cancels the request during the work',
+    // the forced failure: the assignment ends during the work. The homeowner's cancellation did that
+    // until G-FUL-002-1 refused it; the rows are written as such a cancellation left them
+    await cancelledDuringTheVisit(sql, second.requestId, () =>
+      act(
+        'homeowner asks to cancel the request during the work and is refused',
         homeowner1(),
         'cancelServiceRequest',
         'POST',

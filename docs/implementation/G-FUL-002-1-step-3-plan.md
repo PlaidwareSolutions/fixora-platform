@@ -40,7 +40,7 @@ It is closed in another way:
 
 This is also the alert that the review of step 1 asked for. "Alert" means a case in the queue and in its count on the staff home. Nobody is paged, as for every other case (G-OPS-004-10).
 
-**One way in is not seen.** Today the API still lets the requester cancel a whole request while the visit is under way. That ends the assignment, keeps the visit as it was and publishes no event. #980 refuses it. Until #980 is on `main`, the list of work orders with an ended assignment shows such a job. A case appears as well only when the cancellation comes before the worker has read the start of the work, so staff must not count on it.
+**One way in was not seen (closed with #980).** Before #980 the API let the requester cancel a whole request while the visit is under way. That ended the assignment, kept the visit as it was and published no event. #980 refuses it, so no new job gets there. Older ones are on the list of work orders with an ended assignment.
 
 **A confirmed "stop" also opens a case.** When staff close a job whose work had started and was then stopped after a rejected change, the same case appears: somebody has to look at the payment there too.
 

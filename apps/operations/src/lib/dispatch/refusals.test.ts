@@ -89,6 +89,8 @@ describe('the refusals of the dispatch routes (FIX-OPSW-006 D-7)', () => {
       ),
     ).toEqual({ id: 'visit_under_way', effect: 'keep', reference: 'corr-1' });
     expect(dispatchCopy('visit_under_way').body).toContain('nothing changed');
+    // the way out is named (G-FUL-002-1)
+    expect(dispatchCopy('visit_under_way').body).toContain('Another staff step ends such a visit');
     expect(
       dispatchRefusalOf(
         api('FULFILLMENT_PRECONDITION_NOT_MET', 409, { precondition: 'REQUEST_NOT_OFFERING' }),

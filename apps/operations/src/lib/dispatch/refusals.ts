@@ -127,7 +127,7 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   visit_under_way: {
     title: 'A visit is already under way',
-    body: 'The technician is already on the way or has arrived, so Fixora refused the takeover and nothing changed. No operation resolves this request today: record it for your lead.',
+    body: 'The technician is already on the way or has arrived, so Fixora refused the takeover and nothing changed. Another staff step ends such a visit. No screen offers it yet: ask your lead to run it from the staff runbook.',
   },
   precondition_not_met: {
     title: 'The request is not ready for this action',
