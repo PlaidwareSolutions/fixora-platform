@@ -30,6 +30,8 @@ const TECHNICIAN = 'abcdef12-3333-4333-8333-333333333333';
 const REQUEST = '99999999-9999-4999-8999-999999999999';
 const WORK_ORDER = '66666666-6666-4666-8666-666666666666';
 const E1 = '11111111-1111-4111-8111-111111111111';
+const E2 = '22222222-1111-4111-8111-111111111111';
+const E3 = '33333333-1111-4111-8111-111111111111';
 const CORS = {
   'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN,
   'access-control-expose-headers': 'x-correlation-id, idempotency-replayed',
@@ -198,7 +200,7 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<{ puts: number; post
     if (path === `${base}/evidence` && method === 'POST') {
       return (mocks.request ?? ((r) => answer(r, 201, slot())))(route);
     }
-    if (path === `${base}/evidence/${E1}/attach` && method === 'POST') {
+    if (path.startsWith(`${base}/evidence/`) && path.endsWith('/attach') && method === 'POST') {
       return (mocks.attach ?? ((r) => answer(r, 200, attached())))(route);
     }
     return answer(route, 500, error('INTERNAL_UNEXPECTED'));
@@ -666,5 +668,290 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     expect(counts.posts.filter((p) => p.endsWith('/attach'))).toEqual([]);
     expect(counts.posts).toHaveLength(1);
     expect(errors).toEqual([]);
+  });
+
+  /** Three photos of the same size; the server's list grows as each one is attached. */
+  const IDS = [E1, E2, E3];
+  const several = [1, 2, 3].map((n) => ({ ...photo, name: `after-${String(n)}.jpg` }));
+  const rowOf = (id: string, extra: Record<string, unknown> = {}) => ({
+    ...ATTACHED,
+    id,
+    ...extra,
+  });
+
+  test('several photos are chosen at once and sent one after another through the same operations; all are confirmed at the end', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    const listed: string[] = [];
+    const order: string[] = [];
+    let asked = 0;
+    const counts = await mock(page, {
+      read: (route) =>
+        answer(route, 200, evidenceBody({ evidence: listed.map((id) => rowOf(id)) })),
+      request: async (route) => {
+        const id = IDS[asked] ?? E1;
+        asked += 1;
+        order.push(`ask ${id}`);
+        const body = slot();
+        await answer(route, 201, { data: { ...body.data, evidence: row({ id }) } });
+      },
+      attach: async (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-2) ?? '';
+        order.push(`attach ${id}`);
+        listed.push(id);
+        await answer(route, 200, { data: { work_order: workOrder(), evidence: rowOf(id) } });
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    await page.getByTestId('evidence-kind-AFTER').check();
+    await page.getByTestId('evidence-file').setInputFiles(several);
+    await expect(page.getByTestId('evidence-picked-photo')).toHaveCount(3);
+    await checkAccessibility();
+    // choosing is not sending
+    expect(counts.posts).toEqual([]);
+    await page.getByRole('button', { name: 'Send 3 photos to Fixora' }).click();
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      '3 photos attached. Fixora confirmed them.',
+    );
+    await expect(page.getByTestId('evidence-item-attached')).toHaveCount(3);
+    await expect(page.getByTestId('evidence-counts')).toContainText('After work 3');
+    await expect(page.getByTestId('evidence-picked')).toHaveCount(0);
+    expect(order).toEqual(IDS.flatMap((id) => [`ask ${id}`, `attach ${id}`]));
+    expect(counts.puts).toBe(3);
+  });
+
+  test('a photo that fails in the middle stops the sending: the ones behind it stay on the page unsent, and Try again goes on with them', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const listed: string[] = [];
+    let asked = 0;
+    let broken = true;
+    const counts = await mock(page, {
+      read: (route) =>
+        answer(route, 200, evidenceBody({ evidence: listed.map((id) => rowOf(id)) })),
+      request: async (route) => {
+        const id = IDS[asked] ?? E1;
+        asked += 1;
+        await answer(route, 201, { data: { ...slot().data, evidence: row({ id }) } });
+      },
+      storage: async (route) => {
+        if (broken && counts.puts > 1) {
+          await route.abort('connectionreset');
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          headers: { 'access-control-allow-origin': TECHNICIAN_WEB_ORIGIN },
+        });
+      },
+      attach: async (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-2) ?? '';
+        listed.push(id);
+        await answer(route, 200, { data: { work_order: workOrder(), evidence: rowOf(id) } });
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    await page.getByTestId('evidence-kind-AFTER').check();
+    await page.getByTestId('evidence-file').setInputFiles(several);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-attempt')).toHaveAttribute(
+      'data-evidence-state',
+      'upload_failed',
+    );
+    await expect(page.getByTestId('evidence-waiting')).toContainText(
+      '1 more photo waits on this page and was not sent.',
+    );
+    // the first one is attached and listed, whatever happened to the second
+    await expect(page.getByTestId('evidence-item-attached')).toHaveCount(1);
+    expect(asked).toBe(2);
+    broken = false;
+    await page.getByTestId('evidence-retry').click();
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      '3 photos attached. Fixora confirmed them.',
+    );
+    await expect(page.getByTestId('evidence-item-attached')).toHaveCount(3);
+    expect(asked).toBe(3);
+  });
+
+  test('the connection goes after the first of three photos: it says one is attached, never "nothing was sent", and the list shows it once read again', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const listed: string[] = [];
+    let asked = 0;
+    const counts = await mock(page, {
+      read: (route) =>
+        answer(route, 200, evidenceBody({ evidence: listed.map((id) => rowOf(id)) })),
+      request: async (route) => {
+        const id = IDS[asked] ?? E1;
+        asked += 1;
+        await answer(route, 201, { data: { ...slot().data, evidence: row({ id }) } });
+      },
+      attach: async (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-2) ?? '';
+        listed.push(id);
+        // the answer still arrives; the device has no connection for the next photo
+        if (listed.length === 1) {
+          await page.evaluate(() => {
+            Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+          });
+        }
+        await answer(route, 200, { data: { work_order: workOrder(), evidence: rowOf(id) } });
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    await page.getByTestId('evidence-kind-AFTER').check();
+    await page.getByTestId('evidence-file').setInputFiles(several);
+    await page.getByTestId('evidence-send').click();
+    const attempt = page.getByTestId('evidence-attempt');
+    await expect(attempt).toHaveAttribute('data-evidence-state', 'offline');
+    await expect(attempt).toContainText('You are offline, so this photo was not sent');
+    await expect(page.getByTestId('evidence-attached-before')).toContainText(
+      'Fixora already attached 1 photo of this sending.',
+    );
+    await expect(attempt).not.toContainText(/nothing was sent/i);
+    // the list was read again without being asked
+    await expect(page.getByTestId('evidence-item-attached')).toHaveCount(1);
+    expect(asked).toBe(1);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(navigator, 'onLine');
+    });
+    await expect(page.getByTestId('evidence-retry')).toBeVisible();
+    await page.getByTestId('evidence-retry').click();
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      '3 photos attached. Fixora confirmed them.',
+    );
+    expect(asked).toBe(3);
+    expect(counts.puts).toBe(3);
+  });
+
+  test('six files, one without a type: both reasons are said, and each removal moves the focus on', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    // a file the device names no type for: `setInputFiles` would name one
+    await page.getByTestId('evidence-file').evaluate((input: HTMLInputElement) => {
+      const chosen = new DataTransfer();
+      for (const [name, type] of [
+        ['1.jpg', 'image/jpeg'],
+        ['2.jpg', 'image/jpeg'],
+        ['unknown', ''],
+        ['3.jpg', 'image/jpeg'],
+        ['4.jpg', 'image/jpeg'],
+        ['5.jpg', 'image/jpeg'],
+      ] as const) {
+        chosen.items.add(new File(['x'], name, { type }));
+      }
+      input.files = chosen.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(page.getByTestId('evidence-picked-photo')).toHaveCount(4);
+    const told = page.getByTestId('evidence-result');
+    await expect(told).toContainText('This file cannot be sent');
+    await expect(told).toContainText('1 more was left out.');
+    const remove = page.getByTestId('evidence-picked-remove');
+    await remove.nth(3).click();
+    await expect(remove).toHaveCount(3);
+    await expect(remove.nth(2)).toBeFocused();
+    await remove.nth(0).click();
+    await expect(remove).toHaveCount(2);
+    await expect(remove.nth(0)).toBeFocused();
+    await remove.nth(0).click();
+    await remove.nth(0).click();
+    await expect(page.getByRole('heading', { name: 'Add a photo' })).toBeFocused();
+  });
+
+  test('while a photo is being sent the steps of the job lead nowhere; afterwards they do again', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    let reply: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      reply = resolve;
+    });
+    await mock(page, {
+      request: async (route) => {
+        await held;
+        await answer(route, 201, slot());
+      },
+    });
+    await openAndPick(page);
+    const steps = page.getByTestId('job-steps');
+    await steps.locator('summary').click();
+    await expect(steps.getByRole('link')).toHaveCount(7);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-attempt-state')).toBeVisible();
+    await expect(steps.getByRole('link')).toHaveCount(0);
+    await expect(page.getByTestId('job-steps-held')).toBeVisible();
+    await checkAccessibility();
+    reply();
+    await expect(page.getByTestId('evidence-result')).toBeVisible();
+    await expect(steps.getByRole('link')).toHaveCount(7);
+  });
+
+  test('a chosen photo is shown before it is sent, more than four are not taken, and one can be taken off the page', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const counts = await mock(page);
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    const drawn = await page.screenshot({
+      type: 'jpeg',
+      clip: { x: 0, y: 0, width: 40, height: 40 },
+    });
+    await page
+      .getByTestId('evidence-file')
+      .setInputFiles([
+        { name: 'real.jpg', mimeType: 'image/jpeg', buffer: drawn },
+        ...several,
+        photo,
+      ]);
+    await expect(page.getByTestId('evidence-picked-photo')).toHaveCount(4);
+    await expect(page.getByTestId('evidence-result')).toContainText('Up to 4 photos at a time');
+    const picture = page.getByRole('img', { name: 'Chosen photo 1' });
+    await expect(picture).toBeVisible();
+    // drawn from the page's memory, under the app's own security policy
+    expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(picture).toHaveAttribute('src', /^data:image\/jpeg/);
+    // a small copy, whatever the size of the photo
+    expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(240);
+    // a file the browser cannot draw shows its type instead of a broken picture
+    await expect(page.getByRole('img', { name: 'Chosen photo 2' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Remove photo 1' }).click();
+    await expect(page.getByTestId('evidence-picked-photo')).toHaveCount(3);
+    await expect(picture).toHaveCount(0);
+    expect(counts.posts).toEqual([]);
+    expect(counts.puts).toBe(0);
+  });
+
+  test('the steps of the job lead to its other pages and say where this one stands', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    const steps = page.getByTestId('job-steps');
+    await expect(steps.locator('summary')).toContainText('Step 4 of 7: Photos');
+    await steps.locator('summary').click();
+    await expect(steps.getByRole('listitem')).toHaveCount(7);
+    await expect(steps.locator('[aria-current="step"]')).toHaveText('Photos');
+    await checkAccessibility();
+    await steps.getByRole('link', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(new RegExp(`/jobs/${REQUEST}/complete$`));
+    await expect(steps.locator('summary')).toContainText('Step 7 of 7: Finish');
   });
 });

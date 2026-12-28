@@ -1030,3 +1030,252 @@ main dl.facts {
     font-size: 1rem;
   }
 }
+
+/* the pages of one job: where this page stands, and the others one tap away */
+.job-steps {
+  margin: 0 0 1rem;
+  border: 1px solid var(--card-line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+.job-steps > summary {
+  min-height: 44px;
+  padding: 0.75rem 1.125rem;
+  cursor: pointer;
+}
+.job-steps-all {
+  float: right;
+  color: var(--accent-text, var(--accent));
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.job-steps-bar {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 0.75rem;
+}
+.job-steps-bar > span {
+  flex: 1;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--line);
+}
+.job-steps-bar > span[data-now='true'] {
+  background: var(--accent);
+}
+.job-steps nav {
+  padding: 0 1.125rem 0.75rem;
+}
+.job-steps ol {
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+.job-steps li,
+.job-steps nav > p {
+  position: relative;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.625rem 0 0.625rem 2.75rem;
+  border-top: 1px solid var(--line);
+}
+.job-steps li::before,
+.job-steps nav > p::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  top: 0.75rem;
+  left: 0;
+  box-sizing: border-box;
+  width: 1.875rem;
+  height: 1.875rem;
+  border: 1.5px solid var(--field-line);
+  border-radius: 50%;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.6875rem;
+  text-align: center;
+}
+.job-steps nav > p::before {
+  counter-increment: none;
+  content: '+';
+}
+.job-steps li:has([aria-current='step'])::before {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.job-steps :is(li, nav > p) > :is(a, [aria-current]) {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+/* while a send is in flight the names stay and lead nowhere */
+.job-steps [data-held] {
+  color: var(--muted);
+  font-weight: 700;
+}
+.job-steps-held {
+  padding: 0.625rem 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+/* the whole line is the way to that page */
+.job-steps :is(li, nav > p) > a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.workspace .job-steps nav > p > a:only-child,
+.workspace .job-steps nav > p > a {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.job-steps-about {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.job-steps :is(li, nav > p):hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* two ways to a photo: the whole tile is the control */
+.capture-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.capture-tile {
+  position: relative;
+  min-height: 5.5rem;
+  padding: 1rem 1rem 1rem 4.25rem;
+  border: 1.5px dashed var(--field-line);
+  border-radius: 18px;
+  background: var(--quiet);
+}
+.capture-tile::before {
+  content: '';
+  position: absolute;
+  top: 1.125rem;
+  left: 1.125rem;
+  width: 2rem;
+  height: 2rem;
+  background: var(--accent);
+  mask: var(--icon) center / contain no-repeat;
+}
+.capture-tile label {
+  display: block;
+  margin: 0;
+  font-weight: 700;
+}
+.capture-tile .notice {
+  display: block;
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.workspace .capture-tile input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.capture-tile:hover {
+  border-color: var(--accent);
+}
+.capture-tile:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.photo-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.photo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+.photo-row > p.notice {
+  flex: 1;
+  min-width: 6rem;
+  margin: 0;
+}
+.photo-preview {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 5rem;
+  height: 5rem;
+  overflow: hidden;
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* on a phone the way off the page sits under the words, beside the picture */
+@media (max-width: 40rem) {
+  .photo-list > .photo-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 0.75rem;
+  }
+  .photo-list > .photo-row > .photo-preview {
+    grid-row: 1 / span 2;
+  }
+  .photo-list > .photo-row > button {
+    justify-self: start;
+  }
+}
+/* how many Fixora confirmed, before and after first */
+.kind-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.kind-counts li {
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--field-line);
+  border-radius: 999px;
+  font-size: 0.875rem;
+}
+.kind-counts li[data-some='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+[data-icon='camera'] {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M9 3 7.200 5.500H4A2 2 0 0 0 2 7.500v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-11a2 2 0 0 0-2-2h-3.200L15 3zm3 5a4.750 4.750 0 1 1 0 9.500A4.750 4.750 0 0 1 12 8zm0 2a2.750 2.750 0 1 0 0 5.500A2.750 2.750 0 0 0 12 10z'/%3E%3C/svg%3E");
+}
+[data-icon='library'] {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v11.200l4.500-4.700 4 4.200 2.500-2.500 5 5V5zm11.500 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4z'/%3E%3C/svg%3E");
+}
+@media (forced-colors: active) {
+  .capture-tile::before,
+  .job-steps-bar > span[data-now='true'] {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}

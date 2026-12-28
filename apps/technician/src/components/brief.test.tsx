@@ -42,6 +42,23 @@ describe('the ready brief (FIX-TECH-006)', () => {
     expect(out).toContain('77406');
     expect(out).toContain('System: age_years: 12 (');
   });
+  it('the steps of the job come after the safety text, and never with a brief that says stop', () => {
+    const ready = renderToStaticMarkup(
+      <BriefBody answer={{ kind: 'ready', brief: view() }} onRetry={retry} requestId={REQ} />,
+    );
+    expect(ready.indexOf('data-testid="job-steps"')).toBeGreaterThan(
+      ready.indexOf('If you smell gas'),
+    );
+    const stopped = renderToStaticMarkup(
+      <BriefBody
+        answer={{ kind: 'stopped', notice: 'Stop. Do not travel.' }}
+        onRetry={retry}
+        requestId={REQ}
+      />,
+    );
+    expect(stopped).toContain('Do not travel');
+    expect(stopped).not.toContain('job-steps');
+  });
   it('the safety section is described by its sentence and can take focus', () => {
     const out = html({ kind: 'ready', brief: view() });
     expect(out).toContain('aria-labelledby="safety-heading"');

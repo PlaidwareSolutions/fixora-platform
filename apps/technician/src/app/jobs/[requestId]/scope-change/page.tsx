@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
+import { JobSteps } from '../../../../components/job-steps';
 import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 import { ScopeChangeScreen } from '../../../../components/scope-change';
@@ -15,6 +16,7 @@ export default function ScopeChangePage() {
         title="Scope change"
         lead="Changes to the agreed work, for the homeowner to decide."
       />
+      <JobSteps requestId={params.requestId} />
       <ScopeChangeScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );

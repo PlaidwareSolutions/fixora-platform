@@ -32,6 +32,7 @@ import {
   settleAccept,
   settleFinding,
 } from '../lib/findings';
+import { useHoldJobSteps } from '../lib/job-steps-hold';
 import type { OfflineOperation } from '../lib/offline-queue';
 import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/offline-findings';
 import type { ReplayResult } from '../lib/offline-replay';
@@ -755,6 +756,7 @@ export function FindingsBody({
   readonly refreshing?: boolean;
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
+  useHoldJobSteps(busy);
   const reread = busy ? null : (
     <div className="actions">
       <button

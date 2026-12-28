@@ -205,6 +205,10 @@ test.describe('the brief screen (mocked server answers)', () => {
     expect(
       await main.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href'))),
     ).toEqual([
+      // the steps of the same job, in one closed list after the safety text
+      ...['findings', 'scope', 'evidence', 'tasks', 'parts', 'complete', 'scope-change'].map(
+        (page) => `/jobs/${REQUEST}/${page}`,
+      ),
       // FIX-TECH-007 D-1 (deliberate): the brief links to the findings of the same job
       `/jobs/${REQUEST}/findings`,
       '/schedule',
@@ -229,6 +233,7 @@ test.describe('the brief screen (mocked server answers)', () => {
     const text = await page.locator('main').innerText();
     expect(text).not.toMatch(/Preliminary|Inspect|WATER_HEATER|77406|Property context/);
     await expect(page.getByTestId('result')).toHaveCount(0);
+    await expect(page.getByTestId('job-steps')).toHaveCount(0);
     await checkAccessibility();
   });
 

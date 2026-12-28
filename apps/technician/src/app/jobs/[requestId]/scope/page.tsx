@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
+import { JobSteps } from '../../../../components/job-steps';
 import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 import { ScopeScreen } from '../../../../components/scope';
@@ -12,6 +13,7 @@ export default function ScopePage() {
   return (
     <Protected>
       <PageHead title="Scope" lead="The work and its price, as Fixora holds them." />
+      <JobSteps requestId={params.requestId} current="scope" />
       <ScopeScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );

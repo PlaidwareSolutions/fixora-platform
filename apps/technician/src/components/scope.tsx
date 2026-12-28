@@ -52,6 +52,7 @@ import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
 import { isExpiredAnswer } from '../lib/use-load';
 import { type Confirming, confirmedBody, reviewDraft, stillNamed } from '../lib/confirm-state';
+import { useHoldJobSteps } from '../lib/job-steps-hold';
 import { NotForRelease, PriceFields, PriceLines, VersionPrice } from './price-fields';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -831,6 +832,7 @@ export function ScopeBody({
   readonly confirmRef?: Ref<HTMLHeadingElement> | undefined;
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
+  useHoldJobSteps(busy);
   const reread = busy ? null : (
     <div className="actions">
       <button type="button" className="quiet" onClick={handlers.reload} data-testid="scope-refresh">
