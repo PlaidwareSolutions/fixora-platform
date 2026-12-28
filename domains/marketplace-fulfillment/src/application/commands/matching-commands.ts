@@ -11,7 +11,6 @@ import { rankFindings } from '../../domain/state-machines/ranking.js';
 import { earliestArrival, windowStats } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
-import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import {
   findingContextOf,
@@ -20,6 +19,7 @@ import {
 } from '../../domain/state-machines/eligibility.js';
 import {
   createJobOffer,
+  isLiveOffer,
   isOpenOffer,
   sendOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
@@ -28,7 +28,7 @@ import { MATCHING_POLICY_NAME } from '../../policies/matching.js';
 import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
 import { DecisionLedger, freshnessRefusal } from './decision-support.js';
-import { escalateRequest } from './escalation.js';
+import { escalateRequest, openOfferExists } from './escalation.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -51,6 +51,10 @@ import type { ServiceRequestResult } from './request-commands.js';
  * freshness policy allows, no eligible candidate. Eligibility is decided BEFORE ranking and a rank
  * cannot lift a block (invariants 1 and 4); the offer limits, expiry and order are policy values,
  * never constants here.
+ *
+ * `OfferJob` never escalates over a live offer (Fulfillment specification, amendment 2026-12-28): with
+ * one, whatever keeps it from making another is `FULFILLMENT_OPEN_OFFER_EXISTS`. A person who wants the
+ * request anyway runs `EscalateManualDispatch`.
  */
 
 export interface MatchingResult extends ServiceRequestResult {
@@ -325,6 +329,15 @@ export async function generateMatchCandidates(
 
 const CLOSED_OFFER_STATES: readonly string[] = ['DECLINED', 'EXPIRED'];
 
+/** The reasons that say the policy is missing, unreadable or unusable, not that it decided against. */
+const POLICY_FAULTS: ReadonlySet<string> = new Set([
+  'GEOGRAPHY_UNKNOWN',
+  'NO_ACTIVE_POLICY',
+  'POLICY_UNAVAILABLE',
+  'VALUES_INVALID',
+  'ORDERING_RULE_UNKNOWN',
+]);
+
 export async function offerJob(
   runtime: FulfillmentRuntime,
   tx: Transaction,
@@ -383,7 +396,22 @@ export async function offerJob(
       // the scope the booking was evaluated under, stored with the request (F1); none is never Global
       const scope: unknown = request.geographyScope;
 
+      const readAt = runtime.clock();
+      const live = offers.some((o) => isLiveOffer(o, readAt));
       const toManual = async (reason: string): Promise<CommandResult<OfferJobResult>> => {
+        // escalating withdraws every open offer, and "one more offer cannot be made" is no reason to
+        // take away one a technician can still accept: refused, nothing is written
+        if (live) {
+          if (POLICY_FAULTS.has(reason)) {
+            // the request waits for the offer, so nothing lists it for a person: the fault is told here
+            runtime.logger.warn('fulfillment: no further offer, the policy could not be used', {
+              operation,
+              service_request_id: requestId,
+              reason_code: reason,
+            });
+          }
+          throw openOfferExists();
+        }
         await ledger.flush();
         const records = await escalateRequest(runtime, tx, request, {
           reasonCode: reason,
@@ -417,9 +445,7 @@ export async function offerJob(
         const reason = matching.decision.reasonCodes[0] ?? 'VALUES_INVALID';
         // one offer at a time (OD-W4-02 A): an open offer is an obstacle, not a reason to escalate
         if (reason === 'OFFER_ALREADY_OPEN') {
-          throw new AppError(FULFILLMENT_OPEN_OFFER_EXISTS, {
-            details: { other_admission: false },
-          });
+          throw openOfferExists();
         }
         return toManual(reason);
       }

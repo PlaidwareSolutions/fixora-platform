@@ -1,9 +1,10 @@
-import type { Transaction } from '@fixora/platform-database';
+import { type Transaction, VERSION_CONFLICT } from '@fixora/platform-database';
 import { isAppError } from '@fixora/platform-errors';
 import { describeError } from '@fixora/platform-observability';
 import { type UnresolvedValue, isUnresolved } from '@fixora/platform-policy';
 import type { JobRunContext, JobRunResult, ScheduledJob } from '@fixora/platform-scheduler';
 
+import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { type FulfillmentJobRuntime, derivedOperationId, systemActorOf } from './job-runtime.js';
 import { generateMatchCandidates, offerJob } from './matching-commands.js';
@@ -31,7 +32,8 @@ import { escalateManualDispatch, startMatching } from './request-commands.js';
  * records one `JOB_ERROR_<STEP>` dispatch attempt (the code only). The next run skips the request until
  * `base x 2^(failures - 1)` (capped) has passed since the last failure; after the configured number of
  * consecutive failures the request is routed to manual dispatch with the reason `JOB_FAILED`, which
- * publishes `MANUAL_DISPATCH_REQUIRED` and is listed by `ListOpenDispatchExceptions`. A `CREATED`
+ * publishes `MANUAL_DISPATCH_REQUIRED` and is listed by `ListOpenDispatchExceptions`. An offer a
+ * technician holds by then is left alone: the request goes on once it is answered or lapses. A `CREATED`
  * request has no edge to manual dispatch (FIX-FUL-003): it keeps recording failures at the capped
  * backoff and is counted (hand-off H-8). The numbers are engineering settings passed in by the worker
  * (guard G-6), never founder values.
@@ -265,6 +267,7 @@ async function guarded(
         operationId: derivedOperationId(job, 'terminal', requestId, String(failures)),
         requestId,
         reasonCode: JOB_FAILED_REASON,
+        keepLiveOffer: true,
       }),
     );
     counts.escalated += 1;
@@ -274,6 +277,18 @@ async function guarded(
       failures,
     });
   } catch (error) {
+    // another actor reached the request first (an offer is live, or its claim won): nobody has to be
+    // asked now, and the terminal marker would take the request out of every job for good. The failure
+    // stays recorded, so the next failed step after that offer escalates
+    if (await overtaken(error, movedOn)) {
+      logger.info('fulfillment job left a request another actor moved', {
+        service_request_id: requestId,
+        step,
+        failures,
+        ...describeError(error),
+      });
+      return false;
+    }
     // a request in CREATED has no edge to manual dispatch (FIX-FUL-003): a write-once terminal marker
     // makes it a dispatch exception and stops further JOB_ERROR accumulation (review item 3)
     await markTerminal(deps, job, requestId).catch((markError: unknown) => {
@@ -291,6 +306,20 @@ async function guarded(
     });
   }
   return false;
+}
+
+const OVERTAKEN: ReadonlySet<string> = new Set([
+  FULFILLMENT_OPEN_OFFER_EXISTS.code,
+  VERSION_CONFLICT.code,
+]);
+
+/** Whether the terminal escalation failed because another actor wrote the request, not on its own. */
+async function overtaken(
+  error: unknown,
+  movedOn: (() => Promise<boolean>) | undefined,
+): Promise<boolean> {
+  if (isAppError(error) && OVERTAKEN.has(error.code)) return true;
+  return movedOn !== undefined && (await readTwice(movedOn)) === true;
 }
 
 /** A re-read asked twice: its answer, or `undefined` when both reads failed. */
