@@ -55,8 +55,13 @@ export interface IntentStore {
    * or when no owner is known (nothing is stored or sent).
    */
   begin(offerId: string, ownerId: OwnerId, action: OfferAction): PendingIntent | undefined;
-  /** Removes the owner's intent: the server answered definitively. */
-  resolve(offerId: string, ownerId: OwnerId): void;
+  /**
+   * Removes the owner's response with this key: the server answered definitively. A newer response
+   * to the same offer stays: the late answer of a page that was left is not its answer.
+   */
+  resolve(offerId: string, ownerId: OwnerId, idempotencyKey: string): void;
+  /** Whether the stored record no longer holds this response: another page or tab got its answer. */
+  settledElsewhere(intent: PendingIntent): boolean;
   /** FIX-TECH-017 S-4: the owner's stored offer responses, oldest first; nothing for an unknown owner. Nothing is written. */
   list(ownerId: OwnerId): readonly PendingIntent[];
   /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
@@ -109,12 +114,36 @@ function readAll(storage: StorageLike | undefined, nowMs: number): PendingIntent
   return kept;
 }
 
-function writeAll(storage: StorageLike | undefined, intents: readonly PendingIntent[]): void {
-  if (storage === undefined) return;
+function writeAll(storage: StorageLike | undefined, intents: readonly PendingIntent[]): boolean {
+  if (storage === undefined) return false;
   try {
     storage.setItem(INTENTS_STORAGE_KEY, JSON.stringify({ version: 1, intents }));
+    return true;
   } catch {
     // storage full or blocked: the intent lives in memory only
+    return false;
+  }
+}
+
+/**
+ * Whether a readable record is stored under `name` and holds no entry with this key. An answered
+ * send leaves a record without it; no record, or one that cannot be read, proves nothing.
+ */
+export function recordLacksKey(
+  storage: StorageLike | undefined,
+  name: string,
+  idempotencyKey: string,
+): boolean {
+  if (storage === undefined) return false;
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(name) ?? 'null');
+    const list = (parsed as { intents?: unknown } | null)?.intents;
+    if (!Array.isArray(list)) return false;
+    return !(list as unknown[]).some(
+      (i) => (i as { idempotencyKey?: unknown } | null)?.idempotencyKey === idempotencyKey,
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -126,6 +155,8 @@ export function createIntentStore(
   const generateId = options.generateId ?? randomId;
   // the memory copy keeps the intent when storage refuses to hold it
   const memory = new Map<string, PendingIntent>();
+  /** Keys the device refused to store: their absence from the record says nothing. */
+  const unwritten = new Set<string>();
   /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
   const ownEntries = (ownerId: string): PendingIntent[] => {
     const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
@@ -173,15 +204,26 @@ export function createIntentStore(
       });
       memory.set(offerId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different offer survives
-      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.offerId !== offerId), intent]);
+      const others = ownEntries(ownerId).filter((i) => i.offerId !== offerId);
+      if (!writeAll(storage, [...others, intent])) unwritten.add(intent.idempotencyKey);
       return intent;
     },
-    resolve(offerId: string, ownerId: OwnerId) {
+    resolve(offerId: string, ownerId: OwnerId, idempotencyKey: string) {
       if (!known(ownerId)) return;
-      if (memory.get(offerId)?.ownerId === ownerId) memory.delete(offerId);
+      const held = memory.get(offerId);
+      if (held?.ownerId === ownerId && held.idempotencyKey === idempotencyKey)
+        memory.delete(offerId);
       writeAll(
         storage,
-        ownEntries(ownerId).filter((i) => i.offerId !== offerId),
+        ownEntries(ownerId).filter(
+          (i) => i.offerId !== offerId || i.idempotencyKey !== idempotencyKey,
+        ),
+      );
+    },
+    settledElsewhere(intent: PendingIntent) {
+      return (
+        !unwritten.has(intent.idempotencyKey) &&
+        recordLacksKey(storage, INTENTS_STORAGE_KEY, intent.idempotencyKey)
       );
     },
     list(ownerId: OwnerId) {

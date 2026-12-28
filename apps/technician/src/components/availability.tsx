@@ -434,6 +434,7 @@ export function AvailabilityEditor({
         intent.ownerId,
         createCorrelation().correlationId,
         saveRefusal(show, onOwnerChanged),
+        () => store.settledElsewhere(intent),
       );
       if (gate === undefined) return;
       show({ phase: 'sending' });
@@ -442,7 +443,7 @@ export function AvailabilityEditor({
       );
       // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
-      if (resolvesSave(settled)) store.resolve(technicianId, ownerId);
+      if (resolvesSave(settled)) store.resolve(technicianId, ownerId, intent.idempotencyKey);
       if (settled.kind === 'unconfirmed') {
         show({ phase: 'unconfirmed' });
         return;
@@ -509,7 +510,7 @@ export function AvailabilityEditor({
         );
         show({ phase: 'unconfirmed', initial: true });
       } else {
-        if (stored !== undefined) store.resolve(technicianId, ownerId);
+        if (stored !== undefined) store.resolve(technicianId, ownerId, stored.idempotencyKey);
         show({ phase: 'ready' });
       }
     })();

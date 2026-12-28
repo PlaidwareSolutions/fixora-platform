@@ -56,7 +56,8 @@ export function beginStep(
   const payload = { expected_version: version };
   let begun = store.begin(subject, ownerId, action, payload);
   if (begun.kind === 'blocked') {
-    store.resolve(subject, ownerId);
+    const moot = store.get(subject, ownerId);
+    if (moot !== undefined) store.resolve(subject, ownerId, moot.idempotencyKey);
     begun = store.begin(subject, ownerId, action, payload);
   }
   return begun.kind === 'intent' ? begun.intent : undefined;

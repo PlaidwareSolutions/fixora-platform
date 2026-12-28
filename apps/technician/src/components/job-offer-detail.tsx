@@ -637,6 +637,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
               setAttempt((n) => n + 1);
             },
           },
+          () => store.settledElsewhere(intent),
         );
         if (gate === undefined) return;
         // a newer check took over while the person was read: that one sends, or nobody does
@@ -661,7 +662,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
-        if (resolvesIntent(settled)) store.resolve(offer.id, ownerRef.current);
+        if (resolvesIntent(settled))
+          store.resolve(offer.id, ownerRef.current, intent.idempotencyKey);
         if (settled.kind === 'accepted') {
           reporter.report({ kind: 'funnel', name: 'job_offer_accept_confirmed', route });
         } else if (settled.kind === 'declined') {
@@ -727,13 +729,12 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         show({ phase: 'unconfirmed', offer, action: stored.action, initial: true });
         return;
       }
+      if (stored !== undefined && step.kind !== 'none' && step.kind !== 'unconfirmed') {
+        store.resolve(offer.id, owner.data, stored.idempotencyKey);
+      }
       if (step.kind === 'confirm_declined') {
-        store.resolve(offer.id, owner.data);
         show({ phase: 'settled', offer, settled: { kind: 'declined' } });
         return;
-      }
-      if (step.kind === 'confirm_accepted' || step.kind === 'clear') {
-        store.resolve(offer.id, owner.data);
       }
       if (offer.state === 'OFFERED') {
         show({ phase: 'ready', offer, confirmingDecline: false });
@@ -853,7 +854,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           await run(again.data, stored.action, stored);
           return;
         }
-        store.resolve(offer.id, ownerRef.current);
+        store.resolve(offer.id, ownerRef.current, stored.idempotencyKey);
         if (step.kind === 'confirm_declined') {
           show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
         } else if (step.kind === 'confirm_accepted') {

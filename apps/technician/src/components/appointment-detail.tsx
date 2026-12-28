@@ -1181,8 +1181,19 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
               startOver();
             },
           },
+          () => store.settledElsewhere(intent),
         );
         if (gate === undefined) return;
+        // another page got this send's answer: nothing more is sent, the visit is read again
+        const readAgain = (): void => {
+          store.resolve(appointment.id, intent.ownerId, intent.idempotencyKey);
+          show({ phase: 'loading' });
+          startOver();
+        };
+        if (store.settledElsewhere(intent)) {
+          readAgain();
+          return;
+        }
         show({ phase: 'sending', appointment, action });
         let settled: Settled;
         if (action === 'reschedule') {
@@ -1197,6 +1208,10 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         }
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
+        if (settled.kind === 'unconfirmed' && store.settledElsewhere(intent)) {
+          readAgain();
+          return;
+        }
         // an answer ends the stored send, or a read of its visit that shows it can do nothing more
         let resolved = resolvesIntent(settled);
         if (action === 'reschedule' || action === 'cancel') {
@@ -1246,7 +1261,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
-        if (resolved) store.resolve(appointment.id, ownerRef.current);
+        if (resolved) store.resolve(appointment.id, ownerRef.current, intent.idempotencyKey);
         if (settled.kind === 'rescheduled') {
           appointmentRef.current = settled.appointment;
           reporter.report({ kind: 'funnel', name: 'appointment_reschedule_confirmed', route });
@@ -1319,7 +1334,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
           const settled = await settledByRead(api, asked, appointment, correlationId);
           if (!isLive()) return;
           if (settled !== undefined) {
-            store.resolve(appointment.id, owner.data);
+            store.resolve(appointment.id, owner.data, stored.idempotencyKey);
             if ('appointment' in settled) appointment = settled.appointment ?? appointment;
             first = { phase: 'settled', appointment, settled };
           }
@@ -1445,6 +1460,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     },
     // "Check with Fixora": the same stored key and body, so the server returns the prior result
     check: () => {
+      // a send is on its way: its answer is what is shown next, not a read started beside it
+      if (sendingRef.current) return;
       const appointment = appointmentRef.current;
       const stored =
         appointment === undefined ? undefined : store.get(appointment.id, ownerRef.current);

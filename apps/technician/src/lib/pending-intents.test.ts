@@ -57,10 +57,52 @@ describe('the in-flight intent store (FIX-TECH-003 D6)', () => {
     const storage = memoryStorage();
     const store = createIntentStore(storage, { generateId: ids() });
     const first = store.begin('o1', A, 'accept');
-    store.resolve('o1', A);
+    store.resolve('o1', A, first?.idempotencyKey ?? '');
     expect(store.get('o1', A)).toBeUndefined();
     const second = store.begin('o1', A, 'accept');
     expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
+  });
+
+  it('a late answer of an older send leaves the newer one: only its own key is removed', () => {
+    const storage = memoryStorage();
+    // two pages of the app: the one that was left holds the older send, the open one the newer
+    const left = createIntentStore(storage, { generateId: ids() });
+    const open = createIntentStore(storage, { generateId: () => crypto.randomUUID() });
+    left.begin('o1', A, 'decline');
+    const seen = open.get('o1', A);
+    open.resolve('o1', A, seen?.idempotencyKey ?? '');
+    const newer = open.begin('o1', A, 'accept');
+    left.resolve('o1', A, seen?.idempotencyKey ?? '');
+    expect(open.get('o1', A)).toEqual(newer);
+    expect(storage.raw()).toContain(newer?.idempotencyKey);
+    // and the page that was left holds no copy of its own answered send
+    expect(left.get('o1', A)).toEqual(newer);
+  });
+
+  it('settledElsewhere: only when a readable record was written with the key and no longer has it', () => {
+    const storage = memoryStorage();
+    const store = createIntentStore(storage, { generateId: ids() });
+    const sent = store.begin('o1', A, 'accept');
+    if (sent === undefined) throw new Error('not begun');
+    expect(store.settledElsewhere(sent)).toBe(false);
+    createIntentStore(storage).resolve('o1', A, sent.idempotencyKey);
+    expect(store.settledElsewhere(sent)).toBe(true);
+    // no record (a sign-out, a cleared device) or an unreadable one proves nothing
+    for (const raw of ['', 'null', '{', '{"version":1}', '7']) {
+      storage.setItem('k', raw);
+      expect(store.settledElsewhere(sent), raw).toBe(false);
+    }
+    // a device that refuses to store the key: its absence is not an answer
+    const full = {
+      getItem: () => '{"version":1,"intents":[]}',
+      setItem: () => {
+        throw new Error('full');
+      },
+    };
+    const memoryOnly = createIntentStore(full, { generateId: ids() });
+    const held = memoryOnly.begin('o1', A, 'accept');
+    if (held === undefined) throw new Error('not begun');
+    expect(memoryOnly.settledElsewhere(held)).toBe(false);
   });
 
   it('drops an entry older than the 30-day idempotency window', () => {
@@ -202,7 +244,7 @@ describe('FIX-TECH-OWNER-BIND: an offer response is bound to the person who made
       const store = createIntentStore(storage, { now: () => 2, generateId: ids() });
       expect(store.get('o1', none)).toBeUndefined();
       expect(store.begin('o2', none, 'accept')).toBeUndefined();
-      store.resolve('o1', none);
+      store.resolve('o1', none, 'k');
       expect(storage.raw()).toBe(before);
     }
   });
