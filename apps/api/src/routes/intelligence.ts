@@ -67,8 +67,11 @@ const PROJECTION_NOT_FOUND = error('INTELLIGENCE_EVENT_PROJECTION_NOT_FOUND');
 const WRITE_CONFLICT = error('INTELLIGENCE_WRITE_CONFLICT');
 const WRITE_REJECTED = error('INTELLIGENCE_WRITE_REJECTED');
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathParam(request: ApiRequest, param: string, field: string, pattern: RegExp): string {
@@ -98,7 +101,7 @@ function readQuery(request: ApiRequest, allowed: readonly string[]): void {
   const unknown = keys.filter((k) => !allowed.includes(k));
   const repeated = allowed.filter((k) => request.query.getAll(k).length > 1);
   if (unknown.length > 0 || repeated.length > 0) {
-    throw requestInvalid([...new Set([...unknown, ...repeated])].sort());
+    throw requestInvalid([...new Set([...unknown, ...repeated])].sort(), unknown);
   }
 }
 

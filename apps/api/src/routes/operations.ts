@@ -113,8 +113,11 @@ const WRITE_REJECTED = error('OPERATIONS_WRITE_REJECTED');
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathId(request: ApiRequest, param: string, field: string): string {
@@ -153,7 +156,7 @@ function readQuery(request: ApiRequest, allowed: readonly string[]): void {
   const unknown = keys.filter((k) => !allowed.includes(k));
   const repeated = allowed.filter((k) => request.query.getAll(k).length > 1);
   if (unknown.length > 0 || repeated.length > 0) {
-    throw requestInvalid([...new Set([...unknown, ...repeated])].sort());
+    throw requestInvalid([...new Set([...unknown, ...repeated])].sort(), unknown);
   }
 }
 
