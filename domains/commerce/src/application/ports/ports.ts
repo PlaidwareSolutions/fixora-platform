@@ -61,6 +61,8 @@ export interface PaymentParties {
   readonly payeeOrganizationId: string | null;
   /** How the work order's own assignment stands: no new money is asked for a job taken back (G-COM-002-22). */
   readonly assignmentStanding: AssignmentStanding;
+  /** When that assignment ended; `null` while it is live, or when its end is not known. */
+  readonly assignmentEndedAt: Date | null;
 }
 
 export interface PaymentPartiesPort {

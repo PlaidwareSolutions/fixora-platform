@@ -892,13 +892,10 @@ export async function applyResult(
       if (ended !== undefined) return ended;
       // PROVIDER_UNAVAILABLE was not sent: a person may advance it again (the next attempt, PC-3);
       // PROVIDER_REJECTED was refused by the provider: a person decides what follows
-      // G-COM-004-1: a release is asked once for a payment, so one that was not sent stays open for that
-      // person, whoever ran the advance; closed, it could never be asked again
+      // G-COM-004-1: a release is asked once for a payment, and its request can always be built again, so one
+      // that was not sent stays open for that person; closed, it could never be asked again
       return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
-        resolve: !(
-          result.retryable &&
-          (run.canResend === true || intent.providerOperation === 'releaseAuthorization')
-        ),
+        resolve: !(result.retryable && run.canResend === true),
         actor,
       });
     }
@@ -1282,6 +1279,8 @@ async function withholdIfJobNotEnded(
     throw error;
   }
   if (end === 'ENDED') return undefined;
+  // a start of the work may still be on its way, so the next run asks again
+  if (end === 'JUST_TAKEN_BACK') return IN_PROGRESS_ELSEWHERE;
   return end === 'COMPLETED_FIRST' || end === 'WORK_MAY_HAVE_STARTED'
     ? withdrawRelease(runtime, operationId, run)
     : releaseNotSent(runtime, operationId, run);
