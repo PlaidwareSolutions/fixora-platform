@@ -285,14 +285,17 @@ export function expand(command, dependenciesOf) {
 /** Node stops a captured command at 1 MiB unless told otherwise; the list of browser tests is longer. */
 const CAPTURE_MAX_BYTES = 64 * 1024 * 1024;
 
-export function defaultRun(cmd, args, { capture = false } = {}) {
+export function defaultRun(cmd, args, { capture = false, maxBuffer = CAPTURE_MAX_BYTES } = {}) {
   const result = spawnSync(cmd, args, {
     stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
     encoding: 'utf8',
-    maxBuffer: CAPTURE_MAX_BYTES,
+    maxBuffer,
   });
-  // a command cut off or never started has no status: say why, or CI shows only that it failed
-  if (result.error !== undefined) console.error(`ci-suites ${cmd}: ${result.error.message}`);
+  // a command cut off or never started: say why, and never pass on a 0 it may have ended with anyway
+  if (result.error !== undefined) {
+    console.error(`ci-suites ${cmd}: ${result.error.message}`);
+    return { status: result.status || 1, stdout: result.stdout ?? '' };
+  }
   return { status: result.status ?? 1, stdout: result.stdout ?? '' };
 }
 
