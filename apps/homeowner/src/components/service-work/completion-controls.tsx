@@ -6,6 +6,7 @@ import {
   ACTION_WORDS,
   type ActionResult,
   PROBLEM_WORDS,
+  SIGNOFF_INTERIM_LABEL,
   SIGNOFF_WORDS,
   STATEMENT_MAX,
   type StatementProblem,
@@ -85,15 +86,15 @@ export function SignoffSection({
       ) : (
         <h2 id="completion-signoff-heading">{SIGNOFF_WORDS.heading}</h2>
       )}
+      <p role="note" data-status="not-for-release" data-testid="completion-signoff-interim">
+        {SIGNOFF_INTERIM_LABEL}
+      </p>
       <blockquote data-testid="completion-signoff-statement">
         <p>{SIGNOFF_WORDS.statement}</p>
       </blockquote>
       {confirming ? (
         <div data-testid="completion-signoff-confirm">
-          <p>
-            {SIGNOFF_WORDS.confirmText}{' '}
-            <Placeholder status="not-for-release" testId="completion-signoff-interim" />
-          </p>
+          <p>{SIGNOFF_WORDS.confirmText}</p>
           <p className="actions">
             <button
               type="button"
@@ -117,10 +118,7 @@ export function SignoffSection({
         </div>
       ) : (
         <>
-          <p>
-            {SIGNOFF_WORDS.explain}{' '}
-            <Placeholder status="not-for-release" testId="completion-signoff-interim" />
-          </p>
+          <p>{SIGNOFF_WORDS.explain}</p>
           <p>
             <button
               type="button"

@@ -27,6 +27,7 @@ async function signInThroughScreen(page: Page, token: string): Promise<void> {
 /** Registration, terms and household through the screens; returns the household id. */
 async function onboard(page: Page): Promise<string> {
   await expect(page).toHaveURL(/\/onboarding\/terms$/);
+  await expect(page.getByTestId('terms-version')).toHaveText('placeholder-1-not-for-release');
   await page.getByRole('button', { name: 'Accept and continue' }).click();
   await expect(page).toHaveURL(/\/onboarding\/household$/);
   await page.getByRole('button', { name: 'Create my household' }).click();

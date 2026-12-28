@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { Protected } from '../../../components/protected';
 import { StateView } from '../../../components/state-view';
 import { useServices } from '../../../lib/app-context';
-import { TERMS_PLACEHOLDER } from '../../../lib/onboarding';
+import { TERMS_DRAFT, TERMS_PLACEHOLDER } from '../../../lib/onboarding';
 import { ROUTES } from '../../../lib/routes';
 import { useCommand, useLoad } from '../../../lib/use-server';
 import { Placeholder } from '../../../components/placeholder';
@@ -80,8 +80,10 @@ function Terms() {
       <h1>Terms of service</h1>
       <article aria-label="Terms of service" className="notice">
         <p>
-          The final terms of service are being prepared. What you accept here is a draft, not the
-          final agreement. <Placeholder status="not-for-release" />
+          {TERMS_DRAFT} <Placeholder status="not-for-release" />
+        </p>
+        <p className="help">
+          Version <code data-testid="terms-version">{TERMS_PLACEHOLDER.version}</code>
         </p>
       </article>
       {acceptance.outcome !== undefined && !acceptance.outcome.ok ? (
