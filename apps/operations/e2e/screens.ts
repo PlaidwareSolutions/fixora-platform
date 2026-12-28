@@ -242,6 +242,13 @@ export const SCREENS: readonly ScreenRow[] = [
     handler: queues(QUEUE_CASES),
     ready: '[data-testid="queue-table"]',
     read: { match: /^\/api\/v1\/manage\/ops\/queues$/, report: 'queue_list_load_failed' },
+    otherReads: [
+      {
+        match: /^\/api\/v1\/manage\/diagnostic-reviews$/,
+        report: 'review_count_load_failed',
+        admission: 1,
+      },
+    ],
     empty: { handler: queues([]), marker: '[data-testid="my-cases-empty"]' },
     noAction: 'it shows counts and links',
     recordText: [{ sent: '2026-11-11', shown: '11 Nov 2026' }],
