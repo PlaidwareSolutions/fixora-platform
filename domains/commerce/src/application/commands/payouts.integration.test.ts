@@ -9608,16 +9608,19 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       });
 
       test.each([
-        ['paid for another amount', shows('SUCCEEDED', 're_a', 400n)],
-        ['still pending', shows('PENDING', 're_a')],
+        ['paid for another amount', shows('SUCCEEDED', 're_a', 400n), true],
+        ['still pending', shows('PENDING', 're_a'), false],
       ])(
         '%s, and the own answer named no refund: another one shown as not paid says nothing, that same one does',
-        async (_name, shown) => {
+        async (_name, shown, closable) => {
           const s = await charged();
           const refund = await tookNothing(s, 'declined');
           await lookedAt(s);
           await readRefund(s, refund, shown);
           await readRefund(s, refund, shows('DECLINED', 're_b'));
+          // with its alert closed, only what the record showed can still refuse
+          if (closable) await lookedAt(s);
+          else await expect(lookedAt(s)).rejects.toThrow();
           expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
           await readRefund(s, refund, shows('DECLINED', 're_a'));
           await lookedAt(s);

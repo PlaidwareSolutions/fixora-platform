@@ -254,6 +254,38 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
   });
 });
 
+describe('G-COM-002-33: whether a refund was paid is answered in one place', () => {
+  const askers = (name: string): string[] =>
+    sources
+      .filter(({ text }) => new RegExp(`(?<!function )\\b${name}\\s*\\(`).test(text))
+      .map((module) => module.name);
+
+  test('only refund-record.ts reads what the provider\u2019s record or a report says about a refund', () => {
+    expect(askers('closedCallDoubts')).toEqual(['commands/refund-record.ts']);
+    expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
+    // the other two ask about a charge
+    expect(askers('closedCallLastShown').sort()).toEqual([
+      'commands/capture-attempts.ts',
+      'commands/provider-record.ts',
+      'commands/refund-record.ts',
+    ]);
+    // the other one asks whether an unclear report is there at all
+    expect(askers('hasReportedRefund').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/refund-record.ts',
+    ]);
+  });
+
+  test('everybody who may give the money back again asks it', () => {
+    expect(askers('wasRefundSaidPaid').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/refund-attempts.ts',
+      'commands/refund-unpaid.ts',
+      'commands/refund-withdraw.ts',
+    ]);
+  });
+});
+
 describe('FIX-COM-004 Part 3: the provider sweep never sends a call', () => {
   const sweep = sources.find((s) => s.name === 'commands/provider-sweep.ts');
 

@@ -2,7 +2,7 @@ import type { Transaction } from '@fixora/platform-database';
 
 import type { ProviderCallIntent } from '../../domain/aggregates/model.js';
 import { UNPAID_REFUND_ITEM_KINDS } from './advance.js';
-import { referencesOfCall } from './refund-attempts.js';
+import { referencesOfCall } from './refund-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
 /**

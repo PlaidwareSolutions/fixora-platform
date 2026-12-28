@@ -48,7 +48,24 @@ Every read that proves nothing is kept with what it showed and which refund of t
 | Still pending | The same; or "paid", for whatever amount, of the same refund |
 | An answer nobody could read | Any "not paid" |
 
-Until then the refund counts, or is held back, as section 1.1 says, and it also refuses the contractor's payout (G-COM-005-28). "Not found" and "no answer" say nothing and end nothing. "Paid for another amount" after "pending" opens an item of its own; then both can be closed.
+Until then the refund counts, or is held back, as section 1.1 says, and it also refuses the contractor's payout (G-COM-005-28). "Not found" and "no answer" say nothing and end nothing. "Paid for another amount" after "pending" opens an item of its own; then both can be closed. The refund still counts in full after that, whatever ended it first, until the same refund is shown as not paid.
+
+### 1.3 Who asks whether a refund was paid (added 2026-12-28)
+
+One module answers it, `refund-record.ts`: `wasRefundSaidPaid` (a report that is not "declined", or the provider's record, for whatever amount) and `readRefundRecord` (what the kept reads say together). A source test names everybody who may ask, and stops every other module from reading the record by itself. "The alert" is the item of the read.
+
+| Who asks | Paid as asked | Paid otherwise | Still pending | Not readable | Not found, no answer | A row older than `0166` |
+| --- | --- | --- | --- | --- | --- | --- |
+| What already counts as refunded, when a refund is asked for or tried again, and just before any send (`refundsThatTookNothing`, `refundsFitTheCharge`) | Counts | Counts | Does not count; its alert stops every refund and stays | Does not count once its alert is closed | Changes nothing | As pending while its alert is open |
+| Sending a declined refund again, at the button and just before the send (`readRefundStanding`) | Refused | Refused | Refused by its alert, which stays | Refused until its alert is closed | Changes nothing | As pending while its alert is open |
+| Any other refund of the payment (`earlierRequestInTheWay`) | Refused until recorded | Refused until its alert is closed, then it counts | Refused, its alert stays | Refused until its alert is closed | Changes nothing | As pending while its alert is open |
+| A failed refund counts again after a read (`advance.ts`) | Yes | Yes | No | No | No | No such read any more |
+| It fails again after "not paid" (`failCountedRefundAgain`) | Only when the same refund is shown as not paid | The same | The same | After any "not paid" | Changes nothing | After any "not paid" |
+| Withdrawing one that was never sent, for itself and for each failed one it replaced (`refund-withdraw.ts`) | Refused | Refused | Allowed: the alert still stops every new refund | Allowed: the same | Allowed | Allowed: the same |
+| The contractor's payout (`refundsThatMayTakeMoney`) | Refused | Refused | Refused | Refused, also once its alert is closed | Changes nothing | Refused |
+| Closing the alert (`isShownDoneOnly`, `mayStillBePaid`) | Not while it is the last one: confirm it | Yes | No | Yes | No alert | No |
+
+A newer "not paid" ends each of these as section 1.2 says. A row older than `0166` whose alert was closed before that migration holds back the payout only; such rows exist only in test environments.
 
 ## 2. At the same moment
 
@@ -70,5 +87,4 @@ Before, a refund asked for before the first one was recorded as paid went out af
 - **Before live keys (G-COM-002-33, checklist Z-99):** a refund shown as pending once, and after that only as not found or in answers nobody can read, keeps its item, and further refunds are refused.
 - **A refund that the provider shows as pending for good** keeps its item, and nothing more of that payment is refunded in Fixora. It fails closed.
 - **A read kept before migration `0166`** does not say what it showed. It is treated as a doubt that any newer "not paid" clears. Such rows exist only in test environments.
-- **A refund the provider refused to take, later shown as paid for another amount,** does not count against the total once its item is closed. The provider's own limit is then the only one.
 - What real Stripe sends is not known.
