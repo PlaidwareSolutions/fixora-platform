@@ -1115,3 +1115,93 @@ test('a removed file leaves the memory of the page', async ({ page, signInAs }) 
   await expect(page.getByTestId('asset')).toHaveCount(1);
   await expect.poll(alive).toEqual([false, true]);
 });
+
+test('a file whose confirmation cannot be read is not confirmed; trying again sends no second file', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const keys: (string | undefined)[] = [];
+  // the server confirms the file; its first answer arrives without its content
+  await page.route(/\/media\/[^/]+\/confirm$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    const response = await route.fetch();
+    return keys.length === 1
+      ? route.fulfill({ response, body: '{}' })
+      : route.fulfill({ response });
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  await expect(page.getByTestId('asset-state')).toHaveText('Not confirmed');
+  await expect(page.getByTestId('asset-reason')).toContainText('it is not added twice');
+  await checkAccessibility();
+  await page.getByTestId('asset-reason').getByRole('button', { name: 'Try again' }).click();
+  await expect(received(page)).toHaveCount(1);
+  expect(keys).toHaveLength(2);
+  expect(new Set(keys).size).toBe(1);
+  expect((await readCase(principal, caseId)).media).toHaveLength(1);
+});
+
+test('a removed file that was not confirmed but had arrived is shown again, and the case is not sent with it unseen', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  let confirms = 0;
+  await page.route(/\/media\/[^/]+\/confirm$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    confirms += 1;
+    const response = await route.fetch();
+    return confirms === 1 ? route.fulfill({ response, body: '{}' }) : route.fulfill({ response });
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  await expect(page.getByTestId('asset-state')).toHaveText('Not confirmed');
+  await page.getByTestId('asset-reason').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByTestId('asset')).toHaveCount(0);
+  await page.getByLabel('Choose photos or video').setInputFiles(file('b.webm'));
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('kept-note')).toContainText('could not be removed');
+  await expect(received(page)).toHaveCount(2);
+  expect(submits(seen)).toBe(0);
+  expect((await readCase(principal, caseId)).media).toHaveLength(2);
+});
+
+test('a file removed after its link request had no answer leaves nothing behind that stops the send', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const keys: (string | undefined)[] = [];
+  // the server makes the slot; its first answer arrives without its content
+  await page.route(/\/media\/upload-requests$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    keys.push(route.request().headers()['idempotency-key']);
+    const response = await route.fetch();
+    return keys.length === 1
+      ? route.fulfill({ response, body: '{}' })
+      : route.fulfill({ response });
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  // nothing was sent, so it is not called unconfirmed
+  await expect(page.getByTestId('asset-state')).toHaveText('Not sent');
+  await page.getByTestId('asset-reason').getByRole('button', { name: 'Remove' }).click();
+  await page.getByLabel('Choose photos or video').setInputFiles(file('b.webm'));
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+  expect(keys).toHaveLength(3);
+  expect(new Set(keys).size).toBe(2);
+  const { media } = await readCase(principal, caseId);
+  expect(media.filter((asset) => asset.verified)).toHaveLength(1);
+  expect(media.filter((asset) => !asset.verified).map((asset) => asset.processing_status)).toEqual([
+    'REJECTED',
+  ]);
+});

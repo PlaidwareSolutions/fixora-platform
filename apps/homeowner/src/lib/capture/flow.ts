@@ -7,9 +7,10 @@ import type {
   MediaAssetResponse,
   SubmittedDiagnosticCaseResponse,
 } from '@fixora/api-client';
-import type { BoundSession, SessionController } from '@fixora/auth-client';
+import { isOutcomeUnknown } from '@fixora/api-client';
+import type { SessionController } from '@fixora/auth-client';
 
-import { type SubmitSession, isExpiredAnswer, submitCommand } from '../commands';
+import { isExpiredAnswer, submitCommand } from '../commands';
 import { createIntentBook } from '../onboarding-property/intent-book';
 import { type ClientReporter, FIRST_TASK_EVENTS } from '../reporting';
 import { wordingVersion } from '../wording-version';
@@ -54,6 +55,8 @@ export type FailureReason =
   | 'mismatch'
   | 'attempts_exhausted'
   | 'cancelled'
+  /** The file is sent, but no clear answer says whether Fixora took it; asked again with its key. */
+  | 'unconfirmed'
   | 'unexpected';
 
 export type UploadResult =
@@ -108,6 +111,10 @@ function codeOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): strin
   return outcome.failure.kind === 'api' ? outcome.failure.code : undefined;
 }
 
+/** Nothing is settled by it: the case moved, or the reason says the same step can be asked again. */
+const mayAskAgain = (outcome: Extract<CommandOutcome<unknown>, { ok: false }>): boolean =>
+  isVersionConflict(outcome) || reasonOf(outcome).retryable;
+
 /** A refused call, as the closed reason the screen words; the server's own code decides, never its message. */
 export function reasonOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): {
   readonly reason: FailureReason;
@@ -134,10 +141,28 @@ export function reasonOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }
   if (outcome.state === 'aborted') return { reason: 'cancelled', retryable: false };
   if (outcome.state === 'session_expired') return { reason: 'session', retryable: true };
   if (outcome.state === 'offline') return { reason: 'offline', retryable: true };
-  if (['unavailable', 'timeout', 'rate_limited', 'in_progress'].includes(outcome.state)) {
+  // rate limited: turned away for now; no clear answer: the same step may be asked again with its key
+  if (outcome.state === 'rate_limited' || isOutcomeUnknown(outcome.failure)) {
     return { reason: 'unavailable', retryable: true };
   }
   return { reason: 'unexpected', retryable: false };
+}
+
+/**
+ * A slot of the case that no file needs any more. An unfinished one blocks the send of the case, so
+ * it stays known until the server says it is free. Never holds the file itself (D12).
+ */
+interface Leftover {
+  readonly caseId: string;
+  assetId?: string;
+  /** The link request whose answer was lost: asked again with its key, it names the slot it made. */
+  readonly request?: { readonly step: string; readonly body: MediaRequest };
+}
+
+interface MediaRequest {
+  readonly content_type: string;
+  readonly size_bytes: number;
+  readonly purpose: ReturnType<typeof purposeOf>;
 }
 
 export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
@@ -165,11 +190,10 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
     step: string,
     payload: string,
     send: Parameters<typeof submitCommand<T>>[0]['send'],
-    session: SubmitSession = owner,
   ): Promise<CommandOutcome<T>> {
     const known = book.intentFor(step, payload);
     const outcome = await submitCommand<T>({
-      session,
+      session: owner,
       send,
       ...(known === undefined ? {} : { intent: known }),
       ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
@@ -177,6 +201,55 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
     book.record(step, payload, outcome);
     return outcome;
   }
+
+  const askForLink = (caseId: string, step: string, body: MediaRequest) =>
+    run(step, JSON.stringify(body), (intent) =>
+      deps.api.call('requestMediaUpload', {
+        params: { diagnosticId: caseId },
+        body,
+        idempotencyKey: intent.idempotencyKey,
+        correlationId: intent.correlationId,
+      }),
+    );
+
+  const abandonAsset = (caseId: string, assetId: string) =>
+    run<MediaAssetResponse>(`abandon:${assetId}`, '', (intent) =>
+      deps.api.call('abandonMediaUpload', {
+        params: { diagnosticId: caseId, assetId },
+        body: {},
+        idempotencyKey: intent.idempotencyKey,
+        correlationId: intent.correlationId,
+      }),
+    );
+
+  const leftovers: Leftover[] = [];
+
+  /** Whether the server has settled it: freed, or a refusal that says there is nothing to free. */
+  const settle = async (left: Leftover): Promise<boolean> => {
+    if (left.assetId === undefined) {
+      if (left.request === undefined) return true;
+      const asked = await askForLink(left.caseId, left.request.step, left.request.body);
+      if (!asked.ok) return !mayAskAgain(asked);
+      left.assetId = asked.data.asset_id;
+    }
+    const outcome = await abandonAsset(left.caseId, left.assetId);
+    return outcome.ok || outcome.state === 'not_found' || !mayAskAgain(outcome);
+  };
+
+  // one at a time, so no slot is freed twice at once
+  let freeing: Promise<void> = Promise.resolve();
+  const freeLeftovers = (caseId: string): Promise<void> => {
+    freeing = freeing
+      .catch(() => undefined)
+      .then(async () => {
+        for (const left of leftovers.filter((entry) => entry.caseId === caseId)) {
+          // another person (or none) now: nothing of this person's is freed under their session
+          if (!owner.current()) return;
+          if (await settle(left)) leftovers.splice(leftovers.indexOf(left), 1);
+        }
+      });
+    return freeing;
+  };
 
   const funnel = (name: string, state?: string, correlationId?: string): void => {
     deps.reporter.report({
@@ -246,16 +319,10 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
     },
 
     /** Frees an unfinished asset the screen found on load (an upload interrupted by a reload). */
-    async abandon(caseId: string, assetId: string) {
-      return run<MediaAssetResponse>(`abandon:${assetId}`, '', (intent) =>
-        deps.api.call('abandonMediaUpload', {
-          params: { diagnosticId: caseId, assetId },
-          body: {},
-          idempotencyKey: intent.idempotencyKey,
-          correlationId: intent.correlationId,
-        }),
-      );
-    },
+    abandon: abandonAsset,
+
+    /** Frees what removed files still hold, when an earlier try had no clear answer. */
+    freeLeftovers,
 
     /** The last step of capture (the Scope correction): the check at submit stays the final record. */
     async submit(caseId: string, version: number) {
@@ -296,7 +363,10 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       const abort = new AbortController();
       // a function, so no narrowing hides a cancel that arrives while an await is pending
       const isCancelled = (): boolean => cancelled;
-      const pendingAbandons: string[] = [];
+      /** The link request that had no clear answer: it may have made a slot all the same. */
+      let unanswered: Leftover['request'];
+      /** A confirmation had no clear answer: Fixora may hold the file. */
+      let mayBeHeld = false;
       // the file belongs to the flow's person: every command of every run of this handle (request,
       // confirm, the frees of its abandoned assets, a retry, a discard) is bound to them (`owner`)
 
@@ -320,7 +390,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       };
 
       const discardLink = (): void => {
-        if (assetId !== undefined) pendingAbandons.push(assetId);
+        if (assetId !== undefined) leftovers.push({ caseId, assetId });
         assetId = undefined;
         link = undefined;
         stored = false;
@@ -331,54 +401,28 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         } else if (state === 'UPLOAD_AUTHORIZED') go('reauthorize');
       };
 
-      const flushAbandons = async (session: BoundSession): Promise<void> => {
-        for (const id of [...pendingAbandons]) {
-          // another person (or none) now: nothing of this person's is freed under their session
-          if (!session.current()) return;
-          const outcome = await run<MediaAssetResponse>(
-            `abandon:${id}`,
-            '',
-            (intent) =>
-              deps.api.call('abandonMediaUpload', {
-                params: { diagnosticId: caseId, assetId: id },
-                body: {},
-                idempotencyKey: intent.idempotencyKey,
-                correlationId: intent.correlationId,
-              }),
-            session,
-          );
-          // a refusal that says there is nothing to free (gone, verified, case closed) ends the entry;
-          // a transient failure keeps it for the next attempt
-          const at = pendingAbandons.indexOf(id);
-          if (at < 0) continue;
-          if (outcome.ok || outcome.state === 'not_found' || outcome.state === 'validation') {
-            pendingAbandons.splice(at, 1);
-          } else if (codeOf(outcome) !== undefined && !reasonOf(outcome).retryable) {
-            pendingAbandons.splice(at, 1);
-          }
-        }
+      /** Hands what this file holds on the server to the leftovers, and frees them. */
+      const release = (): Promise<void> => {
+        if (assetId !== undefined) leftovers.push({ caseId, assetId });
+        else if (unanswered !== undefined) leftovers.push({ caseId, request: unanswered });
+        assetId = undefined;
+        link = undefined;
+        unanswered = undefined;
+        return freeLeftovers(caseId);
       };
 
-      const requestLink = async (
-        session: BoundSession,
-      ): Promise<UploadResult | 'retry' | undefined> => {
-        const body = {
+      const requestLink = async (): Promise<UploadResult | 'retry' | undefined> => {
+        const body: MediaRequest = {
           content_type: file.contentType,
           size_bytes: file.blob.size,
           purpose: purposeOf(file.contentType),
         };
-        const outcome = await run(
-          `request:${file.localId}:${String(requestSeq)}:${String(conflicts)}`,
-          JSON.stringify(body),
-          (intent) =>
-            deps.api.call('requestMediaUpload', {
-              params: { diagnosticId: caseId },
-              body,
-              idempotencyKey: intent.idempotencyKey,
-              correlationId: intent.correlationId,
-            }),
-          session,
-        );
+        const step = `request:${file.localId}:${String(requestSeq)}:${String(conflicts)}`;
+        const outcome = await askForLink(caseId, step, body);
+        // turned away for now says nothing of an earlier try; any other clear answer settles it
+        if (outcome.ok || !mayAskAgain(outcome) || isVersionConflict(outcome)) {
+          unanswered = undefined;
+        } else if (isOutcomeUnknown(outcome.failure)) unanswered = { step, body };
         if (!outcome.ok) {
           if (isVersionConflict(outcome)) {
             // the case moved under us: read again and ask again, with a new key
@@ -401,7 +445,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         return undefined;
       };
 
-      const confirm = async (session: BoundSession): Promise<UploadResult | undefined> => {
+      const confirm = async (): Promise<UploadResult | undefined> => {
         const id = assetId;
         if (id === undefined) return fail('unexpected', false);
         const outcome = await run<MediaAssetResponse>(
@@ -414,12 +458,12 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
               idempotencyKey: intent.idempotencyKey,
               correlationId: intent.correlationId,
             }),
-          session,
         );
         if (!outcome.ok) {
           if (codeOf(outcome) === 'DIAGNOSIS_MEDIA_NOT_UPLOADED') {
             // the object is not there (the store refused, or the answer was lost): send it again
             stored = false;
+            mayBeHeld = false;
             linkFailures += 1;
             return undefined;
           }
@@ -428,8 +472,15 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             return conflicts > MAX_CONFLICTS ? fail('unavailable', true) : undefined;
           }
           const { reason, retryable } = reasonOf(outcome);
-          return fail(reason, retryable);
+          // the file is sent: without a clear answer Fixora may hold it, so it is never "not sent"
+          if (codeOf(outcome)?.startsWith('DIAGNOSIS_') !== true && reason !== 'cancelled') {
+            mayBeHeld ||= isOutcomeUnknown(outcome.failure);
+          }
+          return mayBeHeld && (reason === 'unavailable' || reason === 'offline')
+            ? fail('unconfirmed', true)
+            : fail(reason, retryable);
         }
+        mayBeHeld = false;
         const asset = outcome.data;
         if (asset.rejection !== undefined || asset.processing_status === 'REJECTED') {
           // a mismatch is never "received": the server rejected the asset and freed its slot
@@ -449,19 +500,16 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
       };
 
       /** A link that ended before use: counted, replaced, and the last one fails the file (M-3). */
-      const expire = async (session: BoundSession): Promise<UploadResult | undefined> => {
+      const expire = async (): Promise<UploadResult | undefined> => {
         expiries += 1;
         discardLink();
-        await flushAbandons(session);
+        await freeLeftovers(caseId);
         return expiries >= MAX_EXPIRIES ? fail('attempts_exhausted', false) : undefined;
       };
 
       /** Every cancelled exit frees the asset it holds, so none is left unverified to block the send (N-3). */
-      const cancelExit = async (session: BoundSession): Promise<UploadResult> => {
-        if (assetId !== undefined) pendingAbandons.push(assetId);
-        assetId = undefined;
-        link = undefined;
-        await flushAbandons(session);
+      const cancelExit = async (): Promise<UploadResult> => {
+        await release();
         return fail('cancelled', false);
       };
 
@@ -479,27 +527,31 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         else if (state === 'FAILED') go('retry');
         for (;;) {
           if (!bound.current()) return personGone();
-          if (isCancelled()) return await cancelExit(bound);
-          await flushAbandons(bound);
+          if (isCancelled()) return await cancelExit();
+          await freeLeftovers(caseId);
           if (!bound.current()) return personGone();
           if (!stored) {
             if (link !== undefined && now() >= link.expiresAt.getTime()) {
-              const ended = await expire(bound);
+              const ended = await expire();
               if (ended !== undefined) return ended;
             } else if (link !== undefined && linkFailures >= MAX_FAILURES_PER_LINK) {
               discardLink();
-              await flushAbandons(bound);
+              await freeLeftovers(caseId);
             }
             if (!bound.current()) return personGone();
             if (link === undefined) {
               if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
-              const refused = await requestLink(bound);
+              const refused = await requestLink();
               if (refused === 'retry') continue;
-              if (refused !== undefined) return refused;
+              if (refused !== undefined) {
+                // removed while the answer was on its way: what was asked for is freed as well
+                if (isCancelled()) await release();
+                return refused;
+              }
             }
             const current = link;
             if (current === undefined) return fail('unexpected', false);
-            if (isCancelled()) return await cancelExit(bound);
+            if (isCancelled()) return await cancelExit();
             if (putAttempts >= MAX_PUT_ATTEMPTS) return fail('attempts_exhausted', false);
             putAttempts += 1;
             toUploading();
@@ -519,12 +571,12 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             });
             // the PUT is the long wait of a run: the person may have changed during it
             if (!bound.current()) return personGone();
-            if (isCancelled()) return await cancelExit(bound);
+            if (isCancelled()) return await cancelExit();
             if (put.kind === 'stored' || put.kind === 'exists') {
               stored = true;
             } else if (put.kind === 'expired') {
               putAttempts -= 1;
-              const ended = await expire(bound);
+              const ended = await expire();
               if (ended !== undefined) return ended;
               continue;
             } else if (put.kind === 'mismatch') {
@@ -538,9 +590,9 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
             }
           }
           if (!bound.current()) return personGone();
-          if (isCancelled()) return await cancelExit(bound);
+          if (isCancelled()) return await cancelExit();
           toUploading();
-          const done = await confirm(bound);
+          const done = await confirm();
           if (done !== undefined) return done;
         }
       };
@@ -552,12 +604,7 @@ export function createCaptureFlow(deps: CaptureDeps, route: () => string) {
         get assetId() {
           return assetId;
         },
-        async discard() {
-          if (assetId !== undefined) pendingAbandons.push(assetId);
-          assetId = undefined;
-          link = undefined;
-          await flushAbandons(owner);
-        },
+        discard: release,
         cancel() {
           cancelled = true;
           abort.abort();

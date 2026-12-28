@@ -38,7 +38,16 @@ function setup(
     request?: (index: number) => ApiResult<unknown> | undefined;
     confirm?: (
       index: number,
-    ) => 'ok' | 'mismatch' | 'not_uploaded' | 'unavailable' | 'conflict' | 'not_editable';
+    ) =>
+      | 'ok'
+      | 'mismatch'
+      | 'not_uploaded'
+      | 'unavailable'
+      | 'conflict'
+      | 'not_editable'
+      | 'unreadable'
+      | ApiResult<unknown>;
+    abandon?: () => ApiResult<unknown> | undefined;
     puts?: (index: number) => number | 'throw';
     /** How far the server clock is behind the client: links are issued already (nearly) ended. */
     serverBehindMs?: number;
@@ -93,12 +102,22 @@ function setup(
       if (operation === 'confirmMediaUpload') {
         const mode = script.confirm?.(confirms) ?? 'ok';
         confirms += 1;
+        if (typeof mode === 'object') return Promise.resolve(mode);
         const id = String(input.params && (input.params as Record<string, string>).assetId);
         if (mode === 'not_uploaded') {
           return Promise.resolve(fail(apiFailure(409, 'DIAGNOSIS_MEDIA_NOT_UPLOADED')));
         }
         if (mode === 'not_editable') {
           return Promise.resolve(fail(apiFailure(409, 'DIAGNOSIS_CASE_NOT_EDITABLE')));
+        }
+        if (mode === 'unreadable') {
+          return Promise.resolve(
+            fail({
+              kind: 'malformed',
+              status: 200,
+              correlationId: apiFailure(0, '').correlationId,
+            }),
+          );
         }
         if (mode === 'conflict') return Promise.resolve(fail(apiFailure(409, 'VERSION_CONFLICT')));
         if (mode === 'unavailable')
@@ -118,7 +137,8 @@ function setup(
       }
       if (operation === 'abandonMediaUpload') {
         return Promise.resolve(
-          good(asset('x', { processing_status: 'REJECTED', verified: false })),
+          script.abandon?.() ??
+            good(asset('x', { processing_status: 'REJECTED', verified: false })),
         );
       }
       if (operation === 'submitDiagnosticCase') {
@@ -341,6 +361,117 @@ describe('the upload of one file (AC-04, AC-05, AC-06)', () => {
       const result = await t.flow.createUpload(CASE, FILE).run();
       expect(result, code).toMatchObject({ ok: false, reason });
       expect(t.urls, code).toHaveLength(0);
+    }
+  });
+
+  it('a confirmation whose answer cannot be read is not confirmed; trying again uses its key and sends no file', async () => {
+    const t = setup({ confirm: (i) => (i === 0 ? 'unreadable' : 'ok') });
+    const upload = t.flow.createUpload(CASE, FILE);
+    expect(await upload.run()).toEqual({ ok: false, reason: 'unconfirmed', retryable: true });
+    expect((await upload.run()).ok).toBe(true);
+    const confirms = t.calls.filter((c) => c.operation === 'confirmMediaUpload');
+    expect(confirms).toHaveLength(2);
+    expect(new Set(confirms.map((c) => c.key)).size).toBe(1);
+    expect(t.calls.filter((c) => c.operation === 'requestMediaUpload')).toHaveLength(1);
+    expect(t.urls).toHaveLength(1);
+  });
+
+  const LOST = { kind: 'timeout', correlationId: 'ref-1' } as const;
+
+  it('without a clear answer to the confirmation, a file that was sent is not confirmed', async () => {
+    for (const failure of [
+      LOST,
+      { kind: 'network', correlationId: 'ref-1' } as const,
+      apiFailure(500, 'SOMETHING_NEW'),
+      apiFailure(503, 'DATABASE_UNAVAILABLE'),
+    ]) {
+      const t = setup({ confirm: () => fail(failure) });
+      expect(await t.flow.createUpload(CASE, FILE).run()).toEqual({
+        ok: false,
+        reason: 'unconfirmed',
+        retryable: true,
+      });
+    }
+  });
+
+  it('only an unknown outcome is "not confirmed": a refusal, or a file never sent, is not', async () => {
+    const refused = setup({ confirm: () => fail(apiFailure(418, 'SOMETHING_NEW')) });
+    expect(await refused.flow.createUpload(CASE, FILE).run()).toMatchObject({
+      reason: 'unexpected',
+      retryable: false,
+    });
+    const store = setup({ confirm: () => fail(apiFailure(503, 'DIAGNOSIS_STORAGE_UNAVAILABLE')) });
+    expect(await store.flow.createUpload(CASE, FILE).run()).toMatchObject({
+      reason: 'unavailable',
+    });
+    // no link, so the file never left the device: it can be tried again
+    for (const failure of [LOST, apiFailure(500, 'SOMETHING_NEW')]) {
+      const t = setup({ request: () => fail(failure) });
+      expect(await t.flow.createUpload(CASE, FILE).run()).toEqual({
+        ok: false,
+        reason: 'unavailable',
+        retryable: true,
+      });
+      expect(t.urls).toHaveLength(0);
+    }
+  });
+
+  it('a file that may be held stays not confirmed when the next try is only turned away', async () => {
+    const t = setup({
+      confirm: (i) => (i < 3 ? fail(LOST) : i < 6 ? fail(apiFailure(429, 'RATE_LIMITED')) : 'ok'),
+    });
+    const upload = t.flow.createUpload(CASE, FILE);
+    expect(await upload.run()).toMatchObject({ reason: 'unconfirmed' });
+    expect(await upload.run()).toMatchObject({ reason: 'unconfirmed', retryable: true });
+    expect((await upload.run()).ok).toBe(true);
+    expect(t.urls).toHaveLength(1);
+    const confirms = t.calls.filter((c) => c.operation === 'confirmMediaUpload');
+    expect(new Set(confirms.map((c) => c.key)).size).toBe(1);
+  });
+
+  it('a removed file whose link request had no answer: asked again with its key, and its slot is freed', async () => {
+    let lost = true;
+    const t = setup({ request: () => (lost ? fail(LOST) : undefined) });
+    const upload = t.flow.createUpload(CASE, FILE);
+    await upload.run();
+    // removed while there is still no answer: nothing is known to be free yet
+    upload.cancel();
+    await upload.discard();
+    expect(t.ops()).not.toContain('abandonMediaUpload');
+    lost = false;
+    await t.flow.freeLeftovers(CASE);
+    const requests = t.calls.filter((c) => c.operation === 'requestMediaUpload');
+    expect(new Set(requests.map((c) => c.key)).size).toBe(1);
+    expect(t.calls.at(-1)).toMatchObject({
+      operation: 'abandonMediaUpload',
+      params: { assetId: 'asset-1' },
+    });
+    expect(t.urls).toHaveLength(0);
+    const before = t.calls.length;
+    await t.flow.freeLeftovers(CASE);
+    expect(t.calls).toHaveLength(before);
+  });
+
+  it('a removed file is freed again when the first try was lost or met a moved case; a held one is left', async () => {
+    for (const [failure, again] of [
+      [LOST, true],
+      [apiFailure(409, 'VERSION_CONFLICT'), true],
+      [apiFailure(409, 'DIAGNOSIS_MEDIA_VERIFIED'), false],
+    ] as const) {
+      let refused = true;
+      const t = setup({
+        confirm: () => 'unreadable',
+        abandon: () => (refused ? fail(failure) : undefined),
+      });
+      const upload = t.flow.createUpload(CASE, FILE);
+      await upload.run();
+      upload.cancel();
+      await upload.discard();
+      refused = false;
+      const before = t.calls.length;
+      await t.flow.freeLeftovers(CASE);
+      expect(t.calls).toHaveLength(before + (again ? 1 : 0));
+      expect(t.urls).toHaveLength(1);
     }
   });
 
@@ -596,5 +727,56 @@ describe('cancel while the upload request is in flight (FIX-HO-005 N-3)', () => 
     expect(t.ops()).toEqual(['requestMediaUpload', 'abandonMediaUpload']);
     expect(t.calls[1]?.params?.assetId).toBe('asset-1');
     expect(upload.assetId).toBeUndefined();
+  });
+
+  it('frees what a lost answer may have made, and still says why the request was refused', async () => {
+    let release: () => void = () => undefined;
+    const requestGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // the runner asks three times; the replay that frees the slot is answered
+    let asked = 0;
+    const t = setup({
+      requestGate,
+      request: () => {
+        asked += 1;
+        return asked <= 3 ? fail({ kind: 'timeout', correlationId: 'ref-1' }) : undefined;
+      },
+    });
+    const upload = t.flow.createUpload(CASE, FILE);
+    const running = upload.run();
+    await vi.waitFor(() => {
+      expect(t.ops()).toEqual(['requestMediaUpload']);
+    });
+    upload.cancel();
+    release();
+    expect(await running).toMatchObject({ ok: false, reason: 'unavailable' });
+    expect(t.calls.at(-1)).toMatchObject({
+      operation: 'abandonMediaUpload',
+      params: { assetId: 'asset-1' },
+    });
+    const keys = t.calls.filter((c) => c.operation === 'requestMediaUpload').map((c) => c.key);
+    expect(new Set(keys).size).toBe(1);
+    expect(t.urls).toHaveLength(0);
+  });
+
+  it('a safety stop that answers it is still reported as the stop, and frees nothing', async () => {
+    let release: () => void = () => undefined;
+    const requestGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const t = setup({
+      requestGate,
+      request: () => fail(apiFailure(409, 'DIAGNOSIS_SAFETY_CHECK_DENIED')),
+    });
+    const upload = t.flow.createUpload(CASE, FILE);
+    const running = upload.run();
+    await vi.waitFor(() => {
+      expect(t.ops()).toEqual(['requestMediaUpload']);
+    });
+    upload.cancel();
+    release();
+    expect(await running).toMatchObject({ ok: false, reason: 'safety_denied' });
+    expect(t.ops()).toEqual(['requestMediaUpload']);
   });
 });

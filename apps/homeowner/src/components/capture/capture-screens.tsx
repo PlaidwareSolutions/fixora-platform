@@ -102,9 +102,12 @@ function useOnline(): boolean {
 }
 
 /** What the window of a file may say and offer: only a confirmed upload counts as received (D7). */
-function stageOf(state: MediaState, sending: boolean): FileStage {
+function stageOf(
+  { state, reason }: { readonly state: MediaState; readonly reason: FailureReason | undefined },
+  sending: boolean,
+): FileStage {
   if (state === 'UPLOADED') return 'received';
-  if (state === 'FAILED') return 'failed';
+  if (state === 'FAILED') return reason === 'unconfirmed' ? 'unconfirmed' : 'failed';
   return state === 'SELECTED_OR_CAPTURED' && !sending ? 'device' : 'sending';
 }
 
@@ -487,6 +490,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     const removed = itemsRef.current.filter((item) => item.state === 'REMOVED');
     await Promise.allSettled(removed.map((item) => item.work ?? Promise.resolve()));
     if (!alive() || removed.some((item) => item.state !== 'REMOVED')) return false;
+    // a removal without a clear answer is asked again: an unfinished slot would stop the send
+    await flow.freeLeftovers(caseId);
+    if (!alive()) return false;
     for (;;) {
       if (blocked.current) return false;
       const next = itemsRef.current.find((item) => item.state === 'SELECTED_OR_CAPTURED');
@@ -533,9 +539,21 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     return undefined;
   };
 
-  const existingCount = (): number =>
-    current.media.filter((asset) => asset.processing_status !== 'REJECTED').length +
-    itemsRef.current.filter((item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED').length;
+  /** What the case holds and what is still here; a file the case may already hold counts once. */
+  const existingCount = (): number => {
+    const held = new Set(
+      current.media
+        .filter((asset) => asset.processing_status !== 'REJECTED')
+        .map((asset) => asset.asset_id),
+    );
+    const here = itemsRef.current.filter(
+      ({ state, handle }) =>
+        state !== 'UPLOADED' &&
+        state !== 'REMOVED' &&
+        (handle?.assetId === undefined || !held.has(handle.assetId)),
+    );
+    return held.size + here.length;
+  };
 
   const addBlob = (blob: Blob): void => {
     // nothing is taken in once consent is withdrawn, nor when the capture step is not the one shown
@@ -982,7 +1000,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
           key={shown.id}
           blob={shown.blob}
           label={views.find((entry) => entry.id === shown.id)?.label ?? 'Your file'}
-          stage={stageOf(shown.state, sending)}
+          stage={stageOf(shown, sending)}
           accept={limits.allowed_content_types.join(',')}
           onChange={(blob) => exchange(shown.id, blob)}
           onRemove={() => {
