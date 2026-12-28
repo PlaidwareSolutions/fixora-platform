@@ -8,6 +8,7 @@ import { StateView } from '../state-view';
 import { useServices } from '../../lib/app-context';
 import { takeResetToken } from '../../lib/account/token-page';
 import { ROUTES } from '../../lib/routes';
+import { FieldProblem, PASSWORD_WORDS, problemProps, useFormCheck } from '../form-check';
 import { Front } from '../front';
 import { PasswordField } from '../password-field';
 import { FailureNotice, PasswordProblem, useStep } from './auth-parts';
@@ -24,6 +25,7 @@ export function ResetPasswordFlow() {
   const [token, setToken] = useState<string | undefined | null>(null); // null: not read yet
   const [password, setPassword] = useState('');
   const step = useStep();
+  const fields = useFormCheck({ 'reset-password': PASSWORD_WORDS });
   const read = useRef(false);
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export function ResetPasswordFlow() {
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (typeof token !== 'string') return;
+    if (typeof token !== 'string' || !fields.check(event.currentTarget)) return;
     void step
       .run(() => session.signIn({ method: 'password', step: 'reset_complete', token, password }))
       .then((outcome) => {
@@ -67,7 +69,7 @@ export function ResetPasswordFlow() {
     <Front words="Welcome back.">
       <h1>Choose a new password</h1>
       <FailureNotice failure={step.failure} onRetry={step.clear} />
-      <form onSubmit={submit}>
+      <form {...fields.form} onSubmit={submit}>
         <label htmlFor="reset-password">New password</label>
         <PasswordField
           id="reset-password"
@@ -75,14 +77,17 @@ export function ResetPasswordFlow() {
           autoComplete="new-password"
           value={password}
           aria-invalid={step.failure?.reason === 'weak_password' ? true : undefined}
-          aria-describedby={
-            step.failure?.reason === 'weak_password' ? 'reset-password-error' : undefined
-          }
+          {...problemProps(
+            fields.problems,
+            'reset-password',
+            step.failure?.reason === 'weak_password' ? 'reset-password-error' : undefined,
+          )}
           onChange={(e) => {
             setPassword(e.target.value);
           }}
           required
         />
+        <FieldProblem id="reset-password" problems={fields.problems} />
         <PasswordProblem id="reset-password-error" failure={step.failure} />
         <button type="submit" disabled={step.busy}>
           Set password

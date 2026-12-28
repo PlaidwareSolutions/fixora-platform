@@ -4,6 +4,7 @@ import { type SyntheticEvent, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
+import { CODE_WORDS, FieldProblem, problemProps, useFormCheck } from '../form-check';
 import { FailureNotice, useStep } from './auth-parts';
 
 /**
@@ -35,9 +36,12 @@ export function VerificationCode({
   const [resent, setResent] = useState(false);
   const confirm = useStep();
   const resend = useStep();
+  const fieldId = `${idPrefix}-code`;
+  const fields = useFormCheck({ [fieldId]: CODE_WORDS });
 
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!fields.check(event.currentTarget)) return;
     void confirm
       .run(() => signIn({ method: 'email_code', step: 'confirm', code }))
       .then((outcome) => {
@@ -49,6 +53,7 @@ export function VerificationCode({
   };
   const again = () => {
     setCode('');
+    fields.clear();
     setResent(false);
     void resend
       .run(() =>
@@ -68,11 +73,11 @@ export function VerificationCode({
   };
   const busy = confirm.busy || resend.busy;
   return (
-    <form onSubmit={submit} aria-labelledby={`${idPrefix}-heading`}>
+    <form {...fields.form} onSubmit={submit} aria-labelledby={`${idPrefix}-heading`}>
       <FailureNotice failure={confirm.failure ?? resend.failure} />
-      <label htmlFor={`${idPrefix}-code`}>The code we emailed you</label>
+      <label htmlFor={fieldId}>The code we emailed you</label>
       <input
-        id={`${idPrefix}-code`}
+        id={fieldId}
         name="code"
         inputMode="numeric"
         autoComplete="one-time-code"
@@ -80,8 +85,10 @@ export function VerificationCode({
         onChange={(e) => {
           setCode(e.target.value);
         }}
+        {...problemProps(fields.problems, fieldId)}
         required
       />
+      <FieldProblem id={fieldId} problems={fields.problems} />
       <button type="submit" disabled={busy}>
         Continue
       </button>

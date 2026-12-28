@@ -5,6 +5,7 @@ import { type SyntheticEvent, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
+import { EMAIL_WORDS, FieldProblem, problemProps, useFormCheck } from '../form-check';
 import { Front } from '../front';
 import { FailureNotice, useStep } from './auth-parts';
 
@@ -17,8 +18,10 @@ export function ForgotPasswordFlow() {
   const [email, setEmail] = useState('');
   const [asked, setAsked] = useState(false);
   const step = useStep();
+  const fields = useFormCheck({ 'forgot-email': EMAIL_WORDS });
   const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!fields.check(event.currentTarget)) return;
     void step
       .run(() => session.signIn({ method: 'password', step: 'reset_start', email }))
       .then((outcome) => {
@@ -63,7 +66,7 @@ export function ForgotPasswordFlow() {
       <h1>Reset your password</h1>
       <p className="lead">Tell us your email address and we will send you a link.</p>
       <FailureNotice failure={step.failure} onRetry={step.clear} />
-      <form onSubmit={submit}>
+      <form {...fields.form} onSubmit={submit}>
         <label htmlFor="forgot-email">Email</label>
         <input
           id="forgot-email"
@@ -74,8 +77,10 @@ export function ForgotPasswordFlow() {
           onChange={(e) => {
             setEmail(e.target.value);
           }}
+          {...problemProps(fields.problems, 'forgot-email')}
           required
         />
+        <FieldProblem id="forgot-email" problems={fields.problems} />
         <button type="submit" disabled={step.busy}>
           Email me a reset link
         </button>
