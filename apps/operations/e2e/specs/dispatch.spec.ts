@@ -119,6 +119,20 @@ test('the open exceptions: what the server listed, with the navigation entry and
   noViolations(ds);
 });
 
+test('a request whose booked times are over: the list and the request say so', async ({ page }) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = [serviceRequest(1, { state: 'MANUAL_DISPATCH', reason: 'NO_WINDOWS' })];
+  await enter(page, ds, '/ops/dispatch');
+  await expect(page.locator('[data-section="dispatch-list"] tbody tr')).toContainText(
+    'The booked times are over or missing',
+  );
+  await page.getByRole('link', { name: `Open request ${requestId(1).slice(0, 8)}` }).click();
+  await expect(page.getByTestId('request-reason')).toHaveText(
+    'The booked times are over or missing NO_WINDOWS',
+  );
+  noViolations(ds);
+});
+
 test('a full list says that more may be waiting; a shorter one does not', async ({ page }) => {
   const ds = new DispatchStub();
   ds.serviceRequests = Array.from({ length: 49 }, (_, i) =>

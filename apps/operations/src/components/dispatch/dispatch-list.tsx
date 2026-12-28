@@ -10,7 +10,7 @@ import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { OfflineNotice } from '../offline-notice';
 import { DispatchNotice } from './dispatch-notice';
-import { requestStateLabel } from './labels';
+import { dispatchReason, requestStateLabel } from './labels';
 import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 
@@ -22,7 +22,10 @@ import { PageHead, RefreshButton } from '../page-head';
  * is invented).
  */
 
-/** The most the server returns in one read (`LIST_LIMIT` of the domain); it sends no total. */
+/**
+ * The most the server returns in one read; it sends no total. The same number as `LIST_LIMIT` in
+ * `domains/marketplace-fulfillment/src/application/queries/queries.ts`: change both.
+ */
 const LIST_LIMIT = 50;
 
 function Row({ entry }: { readonly entry: DispatchException }) {
@@ -45,7 +48,7 @@ function Row({ entry }: { readonly entry: DispatchException }) {
       <Cell label="Trade">{readableCode(entry.trade_code)}</Cell>
       <Cell label="ZIP">{entry.postal_code ?? 'Not recorded'}</Cell>
       <Cell label="Recorded reason">
-        {entry.reason === null ? 'None recorded' : readableCode(entry.reason)}
+        {entry.reason === null ? 'None recorded' : dispatchReason(entry.reason)}
       </Cell>
     </tr>
   );
