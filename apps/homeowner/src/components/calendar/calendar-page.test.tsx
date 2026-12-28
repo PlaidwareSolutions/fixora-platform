@@ -47,14 +47,22 @@ describe('the calendar page', () => {
     expect(html.match(/aria-current="date"/g)).toHaveLength(1);
   });
 
-  it('a day without a visit says so; nothing scheduled at all says that; Next visit only when one follows', () => {
+  it('says no more than it knows: the open visits this person booked; Next visit only when one follows', () => {
     const after = show(VISITS, '2026-02-01');
-    expect(after).toContain('No visit on this day.');
+    expect(after).toContain('No open visit on this day.');
+    expect(after).toContain('href="/history"');
     expect(after).not.toContain('Next visit');
-    expect(show([], '2026-02-01')).toContain('No visit is scheduled yet.');
+    const none = show([], '2026-02-01');
+    expect(none).toContain('You have not booked a visit that is still open.');
+    expect(none).toContain('booked is not shown here.');
   });
 
-  it('a home that was not read is named', () => {
-    expect(show([], '2026-02-01', true)).toContain('data-testid="services-not-read"');
+  it('while something is not read, no day is said to be free', () => {
+    for (const visits of [[], VISITS]) {
+      const html = show(visits, '2026-02-01', true);
+      expect(html).toContain('data-testid="services-not-read"');
+      expect(html).toContain('a visit you booked may be missing on this day');
+      expect(html).not.toMatch(/No open visit|not booked a visit/);
+    }
   });
 });

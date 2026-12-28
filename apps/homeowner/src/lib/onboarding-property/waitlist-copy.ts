@@ -3,7 +3,8 @@
  * (FIX-HO-002 D6, D7; FD-14 F-1: counsel reviews the wording before the beta). The screens end it
  * with "(Placeholder)"; no value is a founder, legal or commercial decision.
  */
-export const WAITLIST_CONSENT_VERSION = 'waitlist-consent-placeholder-0-not-for-release';
+/** What a waitlist consent is recorded with; the next number whenever a word below changes. */
+export const WAITLIST_CONSENT_VERSION = 'waitlist-consent-placeholder-1-not-for-release';
 export const WAITLIST_CONSENT_TYPE = 'waitlist';
 
 export const WAITLIST_COPY = Object.freeze({

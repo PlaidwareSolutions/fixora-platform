@@ -233,7 +233,8 @@ export function OutcomeScreen({
       data-outcome={view.outcome}
       role={stop ? 'alert' : 'status'}
     >
-      <span className="icon-chip" data-icon={stop ? 'alert' : 'shield'} aria-hidden="true" />
+      {/* never a shield or a tick: a case that is held or goes on is not said to be safe */}
+      <span className="icon-chip" data-icon={stop ? 'alert' : 'message'} aria-hidden="true" />
       <h1>Please read this</h1>
       <p className="words" data-testid="outcome-notice">
         {view.notice}

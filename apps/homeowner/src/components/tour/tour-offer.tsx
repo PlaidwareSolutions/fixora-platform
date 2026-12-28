@@ -27,8 +27,11 @@ export function TourOfferView({ onRefuse }: { readonly onRefuse: () => void }) {
   );
 }
 
-/** The offer on the home page: a card the person may open, refuse or walk past. */
-export function TourOffer() {
+/**
+ * The offer on the home page: a card the person may open, refuse or walk past. Refusing removes the
+ * button that was pressed, so the page is told and moves the focus itself.
+ */
+export function TourOffer({ onRefused }: { readonly onRefused: () => void }) {
   const { reporter } = useServices();
   const offered = useSyncExternalStore(
     (listener) => tourOffer.subscribe(listener),
@@ -49,6 +52,7 @@ export function TourOffer() {
     <TourOfferView
       onRefuse={() => {
         tourOffer.answer();
+        onRefused();
       }}
     />
   ) : null;

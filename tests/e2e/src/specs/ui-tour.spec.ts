@@ -37,6 +37,8 @@ test('the tour is offered, not forced: refused once, it stays away and stays on 
   expect(await axe(page)).toEqual([]);
   await offer.getByRole('button', { name: 'No thanks' }).click();
   await expect(offer).toHaveCount(0);
+  // the pressed button is gone: the focus is on the page's heading, not lost
+  await expect(page.getByRole('heading', { name: 'Your home', level: 1 })).toBeFocused();
   await expect(page).toHaveURL(/\/home$/);
   await page.reload();
   await expect(page.getByTestId('enroll-card')).toBeVisible();
