@@ -32,6 +32,7 @@ import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
+import { corsOriginsOf, desiredCors } from '../cloudflare/r2-rules.mjs';
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
@@ -3730,6 +3731,45 @@ test("fixora-api names its environment's private R2 bucket and account, the cred
     assert.ok(api.sealedVariables.includes('R2_SECRET_KEY'), environment);
     assert.equal(api.variables.R2_ACCESS_KEY, undefined, environment);
     assert.equal(api.variables.R2_SECRET_KEY, undefined, environment);
+  }
+});
+
+test('every web client that uploads files names the storage origin, and the bucket admits its host (FIX-TECH-010 H-1)', () => {
+  const read = (path) => readFileSync(join(repoRoot, path), 'utf8');
+  // A client that uploads declares the key in its public configuration; the source decides, so a new
+  // uploading client is covered without being listed here.
+  const uploading = APPROVED_DEPLOYABLES.filter(
+    (app) =>
+      app.kind === 'web' &&
+      /^\s*PUBLIC_STORAGE_ORIGIN:/m.test(read(`apps/${app.dir}/src/lib/public-config.ts`)),
+  );
+  assert.deepEqual(uploading.map((app) => app.service).sort(), [
+    'contractor-web',
+    'homeowner-web',
+    'technician-web',
+  ]);
+  for (const environment of ['development', 'staging']) {
+    const manifest = JSON.parse(read(`deploy/railway/${environment}.json`));
+    const r2 = JSON.parse(read(`deploy/cloudflare/r2/${environment}.json`));
+    const cors = desiredCors(r2, corsOriginsOf(repoRoot, environment).origins);
+    for (const { service } of uploading) {
+      const web = byName(manifest, service);
+      assert.equal(
+        web.variables.PUBLIC_STORAGE_ORIGIN,
+        `https://${r2.account.id}.r2.cloudflarestorage.com`,
+        `${environment} ${service}`,
+      );
+      assert.ok(web.customDomains.length > 0, `${environment} ${service} has a host`);
+      for (const { hostname } of web.customDomains) {
+        assert.ok(
+          cors.some(
+            ({ allowed }) =>
+              allowed.methods.includes('PUT') && allowed.origins.includes(`https://${hostname}`),
+          ),
+          `${environment} ${service}: the bucket admits PUT from ${hostname}`,
+        );
+      }
+    }
   }
 });
 
