@@ -1159,7 +1159,42 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       expect(await stateOf(of.paymentId)).toBe('REFUNDED');
     });
 
-    test('another amount, or a report that disagrees, is not booked', async () => {
+    test.each([
+      ['a report of another amount that names only the hold, before the read', 'BEFORE'],
+      ['the same, after the read', 'AFTER'],
+      ['a report since the read that nothing was charged', 'DECLINED'],
+    ] as const)('%s: not booked', async (_name, which) => {
+      const { of, operationId } = await releaseSaysCharged();
+      if (which === 'BEFORE') await chargeReported(of, usd(1n));
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'SUCCEEDED'));
+      await look(of.paymentId, operationId);
+      const readId = await latestRead(operationId);
+      if (which === 'AFTER') await chargeReported(of, usd(1n));
+      if (which === 'DECLINED') {
+        await report({
+          subject: 'CAPTURE',
+          outcome: 'DECLINED',
+          providerReference: of.hold,
+          occurredAt: AT,
+        });
+      }
+      const error = await appRejection(
+        reconcile(of.paymentId, operationId, 'CONFIRM', STAFF, readId),
+      );
+      expect(error.details).toMatchObject({ reason: 'REPORT_DISAGREES' });
+      expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
+    });
+
+    test('the work was completed meanwhile: the release is not taken back, so nobody charges the hold a second time', async () => {
+      const { of, operationId } = await releaseSaysCharged();
+      completed(of.job);
+      world.assignmentEnds.set(of.job.serviceRequestId, 'STAFF_TAKEOVER');
+      fake.scripts.getPaymentStatus.script(holdReads(of, 'SUCCEEDED'));
+      await look(of.paymentId, operationId);
+      expect(await stateOf(of.paymentId)).toBe('VOID_PENDING');
+    });
+
+    test('another amount is not booked', async () => {
       const less = await releaseSaysCharged();
       fake.scripts.getPaymentStatus.script(holdReads(less.of, 'SUCCEEDED', usd(1n)));
       await look(less.of.paymentId, less.operationId);

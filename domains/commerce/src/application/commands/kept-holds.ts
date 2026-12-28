@@ -376,7 +376,8 @@ interface ChargeStanding {
 
 /**
  * Commerce's own part: nothing says that this hold, or an ended payment of the job, was charged, no raise is
- * undecided, no payment of the job is disputed, and every earlier charge took nothing. Under the payment's lock.
+ * undecided, and every earlier charge took nothing. A dispute says that a hold was charged, and a job has no
+ * other payment beside this one that did not end (`payments_live_work_order_key`). Under the payment's lock.
  */
 export async function chargeStandingOf(
   runtime: CommerceRuntime,
@@ -387,8 +388,6 @@ export async function chargeStandingOf(
 ): Promise<ChargeStanding> {
   if (await isEverSaidCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
   if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
-  const ofJob = await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId);
-  if (ofJob.some((other) => other.state === 'DISPUTED')) throw precondition('PROBLEM_REPORT_OPEN');
   if ((await readReleaseStanding(runtime, tx, payment)).earlierRequestUndecided) {
     throw precondition('EARLIER_REQUEST_UNDECIDED');
   }

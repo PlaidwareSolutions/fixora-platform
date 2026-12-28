@@ -326,20 +326,9 @@ async function confirmHoldCharged(
   if ((await listOwnAnswers(tx, intent.operationId)).some((own) => own.state === 'SUCCEEDED')) {
     throw notApplicable('REPORT_DISAGREES');
   }
-  const charges = (await runtime.intents.listIntentsForPayment(tx, payment.id)).filter(
-    isCaptureAttempt,
-  );
-  for (const about of [intent, ...charges]) {
-    if (
-      await reportDisagreesWithRead(runtime, tx, {
-        provider: payment.provider,
-        intent: about,
-        fact,
-        readAt: read.readAt,
-      })
-    ) {
-      throw notApplicable('REPORT_DISAGREES');
-    }
+  const { provider } = payment;
+  if (await reportDisagreesWithRead(runtime, tx, { provider, intent, fact, readAt: read.readAt })) {
+    throw notApplicable('REPORT_DISAGREES');
   }
   const [itemId, ...others] = await itemsToSettle(runtime, tx, intent, actor);
   const confirmed = confirmReportedCharge(payment, {

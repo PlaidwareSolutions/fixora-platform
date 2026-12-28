@@ -1039,7 +1039,7 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 | Case | Before | Now |
 | --- | --- | --- |
-| Work was started and not completed | An alert that could be closed after seven days, and no command | The alert stays until staff decide, once: `FreeKeptHold`, or `ProposeKeptHoldCharge` and `ConfirmKeptHoldCharge` by another person |
+| Work was started and not completed (also when the payment ended first, or the work was then paid with another card) | An alert that could be closed after seven days, and no command | The alert stays until staff decide, once: `FreeKeptHold`, or `ProposeKeptHoldCharge` and `ConfirmKeptHoldCharge` by another person |
 | The provider answers a release with "it was charged" | The payment stayed `VOID_PENDING` for good | `READ`, then `CONFIRM`: the charge is recorded and can be refunded |
 | A release never reached the provider, and the work was completed | The same | A `READ` takes the release back, and the work is charged at the agreed price |
 | A false report that the hold of an ended payment was charged | No card could be held for the job again | `READ` by one person, `CONFIRM` by another. Never after a dispute |
@@ -1058,7 +1058,28 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 
 **Tests,** on real PostgreSQL with the scripted provider: `kept-holds.integration`; the records in `job-records.integration` and `part-b.integration`; the routes in `commerce-matrix.integration`, `staff-routes.test` and `commerce.test`. In the browser, on answers checked against the published contract: Operations `kept-hold.spec`, homeowner `ho-013-payment-states.spec`, company `con-010-payouts-states.spec`.
 
-@@MUT@@
+**Rules broken by hand once, each caught** (`kept-holds.integration`):
+
+| Rule removed | Test that failed |
+| --- | --- |
+| Who may decide: a member of the company is let through | "never by or for the homeowner or a member of the company" |
+| One person confirms their own proposal | "the second person: never the same one, but where the exception for test surroundings allows it" |
+| The limit is the hold alone | "never above the hold, nor above the price the homeowner approved; zero is not a charge; all of it is" |
+| Completed work, an unknown start, an open problem report: each let through | "%s: neither proposed nor, when it came later, confirmed" |
+| The record is not looked at again at the confirmation | The same test, "the photo was taken away" |
+| A hold that was said to be charged | "a report that the hold was charged, or a dispute of it, stops it" |
+| A second open decision | "one open decision: a second proposal and a release wait until it is taken back" |
+| The proposal is not read again under the lock | "the work is completed while the proposal waits: the ordinary charge wins and the proposal ends" |
+| Nothing is asked just before the send; or the problem report is left out | "... between the confirmation and the send: nothing is sent, the hold stands and the decision ended" |
+| The whole hold is sent instead of the decided amount | "proposed by one, confirmed by another: exactly that amount, the fee on it, and the case is closed" |
+| The alert stays after the charge | The same test |
+| A release that the provider answered with "it was charged" is taken back (the rule stands in two places; both removed) | "the work was completed meanwhile: the release is not taken back, so nobody charges the hold a second time" |
+| False report: the same person confirms | "one person reads it, another confirms: a new card is held and charged" |
+| False report: a dispute is set aside | "never when the charge was disputed, nor when the read shows a charge or nothing" |
+| False report: a newer one does not count | "a report after the read refuses the confirmation ..." |
+| "It was charged": a report that disagrees does not count | "a report of another amount that names only the hold, before the read: not booked" |
+
+Two things were found this way and corrected: a report that named only the hold, with another amount, did not stop the confirmation of a charge; and a check for a dispute of another payment could never matter, because the database allows one payment of a job at a time, so it is gone.
 
 **Expectations that changed**
 

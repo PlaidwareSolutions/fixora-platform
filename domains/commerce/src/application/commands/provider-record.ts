@@ -332,7 +332,9 @@ async function ownAnswerDisagrees(
  * Whether a report, or the call's own answer, stands against what a read found: the money reported as
  * not moved since that read began, or reported or answered as moved under another reference or for
  * another amount. An earlier report that it did not move is older news than the read. For a charge,
- * the reports about and the answers to every request to charge the payment count.
+ * the reports about and the answers to every request to charge the payment count. For a release that ended
+ * in a charge (FIX-COM-005 box 4) the same, and the release itself: a report of that charge names either one
+ * of them or the hold only.
  */
 export async function reportDisagreesWithRead(
   runtime: CommerceRuntime,
@@ -346,15 +348,18 @@ export async function reportDisagreesWithRead(
 ): Promise<boolean> {
   const { fact, intent } = input;
   if (fact.providerReference === null) throw new Error('provider read: a finding names its object');
-  const requests = isCaptureAttempt(intent)
-    ? (await chargesOf(runtime, tx, intent.paymentId)).requests
-    : [intent];
+  const release = intent.providerOperation === 'releaseAuthorization';
+  const aboutCharge = isCaptureAttempt(intent) || release;
+  const requests = [
+    ...(aboutCharge ? (await chargesOf(runtime, tx, intent.paymentId)).requests : []),
+    ...(isCaptureAttempt(intent) ? [] : [intent]),
+  ];
   for (const { operationId } of requests) {
     if (await ownAnswerDisagrees(tx, operationId, fact)) return true;
   }
   const reports = await runtime.providerEvents.listRequestReports(tx, {
     provider: input.provider,
-    subject: isCaptureAttempt(intent) ? 'CAPTURE' : 'REFUND',
+    subject: aboutCharge ? 'CAPTURE' : 'REFUND',
     operationIds: requests.map((r) => r.operationId),
     providerReference: fact.providerReference,
   });
