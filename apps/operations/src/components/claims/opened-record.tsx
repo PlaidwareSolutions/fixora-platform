@@ -19,7 +19,7 @@ export function openedNow<T extends { readonly status: string }>(
   const { now } = opened;
   if (now === 'new') return { id };
   if (now === 'unread') return { id, earlier: { state: undefined, ended: false } };
-  const status = now as T['status'];
+  const status = now;
   return { id, earlier: { state: labels[status], ended: ended.includes(status) } };
 }
 

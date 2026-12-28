@@ -18,13 +18,13 @@ export async function repeatable<T, R>(
   send: (intent: Intent) => Promise<ApiResult<T>>,
   press: (send: (intent: Intent) => Promise<ApiResult<T>>) => Promise<R>,
 ): Promise<R> {
-  let lost = false;
+  const tries = { lost: false };
   const result = await press(async (intent) => {
     const answer = await send(intent);
-    if (!answer.ok && isOutcomeUnknown(answer.failure)) lost = true;
+    if (!answer.ok && isOutcomeUnknown(answer.failure)) tries.lost = true;
     return answer;
   });
-  if (lost) drafts.forgetIntent(scope);
+  if (tries.lost) drafts.forgetIntent(scope);
   return result;
 }
 

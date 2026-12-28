@@ -30,7 +30,7 @@ async function press(answers: readonly ApiFailure[]) {
     (): Promise<ApiResult<never>> =>
       Promise.resolve({ ok: false, failure: left.shift() ?? LOST } as ApiResult<never>),
     async (send) => {
-      for (const _ of answers) await send({ idempotencyKey: held, correlationId: 'c' });
+      while (left.length > 0) await send({ idempotencyKey: held, correlationId: 'c' });
     },
   );
   return { held, next: key() };

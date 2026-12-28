@@ -59,7 +59,7 @@ async function replaying(run: () => Answer, read: () => Answer = () => no('NOT_R
       if ((init?.method ?? 'GET') === 'GET') return Promise.resolve(respond(read()));
       if (down) return Promise.reject(new TypeError('network'));
       const headers = init?.headers as Record<string, string>;
-      const key = `${headers['idempotency-key'] ?? ''}`;
+      const key = headers['idempotency-key'] ?? '';
       keys.push(key);
       const earlier = kept.get(key);
       if (earlier !== undefined) {
