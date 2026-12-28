@@ -82,7 +82,10 @@ export function OutOfAreaView({
         {consentOnRecord ? (
           <p role="status" data-testid="consent-on-record">
             Your consent is on record but you are not on the waitlist. You can withdraw it on{' '}
-            <Link href={ROUTES.waitlist}>your waitlist page</Link>.
+            <Link className="in-text" href={ROUTES.waitlist}>
+              your waitlist page
+            </Link>
+            .
           </p>
         ) : null}
         <button type="button" disabled={busy || !consentChecked} onClick={onJoin}>
