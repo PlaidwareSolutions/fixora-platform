@@ -15,7 +15,7 @@ import { type AppointmentView, loadAppointments, toView } from './appointments';
 import { loadAvailability } from './availability';
 import { loadTechnicianContext } from './context';
 import { type JobWindow, findMyJob } from './jobs';
-import { accountRefusalOf } from './refusal';
+import { accountRefusalOf, saysOnlyAccount } from './refusal';
 import { type Zone, localDateKey, zoneOf } from './zoned-time';
 
 /**
@@ -448,7 +448,12 @@ const UNKNOWN: ReadonlySet<string> = new Set([
   'aborted',
 ]);
 /** Review 5d: the server answered that it did not take the request (nothing was set). */
-const NOT_TAKEN: ReadonlySet<string> = new Set(['unavailable', 'rate_limited', 'session_expired']);
+const NOT_TAKEN: ReadonlySet<string> = new Set([
+  'unavailable',
+  'rate_limited',
+  'session_expired',
+  'provider_unavailable',
+]);
 
 /** The window reasons the technician's own choice can cause, by the server's closed list. */
 const WINDOW_REASONS: Readonly<Record<string, ScheduleSettled['kind']>> = Object.freeze({
@@ -494,7 +499,7 @@ export function settleSchedule(
 
 /** Only a definitive answer resolves the intent; "no answer" and "not taken" keep the key for another try. */
 export const resolvesSchedule = (settled: ScheduleSettled): boolean =>
-  settled.kind !== 'unconfirmed' && settled.kind !== 'not_delivered';
+  settled.kind !== 'unconfirmed' && settled.kind !== 'not_delivered' && !saysOnlyAccount(settled);
 
 /** A refusal of the window: the job is read again and the person is returned to the choice (review 4). */
 export const isWindowRefusal = (settled: ScheduleSettled): boolean =>

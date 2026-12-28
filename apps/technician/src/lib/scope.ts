@@ -304,7 +304,6 @@ export type ConfirmSettled =
    * is thrown after authentication and before the operation claim and the handler): nothing was
    * saved, the key is resolved. No reason is claimed.
    */
-  | { readonly kind: 'confirm_refused' }
   /**
    * Review m1: an answer this table does not know (for example `IDENTITY_ACCOUNT_RESTRICTED`, which
    * no scope route lists). Not proved to be before any write, so it is treated as unknown: the key
@@ -323,7 +322,6 @@ export type StartSettled =
   | { readonly kind: 'start_not_delivered' }
   | { readonly kind: 'start_unconfirmed' }
   /** Review m1: refused by the pipeline before any route ran; nothing changed, the key is resolved. */
-  | { readonly kind: 'start_refused' }
   /** Review m1: an answer this table does not know: unknown, the key is kept. */
   | { readonly kind: 'start_failed'; readonly state: string; readonly reference: string };
 
@@ -372,7 +370,6 @@ const NOT_TAKEN: ReadonlySet<string> = new Set([
   'provider_unavailable',
 ]);
 /** Review m1: refused by the pipeline before any route ran (`API_ACTOR_NOT_REGISTERED`). */
-const REFUSED_BEFORE_ROUTE: ReadonlySet<string> = new Set(['not_registered']);
 
 const preconditionOf = (failure: ApiFailure): unknown =>
   failure.kind === 'api' && Object.hasOwn(failure.details, 'precondition')
@@ -403,7 +400,6 @@ export function settleConfirm(outcome: CommandOutcome<WorkOrderCommandResponse>)
   if (state === 'conflict') return { kind: 'confirm_conflict' };
   if (state === 'validation') return { kind: 'confirm_invalid', fields: namedFieldsOf(failure) };
   if (NOT_TAKEN.has(state)) return { kind: 'confirm_not_delivered' };
-  if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'confirm_refused' };
   return { kind: 'confirm_failed', state, reference: failure.correlationId };
 }
 
@@ -421,7 +417,6 @@ export function settleStart(outcome: CommandOutcome<WorkOrderCommandResponse>): 
   if (state === 'conflict') return { kind: 'start_changed' };
   if (state === 'validation') return { kind: 'start_invalid' };
   if (NOT_TAKEN.has(state)) return { kind: 'start_not_delivered' };
-  if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'start_refused' };
   return { kind: 'start_failed', state, reference: failure.correlationId };
 }
 

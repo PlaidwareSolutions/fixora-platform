@@ -14,6 +14,7 @@ import {
   signOutThenSignInB,
   unavailableWithWait,
 } from '../harness/person-change.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-012: the states of the completion screen that the real server cannot be driven to on
@@ -399,6 +400,7 @@ test.describe('Complete work (mocked states)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
+    const commands = sentTo(page, '/complete');
     let sent = false;
     await mock(page, {
       read: (route) =>
@@ -423,6 +425,11 @@ test.describe('Complete work (mocked states)', () => {
     sent = false;
     await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('completion-status-text')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('completion-retry').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('leaving the screen during the send stops the attempt: no re-read or answer follows', async ({

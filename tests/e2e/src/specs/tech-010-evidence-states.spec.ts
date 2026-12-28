@@ -463,6 +463,8 @@ test.describe('Evidence (mocked states)', () => {
     sent = false;
     await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('No photos are attached to this job.')).toBeVisible();
+    // the refusal was of the account, not of the photo: it is still here and can be sent again
+    await expect(page.getByTestId('evidence-retry')).toBeVisible();
   });
 
   test('the account refused by the attach of a photo: nothing of the job stays, also when the next reading fails', async ({

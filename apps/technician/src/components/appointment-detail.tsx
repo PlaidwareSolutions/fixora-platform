@@ -1185,6 +1185,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       const reading = readingRef.current;
       /** The account was refused, or the visit is being read again, since this step was begun. */
       const overtaken = (): boolean => readingRef.current !== reading;
+      /** The visit read again after the step's answer, and the reading that held when it was asked. */
+      const readAgain = async (id: string) => {
+        const asked = readingRef.current;
+        return { asked, again: await loadAppointment(api, id, createCorrelation().correlationId) };
+      };
       try {
         // review MINOR-1: the person signed in is read again right before the stored key goes out;
         // anyone else (or no answer) and nothing is sent
@@ -1221,6 +1226,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         show({ phase: 'sending', appointment, action });
         let settled: Settled;
         let refusal: ReturnType<typeof accountRefusalOf>;
+        /**
+         * The reading that held when the answer that refused was asked for. A refusal counts unless
+         * the visit was read again after that; the step itself was asked when it was begun.
+         */
+        let heardIn = reading;
         if (action === 'reschedule') {
           const outcome = await sendReschedule(api, gate.session, appointment.id, intent);
           refusal = accountRefusalOf(outcome);
@@ -1241,12 +1251,9 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         let hidden = false;
         if (settled.kind === 'reread' || (refusal === undefined && isProgressRefusal(settled))) {
           // a refusal or conflict: the server's state of the appointment decides what is shown, never a guess
-          const again = await loadAppointment(
-            api,
-            appointment.id,
-            createCorrelation().correlationId,
-          );
+          const { asked, again } = await readAgain(appointment.id);
           refusal = accountRefusalOf(again);
+          heardIn = asked;
           current = again.ok ? again.data : undefined;
           if (current !== undefined && !overtaken()) appointmentRef.current = current;
           settled =
@@ -1262,11 +1269,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         ) {
           // FIX-FUL-007: a command's answer names the state it produced but carries no allowance; the
           // technician's own read states what may be done next (a failed read keeps the answer)
-          const again = await loadAppointment(
-            api,
-            settled.appointment.id,
-            createCorrelation().correlationId,
-          );
+          const { asked, again } = await readAgain(settled.appointment.id);
+          heardIn = asked;
           if (again.ok) settled = { kind: settled.kind, appointment: again.data };
           else {
             hidden = isReadRefusal(classifyFailure(again.failure));
@@ -1284,10 +1288,14 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         } else if (done !== undefined) {
           reporter.report({ kind: 'funnel', name: `appointment_${done}_confirmed`, route });
         }
-        // the account refusal this step heard itself counts like one a read beside it heard
-        if (refusal !== undefined && !overtaken()) refuse(refusal);
-        if (refusedRef.current !== undefined || (hidden && !overtaken())) {
+        // the refusal this step heard itself counts like one a read beside it heard, unless the
+        // visit was read again after it was asked for
+        const newest = readingRef.current === heardIn;
+        if (refusal !== undefined && newest) refuse(refusal);
+        if (refusedRef.current !== undefined || (hidden && newest)) {
           if (done === undefined) return; // the refusal is on the page and stays
+          // a read of the visit still out was asked before this answer: it brings nothing back
+          readingRef.current += 1;
           appointmentRef.current = undefined;
           setArea(undefined);
           setTrade(undefined);
@@ -1297,8 +1305,12 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
             settled: { kind: 'done_not_shown', done },
           });
         } else if (overtaken()) {
-          // the visit was read again while the step ran: only a read asked after it says how it stands
-          if (live.current) startOver();
+          // the visit was read again while the step ran: only a read asked after it says how it
+          // stands, and until it answers nothing an earlier one said stays on the page
+          if (!live.current) return;
+          appointmentRef.current = undefined;
+          show({ phase: 'loading' });
+          startOver();
         } else if (settled.kind === 'unconfirmed') {
           show({ phase: 'unconfirmed', appointment, action });
         } else {
@@ -1324,9 +1336,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
     live.current = true;
     // `live` is shared by every attempt: an earlier attempt's late answer is not this one's
     let mine = true;
-    const isLive = (): boolean => mine && live.current;
     refusedRef.current = undefined;
     readingRef.current += 1;
+    const reading = readingRef.current;
+    // a refusal heard while this one is out ends it: what it answers later is not shown
+    const isLive = (): boolean => mine && live.current && readingRef.current === reading;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(

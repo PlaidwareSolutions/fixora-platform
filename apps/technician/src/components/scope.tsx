@@ -154,7 +154,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   confirm_minimum_unusable: 'Fixora cannot take a price right now',
   confirm_not_delivered: 'Fixora could not take your scope right now',
   confirm_unconfirmed: 'We could not confirm whether your scope was confirmed',
-  confirm_refused: 'Fixora did not take this confirmation',
   confirm_failed: 'We could not confirm whether your scope was confirmed',
   confirm_offline: 'You are offline, so nothing was sent',
   started: 'Work started. Fixora confirmed it.',
@@ -164,7 +163,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   start_key_reused: 'This request changed nothing',
   start_not_delivered: 'Fixora could not take your request right now',
   start_unconfirmed: 'We could not confirm whether work was started',
-  start_refused: 'Fixora did not take this request',
   start_failed: 'We could not confirm whether work was started',
   start_offline: 'You are offline, so nothing was sent',
 });
@@ -185,8 +183,6 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   confirm_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   confirm_unconfirmed:
     'It may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
-  confirm_refused:
-    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   confirm_failed:
     'This app could not read the answer from Fixora, so it may or may not have been confirmed. Checking with Fixora sends the same scope again and cannot confirm it twice.',
   confirm_offline:
@@ -202,8 +198,6 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   start_not_delivered: 'Nothing was changed by this request. Try again in a moment.',
   start_unconfirmed:
     'It may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
-  start_refused:
-    'This request changed nothing. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   start_failed:
     'This app could not read the answer from Fixora, so it may or may not have been started. Checking with Fixora sends the same request again and cannot start it twice.',
   start_offline: 'Nothing was kept to send later. Start work again once you are connected.',

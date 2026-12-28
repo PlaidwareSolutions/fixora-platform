@@ -392,7 +392,7 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(start).not.toContain('data-testid="start-work"');
   });
 
-  it('review m1: an answer this app could not read is "may or may not" with the key kept and the support reference; a pipeline refusal says nothing was saved', () => {
+  it('review m1: an answer this app could not read is "may or may not" with the key kept and the support reference', () => {
     const unread = render(ready(), EMPTY, {
       kind: 'pending',
       intent: intent('confirm'),
@@ -403,21 +403,14 @@ describe('answers, conflicts and unknown outcomes (D-8, D-9)', () => {
     expect(unread).toContain('data-testid="scope-check"');
     expect(unread).not.toContain('could not be sent');
     expect(unread).not.toContain('does not know whether');
-    const refused = render(
-      ready(),
-      { price: NO_PRICE, text: 'Words' },
-      {
-        kind: 'settled',
-        settled: { kind: 'confirm_refused' },
-      },
-    );
-    expect(refused).toContain('Fixora did not take this confirmation');
-    expect(refused).toContain('Nothing was saved.');
+    // the account refused is no word on the send itself: it may have been taken by an earlier try
     const start = render(ready({ canStart: true, current: v1 }), EMPTY, {
-      kind: 'settled',
-      settled: { kind: 'start_refused' },
+      kind: 'pending',
+      intent: intent('start'),
+      reference: 'ref-9',
     });
-    expect(start).toContain('This request changed nothing.');
+    expect(start).toContain('may or may not have been started');
+    expect(start).toContain('data-testid="scope-check"');
   });
 
   it('offline: nothing was sent and nothing was kept to send later; the words stay in the form', () => {

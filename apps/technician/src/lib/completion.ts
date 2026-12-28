@@ -192,9 +192,7 @@ export type CompletionSettled =
   | { readonly kind: 'not_taken' }
   /** No answer could be had, or an answer that does not confirm it: it may or may not be completed. */
   | { readonly kind: 'unconfirmed' }
-  /** Refused by the request pipeline before any route ran: nothing was completed. */
-  | { readonly kind: 'refused' }
-  /** An answer this table does not know: unknown, the key is kept. */
+  /** The account is refused, or an answer this table does not know: unknown, the key is kept. */
   | { readonly kind: 'failed'; readonly reference: string };
 
 const UNKNOWN: ReadonlySet<string> = new Set([
@@ -257,7 +255,6 @@ export function settleCompletion(
   if (state === 'conflict') return { kind: 'changed' };
   if (state === 'validation') return { kind: 'invalid' };
   if (NOT_TAKEN.has(state)) return { kind: 'not_taken' };
-  if (state === 'not_registered') return { kind: 'refused' };
   return { kind: 'failed', reference: failure.correlationId };
 }
 

@@ -956,6 +956,20 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
     setAttempt((n) => n + 1);
   }, []);
 
+  /**
+   * A send heard that the account is refused: nothing of the job stays on the page (the brief goes with
+   * it, `hidesBrief`), and a read still out brings nothing back. The words typed are kept.
+   */
+  const refused = useCallback(
+    (refusal: AccountRefusal) => {
+      if (!mounted.current) return;
+      gate.begin();
+      setScreen({ phase: 'error', ...refusal });
+      setRefreshing(false);
+    },
+    [gate],
+  );
+
   /** FIX-TECH-016: a replay's answer for this job, applied through `shownAfterReplay` (lib). */
   const showReplay = useCallback(
     (result: ReplayResult) => {
@@ -983,20 +997,6 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       reread();
     },
     [announce, reread, reporter],
-  );
-
-  /**
-   * A send heard that the account is refused: nothing of the job stays on the page (the brief goes with
-   * it, `hidesBrief`), and a read still out brings nothing back. The words typed are kept.
-   */
-  const refused = useCallback(
-    (refusal: AccountRefusal) => {
-      if (!mounted.current) return;
-      gate.begin();
-      setScreen({ phase: 'error', ...refusal });
-      setRefreshing(false);
-    },
-    [gate],
   );
 
   /** Sends the stored intent; the screen only ever shows what the server answered. */
@@ -1051,7 +1051,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         const heard = accountRefusalOf(acceptance);
         if (heard !== undefined) refused(heard);
         if (resolvesAccept(accepted)) store.resolve(requestId, intent.idempotencyKey);
-        if (accepted.kind === 'accept_unconfirmed' || accepted.kind === 'accept_not_delivered') {
+        if (!resolvesAccept(accepted)) {
           announce({
             kind: 'pending',
             intent,
@@ -1074,7 +1074,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       const heard = accountRefusalOf(outcomeOf);
       if (heard !== undefined) refused(heard);
       if (resolvesFinding(settled)) store.resolve(requestId, intent.idempotencyKey);
-      if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
+      if (!resolvesFinding(settled)) {
         announce({
           kind: 'pending',
           intent,
@@ -1208,6 +1208,10 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
       }),
     [offline, requestId, showReplay],
   );
+
+  // a replay heard that the account is refused, whichever job's finding it was sending: it holds for
+  // this job too. The queued finding and its key stay on the device.
+  useEffect(() => offline.replayer.onAccountRefused(refused), [offline, refused]);
 
   // FIX-TECH-016: the queued entry went away elsewhere (forgotten in another tab, cleared at sign-out)
   useEffect(

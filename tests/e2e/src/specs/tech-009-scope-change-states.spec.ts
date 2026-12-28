@@ -9,6 +9,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-009: the states of the scope-change screen that the real server cannot be driven to on
@@ -328,6 +329,7 @@ test.describe('Scope change (mocked states)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
+    const commands = sentTo(page, '/scope-changes');
     let sent = false;
     await mock(page, {
       scope: (route) =>
@@ -352,6 +354,11 @@ test.describe('Scope change (mocked states)', () => {
     sent = false;
     await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('change-current')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('change-check').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('SERVICE_SCOPE_CHANGE_PENDING (a race): "only one change can wait", nothing saved, the words kept, the waiting change shown', async ({

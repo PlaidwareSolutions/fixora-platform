@@ -9,6 +9,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-011: the states of the parts screen that the real server cannot be driven to on demand (a
@@ -438,6 +439,7 @@ test.describe('Parts (mocked states)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
+    const commands = sentTo(page, '/parts');
     let sent = false;
     await mock(page, {
       parts: (route) =>
@@ -462,6 +464,11 @@ test.describe('Parts (mocked states)', () => {
     sent = false;
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('parts-list')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('part-check').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('no part offered (for example a cancelled job): the list read-only, a sentence and links, never a dead end', async ({

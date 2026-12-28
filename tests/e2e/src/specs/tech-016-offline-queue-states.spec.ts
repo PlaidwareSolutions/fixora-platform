@@ -247,6 +247,41 @@ test('a refused replay (403) says nothing was saved, returns the words to the fo
   expect(posts).toHaveLength(1);
 });
 
+for (const code of ['IDENTITY_ACCOUNT_RESTRICTED', 'API_ACTOR_NOT_REGISTERED'] as const) {
+  test(`the account refused by a replay (${code}): the job leaves the page; the finding stays queued with its key`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let refuse = true;
+    await mock(page, {
+      findings: (route) => answer(route, 200, findingsBody({ findings: [finding(F1)] })),
+      record: (route) => (refuse ? answer(route, 403, error(code)) : answer(route, 200, recorded)),
+    });
+    await page.goto(`/jobs/${REQUEST}/findings`);
+    await expect(page.locator('main')).toContainText(WORDS);
+    await queuedOffline(page, 'Second finding, offline.');
+    await page.context().setOffline(false);
+    await expect(
+      page.locator('[data-state="account_restricted"], [data-state="not_registered"]'),
+    ).toBeVisible();
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    await expect(page.getByTestId('finding-form')).toHaveCount(0);
+    // nothing brings the job back by itself
+    await page.waitForTimeout(1_000);
+    await expect(page.locator('main')).not.toContainText(WORDS);
+    expect(await storedQueue(page)).toContain('"status":"QUEUED"');
+    refuse = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Finding saved. Fixora confirmed it.',
+    );
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
+  });
+}
+
 test('a second person signed in on the device never sees or sends the first person’s queued finding', async ({
   page,
   signInAs,

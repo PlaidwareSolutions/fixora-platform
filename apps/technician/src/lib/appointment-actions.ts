@@ -10,6 +10,7 @@ import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
 import { type AppointmentView, toView } from './appointments';
 import { PROGRESS_BODY } from './location-eta';
+import { saysOnlyAccount } from './refusal';
 import { parseUtcInput } from './time';
 import { windowRefusalOf } from './visit-time';
 
@@ -191,6 +192,7 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'unavailable',
   'in_progress',
   'rate_limited',
+  'provider_unavailable',
   'session_expired',
   // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
   'unexpected',
@@ -249,5 +251,5 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
 
 /** Whether the intent is finished: only a definitive answer resolves it; "no answer" and an unreadable answer keep the key for another try. */
 export function resolvesIntent(settled: Settled): boolean {
-  return settled.kind !== 'unconfirmed';
+  return settled.kind !== 'unconfirmed' && !saysOnlyAccount(settled);
 }

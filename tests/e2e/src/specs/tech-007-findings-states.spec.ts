@@ -273,6 +273,7 @@ test.describe('Findings (mocked states)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
+    const posts = findingPosts(page);
     await mock(page, {
       record: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
     });
@@ -286,8 +287,44 @@ test.describe('Findings (mocked states)', () => {
     await page.waitForTimeout(500);
     await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByTestId('finding-form')).toBeVisible();
-    await expect(page.getByTestId('finding-input')).toHaveValue(WORDS);
+    // the refusal was of the account, not of the finding: it is kept as sent, and checking it is the
+    // same command, never a second one
+    await expect(page.getByTestId('finding-sent-text')).toHaveText(WORDS);
+    await page.getByTestId('finding-check').click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[0]?.key).toBeTruthy();
+    expect(posts[1]).toEqual(posts[0]);
+  });
+
+  test('a finding with no answer, then checked while the account is refused: the next check is still the same command', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = findingPosts(page);
+    let step: 'lost' | 'refused' | 'answered' = 'lost';
+    await mock(page, {
+      record: (route) =>
+        step === 'lost'
+          ? route.abort('connectionreset')
+          : step === 'refused'
+            ? answer(route, 403, error('API_ACTOR_NOT_REGISTERED'))
+            : answer(route, 200, recorded),
+    });
+    await openAndWrite(page);
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('finding-check')).toBeVisible({ timeout: 20_000 });
+    step = 'refused';
+    await page.getByTestId('finding-check').click();
+    await expect(page.locator('[data-state="not_registered"]')).toBeVisible();
+    step = 'answered';
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await page.getByTestId('finding-check').click();
+    await expect(page.getByTestId('finding-result')).toContainText(
+      'Finding saved. Fixora confirmed it.',
+    );
+    expect(new Set(posts.map((p) => p.key)).size).toBe(1);
+    expect(new Set(posts.map((p) => p.body)).size).toBe(1);
   });
 
   test('a save refused and the job gone from the list: nothing of the brief stays, the words do', async ({

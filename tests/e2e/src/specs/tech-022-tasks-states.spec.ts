@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-022 (review M-1): the states of the task screen that the real server cannot be driven to on demand (a
@@ -351,6 +352,7 @@ test.describe('Tasks (mocked states)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
+    const commands = sentTo(page, '/tasks');
     let sent = false;
     await mock(page, {
       tasks: (route) =>
@@ -375,6 +377,11 @@ test.describe('Tasks (mocked states)', () => {
     sent = false;
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('tasks-list')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('task-check').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('no task offered: the list read-only, a sentence and links, never a dead end', async ({

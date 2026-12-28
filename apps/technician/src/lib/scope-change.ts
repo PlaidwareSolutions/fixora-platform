@@ -336,7 +336,6 @@ export type RequestSettled =
   /** No answer could be had: it may or may not have been saved, the key is kept. */
   | { readonly kind: 'request_unconfirmed' }
   /** Refused by the pipeline before any route ran (`API_ACTOR_NOT_REGISTERED`): nothing was saved. */
-  | { readonly kind: 'request_refused' }
   /** An answer this table does not know: unknown, the key is KEPT, with the support reference. */
   | { readonly kind: 'request_failed'; readonly state: string; readonly reference: string };
 
@@ -350,7 +349,6 @@ export type PathSettled =
   | { readonly kind: 'path_key_reused' }
   | { readonly kind: 'path_not_delivered' }
   | { readonly kind: 'path_unconfirmed' }
-  | { readonly kind: 'path_refused' }
   | { readonly kind: 'path_failed'; readonly state: string; readonly reference: string };
 
 /** The request fields a person can act on (FIX-TECH-021 D-10: the scope screen's list). */
@@ -371,7 +369,6 @@ const NOT_TAKEN: ReadonlySet<string> = new Set([
   'session_expired',
   'provider_unavailable',
 ]);
-const REFUSED_BEFORE_ROUTE: ReadonlySet<string> = new Set(['not_registered']);
 
 const preconditionOf = (failure: ApiFailure): unknown =>
   failure.kind === 'api' && Object.hasOwn(failure.details, 'precondition')
@@ -402,7 +399,6 @@ export function settleRequest(outcome: CommandOutcome<WorkOrderCommandResponse>)
   if (state === 'conflict') return { kind: 'request_conflict' };
   if (state === 'validation') return { kind: 'request_invalid', fields: namedFieldsOf(failure) };
   if (NOT_TAKEN.has(state)) return { kind: 'request_not_delivered' };
-  if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'request_refused' };
   return { kind: 'request_failed', state, reference: failure.correlationId };
 }
 
@@ -420,7 +416,6 @@ export function settlePath(outcome: CommandOutcome<WorkOrderCommandResponse>): P
   if (state === 'conflict') return { kind: 'path_changed' };
   if (state === 'validation') return { kind: 'path_invalid' };
   if (NOT_TAKEN.has(state)) return { kind: 'path_not_delivered' };
-  if (REFUSED_BEFORE_ROUTE.has(state)) return { kind: 'path_refused' };
   return { kind: 'path_failed', state, reference: failure.correlationId };
 }
 

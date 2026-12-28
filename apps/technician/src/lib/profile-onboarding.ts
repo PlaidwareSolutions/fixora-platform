@@ -9,6 +9,7 @@ import type {
 
 import { type SendSession, runBound } from './owner';
 import type { ActionIntent, ActionIntentStore, OwnerId } from './action-intents';
+import { saysOnlyAccount } from './refusal';
 
 /**
  * The technician's own first two onboarding steps (FIX-VS-003 section 7.5): start the profile on an
@@ -124,6 +125,7 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'unavailable',
   'in_progress',
   'rate_limited',
+  'provider_unavailable',
   // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
   'unexpected',
   'aborted',
@@ -146,4 +148,4 @@ export function settleStep(outcome: CommandOutcome<TechnicianResponse>): StepSet
  * session keep the key for another try.
  */
 export const resolvesStep = (settled: StepSettled): boolean =>
-  settled.kind !== 'unconfirmed' && settled.kind !== 'expired';
+  settled.kind !== 'unconfirmed' && settled.kind !== 'expired' && !saysOnlyAccount(settled);

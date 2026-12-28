@@ -10,6 +10,7 @@ import type {
 
 import { type SendSession, runBound } from './owner';
 import type { ActionIntent } from './action-intents';
+import { saysOnlyAccount } from './refusal';
 import { parseUtcInput, toUtcInput } from './time';
 
 /**
@@ -176,6 +177,7 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'unavailable',
   'in_progress',
   'rate_limited',
+  'provider_unavailable',
   'session_expired',
   // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
   'unexpected',
@@ -194,4 +196,5 @@ export function settleSave(outcome: CommandOutcome<TechnicianResponse>): SaveSet
   return { kind: 'failed', state, reference: failure.correlationId };
 }
 
-export const resolvesSave = (settled: SaveSettled): boolean => settled.kind !== 'unconfirmed';
+export const resolvesSave = (settled: SaveSettled): boolean =>
+  settled.kind !== 'unconfirmed' && !saysOnlyAccount(settled);

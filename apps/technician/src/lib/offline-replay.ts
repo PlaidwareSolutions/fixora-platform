@@ -4,6 +4,7 @@ import type { BoundSession, SessionController } from '@fixora/auth-client';
 import type { FindingIntent } from './finding-intents';
 import { type FindingSettled, sendFinding, settleFinding } from './findings';
 import type { OfflineOperation, OfflineQueue } from './offline-queue';
+import { type AccountRefusal, accountRefusalOf } from './refusal';
 import type { ClientReporter } from './reporting';
 import { isExpiredAnswer } from './use-load';
 
@@ -35,9 +36,9 @@ export function classifyReplay(settled: FindingSettled): ReplayClass {
     case 'correction_stale':
     case 'not_now':
       return 'CONFLICT';
-    // review MINOR-2: `failed` is reached only by `provider_unavailable`, `not_registered` and
-    // `account_restricted`, answers about the sign-in, not about this finding: the server wrote
-    // nothing and refused nothing of it, so it stays queued and claims no refusal
+    // review MINOR-2: `failed` is reached only by `not_registered` and `account_restricted`, answers
+    // about the account, not about this finding: the server wrote nothing and refused nothing of it,
+    // so it stays queued with its key (the job leaves the page: `onAccountRefused`)
     case 'unconfirmed':
     case 'not_delivered':
     case 'failed':
@@ -88,6 +89,11 @@ export interface Replayer {
   replay(): Promise<readonly ReplayResult[]>;
   /** Called with each answered operation. */
   onResult(listener: (result: ReplayResult) => void): () => void;
+  /**
+   * Called when a request of a round (the owner read or a send) hears that the account is refused.
+   * It is the person's, not one job's: a screen that shows a job takes it off the page.
+   */
+  onAccountRefused(listener: (refusal: AccountRefusal) => void): () => void;
   /**
    * The latest answer for a job of this owner that no screen has shown yet, removed as it is taken
    * (a replay can finish before the job's screen is open). Held in this tab's memory only.
@@ -154,6 +160,7 @@ export interface ReplayerOptions {
 export function createReplayer(options: ReplayerOptions): Replayer {
   const { api, session, queue, reporter } = options;
   const listeners = new Set<(result: ReplayResult) => void>();
+  const refusals = new Set<(refusal: AccountRefusal) => void>();
   const changes = new Set<() => void>();
   const unseen = new Map<string, ReplayResult>();
   /** FIX-TECH-017: the log (definite answers) and the last try of a retryable one, memory only. */
@@ -165,6 +172,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
 
   const changed = (): void => {
     for (const listener of [...changes]) listener();
+  };
+  const accountRefused = (answer: Parameters<typeof accountRefusalOf>[0]): void => {
+    const refusal = accountRefusalOf(answer);
+    if (refusal !== undefined) for (const listener of [...refusals]) listener(refusal);
   };
   const epochNow = (): number => session.getState().epoch ?? 0;
   const remember = (id: string): void => {
@@ -208,7 +219,10 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       () => caller.call('getOrganizationMemberships', { correlationId }),
       isExpiredAnswer,
     );
-    if (!answer.ok) return undefined;
+    if (!answer.ok) {
+      if (round.current()) accountRefused(answer);
+      return undefined;
+    }
     const id = answer.data.user_id;
     return typeof id === 'string' && id !== '' ? id : undefined;
   }
@@ -298,6 +312,7 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       }
       changed();
       for (const listener of [...listeners]) listener(result);
+      accountRefused(outcome);
       // no definite answer: the connection is not usable yet; the rest wait for the next trigger, in order
       if (replay === 'RETRYABLE_FAILURE') break;
     }
@@ -317,6 +332,12 @@ export function createReplayer(options: ReplayerOptions): Replayer {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    onAccountRefused(listener: (refusal: AccountRefusal) => void) {
+      refusals.add(listener);
+      return () => {
+        refusals.delete(listener);
       };
     },
     take(subjectId: string, ownerId: string) {

@@ -178,7 +178,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   request_minimum_unusable: 'Fixora cannot take a price right now',
   request_not_delivered: 'Fixora could not take your change right now',
   request_unconfirmed: 'We could not confirm whether your change was saved',
-  request_refused: 'Fixora did not take this request',
   request_failed: 'We could not confirm whether your change was saved',
   request_offline: 'You are offline, so nothing was sent',
   path_recorded: 'Your choice is recorded. Fixora recorded it.',
@@ -188,7 +187,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   path_key_reused: 'This request recorded nothing',
   path_not_delivered: 'Fixora could not take your choice right now',
   path_unconfirmed: 'We could not confirm whether your choice was recorded',
-  path_refused: 'Fixora did not take this request',
   path_failed: 'We could not confirm whether your choice was recorded',
   path_offline: 'You are offline, so nothing was sent',
 });
@@ -212,8 +210,6 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   request_not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   request_unconfirmed:
     'It may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',
-  request_refused:
-    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   request_failed:
     'This app could not read the answer from Fixora, so it may or may not have been saved. Checking with Fixora sends the same change again and cannot request it twice.',
   request_offline:
@@ -230,8 +226,6 @@ const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.freeze(
   path_not_delivered: 'Nothing was recorded by this request. Try again in a moment.',
   path_unconfirmed:
     'It may or may not have been recorded. Checking with Fixora sends the same choice again and cannot record it twice.',
-  path_refused:
-    'Nothing was recorded. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   path_failed:
     'This app could not read the answer from Fixora, so it may or may not have been recorded. Checking with Fixora sends the same choice again and cannot record it twice.',
   path_offline: 'Nothing was kept to send later. Record your choice again once you are connected.',

@@ -115,7 +115,6 @@ export const PROBLEM_TITLES: Readonly<Record<Problem, string>> = Object.freeze({
   file_refused: 'Fixora does not take this file',
   not_now: 'Photos cannot be added to this job right now',
   forbidden: 'Fixora did not let you add this photo',
-  refused: 'Fixora did not take this request',
   not_stored: 'The photo did not reach Fixora',
   start_over: 'This upload cannot be finished',
   not_taken: 'Fixora could not take the photo right now',
@@ -132,8 +131,6 @@ export const PROBLEM_BODIES: Readonly<Record<Problem, string>> = Object.freeze({
   file_refused: 'It is not attached. Choose another photo, or remove this one.',
   not_now: `It is not attached. The scope screen shows where the job stands. ${KEPT}`,
   forbidden:
-    'It is not attached. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
-  refused:
     'It is not attached. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   not_stored: `It is not attached. Try again sends the photo again. ${KEPT}`,
   start_over: `It is not attached. Try again starts a new upload of the same photo; nothing is attached twice. ${KEPT}`,

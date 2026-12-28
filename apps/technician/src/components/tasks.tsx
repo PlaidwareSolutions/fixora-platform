@@ -119,7 +119,6 @@ export const SETTLED_TITLES: Readonly<Record<Settled['kind'], string>> = Object.
   key_reused: 'This request saved nothing',
   not_delivered: 'Fixora could not take this task right now',
   unconfirmed: 'We could not confirm whether this task was recorded',
-  refused: 'Fixora did not take this request',
   failed: 'We could not confirm whether this task was recorded',
   offline: 'You are offline, so nothing was sent',
 });
@@ -138,8 +137,6 @@ export const SETTLED_BODIES: Readonly<Record<Settled['kind'], string>> = Object.
   not_delivered: 'It was not saved. Try again in a moment; your words are kept.',
   unconfirmed:
     'It may or may not have been saved. Checking with Fixora sends the same task again and cannot record it twice.',
-  refused:
-    'Nothing was saved. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',
   failed:
     'It may or may not have been saved. Checking with Fixora sends the same task again and cannot record it twice.',
   offline:

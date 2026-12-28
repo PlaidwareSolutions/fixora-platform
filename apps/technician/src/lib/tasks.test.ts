@@ -237,12 +237,9 @@ describe('the settle table (plan section 3)', () => {
     expect(settleTask(answerOf('conflict', 'DATABASE_COMMIT_UNKNOWN'))).toEqual({
       kind: 'unconfirmed',
     });
-    expect(settleTask(answerOf('not_registered'))).toEqual({ kind: 'refused' });
-    expect(settleTask(answerOf('something_new'))).toEqual({
-      kind: 'failed',
-      state: 'something_new',
-      reference: 'ref-9',
-    });
+    for (const state of ['not_registered', 'account_restricted', 'something_new']) {
+      expect(settleTask(answerOf(state))).toEqual({ kind: 'failed', state, reference: 'ref-9' });
+    }
   });
 
   it('a 400 names only the fields the server named that a person can act on', () => {
@@ -264,14 +261,7 @@ describe('the settle table (plan section 3)', () => {
       expect(resolvesTask({ kind }), kind).toBe(false);
     }
     expect(resolvesTask({ kind: 'failed', state: 'x', reference: 'r' })).toBe(false);
-    for (const kind of [
-      'saved',
-      'forbidden',
-      'not_now',
-      'changed',
-      'key_reused',
-      'refused',
-    ] as const) {
+    for (const kind of ['saved', 'forbidden', 'not_now', 'changed', 'key_reused'] as const) {
       expect(resolvesTask({ kind }), kind).toBe(true);
     }
     expect(resolvesTask({ kind: 'invalid', fields: [] })).toBe(true);

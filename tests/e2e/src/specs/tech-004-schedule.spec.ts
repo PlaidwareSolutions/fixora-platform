@@ -16,6 +16,7 @@ import {
   signOutThenSignInB,
   unavailableWithWait,
 } from '../harness/person-change.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-004 in the browser: the schedule, the appointment detail, the technician-side
@@ -885,6 +886,86 @@ test.describe('a visit the server does not show any more after a step', () => {
     });
   }
 
+  for (const [name, command, reread, shown] of [
+    [
+      'confirmed, its own reading refuses the account',
+      200,
+      'IDENTITY_ACCOUNT_RESTRICTED',
+      'done_not_shown',
+    ],
+    ['confirmed, its own reading refuses the visit', 200, 'AUTH_FORBIDDEN', 'done_not_shown'],
+    [
+      'a conflict, its own reading refuses the account',
+      409,
+      'API_ACTOR_NOT_REGISTERED',
+      'not_registered',
+    ],
+    [
+      'refused itself, asked before the good reading',
+      403,
+      'IDENTITY_ACCOUNT_RESTRICTED',
+      'account_restricted',
+    ],
+  ] as const) {
+    test(`"on my way" under way, the account refused, "Try again" shows the visit, then the step is answered (${name}): the visit goes`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const gate: { assignment?: () => void; step?: () => void; reading?: () => void } = {};
+      const allowed = { allowed_actions: ['RESCHEDULE', 'CANCEL', 'MARK_EN_ROUTE'] };
+      let assignments = 0;
+      let answeredStep = false;
+      await mock(page, {
+        one: (route) => answer(route, 200, { data: read('CONFIRMED', allowed) }),
+        assignment: async (route) => {
+          assignments += 1;
+          if (assignments > 1) return answer(route, 200, { data: assignment() });
+          await new Promise<void>((resolve) => (gate.assignment = resolve));
+          return answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+        },
+      });
+      await page.route(
+        `${API_ORIGIN}/api/v1/technician/appointments/${APPT}/en-route`,
+        async (route) => {
+          if (route.request().method() !== 'POST') return route.fallback();
+          await new Promise<void>((resolve) => (gate.step = resolve));
+          answeredStep = true;
+          if (command === 200)
+            return answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } });
+          return command === 409
+            ? answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION'))
+            : answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'));
+        },
+      );
+      // every reading after the step's answer is refused, once the test lets it be answered
+      await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${APPT}`, async (route) => {
+        if (!answeredStep || route.request().method() !== 'GET') return route.fallback();
+        await new Promise<void>((resolve) => (gate.reading = resolve));
+        return answer(route, 403, error(reread));
+      });
+      await page.goto(`/schedule/${APPT}`);
+      await page.getByTestId('en-route').click();
+      await expect.poll(() => gate.step !== undefined).toBe(true);
+      await expect.poll(() => gate.assignment !== undefined).toBe(true);
+      gate.assignment?.();
+      await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByTestId('appointment-trade')).toHaveText('Plumbing');
+      gate.step?.();
+      await expect.poll(() => gate.reading !== undefined).toBe(true);
+      // the step refused itself: nothing an earlier reading said stays while the visit is read again
+      if (command === 403) expect(await page.locator('main').innerText()).not.toMatch(CARD);
+      gate.reading?.();
+      await expect(page.locator(`[data-state="${shown}"]`)).toBeVisible();
+      expect(await page.locator('main').innerText()).not.toMatch(CARD);
+      await page.waitForTimeout(500);
+      expect(await page.locator('main').innerText()).not.toMatch(CARD);
+      // only the step the account refusal answered is still open
+      expect(await storedIntents(page)).toHaveLength(command === 403 ? 1 : 0);
+    });
+  }
+
   test('the account refused by the assignment after a confirmed cancel: the confirmation stays, the visit does not', async ({
     page,
     signInAs,
@@ -1035,6 +1116,7 @@ test.describe('the availability editor (OD-W4-11)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
+    const posts = sentTo(page, '/my-availability');
     await mock(page, {
       availabilityGet: (route) => answer(route, 200, heldAvailability(4, held)),
       availabilitySet: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
@@ -1048,6 +1130,11 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await expect(page.getByTestId('save')).toHaveCount(0);
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('held-window')).toHaveCount(1);
+    // the refusal was of the account, not of the times: they are kept, and checking is the same save
+    await expect(page.getByLabel('Window 1 ends (UTC)')).toHaveValue('2030-01-05T18:00');
+    await page.getByTestId('check').click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1]).toEqual(posts[0]);
   });
 
   test('every keyboard stop inside a date and time field shows the focus, the calendar button included', async ({

@@ -278,7 +278,6 @@ describe('FIX-TECH-010 evidence screen', () => {
       'not_set_up',
       'file_refused',
       'not_accepted',
-      'refused',
     ] as const) {
       const failed = attempt({ failed: { problem, fields: [] } });
       expect(retryOffered(failed), problem).toBe(false);

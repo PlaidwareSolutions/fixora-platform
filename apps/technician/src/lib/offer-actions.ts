@@ -13,6 +13,7 @@ import type {
 import { type SendSession, runBound } from './owner';
 import { type OfferView, toView } from './offers';
 import type { OfferAction, PendingIntent } from './pending-intents';
+import { saysOnlyAccount } from './refusal';
 
 /**
  * Accepting and declining an offer (FIX-TECH-003). Everything here is the server's answer, mapped:
@@ -168,6 +169,7 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'unavailable',
   'in_progress',
   'rate_limited',
+  'provider_unavailable',
   'session_expired',
 ]);
 
@@ -235,7 +237,7 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
 
 /** Whether the intent is finished: only "no answer" keeps the key for another try. */
 export function resolvesIntent(settled: Settled): boolean {
-  return settled.kind !== 'unconfirmed';
+  return settled.kind !== 'unconfirmed' && !saysOnlyAccount(settled);
 }
 
 /**

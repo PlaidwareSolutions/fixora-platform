@@ -9,6 +9,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { sentTo } from '../harness/sent-keys.js';
 
 /**
  * FIX-TECH-008: the states of the scope screen that the real server cannot be driven to on demand (a
@@ -295,6 +296,7 @@ test.describe('Scope (mocked states)', () => {
     signInAs,
   }) => {
     await signInAs('homeowner');
+    const commands = sentTo(page, '/scope-confirmation');
     let sent = false;
     await mock(page, {
       scope: (route) =>
@@ -319,6 +321,11 @@ test.describe('Scope (mocked states)', () => {
     sent = false;
     await page.getByRole('alert').getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('scope-none')).toBeVisible();
+    // the refusal was of the account, not of the send: it is kept, and checking it is the same command
+    await page.getByTestId('scope-check').click();
+    await expect.poll(() => commands.length).toBe(2);
+    expect(commands[0]?.key).toBeTruthy();
+    expect(commands[1]).toEqual(commands[0]);
   });
 
   test('a stale version (mocked): what Fixora holds now beside the unsent words, kept in the form to re-apply by hand; nothing resent', async ({

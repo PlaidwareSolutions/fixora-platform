@@ -301,8 +301,6 @@ export type Problem =
   | 'not_now'
   /** 403 or 404 of the job: not this caller's (one answer, no reason claimed). */
   | 'forbidden'
-  /** Refused before any route ran (`API_ACTOR_NOT_REGISTERED`). */
-  | 'refused'
   /** `SERVICE_EVIDENCE_NOT_UPLOADED`: the stored object is missing. */
   | 'not_stored'
   /** The slot cannot be finished (mismatch, no longer pending, unknown, a reused key): a new slot. */
@@ -315,7 +313,7 @@ export type Problem =
   | 'upload_failed'
   /** The device said it was offline at the tap: nothing was sent. */
   | 'offline'
-  /** An answer this table does not know (with the support reference). */
+  /** The account is refused, or an answer this table does not know (with the support reference). */
   | 'failed';
 
 /** A problem after which no "Try again" can help with this photo (the server's answer is final). */
@@ -325,7 +323,6 @@ export const FINAL: ReadonlySet<Problem> = new Set([
   'file_refused',
   'not_now',
   'forbidden',
-  'refused',
 ]);
 
 export interface Failed {
@@ -392,7 +389,6 @@ export function problemOf(outcome: CommandOutcome<WorkOrderCommandResponse>): Fa
   if (state === 'validation') return { problem: 'not_accepted', fields: namedFields(failure) };
   if (state === 'key_reused' || state === 'conflict') return { problem: 'start_over', fields: [] };
   if (NOT_TAKEN.has(state)) return { problem: 'not_taken', fields: [] };
-  if (state === 'not_registered') return { problem: 'refused', fields: [] };
   return { problem: 'failed', fields: [], reference: failure.correlationId };
 }
 

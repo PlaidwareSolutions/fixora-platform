@@ -125,7 +125,6 @@ export function answerWords(answer: Answer): { readonly title: string; readonly 
         body: 'Nothing was completed. What Fixora holds now is shown below.',
       };
     case 'forbidden':
-    case 'refused':
       return {
         title: 'Fixora did not let you complete this job',
         body: 'Nothing was completed. Fixora does not say why here. If you think this is wrong, contact your company or Fixora.',

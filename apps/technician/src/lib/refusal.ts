@@ -52,3 +52,11 @@ export function createRounds(): Rounds {
     isRefused: (round: number) => round <= refused,
   });
 }
+
+/**
+ * Whether a send's settled answer says only that the account is refused. It was given before the
+ * command was looked at, so it says nothing of an earlier try of the same key, which may have been
+ * taken: the send stays unresolved and its key is kept. (Every other `failed` answer is about the send.)
+ */
+export const saysOnlyAccount = (settled: { readonly kind: string }): boolean =>
+  settled.kind === 'failed' && 'state' in settled && isAccountRefusal(settled.state as ClientState);

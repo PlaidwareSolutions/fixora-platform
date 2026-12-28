@@ -39,6 +39,7 @@ const offline = {
   replayer: {
     replay: () => Promise.resolve([]),
     onResult: () => () => undefined,
+    onAccountRefused: () => () => undefined,
     take: () => undefined,
     clear: () => undefined,
     holdsWords: () => false,

@@ -101,7 +101,11 @@ function controllable(status = 'signed_in') {
 function scripted(
   sends: ApiResult<unknown>[],
   userId = A,
-  options: { membershipsFail?: boolean; onFind?: () => void } = {},
+  options: {
+    membershipsFail?: boolean;
+    membershipsAnswer?: ApiResult<unknown>;
+    onFind?: () => void;
+  } = {},
 ) {
   const seen: { operation: string; input: Record<string, unknown> }[] = [];
   const queue = [...sends];
@@ -115,7 +119,7 @@ function scripted(
           return Promise.resolve(
             options.membershipsFail === true
               ? failure(503, 'SERVICE_UNAVAILABLE')
-              : memberships(userId),
+              : (options.membershipsAnswer ?? memberships(userId)),
           );
         }
         options.onFind?.();
@@ -132,6 +136,7 @@ function setup(
     userId?: string;
     status?: string;
     membershipsFail?: boolean;
+    membershipsAnswer?: ApiResult<unknown>;
     attempts?: number;
     onFind?: (state: { status: string; epoch?: number }) => void;
     now?: () => number;
@@ -144,6 +149,9 @@ function setup(
   const control = controllable(options.status);
   const api = scripted(sends, options.userId, {
     ...(options.membershipsFail === undefined ? {} : { membershipsFail: options.membershipsFail }),
+    ...(options.membershipsAnswer === undefined
+      ? {}
+      : { membershipsAnswer: options.membershipsAnswer }),
     onFind: () => options.onFind?.(control.state),
   });
   const replayer = createReplayer({
@@ -180,7 +188,7 @@ describe('the outcome classes (API section 15; plan section 3)', () => {
       [{ kind: 'forbidden' }, 'REJECTED'],
       [{ kind: 'invalid', fields: [] }, 'REJECTED'],
       [{ kind: 'key_reused' }, 'REJECTED'],
-      [{ kind: 'failed', state: 'provider_unavailable', reference: 'r' }, 'RETRYABLE_FAILURE'],
+      [{ kind: 'failed', state: 'account_restricted', reference: 'r' }, 'RETRYABLE_FAILURE'],
       [{ kind: 'unconfirmed' }, 'RETRYABLE_FAILURE'],
       [{ kind: 'not_delivered' }, 'RETRYABLE_FAILURE'],
     ];
@@ -339,6 +347,65 @@ describe('AC-3: a stale version is a conflict, kept with the draft, never resent
   });
 });
 
+describe('the account refused during a round: heard once, whoever asked; the queue keeps the finding', () => {
+  it.each(['API_ACTOR_NOT_REGISTERED', 'IDENTITY_ACCOUNT_RESTRICTED'])(
+    '%s by the send',
+    async (code) => {
+      const { queue, replayer, finds } = setup([
+        failure(403, code),
+        ok({ work_order: { id: WORK_ORDER } }),
+      ]);
+      const op = enqueue(queue);
+      const heard: string[] = [];
+      const stop = replayer.onAccountRefused((refusal) => heard.push(refusal.state));
+      await replayer.replay();
+      expect(heard).toEqual([
+        code === 'API_ACTOR_NOT_REGISTERED' ? 'not_registered' : 'account_restricted',
+      ]);
+      // a later round sends the same key and body
+      expect((await replayer.replay()).map((r) => r.replay)).toEqual(['COMMITTED']);
+      expect(finds().map((c) => c.input.idempotencyKey)).toEqual([
+        op.operation_id,
+        op.operation_id,
+      ]);
+      expect(heard).toHaveLength(1);
+      stop();
+    },
+  );
+
+  it('by the owner read before the send: nothing is sent, the refusal is heard', async () => {
+    const { queue, replayer, finds } = setup([], {
+      membershipsAnswer: failure(403, 'IDENTITY_ACCOUNT_RESTRICTED'),
+    });
+    enqueue(queue);
+    const heard: string[] = [];
+    replayer.onAccountRefused((refusal) => heard.push(refusal.state));
+    expect(await replayer.replay()).toEqual([]);
+    expect(finds()).toEqual([]);
+    expect(heard).toEqual(['account_restricted']);
+    expect(queue.hasAny()).toBe(true);
+  });
+
+  it('an outage, a refusal of the job, or an answer after a sign-out is not one', async () => {
+    const heard: string[] = [];
+    for (const [answer, signOut] of [
+      [failure(503, 'AUTH_PROVIDER_UNAVAILABLE'), false],
+      [failure(403, 'FORBIDDEN'), false],
+      [failure(403, 'IDENTITY_ACCOUNT_RESTRICTED'), true],
+    ] as const) {
+      const { queue, replayer } = setup([answer], {
+        onFind: (state) => {
+          if (signOut) state.status = 'signed_out';
+        },
+      });
+      enqueue(queue);
+      replayer.onAccountRefused((refusal) => heard.push(refusal.state));
+      await replayer.replay();
+    }
+    expect(heard).toEqual([]);
+  });
+});
+
 describe('the owner and the session decide what may be sent', () => {
   it('nothing is sent while the session is not signed in (not even the owner read)', async () => {
     const { queue, replayer, seen } = setup([], { status: 'session_expired' });
@@ -410,6 +477,7 @@ describe('the triggers (D-7)', () => {
         return Promise.resolve([]);
       },
       onResult: () => () => undefined,
+      onAccountRefused: () => () => undefined,
       take: () => undefined,
       clear: () => undefined,
       answers: () => [],
