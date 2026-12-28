@@ -13,6 +13,7 @@ import { runWithContext } from '@fixora/platform-observability';
 import { readPaymentWebhook } from '@fixora/platform-payments';
 import {
   type ScriptedPaymentProvider,
+  ageTestPaymentCall,
   createScriptedPaymentProvider,
   paymentWebhookData,
   scriptedFailure,
@@ -149,6 +150,12 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
     const scope = world.scopes.get(job.workOrderId);
     if (scope === undefined) throw new Error('no scope');
     world.scopes.set(job.workOrderId, { ...scope, workOrderState });
+  };
+  /** What Service Execution says about the start of the work, whatever the state is now. */
+  const workStart = (job: Job, value: string) => {
+    const scope = world.scopes.get(job.workOrderId);
+    if (scope === undefined) throw new Error('no scope');
+    world.scopes.set(job.workOrderId, { ...scope, workStart: value });
   };
   const ask = (paymentId: string) =>
     inTx((tx) => askForRelease(runtimeFor(db(), world, fake.providers), tx, paymentId, ACTOR));
@@ -290,6 +297,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
     const { job, paymentId } = await held();
     const raised = usd(20_000n);
     approveChange(world, job, raised);
+    workStart(job, 'NOT_STARTED');
     const raise = followUpOf(await raiseAsk(job, paymentId));
     // while the raise has no answer nothing is released
     expect(await ask(paymentId)).toEqual({ kind: 'REQUEST_UNDECIDED' });
@@ -312,6 +320,7 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
   test('a raise held back because the job ended does not hold back the release', async () => {
     const { job, paymentId } = await held();
     approveChange(world, job, usd(20_000n));
+    workStart(job, 'NOT_STARTED');
     const raise = followUpOf(await raiseAsk(job, paymentId));
     cancelled(job);
     await app.providerCalls.advance(raise);
@@ -371,6 +380,59 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       const operationId = await asked(paymentId);
       world.afterScopeRead = () => {
         inState(job, 'COMPLETED');
+      };
+      expect(await send(operationId)).toMatchObject({ reconciliationKind: 'HOLD_NOT_RELEASED' });
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    });
+  });
+
+  describe('only a job on which no work was started frees its hold by itself (founder direction 3)', () => {
+    const ends = [
+      ['the work order was cancelled', cancelled],
+      [
+        'staff took the job back',
+        (job: Job) => {
+          inState(job, 'IN_PROGRESS');
+          world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+        },
+      ],
+    ] as const;
+    const notProven = ['STARTED', 'NOT_KNOWN', 'SOMETHING_NEW', ''] as const;
+    test.each(ends.flatMap(([name, end]) => notProven.map((value) => [name, value, end] as const)))(
+      '%s and the start of the work reads "%s": the hold stays and a person is told once',
+      async (_name, value, end) => {
+        const { job, paymentId } = await held();
+        const operationId = await asked(paymentId);
+        end(job);
+        workStart(job, value);
+        expect(await send(operationId)).toMatchObject({
+          kind: 'RECONCILIATION',
+          reconciliationKind: 'HOLD_NOT_RELEASED',
+          resolved: true,
+        });
+        expect((await send(operationId)).kind).toBe('RESOLVED');
+        expect(await stateOf(paymentId)).toBe('AUTHORIZED');
+        expect(await itemsOf(paymentId)).toEqual(['HOLD_NOT_RELEASED']);
+        expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+        await nothingCharged(paymentId);
+      },
+    );
+
+    test('the answer has no word about the start at all: the hold stays', async () => {
+      const { job, paymentId } = await held();
+      const operationId = await asked(paymentId);
+      cancelled(job);
+      workStart(job, undefined as never);
+      expect(await send(operationId)).toMatchObject({ reconciliationKind: 'HOLD_NOT_RELEASED' });
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
+    });
+
+    test('the work starts while the two reads of a job taken back run: the hold stays', async () => {
+      const { job, paymentId } = await held();
+      world.assignmentEnds.set(job.serviceRequestId, 'STAFF_TAKEOVER');
+      const operationId = await asked(paymentId);
+      world.afterScopeRead = () => {
+        workStart(job, 'STARTED');
       };
       expect(await send(operationId)).toMatchObject({ reconciliationKind: 'HOLD_NOT_RELEASED' });
       expect(fake.scripts.releaseAuthorization.callCount).toBe(0);
@@ -904,6 +966,18 @@ describe('G-COM-004-1 step 3: the hold of an ended job is freed', () => {
       );
       await report('AUTHORIZATION_RELEASE', operationId, job.price);
       expect(await itemsOf(paymentId)).toEqual([]);
+      await nothingCharged(paymentId);
+    });
+
+    test('the provider was not reached, and two days later a person has it sent again: there is no time limit', async () => {
+      const { job, paymentId, operationId } = await sent(
+        scriptedFailure(PROVIDER_UNAVAILABLE, 'releaseAuthorization'),
+      );
+      await inTx((tx) => ageTestPaymentCall(tx, operationId, 48 * 3_600));
+      fake.scripts.releaseAuthorization.script(freed(job.price, true));
+      await app.providerCalls.advance(followUpOf(await reconcile(paymentId, operationId, 'READ')));
+      expect(await stateOf(paymentId)).toBe('VOIDED');
+      expect(fake.scripts.releaseAuthorization.callCount).toBe(2);
       await nothingCharged(paymentId);
     });
 

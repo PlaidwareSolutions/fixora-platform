@@ -8,8 +8,9 @@ import {
 } from '../../domain/state-machines/payment-operations.js';
 import type { ApprovedScopeView, CommerceEventActor } from '../ports/ports.js';
 import { WORK_ORDER_STATES_WORK_COMPLETED } from './assignment-standing.js';
-import { isCaptureAttempt, isChargeReported, itemsAbout } from './capture-attempts.js';
+import { isCaptureAttempt } from './capture-attempts.js';
 import { requestInTheWay } from './earlier-requests.js';
+import { isEverSaidCharged } from './ended-payments.js';
 import {
   type CommerceRuntime,
   WORK_ORDER_STATES_KNOWN,
@@ -28,13 +29,18 @@ export const RELEASE_COMMAND = 'ReleaseAuthorization';
 
 /**
  * What became of the job:
- * - `ENDED`: its work order was cancelled, or the job was taken back from the company, before the work
- *   was completed. Only this frees the hold.
+ * - `ENDED`: its work order was cancelled, or the job was taken back from the company, and Service
+ *   Execution says that no work was started. Only this frees the hold.
+ * - `WORK_MAY_HAVE_STARTED`: it ended the same way, but work was started, or nobody can tell. Work and
+ *   materials that were authorized may be owed, so a person decides (founder direction 3 of 2026-12-28).
  * - `COMPLETED_FIRST`: it was taken back after the work was completed, so the company may be owed money.
  * - `RUNNING`: neither happened.
  * - `UNKNOWN`: Commerce does not know the work order, its state or how its assignment ended.
  */
-export type JobEnd = 'ENDED' | 'COMPLETED_FIRST' | 'RUNNING' | 'UNKNOWN';
+export type JobEnd = 'ENDED' | 'WORK_MAY_HAVE_STARTED' | 'COMPLETED_FIRST' | 'RUNNING' | 'UNKNOWN';
+
+/** Every value but this one counts as started, also one that is missing or not known (`ApprovedScopeView`). */
+const NO_WORK_STARTED = 'NOT_STARTED';
 
 async function readJobEnd(
   runtime: CommerceRuntime,
@@ -55,16 +61,17 @@ async function readJobEnd(
     throw portUnavailable();
   }
   if (assignment === undefined || assignment === 'UNKNOWN') return 'UNKNOWN';
+  const ended = scope.workStart === NO_WORK_STARTED ? 'ENDED' : 'WORK_MAY_HAVE_STARTED';
   if (scope.workOrderState === 'CANCELLED') {
-    return assignment === 'COMPLETED' ? 'UNKNOWN' : 'ENDED';
+    return assignment === 'COMPLETED' ? 'UNKNOWN' : ended;
   }
   if (assignment !== 'TAKEN_BACK') return 'RUNNING';
-  return WORK_ORDER_STATES_WORK_COMPLETED.has(scope.workOrderState) ? 'COMPLETED_FIRST' : 'ENDED';
+  return WORK_ORDER_STATES_WORK_COMPLETED.has(scope.workOrderState) ? 'COMPLETED_FIRST' : ended;
 }
 
 /**
- * Asked outside any transaction. The work order is read before its assignment, and the work may be
- * completed in between, so "taken back" counts only when the whole question gives it again
+ * Asked outside any transaction. The work order is read before its assignment, and the work may start or
+ * be completed in between, so "taken back" counts only when the whole question gives it again
  * (G-COM-002-22). Throws `COMMERCE_PORT_UNAVAILABLE` when another domain cannot be read.
  */
 export async function jobEndOf(runtime: CommerceRuntime, workOrderId: string): Promise<JobEnd> {
@@ -89,22 +96,9 @@ export async function readReleaseStanding(
 ): Promise<ReleaseStanding> {
   const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
   const charges = intents.filter(isCaptureAttempt);
-  let chargeRuledOut = true;
+  let chargeRuledOut = !(await isEverSaidCharged(runtime, tx, payment));
   for (const charge of charges) {
     if (!(await chargeTookNothing(tx, charge))) chargeRuledOut = false;
-  }
-  if (chargeRuledOut) {
-    const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
-    const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
-    const about = await itemsAbout(runtime, tx, charges, items);
-    chargeRuledOut = !(await isChargeReported(
-      runtime,
-      tx,
-      payment,
-      authorizations,
-      charges,
-      about,
-    ));
   }
   let earlierRequestUndecided = false;
   for (const intent of intents) {

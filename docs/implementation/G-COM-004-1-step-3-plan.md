@@ -2,6 +2,8 @@
 
 **Rule:** ADR-0023 and its amendment of 2026-12-25. **Plan of all steps:** `docs/implementation/G-COM-004-1-plan.md`. **Review tier:** HIGH. **Test money only.**
 
+**Changed on 2026-12-28.** Fixora frees a hold by itself only when Service Execution says that no work was started. Founder direction 3 of 2026-12-28 protects payment for authorized work and materials. It supersedes, in part, the owner record of 2026-12-24 ("the whole hold is freed, by itself"): the conflict is C-8 of `docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`. That record stays as written. The narrower rule is the safe recommended option, taken under the part-owner's standing instruction. Not decided here: any fee, and who earns it.
+
 ## 1. Two pull requests
 
 | Part | What it gives | Safe alone, because |
@@ -15,25 +17,29 @@ Commerce asks two domains, always in this order: Service Execution for the work 
 
 | Work order | Its assignment | Result |
 | --- | --- | --- |
-| `CANCELLED` | Live, or taken back from the company | Freed |
+| `CANCELLED`, and no work was started | Live, or taken back from the company | Freed |
+| `CANCELLED`, and work was started or nobody can tell | Live, or taken back from the company | A person decides |
 | `CANCELLED` | Ended because the work was completed, or for an unknown reason | A person decides |
-| Not completed | Taken back by staff, or the homeowner cancelled. The whole question gives this twice | Freed |
+| Not completed, and no work was started | Taken back by staff, or the homeowner cancelled. The whole question gives this twice | Freed |
+| Not completed, and work was started or nobody can tell | Taken back by staff, or the homeowner cancelled | A person decides |
 | `COMPLETED`, `CUSTOMER_REVIEW`, `CLOSED` | Taken back | A person decides: the company may be owed money |
 | Any | Live or completed | Not freed |
 | Unknown state, unknown work order | Any | A person decides |
+
+**Whether work was started** is the answer `workStart` of `GetApprovedScopeVersion` (G-FUL-002-1 step 2). Only `NOT_STARTED` frees a hold. `STARTED`, `NOT_KNOWN`, a value Fixora does not know and a missing one all leave it. `NOT_STARTED` means that nobody pressed "start"; it is no proof that no material was bought.
 
 And the card must be free of a charge: no charge was asked for, or each one took nothing for certain (never sent, or not taken at its only attempt) and no report says otherwise. A **declined** charge stays with staff, who can try it again. A hold or a raise without a clear answer is settled first.
 
 ## 3. Asked, sent, answered
 
 1. **Asked.** Under the payment's lock: the payment moves to `VOID_PENDING` and the request is written down. From here every charge and raise is refused. The database allows one release for each payment, for all time.
-2. **Sent.** Section 2 is asked again. The job is asked just before the claim, outside the transaction, because it is another domain's data. Charges, holds and raises are asked in the claim itself, under the payment's lock. When anything is in doubt, nothing is sent and a person gets `HOLD_NOT_RELEASED`. When the work was completed meanwhile, or the card may have been charged, the ask is taken back too: the payment returns to `AUTHORIZED` or `CAPTURE_PENDING`. That needs proof, under the lock of every send, that nothing was ever sent.
+2. **Sent.** Section 2 is asked again. The job is asked just before the claim, outside the transaction, because it is another domain's data. Charges, holds and raises are asked in the claim itself, under the payment's lock. When anything is in doubt, nothing is sent and a person gets `HOLD_NOT_RELEASED`. When work was started or completed meanwhile, or nobody can tell whether it was started, or the card may have been charged, the ask is taken back too: the payment returns to `AUTHORIZED` or `CAPTURE_PENDING`. That needs proof, under the lock of every send, that nothing was ever sent.
 3. **Answered.** The full amount of the same hold: `VOIDED`, and `PAYMENT_AUTHORIZATION_VOIDED` is published once. A hold that had lapsed counts as freed, and the audit row says so. No fee is recorded.
 
 | The provider | What happens |
 | --- | --- |
 | Gave no clear answer | Never sent again. A person reads the hold and confirms |
-| Was not reached | A person has it sent again, under the same operation |
+| Was not reached | A person has it sent again, under the same operation. The 23 hours of G-COM-005-25 do not apply: a second release moves no money |
 | Refused, or says the hold was charged | A person decides. The item cannot be closed while the payment waits |
 | Refused, and later reports that this hold is gone | `VOIDED`. The item can then be closed |
 
@@ -43,7 +49,9 @@ And the card must be free of a charge: no charge was asked for, or each one took
 
 ## 5. Limits
 
-- **A few milliseconds.** Work completed between the last question and the call is not seen. The hold is then freed although the work is done. Asking in the same transaction is not possible across domains.
+- **A person's case ends no hold.** When work was started, no command frees the hold or takes part of it: the money stays on the card until its bank drops it, after about seven days. A charge is refused too once the work order is cancelled. What the company is owed then, and who frees the rest, is for the founder (C-5, C-8 and F-2 of the record named above).
+- **On the way, not started.** A job that ends after the technician set out and before the start frees its hold. Whether something is owed for the way is not decided (F-2).
+- **A few milliseconds.** Work started or completed between the last question and the call is not seen. The hold is then freed although the work is done. Asking in the same transaction is not possible across domains.
 - **A refused release waits for the provider.** The payment stays `VOID_PENDING` and its item stays open until the provider reports that the hold is gone. If no such report comes, or the provider says that the hold was charged, Fixora has no command to settle it. Registered as blocking live keys.
 - **An attempt that did not reach the provider, and then the work is completed:** the ask is not taken back, because an attempt was made. The hold can no longer be charged in Fixora. Registered with it.
 - **A charge that was held back before it was sent** cannot be asked again once the ask is taken back. That is so without a release too.
@@ -51,4 +59,4 @@ And the card must be free of a charge: no charge was asked for, or each one took
 
 ## 6. Before it is live
 
-Test money only. In each environment: the database change 0159, then `fixora-api` and `fixora-worker` of part 3a, both everywhere, then part 3b.
+Test money only. In each environment: the database change 0167, then `fixora-api` and `fixora-worker` of part 3a, both everywhere, then part 3b.

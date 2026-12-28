@@ -1033,8 +1033,11 @@ Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creati
 
 **Step 3, first part, built 2026-12-25 (on its branch; `docs/implementation/G-COM-004-1-step-3-plan.md`):** the states `VOID_PENDING` and `VOIDED`, the database rules, the whole release and what the screens show. Nothing starts a release yet; the second part does. So the residual risk stays until both are live.
 
+**Changed 2026-12-28 (founder direction 3; C-8):** a hold is freed by itself only when no work was started. Otherwise a person gets the case. Safe recommended option under the part-owner's standing instruction; the founder's confirmation (F-2) is needed before live keys.
+
 **Left open by step 3:**
 
+- **For the founder (F-2, C-5): a job that ended after work was started.** Nothing frees the hold or takes a part of it: it stays until the card's bank drops it. Which amount the company is owed, and who may free the rest, is not decided, so no command for it is built.
 - **For the owner, with OD-W6-12: the homeowner's sentences.** None is approved for "your card hold is being freed" and "your card hold was freed, nothing was charged". Until then the page shows what it shows for a held card, and afterwards no hold at all.
 - **Blocks live keys (engineering): a release that was sent and did not free the hold.** The provider refused it, or says that the hold was charged, or could not be reached and the work was completed meanwhile. The payment stays `VOID_PENDING` with an open item: it cannot be charged and no command settles it. Only a later report that the hold is gone ends it, and only after a refusal. Not built in step 3, because the provider's answers must be seen in the sandbox first (ADR-0023 RH-10). When nothing was ever sent there is a way back.
 - **Sandbox check:** whether Stripe sends `refund.*` events with the release's key.

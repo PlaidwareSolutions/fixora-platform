@@ -1282,7 +1282,7 @@ async function withholdIfJobNotEnded(
     throw error;
   }
   if (end === 'ENDED') return undefined;
-  return end === 'COMPLETED_FIRST'
+  return end === 'COMPLETED_FIRST' || end === 'WORK_MAY_HAVE_STARTED'
     ? withdrawRelease(runtime, operationId, run)
     : releaseNotSent(runtime, operationId, run);
 }

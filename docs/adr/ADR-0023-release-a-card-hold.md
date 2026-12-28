@@ -65,3 +65,12 @@ If the answer to question 2 is "staff press a button", RH-3 changes to a staff c
 - **RH-9, a refused release and a later report that the hold is gone** end in `VOIDED` too. A hold that is gone never comes back, so there is nothing for a person to choose.
 - **No fee** is taken, assumed or recorded.
 - Build record: `docs/implementation/G-COM-004-1-step-3-plan.md`.
+
+## Amendment 2026-12-28 (founder direction 3 of 2026-12-28; test money only)
+
+**Example.** A technician replaced half of the pipes, and then the job was cancelled. The $300 on the card must not be given back by a program, because the work and the parts may be owed.
+
+- **RH-1, only when no work was started.** Every release named above needs one more thing: Service Execution says `NOT_STARTED` for the work order. When work was started, or nobody can tell, nothing is freed by itself and a person gets the case. It narrows the owner record of 2026-12-24 (conflict C-8 in `docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). **Recommended option taken under the part-owner's standing instruction; the founder's confirmation (F-2) is needed before live keys.**
+- **RH-6, the way back** also covers work that was started, or may have been, after the ask and before anything was sent.
+- **RH-4, no time limit for sending a release again.** A release that did not reach the provider may be sent again at any time under its operation id, unlike a raise, a charge or a refund (G-COM-005-25). Asked twice it moves no money, and the provider answers that the hold is gone.
+- **Not decided:** a fee, a part payment, and who frees or earns the rest of a hold once work was started.
