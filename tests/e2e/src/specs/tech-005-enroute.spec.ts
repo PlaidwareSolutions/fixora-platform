@@ -779,11 +779,7 @@ test.describe('a refused transition shows the honest copy of its code', () => {
 });
 
 /** Seeds the device as the Wave 4 build left it: one tap queued offline (`sent: false`), never sent. */
-async function seedWave4QueuedTap(
-  page: Page,
-  action: 'en_route' | 'arrived',
-  visit = APPT,
-): Promise<void> {
+async function seedWave4QueuedTap(page: Page, action: 'en_route' | 'arrived'): Promise<void> {
   await page.goto('/health');
   await page.evaluate(
     ([key, tap, subjectId]) => {
@@ -806,7 +802,7 @@ async function seedWave4QueuedTap(
         }),
       );
     },
-    [INTENTS_KEY, action, visit] as const,
+    [INTENTS_KEY, action, APPT] as const,
   );
 }
 
@@ -929,35 +925,6 @@ test.describe('FIX-TECH-016 Part 2: both taps refuse offline; nothing is queued 
     await expect(page.locator('[data-state="en_route"]')).toContainText('Fixora confirmed it');
     expect(posts).toHaveLength(1);
     expect(posts[0]?.key).not.toBe('dddddddd-dddd-4ddd-8ddd-dddddddddddd');
-  });
-
-  test('a queued tap of ANOTHER visit is not erased by opening this one: it waits, unsent, and is named on its own', async ({
-    page,
-    signInAs,
-  }) => {
-    await signInAs('homeowner');
-    const posts = recordPosts(page);
-    const other = '78787878-7878-4878-8878-787878787878';
-    await mock(page, {
-      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
-      enRoute: (route) => answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } }),
-    });
-    await page.route(`${API_ORIGIN}/api/v1/technician/appointments/${other}`, (route) =>
-      answer(route, 200, { data: { ...read('CONFIRMED', ALLOW_ARRIVED), id: other } }),
-    );
-    await seedWave4QueuedTap(page, 'arrived', other);
-    // this visit is opened, and a tap of its own is stored, sent and settled
-    await page.goto(`/schedule/${APPT}`);
-    await page.getByTestId('en-route').click();
-    await expect(page.locator('[data-state="en_route"]')).toContainText('Fixora confirmed it');
-    await expect(page.getByTestId('queued-tap-dropped')).toHaveCount(0);
-    expect(await storedIntents(page)).toMatchObject([{ subjectId: other, sent: false }]);
-    await page.goto(`/schedule/${other}`);
-    await expect(page.getByTestId('queued-tap-dropped')).toContainText(
-      'kept your "I\'ve arrived" tap on this device',
-    );
-    expect(await storedIntents(page)).toEqual([]);
-    expect(posts.map((p) => p.path)).toEqual([`/technician/appointments/${APPT}/en-route`]);
   });
 
   test('a queued tap of a visit that was replaced, read only on the second try, is still named', async ({

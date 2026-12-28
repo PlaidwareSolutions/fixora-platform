@@ -48,8 +48,7 @@ export interface ActionIntent {
 /**
  * FIX-TECH-016 Part 2 (G-TECH-016-3 option A): the Wave 4 build (FIX-TECH-005 D5) kept an en-route
  * or arrival tap made offline with `sent: false` and sent it later. Such an entry is NEVER sent: it is
- * not returned by the store. It stays, through every write, until its own visit is opened, where
- * `dropQueuedTap` deletes it and the person is told (or until the sign-out). An entry with
+ * not returned by the store, every write leaves it out, and `dropQueuedTap` deletes it. An entry with
  * `sent: true` (or without the field) was sent and is an ordinary unresolved send.
  */
 export function isQueuedTap(item: unknown): boolean {
@@ -112,8 +111,7 @@ export interface ActionIntentStore {
    */
   begin(subjectId: string, ownerId: OwnerId, action: ActionKind, payload: Payload): Begun;
   /**
-   * Deletes, unsent, a tap the Wave 4 build queued offline for this subject (FIX-TECH-016 Part 2),
-   * leaves those of other subjects for when they are opened, and
+   * Deletes, unsent, a tap the Wave 4 build queued offline for this subject (FIX-TECH-016 Part 2) and
    * says which and whether the delete was written (review MINOR-3: a refused write leaves it stored,
    * still never returned and never sent); undefined when there is none.
    */
@@ -190,43 +188,37 @@ function readAll(storage: StorageLike | undefined, nowMs: number): ActionIntent[
   return kept;
 }
 
-/** A Wave 4 queued tap as it is stored: only its visit and its action are ever read. */
-interface QueuedTap {
-  readonly subjectId: string;
-  readonly action: 'en_route' | 'arrived';
-}
-
-/** The Wave 4 queued taps on this device, whichever visit they are for. */
-function queuedTaps(storage: StorageLike | undefined): readonly QueuedTap[] {
-  if (storage === undefined) return [];
+/** The action of a Wave 4 queued tap stored for this subject, if any (never its key or body). */
+function queuedTapOf(
+  storage: StorageLike | undefined,
+  subjectId: string,
+): 'en_route' | 'arrived' | undefined {
+  if (storage === undefined) return undefined;
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(ACTION_INTENTS_STORAGE_KEY) ?? 'null');
-    if (!isPlain(parsed) || !Array.isArray(parsed.intents)) return [];
-    return (parsed.intents as unknown[]).filter(
-      (item): item is QueuedTap & Record<string, unknown> =>
+    const raw = storage.getItem(ACTION_INTENTS_STORAGE_KEY);
+    if (raw === null) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlain(parsed) || !Array.isArray(parsed.intents)) return undefined;
+    for (const item of parsed.intents as unknown[]) {
+      if (
         isQueuedTap(item) &&
         isPlain(item) &&
-        typeof item.subjectId === 'string' &&
-        (item.action === 'en_route' || item.action === 'arrived'),
-    );
+        item.subjectId === subjectId &&
+        (item.action === 'en_route' || item.action === 'arrived')
+      )
+        return item.action;
+    }
   } catch {
-    return [];
+    return undefined;
   }
+  return undefined;
 }
 
-/** The stored text: the queued taps as they were found, then the sends. */
-const recordOf = (taps: readonly QueuedTap[], intents: readonly ActionIntent[]): string =>
-  JSON.stringify({ version: 1, intents: [...taps, ...intents] });
-
-/** Whether the write was accepted by the device. Queued taps are kept unless `taps` says which. */
-function writeAll(
-  storage: StorageLike | undefined,
-  intents: readonly ActionIntent[],
-  taps: readonly QueuedTap[] = queuedTaps(storage),
-): boolean {
+/** Whether the write was accepted by the device. */
+function writeAll(storage: StorageLike | undefined, intents: readonly ActionIntent[]): boolean {
   if (storage === undefined) return false;
   try {
-    storage.setItem(ACTION_INTENTS_STORAGE_KEY, recordOf(taps, intents));
+    storage.setItem(ACTION_INTENTS_STORAGE_KEY, JSON.stringify({ version: 1, intents }));
     return true;
   } catch {
     // storage full or blocked: the intent lives in memory only
@@ -254,7 +246,7 @@ export function createActionIntentStore(
         raw = null;
       }
       // rewrite when anything else was there (another person's entry never stays readable here)
-      if (raw !== null && raw !== recordOf(queuedTaps(storage), own)) {
+      if (raw !== null && raw !== JSON.stringify({ version: 1, intents: own })) {
         writeAll(storage, own);
       }
     }
@@ -299,15 +291,11 @@ export function createActionIntentStore(
       return { kind: 'intent', intent };
     },
     dropQueuedTap(subjectId: string): DroppedTap | undefined {
-      const taps = queuedTaps(storage);
-      const queued = taps.find((tap) => tap.subjectId === subjectId);
+      const queued = queuedTapOf(storage, subjectId);
       if (queued === undefined) return undefined;
-      const others = taps.filter((tap) => tap.subjectId !== subjectId);
-      const written = writeAll(storage, readAll(storage, now()), others);
-      return {
-        action: queued.action,
-        removed: written && !queuedTaps(storage).some((tap) => tap.subjectId === subjectId),
-      };
+      // the write keeps only what readAll returns, so every Wave 4 queued tap goes, never sent
+      const written = writeAll(storage, readAll(storage, now()));
+      return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
     resolve(subjectId: string, ownerId: OwnerId, idempotencyKey: string) {
       if (!known(ownerId)) return;
