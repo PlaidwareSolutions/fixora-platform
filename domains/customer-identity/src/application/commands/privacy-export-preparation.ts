@@ -76,7 +76,7 @@ export const IDENTITY_SECTION = 'customer-identity';
 export const EXPORT_FORMAT = 'fixora-privacy-export';
 export const EXPORT_FORMAT_VERSION = 1;
 
-/** Every file an export may have written: the bundle and each section. */
+/** The files this version writes for an export: the bundle and each section. */
 const exportObjectNames = (): readonly string[] => [
   'bundle.zip',
   `${IDENTITY_SECTION}.json`,
@@ -243,7 +243,12 @@ interface SystemActor {
 const isOpen = (request: ExportRequest): boolean =>
   request.state === 'REQUESTED' || request.state === 'PREPARING';
 
-/** Removes every file the export may have written. Never call it inside a transaction. */
+/**
+ * Removes every file stored for the export. Never call it inside a transaction. The names this version
+ * knows go first; then the store is asked what is left, because an older or a newer version may have
+ * written a section this one does not know (FIX-PROD-005 plan section 17). It ends only when the store
+ * says nothing is left; anything else is an error, and the files wait for the next cleanup pass.
+ */
 async function removeObjects(
   runtime: CommandRuntime,
   storage: PrivacyExportStorage,
@@ -252,6 +257,12 @@ async function removeObjects(
 ): Promise<void> {
   for (const name of exportObjectNames()) {
     await storage.remove(exportId, name, contextOf(runtime, stop));
+  }
+  const unknown = await storage.names(exportId, contextOf(runtime, stop));
+  if (unknown.length === 0) return;
+  for (const name of unknown) await storage.remove(exportId, name, contextOf(runtime, stop));
+  if ((await storage.names(exportId, contextOf(runtime, stop))).length > 0) {
+    throw new TypeError('files of the export are still stored');
   }
 }
 

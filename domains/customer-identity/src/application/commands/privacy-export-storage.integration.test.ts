@@ -61,7 +61,7 @@ const READY_EVENT = 'fixora.customer_identity.privacy_export_ready';
 /** The calls of one complete build: write, a check and a read per section, Identity's own read, the bundle, its size. */
 const CALLS = 4 + 2 * SECTIONS.length;
 
-type Call = 'write' | 'read' | 'exists' | 'size' | 'remove';
+type Call = 'write' | 'read' | 'exists' | 'size' | 'remove' | 'names';
 
 describe('G-PROD-004-1 the export holds no connection while the file store works', () => {
   let database: Database | undefined;
@@ -117,6 +117,8 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
         around('size', name, context.cancellation, () => storage.size(id, name, context)),
       remove: (id, name, context) =>
         around('remove', name, context.cancellation, () => storage.remove(id, name, context)),
+      names: (id, context) =>
+        around('names', '', context.cancellation, () => storage.names(id, context)),
     };
   };
   const silence = (cancellation: AbortSignal) =>
@@ -297,7 +299,7 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
     await erase(userId);
     calls.length = 0;
     expect(await cleanup({ storage: store })).toEqual({ examined: 1, deleted: 1, retained: 0 });
-    expect(calls).toEqual(FILES.map((name) => `remove ${name}`));
+    expect(calls).toEqual([...FILES.map((name) => `remove ${name}`), 'names ']);
     expect(await filesOf(id)).toEqual([]);
   });
 
@@ -350,6 +352,40 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
     expect((await actions(id)).filter((a) => a === 'identity.export.objects_deleted')).toHaveLength(
       1,
     );
+  });
+
+  /**
+   * After a rollback the program meets copies with a section it does not know; before one, or in a
+   * mixed release, the same. The row may say "deleted" only when the store holds nothing.
+   */
+  test('the cleanup removes a file whose name this version does not know, and a store that cannot say what is left keeps the row open', async () => {
+    now = T0;
+    const { id, userId } = await requested();
+    const neighbour = randomUUID();
+    for (const copy of [id, neighbour]) {
+      await storage.write(
+        copy,
+        'a-section-of-another-version.json',
+        { bytes: new TextEncoder().encode('{}'), contentType: 'application/json' },
+        CONTEXT,
+      );
+    }
+    await erase(userId);
+    const mute = watched((call) => {
+      if (call === 'names') throw new Error('fixture: the store does not say');
+    });
+    await cleanup({ storage: mute });
+    expect((await row(id)).objects_deleted_at).toBeNull();
+    // removed only when the store agrees: a delete that did nothing is not taken for one that worked
+    const forgetful: PrivacyExportStorage = { ...storage, remove: () => Promise.resolve() };
+    await cleanup({ storage: forgetful });
+    expect((await row(id)).objects_deleted_at).toBeNull();
+
+    await cleanup();
+    expect((await row(id)).objects_deleted_at).not.toBeNull();
+    expect(await storage.names(id, CONTEXT)).toEqual([]);
+    // and only the files of this copy
+    expect(await storage.names(neighbour, CONTEXT)).toContain('a-section-of-another-version.json');
   });
 
   test('the end of the run cuts a silent call short: interrupted, not an error; an overdue request still fails', async () => {

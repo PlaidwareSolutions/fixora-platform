@@ -12,7 +12,7 @@ import {
 } from '@fixora/platform-database';
 import { EventContractsError, findRepositoryRoot } from '@fixora/platform-events';
 import { createMemorySink } from '@fixora/platform-observability';
-import type { ObjectStore } from '@fixora/platform-storage';
+import type { ListableObjectStore } from '@fixora/platform-storage';
 import { describe, expect, test } from 'vitest';
 
 import { startApi } from './bootstrap.js';
@@ -140,7 +140,7 @@ describe('startApi', () => {
             ttl: options.settings.signedUrlTtlSeconds,
             account: options.settings.accountId,
           });
-          return { bucket: options.settings.bucket } as ObjectStore;
+          return { bucket: options.settings.bucket } as ListableObjectStore;
         },
       }).catch((e: unknown) => e);
       return { error, created, fake };
@@ -427,7 +427,8 @@ describe('FIX-ID-006 Part C activation: the privacy export is composed only with
           signRead: unused,
           inspect: unused,
           delete: unused,
-        } as unknown as ObjectStore;
+          list: unused,
+        } as unknown as ListableObjectStore;
       },
     }).catch((e: unknown) => e);
     return { error, fake };
