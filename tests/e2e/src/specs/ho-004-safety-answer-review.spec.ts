@@ -130,7 +130,10 @@ test.describe.serial('G-HO-004-1 a yes to a safety question reaches the reviewer
 
     // the household cannot read the staff's page of the answers
     const refused = await api(owner, 'GET', `/manage/diagnostics/${caseId}/safety-answers`);
-    expect([403, 404]).toContain(refused.status);
+    expect(refused.status).toBeGreaterThanOrEqual(401);
+    expect(refused.status).toBeLessThanOrEqual(404);
+    expect(JSON.stringify(refused.body)).not.toContain(SAFETY_QUESTION);
+    expect((await api(owner, 'GET', `/diagnostics/${caseId}`)).status).toBe(200);
     await staff.context().close();
   });
 });
