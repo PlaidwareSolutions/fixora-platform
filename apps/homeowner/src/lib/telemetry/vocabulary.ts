@@ -45,6 +45,7 @@ const UPLOAD_FAILURES = [
   'mismatch',
   'attempts_exhausted',
   'cancelled',
+  'unconfirmed',
   'unexpected',
 ] as const satisfies readonly FailureReason[];
 const uploadComplete: Exhaustive<FailureReason, typeof UPLOAD_FAILURES> = true;

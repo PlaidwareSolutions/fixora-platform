@@ -17,6 +17,7 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/account/privacy',
   '/account/restricted',
   '/auth/callback',
+  '/calendar',
   '/diagnose',
   '/diagnose/book',
   '/diagnose/capture',
@@ -33,8 +34,10 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/onboarding/household',
   '/onboarding/terms',
   '/property',
+  '/property/address',
   '/property/equipment',
   '/property/equipment/[equipmentId]',
+  '/property/equipment/[equipmentId]/edit',
   '/property/onboard',
   '/property/onboard/done',
   '/property/onboard/equipment',
@@ -48,6 +51,7 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/sign-up',
   '/support',
   '/waitlist',
+  '/welcome',
 ] as const);
 
 /** The route of a path that matches no page (FIX-OBS-002's label for an unknown route). */

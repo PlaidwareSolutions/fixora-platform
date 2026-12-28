@@ -110,6 +110,27 @@ describe('the capture views show the server wording and nothing assumed', () => 
     expect(failed).toContain('Ask for help');
   });
 
+  it('a file without a clear answer reads "Not confirmed", never "Not sent", and can be tried again', () => {
+    const markup = view({
+      items: [
+        {
+          id: 'a',
+          label: 'File 1',
+          sizeText: '1 KB',
+          progress: undefined,
+          state: 'FAILED',
+          reason: 'unconfirmed',
+          retryable: true,
+        },
+      ],
+    });
+    expect(markup).toContain('Not confirmed');
+    expect(markup).toContain('it is not added twice');
+    expect(markup).toContain('Try again');
+    expect(markup).not.toContain('Not sent');
+    expect(markup).not.toContain('Received');
+  });
+
   it('a file still on the device can be opened, edited and removed; a received one can only be opened', () => {
     const base = {
       id: 'a',

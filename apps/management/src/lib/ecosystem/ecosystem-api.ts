@@ -8,6 +8,7 @@ import type {
   PartnerSummary,
   WebhookDeliveryV2Response,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -15,6 +16,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import type { EntitlementKey } from './entitlements';
 import { type EcosystemRefusal, ecosystemRefusalOf } from './refusals';
@@ -168,8 +170,15 @@ export function grantEntitlement(
   reasonCode: string,
 ): Promise<EcosystemResult<EntitlementV2Response>> {
   const body = { entitlement_key: entitlementKey, reason_code: reasonCode };
-  return submit(deps, ecosystemRefusalOf, `${PARTNERS_SCOPE}:grant:${partnerId}`, body, (intent) =>
-    deps.api.call('grantPartnerEntitlementV2', { params: { partnerId }, body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    ecosystemRefusalOf,
+    refusedWith('ECOSYSTEM_WRITE_CONFLICT'),
+    `${PARTNERS_SCOPE}:grant:${partnerId}`,
+    entitlementKey,
+    body,
+    (intent) =>
+      deps.api.call('grantPartnerEntitlementV2', { params: { partnerId }, body, ...keyed(intent) }),
   );
 }
 
@@ -279,24 +288,21 @@ export function reasonedMove(
   });
 }
 
+/** An endpoint whose outcome is not known is sent again as it was, so it is never added twice. */
 export function registerEndpoint(
   deps: CommandDeps,
   integration: Versioned,
   url: string,
 ): Promise<EcosystemResult<IntegrationStatusResponse>> {
-  const body = { expected_version: integration.version, url };
   const integrationId = integration.id;
-  return submit(
-    deps,
-    ecosystemRefusalOf,
-    `${PARTNERS_SCOPE}:register-endpoint:${integrationId}`,
-    body,
-    (intent) =>
-      deps.api.call('registerWebhookEndpoint', {
-        params: { integrationId },
-        body,
-        ...keyed(intent),
-      }),
+  const scope = `${PARTNERS_SCOPE}:register-endpoint:${integrationId}`;
+  const body = deps.drafts.openBody(scope, { expected_version: integration.version, url });
+  return submit(deps, ecosystemRefusalOf, scope, body, (intent) =>
+    deps.api.call('registerWebhookEndpoint', {
+      params: { integrationId },
+      body,
+      ...keyed(intent),
+    }),
   );
 }
 

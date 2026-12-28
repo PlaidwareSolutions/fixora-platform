@@ -266,3 +266,47 @@ test('an assign records the technician; a change of kind carries nothing typed t
   });
   expect(cs.violations).toEqual([]);
 });
+
+test('a proposal whose answer is lost and that is confirmed again after a Refresh is recorded once', async ({
+  page,
+}) => {
+  const cs = new CaseStub();
+  const answer = cs.handler;
+  let lose = true;
+  let behind = true;
+  cs.handler = (request) => {
+    // the history does not show the proposal yet, so its kind is still offered
+    if (behind && request.method === 'GET' && request.path.endsWith('/manual-actions')) {
+      return {
+        status: 200,
+        body: {
+          data: { case_id: CASE_ID, manual_actions: [] },
+          meta: { request_id: SUBJECT, correlation_id: SUBJECT },
+        },
+      };
+    }
+    const given = answer(request);
+    if (request.method !== 'POST' || !lose) return given;
+    lose = false;
+    return { status: 200, body: {} };
+  };
+  await enter(page, cs);
+  const form = panel(page, 'propose');
+  const confirm = async (): Promise<void> => {
+    await form.getByRole('button', { name: 'Review and confirm' }).click();
+    await form.getByRole('button', { name: 'Confirm: Propose a manual action' }).click();
+  };
+  await form.getByLabel('Reason').selectOption('CUSTOMER_REQUEST');
+  await confirm();
+  await expect(page.locator('[data-refusal="unconfirmed"]')).toBeVisible();
+  const reads = (): number => cs.requests.filter((r) => r.path.endsWith(CASE_ID)).length;
+  const before = reads();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect.poll(reads).toBeGreaterThan(before);
+  await confirm();
+  behind = false;
+  await expect(page.getByText('nothing was applied twice')).toBeVisible();
+  expect(posts(cs)).toHaveLength(2);
+  expect(new Set(posts(cs).map((r) => r.key)).size).toBe(1);
+  expect(cs.actions).toHaveLength(1);
+});

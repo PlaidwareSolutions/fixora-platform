@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { keyOf, ok, problem, setup } from '../test-api';
+import { json, keyOf, ok, problem, setup } from '../test-api';
 import {
   activateIntegration,
   configureIntegration,
@@ -255,6 +255,37 @@ describe('the partner and integration commands (FIX-MGMT-009 D-2, D-4)', () => {
       refusal: { id: 'endpoint_refused', effect: 'keep' },
     });
     expect(seen).toHaveLength(1);
+  });
+
+  it('an endpoint whose answer was lost is sent again as it was, although the page was read again', async () => {
+    const { deps, seen } = await setup([json(200, {}), ok(status), ok(status)]);
+    const add = (version: number) =>
+      registerEndpoint(deps, { id: INTEGRATION, version }, 'https://hooks.example/in');
+    expect(await add(4)).toMatchObject({ ok: false, refusal: { id: 'unconfirmed' } });
+    expect((await add(5)).ok).toBe(true);
+    expect([keyOf(seen[1]), seen[1]?.body]).toEqual([keyOf(seen[0]), seen[0]?.body]);
+    await add(6);
+    expect(keyOf(seen[2])).not.toBe(keyOf(seen[0]));
+    expect(seen[2]?.body).toMatchObject({ expected_version: 6 });
+  });
+
+  it('an endpoint that never arrived is refused at its old version, then sent afresh', async () => {
+    const { deps, seen } = await setup([
+      json(200, {}),
+      problem(409, 'VERSION_CONFLICT'),
+      ok(status),
+    ]);
+    const add = (version: number) =>
+      registerEndpoint(deps, { id: INTEGRATION, version }, 'https://hooks.example/in');
+    await add(4);
+    expect(await add(5)).toMatchObject({
+      ok: false,
+      refusal: { id: 'conflict', effect: 'refetch' },
+    });
+    expect((await add(5)).ok).toBe(true);
+    expect(seen.map((s) => (s.body as { expected_version: number }).expected_version)).toEqual([
+      4, 4, 5,
+    ]);
   });
 
   it('a version conflict reads again, never resends', async () => {

@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 
 import { HomeSections } from '../../components/home/home-sections';
 import { Protected } from '../../components/protected';
 import { StateView } from '../../components/state-view';
+import { TourOffer } from '../../components/tour/tour-offer';
 import { useServices } from '../../lib/app-context';
 import { nextRoute } from '../../lib/onboarding';
 import { ROUTES } from '../../lib/routes';
@@ -15,6 +16,7 @@ import { useLoad } from '../../lib/use-server';
 function Home() {
   const { api } = useServices();
   const router = useRouter();
+  const heading = useRef<HTMLHeadingElement>(null);
   const { result, retry } = useLoad(
     (correlationId) => api.call('getCurrentUserContext', { correlationId }),
     'me',
@@ -37,7 +39,10 @@ function Home() {
   const households = result.data.households ?? [];
   return (
     <div className="home">
-      <h1 className="home-title">Your home</h1>
+      <h1 className="home-title" tabIndex={-1} ref={heading}>
+        Your home
+      </h1>
+      <TourOffer onRefused={() => heading.current?.focus()} />
       <Suspense>
         <HomeSections />
       </Suspense>

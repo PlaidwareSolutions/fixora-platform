@@ -160,6 +160,17 @@ describe('outcomes and refusals', () => {
         text(o).replace('No technician is booked yet and no appointment time is confirmed.', ''),
       ).not.toMatch(/\bbooked\b|confirmed for/i);
   });
+  it('an assigned request says no time is set only while the server names no visit', () => {
+    const text = (o: Outcome, noVisit: boolean) =>
+      renderToStaticMarkup(
+        <RequestOutcomeView outcome={o} noVisit={noVisit} stale={false} onRetry={noop} />,
+      );
+    expect(text('assigned', true)).toContain('No visit time is set for this request yet.');
+    expect(text('assigned', true)).toContain('href="/calendar"');
+    expect(text('assigned', false)).not.toMatch(/visit time|not confirmed/);
+    for (const o of outcomes.filter((x) => x !== 'assigned'))
+      expect(text(o, true)).toBe(text(o, false));
+  });
   it('a stale outcome is marked', () => {
     expect(
       renderToStaticMarkup(<RequestOutcomeView outcome="matching" stale onRetry={noop} />),

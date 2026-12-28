@@ -2,13 +2,15 @@ import type {
   AddEquipmentRequest,
   AddPropertySystemRequest,
   IdentifyEquipmentRequest,
+  PropertyTwinResponse,
 } from '@fixora/api-client';
 
 /**
  * The equipment step's categories and payloads (FIX-HO-002 D5). The lists are the contract's
  * enumerations, labelled by exhaustive records so a new contract value fails the type check until it
- * is labelled. The client holds no system-to-equipment compatibility table (a business rule): a
- * mismatch is the server's 422. Brand and approximate age are absent because the contract has no
+ * is labelled. `EQUIPMENT_SYSTEM` only decides what the form offers: no contract publishes the fit
+ * (HO2-F2), so it is a copy of the Home Intelligence list, held equal to it by `equipment.test.ts`; the
+ * rule itself stays the server's, and a mismatch is its 422. Brand and approximate age are absent because the contract has no
  * write for them (HO2-F1).
  */
 export type SystemCategory = AddPropertySystemRequest['category_key'];
@@ -56,6 +58,70 @@ export const SYSTEM_CATEGORIES = Object.freeze(Object.keys(SYSTEM_LABELS) as Sys
 export const EQUIPMENT_CATEGORIES = Object.freeze(
   Object.keys(EQUIPMENT_LABELS) as EquipmentCategory[],
 );
+
+/** The system each kind of equipment belongs to; `other` also fits every other system. */
+export const EQUIPMENT_SYSTEM: Readonly<Record<EquipmentCategory, SystemCategory>> = Object.freeze({
+  furnace: 'heating_cooling',
+  air_conditioner: 'heating_cooling',
+  heat_pump: 'heating_cooling',
+  air_handler: 'heating_cooling',
+  mini_split: 'heating_cooling',
+  thermostat: 'heating_cooling',
+  tank_water_heater: 'water_heating',
+  tankless_water_heater: 'water_heating',
+  heat_pump_water_heater: 'water_heating',
+  water_softener: 'plumbing',
+  water_filter: 'plumbing',
+  sump_pump: 'plumbing',
+  garbage_disposal: 'plumbing',
+  electrical_panel: 'electrical',
+  generator: 'electrical',
+  refrigerator: 'appliances',
+  dishwasher: 'appliances',
+  range: 'appliances',
+  wall_oven: 'appliances',
+  cooktop: 'appliances',
+  microwave: 'appliances',
+  clothes_washer: 'appliances',
+  clothes_dryer: 'appliances',
+  other: 'other',
+});
+
+/**
+ * The system's category as the server's rule reads it: its current `category` fact (a correction),
+ * else the category first recorded. The home read sends only current facts; a superseded one is
+ * skipped all the same.
+ */
+export function currentSystemCategory(
+  twin: Pick<PropertyTwinResponse, 'systems' | 'facts'>,
+  systemId: string,
+): string {
+  const system = twin.systems.find((item) => item.system_id === systemId);
+  if (system === undefined) return '';
+  const fact = twin.facts.find(
+    (item) =>
+      item.status !== 'SUPERSEDED' &&
+      item.attribute === 'category' &&
+      item.subject.type === 'system' &&
+      item.subject.system_id === systemId,
+  );
+  return typeof fact?.value === 'string' ? fact.value : system.category_key;
+}
+
+/**
+ * The kinds of equipment that fit a system, in the order of the labels. Never empty: `other` fits
+ * every system, so a system with no kind of its own (roofing, or one this client does not know)
+ * offers "Other" alone.
+ */
+export function equipmentFor(system: string): readonly EquipmentCategory[] {
+  return EQUIPMENT_CATEGORIES.filter((key) => key === 'other' || EQUIPMENT_SYSTEM[key] === system);
+}
+
+/** The kind the person chose while it fits the system, else the first one that does. */
+export function fittingEquipment(system: string, chosen: EquipmentCategory): EquipmentCategory {
+  const fitting = equipmentFor(system);
+  return fitting.includes(chosen) ? chosen : (fitting[0] ?? 'other');
+}
 
 /** A category the server returns that this client does not know is shown as "Other". */
 export function systemLabel(key: string): string {
