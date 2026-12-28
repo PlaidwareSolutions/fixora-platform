@@ -1,0 +1,84 @@
+import type { Transaction } from '@fixora/platform-database';
+import { readPaymentCallStanding } from '@fixora/platform-payments';
+
+import type { Payment, ProviderCallIntent } from '../../domain/aggregates/model.js';
+import { isHoldLapsed } from '../../domain/state-machines/payment-operations.js';
+import { isCaptureAttempt, isChargeReported, itemsAbout } from './capture-attempts.js';
+import { isHoldReportedCharged } from './provider-record.js';
+import type { CommerceRuntime } from './runtime.js';
+
+/**
+ * A payment whose hold ended before it was charged (G-COM-005-14), and what such a payment, or one that
+ * ended after a wrong hold (G-COM-005-15), still means for the next payment of the same job: once
+ * anything says that its hold was charged after all, no other card is held or charged (G-COM-005-24).
+ */
+type Records = Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents' | 'reconciliation'>;
+
+/**
+ * Whether anything ever said that the hold of this payment was charged: an answer, a report, the
+ * provider's record, or a dispute of it, because only a charge can be disputed.
+ */
+export async function isEverSaidCharged(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+): Promise<boolean> {
+  const intents = await runtime.intents.listIntentsForPayment(tx, payment.id);
+  for (const intent of intents) {
+    if (await isHoldReportedCharged(runtime, tx, intent)) return true;
+  }
+  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
+  if (authorizations.length === 0) return false;
+  const attempts = intents.filter(isCaptureAttempt);
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  const about = await itemsAbout(runtime, tx, attempts, items);
+  if (await isChargeReported(runtime, tx, payment, authorizations, attempts, about)) return true;
+  return runtime.providerEvents.isDisputedCharge(tx, {
+    provider: payment.provider,
+    references: authorizations.flatMap((a) =>
+      a.providerReference === null ? [] : [a.providerReference],
+    ),
+  });
+}
+
+/**
+ * Whether an ended payment of the same job may have been charged after all. Each is locked first. A
+ * report that names its request, or only a hold Fixora knows, locks it too before it is committed: it is
+ * seen here, or comes after the caller. A dispute locks nothing: one recorded at the same moment may be
+ * missed.
+ */
+export async function isEndedPaymentCharged(
+  runtime: Records,
+  tx: Transaction,
+  payment: Pick<Payment, 'id' | 'workOrderId'>,
+): Promise<boolean> {
+  for (const other of await runtime.payments.listPaymentsForWorkOrder(tx, payment.workOrderId)) {
+    if (other.id === payment.id || other.state !== 'AUTH_FAILED') continue;
+    await runtime.payments.lockPayment(tx, other.id);
+    if (await isEverSaidCharged(runtime, tx, other)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether no charge of the payment was ever sent and its hold is older than the provider keeps one. There
+ * is no call to ask the provider about, so Fixora's own records decide: the call of a request is recorded
+ * before it is sent. Under the locks of the requests' item and of the payment.
+ */
+export async function neverChargedAndLapsed(
+  runtime: Records & Pick<CommerceRuntime, 'clock'>,
+  tx: Transaction,
+  payment: Payment,
+  attempts: readonly ProviderCallIntent[],
+): Promise<boolean> {
+  if (payment.state !== 'CAPTURE_PENDING' || attempts.length === 0) return false;
+  for (const attempt of attempts) {
+    if (attempt.resolution !== 'RECONCILIATION') return false;
+    if ((await readPaymentCallStanding(tx, attempt.operationId)) !== undefined) return false;
+  }
+  const authorizations = await runtime.payments.listAuthorizations(tx, payment.id);
+  return (
+    isHoldLapsed(authorizations, runtime.clock()) &&
+    !(await isEverSaidCharged(runtime, tx, payment))
+  );
+}

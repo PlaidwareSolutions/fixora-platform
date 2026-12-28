@@ -37,6 +37,8 @@ export function payment(overrides: Partial<StaffPaymentResponse> = {}): StaffPay
     payer_user_id: other(13),
     payee_organization_id: COMPANY_ID,
     fee_splits: [],
+    hold_release: null,
+    hold_release_request: null,
     intents: [],
     reconciliation_items: [],
     disputes: [],

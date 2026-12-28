@@ -71,6 +71,7 @@ import {
 } from './errors.js';
 import { type HeaderGetter, headerGetter } from './headers.js';
 import { type EstablishedRequestContext, establishRequestContext } from './identifiers.js';
+import { EXCLUSIVE_LEASE_DEADLINES } from './lease.js';
 import {
   type CorsLogOutcome,
   type RateLimitLogOutcome,
@@ -92,12 +93,6 @@ import {
   type StreamSettings,
   runStatusStream,
 } from './stream.js';
-
-/**
- * The lease of an `exclusive` route's key, in request deadlines (FIX-DIAG-013): the handler observes
- * the deadline, so only a process that stopped leaves a key to its lease.
- */
-const EXCLUSIVE_LEASE_DEADLINES = 2;
 
 export interface PipelineSettings {
   readonly bodyLimitBytes: number;

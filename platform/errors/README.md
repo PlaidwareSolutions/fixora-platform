@@ -71,7 +71,9 @@ throw new AppError(SCOPE_VERSION_CONFLICT, {
 });
 ```
 
-`details` and `cause` are the only per-occurrence data. `cause` stays on the standard `Error.cause`
+`details`, `unknownFields` and `cause` are the only per-occurrence data. `unknownFields` lists the names
+in `details.fields` that the caller made up; the log counts them and never repeats them. Any code that
+puts a sent name in `details.fields` lists it there. `cause` stays on the standard `Error.cause`
 for the server-side log and is never serialised; `JSON.stringify(error)` yields the public body
 only.
 

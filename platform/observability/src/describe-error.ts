@@ -1,4 +1,10 @@
-import { type ErrorCategory, type ErrorStatus, toAppError } from '@fixora/platform-errors';
+import {
+  type AppError,
+  type ErrorCategory,
+  type ErrorStatus,
+  toAppError,
+} from '@fixora/platform-errors';
+import type { JsonObject } from '@fixora/shared-types';
 
 import { normalizeFields, normalizeString } from './normalize.js';
 import type { LogObject } from './record.js';
@@ -16,7 +22,10 @@ export interface ErrorLogFields extends LogObject {
   readonly owner: string;
   /** The definition's fixed client-facing message; never an original exception's message. */
   readonly message: string;
-  /** The occurrence's client-visible details, after the same normalisation and redaction as any field. */
+  /**
+   * The occurrence's client-visible details, after the same normalisation and redaction as any field;
+   * `fields` without the names the caller made up, which `unknown_fields` counts.
+   */
   readonly details?: LogObject;
 }
 
@@ -25,6 +34,18 @@ export interface DescribedError extends LogObject {
   /** The stable code at the top level, the `error_code` of Initial Deployment Specification section 46. */
   readonly error_code: string;
   readonly error: ErrorLogFields;
+}
+
+/** The details for a log line: a name the caller made up is text the caller chose, so it is counted. */
+function loggedDetails({ details, unknownFields }: AppError): JsonObject | undefined {
+  if (details === undefined || unknownFields.length === 0) return details;
+  const unknown = new Set<unknown>(unknownFields);
+  const { fields } = details;
+  return {
+    ...details,
+    ...(Array.isArray(fields) ? { fields: fields.filter((name) => !unknown.has(name)) } : {}),
+    unknown_fields: unknown.size,
+  };
 }
 
 /**
@@ -45,7 +66,8 @@ export function describeError(value: unknown): DescribedError {
     owner: error.owner,
     message: normalizeString(error.message),
   };
+  const details = loggedDetails(error);
   const fields: ErrorLogFields =
-    error.details === undefined ? base : { ...base, details: normalizeFields(error.details) };
+    details === undefined ? base : { ...base, details: normalizeFields(details) };
   return Object.freeze({ error_code: error.code, error: Object.freeze(fields) });
 }

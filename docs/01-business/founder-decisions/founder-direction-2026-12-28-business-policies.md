@@ -92,7 +92,7 @@ Checked against `main` at `efc856d6b` and the registers on 2026-12-28: 21 rows, 
 | # | Item | Who | Needed |
 | --- | --- | --- | --- |
 | F-1 | C-5, C-6, C-7: whose fee it is, on what it is charged, and whether a charge may differ from the approved price | Founder, with counsel | Before any fee is built |
-| F-2 | C-8: free the hold by itself only when no work has started; and what happens to a hold between setting out and the start of work | Founder | Before #910 and #912 merge |
+| F-2 | C-8: free the hold by itself only when no work has started; and what happens to a hold between setting out and the start of work | **Answered 2026-12-28 for test money** (a part-owner, recommended option confirmed): only when work never started, also when the technician was on the way (`owner-decision-2026-12-28-card-hold-only-before-work.md`) | Real money: a separate decision, before live keys |
 | F-3 | What a "payment processing threshold" is | Founder | Before it is built |
 | F-4 | C-2 to C-4: the staff-assisted cancellation, in the proposal of #980 | Engineering | Before #980 merges |
 | F-5 | C-19: hours, people, channel | Founder (FD-15) | Before the pilot |

@@ -14,6 +14,7 @@ import type {
 } from '../../domain/aggregates/model.js';
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
+import { isEndedPaymentCharged } from './ended-payments.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
 import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
@@ -30,8 +31,8 @@ export type EarlierRequestInTheWay = Extract<
   'EARLIER_ANSWER_IN_CONFLICT' | 'EARLIER_REQUEST_UNDECIDED'
 >;
 
-/** The requests this check covers. A capture has rules of its own (FIX-COM-005). */
-export type GuardedOperation = Exclude<IntentProviderOperation, 'capture'>;
+/** The requests this check covers. A capture (FIX-COM-005) and a release have rules of their own. */
+export type GuardedOperation = Exclude<IntentProviderOperation, 'capture' | 'releaseAuthorization'>;
 
 /**
  * Why this request is still in the way, or `undefined` when it is not:
@@ -162,6 +163,13 @@ export async function earlierRequestInTheWay(
       // charged a second time, whatever became of the item
       if (await isHoldReportedCharged(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
     }
+  }
+  // G-COM-005-14, G-COM-005-24: an ended payment of this job, reported as charged after all
+  if (
+    operation === 'authorize' &&
+    (await isEndedPaymentCharged(runtime, tx, { id: of.id ?? '', workOrderId: of.workOrderId }))
+  ) {
+    return 'EARLIER_REQUEST_UNDECIDED';
   }
   return undefined;
 }

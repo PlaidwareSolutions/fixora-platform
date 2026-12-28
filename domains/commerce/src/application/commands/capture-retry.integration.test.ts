@@ -412,10 +412,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await capturesOf(p.paymentId)).toBe('1');
     });
 
-    test('a declined item a staff member closed already does not stop the second try', async () => {
+    test('the item of a declined charge cannot be closed by hand (G-COM-005-14); the second try closes it', async () => {
       const p = await declined();
-      await closeItems(p.paymentId);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
       await expect(retried(p.paymentId)).resolves.toBeDefined();
+      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_DECLINED:RESOLVED']);
     });
 
     test('nothing tries again on its own: the sweeps leave a declined charge alone', async () => {
@@ -481,10 +482,10 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
         expect(await kindsOf(p.paymentId)).toEqual(
           [`${item}:OPEN`, 'PROVIDER_DECLINED:RESOLVED'].sort(),
         );
-        // staff are told why no try is possible, and can close the item only when nothing was sent
+        // staff are told why no try is possible, and the item stays: an earlier charge was sent, so
+        // only a look at the hold ends the payment (G-COM-005-14)
         expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
-        if (start === neverSent) await closeItems(p.paymentId);
-        else expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
+        expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
         expect(await refused(p.paymentId)).toEqual(precondition('HOLD_LAPSED'));
         expect(await capturesOf(p.paymentId)).toBe('0');
         world.now = new Date(madeAt);
@@ -655,8 +656,14 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
     test('while the alert about an unclear answer is open, although the late answer was a decline', async () => {
       const p = await unclearThenDeclined();
       expect(await refused(p.paymentId)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
-      // once a person looked at it, another one may try the proven decline again
+      // once a person looked at it, another one may try the proven decline again. Until then an item
+      // of its own shows the payment (G-COM-005-14)
       await closeItems(p.paymentId);
+      expect(await kindsOf(p.paymentId)).toEqual([
+        'PROVIDER_DECLINED:OPEN',
+        'PROVIDER_OUTCOME_UNKNOWN:RESOLVED',
+      ]);
+      expect(await closeRefused(p.paymentId)).toBe('REQUEST_STUCK');
       await expect(retry(p.paymentId, { actor: OTHER_STAFF })).resolves.toBeDefined();
     });
 
@@ -669,19 +676,19 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       await app.providerCalls.advance(second);
       // the alert was about the first charge; the plain declined one does not matter
       expect(await refused(p.paymentId)).toEqual(precondition('SECOND_PERSON_NEEDED'));
-      await closeItems(p.paymentId, OTHER_STAFF);
       await expect(retry(p.paymentId, { actor: OTHER_STAFF })).resolves.toBeDefined();
     });
 
     test('OD-COM-002-05: not for an alert about something other than an earlier charge', async () => {
       const p = await declined();
+      // the older of the two, so that it is closed first
       await rows(
         `INSERT INTO commerce.reconciliation_items
            (id, kind, payment_id, currency, difference_minor, detected_at)
          VALUES ($1, 'PROVIDER_FACT_REFUSED', $2, 'USD', 0, $3)`,
-        [randomUUID(), p.paymentId, world.now],
+        [randomUUID(), p.paymentId, new Date(world.now.getTime() - 1000)],
       );
-      await closeItems(p.paymentId);
+      await closeAllButLast(p.paymentId);
       await expect(retried(p.paymentId)).resolves.toBeDefined();
     });
   });
@@ -813,6 +820,11 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       await app.providerCalls.advance(first);
       expect(await refused(p.paymentId)).toEqual(precondition('RECONCILIATION_ITEM_OPEN'));
       await closeItems(p.paymentId);
+      // the rejection is shown in its place, so the payment stays in sight (G-COM-005-14)
+      expect(await kindsOf(p.paymentId)).toEqual([
+        'PROVIDER_NOT_APPLIED:OPEN',
+        'PROVIDER_OUTCOME_UNKNOWN:RESOLVED',
+      ]);
       expect(await refused(p.paymentId)).toEqual(precondition('SECOND_PERSON_NEEDED'));
       await expect(retry(p.paymentId, { actor: OTHER_STAFF })).resolves.toBeDefined();
     });
@@ -1051,10 +1063,13 @@ describe('FIX-COM-005: a declined charge may be tried again', () => {
       expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_CALL_MISMATCH:OPEN']);
     });
 
-    test('the only send was declined: its alert can be closed, as the retry asks for', async () => {
+    test('the only send was declined: its alert can be closed, as the retry asks for, and the decline is shown in its place', async () => {
       const p = await mismatched(answer('DECLINED', null, null));
       await closeItems(p.paymentId);
-      expect(await kindsOf(p.paymentId)).toEqual(['PROVIDER_CALL_MISMATCH:RESOLVED']);
+      expect(await kindsOf(p.paymentId)).toEqual([
+        'PROVIDER_CALL_MISMATCH:RESOLVED',
+        'PROVIDER_DECLINED:OPEN',
+      ]);
     });
   });
 

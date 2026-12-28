@@ -2761,6 +2761,32 @@ describe('FIX-COM-006 provider-call record against a real PostgreSQL', () => {
       });
     });
 
+    test('G-COM-004-1: for a refused release the hold is read only for being gone, and gives no fact', async () => {
+      const fake = createScriptedPaymentProvider();
+      const amount = USD(ASKED);
+      const operationId = randomUUID();
+      fake.scripts.releaseAuthorization.script(
+        scriptedFailure(PROVIDER_REJECTED, 'releaseAuthorization'),
+      );
+      await run(fake, {
+        operation: 'releaseAuthorization',
+        input: { operationId, authorizationReference: 'pi_held', amount },
+      });
+      for (const [answered, finding] of [
+        [shows('SUCCEEDED', 'pi_held', amount, 'CAPTURE'), 'NOTHING'],
+        [shows('DECLINED', 'pi_other', null, 'CAPTURE'), 'NOTHING'],
+        [shows('DECLINED', 'pi_held', null, 'CAPTURE'), 'DECLINED'],
+      ] as const) {
+        fake.scripts.getPaymentStatus.script(answered);
+        expect(
+          await readClosedCall(db(), fake.providers, operationId, CONTEXT, {
+            holdReference: 'pi_held',
+          }),
+        ).toMatchObject({ finding });
+        expect(await latest(operationId)).toMatchObject({ finding, fact: null });
+      }
+    });
+
     test('only a recorded refund, charge or hold is read, outside any transaction, and the reads are append only', async () => {
       const fake = createScriptedPaymentProvider();
       expect(await ask(fake, randomUUID())).toEqual({ kind: 'NOT_RECORDED' });

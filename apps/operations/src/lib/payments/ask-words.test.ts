@@ -34,7 +34,7 @@ describe('what asking about an open request does', () => {
   });
 
   it.each(['CapturePayment', 'RefundPayment', 'AdjustAuthorization'] as const)(
-    '%s sent again: promises no protection after 24 hours, and says to look at the provider first',
+    '%s sent again: says for how long, and that nothing is sent after that (G-COM-005-25)',
     (command) => {
       const { statement } = askInWords(
         intent({
@@ -44,9 +44,26 @@ describe('what asking about an open request does', () => {
         () => 'yesterday',
       );
       expect(statement).not.toContain('so it is not carried out twice');
-      expect(statement).toContain('for 24 hours after the first try');
-      expect(statement).toContain('Fixora does not stop a later one');
-      expect(statement).toContain('look at the provider first');
+      expect(statement).toContain('only within 23 hours of the first try');
+      expect(statement).toContain('nothing is sent: the request is closed');
     },
   );
+
+  it('a release of the hold sent again: says that the hold is freed, and names no time limit (G-COM-004-1)', () => {
+    const { statement, title } = askInWords(
+      {
+        ...intent({
+          provider_answer: { status: 'NOT_APPLIED', amount: null, needs_confirmation: false },
+        }),
+        command: 'ReleaseAuthorization',
+      },
+      () => 'yesterday',
+    );
+    expect(title.startsWith('Send again')).toBe(true);
+    expect(statement).toContain(
+      'the whole hold of $300.00 on the card is freed and nothing is charged',
+    );
+    expect(statement).not.toContain('raised');
+    expect(statement).not.toContain('23 hours');
+  });
 });
