@@ -656,7 +656,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
-        if (resolvesIntent(settled)) store.resolve(offer.id, ownerRef.current);
+        if (resolvesIntent(settled))
+          store.resolve(offer.id, ownerRef.current, intent.idempotencyKey);
         if (settled.kind === 'accepted') {
           reporter.report({ kind: 'funnel', name: 'job_offer_accept_confirmed', route });
         } else if (settled.kind === 'declined') {

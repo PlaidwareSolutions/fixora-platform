@@ -55,8 +55,12 @@ export interface IntentStore {
    * or when no owner is known (nothing is stored or sent).
    */
   begin(offerId: string, ownerId: OwnerId, action: OfferAction): PendingIntent | undefined;
-  /** Removes the owner's intent: the server answered definitively. */
-  resolve(offerId: string, ownerId: OwnerId): void;
+  /**
+   * Removes the owner's intent: the server answered definitively.
+   * With the key of the send that was answered or forgotten, only that send goes: a newer one for the
+   * same subject, and anyone else's, stay.
+   */
+  resolve(offerId: string, ownerId: OwnerId, sentKey?: string): void;
   /** FIX-TECH-017 S-4: the owner's stored offer responses, oldest first; nothing for an unknown owner. Nothing is written. */
   list(ownerId: OwnerId): readonly PendingIntent[];
   /** FIX-TECH-017 S-5: whether any well-formed entry with an owner is stored, whoever's. */
@@ -176,8 +180,21 @@ export function createIntentStore(
       writeAll(storage, [...ownEntries(ownerId).filter((i) => i.offerId !== offerId), intent]);
       return intent;
     },
-    resolve(offerId: string, ownerId: OwnerId) {
+    resolve(offerId: string, ownerId: OwnerId, sentKey?: string) {
       if (!known(ownerId)) return;
+      if (sentKey !== undefined) {
+        const sent = (i: { readonly offerId: string; readonly idempotencyKey: string }): boolean =>
+          i.offerId === offerId && i.idempotencyKey === sentKey;
+        const held = memory.get(offerId);
+        if (held !== undefined && sent(held)) memory.delete(offerId);
+        const all = readAll(storage, now());
+        if (all.some(sent))
+          writeAll(
+            storage,
+            all.filter((i) => !sent(i)),
+          );
+        return;
+      }
       if (memory.get(offerId)?.ownerId === ownerId) memory.delete(offerId);
       writeAll(
         storage,

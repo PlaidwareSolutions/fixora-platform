@@ -109,6 +109,8 @@ export interface SyncViewProps {
 }
 
 const when = (iso: string): string => whenHere(iso);
+/** The control that asks before it removes one entry: focus goes back to it after "Keep it". */
+const askId = (key: string): string => `sync-ask-${key}`;
 const whenMs = (ms: number): string => whenHere(new Date(ms).toISOString());
 
 function JobLink({ subjectId, text }: { readonly subjectId: string; readonly text: string }) {
@@ -215,7 +217,8 @@ function Unconfirmed({
               <div data-testid="sync-forget-confirm" tabIndex={-1} ref={confirmRef}>
                 <p>
                   Forget it? This removes it from this device only. If Fixora already took it, it
-                  stays done, so look at its screen before you do it again.
+                  stays done. If you tapped it a moment ago, it may still be on its way: look at its
+                  screen again in a few minutes before you do it again.
                 </p>
                 <div className="actions">
                   <button
@@ -241,6 +244,7 @@ function Unconfirmed({
               <button
                 type="button"
                 className="quiet"
+                id={askId(item.key)}
                 aria-label={`Forget it on this device: ${item.label}`}
                 onClick={() => {
                   handlers.askRemove(item.key);
@@ -414,6 +418,7 @@ function ReviewItem({
           <button
             type="button"
             className="quiet"
+            id={askId(answer.operationId)}
             onClick={() => {
               handlers.askRemove(answer.operationId);
             }}
@@ -676,6 +681,8 @@ export function SyncCenterScreen() {
   const [current, setCurrent] = useState<Readonly<Record<string, CurrentState>>>({});
   const [told, setTold] = useState<SendState>(undefined);
   const [confirming, setConfirming] = useState<string | undefined>(undefined);
+  /** The entry the person chose to keep, a new object each time. */
+  const [keptKey, setKeptKey] = useState<{ readonly key: string } | undefined>(undefined);
   /** Counts the person's actions, so focus moves to each new result (review MINOR-5). */
   const [acted, setActed] = useState(0);
   const [readTick, setReadTick] = useState(0);
@@ -775,6 +782,9 @@ export function SyncCenterScreen() {
   useEffect(() => {
     if (confirming !== undefined) confirmRef.current?.focus();
   }, [confirming]);
+  useEffect(() => {
+    if (keptKey !== undefined) document.getElementById(askId(keptKey.key))?.focus();
+  }, [keptKey]);
 
   // S-7: Fixora's record of each job under review, read fresh (never compared or merged)
   useEffect(() => {
@@ -836,6 +846,7 @@ export function SyncCenterScreen() {
       setConfirming(operationId);
     },
     cancelRemove: () => {
+      if (confirming !== undefined) setKeptKey({ key: confirming });
       setConfirming(undefined);
     },
     remove: (operationId) => {
@@ -848,11 +859,11 @@ export function SyncCenterScreen() {
     forget: (key) => {
       setConfirming(undefined);
       const ownerId = ownerRef.current;
-      if (typeof ownerId === 'string' && forgetUnconfirmed(stores, ownerId, key)) {
+      if (typeof ownerId === 'string' && forgetUnconfirmed(stores, ownerId, key))
         reporter.report({ kind: 'funnel', name: 'sync_unconfirmed_forgotten', route: ROUTE });
-        setTold('forgotten');
-        setActed((n) => n + 1);
-      }
+      // also when another tab had already got its answer: either way this device keeps it no more
+      setTold('forgotten');
+      setActed((n) => n + 1);
       refresh();
     },
     checkAgain: () => {

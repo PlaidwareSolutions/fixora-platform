@@ -300,7 +300,7 @@ test('the account refused by a replay, the finding forgotten, the next reading f
   );
   await page.goto(`/jobs/${REQUEST}/findings`);
   const brief = page.getByTestId('ai-hypothesis');
-  await expect(brief.getByTestId('ai-preliminary')).toBeVisible();
+  await expect(brief.getByTestId('ai-not-ready')).toBeVisible();
   await queuedOffline(page, 'Written offline.');
   await page.context().setOffline(false);
   await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
@@ -309,7 +309,7 @@ test('the account refused by a replay, the finding forgotten, the next reading f
   await page.getByTestId('finding-forget').click();
   await expect(page.locator('[data-state="account_restricted"]')).toHaveCount(0);
   await expect(brief.getByTestId('ai-failed')).toBeVisible();
-  await expect(brief.getByTestId('ai-preliminary')).toHaveCount(0);
+  await expect(brief.getByTestId('ai-not-ready')).toHaveCount(0);
   expect(await storedQueue(page)).toBe(JSON.stringify({ version: 1, operations: [] }));
 });
 

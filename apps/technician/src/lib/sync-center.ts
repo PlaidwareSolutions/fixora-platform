@@ -68,8 +68,8 @@ interface StoredSend {
 interface OwnedStore {
   list(ownerId: string): readonly StoredSend[];
   hasAny(): boolean;
-  /** A job's store names the send by its key; the appointment and offer stores name its owner. */
-  resolve(subjectId: string, keyOrOwner: string): void;
+  /** A job's store takes the key alone; the appointment and offer stores the owner, then the key. */
+  resolve(subjectId: string, keyOrOwner: string, key?: string): void;
 }
 
 export interface SyncStores {
@@ -190,8 +190,9 @@ export function forgetUnconfirmed(stores: SyncStores, ownerId: string, key: stri
   for (const [store, kept] of ownedOf(stores)) {
     const entry = kept.list(ownerId).find((intent) => itemKey(store, intent) === key);
     if (entry === undefined) continue;
-    const byOwner = store === 'action' || store === 'offer';
-    kept.resolve(subjectOf(entry), byOwner ? ownerId : entry.idempotencyKey);
+    if (store === 'action' || store === 'offer')
+      kept.resolve(subjectOf(entry), ownerId, entry.idempotencyKey);
+    else kept.resolve(subjectOf(entry), entry.idempotencyKey);
     return true;
   }
   return false;

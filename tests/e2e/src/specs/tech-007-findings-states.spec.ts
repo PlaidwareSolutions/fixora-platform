@@ -313,7 +313,7 @@ test.describe('Findings (mocked states)', () => {
     );
     await openAndWrite(page);
     const brief = page.getByTestId('ai-hypothesis');
-    await expect(brief.getByTestId('ai-preliminary')).toBeVisible();
+    await expect(brief.getByTestId('ai-not-ready')).toBeVisible();
     await page.getByTestId('save-finding').click();
     await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
     await expect(brief).toHaveCount(0);
@@ -321,10 +321,10 @@ test.describe('Findings (mocked states)', () => {
     await page.getByTestId('finding-forget').click();
     await expect(page.locator('[data-state="account_restricted"]')).toHaveCount(0);
     await expect(brief.getByTestId('ai-failed')).toBeVisible();
-    await expect(brief.getByTestId('ai-preliminary')).toHaveCount(0);
+    await expect(brief.getByTestId('ai-not-ready')).toHaveCount(0);
     down = false;
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(brief.getByTestId('ai-preliminary')).toBeVisible();
+    await expect(brief.getByTestId('ai-not-ready')).toBeVisible();
     await expect(page.getByTestId('finding-form')).toBeVisible();
   });
 

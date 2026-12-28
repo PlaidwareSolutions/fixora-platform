@@ -567,6 +567,7 @@ test('a kept send whose screen has nothing left to check can be forgotten: asked
   await expect(page.getByTestId('sync-forget-confirm')).toBeFocused();
   await checkAccessibility();
   await page.getByTestId('sync-forget-no').click();
+  await expect(items.nth(0).getByTestId('sync-forget')).toBeFocused();
   await expect(items).toHaveCount(2);
   await items.nth(0).getByTestId('sync-forget').click();
   await page.getByTestId('sync-forget-yes').click();

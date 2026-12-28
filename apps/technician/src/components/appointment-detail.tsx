@@ -1279,7 +1279,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
-        if (resolvesIntent(settled)) store.resolve(appointment.id, ownerRef.current);
+        if (resolvesIntent(settled))
+          store.resolve(appointment.id, ownerRef.current, intent.idempotencyKey);
         const done = doneOf(settled);
         if (done === 'rescheduled') {
           reporter.report({ kind: 'funnel', name: 'appointment_reschedule_confirmed', route });

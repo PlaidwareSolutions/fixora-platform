@@ -77,7 +77,9 @@ export function dropFinishedSteps(
   ownerId: OwnerId,
   mine: readonly Pick<TechnicianResponse, 'id' | 'status'>[],
 ): void {
-  const kept = new Set(store.list(ownerId).map((intent) => intent.subjectId));
+  const kept = new Map(
+    store.list(ownerId).map((intent) => [intent.subjectId, intent.idempotencyKey] as const),
+  );
   for (const technician of mine) {
     const over: ProfileAction[] = [];
     if (technician.status !== UNCLAIMED_STATUS) {
@@ -86,7 +88,8 @@ export function dropFinishedSteps(
     }
     for (const action of over) {
       const subject = subjectOf(action, technician.id);
-      if (kept.has(subject)) store.resolve(subject, ownerId);
+      const key = kept.get(subject);
+      if (key !== undefined) store.resolve(subject, ownerId, key);
     }
   }
 }

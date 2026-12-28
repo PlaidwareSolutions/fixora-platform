@@ -521,6 +521,55 @@ describe('a kept send can always be forgotten (no send stays on the device for e
     }
   });
 
+  it('a real store: the other person’s send stays when mine is forgotten', () => {
+    const storage = deviceLike();
+    const item = (owner: string, n: number) => ({
+      ownerId: owner,
+      idempotencyKey: `dddddddd-dddd-4ddd-8ddd-00000000000${String(n)}`,
+      correlationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      createdAt: 4000 + n,
+    });
+    const put = (key: string, intents: unknown[]) => {
+      storage.setItem(key, JSON.stringify({ version: 1, intents }));
+    };
+    put('fixora.technician.action-intents.v1', [
+      { ...item(A, 1), subjectId: APPOINTMENT, action: 'cancel', payload: {} },
+      { ...item(B, 2), subjectId: REQUEST, action: 'cancel', payload: {} },
+    ]);
+    put('fixora.technician.offer-intents.v1', [
+      { ...item(A, 3), offerId: OFFER, action: 'accept' },
+      { ...item(B, 4), offerId: REQUEST, action: 'accept' },
+    ]);
+    const s = stores(storage);
+    const theirs = unconfirmedOf(s, B).items;
+    expect(theirs).toHaveLength(2);
+    for (const mine of unconfirmedOf(s, A).items) forgetUnconfirmed(s, A, mine.key);
+    expect(unconfirmedOf(s, A).items).toEqual([]);
+    expect(unconfirmedOf(s, B).items).toEqual(theirs);
+  });
+
+  it('a late answer to a forgotten send leaves the newer send of the same thing', () => {
+    let n = 0;
+    const generateId = () => `dddddddd-dddd-4ddd-8ddd-${String((n += 1)).padStart(12, '0')}`;
+    const options = { now: () => 4000, generateId };
+    const actions = createActionIntentStore(deviceLike(), options);
+    const offers = createIntentStore(deviceLike(), options);
+    const first = actions.begin(APPOINTMENT, A, 'cancel', { reason: 'x' });
+    const taken = offers.begin(OFFER, A, 'accept');
+    const firstKey = first.kind === 'intent' ? first.intent.idempotencyKey : '';
+    actions.resolve(APPOINTMENT, A, firstKey);
+    offers.resolve(OFFER, A, taken?.idempotencyKey);
+    const second = actions.begin(APPOINTMENT, A, 'cancel', { reason: 'y' });
+    const declined = offers.begin(OFFER, A, 'decline');
+    expect(second.kind).toBe('intent');
+    expect(declined?.idempotencyKey).not.toBe(taken?.idempotencyKey);
+    // the first answers arrive now
+    actions.resolve(APPOINTMENT, A, firstKey);
+    offers.resolve(OFFER, A, taken?.idempotencyKey);
+    expect(second).toEqual({ kind: 'intent', intent: actions.get(APPOINTMENT, A) });
+    expect(offers.get(OFFER, A)).toEqual(declined);
+  });
+
   it('another person’s send, or one already gone, is not touched', () => {
     const s = full();
     const mine = unconfirmedOf(s, A).items;

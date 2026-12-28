@@ -452,7 +452,7 @@ export function AvailabilityEditor({
       const settled: SaveSettled = settleSave(outcome);
       // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
-      if (resolvesSave(settled)) store.resolve(technicianId, ownerId);
+      if (resolvesSave(settled)) store.resolve(technicianId, ownerId, intent.idempotencyKey);
       const refusal = accountRefusalOf(outcome);
       if (refusal !== undefined) {
         show({ phase: 'error', ...refusal });

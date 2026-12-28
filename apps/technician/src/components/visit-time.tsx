@@ -983,7 +983,8 @@ export function VisitTimeScreen({ requestId }: { readonly requestId: string }) {
       const settled = settleSchedule(await sendSchedule(api, gate.session, requestId, intent));
       // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
       if (gate.stopped()) return;
-      if (resolvesSchedule(settled)) store.resolve(requestId, ownerRef.current);
+      if (resolvesSchedule(settled))
+        store.resolve(requestId, ownerRef.current, intent.idempotencyKey);
       if (settled.kind === 'unconfirmed' || settled.kind === 'not_delivered') {
         show({
           phase: 'unconfirmed',

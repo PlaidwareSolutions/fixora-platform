@@ -114,8 +114,12 @@ export interface ActionIntentStore {
    * still never returned and never sent); undefined when there is none.
    */
   dropQueuedTap(subjectId: string): DroppedTap | undefined;
-  /** Removes the owner's intent for the subject: the server answered definitively. */
-  resolve(subjectId: string, ownerId: OwnerId): void;
+  /**
+   * Removes the owner's intent for the subject: the server answered definitively.
+   * With the key of the send that was answered or forgotten, only that send goes: a newer one for the
+   * same subject, and anyone else's, stay.
+   */
+  resolve(subjectId: string, ownerId: OwnerId, sentKey?: string): void;
   /**
    * FIX-TECH-017 S-4 (with FIX-TECH-OWNER-BIND): every stored unresolved send of the owner, oldest
    * first (a Wave 4 queued tap is never returned); nothing for an unknown owner. Nothing is written.
@@ -287,8 +291,23 @@ export function createActionIntentStore(
       const written = writeAll(storage, readAll(storage, now()));
       return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
-    resolve(subjectId: string, ownerId: OwnerId) {
+    resolve(subjectId: string, ownerId: OwnerId, sentKey?: string) {
       if (!known(ownerId)) return;
+      if (sentKey !== undefined) {
+        const sent = (i: {
+          readonly subjectId: string;
+          readonly idempotencyKey: string;
+        }): boolean => i.subjectId === subjectId && i.idempotencyKey === sentKey;
+        const held = memory.get(subjectId);
+        if (held !== undefined && sent(held)) memory.delete(subjectId);
+        const all = readAll(storage, now());
+        if (all.some(sent))
+          writeAll(
+            storage,
+            all.filter((i) => !sent(i)),
+          );
+        return;
+      }
       if (memory.get(subjectId)?.ownerId === ownerId) memory.delete(subjectId);
       writeAll(
         storage,
