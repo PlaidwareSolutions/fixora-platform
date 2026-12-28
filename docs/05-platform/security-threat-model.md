@@ -1,8 +1,9 @@
 # Fixora Security Threat Model (FIX-PROD-002)
 
 **Status:** Part 1, the infrastructure half, written 2026-12-01 from the configuration on `main` and the
-Production configuration of FIX-DEP-003 Part 1. The application half (the pilot journeys) is Part 2
-and waits for the pilot's features (FIX-PROD-002 preconditions). Production does not exist yet
+Production configuration of FIX-DEP-003 Part 1. Part 2, the application half, was written
+2026-12-28 for the journeys merged by then (section 5). The payment journey is left out until pull
+requests #869 and #781 are merged. Production does not exist yet
 (OD-W11-03): every statement about Production describes `deploy/railway/production.json`,
 `deploy/cloudflare/production.json` and `deploy/cloudflare/r2/production.json`, and is reviewed
 again against the Production deployment as created (FIX-DEP-003 Part 2).
@@ -75,11 +76,135 @@ written acceptance, per finding, with its date). Owner is the role that closes i
 | H-13 item 19 of the beta entry checklist (`diagnosis-slice.md`) | TM-I-03, TM-I-04, TM-I-12 | Carried into FIX-PROD-007's checklist (W11-C9) |
 | H-16 staff access, ADR-0015 rule R-1 | TM-I-12 | FIX-SEC-005 and OD-W8-13; fails closed until then |
 
-## 5. Not covered here
+## 5. The application half: the merged journeys
 
-- The application half: each pilot journey (diagnose, book, execute, scope change, pay, complete,
-  notify, export and erase), authorization per route, webhooks, uploads and personal data in logs,
-  events and messages. Part 2, once the pilot's features are merged.
+**Written 2026-12-28 from the code on `main` at `e75cee2e8`.** Seven journeys are covered: diagnose,
+book, execute, scope change, complete, notify, and export and erase. **The payment journey is not covered.**
+Taking money, the payment after completion and the payout to a contractor stay out until pull requests
+#869 and #781 are merged; this half says nothing, good or bad, about them.
+
+How to read the tables:
+
+- Every control named here was read in the code on that commit, and the test named beside it was read
+  as well. The tests were not run again for this document; CI runs them on every head of `main`. A
+  control that only a document describes is not listed as a control.
+- **Severity** uses the scale at the top of this document. A row that is `mitigated` keeps the severity it
+  would have without its control. The scale speaks of data and money only. Three findings are about
+  a person's bodily safety instead (TM-A-08, TM-A-13, TM-A-18); they are rated by engineering
+  judgement, and the owner may rate them differently.
+- **Status** uses the values of section 3. A finding that is held back by a closed gate today is still open.
+- **Held back.** The repository is public (TM-I-08). Where a row says "detail with the engineering
+  lead", the row names the area only, on purpose. The detail was handed to the engineering lead with this change.
+- Nothing here is accepted by the owner, and no limit, period or rule is proposed as a value.
+
+Two boundaries are added to section 2 for this half:
+
+| # | Boundary | Crossing | Where it is controlled |
+| --- | --- | --- | --- |
+| TB-11 | One signed-in person to another person's record | A homeowner, a technician or a staff member asks the API for a record by its id | `platform/auth/src/authorize.ts`, the owning domain's own check of who takes part |
+| TB-12 | The API's answers to the person's own device | What the browser keeps after the screen is closed or the person signs out | `apps/homeowner/src/lib/offline/kept-reads.ts`, `apps/technician/src/lib/pending-intents.ts`, `apps/technician/src/lib/offline-queue.ts` |
+
+### 5.1 Every journey
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-01 | TB-1, TB-11 | S, E | Somebody without a valid session, or signed in without the right, uses a route | One order of checks for every route (`apps/api/src/http/pipeline.ts`): session, session age and recent sign-in where the route asks for them, the right, then the work. No answer from the permission check means no access (`platform/auth/src/authorize.ts`). Tests: `apps/api/src/http/access.test.ts`, `apps/api/src/http/step-up.test.ts`, `platform/auth/src/authorize.test.ts`, `apps/api/src/authorization-matrix.integration.test.ts` | Nothing found | High | mitigated | Platform |
+| TM-A-02 | TB-11 | I | Somebody learns from an error whether another household's record exists | An unknown record and somebody else's record get the same answer. Tests: `apps/api/src/diagnosis-matrix.integration.test.ts`, `apps/api/src/home-access.integration.test.ts`, `apps/api/src/fulfillment-matrix.integration.test.ts`, `apps/api/src/service-matrix.integration.test.ts`, `apps/api/src/engagement-matrix.integration.test.ts` | Nothing found | High | mitigated | Each owning domain |
+| TM-A-03 | TB-1 | D | One person starts so many cases, uploads or bookings that others are not served, or the cost of storage and AI rises | Label reading has a limit per person (`apps/api/src/routes/diagnosis.ts`; `apps/api/src/label-read.integration.test.ts`). A case holds a limited number of files (`domains/diagnosis-ai/src/application/commands/media-commands.ts`; `domains/diagnosis-ai/src/application/commands/application.integration.test.ts`). Edge rules are described for the other routes (`platform/security/edge/baseline.json`; `apps/api/src/edge-coverage.test.ts`) | The edge rules have no approved numbers (OD-SEC-002-01, TM-I-02), and the application has no limit of its own on the other routes. The edge rule for uploads does not cover every kind of upload. Detail with the engineering lead | Medium | owner decision: OD-SEC-002-01; the rest is open | Owner (numbers); platform and diagnosis-ai (the limits) |
+| TM-A-04 | TB-8 | I | Names, addresses, tokens or typed words end up in the logs | The request log holds no path ids, person, body or token (`apps/api/src/http/request-log.test.ts`); the journeys scan their own logs (`apps/api/src/diagnosis-safety.integration.test.ts`, `apps/api/src/vs-005-service-execution.integration.test.ts`, `apps/api/src/vs-010-notifications.integration.test.ts`) | Nothing found | High | mitigated | Platform |
+| TM-A-05 | TB-12 | I | The next person at the same phone or computer sees what the last one saw | Answers are marked not to be stored (`apps/api/src/http/server.test.ts`). The homeowner app keeps only a home summary and history text, tied to the person and removed at sign-out (`apps/homeowner/src/lib/offline/kept-reads.ts`; `apps/homeowner/src/lib/offline/kept-reads.test.ts`, `apps/homeowner/src/lib/offline/kept-controller.test.ts`). The technician app keeps only unsent actions, tied to the person and removed at sign-out (`apps/technician/src/lib/offline-queue.ts`; `apps/technician/src/lib/offline-queue.test.ts`, `apps/technician/src/lib/owner.test.ts`) | An unsent finding holds the technician's own words, not encrypted by the app, until it is sent, forgotten or the person signs out. How long a device may keep it is not decided (FD-14, period F-4) | Low | owner decision: FD-14 | Owner with counsel |
+| TM-A-06 | TB-10, TB-11 | R | A staff member reads a job and nobody can see later who looked | Reading a contact address, a case's photos or a staff list writes an audit row (`domains/customer-identity/src/application/queries/staff-reads.integration.test.ts`, `apps/api/src/diagnosis-access.integration.test.ts`, `domains/service-execution/src/application/commands/exception-records.integration.test.ts`) | Three single staff reads write none: one job, one dispatch request, one AI trace. They answer ids, states and the area, no name or address | Low | open | Service-execution, marketplace-fulfillment, diagnosis-ai |
+
+### 5.2 Diagnose
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-07 | TB-5, TB-11 | I, T | Somebody opens or replaces another household's photos or video | A link is given only after the check of who may see the case; the server chooses the place, and a link cannot replace a stored file (`platform/storage/src/r2.ts`, `domains/diagnosis-ai/src/application/commands/media-commands.ts`). Tests: `platform/storage/src/storage.test.ts`, `apps/api/src/diagnosis-safety.integration.test.ts`, `apps/api/src/diagnosis-access.integration.test.ts` | Nothing found beyond TM-I-03 and TM-I-15 | High | mitigated | Diagnosis-ai |
+| TM-A-08 | TB-11 | T | **A homeowner answers "yes" to a safety question and nothing happens.** The case goes on, nobody is told, and the person who reviews it does not see the answer | None that uses the answer. The safety check receives the number of answers, not the answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`; the check that keeps the gate honest: `scripts/release-gates/check.test.mjs`) | Which answers stop a case and what the person is then told (G-HO-004-1, gate RG-36) | High (bodily safety, by judgement) | owner decision: OD-W2-04 | Owner with counsel; diagnosis-ai builds it |
+| TM-A-09 | TB-6 | T, E | A file made to harm the tool that opens it is uploaded | The media tool runs with fixed arguments, an empty environment, no shell and hard limits, and never opens a photo (`apps/ai-worker/src/media/toolkit/ffmpeg-args.ts`, `apps/ai-worker/src/media/toolkit/probe-rules.ts`; `apps/ai-worker/src/media/toolkit/toolkit.integration.test.ts`). Production refuses to switch it on (`apps/ai-worker/src/media/processing-config.test.ts`) | The confinement of TM-I-04. While the tool is off, nobody checks that a file is what its sender says it is; only size and stated type are compared (`platform/storage/src/verify.ts`) | High | owner decision: see TM-I-04 | Platform, diagnosis-ai |
+| TM-A-10 | TB-7 | T, E | Words in a photo or a video try to give the AI orders, or the AI answers with something that is not a diagnosis | The instruction text is pinned and says that everything in a picture is data (`apps/ai-worker/src/analysis/real-provider/prompt.ts`; `apps/ai-worker/src/analysis/real-provider/prompt.test.ts`). An answer outside the closed form is refused, and consent is read again before each sending (`apps/ai-worker/src/analysis/orchestrator.part2.test.ts`). The real provider is not switched on (`apps/ai-worker/src/analysis/not-switched-on.test.ts`) | How well this holds against real attempts is not measured. To be tried before the provider is switched on (TM-I-16, FIX-PROD-008) | Medium | open | Diagnosis-ai |
+| TM-A-11 | TB-7, TB-11 | I | A photo carries hidden data from the phone, such as the place where it was taken, to somebody who does not need it | Label photos lose this data before they are stored or sent (`domains/diagnosis-ai/src/domain/value-objects/label-photo.ts`; `domains/diagnosis-ai/src/domain/value-objects/label-photo.test.ts`, `apps/api/src/label-read.integration.test.ts`). The AI provider never gets an original photo (`apps/ai-worker/src/analysis/real-provider/anthropic.test.ts`) | The original photos and videos of a case keep the data, and the reviewer is given the original. The reviewer's reading is limited in time and audited (`domains/diagnosis-ai/src/application/commands/review-fixes.integration.test.ts`, `apps/api/src/diagnosis-access.integration.test.ts`) | Medium | open; no register item yet | Diagnosis-ai; owner for what a reviewer may see |
+| TM-A-12 | TB-11 | E, R | A reviewer decides a case in which that reviewer has a personal interest | Only a named reviewer decides, and every decision is audited (`apps/api/src/diagnosis-safety.integration.test.ts`) | No check of independence was found in the review commands, unlike the job journey (TM-A-25). Detail with the engineering lead | Medium | open; no register item yet | Diagnosis-ai; owner for the rule |
+
+### 5.3 Book
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-13 | TB-11 | S | **A visit is booked for a home the person has nothing to do with** | Only a person with rights on a home in the app can book for it, and the case must belong to that home (`domains/marketplace-fulfillment/src/application/commands/request-commands.ts`; `apps/api/src/fulfillment-access.integration.test.ts`, `domains/marketplace-fulfillment/src/application/commands/application.integration.test.ts`) | What is checked when a home is first added (`domains/home-intelligence/src/application/commands/property-commands.ts`) does not show that the person has a link to it. Detail with the engineering lead | Medium (bodily safety, by judgement) | open; no register item yet | Owner; home-intelligence builds it |
+| TM-A-14 | TB-11 | I | Technicians learn a household's address from an offer they never take | An offer shows the area only (`domains/marketplace-fulfillment/src/application/commands/part-b.integration.test.ts`, `apps/api/src/fulfillment-part-b-access.integration.test.ts`) | Nothing found. What a technician may see later is not decided (OD-W4-09), so today it stays the area only | High | mitigated | Marketplace-fulfillment; owner (OD-W4-09) |
+| TM-A-15 | TB-11 | E | A person sends a job to themselves, or takes one they should not have | Staff cannot send a job to themselves, and the right to do the work is checked again when an offer is made (`apps/api/src/fulfillment-matrix.integration.test.ts`, `domains/marketplace-fulfillment/src/application/commands/application.integration.test.ts`). When the person who asked for the work is also its technician, later decisions are refused (`domains/service-execution/src/application/commands/authorization-matrix.integration.test.ts`; OD-SVC-005-01) | The same rule is not applied at the time a job is matched and offered. Detail with the engineering lead | Medium | owner decision: OD-SVC-005-01, which speaks only of the later decisions | Owner; marketplace-fulfillment |
+| TM-A-16 | TB-11 | D, T | A whole request is cancelled while the technician is already on the way, and the technician travels for nothing | Cancelling the visit itself is refused from that moment (`apps/api/src/fulfillment-part-b-access.integration.test.ts`) | Cancelling the whole request is not refused. Pull request #980 closes it and is not merged | Medium | open: #980 | Marketplace-fulfillment |
+| TM-A-17 | TB-11 | D | A technician is suspended while on the way, and the homeowner waits for nobody | The technician loses access at once (`apps/api/src/routes/technician-brief-proof.test.ts`), and staff can take the job over before the technician sets out (`domains/marketplace-fulfillment/src/application/commands/takeover.integration.test.ts`) | What staff may do once the technician is on the way or has arrived | Medium | owner decision: OD-FUL-008-01 | Owner |
+
+### 5.4 Execute
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-18 | TB-11 | S | **Somebody else stands at the door and says they are the technician** | None for the homeowner. The app shows that a technician is coming, not who | What the homeowner may see about the technician (gate RG-29), and any way to prove the arrival. Location sharing is refused until decided (gate RG-27) | Medium (bodily safety, by judgement) | owner decision: gates RG-29 and RG-27 | Owner with counsel |
+| TM-A-19 | TB-11 | E, I | A technician who was taken off a job still reads it or writes to it | Access ends with the assignment, for reading and writing (`apps/api/src/vs-005-service-execution.integration.test.ts`, `domains/service-execution/src/application/commands/live-assignment.test.ts`, `apps/api/src/tech-006-brief.integration.test.ts`) | Nothing found | High | mitigated | Service-execution |
+| TM-A-20 | TB-11 | R | A technician says they arrived or started, and that is not true | Every step is stored with the person and the server's time (`domains/service-execution/src/application/commands/audit.integration.test.ts`) | The step is the technician's word only; the homeowner does not confirm it | Low | owner decision: with TM-A-18 | Owner |
+
+### 5.5 Scope change
+
+The price is part of this journey only as text that a person agrees to. How it is paid is not covered.
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-21 | TB-11 | S, T | Somebody else agrees to extra work, or the homeowner agrees to one text and another one counts | Only the person who asked for the work can answer, after a recent sign-in, naming the exact version (`domains/service-execution/src/application/commands/homeowner-commands.ts`; `apps/api/src/vs-006-scope-change.integration.test.ts`, `domains/service-execution/src/application/commands/concurrency.integration.test.ts`, `apps/api/src/service-routes.integration.test.ts`). Extra work is refused while an answer is open | A person who is both sides of the job cannot answer, so such a change waits for good (OD-SVC-005-01) | High | mitigated | Service-execution |
+| TM-A-22 | TB-11 | R, T | **Work starts on a first scope and price the homeowner never agreed to in the app** | The price must exist and is shown to the person who asked for the work (`domains/service-execution/src/application/commands/scope-price.integration.test.ts`) | Starting the work checks the technician only (`domains/service-execution/src/application/commands/technician-commands.ts`). OD-W6-04 says that the homeowner approves the exact price; by the FIX-SVC-006 plan that agreement is the payment step, so it is read again with the payment journey | Medium | open: read again when #869 and #781 are merged | Service-execution with commerce; owner for the rule (OD-W6-04) |
+
+### 5.6 Complete
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-23 | TB-11 | T, R | A job is called finished without the photos or checks that are required | With no approved list, finishing is refused; with one, every item is checked (`apps/api/src/service-completion-policy.integration.test.ts`, `domains/service-execution/src/application/commands/refused-completion.test.ts`) | Nothing found | Medium | mitigated | Service-execution; owner (the list, OD-W5-08) |
+| TM-A-24 | TB-5, TB-11 | R | **A homeowner says the work is bad, and nobody can look at the photos.** | The file must exist in the store with the stated size and type (`domains/service-execution/src/application/commands/evidence-commands.ts`; `domains/service-execution/src/application/commands/application.integration.test.ts`, `domains/service-execution/src/application/commands/failures.integration.test.ts`) | No screen or link shows the photos to anybody, staff included, and nobody checks what a photo shows. Who may look is a privacy decision (OD-W5-10). How many files a job may hold is not decided (OD-SVC-002-01) | Medium | owner decision: OD-W5-10, OD-SVC-002-01 | Owner with counsel |
+| TM-A-25 | TB-10, TB-11 | E, R | A staff member signs a job off in a homeowner's name, or decides a complaint about their own job | Sign-off and complaint belong to the person who asked for the work, after a recent sign-in. Staff may sign off only on a recorded instruction, never as the job's technician or as the person who asked for it, and records cannot be changed (`domains/service-execution/src/application/commands/authorization-matrix.integration.test.ts`, `domains/service-execution/src/application/commands/homeowner-signoff.integration.test.ts`, `domains/service-execution/src/application/commands/homeowner-concern.integration.test.ts`, `domains/service-execution/src/application/commands/exception-records.integration.test.ts`) | The homeowner's instruction is what the staff member writes down; the homeowner does not confirm it. The result of a job cannot be recorded yet (gate RG-35) | Medium | open | Service-execution |
+
+### 5.7 Notify
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-26 | TB-7, TB-11 | I | A message tells a stranger something about a household | A person reads only their own messages (`apps/api/src/engagement-matrix.integration.test.ts`). Email goes only to a confirmed address, read at the time of sending (`domains/engagement/src/application/commands/email-channel.ts`; `domains/engagement/src/application/commands/email-channel.integration.test.ts`) | Email is off. Nobody can confirm an address yet (OD-ID-008-01, gate RG-30) | High | mitigated | Engagement; owner (OD-ID-008-01) |
+| TM-A-27 | TB-7 | S, T | A false report from outside says that an email arrived, or a report is sent twice | Reports are signed and counted once (`apps/api/src/http/webhook.test.ts`, `apps/api/src/email-webhook.integration.test.ts`) | Nothing found | Medium | mitigated | Engagement |
+| TM-A-28 | TB-7 | D, R | A message about a visit never arrives and nobody notices | A failed sending is stored (`domains/engagement/src/application/commands/failures.integration.test.ts`, `domains/engagement/src/application/commands/provider-outage-drill.integration.test.ts`) | Sending it again, and telling staff when the result is unknown (G-PROD-004-2, G-PROD-004-3) | Low | open: G-PROD-004-2, G-PROD-004-3 | Engagement |
+| TM-A-29 | TB-1 | T, D | Somebody switches off another person's messages, or floods the unsubscribe route | Only a signed link works, it is checked before the database is asked, and every answer looks the same (`domains/engagement/src/domain/value-objects/unsubscribe-token.ts`; `domains/engagement/src/domain/value-objects/unsubscribe-token.test.ts`, `apps/api/src/engagement-unsubscribe.integration.test.ts`) | A limit by sender address (G-ENG-007-8), which needs the origin lock (TM-I-01) | Low | owner decision: G-ENG-007-8 with OD-SEC-002-01 and OD-SEC-002-07 | Owner, platform |
+
+### 5.8 Export and erase
+
+| ID | Boundary | STRIDE | What could happen | Control today, with its test | What is missing | Severity | Status | Who decides |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TM-A-30 | TB-5, TB-11 | I, S | Somebody downloads another person's whole file | Only the person's own account, after a recent sign-in, with a short link; the export ends after its window and is removed with the account (`domains/customer-identity/src/application/commands/privacy-export.ts`; `domains/customer-identity/src/application/commands/privacy-export.integration.test.ts`, `apps/api/src/identity-export.integration.test.ts`, `apps/worker/src/privacy-export.integration.test.ts`) | The credential that reaches the whole bucket (TM-I-03) | High | mitigated, except for TM-I-03 | Customer-identity |
+| TM-A-31 | TB-11 | R | A person asks for all their data and gets only a part without knowing it | The file has four parts: account, homes, diagnoses, messages (`apps/worker/src/privacy-export.integration.test.ts`) | Bookings, jobs, payments and a technician's own records are not in it. Whether the law asks for them is not judged here (FD-14) | Medium | owner decision: FD-14 | Owner with counsel |
+| TM-A-32 | TB-4 | I | **A person asks to be erased and it does not happen** | The machinery is built, stops when anything is unclear and is tried on test data (`domains/customer-identity/src/application/commands/erase-user.ts`; `apps/worker/src/deletion-protocol.integration.test.ts`, `apps/worker/src/identity-deletion.integration.test.ts`, `apps/worker/src/privacy-drill.integration.test.ts`) | It is switched off: the waiting time is not decided and nothing starts it (`domains/customer-identity/src/application/commands/account-deletion-workflow.ts`; gate RG-32) | Medium | owner decision: gate RG-32, FD-14 | Owner with counsel |
+| TM-A-33 | TB-4 | I | After an erasure, what stays still leads to the person | The account's own data goes, and the drill lists what stays (`apps/worker/src/privacy-drill.integration.test.ts`) | Many tables keep rows under the old internal id, and through that id a home address, a technician and a job can still be found. The periods are not decided (G-ID-RET-1, G-HOME-RET-1, G-DIAG-RET-1, OD-W5-11, OD-FUL-RET-01). A reason typed by staff can hold a name (G-PROD-005-2) | Medium | owner decision: the items named | Owner with counsel |
+| TM-A-34 | TB-4 | T, R | Records needed for a dispute are erased | A hold on the account stops the erasure (`domains/customer-identity/src/application/commands/erasure.integration.test.ts`) | A hold on one job does not stop it (OD-ENG-004-02; shown by `apps/worker/src/privacy-drill.integration.test.ts`) | Medium | owner decision: OD-ENG-004-02 | Owner with counsel |
+| TM-A-35 | TB-5 | I | Files of uploads that were refused or never finished stay in the store for good | None. A refused file is not shown to anybody (`domains/diagnosis-ai/src/application/commands/review-fixes.integration.test.ts`) | Nothing removes them, and no period is decided (OD-W5-11) | Low | owner decision: OD-W5-11 | Owner with counsel; platform |
+
+## 6. The application half in order of severity
+
+No Critical finding. In the code that was read, no case was found in which one person reads another person's
+data without the right to.
+
+| Severity | Not closed | Closed by a control on `main` |
+| --- | --- | --- |
+| High | TM-A-08 (safety answers), TM-A-09 (the media tool, with TM-I-04) | TM-A-01, 02, 04, 07, 14, 19, 21, 26, 30 |
+| Medium | TM-A-13, 18 (a person's safety at the door), TM-A-03, 10, 11, 12, 15, 16, 17, 22, 24, 25, 31, 32, 33, 34 | TM-A-23, 27 |
+| Low | TM-A-05, 06, 20, 28, 29, 35 | none |
+
+TM-A-08 and TM-A-09 must be fixed before the pilot, or accepted in writing by the owner, each on its own
+(OD-W11-18). The infrastructure findings TM-I-03, TM-I-04 and TM-I-12 touch these journeys as well and stay open in
+section 3.
+
+## 7. Not covered here
+
+- **The payment journey**: agreeing to a price as a payment, taking the money, refunds and payouts, and
+  the messages of the payment provider. Added after pull requests #869 and #781 are merged, and TM-A-22 is read again
+  with it.
+- The other journeys of the platform that are not part of the pilot's list (partners, campaigns,
+  management reports, insurance claims).
+- A second look at the journeys above when the rows named in the requirement as preconditions are all
+  DONE; not all of them are on this date.
 - An outside penetration test: the owner's decision (OD-W11-08); its scope is drafted once Production
   exists.
 - The Production deployment as created: reviewed again at FIX-DEP-003 Part 2.
