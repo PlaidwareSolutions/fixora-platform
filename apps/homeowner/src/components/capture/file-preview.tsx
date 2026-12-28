@@ -208,6 +208,11 @@ export function FileWindow({
     if (element !== null && !element.open) element.showModal();
   }, []);
 
+  useEffect(() => {
+    // the button that was pressed went away with the change it saved
+    if (saved && !saving) closeButton.current?.focus();
+  }, [saved, saving]);
+
   const take = (next: Blob): void => {
     const refused = onChange(next);
     setProblem(refused);
@@ -215,8 +220,6 @@ export function FileWindow({
     setEdit(NO_EDIT);
     setLeaving(false);
     setSaved(true);
-    // the button that was pressed goes away with the change it saved
-    closeButton.current?.focus();
   };
   const type = outputType(blob.type, accept.split(','));
   const canEdit =
