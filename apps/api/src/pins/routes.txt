@@ -92,6 +92,7 @@ defineAnalyticsMetric
 degradeIntegration
 disableIntegration
 disputePropertyFact
+endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
@@ -277,6 +278,7 @@ listTechnicians
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers
+listVisitsForStaff
 listWarranties
 listWorkOrdersForServiceRequest
 listWorkOrdersForServiceRequestAsStaff

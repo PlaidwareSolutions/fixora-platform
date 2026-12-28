@@ -50,6 +50,7 @@ declineRoleChange
 defineAnalyticsMetric
 degradeIntegration
 disableIntegration
+endVisitUnderWay
 escalateManualDispatch
 escalateOpsCase
 evaluatePayoutEligibility
@@ -141,6 +142,7 @@ listTechnicianActivationReview
 listTradesWithSkills
 listUnconfirmedRejectionPaths
 listUsers
+listVisitsForStaff
 listWorkOrdersForServiceRequestAsStaff
 mapExternalIdentifier
 offerJob

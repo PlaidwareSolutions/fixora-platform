@@ -248,6 +248,11 @@ export interface TechnicianRepository {
    * report counts over all of them.
    */
   listTechnicianIdsOfContractor(tx: Transaction, contractorId: string): Promise<readonly string[]>;
+  /** G-FUL-002-1: which of these technician rows are exactly `ACTIVE`, in id order. */
+  listActiveTechnicianIdsAmong(
+    tx: Transaction,
+    technicianIds: readonly string[],
+  ): Promise<readonly string[]>;
   /** True when the user is a technician of the contractor, in any status (FIX-SUP-003 G-3). */
   isTechnicianOf(tx: Transaction, contractorId: string, userId: string): Promise<boolean>;
   /**

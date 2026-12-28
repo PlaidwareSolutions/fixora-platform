@@ -108,6 +108,8 @@ const POWER_ACTIONS = [
   'degradeIntegration',
   // FIX-ECO-002 D-3
   'disableIntegration',
+  // G-FUL-002-1 step 1: staff end a technician's visit that is under way, as takeOverServiceRequest
+  'endVisitUnderWay',
   // FIX-COM-002 Part 3 (P3-D10; OD-W6-08 option A, as capturePayment): evaluating a payout moves money
   // toward a release, and releasing it pays a company (OD-W6-07 option A: a person releases each)
   'evaluatePayoutEligibility',
