@@ -53,25 +53,37 @@ const OFFLINE_CSP =
 
 /** The worker's body. `BUILD`, `ENABLED`, `STATIC_CACHE` and the constants are defined before it. */
 const BODY = String.raw`
-self.addEventListener('install', function () {
+async function deleteCaches() {
+  var names = await caches.keys();
+  await Promise.all(
+    names
+      .filter(function (name) {
+        return name.indexOf(CACHE_PREFIX) === 0 && (!ENABLED || name !== STATIC_CACHE);
+      })
+      .map(function (name) {
+        return caches.delete(name);
+      }),
+  );
+}
+
+self.addEventListener('install', function (event) {
   // a new build waits until the person chooses to update (section 11); the switched-off worker
   // takes over at once, so it can remove a broken one even when the page's scripts cannot run
-  if (!ENABLED) self.skipWaiting();
+  if (!ENABLED) {
+    self.skipWaiting();
+    // G-HO-018-FLAKE-3: a request of an open page can hold the takeover back until the old worker
+    // has been idle for 30 seconds, so the clean-up does not wait for it. Only our caches and the
+    // registration go: unsent work is in the page's storage, which a worker cannot reach. The
+    // answer is not awaited: the browser removes the registration after this install has ended
+    self.registration.unregister().catch(function () {});
+    event.waitUntil(deleteCaches().catch(function () {}));
+  }
 });
 
 self.addEventListener('activate', function (event) {
   event.waitUntil(
     (async function () {
-      var names = await caches.keys();
-      await Promise.all(
-        names
-          .filter(function (name) {
-            return name.indexOf(CACHE_PREFIX) === 0 && (!ENABLED || name !== STATIC_CACHE);
-          })
-          .map(function (name) {
-            return caches.delete(name);
-          }),
-      );
+      await deleteCaches();
       if (!ENABLED) {
         await self.registration.unregister();
         return;

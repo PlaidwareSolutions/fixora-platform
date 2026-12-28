@@ -44,6 +44,25 @@ const ADMIN_KEYS = [
 ];
 const HOMEOWNER_KEYS = ['serviceability.check', 'waitlist.join', 'waitlist.leave', 'waitlist.read'];
 
+/**
+ * An answer without its two random ids, which can hold the same few digits as a refused value by
+ * chance. Everything else of the answer is still searched.
+ */
+const withoutRequestIds = ({ body }: CallResult): string => {
+  const meta = body.meta as Record<string, unknown>;
+  expect(meta).toMatchObject({
+    request_id: expect.any(String) as string,
+    correlation_id: expect.any(String) as string,
+  });
+  return JSON.stringify({
+    ...body,
+    meta: { ...meta, request_id: undefined, correlation_id: undefined },
+  });
+};
+/** Audit rows without the random id of the actor, for the same reason. */
+const withoutActor = (rows: readonly { readonly actor_id: string }[]): string =>
+  JSON.stringify(rows.map((row) => ({ ...row, actor_id: undefined })));
+
 describe('FIX-HOME-006 geography through the API', () => {
   let api: IdentityApi | undefined;
   const a = (): IdentityApi => {
@@ -157,7 +176,7 @@ describe('FIX-HOME-006 geography through the API', () => {
       expect(refused.status, bad).toBe(400);
       expect(refused.code).toBe('HOME_REQUEST_INVALID');
       expect(refused.body.error).toMatchObject({ details: { fields: ['postal_code'] } });
-      if (bad !== '') expect(JSON.stringify(refused.body)).not.toContain(bad);
+      if (bad !== '') expect(withoutRequestIds(refused)).not.toContain(bad);
     }
     const missing = await a().call({
       operationId: 'checkServiceability',
@@ -236,7 +255,7 @@ describe('FIX-HOME-006 geography through the API', () => {
         coverage_size: 2,
       },
     });
-    expect(JSON.stringify(audit)).not.toContain(COVERED);
+    expect(withoutActor(audit)).not.toContain(COVERED);
   });
 
   test('AC-03, AC-09: opening the region makes its ZIPs serviceable; opening twice is refused; closing reverses it', async () => {
@@ -604,7 +623,7 @@ describe('FIX-HOME-006 geography through the API', () => {
         },
       },
     ]);
-    expect(JSON.stringify(await marketRecords(early))).not.toContain(PRE);
+    expect(withoutActor(await marketRecords(early))).not.toContain(PRE);
     // a non-US address, no address, a ZIP outside the list and an archived home: no market, no row
     for (const untouched of [abroad, bare, outside, archived]) {
       expect((await geographyOf(untouched)).market_id, untouched).toBeNull();
@@ -697,7 +716,7 @@ describe('FIX-HOME-006 geography through the API', () => {
     );
     expect(refused.status).toBe(409);
     expect(refused.code).toBe('HOME_POSTAL_CODE_COVERED');
-    expect(JSON.stringify(refused.body)).not.toContain(COVERED);
+    expect(withoutRequestIds(refused)).not.toContain(COVERED);
     const invalid = await manage(
       admin,
       'updateServiceRegionCoverage',

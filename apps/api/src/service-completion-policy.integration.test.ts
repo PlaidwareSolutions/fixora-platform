@@ -219,9 +219,13 @@ describe('FIX-SVC-002 review M4: completion behind the real completion evidence 
       [id],
     );
     expect(decided).toHaveLength(1);
-    expect(JSON.stringify(decided)).not.toContain(
-      String(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1),
-    );
+    // a random id can hold the same digits by chance, so ids are taken out first
+    expect(
+      JSON.stringify(decided).replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32,}/gi,
+        '<id>',
+      ),
+    ).not.toContain(String(SAMPLE_MINIMUM_PRICE.minimumAmountMinor - 1));
     // FIX-HO-014 D-2: a finding and a part, read by the creator once the work is completed
     // review MINOR-1: a first finding the technician then corrects; the household reads the correction only
     const loose = await step('recordTechnicianFinding', '/findings', {

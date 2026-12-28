@@ -184,7 +184,7 @@ export class DispatchStub {
   readDelays: number[] = [];
   failNext: { match: RegExp; answer: ApiAnswer; times?: number } | undefined;
   private readonly stored = new Map<string, { fingerprint: string; answer: ApiAnswer }>();
-  /** No active matching policy: an offer goes to a person instead. */
+  /** Without an active matching policy a request with no live offer goes to a person instead. */
   policyActive = true;
   private counter = 0;
 
@@ -448,13 +448,12 @@ export class DispatchStub {
             precondition: 'REQUEST_NOT_OFFERING',
           });
         }
-        // as the server: the policy is read before an open offer is looked for
+        // as the server: a live offer is never taken back by this command, with or without a policy
+        if (r.liveOffer) return err(409, 'FULFILLMENT_OPEN_OFFER_EXISTS');
         if (!this.policyActive) {
-          r.liveOffer = false;
           this.move(r, 'MANUAL_DISPATCH', 'NO_ACTIVE_POLICY');
           return this.matching(r, 'NO_ACTIVE_POLICY', 0);
         }
-        if (r.liveOffer) return err(409, 'FULFILLMENT_OPEN_OFFER_EXISTS');
         const next = r.candidates.find((c) => !c.offered && !c.withdrawn);
         if (next === undefined) {
           this.move(r, 'MANUAL_DISPATCH', 'FIXTURE_OFFER_LIMIT');

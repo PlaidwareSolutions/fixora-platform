@@ -99,9 +99,10 @@ export function createWorld(env: {
     filter: { readonly aggregateId: string },
   ) => Promise<readonly StoredEvent[]>;
 }) {
+  const logSink = createMemorySink();
   const logger = createLogger({
     identity: { service_name: 'fixora-api', service_version: 'test', environment: 'development' },
-    sink: createMemorySink(),
+    sink: logSink,
     level: 'debug',
   });
   const inTx = <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
@@ -402,6 +403,7 @@ export function createWorld(env: {
     eventsOfRequest,
     offersOf,
     records,
+    logs: logSink.records,
     calls,
     hooks,
     availability,

@@ -26,7 +26,7 @@ import { HOMEOWNER_SESSION_MINUTES } from '../sign-in-provider';
  *   session the screen was mounted for is current (D-5). The worker reads the same records to build
  *   its offline fallback (`sw-script.ts`, D-7) and never writes one.
  * - **How long:** until sign-out, a person change, the session's end, a 403 or 404 on that home, the
- *   home leaving the person's list, a new build's activation, or `keepUntil` (the confirmed time
+ *   home leaving the person's list, a new build's activation, the ops switch-off, or `keepUntil` (the confirmed time
  *   plus 7 days, never longer than a session can last), whichever comes first (D-4).
  *   `KEEP_AT_MOST_MS` is OD-HO-019-01 option B, adopted provisionally on 2026-12-01 under the
  *   owner's standing instruction (FD-14 F-4 stays the founder's to confirm).
@@ -306,6 +306,11 @@ export interface KeptReads {
 }
 
 export interface KeptReadsOptions {
+  /**
+   * `SERVICE_WORKER_ENABLED`. False (the ops fallback): nothing is kept or shown, and what an earlier
+   * build kept is deleted when the app loads (plan D-4, amended 2026-12-28).
+   */
+  readonly enabled: boolean;
   readonly caches: CacheStorageLike | undefined;
   readonly origin: string;
   readonly now?: () => number;
@@ -367,8 +372,11 @@ export function createKeptReads(options: KeptReadsOptions): KeptReads {
     for (const kind of KEPT_KINDS) await quietly(() => cache.delete(url(kind, propertyId)));
   }
 
+  if (!options.enabled) void clearAll();
+
   return Object.freeze({
     async keep(page: KeptPage, owner: string, stillCurrent: () => boolean) {
+      if (!options.enabled) return;
       const before = clears;
       if (!stillCurrent() || !OWNER.test(owner) || !isKind(page.kind) || !isUuid(page.propertyId)) {
         return;
@@ -397,6 +405,7 @@ export function createKeptReads(options: KeptReadsOptions): KeptReads {
       }
     },
     async read(kind: KeptKind, propertyId: string, owner: string) {
+      if (!options.enabled) return undefined;
       if (caches === undefined || !(await caches.has(KEPT_CACHE).catch(() => false))) {
         return undefined;
       }
