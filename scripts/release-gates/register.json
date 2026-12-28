@@ -451,10 +451,6 @@
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by counsel (OD-W2-07).`;"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/capture-requirements.ts",
           "text": "release_status: 'NOT_FOR_RELEASE' as const,"
         },
         {
@@ -486,10 +482,6 @@
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by ${decision}.`;"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/intake-questions.ts",
           "text": "release_status: 'NOT_FOR_RELEASE' as const,"
         },
         {
@@ -511,6 +503,10 @@
           "text": "'assertReleaseIntakeQuestions: the intake question set is marked not for release (OD-W2-03, OD-W2-04)',"
         },
         {
+          "file": "domains/diagnosis-ai/src/domain/value-objects/placeholder-mark.ts",
+          "text": "export const PLACEHOLDER_MARK = '(Placeholder)';"
+        },
+        {
           "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
           "text": "export type ResultReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';",
           "support": true
@@ -518,10 +514,6 @@
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
           "text": "const PLACEHOLDER_SET_ID = 'result-placeholder-not-for-release';"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-04, OD-W2-07).`;"
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/result-wording.ts",
@@ -553,10 +545,6 @@
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
           "text": "const PLACEHOLDER_SET_ID = 'status-placeholder-not-for-release';"
-        },
-        {
-          "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
-          "text": "`PLACEHOLDER (not for release): ${what}. The real wording is supplied by the founder and counsel (OD-W2-05, OD-W2-07).`;"
         },
         {
           "file": "domains/diagnosis-ai/src/domain/value-objects/status-wording.ts",
@@ -855,6 +843,10 @@
           "text": "version: 'placeholder-1-not-for-release',"
         },
         {
+          "file": "apps/homeowner/src/components/placeholder.tsx",
+          "text": "export const PLACEHOLDER = '(Placeholder)';"
+        },
+        {
           "file": "apps/homeowner/src/app/onboarding/terms/page.tsx",
           "text": "{TERMS_DRAFT} <Placeholder status=\"not-for-release\" />"
         },
@@ -1014,6 +1006,10 @@
         {
           "file": "apps/technician/src/components/scope.tsx",
           "text": "<NotForRelease testId=\"scope-confirm-not-for-release\" />"
+        },
+        {
+          "file": "apps/technician/src/lib/price-entry.ts",
+          "text": "placeholder ? ' (Placeholder)' : ''"
         },
         {
           "file": "apps/technician/src/lib/price-entry.ts",
@@ -1293,6 +1289,20 @@
           "file": "domains/service-execution/src/contracts/application.ts",
           "text": "export { PENDING_TRANSITION_SINK, UNCONFIGURED, UNCONFIGURED_CLOSE_REASONS };",
           "support": true
+        }
+      ]
+    },
+    {
+      "id": "RG-36",
+      "class": "gate",
+      "title": "An answer to a safety question has no effect",
+      "who": "Engineering; owner and counsel (which answers stop a case, OD-W2-04)",
+      "stage": "unpaid beta and paid pilot",
+      "why": "Gap G-HO-004-1, checklist line Z-97. The safety check is told how many answers there are, never what they say; nobody is alerted and the reviewer does not see them. The check watches the line that counts them. Whoever builds the effect updates this entry by hand and checks all three halves of the gap.",
+      "code": [
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/case-commands.ts",
+          "text": "intakeAnswerCount: aggregate.intakeAnswers.length,"
         }
       ]
     },

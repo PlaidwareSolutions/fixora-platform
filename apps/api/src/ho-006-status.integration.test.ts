@@ -111,7 +111,12 @@ describe('FIX-HO-006: the status and the open cases over HTTP', () => {
       ].sort(),
     );
     expect(answer.data).toMatchObject({ step: 'STOPPED', stuck: false, turnaround_notice: null });
-    expect(String(answer.data.safety_notice)).toMatch(/^PLACEHOLDER \(not for release\)/);
+    // the step's sentence carries the draft mark, so the notice beside it does not repeat it
+    expect(String(answer.data.safety_notice)).toMatch(
+      /^We cannot continue an online assessment for this problem\./,
+    );
+    expect(String(answer.data.safety_notice)).not.toContain('(Placeholder)');
+    expect((answer.data.notice as { text: string }).text).toMatch(/ \(Placeholder\)$/);
     // the household's own answers, the policy name and the reasons are not in it
     expect(JSON.stringify(answer.data)).not.toMatch(/diagnosis\.safety-check|TEST_REASON|reason/);
   });
@@ -176,7 +181,7 @@ describe('FIX-HO-006: the status and the open cases over HTTP', () => {
     ];
     const logged = JSON.stringify(a().sink.records);
     expect(logged.length).toBeGreaterThan(0);
-    for (const value of [ANSWER, 'PLACEHOLDER', ...wording.filter((w) => w !== '')]) {
+    for (const value of [ANSWER, '(Placeholder)', ...wording.filter((w) => w !== '')]) {
       expect(logged, `a log line contains ${value.slice(0, 24)}`).not.toContain(value);
     }
     // the line for this read names the operation and the status, nothing about the case's state
@@ -190,9 +195,10 @@ describe('FIX-HO-006: the status and the open cases over HTTP', () => {
       sink: a().sink,
       level: 'debug',
     });
-    for (const value of [ANSWER, 'PLACEHOLDER']) probe.info('positive control', { detail: value });
+    for (const value of [ANSWER, '(Placeholder)'])
+      probe.info('positive control', { detail: value });
     const afterProbe = JSON.stringify(a().sink.records);
     expect(afterProbe).toContain(ANSWER);
-    expect(afterProbe).toContain('PLACEHOLDER');
+    expect(afterProbe).toContain('(Placeholder)');
   });
 });
