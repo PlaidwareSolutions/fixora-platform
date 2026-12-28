@@ -67,6 +67,7 @@ describe('FIX-COM-001: every repository method refuses a call outside a transact
     // G-COM-005-27: whether a provider's dispute names a charge (one)
     // G-COM-002-26: one question about a reported dispute instead of two (one less)
     // G-COM-002-31: a failure of a scheduled check counted, and set back (two)
+    // G-COM-002-23: what became of the reports about a refund, and the request a refund belongs to (two)
     expect(entries).toHaveLength(110);
   });
 
