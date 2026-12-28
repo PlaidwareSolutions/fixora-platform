@@ -9274,7 +9274,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         occurredAt: PROVIDER_TIME,
       });
     /** The refund's request is closed: Fixora stopped it unsent, or the provider said no. */
-    const tookNothing = async (s: Seeded, how: (typeof HOW)[number]): Promise<AskedRefund> => {
+    const tookNothing = async (
+      s: Seeded,
+      how: (typeof HOW)[number],
+      reference?: string,
+    ): Promise<AskedRefund> => {
       const asked = await askRefund(s);
       if (how === 'never sent') {
         const itemId = randomUUID();
@@ -9293,7 +9297,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       } else {
         fake.scripts.refund.script(
           how === 'declined'
-            ? refundAnswer('DECLINED')
+            ? refundAnswer('DECLINED', reference)
             : scriptedFailure(PROVIDER_REJECTED, 'refund'),
         );
         await app.providerCalls.advance({ operationId: asked.operationId, read: false });
@@ -9353,13 +9357,13 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         (refund) => refund.id === refundId,
       );
     /** A person looked at everything that is open about the payment, and closed it. */
-    const lookedAt = async (s: Seeded) => {
+    const lookedAt = async (s: Seeded, by = OTHER_STAFF) => {
       for (const item of (await app.queries.getPaymentAsStaff(s.payout.paymentId))
         .reconciliation_items) {
         if (item.status !== 'OPEN') continue;
         await inTx((tx) =>
           app.commands.resolveReconciliationItem(tx, {
-            actor: person(STAFF),
+            actor: person(by),
             paymentId: s.payout.paymentId,
             reconciliationItemId: item.id,
             reason: 'nothing was paid',
@@ -9427,6 +9431,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       await evaluate(s.payout.id);
       return { s, refund, asked: followUpOf(await release(s.payout.id)) };
     };
+    const SECOND_PERSON = { details: { precondition: 'SECOND_PERSON_NEEDED' } };
     const NOT_SENT = { reconciliationKind: 'PROVIDER_CALL_NOT_SENT' };
     const reasonsNow = async (s: Seeded) => (await evaluate(s.payout.id)).data.eligibility?.reasons;
     const payoutCalls = () => fake.scripts.createPayout.callCount;
@@ -9513,7 +9518,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
         ['no answer', 'BUSY', []],
       ] as const)('%s', async (name, shown, reasons) => {
         const s = await charged();
-        const refund = await tookNothing(s, 'declined');
+        const refund = await tookNothing(s, 'declined', 're_read');
         await lookedAt(s);
         await readRefund(s, refund, shown);
         expect(await reasonsNow(s)).toEqual(reasons);
@@ -9530,12 +9535,89 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           return;
         }
         // a person who closes the alert says that somebody looked, not that nothing was paid. The
-        // alert about a refund shown as paid cannot be closed: it is recorded instead
-        await lookedAt(s);
+        // alert about a refund shown as paid cannot be closed: it is recorded instead. Nor can the
+        // one about a refund still pending, until the record is clear
+        const pending = name === 'still pending';
+        if (pending) await expect(lookedAt(s)).rejects.toThrow();
+        else await lookedAt(s);
         expect(await reasonsNow(s)).toEqual(reasons);
         // a newer read that shows it as not paid ends the doubt
         await readRefund(s, refund, shows('DECLINED', 're_read'));
+        if (pending) await lookedAt(s);
         expect(await reasonsNow(s)).toEqual([]);
+        // whoever closed that alert does not also send the payout
+        await expect(release(s.payout.id, OTHER_STAFF)).rejects.toMatchObject(SECOND_PERSON);
+        await paidOnce(s);
+      });
+
+      test('paid for another amount, and then another refund shown as not paid: refused', async () => {
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        await lookedAt(s);
+        await readRefund(s, refund, shows('SUCCEEDED', 're_a', 400n));
+        await lookedAt(s);
+        await readRefund(s, refund, shows('DECLINED', 're_b'));
+        await lookedAt(s);
+        expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+      });
+    });
+
+    /** Closes every open alert about a refund that matches no payment. */
+    const closeUnmatched = async (by: string) => {
+      for (const { id, version } of await rows<{ id: string; version: number }>(
+        `SELECT id, version FROM commerce.reconciliation_items
+          WHERE kind = 'UNMATCHED_REFUND' AND status = 'OPEN'`,
+      )) {
+        await inTx((tx) =>
+          app.commands.resolveUnmatchedReconciliationItem(tx, {
+            actor: person(by),
+            reconciliationItemId: id,
+            reason: 'it belongs to another system',
+            expectedVersion: version,
+          }),
+        );
+      }
+    };
+
+    describe('whoever closed an alert about a refund that matches no payment', () => {
+      test('does not release the payout it held; another person does', async () => {
+        const s = await charged();
+        const refund = await tookNothing(s, 'declined');
+        await lookedAt(s);
+        await reported(refund, { named: false });
+        await sweepReports();
+        await closeUnmatched(OTHER_STAFF);
+        expect(await reasonsNow(s)).toEqual([]);
+        await expect(release(s.payout.id, OTHER_STAFF)).rejects.toMatchObject(SECOND_PERSON);
+        await paidOnce(s);
+      });
+
+      test('after releasing it: the payout is not sent', async () => {
+        const { s, refund, asked } = await releasedAfter('declined');
+        await reported(refund, { named: false });
+        await sweepReports();
+        await closeUnmatched(STAFF);
+        const before = payoutCalls();
+        expect(await app.payoutCalls.advance(asked)).toMatchObject(NOT_SENT);
+        expect(payoutCalls()).toBe(before);
+        expect((await payoutNow(s.payout.id)).state).not.toBe('PAID');
+      });
+
+      test('releases a payout it never held: no refund, or one asked for later', async () => {
+        const none = await charged();
+        const refund = await tookNothing(await charged(), 'declined');
+        await reported(refund, { named: false });
+        await sweepReports();
+        await closeUnmatched(STAFF);
+        await evaluate(none.payout.id);
+        await paidOnce(none);
+        const later = await charged();
+        const closedAt = world.now;
+        world.now = new Date(closedAt.getTime() + 60_000);
+        await tookNothing(later, 'declined');
+        await lookedAt(later);
+        await evaluate(later.payout.id);
+        await paidOnce(later);
       });
     });
 
@@ -9555,19 +9637,7 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
       await tookNothing(s2, 'declined');
       await lookedAt(s2);
       expect(await reasonsNow(s2)).toEqual(['REFUND_RECORDED']);
-      for (const { id, version } of await rows<{ id: string; version: number }>(
-        `SELECT id, version FROM commerce.reconciliation_items
-          WHERE kind = 'UNMATCHED_REFUND' AND status = 'OPEN'`,
-      )) {
-        await inTx((tx) =>
-          app.commands.resolveUnmatchedReconciliationItem(tx, {
-            actor: person(STAFF),
-            reconciliationItemId: id,
-            reason: 'it belongs to another system',
-            expectedVersion: version,
-          }),
-        );
-      }
+      await closeUnmatched(STAFF);
       expect(await reasonsNow(s)).toEqual([]);
       expect(await reasonsNow(s2)).toEqual([]);
     });
@@ -9623,6 +9693,11 @@ describe('FIX-COM-002 Part 3: payout evaluation and person-initiated release', (
           await lookedAt(s);
           expect((await refundOf(s, refund))?.status).toBe('REQUESTED');
           expect(await reasonsNow(s)).toEqual(['REFUND_RECORDED']);
+          // a person asks for the provider's record of that very refund, and it shows it as not paid.
+          // Of one sent twice it says nothing about the other try
+          await readRefund(s, refund, shows('DECLINED', reference));
+          await lookedAt(s);
+          expect(await reasonsNow(s)).toEqual(how === 'unnamed' ? [] : ['REFUND_RECORDED']);
         }
       });
 

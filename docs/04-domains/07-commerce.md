@@ -1078,9 +1078,10 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/G-COM-005-28-plan.md`. No state, arrow, event, permission or table changes.
 
 - **The release rule (`REFUND_RECORDED`)** counts only a refund that took money or may still take it. A refund is left out when its request is closed, a person closed every item about it, it provably paid nothing, and neither a report nor the provider's record says otherwise.
-- **Provably paid nothing** means: never sent; or declined or refused in the provider's own answer to its only try; or accepted by the provider and then reported as failed under the same reference.
+- **Provably paid nothing** means: never sent; or declined or refused in the provider's own answer to its only try; or accepted by the provider and then shown as failed under the same reference, by a report or by the provider's record when a person asked. Once an answer about the refund was in conflict, a newer read counts only when it names the refund that the call itself named.
 - **Every other refund still refuses:** one that was paid in part or in full (OD-W6-06), that waits, is unclear, could not be reached or was sent more than once. So does a report of a paid refund that Fixora cannot join to any request, until a person has dealt with it.
 - **Asked at the evaluation, the release, the retry, "send again", "start again", just before the send, and once more in the claim** under the payment's lock. A report, a read or a new refund that comes first stops the payout.
+- **A second person (`SECOND_PERSON_NEEDED`).** Whoever closed an item that held the payout because of a refund may not release, retry, repeat or start it again: a `PROVIDER_ANSWER_CONFLICT` or `CONFIRMATION_REQUIRED` item about a refund of the payment, or an `UNMATCHED_REFUND` item closed after a refund of the payment was asked for. Asked again just before the send, as for a dispute's item.
 - **The refund's own record does not change.** A refund that was sent is never withdrawn (owner decision of 2026-12-24).
 
 # Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)

@@ -8,8 +8,24 @@ import {
 
 import type { Payment, ProviderCallIntent, Refund } from '../../domain/aggregates/model.js';
 import { tookNothing } from './capture-attempts.js';
-import { wasRefundReported } from './refund-attempts.js';
+import { referencesOfCall, wasRefundReported } from './refund-attempts.js';
 import type { CommerceRuntime } from './runtime.js';
+
+/**
+ * Whether this person closed an item that held the payout because of a dispute (G-COM-005-4) or of a
+ * refund (G-COM-005-28) of the payment. Closing one can let the payout go, so another person sends it.
+ */
+export async function closedItemHoldingPayout(
+  runtime: Pick<CommerceRuntime, 'reconciliation'>,
+  tx: Transaction,
+  paymentId: string,
+  userId: string,
+): Promise<boolean> {
+  return (
+    (await runtime.reconciliation.closedDisputeItem(tx, paymentId, userId)) ||
+    (await runtime.reconciliation.closedRefundItem(tx, paymentId, userId))
+  );
+}
 
 type Records = Pick<CommerceRuntime, 'payments' | 'intents' | 'providerEvents' | 'reconciliation'>;
 
@@ -58,21 +74,23 @@ async function provablyUnpaid(
   if ((await readPaymentCallStanding(tx, operationId)) === undefined) return true;
   if (!(await endedUnpaid(runtime, tx, intent))) return false;
   if ((await closedCallLastShown(tx, operationId)) === 'SUCCEEDED') return false;
-  // a read that showed it as paid for another amount or as still pending is kept as "nothing", and an
-  // item told a person; only a newer read that shows it as not paid says otherwise
-  if (
-    (await latestClosedCallRead(tx, operationId))?.finding === 'NOTHING' &&
-    items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')
-  ) {
-    return false;
+  // a read that showed it as paid for another amount, or that nobody could read, is kept as "nothing",
+  // and an item told a person. Only a newer read that shows it as not paid says otherwise, and only
+  // about the refund the call itself named: which one the older read showed is not kept
+  const read = await latestClosedCallRead(tx, operationId);
+  if (read !== undefined && items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) {
+    const shown = read.fact?.providerReference ?? null;
+    if (read.finding !== 'DECLINED' || shown === null) return false;
+    if (!(await referencesOfCall(tx, operationId)).includes(shown)) return false;
   }
   return !(await runtime.providerEvents.hasUnplacedRefundReport(tx, provider));
 }
 
 /**
  * Whether the only try of a refund ended without paying: the provider declined or refused it in its own
- * answer, or it accepted the refund, named it, and later reported that very refund as failed. A report
- * about another refund, or one that names none, is no proof.
+ * answer; or it accepted the refund, named it, and later said that this very refund had failed, in a
+ * report or in its record when a person asked. A report about another refund, or one that names none,
+ * is no proof; a person can then ask for the provider's record.
  */
 async function endedUnpaid(
   runtime: Records,
@@ -86,5 +104,9 @@ async function endedUnpaid(
   const accepted = await readPaymentCall(tx, operationId);
   if (accepted?.status !== 'PENDING') return false;
   const declined = await runtime.providerEvents.reportedDeclineReferences(tx, operationId);
-  return declined.includes(accepted.providerReference);
+  if (declined.includes(accepted.providerReference)) return true;
+  const read = await latestClosedCallRead(tx, operationId);
+  return (
+    read?.finding === 'DECLINED' && read.fact?.providerReference === accepted.providerReference
+  );
 }

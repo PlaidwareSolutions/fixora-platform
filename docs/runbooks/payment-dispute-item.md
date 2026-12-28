@@ -183,18 +183,18 @@ If the page says no, it says why in words. The codes below are the server's:
 
 ## An item that names no payment (`UNMATCHED_...`)
 
-The provider reported something that Fixora cannot match to a payment (G-COM-004-9). Nothing at Fixora has changed because of it.
+The provider reported something that Fixora cannot match to a payment (G-COM-004-9). No payment at Fixora has changed because of it. An open `UNMATCHED_REFUND` item does hold payouts: those of every payment with a refund that took nothing, because the report may be about one of them.
 
 | Item kind | What it usually means |
 | --- | --- |
-| `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard |
+| `UNMATCHED_REFUND` | Somebody refunded a customer on the provider's own dashboard. **It can be one of our own payments:** find the charge first |
 | `UNMATCHED_DISPUTE` | A bank dispute that names no charge, or a charge Fixora has not recorded |
 | `UNMATCHED_CAPTURE`, `UNMATCHED_AUTHORIZATION` | A charge or a card hold that Fixora did not ask for, or one reported without Fixora's own id |
 | `UNMATCHED_PAYOUT` | A payout to a contractor that matches none of ours, or money that went back from a contractor's bank (below) |
 
 1. Look at the provider's dashboard around the time of the item. The item does not say which record it is about. If you cannot find it, ask the commerce lead.
 2. **For a dispute, find out which job it belongs to before anybody releases that contractor's payout.** Fixora does not stop a payout for a dispute it cannot match, so the payout's page warns you from the moment it is reported until its item is closed or a payment gets the dispute, on every payout that can still be sent. The warning does not stop you: look at the dispute first.
-3. Close the item on the page **Payments** in Operations (`/ops/payments`), under "Reports that match no payment", and write in the reason what you found. Only a person with the permission `payment.reconcile` sees the button. There is no page of a payment to go to (the command is `ResolveUnmatchedReconciliationItem`). Closing it changes no payment and releases no payout. It does count for the two-person rule: if the dispute turns out to belong to a payment, you can neither release nor retry that payout.
+3. Close the item on the page **Payments** in Operations (`/ops/payments`), under "Reports that match no payment", and write in the reason what you found. Only a person with the permission `payment.reconcile` sees the button. There is no page of a payment to go to (the command is `ResolveUnmatchedReconciliationItem`). Closing it changes no payment and sends no payout. **But closing an `UNMATCHED_REFUND` item can free a payout it held.** So never close it as harmless when the refund is about one of our own payments: leave it open and tell the commerce lead. Closing also counts for the two-person rule: whoever closed the item about a refund cannot release, retry, repeat or start again a payout it held, and whoever closed one about a dispute that turns out to belong to a payment cannot do so for that payment (`SECOND_PERSON_NEEDED`).
 
 If the provider reports something new about the same record later, you get a new item.
 
