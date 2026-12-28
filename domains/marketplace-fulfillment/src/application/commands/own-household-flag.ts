@@ -16,8 +16,10 @@ const SCOPE = 'own-household';
  * command that found it is refused and rolls back, so this commits on its own, on the pool the
  * composition names for it (never the pool of the open request transaction, ADR-0011 P1).
  *
- * Once for each assignment, however often the technician tries. The list reads the flag only while that
- * assignment is live, so a takeover or a new assignment ends it. A failure is logged and changes
+ * Once for each assignment, however often the technician tries. The dispatch reads count the flag only
+ * while that assignment is live, so a takeover or a new assignment ends it, also one that commits while
+ * this is being written. No lock is taken here: the refused command's own transaction is still open and
+ * waits for this one, which the database could not see as a deadlock. A failure is logged and changes
  * nothing for the caller: the command is refused either way, and the next refusal writes the flag.
  */
 export async function flagOwnHousehold(

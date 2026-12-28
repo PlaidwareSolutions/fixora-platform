@@ -15,6 +15,7 @@ export {
   FINDING_SOURCE_TYPES,
   SCOPE_CHANGE_STATUSES,
   WORK_ORDER_STATES,
+  WORK_STARTS,
 } from '../domain/value-objects/vocabulary.js';
 export type {
   EvidenceKind,
@@ -22,6 +23,7 @@ export type {
   FindingSourceType,
   ScopeChangeStatus,
   WorkOrderState,
+  WorkStart,
 } from '../domain/value-objects/vocabulary.js';
 export type {
   CompletionEvidenceDto,

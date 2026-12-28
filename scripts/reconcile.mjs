@@ -353,12 +353,13 @@ export function sync(root, options = {}) {
   return { changed: text !== before, base: metrics.base.sha, done: metrics.totals.done };
 }
 
-function tryGitShow(root, spec) {
+export function tryGitShow(root, spec) {
   try {
     return execFileSync('git', ['show', spec], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 64 * 1024 * 1024, // the report nears Node's 1 MiB, where it would read as absent
     });
   } catch {
     return null;
