@@ -57,6 +57,11 @@ export function pickerItems(properties: readonly PropertyResponse[]): readonly P
   }));
 }
 
+/** The homes a new diagnosis can be about: the server refuses one for an archived home. */
+export function openHomes(properties: readonly PropertyResponse[]): readonly PropertyResponse[] {
+  return properties.filter((property) => property.status !== 'ARCHIVED');
+}
+
 export type DashboardChoice =
   | { readonly kind: 'empty' }
   | { readonly kind: 'twin'; readonly propertyId: string }

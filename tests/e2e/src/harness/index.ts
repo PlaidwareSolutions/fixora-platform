@@ -108,6 +108,7 @@ export {
   runEngagementJob,
   setEngagementConsumers,
 } from './engagement-fixtures.js';
+export { deliverNotice, switchNoticesOn } from './notices.js';
 export type { NoticeRow } from './engagement-fixtures.js';
 export { runHomeRedeliveries, setHomeConsumers } from './home-learning-fixtures.js';
 export {

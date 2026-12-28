@@ -412,7 +412,7 @@ test('AC-07: every focused control of the flow is operated from the keyboard (st
   await expect(page.getByRole('heading', { name: 'Safety questions' })).toBeVisible();
 
   // safety: arrow keys choose within a group, Tab moves between groups and to the button
-  const groups = page.getByRole('group');
+  const groups = page.getByRole('group').filter({ has: page.getByRole('radio') });
   await groups.nth(0).getByRole('radio').first().focus();
   await key('ArrowDown');
   await key('Tab');
@@ -428,4 +428,34 @@ test('AC-07: every focused control of the flow is operated from the keyboard (st
   await onward.focus();
   await key('Enter');
   await expect(page).toHaveURL(/\/diagnose\/capture\?case=/);
+});
+
+test('an archived home is not offered for a new diagnosis, not even by its own link', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, householdId, propertyId } = await setup(signInAs);
+  const archived = await createPropertyFor(principal, householdId);
+  // the server archives a home only by a staff operation: its list is answered with one marked so
+  await page.route(`${API_ORIGIN}/api/v1/properties*`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      data: { properties: { property_id: string; status: string }[] };
+    };
+    body.data.properties = body.data.properties
+      .map((one) => (one.property_id === archived ? { ...one, status: 'ARCHIVED' } : one))
+      // the archived home is the first of the list
+      .sort((one) => (one.property_id === archived ? -1 : 1));
+    return route.fulfill({ response, json: body });
+  });
+  for (const path of ['/diagnose', `/diagnose?property=${archived}`]) {
+    await page.goto(path);
+    const homes = page.getByRole('radio');
+    await expect(homes, path).toHaveCount(1);
+    await expect(homes, path).toHaveValue(propertyId);
+    await expect(homes, path).toBeChecked();
+  }
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page).toHaveURL(/\/diagnose\/intake\?case=[0-9a-f-]{36}$/);
 });

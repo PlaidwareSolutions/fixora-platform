@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   API_ORIGIN,
   STORAGE_ORIGIN,
+  WEB_ORIGIN,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -14,6 +15,7 @@ import {
   storedObjects,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 import type { TestPrincipal } from '../harness/index.js';
 
 /**
@@ -262,6 +264,36 @@ test('AC-01: declining stops with the server sentence and grants nothing; withdr
     purpose: 'diagnostic_original',
   });
   expect(again.body.error?.code).toBe('DIAGNOSIS_MEDIA_CONSENT_REQUIRED');
+});
+
+test('a refused step of a case that is open is said as it is, with the way back to it', async ({
+  page,
+  signInAs,
+}) => {
+  const principal = await signInAs('homeowner');
+  const caseId = await newCase(principal);
+  await page.route(/\/me\/consents\/[^/]+\/grant$/, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({
+          status: 403,
+          headers: {
+            'access-control-allow-origin': WEB_ORIGIN,
+            'access-control-expose-headers': 'x-correlation-id',
+            'x-correlation-id': route.request().headers()['x-correlation-id'] ?? 'c',
+          },
+          json: {
+            error: { code: 'AUTHORIZATION_DENIED', message: 'x', retryable: false, details: {} },
+          },
+        })
+      : route.fallback(),
+  );
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByRole('checkbox').first().check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('main [data-state="forbidden"]')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Start a diagnosis first' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
 });
 
 test('a reload keeps the place: consent and the people confirmation come from the server', async ({
@@ -613,4 +645,16 @@ test('N-1: the way in from the intake is a hard navigation, so the camera opens 
   await page.getByRole('button', { name: 'Open the camera' }).click();
   await expect(page.getByTestId('viewfinder')).toBeVisible();
   await expect(page.getByTestId('camera-denied')).toHaveCount(0);
+});
+
+test('text at 200% on the smallest phone: adding photos fits, the guidance list included', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByTestId('guidance')).toBeVisible();
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await expect(received(page)).toHaveCount(1);
+  expect(await largeTextProblems(page)).toEqual([]);
 });
