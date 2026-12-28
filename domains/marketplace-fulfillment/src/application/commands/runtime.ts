@@ -1,5 +1,5 @@
 import type { AuditEventInput } from '@fixora/platform-audit';
-import type { Transaction } from '@fixora/platform-database';
+import type { Database, Transaction } from '@fixora/platform-database';
 import { AppError, isAppError } from '@fixora/platform-errors';
 import {
   SYSTEM_ACTORS,
@@ -105,6 +105,8 @@ export interface FulfillmentRuntime {
   /** G-FUL-002-1: who has a tie to a job; absent: nobody is shown to be independent. */
   readonly jobParties?: JobPartiesPort | undefined;
   readonly transitions: TransitionSink;
+  /** Where a refusal that rolls back leaves its one record (`own-household-flag.ts`): never the request pool. */
+  readonly refusals: Pick<Database, 'transaction'> | undefined;
   readonly systemActors: SystemActorRegistry | undefined;
   readonly logger: Logger;
   readonly counter: Counter;

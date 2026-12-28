@@ -231,6 +231,7 @@ describe('FIX-ID-007: the Supply facade confirms an organization', () => {
     expect(await facade.technicianMatchingFacts(technician.id, area)).toMatchObject({
       technicianId: technician.id,
       contractorId: technician.contractorId,
+      userId: technician.userId,
       coverage: 'POSTAL_CODE',
     });
     expect(

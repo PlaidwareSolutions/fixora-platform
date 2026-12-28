@@ -87,6 +87,8 @@ export interface WorldOptions {
   readonly database?: Pick<Database, 'transaction'>;
   /** G-FUL-002-1: an app that nobody told who has a tie to a job. */
   readonly noParties?: boolean;
+  /** Where a refused new visit is told to staff; the world's database by default, `null` for none. */
+  readonly refusalDatabase?: Pick<Database, 'transaction'> | null;
   /** FIX-TECH-020: the zone port of this app (absent: every zone is unknown). */
   readonly regionTimeZones?: RegionTimeZonePort;
 }
@@ -229,6 +231,9 @@ export function createWorld(env: {
     const app = composeFulfillmentApplication({
       logger,
       database: options.database ?? env.db(),
+      ...(options.refusalDatabase === null
+        ? {}
+        : { refusalDatabase: options.refusalDatabase ?? env.db() }),
       policy: port,
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool }),
       technicians: {

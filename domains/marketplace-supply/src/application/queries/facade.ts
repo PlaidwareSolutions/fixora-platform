@@ -69,6 +69,8 @@ export interface TradeCandidates {
 export interface TechnicianMatchingFacts {
   readonly technicianId: string;
   readonly contractorId: string;
+  /** The technician's own user, `null` while they are invited and have none. */
+  readonly userId: string | null;
   readonly skillIds: readonly string[];
   readonly availability: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
   readonly coverage: AreaCoverage;
@@ -187,6 +189,7 @@ export function createMarketplaceSupplyFacade(options: {
         return Object.freeze({
           technicianId: technician.id,
           contractorId: technician.contractorId,
+          userId: technician.userId,
           skillIds: aggregate.skillIds,
           availability: Object.freeze(
             aggregate.availability.map((w) =>
