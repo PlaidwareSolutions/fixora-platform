@@ -10,11 +10,42 @@ import { type IdentityApi, type Principal, startIdentityApi } from './test-suppo
 /**
  * The log line of a refused request names the fields the contract knows and only counts the ones the
  * caller made up: a name is text a caller chose, like a value. The answer to the caller is unchanged.
- * Every operation of the contract is called, so an operation added later is held to it as well.
+ * Every operation of the contract is called with path values of their own format, so an operation
+ * added later is held to it as well. One that refuses for another reason first is not reached.
  */
 const NAME = `madeup${randomUUID().replaceAll('-', '')}`;
 
 type Line = Readonly<Record<string, unknown>>;
+
+const at = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? (value as Line)[key] : undefined;
+
+/** A value the path parameter takes; a format this does not know fails the test, not the search. */
+function pathValue(document: unknown, path: string, method: string, name: string): string {
+  const resolve = (value: unknown): unknown => {
+    const ref = at(value, '$ref');
+    return typeof ref === 'string'
+      ? resolve(ref.slice(2).split('/').reduce<unknown>(at, document))
+      : value;
+  };
+  const item = at(at(document, 'paths'), path);
+  const parameter = [at(item, 'parameters'), at(at(item, method.toLowerCase()), 'parameters')]
+    .flatMap((list) => (Array.isArray(list) ? (list as readonly unknown[]) : []))
+    .map(resolve)
+    .find((each) => at(each, 'in') === 'path' && at(each, 'name') === name);
+  const schema = resolve(at(parameter, 'schema'));
+  const choices = at(schema, 'enum');
+  if (Array.isArray(choices)) return String(choices[0]);
+  if (at(schema, 'format') === 'uuid') return randomUUID();
+  const pattern = at(schema, 'pattern');
+  const word = ['SOME_NAME', 'some_name'].find(
+    (each) => typeof pattern !== 'string' || new RegExp(pattern, 'u').test(each),
+  );
+  if (at(schema, 'type') !== 'string' || word === undefined) {
+    throw new Error(`no value for the path parameter ${name} of ${path}`);
+  }
+  return word;
+}
 
 describe('the log line of a refused request', () => {
   let api: IdentityApi | undefined;
@@ -71,7 +102,9 @@ describe('the log line of a refused request', () => {
     a().sink.clear();
     const refused = new Set<string>();
     for (const operation of a().contract.operations) {
-      const path = operation.path.replace(/\{[^}]+\}/g, () => randomUUID());
+      const path = operation.path.replace(/\{([^}]+)\}/g, (_, name: string) =>
+        pathValue(a().contract.document, operation.path, operation.method, name),
+      );
       const answer = await send(operation.method, `${path}?${NAME}=1`, {
         expected_version: 1,
         [NAME]: 1,
@@ -106,6 +139,20 @@ describe('the log line of a refused request', () => {
       },
       logged: { fields: [], unknown_fields: 2 },
     },
+    {
+      what: 'a rebuild of a projection',
+      method: 'POST',
+      path: '/manage/analytics/projections/SOME_NAME/rebuild',
+      body: { expected_version: 1, reason: 'again' },
+      logged: { fields: [], unknown_fields: 2 },
+    },
+    {
+      what: 'a new version of a metric',
+      method: 'POST',
+      path: '/manage/analytics/metrics/SAFETY_ESCALATIONS/versions',
+      body: {},
+      logged: { fields: [], unknown_fields: 2 },
+    },
   ])('$what; the caller is still told each of them', async ({ method, path, body, logged }) => {
     a().sink.clear();
     const answer = await send(method, `/api/v1${path}`, { ...body, [NAME]: 1, [`${NAME}b`]: 2 });
@@ -120,6 +167,16 @@ describe('the log line of a refused request', () => {
     const answer = await send('GET', `/api/v1/manage/ai-cost?${NAME}=1&month=2026-12`, undefined);
     expect(answer.status).toBe(400);
     expect(answer.text).toContain(NAME);
+    expect(detailsLogged()).toMatchObject({ unknown_fields: 1 });
+
+    // different names are counted, not how often one was sent
+    a().sink.clear();
+    const repeated = await send(
+      'GET',
+      `/api/v1/manage/ai-cost?${NAME}=1&${NAME}=2&month=2026-12`,
+      undefined,
+    );
+    expect(repeated.status).toBe(400);
     expect(detailsLogged()).toMatchObject({ unknown_fields: 1 });
   });
 });
