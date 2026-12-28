@@ -50,7 +50,7 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 | 1. Authentication and authorization proven | `shell.spec.ts`, `second-factor.spec.ts` (AC-05, AC-08, AC-09, D16), `session-transport.spec.ts` (AC-11, AC-12, D-8), `entry-rule.spec.ts`, the refused state of every page with a key of its own (`baseline.spec.ts`), `access.test.ts`; on the server `staff-routes.test.ts`, `authorization-matrix.integration.test.ts`, `ops-review-chain.integration.test.ts` | The FIX-SEC-005 live proof |
 | 2. Core navigation stable | `shell.spec.ts` (`/` reaches the gate, a reload restores the session), `access.test.ts` (navigation by permission), every page opened by its own address and an unknown address (`baseline.spec.ts`) | |
 | 3. Critical journeys end to end against Staging | The journeys on stubs: every screen spec | All of it: run against Staging |
-| 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each read it makes on opening refused on its own (the technician page makes seven further reads: it asks for the blocks and for the override history twice, for the technician and for the company), empty and offline, where it has the state; a page that cannot be drawn. Not tested: the home's AI review count refused (G-OPSW-015-5). The live streams and the reads made on request (search, audit trail, evidence) are in their own specs | |
+| 4. Loading, error and empty states | `baseline.spec.ts`: each page loading, with each read it makes on opening refused on its own (the technician page makes seven further reads: it asks for the blocks and for the override history twice, for the technician and for the company), empty and offline, where it has the state; a page that cannot be drawn. The home's AI review count refused: `review-count.spec.ts` (section 9). The live streams and the reads made on request (search, audit trail, evidence) are in their own specs | |
 | 5. Audit-relevant actions reach backend audit | The server's tests of the audit rows: `audit-inventory.test.ts` and `case-commands.integration.test.ts` (operations), `reviewer-result.integration.test.ts` and `safety-close.integration.test.ts` (diagnosis); `audit-history.spec.ts` shows the trail | Seen in the Staging audit history |
 | 6. Correlation ids in client and server telemetry | `baseline.spec.ts`: each refused read of item 4 shows as its support reference the correlation id of its one report (D-6); `api-client.integration.test.ts` AC-02 (the server keeps the id the client sends) | Seen in Staging logs |
 | 7. Accessibility passes the agreed gates | `baseline.spec.ts`: axe, structure, keyboard and focus, 320 px, no motion, a reason in text for every field that marks itself invalid | The recorded keyboard and screen-reader pass |
@@ -62,7 +62,7 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 | No data outside the gate | `baseline.spec.ts` (every page signed out, and refused), `shell.spec.ts` | |
 | No secret or evidence link in storage, addresses or logs | `baseline.spec.ts` (every page), `review.spec.ts` and `credentials.spec.ts` (evidence links), `second-factor.spec.ts` AC-15, `search.spec.ts` AC-2, `source-scan.test.ts` | |
 | Hand-off FIX-OPSW-005 AC-04 | `review.spec.ts`: a video and an audio element play from the storage origin and are dropped at the expiry the server named. The bytes are a test sound, so no video codec is claimed | |
-| Hand-off FIX-OPSW-005 AC-18 | Not proven here: the not-approved code and scope refusals over HTTP need an API test composition other than the internal alpha one, which is server test work | Open (G-OPSW-015-2) |
+| Hand-off FIX-OPSW-005 AC-18 | On the server: `ops-review-not-approved.integration.test.ts` proves the not-approved code, scope and guidance refusals over HTTP, beside the chain in `ops-review-chain.integration.test.ts` (section 9) | |
 
 ## 4. Acceptance criteria to tests
 
@@ -75,10 +75,10 @@ All browser evidence runs against stubs in Chromium (rule R-1, G-MGMT-001-3). "P
 ## 5. Open decisions and gaps
 
 - **G-OPSW-015-1 (tier).** The requirement names tier HIGH and `/security-review`. This part was reviewed at tier HIGH with a security pass by hand, and the `/security-review` command was not run. The change that completes the requirement runs it, and it should read this diff too.
-- **G-OPSW-015-2 (AC-18).** See section 3. It belongs to the API's tests, not to this client.
+- **G-OPSW-015-2 (AC-18): fixed 2026-12-28 (section 9).** As raised: the not-approved refusals could not be reached over HTTP, because the API's test composition is the internal alpha one.
 - **G-OPSW-015-3 (page titles).** Every page has the title "Fixora operations" (WCAG 2.4.2 asks for a title that describes the page; axe accepts any title). A title for each page needs metadata on the server side of `src/app`, which the source rule of FIX-OPSW-001 (review M6) forbids today. Not changed here; the rule needs its own small decision.
 - **G-OPSW-015-4 (evidence reads).** A refused evidence read is shown with its reference and is not reported (F9). The rule that keeps the reporter out of the evidence components protects the signed links and stands.
-- **G-OPSW-015-5 (home count).** When the AI review count cannot be read, the home reports `review_count_load_failed` and leaves the count out without saying so. No test covers that refusal.
+- **G-OPSW-015-5 (home count): fixed 2026-12-28 (section 9).** As raised: when the AI review count could not be read, the home reported `review_count_load_failed` and left the count out without saying so. No test covered that refusal.
 - **G-OPSW-015-6 (focus after a conflict): fixed 2026-12-24 (section 8).** As raised: when an action panel's command is refused and the record is read again, the focus was lost.
 - **G-OPSW-015-8 (open): a person typing in another panel loses the cursor when the record is read again.** The panels are rebuilt, so the field they are in is replaced: what they typed is kept, but the focus falls to the page. It was so before section 8, which only makes sure that no button takes the focus instead.
 - **G-OPSW-015-7 (favicon): fixed 2026-12-24 (section 8).** As raised: the app had no icon, so full Chrome asked for `/favicon.ico` and logged a 404.
@@ -203,6 +203,34 @@ Second review of #775 (2026-12-24) corrected two points:
 | The dependencies: FIX-SEC-005, FIX-OPSW-006 and FIX-OPSW-007 are IN PROGRESS | theirs |
 | `/security-review` on the completing change (G-OPSW-015-1) | no |
 | A title for each page (G-OPSW-015-3): the source rule of FIX-OPSW-001 needs a small decision first | no |
-| The home's count that cannot be read, and its test (G-OPSW-015-5) | no |
 
-G-OPSW-015-2 belongs to the API's tests. G-OPSW-015-4 stands as decided.
+G-OPSW-015-2 and G-OPSW-015-5 are done (section 9). G-OPSW-015-4 stands as decided.
+
+## 9. The home's AI review count, and the approved lists over HTTP (2026-12-28)
+
+**G-OPSW-015-5.** The home reads two things. The count of open AI reviews comes from its own read and was the only one with the fault: refused, it left the tile without a number and without a word; refused on a later read, it showed the old number as if it were new. Now:
+
+- The tile says "Number not known", or "N open when last read". It never shows 0 or nothing in place of a number it does not have.
+- The number is read once with every read of the queues, so by the same interval and the same rules (not in a hidden tab, not offline), and the page's own "Last read" is true of it. A person who sees only the reviews has it read again by the same rules on its own.
+- Where "Last read" is not true of it, because it could not be read or was read at another moment, the number says when it was read.
+- A notice says what happened and why, gives the support reference and offers "Read the number again". Where a code is needed, it offers "Enter the code". Only the sentences are the alert: while reads keep failing the same way nothing in them changes, so a screen reader says them once. When the notice goes while the focus is in it, the focus moves to the number.
+- An answer without the list of reviews is a failed read; before, it threw and the page read for ever. The queues are guarded in the same way.
+- Every other count stays and stays usable.
+- **The other counts** (queues, "My cases", incidents) come from one read of their own. Its failure already shows an alert with a reference and keeps the last numbers with a notice, so nothing changed there.
+
+**G-OPSW-015-2.** The approved lists (A-29, A-30) apply only when the diagnosis composition runs as a release, and no test over HTTP did. The API's test support can now start it that way. `ops-review-not-approved.integration.test.ts` sends a code, a scope and a guidance reference that are not on the list through the real pipeline and the real `Authorizer`: each is refused by its own code, nothing is written, and the approved value is then accepted.
+
+**It cannot be switched on in a deployed environment.** No setting turns it on: it exists only as an argument of a function under `src/test-support`. `not-deployed.test.ts` reads the program the build compiles: it takes in no test file however an import is written, and no text in its code, comments apart, names that folder or a domain's `testing` entry (a path put together from pieces is not seen; the build leaves the folder out). The service starts from the build, and that the composition refuses to start in Production or with a database that is not on this machine.
+
+| Check | Result |
+| --- | --- |
+| The new tests of the home on the old screen | 5 of 5 fail, and the refused count in `baseline.spec.ts`; all pass on the new one |
+| The code and scope refusals with the old test composition | 2 of 3 fail (200 instead of 422) |
+| The new tests of the count's age, the missing list and the alert on the screen before the review | 7 of 11 fail on the old screen; 11 of 11 pass on the new one |
+| `main.ts` with `import(/* x */ "./test-support/...")`, or with that path in a variable | `not-deployed.test.ts` fails, both |
+| The refusal to run in Production or elsewhere removed | 4 of its 7 tests fail |
+| Full Operations browser suite | 596 of 596 |
+
+**FIX-OPSW-005 AC-18.** The independent reviewer (2026-12-28) kept the box open because "each refusal" was not covered: no API integration test named five of the codes. `ops-review-refusals.integration.test.ts` adds four of them (trade unknown, trades unreadable, a completed review, no file store) and three more that were missing (a state that has passed, a case and a review that do not exist). The fifth, `DIAGNOSIS_ANALYSIS_STALE`, is raised only by the worker's own command: no operation a reviewer can call raises it. With that, every other Diagnosis refusal the review screens name is proved over HTTP, as are the version conflict and a reused key. The box still stays open: the general refusals `DIAGNOSIS_WRITE_REJECTED` and `DIAGNOSIS_WRITE_CONFLICT` and the two sign-in refusals (second factor, recent sign-in) are not sent through these operations, and the criterion asks for one test where there are three files.
+
+**Review of 2026-12-28 at `071701d67` (changes required), settled:** the age of the count, the answer without the list, the alert and the search of the built modules, as described above.

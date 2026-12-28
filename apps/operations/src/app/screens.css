@@ -725,6 +725,11 @@ button.fit {
   border-top: 0;
 }
 
+/* the number and its time go under the link, whole, when there is no room beside it */
+.review-tile {
+  flex-wrap: wrap;
+}
+
 /* a small window with very large text: a label stands over its value, nothing is cut into letters */
 @media (max-width: 18rem) {
   .bench-facts .facts > div,
@@ -741,7 +746,6 @@ button.fit {
     float: none;
     max-width: none;
   }
-  .review-tile,
   .tile {
     flex-wrap: wrap;
   }
