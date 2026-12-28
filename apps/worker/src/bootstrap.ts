@@ -206,8 +206,8 @@ import {
 } from './retention.js';
 
 /**
- * The two sections of a person's copy that hold what they booked (FIX-PROD-005 plan section 17,
- * proposed). Service Execution does not know who booked a job, so it asks Marketplace Fulfillment here,
+ * The two sections of a person's copy that hold what they booked (FIX-PROD-005 plan section 17).
+ * Service Execution does not know who booked a job, so it asks Marketplace Fulfillment here,
  * and both ask Customer & Identity which homes the person can open now.
  */
 export function createBookingExportConsumers(
@@ -807,7 +807,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
                 createDiagnosisPrivacyExportConsumer(exportSection),
                 // FIX-ENG-004 D-11 (OD-ENG-001-02 A): Identity now expects the engagement section
                 engagement.privacyExportConsumer(exportSection),
-                // FIX-PROD-005 plan section 17 (proposed): what the person booked, and only the homes
+                // FIX-PROD-005 plan section 17: what the person booked, and only the homes
                 // they can open now; each fact is asked of its owner in the writer's own transaction
                 ...createBookingExportConsumers(exportSection, customerIdentity.openHomes),
               ]),

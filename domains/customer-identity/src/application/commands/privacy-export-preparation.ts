@@ -68,7 +68,7 @@ export const EXPORT_SECTION_DOMAINS = Object.freeze([
   'home-intelligence',
   'diagnosis-ai',
   'engagement',
-  // FIX-PROD-005 plan section 17 (proposed): requests, jobs and the person's own problem reports
+  // FIX-PROD-005 plan section 17: requests, jobs and the person's own problem reports
   'marketplace-fulfillment',
   'service-execution',
 ] as const);

@@ -195,7 +195,7 @@ Part 2 adds three parts to the same drill. Test code and documents only: no migr
 
 | Criterion | Met | Can be built in the repository | Needs Staging or Production | Needs the owner or counsel |
 |---|---|---|---|---|
-| 1. The copy is complete against FD-14 and expires | It expires after 7 days, with its files (drill). What it holds is proven (P2-1) | The missing sections, once G-PROD-005-3 is answered | One run with the real file store | What the copy must hold (G-PROD-005-3) |
+| 1. The copy is complete against FD-14 and expires | It expires after 7 days, with its files (drill). What it holds is proven (P2-1) | The first missing sections are Part 3 (section 17); the other areas once G-PROD-005-3 is answered for them | One run with the real file store | What the copy must hold (G-PROD-005-3) |
 | 2. The erasure completes; a hold stops it | In the drill, for a hold on the person | The Trust & Risk half in the worker, switched off by default (section 15) | The run on Staging, after "Switching it on" | Holds on a job (OD-ENG-004-02); the switch itself |
 | 3. An evidence line per store and processor | The lines below | Nothing more | The lines that say so | What counts as proof (OD-W11-14) |
 | 4. The after-restore result is recorded | The result is recorded (section 13) and marked blocking | Re-applying erasures and holds, once the rule is decided | A provider backup (FIX-PROD-001) | The rule (OD-DATA-006-05) |
@@ -226,9 +226,9 @@ The requirement stays IN PROGRESS.
 
 The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught: a wrong line in the list of the copy; a section of the copy that loses its rows; a log line with an e-mail address; a restore that forgets a table; another person's rows in the copy, tried on the eleven queries of the Home, Diagnosis and Engagement sections that name the person (each break named by its table). The restore check notices a forgotten table only if the run had changed its rows. Rollback: revert; nothing but tests and documents changes.
 
-## 17. Part 3, PROPOSED: requests, jobs and the person's own problem reports in the copy
+## 17. Part 3: requests, jobs and the person's own problem reports in the copy
 
-**Status: Proposed.** Not to be merged before the owner has agreed to the wider content (G-PROD-005-3, OD-W2-08). Review tier HIGH (personal data across domains). First area only; every other area stays as section 13 says.
+**Decision (G-PROD-005-3, OD-W2-08): recommended option, confirmed by the part-owner on 2026-12-28.** The copy also holds the person's requests, jobs and own problem reports; somebody whose account is closed gets only what they wrote themselves. No retention time and no legal wording is decided by it. Review tier HIGH (personal data across domains). First area only; every other area stays as section 13 says.
 
 | # | Point | Decision |
 |---|---|---|
@@ -244,7 +244,7 @@ The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught
 
 Not in the copy, and said so in the list: photos and files of a job, tasks, sign-offs, the choice after a refused change, the times a person offered when booking, and everything about offers, matching and dispatch. No migration, no route, no new event; two system actors. Their registry version is 52, after the 51 of #1042. No check notices when two open branches use the same number; the second to merge has to be renumbered by hand (noted, not built here).
 
-**Open for the owner:** (1) what a technician writes about a job (the scope, a finding, a part, the outcome) is passed on word for word, as the app already shows it to the person who booked. Nothing looks for a name in those words. (2) Whether a person whose account is closed should still get the job details (P3-3 leaves them out, the narrower reading).
+**To know:** what a technician writes about a job (the scope, a finding, a part, the outcome) is passed on word for word, as the app already shows it to the person who booked. Nothing looks for a name in those words.
 
 **Tests.** `apps/worker/src/privacy-export-bookings.integration.test.ts` checks both sections field by field: whoever booked (every record of a job by its exact fields, with a technician and a staff member planted in every column that can name one and searched for in the whole text), a job still running, corrected findings, parts and outcomes, an access that was taken back or made to the person directly, another member of the same household, somebody who left, a closed account, and a copy that is no longer wanted. `privacy-export.integration.test.ts` runs the storage and failure cases of the older sections for the new ones as well. The drill gives section 13 new numbers: the tables this part adds are listed as "in the copy" in `privacy-drill-copy.ts`.
 

@@ -605,8 +605,8 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **Query contract.** The facade read also answers `workStart`. It reaches no client. A reader that decides about money treats every value except `NOT_STARTED` as started.
 - **Older rows.** A work order that was cancelled before this note and has no task, part or scope change is `NOT_KNOWN`. It is never counted as "not started".
 
-# Amendment 2026-12-28 (FIX-PROD-005 Part 3, PROPOSED: this domain's section of a person's copy)
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
 
-In force only once the owner has agreed to the wider content (G-PROD-005-3, OD-W2-08). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
 
 - **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `service-execution.privacy-export` under its own registered system actor. It writes a private object `exports/privacy/<export-id>/service-execution.json`, and one audit row. In it: the person's own problem reports; and, while they can still open the home, the jobs they booked, by the rules of the app's own reads (scope and price for whoever booked; findings, parts and the outcome of completed work, without what a correction replaced). Never a technician, a file, a task or a staff record.

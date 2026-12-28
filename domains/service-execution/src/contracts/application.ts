@@ -730,7 +730,7 @@ export function createServiceWorker(options: ServiceWorkerOptions): ServiceWorke
   return Object.freeze({ consumers: createServiceConsumers(runtime) });
 }
 
-// FIX-PROD-005 plan section 17 (proposed): this domain's section of a person's copy of their data
+// FIX-PROD-005 plan section 17: this domain's section of a person's copy of their data
 export {
   PRIVACY_EXPORT_CONSUMER,
   PRIVACY_EXPORT_SECTION_FILE,

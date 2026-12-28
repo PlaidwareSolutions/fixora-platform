@@ -13,8 +13,8 @@ import { appointmentRepository } from '../../infrastructure/repositories/appoint
 import { listOwnRequests } from '../../infrastructure/repositories/privacy-export-read.js';
 
 /**
- * The Marketplace Fulfillment consumer of `PRIVACY_EXPORT_REQUESTED` (FIX-PROD-005 plan section 17,
- * proposed; FIX-ID-006 Part C): the requests this person made, as a private object
+ * The Marketplace Fulfillment consumer of `PRIVACY_EXPORT_REQUESTED` (FIX-PROD-005 plan section 17;
+ * FIX-ID-006 Part C): the requests this person made, as a private object
  * `exports/privacy/<export-id>/marketplace-fulfillment.json`. A request's state and appointments are in
  * it only while the person can still open that home in the app. Never a technician, an offer, a
  * decision, another person's request or their own times offered at booking.

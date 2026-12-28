@@ -34,7 +34,7 @@ import {
 import type { SyntheticPerson } from './test-support/privacy-drill-search.js';
 
 /**
- * FIX-PROD-005 plan section 17 (proposed): what the two sections about a booking hold, and when. The
+ * FIX-PROD-005 plan section 17: what the two sections about a booking hold, and when. The
  * rows are planted; the consumers, their reads and Customer & Identity's answer are the real ones.
  */
 
@@ -361,7 +361,8 @@ describe('FIX-PROD-005 plan section 17: requests, jobs and problem reports in th
 
   test('every record of a job has exactly the fields the app shows, and nobody else is in the text', async () => {
     const { section, text } = await copyOf(me);
-    const job = section.jobs[0] as Record<string, unknown>;
+    const [job] = section.jobs;
+    if (job === undefined) throw new Error('the copy holds no job');
     const fieldsOf = (value: unknown): string[][] =>
       (Array.isArray(value) ? (value as object[]) : [value as object]).map((row) =>
         Object.keys(row).sort(),

@@ -519,9 +519,9 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **What stays unseen.** Nothing looks through the assignments that exist, those made before this rule included: such a request appears when its next new visit is refused, not earlier.
 - **Data (sections 12 and 18).** A decision can now say that a technician belongs to the household of a job. `fulfillment.fulfillment_decisions` is classed `INTERNAL`; `CONFIDENTIAL` would fit better and needs a migration, because the table's comment carries the class (`docs/implementation/own-household-matching-plan.md`, D-9). The table is append only and keeps its deferred class, so after an account deletion these rows stay until OD-FUL-RET-01 is decided.
 
-# Amendment 2026-12-28 (FIX-PROD-005 Part 3, PROPOSED: this domain's section of a person's copy)
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
 
-In force only once the owner has agreed to the wider content (G-PROD-005-3, OD-W2-08). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
 
 - **Section 10, consumed events.** `PRIVACY_EXPORT_REQUESTED` (Customer & Identity, v1), by the consumer `marketplace-fulfillment.privacy-export` under its own registered system actor. It writes the requests the person made as a private object `exports/privacy/<export-id>/marketplace-fulfillment.json`, and one audit row. A request's state and appointments are in it only while the person can still open that home. Never an offer, a match, a technician or a dispatch record.
 - **In-process read, no route.** The ids of the requests a person made for given homes, for Service Execution's section, through the worker's composition.

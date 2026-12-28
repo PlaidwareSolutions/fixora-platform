@@ -533,9 +533,9 @@ Passkey registration and removal happen at the identity provider, so the API off
 
 - **Section 6, Invariants.** Nobody accepts an organization invitation they issued themselves, whatever their role: `AcceptOrganizationInvitation` refuses it with the refusal of an unusable link (`IDENTITY_INVITATION_NOT_VALID`). Nothing is written and the invitation stays open for the person it is meant for. A person who already belongs to the organization is told so, as before.
 
-# Amendment 2026-12-28 (FIX-PROD-005 Part 3, PROPOSED: the copy also holds what the person booked)
+# Amendment 2026-12-28 (FIX-PROD-005 Part 3: the copy also holds what the person booked)
 
-In force only once the owner has agreed to the wider content (G-PROD-005-3, OD-W2-08). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
+Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.
 
 - **Section 9, Published canonical events.** `PRIVACY_EXPORT_REQUESTED` v1 is unchanged and is now also consumed by Marketplace Fulfillment and Service Execution. The bundle is complete only with their sections.
 - **In-process read, no route.** The worker's composition asks which homes a person can open now: those a household they belong to has an active grant for, and none unless the account is active. A grant made to a person directly does not count, as in the app's own authorisation (FIX-ID-005 reading R-D). Ids only, read in the asking consumer's transaction.

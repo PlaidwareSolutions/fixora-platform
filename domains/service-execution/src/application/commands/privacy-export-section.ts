@@ -25,7 +25,7 @@ import {
 import { COMPLETED_WORK_STATES } from '../queries/queries.js';
 
 /**
- * The Service Execution consumer of `PRIVACY_EXPORT_REQUESTED` (FIX-PROD-005 plan section 17, proposed;
+ * The Service Execution consumer of `PRIVACY_EXPORT_REQUESTED` (FIX-PROD-005 plan section 17;
  * FIX-ID-006 Part C): the person's own problem reports, and the jobs of their own requests as the app
  * shows them to the person who booked, as a private object
  * `exports/privacy/<export-id>/service-execution.json`. The rules are those of the app's reads: the
