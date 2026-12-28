@@ -6,8 +6,10 @@ import {
   FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   expect,
   fulfillmentRows,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -707,6 +709,11 @@ test.describe
 
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('AC-2: a double tap sends one request and creates one assignment', async ({ browser }) => {

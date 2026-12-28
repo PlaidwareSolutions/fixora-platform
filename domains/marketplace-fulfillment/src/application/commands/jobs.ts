@@ -265,16 +265,19 @@ async function guarded(
   }
   if (failures < retry.maxConsecutiveFailures) return false;
   try {
-    await database.transaction((tx) =>
-      escalateManualDispatch(runtime, tx, {
+    const marked = await database.transaction(async (tx) => {
+      const decisions = await runtime.decisions.listDecisions(tx, requestId);
+      await escalateManualDispatch(runtime, tx, {
         actor: systemActorOf(runtime, MATCHING_JOB_KEY),
         operationId: derivedOperationId(job, 'terminal', requestId, String(failures)),
         requestId,
         reasonCode: JOB_FAILED_REASON,
         keepLiveOffer: true,
-      }),
-    );
-    counts.escalated += 1;
+      });
+      return decisions.some((decision) => decision.decisionCode === JOB_FAILED_REASON);
+    });
+    // once per request: one that was marked is counted already
+    if (!marked) counts.escalated += 1;
     logger.error('fulfillment job failed terminally; the request needs a person', {
       service_request_id: requestId,
       step,
@@ -282,8 +285,8 @@ async function guarded(
     });
   } catch (error) {
     // another actor reached the request first (an offer is live, or its claim won): nobody has to be
-    // asked now, and the terminal marker would take the request out of every job for good. The failure
-    // stays recorded, so the next failed step after that offer escalates
+    // asked now, so it is not marked for staff either. The failure stays recorded, so the next failed
+    // step after that offer escalates
     if (await overtaken(error, movedOn)) {
       logger.info('fulfillment job left a request another actor moved', {
         service_request_id: requestId,

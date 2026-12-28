@@ -314,7 +314,7 @@ export const exportRequestRepository = Object.freeze({
       `SELECT id FROM identity.export_requests
         WHERE (objects_deleted_at IS NULL OR objects_deleted_at > $2)
           AND (state IN ('EXPIRED', 'FAILED')
-               OR EXISTS (SELECT 1 FROM identity.users u WHERE u.id = user_id AND u.erased_at IS NOT NULL))
+               OR EXISTS (SELECT 1 FROM identity.users u WHERE u.id = export_requests.user_id AND u.erased_at IS NOT NULL))
         ORDER BY (objects_deleted_at IS NULL) DESC, requested_at, id LIMIT $1`,
       [input.limit, input.resweepSince.toISOString()],
     );

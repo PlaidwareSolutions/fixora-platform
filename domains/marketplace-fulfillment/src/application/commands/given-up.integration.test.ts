@@ -190,7 +190,10 @@ describe('a request a job could not send to a person', () => {
       const id = await seed();
       for (let i = 0; i < 3; i += 1) {
         if (i > 0) later(5);
-        expect((await run(job(worker(BOTH)))).summary).toMatchObject({ scanned: 1, failed: 1 });
+        // counted as given to staff when it is marked
+        const escalated = i === 2 ? 1 : 0;
+        const { summary } = await run(job(worker(BOTH)));
+        expect(summary).toMatchObject({ scanned: 1, failed: 1, escalated });
       }
       expect((await attemptsOf(id)).slice(-3)).toEqual([error, error, error]);
       expect(await stateOf(id)).toBe(state);
@@ -202,7 +205,7 @@ describe('a request a job could not send to a person', () => {
       expect(await listed(id)).toMatchObject({ state, reason: 'JOB_FAILED' });
       expect((await run(job(worker([step])))).summary).toMatchObject({ scanned: 0 });
       later(5);
-      expect((await run(job(worker([step])))).summary).toMatchObject({ failed: 1, escalated: 1 });
+      expect((await run(job(worker([step])))).summary).toMatchObject({ failed: 1, escalated: 0 });
       expect(await stateOf(id)).toBe('MANUAL_DISPATCH');
       expect(await listed(id)).toMatchObject({ state: 'MANUAL_DISPATCH', reason: 'JOB_FAILED' });
       later(600);
@@ -313,6 +316,25 @@ describe('a request a job could not send to a person', () => {
     expect(await listed(id)).toBeDefined();
     await run(worker().expireJobOffers);
     expect((await world.offersOf(id)).map((o) => o.state)).toEqual(['EXPIRED']);
+  });
+
+  test('a marked request has its place on the page, also behind fifty older ones', async () => {
+    const older: string[] = [];
+    for (let i = 0; i < 50; i += 1) older.push(await offering());
+    later(1);
+    const id = await created();
+    await mark(id);
+    // one in MATCHING is still in the jobs: it is listed by age, and takes nobody's place
+    const inTheJobs = await matching();
+    await mark(inTheJobs);
+    const page = (await world.build().app.queries.listOpenDispatchExceptions()).map(
+      (e) => e.service_request_id,
+    );
+    expect(page).toHaveLength(50);
+    // shown oldest first; the newest of the others gave it the place
+    expect(page.at(-1)).toBe(id);
+    expect(page).not.toContain(inTheJobs);
+    expect(older.filter((other) => page.includes(other))).toHaveLength(49);
   });
 
   describe('marked before this change', () => {

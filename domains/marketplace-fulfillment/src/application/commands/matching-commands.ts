@@ -8,7 +8,12 @@ import {
 } from '../../domain/aggregates/dto.js';
 import type { MatchCandidate, ServiceRequest } from '../../domain/aggregates/model.js';
 import { rankFindings } from '../../domain/state-machines/ranking.js';
-import { earliestArrival, windowStats } from '../../domain/state-machines/windows.js';
+import {
+  earliestArrival,
+  hasTimeLeft,
+  lastArrivalStart,
+  offerExpiry,
+} from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
@@ -25,9 +30,8 @@ import {
 } from '../../domain/state-machines/job-offer-operations.js';
 import { beginOffering } from '../../domain/state-machines/service-request-operations.js';
 import { MATCHING_POLICY_NAME } from '../../policies/matching.js';
-import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
-import { DecisionLedger, freshnessRefusal } from './decision-support.js';
+import { DecisionLedger, bookedScheduling, freshnessRefusal } from './decision-support.js';
 import { escalateRequest, openOfferExists } from './escalation.js';
 import {
   type CommandResult,
@@ -183,36 +187,20 @@ export async function generateMatchCandidates(
       if (request.geographyScope === null) return toManual('GEOGRAPHY_UNKNOWN');
       const windows = await runtime.availability.listWindows(tx, requestId);
       if (windows.length === 0) return toManual('NO_WINDOWS');
-      const submitted = request.requestedAt;
-
       // booking policy: the arrival window length (and a re-check that the booking is still allowed)
-      const scheduling = await evaluatePolicy(runtime, {
-        policyName: SCHEDULING_POLICY_NAME,
-        request,
-        scope,
-        context: { urgency: 'STANDARD', ...windowStats(submitted, windows) },
-        actor,
-      });
-      if (scheduling.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
-      if (scheduling.kind === 'UNAVAILABLE') return unavailable('POLICY_UNAVAILABLE');
-      if (scheduling.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
-      ledger.policy(scheduling.decision, runtime.clock());
-      if (scheduling.decision.outcome !== 'allow') {
-        return toManual(scheduling.decision.reasonCodes[0] ?? 'VALUES_INVALID');
+      const scheduling = await bookedScheduling(runtime, ledger, request, windows, actor);
+      if ('reason' in scheduling) {
+        return scheduling.unavailable
+          ? unavailable(scheduling.reason)
+          : toManual(scheduling.reason);
       }
-      let values;
-      try {
-        values = await valuesOfDecision(runtime, scheduling.decision);
-      } catch {
-        return unavailable('POLICY_UNAVAILABLE');
-      }
-      const arrivalMinutes: unknown = values.arrivalWindowMinutes;
-      if (typeof arrivalMinutes !== 'number') return toManual('POLICY_UNAVAILABLE');
+      const { arrivalMinutes, bookable } = scheduling;
       // F9: the trade must still be on the decided bookable list (it may have fallen off since booking)
-      const bookable: unknown = values.bookableTradeCodes;
       if (!Array.isArray(bookable) || !bookable.includes(request.tradeCode)) {
         return toManual('TRADE_NO_LONGER_BOOKABLE');
       }
+      // a booking whose times are over goes to a person as one without times
+      if (!hasTimeLeft(windows, runtime.clock(), arrivalMinutes)) return toManual('NO_WINDOWS');
 
       const matching = await evaluatePolicy(runtime, {
         policyName: MATCHING_POLICY_NAME,
@@ -470,6 +458,26 @@ export async function offerJob(
         .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
       if (untried.length === 0) return toManual('CANDIDATES_EXHAUSTED');
 
+      // the times may have passed since the candidates were admitted (an offer can lapse unanswered):
+      // the rule of the admission is asked again, so no visit is offered that cannot be planned
+      const windows = await runtime.availability.listWindows(tx, requestId);
+      if (windows.length === 0) return toManual('NO_WINDOWS');
+      const scheduling = await bookedScheduling(runtime, ledger, request, windows, actor);
+      if ('reason' in scheduling) {
+        return scheduling.unavailable
+          ? unavailable(scheduling.reason)
+          : toManual(scheduling.reason);
+      }
+      const { arrivalMinutes } = scheduling;
+      const lastStart = lastArrivalStart(windows, arrivalMinutes);
+      if (lastStart === null || runtime.clock().getTime() > lastStart.getTime()) {
+        return toManual('NO_WINDOWS');
+      }
+      const busy = await runtime.appointments.liveWindowsForTechnicians(
+        tx,
+        untried.map((candidate) => candidate.technicianId),
+      );
+
       for (const candidate of untried) {
         if (runtime.pool === undefined) return await toManual('ELIGIBILITY_UNDETERMINED');
         let assessment: CandidateAssessment | null;
@@ -498,7 +506,16 @@ export async function offerJob(
           ledger.unpolicied('CANDIDATE_REFUSED', ['NOT_ELIGIBLE'], now);
           continue;
         }
-        const expiresAt = new Date(now.getTime() + expiryMinutes * 60_000);
+        const arrival = earliestArrival({
+          homeowner: windows,
+          technician: assessment.availability,
+          busy: busy.get(candidate.technicianId) ?? [],
+          notBefore: now,
+          arrivalMinutes,
+        });
+        // no time left in which this technician could come: passed over, as at the admission
+        if (arrival === null) continue;
+        const expiresAt = offerExpiry({ now, expiryMinutes, lastStart });
         // every evaluation is done: the decision rows and the first domain write follow (S3)
         await ledger.flush();
         // creation: the claim FIRST (rules.test-support's makeOffer shape), then the row
