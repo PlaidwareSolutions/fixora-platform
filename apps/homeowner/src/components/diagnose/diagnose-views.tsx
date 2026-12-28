@@ -1,7 +1,7 @@
 import type { IntakeQuestionSetResponse } from '@fixora/api-client';
 import Link from 'next/link';
 
-import type { Question, Values } from '../../lib/diagnose/answers';
+import { type Question, type Values, isStatement } from '../../lib/diagnose/answers';
 import type { OutcomeView } from '../../lib/diagnose/outcome';
 import type { PickerItem } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
@@ -126,7 +126,9 @@ function QuestionField({
       )}
       {error ? (
         <p id={errorId} role="alert" data-testid="field-error" className="field-error">
-          This question needs an answer.
+          {isStatement(question) && value === 'no'
+            ? 'Please read this again. You can go on when you answer Yes.'
+            : 'This question needs an answer.'}
         </p>
       ) : null}
     </div>

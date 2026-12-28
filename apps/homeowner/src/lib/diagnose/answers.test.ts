@@ -46,6 +46,17 @@ describe('answer values', () => {
     expect(missingRequired(questions, 'safety', {}, {})).toEqual(['s']);
   });
 
+  it('a statement answered No is not confirmed yet; a No to any other question is an answer', () => {
+    const questions = [yesNo('x_understood_this', true), yesNo('gas_smell', true)];
+    const no = { x_understood_this: 'no', gas_smell: 'no' };
+    expect(missingRequired(questions, 'safety', no, {})).toEqual(['x_understood_this']);
+    // a No saved earlier brings the person back to it
+    expect(missingRequired(questions, 'safety', {}, no)).toEqual(['x_understood_this']);
+    expect(missingRequired(questions, 'safety', { x_understood_this: 'yes' }, no)).toEqual([]);
+    // an optional one is never held
+    expect(missingRequired([yesNo('x_understood_this')], 'safety', no, {})).toEqual([]);
+  });
+
   it('prefers what was typed over what the server holds, and sends only real changes', () => {
     const questions = [text('a'), text('b')];
     const saved = savedValues(questions, [{ question_key: 'a', answer: 'old' }]);
