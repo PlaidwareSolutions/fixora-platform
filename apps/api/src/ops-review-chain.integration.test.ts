@@ -457,9 +457,8 @@ describe('FIX-OPSW-005: the reviewer chain of the Operations screens over HTTP',
     expect(await caseStatus(created.caseId)).toBe('MEDIA_PROCESSING');
   });
 
-  test('the not-approved code and scope refusals are not reachable here: this composition is the internal alpha (release false); they are proved in the domain (R-16) and the browser stub', async () => {
+  test('the internal alpha approves no list, so it takes any code of the right shape (the lists are in force in ops-review-not-approved.integration.test.ts)', async () => {
     const c = await heldAndStarted(UNRESOLVED_POLICY());
-    // in the alpha any code of the right shape is accepted: the refusal does not exist to send
     const accepted = await conclude(c.reviewId, who('reviewer'), {
       expected_version: c.entry.case_version,
       recommendation_code: 'NOT_ON_ANY_LIST',

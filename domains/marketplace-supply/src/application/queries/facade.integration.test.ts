@@ -136,6 +136,34 @@ describe('FIX-ID-007: the Supply facade confirms an organization', () => {
     ).rejects.toThrow('database is down');
   });
 
+  test('G-FUL-002-1: only the rows that are exactly ACTIVE, whatever else was asked; a failed read rejects', async () => {
+    const facade = createMarketplaceSupplyFacade({ database: db() });
+    const rows = new Map<string, string>();
+    for (const status of ['ACTIVE', 'ACTIVE', 'SUSPENDED', 'INACTIVE', 'APPROVED']) {
+      const { technician } = await db().transaction((tx) =>
+        createTechnician(tx, { userId: newId() }),
+      );
+      await db().transaction((tx) =>
+        tx.query('UPDATE supply.technicians SET status = $2 WHERE id = $1', [
+          technician.id,
+          status,
+        ]),
+      );
+      rows.set(technician.id, status);
+    }
+    const active = [...rows].filter(([, status]) => status === 'ACTIVE').map(([id]) => id);
+    expect(await facade.activeTechniciansAmong([...rows.keys(), newId()])).toEqual(active.sort());
+    expect(await facade.activeTechniciansAmong(active.slice(0, 1))).toEqual(active.slice(0, 1));
+    expect(await facade.activeTechniciansAmong([])).toEqual([]);
+    await expect(facade.activeTechniciansAmong(['not-a-uuid'])).rejects.toThrow();
+    const broken = {
+      transaction: () => Promise.reject(new Error('database is down')),
+    } as unknown as Database;
+    await expect(
+      createMarketplaceSupplyFacade({ database: broken }).activeTechniciansAmong(active),
+    ).rejects.toThrow('database is down');
+  });
+
   test('the factory refuses anything that is not a database', () => {
     expect(() => createMarketplaceSupplyFacade({ database: {} as Database })).toThrow(TypeError);
     expect(() => createMarketplaceSupplyFacade(undefined as never)).toThrow(TypeError);
