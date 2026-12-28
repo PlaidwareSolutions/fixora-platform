@@ -119,6 +119,22 @@ test('the open exceptions: what the server listed, with the navigation entry and
   noViolations(ds);
 });
 
+test('a full list says that more may be waiting; a shorter one does not', async ({ page }) => {
+  const ds = new DispatchStub();
+  ds.serviceRequests = Array.from({ length: 49 }, (_, i) =>
+    serviceRequest(i + 1, { state: 'MANUAL_DISPATCH', reason: 'NO_ELIGIBLE_CANDIDATE' }),
+  );
+  await enter(page, ds, '/ops/dispatch');
+  const rows = page.locator('[data-section="dispatch-list"] tbody tr');
+  await expect(rows).toHaveCount(49);
+  await expect(page.getByTestId('dispatch-list-full')).toHaveCount(0);
+  ds.serviceRequests.push(serviceRequest(50, { state: 'MANUAL_DISPATCH', reason: null }));
+  await page.getByRole('button', { name: /refresh/i }).click();
+  await expect(rows).toHaveCount(50);
+  await expect(page.getByTestId('dispatch-list-full')).toContainText('more may be waiting');
+  await axe(page);
+});
+
 test('an empty list says so and does not suggest a fault', async ({ page }) => {
   const ds = new DispatchStub();
   await enter(page, ds, '/ops/dispatch');

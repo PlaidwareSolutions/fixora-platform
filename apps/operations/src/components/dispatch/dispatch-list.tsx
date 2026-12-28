@@ -22,6 +22,9 @@ import { PageHead, RefreshButton } from '../page-head';
  * is invented).
  */
 
+/** The most the server returns in one read (`LIST_LIMIT` of the domain); it sends no total. */
+const LIST_LIMIT = 50;
+
 function Row({ entry }: { readonly entry: DispatchException }) {
   return (
     <tr role="row">
@@ -129,22 +132,30 @@ export function DispatchList() {
               No request is waiting for a person.
             </Empty>
           ) : (
-            <Records
-              label="Requests a person must handle"
-              caption="Longest in its state first, 50 at most"
-              columns={[
-                'Request',
-                'State',
-                'In this state since',
-                'Trade',
-                'ZIP',
-                'Recorded reason',
-              ]}
-            >
-              {state.data.map((entry) => (
-                <Row key={entry.service_request_id} entry={entry} />
-              ))}
-            </Records>
+            <>
+              {state.data.length < LIST_LIMIT ? null : (
+                <p className="help" role="status" data-testid="dispatch-list-full">
+                  This list shows {LIST_LIMIT} requests at most, so more may be waiting. They appear
+                  here once some of these are handled and the list is refreshed.
+                </p>
+              )}
+              <Records
+                label="Requests a person must handle"
+                caption="Longest in its state first, 50 at most"
+                columns={[
+                  'Request',
+                  'State',
+                  'In this state since',
+                  'Trade',
+                  'ZIP',
+                  'Recorded reason',
+                ]}
+              >
+                {state.data.map((entry) => (
+                  <Row key={entry.service_request_id} entry={entry} />
+                ))}
+              </Records>
+            </>
           )}
         </section>
       ) : null}
