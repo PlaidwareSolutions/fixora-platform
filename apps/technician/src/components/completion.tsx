@@ -25,6 +25,7 @@ import { isOnline } from '../lib/connectivity';
 import { KIND_WORDS } from '../lib/evidence';
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES, evidencePath, scopePath } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
@@ -634,7 +635,7 @@ export function CompletionScreen({ requestId }: { readonly requestId: string }) 
     const failed = (state: ClientState, reference: string): void => {
       if (!latest()) return;
       reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-      if (background && viewRef.current !== undefined) {
+      if (background && viewRef.current !== undefined && !isReadRefusal(state)) {
         // the last view is kept, but no completion is offered from it
         if (confirmingRef.current !== undefined) {
           confirmingRef.current = undefined;

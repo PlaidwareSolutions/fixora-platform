@@ -19,6 +19,7 @@ import {
 } from '../lib/price-entry';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES, scopePath } from '../lib/routes';
 import { MAX_WORK_DESCRIPTION } from '../lib/scope';
 import {
@@ -1433,6 +1434,11 @@ export function ScopeChangeScreen({ requestId }: { readonly requestId: string })
             state,
             correlationId: read.failure.correlationId,
           });
+          if (isReadRefusal(state)) {
+            // not shown to this person any more: the last view goes, as on a refused opening
+            applyRead({ phase: 'error', state, reference: read.failure.correlationId });
+            return;
+          }
           pollFailedRef.current = true;
           setPollFailed(true);
           // FIX-TECH-012 MINOR-2: nothing stays offered after a failed background re-read

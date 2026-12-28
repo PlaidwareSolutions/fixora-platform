@@ -372,6 +372,28 @@ test.describe('Complete work (mocked states)', () => {
     expect(completes(seen)).toHaveLength(1);
   });
 
+  test('a background re-read the server refuses (a restricted account) takes the job off the page', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let fail = false;
+    const seen = await mock(page, {
+      read: (r) =>
+        fail ? answer(r, 403, error('IDENTITY_ACCOUNT_RESTRICTED')) : answer(r, 200, statement()),
+      complete: async (r) => {
+        fail = true;
+        await answer(r, 409, error('VERSION_CONFLICT'));
+      },
+    });
+    await openConfirm(page);
+    await page.getByTestId('completion-confirm-yes').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('completion-status-text')).toHaveCount(0);
+    await expect(page.getByTestId('completion-open')).toHaveCount(0);
+    expect(completes(seen)).toHaveLength(1);
+  });
+
   test('leaving the screen during the send stops the attempt: no re-read or answer follows', async ({
     page,
     signInAs,

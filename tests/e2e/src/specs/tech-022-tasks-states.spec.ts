@@ -326,6 +326,26 @@ test.describe('Tasks (mocked states)', () => {
     await expect(page.getByTestId('tasks-list')).toBeVisible();
   });
 
+  test('a background re-read the server refuses (a restricted account) takes the tasks off the page', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reads = 0;
+    await mock(page, {
+      tasks: (route) => {
+        reads += 1;
+        return reads > 1
+          ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+          : answer(route, 200, tasksBody({ tasks: [task(T1)] }));
+      },
+    });
+    await openAndWrite(page);
+    await page.getByTestId('record-task').click();
+    await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+    await expect(page.getByTestId('tasks-list')).toHaveCount(0);
+  });
+
   test('no task offered: the list read-only, a sentence and links, never a dead end', async ({
     page,
     signInAs,

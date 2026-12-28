@@ -353,6 +353,11 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     expect(posts).toHaveLength(sent);
     expect(await storedIntents(page)).toHaveLength(1);
     await checkAccessibility();
+    // opened again: the outcome is still not known, and is not said to be
+    await page.reload();
+    await expect(state).toContainText('we could not confirm your decline');
+    await expect(state).not.toContainText('Nothing was accepted or declined');
+    expect(posts).toHaveLength(sent);
   });
 
   test('FIX-TECH-OWNER-BIND review MINOR-1: the server names another person at "Check with Fixora": nothing is sent, and the stored response is not shown again', async ({

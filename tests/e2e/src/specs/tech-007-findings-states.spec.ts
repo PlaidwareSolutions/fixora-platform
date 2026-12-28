@@ -95,6 +95,8 @@ interface Mocks {
   readonly memberships?: Handler;
   /** G-OWNER-BIND-2 review M-1: the work-order list read fails while this says so. */
   readonly failWorkOrders?: () => boolean;
+  /** The work-order list names no job any more while this says so. */
+  readonly noWorkOrders?: () => boolean;
   readonly findings?: Handler;
   readonly record?: Handler;
   readonly accept?: Handler;
@@ -143,7 +145,9 @@ async function mock(page: Page, mocks: Mocks = {}): Promise<void> {
     if (path === `/technician/contractors/${CONTRACTOR}/work-orders`) {
       if (mocks.failWorkOrders?.() === true)
         return answer(route, 500, error('INTERNAL_UNEXPECTED'));
-      return answer(route, 200, { data: { work_orders: [workOrder(3)] } });
+      return answer(route, 200, {
+        data: { work_orders: mocks.noWorkOrders?.() === true ? [] : [workOrder(3)] },
+      });
     }
     if (path === `/technician/service-requests/${REQUEST}/diagnostic-brief`) {
       return answer(route, 409, error('DIAGNOSIS_RESULT_NOT_READY'));
@@ -240,6 +244,27 @@ test.describe('Findings (mocked states)', () => {
     await page.getByTestId('findings-refresh').click();
     await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
     expect(briefs).toBeGreaterThan(before);
+  });
+
+  test('a save refused and the job gone from the list: nothing of the brief stays, the words do', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let gone = false;
+    await mock(page, {
+      noWorkOrders: () => gone,
+      record: async (route) => {
+        gone = true;
+        await answer(route, 403, error('SERVICE_ACTOR_NOT_PERMITTED'));
+      },
+    });
+    await openAndWrite(page);
+    await expect(page.getByTestId('ai-hypothesis')).toBeVisible();
+    await page.getByTestId('save-finding').click();
+    await expect(page.getByTestId('findings-absent')).toBeVisible();
+    await expect(page.getByTestId('ai-hypothesis')).toHaveCount(0);
+    await expect(page.getByTestId('finding-unsaved-text')).toContainText(WORDS);
   });
 
   test('a lost response is "may or may not"; the check resends the SAME key and body; then saved, and nothing stays on the device', async ({

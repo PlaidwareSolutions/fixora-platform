@@ -41,6 +41,7 @@ import {
 } from '../lib/parts';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES, scopeChangePath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
@@ -1306,7 +1307,7 @@ export function PartsScreen({ requestId }: { readonly requestId: string }) {
     const failed = (state: ClientState, reference: string): void => {
       if (!latest()) return;
       reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-      if (background && viewRef.current !== undefined) {
+      if (background && viewRef.current !== undefined && !isReadRefusal(state)) {
         setRefreshing(false);
         setRereadFailed(true);
         return;

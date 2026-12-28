@@ -292,6 +292,37 @@ test.describe('Scope change (mocked states)', () => {
     expect((await stored(page))?.includes(REQUEST) ?? false).toBe(false);
   });
 
+  for (const refused of [true, false]) {
+    test(`while a change waits, a reading that is ${refused ? 'refused takes it off the page' : 'not answered keeps the last view and says so'}`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      await page.clock.install();
+      let later = false;
+      await mock(page, {
+        scope: (route) => {
+          if (!later) return answer(route, 200, waitingScope);
+          return refused
+            ? answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED'))
+            : answer(route, 503, error('SERVICE_PORT_UNAVAILABLE'));
+        },
+        history: (route) => answer(route, 200, waitingHistory),
+      });
+      await page.goto(`/jobs/${REQUEST}/scope-change`);
+      await expect(page.locator('main')).toContainText(WORDS);
+      later = true;
+      await page.clock.fastForward(61_000);
+      if (refused) {
+        await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+        await expect(page.locator('main')).not.toContainText(WORDS);
+      } else {
+        await expect(page.getByTestId('change-poll-failed')).toBeVisible();
+        await expect(page.locator('main')).toContainText(WORDS);
+      }
+    });
+  }
+
   test('SERVICE_SCOPE_CHANGE_PENDING (a race): "only one change can wait", nothing saved, the words kept, the waiting change shown', async ({
     page,
     signInAs,

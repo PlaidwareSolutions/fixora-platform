@@ -1,10 +1,10 @@
 import { classifyFailure } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { isRefusal } from './refusal';
+import { isReadRefusal } from './refusal';
 
 const refusal = (status: number, code: string) =>
-  isRefusal(
+  isReadRefusal(
     classifyFailure({
       kind: 'api',
       status,
@@ -16,7 +16,7 @@ const refusal = (status: number, code: string) =>
     }),
   );
 
-describe('isRefusal', () => {
+describe('isReadRefusal', () => {
   it.each([
     [403, 'FULFILLMENT_ACTOR_NOT_PERMITTED'],
     [403, 'API_ACTOR_NOT_REGISTERED'],

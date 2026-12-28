@@ -13,7 +13,7 @@ import { type ScheduleAnswer, loadAppointments } from './appointments';
 import { loadMyJobs } from './jobs';
 import { POLL_INTERVAL_MS } from './offers';
 import { type Poller, createPoller } from './poller';
-import { isRefusal } from './refusal';
+import { isReadRefusal } from './refusal';
 import { isExpiredAnswer } from './use-load';
 import { type HeldJobs, NO_JOBS_YET, type VisitsAnswer, nextJobs, visitsOf } from './visits';
 
@@ -91,7 +91,7 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
         setFailedAt(at);
         setView((current) =>
-          current.phase === 'ready' && !isRefusal(state)
+          current.phase === 'ready' && !isReadRefusal(state)
             ? current
             : { phase: 'error', state, reference: answer.failure.correlationId },
         );

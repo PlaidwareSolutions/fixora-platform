@@ -143,8 +143,11 @@ export type Settled =
       readonly reference: string;
       readonly cause: 'not_eligible' | 'unconfirmed';
     }
-  /** `unconfirmed`: an earlier response whose outcome the refusal leaves open. */
-  | { readonly kind: 'forbidden'; readonly unconfirmed?: OfferAction }
+  /**
+   * `read`: the offer itself is not shown to the person, which says nothing of an earlier response;
+   * `unconfirmed`: such a response is kept on this device, its outcome open.
+   */
+  | { readonly kind: 'forbidden'; readonly read?: true; readonly unconfirmed?: OfferAction }
   /** A conflict on an offer that is still open: nothing changed, the person may try again. */
   | { readonly kind: 'conflict' }
   /** No answer could be had (outage, timeout, offline, expired session): NOT final, the key is kept. */

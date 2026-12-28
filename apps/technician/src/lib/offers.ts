@@ -5,7 +5,7 @@ import {
   classifyFailure,
 } from '@fixora/api-client';
 
-import { isRefusal } from './refusal';
+import { isReadRefusal } from './refusal';
 
 /**
  * The job-offer inbox derivation (FIX-TECH-002). Everything shown is what the server's offer
@@ -136,7 +136,7 @@ export async function loadClosedState(
 ): Promise<ClosedState> {
   const answer = await api.call('getJobOffer', { params: { offerId }, correlationId });
   if (answer.ok) return { kind: 'state', state: answer.data.state };
-  return { kind: isRefusal(classifyFailure(answer.failure)) ? 'refused' : 'unreadable' };
+  return { kind: isReadRefusal(classifyFailure(answer.failure)) ? 'refused' : 'unreadable' };
 }
 
 /** Ids on screen before and not in the fresh answer: they left the list. */

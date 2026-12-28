@@ -24,7 +24,7 @@ import {
   remainingText,
   vanished,
 } from '../lib/offers';
-import { isRefusal } from '../lib/refusal';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { type Poller, createPoller } from '../lib/poller';
 import { copyFor } from '../lib/status-copy';
@@ -283,7 +283,7 @@ export function JobOffersScreen() {
       setNowMs(at);
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
-        const taken = refused || isRefusal(state);
+        const taken = refused || isReadRefusal(state);
         if (taken) forget();
         reporter.report({
           kind: 'error',

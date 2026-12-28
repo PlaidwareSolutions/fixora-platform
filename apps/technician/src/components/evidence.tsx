@@ -36,6 +36,7 @@ import {
 } from '../lib/evidence';
 import { findWorkOrder } from '../lib/findings';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES, partsPath, scopePath } from '../lib/routes';
 import { whenHere } from '../lib/time';
 import { type UploadLink, putObject, xhrTransport } from '../lib/uploader';
@@ -983,7 +984,7 @@ export function EvidenceScreen({ requestId }: { readonly requestId: string }) {
     const failed = (state: ClientState, reference: string): void => {
       if (!latest()) return;
       reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-      if (background && viewRef.current !== undefined) {
+      if (background && viewRef.current !== undefined && !isReadRefusal(state)) {
         setRefreshing(false);
         setRereadFailed(true);
         return;

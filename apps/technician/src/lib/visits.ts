@@ -3,7 +3,7 @@ import { type ApiResult, classifyFailure } from '@fixora/api-client';
 import type { AppointmentView } from './appointments';
 import type { CalendarEntry } from './calendar-file';
 import type { JobView, JobsAnswer } from './jobs';
-import { isRefusal } from './refusal';
+import { isReadRefusal } from './refusal';
 import { type Zone, UTC_ZONE, localDateKey, zoneOf } from './zoned-time';
 
 /**
@@ -36,7 +36,7 @@ export const NO_JOBS_YET: HeldJobs = { jobs: undefined, read: 'waiting' };
 /** What is held after an answer: a refusal takes the earlier list away, a failure does not. */
 export function nextJobs(held: HeldJobs, answer: ApiResult<JobsAnswer>): HeldJobs {
   if (!answer.ok) {
-    if (isRefusal(classifyFailure(answer.failure))) return { jobs: undefined, read: 'refused' };
+    if (isReadRefusal(classifyFailure(answer.failure))) return { jobs: undefined, read: 'refused' };
     return { jobs: held.jobs, read: held.jobs === undefined ? 'failed' : 'kept' };
   }
   return answer.data.kind === 'jobs'

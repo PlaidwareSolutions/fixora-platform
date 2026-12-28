@@ -37,6 +37,7 @@ import { draftOfQueued, routeAccept, routeSave, shownAfterReplay } from '../lib/
 import type { ReplayResult } from '../lib/offline-replay';
 import { jobSendRefusal, ownerAllows } from '../lib/owner';
 import { type ReadGate, createReadGate } from '../lib/read-gate';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES, briefPath, scopePath } from '../lib/routes';
 import { type TextProblem, textProblem } from '../lib/text-bound';
 import { whenHere } from '../lib/time';
@@ -66,8 +67,11 @@ const EMPTY_DRAFT: Draft = Object.freeze({ text: '', correcting: null });
 export type Screen =
   | { readonly phase: 'loading' }
   | { readonly phase: 'error'; readonly state: ClientState; readonly reference: string }
-  /** The person's own lists name no work order of this job (one answer for every reason). */
-  | { readonly phase: 'absent' }
+  /**
+   * The person's own lists name no work order of this job (one answer for every reason). `ended`: they
+   * did name one while this page was open.
+   */
+  | { readonly phase: 'absent'; readonly ended?: boolean }
   /** The findings read was refused (403 or 404: one answer, no reason claimed). */
   | { readonly phase: 'refused' }
   /** The server answered with a body this app cannot show safely. */
@@ -838,6 +842,12 @@ export function FindingsBody({
   );
 }
 
+/** A job the server does not show (any more) shows nothing of its brief, which was read before that. */
+export const hidesBrief = (screen: Screen): boolean =>
+  screen.phase === 'refused' ||
+  (screen.phase === 'absent' && screen.ended === true) ||
+  (screen.phase === 'error' && isReadRefusal(screen.state));
+
 /** Whether an outcome replaced the controls and so should take focus. */
 export function takesFocus(outcome: Outcome | undefined): boolean {
   if (outcome === undefined) return false;
@@ -1115,7 +1125,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
         if (isOnline()) void offline.replayer.replay();
       }
       if (found.data.kind === 'absent') {
-        apply({ phase: 'absent' });
+        apply({ phase: 'absent', ended: viewRef.current !== undefined });
         return;
       }
       const { workOrderId } = found.data;
@@ -1328,8 +1338,7 @@ export function FindingsScreen({ requestId }: { readonly requestId: string }) {
           </Link>
         </p>
       ) : null}
-      {screen.phase === 'refused' ? null : (
-        // a job whose findings are refused shows nothing of its brief, which was read before that
+      {hidesBrief(screen) ? null : (
         <AiHypothesis
           answer={brief.result.phase === 'success' ? brief.result.data : undefined}
           failed={brief.result.phase === 'error'}

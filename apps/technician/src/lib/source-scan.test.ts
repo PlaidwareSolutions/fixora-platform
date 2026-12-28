@@ -878,7 +878,8 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     // review m1/m2/m8: every read applies through `applyRead` (one setScreen) after its gate check:
     // the load through `apply` (latest), the poll only after `gate.isLatest(token)`; the reload sets loading
     expect(screen.match(/\bsetScreen\(/g)).toHaveLength(2);
-    expect(withoutRefusal(screen).match(/\bapplyRead\(/g)).toHaveLength(2);
+    // the third: a poll the server refuses takes the view away (nothing refused stays on a page)
+    expect(withoutRefusal(screen).match(/\bapplyRead\(/g)).toHaveLength(3);
     expect(screen).toMatch(
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;\s*applyRead\(next\);/,
     );
@@ -891,7 +892,11 @@ describe('FIX-TECH-009 scope-change source scans', () => {
     expect(pollEffect).not.toBe('');
     expect(pollEffect).toMatch(/reporter\.report\(\{\s*kind: 'error',\s*name: 'load_failed'/);
     expect(pollEffect).toMatch(/setPollFailed\(true\);/);
-    expect(pollEffect).not.toMatch(/phase: 'error'/);
+    // the one exception: a refusal, after which nothing of the job may stay on the page
+    expect(pollEffect.match(/phase: 'error'/g)).toHaveLength(1);
+    expect(pollEffect).toMatch(
+      /if \(isReadRefusal\(state\)\) \{\s*applyRead\(\{ phase: 'error', state, [^}]*\}\);\s*return;\s*\}/,
+    );
     expect(pollEffect).toMatch(/intervalMs: CHANGE_POLL_INTERVAL_MS,/);
     expect(screen).not.toMatch(/setInterval\(/);
     expect(screen).toMatch(/const polling = pollsNow\(view, busy\);/);
@@ -1054,7 +1059,7 @@ describe('FIX-TECH-011 parts source scans', () => {
     );
     // a failed background re-read keeps the last view (rule 6): only a foreground read shows the error
     expect(screen).toMatch(
-      /if \(background && viewRef\.current !== undefined\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
+      /if \(background && viewRef\.current !== undefined && !isReadRefusal\(state\)\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
     );
   });
 
@@ -1145,7 +1150,7 @@ describe('FIX-TECH-010 evidence source scans', () => {
       /const apply = \(next: Screen\): void => \{\s*if \(!latest\(\)\) return;/,
     );
     expect(screen).toMatch(
-      /if \(background && viewRef\.current !== undefined\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
+      /if \(background && viewRef\.current !== undefined && !isReadRefusal\(state\)\) \{\s*setRefreshing\(false\);\s*setRereadFailed\(true\);\s*return;\s*\}/,
     );
   });
 

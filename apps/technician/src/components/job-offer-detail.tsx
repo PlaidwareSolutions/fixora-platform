@@ -32,7 +32,7 @@ import {
   type PendingIntent,
   deviceIntentStore,
 } from '../lib/pending-intents';
-import { isRefusal } from '../lib/refusal';
+import { isReadRefusal } from '../lib/refusal';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
 import { OfferCard, when, windowText } from './job-offers';
@@ -269,7 +269,11 @@ function SettledView({
         <>
           <Result kind="forbidden" title="This offer is not available to you" focusRef={focusRef}>
             {settled.unconfirmed === undefined ? (
-              <p>The server did not allow this. Nothing was accepted or declined.</p>
+              <p>
+                {settled.read === true
+                  ? 'Fixora is not showing you this offer.'
+                  : 'The server did not allow this. Nothing was accepted or declined.'}
+              </p>
             ) : (
               <p>
                 Fixora is not showing you this offer any more, so we could not confirm your{' '}
@@ -680,12 +684,27 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
-        // a refused read is the offer being unavailable to this person, said once and plainly
-        show(
-          state === 'forbidden'
-            ? { phase: 'settled', offer: undefined, settled: { kind: 'forbidden' } }
-            : { phase: 'error', state, reference: answer.failure.correlationId },
+        if (state !== 'forbidden') {
+          show({ phase: 'error', state, reference: answer.failure.correlationId });
+          return;
+        }
+        // a refused read is the offer being unavailable to this person, said once and plainly, with
+        // their own response of which the outcome is not known, if this device keeps one
+        const reader = await session.withRenewal(
+          () => loadOwner(api, correlationId),
+          isExpiredAnswer,
         );
+        if (!isLive()) return;
+        const kept = reader.ok ? store.get(offerId, reader.data) : undefined;
+        show({
+          phase: 'settled',
+          offer: undefined,
+          settled: {
+            kind: 'forbidden',
+            read: true,
+            ...(kept === undefined ? {} : { unconfirmed: kept.action }),
+          },
+        });
         return;
       }
       // FIX-TECH-OWNER-BIND: only the signed-in person's stored response is shown or sent; without
@@ -819,14 +838,14 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         // G-CMD-RETRY-PERSON-1: the person may have changed during the read: nothing more is done
         if (!bound.current()) return;
         if (!again.ok) {
-          if (isRefusal(classifyFailure(again.failure))) {
+          if (isReadRefusal(classifyFailure(again.failure))) {
             // the offer is not shown to this person any more: nothing of it stays on the page. The
             // stored response is kept: whether it was received is not known
             offerRef.current = undefined;
             show({
               phase: 'settled',
               offer: undefined,
-              settled: { kind: 'forbidden', unconfirmed: stored.action },
+              settled: { kind: 'forbidden', read: true, unconfirmed: stored.action },
             });
             return;
           }
