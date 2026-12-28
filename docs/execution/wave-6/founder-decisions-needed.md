@@ -107,7 +107,7 @@ Carried from earlier waves and relevant here (references only, section 3): OD-W2
 
 ### OD-W6-06 Cancellation and refund rules (FD-12; founder with counsel; carried from OD-W4-10)
 
-**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation before "on the way" is confirmed, with release of the hold. After dispatch staff cancel, and a dispatch and a diagnostic fee must be configurable. Once work starts, payment for it is protected. Refunds need authorized handling, a reason, an audit record and no duplicates. **Still open:** every amount, the refund policy, and how statement 3 fits the full release of 2026-12-24 (C-5 to C-8).
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation before "on the way" is confirmed, with release of the hold. After dispatch staff-assisted cancellation is wanted; engineering reads this as staff cancelling for the customer, and it is not built. A dispatch and a diagnostic fee must be configurable. Once work starts, payment for it is protected. Refunds need authorized handling, a reason, an audit record and no duplicates. **Still open:** who may cancel after dispatch, every amount, the refund policy, and how statement 3 fits the full release of 2026-12-24 (C-5 to C-8).
 
 **Decided in part 2026-12-26 (a part-owner):** cancelling is free until the technician is on the way, and the payment is on hold until then. Record `docs/01-business/founder-decisions/owner-decision-2026-12-26-six-answers.md`. **Still open:** the fee for a later cancellation (none was named), who may cancel then, the refund rules below, and counsel's review.
 
@@ -1002,6 +1002,8 @@ The requirement names media ids as claim evidence. Work media live in `service.c
 - **Placeholder until decided (fails closed).** No threshold signal kind exists (the `fraud_signals_kind_check` CHECK and the code's closed list refuse one); no number is in code or in a policy; nothing follows any signal.
 
 ### G-COM-004-1 A cancelled work order's payment and hold, handed on from G-SVC-003-02-1 (lead item; raised by the FIX-COM-004 plan, D-12)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Free cancellation comes with release of the hold; once work has started, payment for it is protected. Until a founder answers how the two fit, the release by itself does not merge (C-1, C-8).
 
 Not a founder decision. G-SVC-003-02-1 asked FIX-COM-004 to stop Commerce creating or authorizing a payment, or keeping a hold, for a cancelled work order. A work order reaches `CANCELLED` today (supersession on reassignment after a staff takeover; `ConfirmRejectionPath` with `CANCEL`).
 

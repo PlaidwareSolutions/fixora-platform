@@ -378,6 +378,8 @@ Carried from earlier waves and relevant here (references only, section 3): the s
 
 ### OD-SVC-003-05 Work orders stranded in any other state after their assignment ended (founder; raised by the OD-SVC-003-02 build; DECIDED 2026-11-28)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). The staff close stays the last step of a cancellation after dispatch (engineering's reading, C-3). After it the work order no longer shows whether work had started, which matters for the card hold (C-8).
+
 **Decided 2026-11-28 (owner, question round; `docs/01-business/founder-decisions/founder-round-25.md`): extend the audited staff close and its list (option A) to any work order whose assignment has ended, in any state before completion, with the same independence and reason rules.** Not chosen: list them only; leave for the Wave 8 operations workbench.
 
 - **Question.** A homeowner may cancel a `SCHEDULED` request during the visit without any rejection (G-TECH-009-1 F8 (a)), which ends the assignment while the work order is `IN_PROGRESS`, `SCOPE_CHANGE_PENDING` or `CUSTOMER_APPROVED`; and a work order can wait in `CUSTOMER_REJECTED` with a live assignment while its technician is not `ACTIVE`. None of these has an arrow into `CANCELLED` (OD-SVC-003-01 option N) and none is on any list. May the staff close extend to them, and which states?

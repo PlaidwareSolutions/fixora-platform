@@ -108,7 +108,7 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 
 ### OD-W4-10 Cancellation, no-show and unfulfilled requests (founder with counsel)
 
-**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Cancelling before the technician is on the way stays free. After that staff cancel for the customer (who may cancel then is answered at rule level). There must be a path for suspension, no-shows, emergencies and safety incidents. **Still open:** what it costs, and the paths themselves. Conflicts C-2 to C-4 of the record.
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Cancelling before the technician is on the way stays free. After that staff-assisted cancellation is wanted; engineering reads this as staff cancelling for the customer. Not built. There must be a path for suspension, no-shows, emergencies and safety incidents. **Still open:** who may cancel then, what it costs, and the paths themselves. Conflicts C-2 to C-4 of the record.
 
 **Decided in part 2026-11-16 (founder, round 17): the suspended-but-assigned halves (FIX-VS-004 GAP-1 and GAP-2) and decline reasons.** GAP-1: every technician progress route (schedule, reschedule, cancel, en-route, arrived) refuses a non-ACTIVE assignee with the proof the diagnostic-brief route already uses; the frozen visit surfaces to a person through the OD-W5-02 exception path. GAP-2: one audited staff transition from ASSIGNED or SCHEDULED to MANUAL_DISPATCH (actor and reason recorded; the assignment and open offers withdrawn), after which the proven person-resolves path (`assignTechnician`) takes over; a Marketplace Fulfillment specification amendment with wording closed at the consuming plan. The two `test.fails` pins in the FIX-VS-004 suite become matrix rows when built (built by FIX-FUL-008, `docs/implementation/FIX-FUL-008-plan.md`; its open items are OD-FUL-008-01 and 02). Decline reasons stay absent for the pilot (FIX-TECH-003 hand-off H-1): a decline carries no reason until matching data needs one. Cancellation, no-show and unfulfilled-request rules remain open with counsel.
 
@@ -132,6 +132,8 @@ Also open from earlier waves and relevant here: OD-W3-12 closed by W3-C3 (applie
 - **Placeholder until decided (fails closed).** With no availability set nobody is available and the request goes to manual dispatch.
 
 ### OD-W4-12 Bookable trades and urgency in the pilot (founder)
+
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). "Emergencies" is read as an emergency during a job. Only standard urgency is booked, as before (C-15).
 
 **Decided 2026-11-10 (lead-adopted under the owner's standing auto-adopt rule, round 12; the founder may overrule): option A.** Bookable trades are those Diagnosis supports and for which licensed technicians exist; standard urgency only. The options and recommendation below stay as the record.
 
