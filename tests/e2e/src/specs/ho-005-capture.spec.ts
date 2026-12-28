@@ -22,10 +22,10 @@ import type { TestPrincipal } from '../harness/index.js';
  * FIX-HO-005 against the real API composition: the real Authorizer, PostgreSQL, the real consent
  * ledger behind the upload gate, a loopback object store a browser can reach (it refuses and
  * expires links like R2), and a fake camera and microphone stream. Every consent, people-in-frame
- * and guidance text on the screens is the server's placeholder; the media limits are E2E test data.
+ * and guidance text on the screens is the server's draft; the media limits are E2E test data.
  */
 const FILE_NAME = 'zq-private-name.webm';
-const PEOPLE_KEY = 'people_in_frame_confirmed';
+const PEOPLE_KEY = 'people_in_frame_agreed';
 
 interface CaseData {
   readonly diagnostic_case_id: string;
@@ -137,11 +137,16 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   // the server check ran before anything opened; no active policy is a review: its wording, no all-clear
   const notice = page.getByTestId('safety-notice');
   await expect(notice).toHaveAttribute('data-outcome', 'review');
-  await expect(notice.getByTestId('outcome-notice')).toContainText('PLACEHOLDER (not for release)');
-  await expect(page.getByTestId('not-for-release')).toBeVisible();
+  await expect(notice.getByTestId('outcome-notice')).toContainText(
+    /No result is shown for this case until a person has reviewed it.*\(Placeholder\)$/,
+  );
+  // the server's texts say so themselves; the app adds no second mark
+  await expect(page.getByTestId('not-for-release')).toHaveCount(0);
   // consent comes first, with the server's purpose text, and the camera is not offered yet
   await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
-  await expect(page.getByTestId('consent-media-purpose')).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('consent-audio-purpose')).toContainText(
+    'The final wording of both choices is being prepared. (Placeholder)',
+  );
   await expect(page.getByRole('button', { name: 'Open the camera' })).toHaveCount(0);
   await checkAccessibility();
   await page.getByLabel(/Allow Fixora to take in photos and video/).check();
@@ -149,6 +154,14 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
 
   // people in frame: the server's text; nothing is recorded until the person confirms
   await expect(page.getByRole('heading', { name: 'People in the picture' })).toBeVisible();
+  // the consent is recorded with the wording set and version the person read
+  const recorded = await api<{
+    history: { consent_type: string; policy_or_terms_version?: string }[];
+  }>(principal, 'GET', '/me/consents/history');
+  expect(
+    recorded.body.data?.history.find((entry) => entry.consent_type === 'media_capture')
+      ?.policy_or_terms_version,
+  ).toBe('capture-placeholder-not-for-release/2');
   expect((await readCase(principal, caseId)).intake_answers).toEqual([]);
   await checkAccessibility();
   await page.getByLabel('I confirm').check();
@@ -158,7 +171,7 @@ test('AC-01 to AC-04, AC-07, AC-10: consent, people, record on the fake camera, 
   const before = await readCase(principal, caseId);
   expect(before.intake_answers).toContainEqual({ question_key: PEOPLE_KEY, answer: true });
   expect(before.media).toEqual([]);
-  await expect(page.getByTestId('guidance').locator('li').first()).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('guidance').locator('li').last()).toContainText('(Placeholder)');
   await expect(page.getByRole('button', { name: 'Record spoken narration' })).toHaveCount(0);
   await checkAccessibility();
 
@@ -240,7 +253,7 @@ test('AC-01: declining stops with the server sentence and grants nothing; withdr
   const caseId = await newCase(principal);
   await page.goto(`/diagnose/capture?case=${caseId}`);
   await page.getByRole('button', { name: 'No thanks' }).click();
-  await expect(page.getByTestId('declined-notice')).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('declined-notice')).toContainText('(Placeholder)');
   const consents = await api<{ consents: { consent_type: string; status: string }[] }>(
     principal,
     'GET',
@@ -621,7 +634,7 @@ test('M-4: a case with no verified file needs an explicit confirmation before it
   const { principal, caseId } = await ready(signInAs);
   await page.goto(`/diagnose/capture?case=${caseId}`);
   await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
-  await expect(page.getByTestId('no-evidence-text')).toContainText('PLACEHOLDER');
+  await expect(page.getByTestId('no-evidence-text')).toContainText('(Placeholder)');
   const send = page.getByRole('button', { name: 'Send my case' });
   await expect(send).toBeDisabled();
   await checkAccessibility();
@@ -649,8 +662,8 @@ test('N-1: the way in from the intake is a hard navigation, so the camera opens 
     if (done.status !== 200) throw new Error(`answer ${key} answered ${String(done.status)}`);
   };
   await answer('placeholder_issue_description', 'a problem');
-  await answer('placeholder_safety_1', false);
-  await answer('placeholder_safety_2', false);
+  await answer('placeholder_understood_emergency', true);
+  await answer('placeholder_understood_not_watched', true);
   await grantConsent(principal);
   await confirmPeople(principal, caseId);
 
@@ -1027,4 +1040,78 @@ test('the case is not sent on a guess: when it cannot be read again, nothing is 
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('button', { name: 'Send my case' }).click();
   await expect(page.getByTestId('capture-sent')).toBeVisible();
+});
+
+test('a file that arrived although consent was withdrawn is shown again before a later send', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const confirm = await hold(page, '**/media/*/confirm', 'POST', true);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await confirm.caught;
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  // the withdrawal does not wait for the answer that is still held
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  confirm.release();
+  expect(submits(seen)).toBe(0);
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  await page.getByLabel('Allow Fixora to take in photos').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(received(page)).toHaveCount(1);
+  await expect(page.getByTestId('kept-note')).toBeVisible();
+});
+
+test('a case emptied while it was being sent is not sent without its own confirmation', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const put = await hold(page, `${STORAGE_ORIGIN}/**`, 'PUT', false);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await put.caught;
+  await page.getByRole('button', { name: 'Remove Video 1' }).click();
+  put.release();
+  await expect(page.getByTestId('no-evidence-text')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
+  expect(submits(seen)).toBe(0);
+});
+
+test('a removed file leaves the memory of the page', async ({ page, signInAs }) => {
+  const { caseId } = await ready(signInAs);
+  await page.addInitScript(() => {
+    const held: WeakRef<File>[] = [];
+    (window as unknown as { __held: WeakRef<File>[] }).__held = held;
+    document.addEventListener(
+      'change',
+      (event) => {
+        const files = event.target instanceof HTMLInputElement ? event.target.files : null;
+        for (const chosen of Array.from(files ?? [])) held.push(new WeakRef(chosen));
+      },
+      true,
+    );
+  });
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const alive = async (): Promise<boolean[]> => {
+    await page.requestGC();
+    return page.evaluate(() =>
+      (window as unknown as { __held: WeakRef<File>[] }).__held.map(
+        (ref) => ref.deref() !== undefined,
+      ),
+    );
+  };
+  const input = page.getByLabel('Choose photos or video');
+  const picture = { name: 'a.png', mimeType: 'image/png', buffer: await photo(page) };
+  await input.setInputFiles([picture, { ...picture, name: 'b.png' }]);
+  await expect(page.getByTestId('asset')).toHaveCount(2);
+  expect(await alive()).toEqual([true, true]);
+  await page.getByRole('button', { name: 'Remove Photo 1' }).click();
+  await expect(page.getByTestId('asset')).toHaveCount(1);
+  await expect.poll(alive).toEqual([false, true]);
 });

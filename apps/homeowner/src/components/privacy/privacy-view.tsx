@@ -3,15 +3,15 @@ import type { ReactNode } from 'react';
 
 import {
   CLOSE_COPY,
+  CONSENTS_BEING_PREPARED,
   EXPORT_COPY,
   CONSENT_COPY,
   CONSENT_TYPES,
   DELETION_COPY,
-  NOT_FOR_RELEASE,
   STEP_UP_COPY,
 } from '../../lib/privacy/copy';
 import { ROUTES } from '../../lib/routes';
-import { TestMark } from '../test-mark';
+import { Placeholder } from '../placeholder';
 
 /** The day a choice was recorded, as the server's clock (UTC) has it. */
 const day = new Intl.DateTimeFormat('en-US', {
@@ -24,8 +24,8 @@ const day = new Intl.DateTimeFormat('en-US', {
 /**
  * The Account / Privacy screen as a pure view (FIX-ID-006 Part A; Homeowner App Specification
  * sections 4, 10 and 17). Everything it shows comes from the server through its props (client state
- * is never authoritative); every action is a callback. All wording is the governed placeholder of
- * `lib/privacy/copy.ts`, marked "not for release".
+ * is never authoritative); every action is a callback. All wording is the draft of
+ * `lib/privacy/copy.ts`; each section ends it with "(Placeholder)".
  */
 
 export type ConsentStatus = 'GRANTED' | 'WITHDRAWN' | 'NOT_GRANTED';
@@ -78,8 +78,9 @@ function ExportSection(props: PrivacyViewProps) {
   return (
     <section aria-labelledby="export-heading" data-testid="export">
       <h2 id="export-heading">{EXPORT_COPY.heading}</h2>
-      <p>{EXPORT_COPY.body}</p>
-      <TestMark>{NOT_FOR_RELEASE}</TestMark>
+      <p>
+        {EXPORT_COPY.body} <Placeholder status="not-for-release" />
+      </p>
       {open ? <p data-testid="export-state">{EXPORT_COPY.preparing}</p> : null}
       {state === 'READY' ? (
         <>
@@ -112,7 +113,9 @@ function ConsentSection(props: PrivacyViewProps) {
   return (
     <section aria-labelledby="consents-heading" data-testid="consents">
       <h2 id="consents-heading">Your consents</h2>
-      <TestMark>{NOT_FOR_RELEASE}</TestMark>
+      <p>
+        {CONSENTS_BEING_PREPARED} <Placeholder status="not-for-release" />
+      </p>
       <ul className="entries">
         {CONSENT_TYPES.map((type) => {
           const status = statusOf(props.consents, type);
@@ -208,7 +211,9 @@ export function PrivacyView(props: PrivacyViewProps) {
       {closed ? (
         <section aria-labelledby="closed-heading" data-state="closed">
           <h2 id="closed-heading">Your account is closed</h2>
-          <TestMark>{NOT_FOR_RELEASE}</TestMark>
+          <p>
+            {CLOSE_COPY.closed} <Placeholder status="not-for-release" />
+          </p>
           {props.deletion?.state === 'REQUESTED' ? (
             <>
               <p data-testid="deletion-state">{DELETION_COPY.closedPending}</p>
@@ -246,8 +251,9 @@ export function PrivacyView(props: PrivacyViewProps) {
         <>
           <section aria-labelledby="deletion-heading" data-testid="deletion">
             <h2 id="deletion-heading">{DELETION_COPY.heading}</h2>
-            <p>{DELETION_COPY.body}</p>
-            <TestMark>{NOT_FOR_RELEASE}</TestMark>
+            <p>
+              {DELETION_COPY.body} <Placeholder status="not-for-release" />
+            </p>
             {props.deletion === null || props.deletion.state === 'CANCELLED' ? (
               <button
                 className="secondary"
@@ -281,8 +287,9 @@ export function PrivacyView(props: PrivacyViewProps) {
           </section>
           <section aria-labelledby="close-heading" data-testid="close">
             <h2 id="close-heading">{CLOSE_COPY.heading}</h2>
-            <p>{CLOSE_COPY.body}</p>
-            <TestMark>{NOT_FOR_RELEASE}</TestMark>
+            <p>
+              {CLOSE_COPY.body} <Placeholder status="not-for-release" />
+            </p>
             <button
               className="secondary"
               type="button"
