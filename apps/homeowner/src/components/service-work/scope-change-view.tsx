@@ -182,7 +182,7 @@ export function DecisionControls({
         <h2 id="change-no-answer-heading">Answering this change</h2>
         <p>
           {DECISION_WORDS.notOffered}{' '}
-          <Link href={ROUTES.support} data-testid="change-support">
+          <Link className="in-text" href={ROUTES.support} data-testid="change-support">
             Fixora support can help
           </Link>
         </p>
