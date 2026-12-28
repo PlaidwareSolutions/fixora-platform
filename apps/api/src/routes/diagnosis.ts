@@ -148,8 +148,11 @@ const MEDIA_ERRORS: readonly ErrorDefinition[] = Object.freeze([
   error('DIAGNOSIS_WRITE_REJECTED'),
 ]);
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathId(request: ApiRequest, param: string, field: string): string {
@@ -907,7 +910,10 @@ export function diagnosisRoutes(options: DiagnosisRoutesOptions): RouteDefinitio
         // only `month`, and once: a repeated key is two entries here
         const keys = [...request.query.keys()];
         if (keys.some((key) => key !== 'month') || keys.length > 1) {
-          throw requestInvalid([...new Set(keys)]);
+          throw requestInvalid(
+            [...new Set(keys)],
+            keys.filter((key) => key !== 'month'),
+          );
         }
         return ok(await queries.getAiCost({ month: request.query.get('month') }));
       },

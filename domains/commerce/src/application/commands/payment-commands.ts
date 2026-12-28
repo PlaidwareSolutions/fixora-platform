@@ -31,6 +31,7 @@ import { type PaymentDto, toPaymentDto } from '../queries/dto.js';
 import { readPaymentFacts } from '../queries/facts.js';
 import { isCaptureAttempt, readCaptureStanding } from './capture-attempts.js';
 import { closeItem } from './advance.js';
+import { isEndedPaymentCharged } from './ended-payments.js';
 import { refundsThatTookNothing, requireNoEarlierRequest } from './earlier-requests.js';
 import { isDisputeOnlyReported } from './refund-attempts.js';
 import { prepareHoldRaise } from './hold-raise.js';
@@ -405,6 +406,8 @@ export async function capturePaymentCommand(
     requireExpectedVersion(payment.version, input.expectedVersion);
     const price = await approvedPriceOf(runtime, payment.workOrderId, payment.currency);
     const fee = await feePolicyOf(runtime, payment, actor);
+    // G-COM-005-24: an ended payment of this job was charged after all: this one would be the second
+    if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = requestCapture(payment, {
@@ -492,6 +495,7 @@ export async function retryDeclinedCaptureCommand(
     if (payment === undefined) throw new Error(`${name}: the payment vanished`);
     // an ask added since the list was read moved the version (its command saved the payment)
     requireExpectedVersion(payment.version, input.expectedVersion);
+    if (await isEndedPaymentCharged(runtime, tx, payment)) throw precondition('CHARGE_REPORTED');
     const authorizations = await runtime.payments.listAuthorizations(tx, paymentId);
     const held = latestHold(authorizations);
     const asked = retryDeclinedCapture(payment, {
@@ -511,7 +515,8 @@ export async function retryDeclinedCaptureCommand(
     });
     // the items just checked: the payment's lock keeps a new one about it from being saved meanwhile
     const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, paymentId);
-    const closed = items.filter((i) => i.status === 'OPEN');
+    // the one that says that the hold stays is not about the charge: it stays until the card was charged
+    const closed = items.filter((i) => i.status === 'OPEN' && i.kind !== 'HOLD_NOT_RELEASED');
     for (const item of closed) await closeItem(runtime, tx, item.id, actor.userId);
     const saved = await runtime.payments.savePayment(tx, asked.change);
     const intent = await recordIntent(runtime, tx, {

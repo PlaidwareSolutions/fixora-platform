@@ -139,6 +139,8 @@ describe('the api configuration section', () => {
       'PORT fraction': { ...complete, PORT: '80.5' },
       API_BODY_LIMIT_BYTES: { ...complete, API_BODY_LIMIT_BYTES: '1023' },
       API_REQUEST_TIMEOUT_MS: { ...complete, API_REQUEST_TIMEOUT_MS: '99' },
+      // half of the platform's longest lease: Commerce waits for that lease before it frees a hold
+      'API_REQUEST_TIMEOUT_MS above': { ...complete, API_REQUEST_TIMEOUT_MS: '300001' },
       API_LOG_LEVEL: { ...complete, API_LOG_LEVEL: 'verbose' },
       API_CORS_ALLOWED_ORIGINS: Object.fromEntries(
         Object.entries(complete).filter(([key]) => key !== 'API_CORS_ALLOWED_ORIGINS'),

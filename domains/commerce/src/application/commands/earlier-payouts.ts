@@ -82,7 +82,8 @@ async function attemptUnexplained(
  *   own answer to any attempt that a payout was made. After several attempts such a failure must have
  *   been reported, also for each payout that an own answer names while it says "declined"; one that was
  *   declined at its only attempt needs none. The same holds for a call sent more than once that a
- *   report settled while an attempt was out, whose own answer is only kept;
+ *   report settled while an attempt was out, when the last answer, which is only kept, is such a "no".
+ *   A last "pending" or "succeeded" is judged as any other request (G-COM-005-32);
  * - any other: a payout reported as paid counts as failed only by a later report about that same
  *   payout. One that was made, by a report or by the call's own answer, counts as failed once a failure
  *   names it, or when it is the only one and no failure names any. One request can turn out to have
@@ -103,8 +104,14 @@ async function statementsAllow(
     if (state === 'PENDING' || state === 'SUCCEEDED') made.add(providerReference);
   }
   // a report settled the call while a later attempt was out: its own answer is kept, not on the call
-  const answeredLate = call.attempts > 1 && call.ownAnswer === null && answers.length > 0;
-  if (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED' || answeredLate) {
+  const lastKept = answers.at(-1)?.state;
+  const refusedLate =
+    call.attempts > 1 &&
+    call.ownAnswer === null &&
+    lastKept !== undefined &&
+    lastKept !== 'PENDING' &&
+    lastKept !== 'SUCCEEDED';
+  if (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED' || refusedLate) {
     if (made.size > 0) return false;
     if (call.attempts === 1 && reports.every(({ outcome }) => outcome === 'DECLINED')) return true;
     return (
