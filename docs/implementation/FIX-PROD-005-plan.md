@@ -242,7 +242,7 @@ Tests only. (Section 17 is Part 3, which waits in a pull request of its own.) P2
 - The addresses where payment, e-mail and partner providers send their reports are not in the contract, so this suite does not call them.
 - The contract has no field for a phone number, so none is searched for.
 - A value with a fixed form (an id, a date, a choice) cannot hold the marker.
-- A refused request names its wrong fields in the line. A field **name** the caller made up is among them; the apps send fixed names only.
+- A refused request names its wrong fields in the line, and a field **name** the caller made up was among them. Fixed by #1060: such names are counted, not repeated.
 - The staff and customer web servers, the hosting provider and outside services are not searched.
 
 **Broken by hand, each caught:** the cause of a failed request in its line; the person's id at the sign-in provider in the line; the raw path of an unknown address in the line; an answer of the household in a line of the AI worker; the cause of a failed media step in its line. Rollback: revert; nothing but tests and this document changes.
