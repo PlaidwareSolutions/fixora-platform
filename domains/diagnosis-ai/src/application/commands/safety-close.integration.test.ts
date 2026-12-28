@@ -37,6 +37,7 @@ import {
   registerVersions,
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { confirmed } from './safety-answers.test-support.js';
 
 /**
  * FIX-DIAG-005, scope addition (founder decisions of 2026-11-05; amendments A-12 to A-15), on a real
@@ -150,11 +151,13 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     const userId = newId();
     const ctx = property();
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: user(userId),
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const submitted = await inTx((tx) =>
@@ -700,11 +703,13 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     consent.grant(userId);
     const ctx = property();
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: user(userId),
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const asked = await inTx((tx) =>
@@ -913,11 +918,13 @@ describe('FIX-DIAG-005: the safety close and the held case', () => {
     const userId = newId();
     const ctx = property();
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: user(userId),
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const answered = await inTx((tx) =>

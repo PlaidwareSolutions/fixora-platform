@@ -24,6 +24,12 @@ const PLAN_INDEPENDENCE = new URL(
   import.meta.url,
 );
 
+/** The row G-HO-004-1 adds is listed in its own plan. */
+const PLAN_ANSWERS = new URL(
+  '../../../../../docs/implementation/G-HO-004-1-plan.md',
+  import.meta.url,
+);
+
 function planRows(plan: URL, heading: string): string[] {
   const text = readFileSync(plan, 'utf8');
   const start = text.indexOf(heading);
@@ -54,6 +60,7 @@ describe('the plan tables and the code (AC-7)', () => {
       ...planRows(PLAN_SAFETY, '## 2. State machine: rows added'),
       ...planRows(PLAN_REVIEWER, '## 2. State machine: rows added'),
       ...planRows(PLAN_INDEPENDENCE, '## 2. State machine: rows added'),
+      ...planRows(PLAN_ANSWERS, '## 2. State machine: rows added'),
     ];
     const code = CASE_TRANSITIONS.map((t) => `${t.from}|${t.operation}|${t.to}`);
     expect(new Set(plan).size).toBe(plan.length);

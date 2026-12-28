@@ -2,7 +2,7 @@
 
 import type { StatusStreamEvent, StreamingApiClient } from '@fixora/api-client';
 import Link from 'next/link';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { ageOf, queueLabel } from '../../lib/queues/filters';
 import type { QueueRefusal } from '../../lib/queues/refusals';
@@ -18,6 +18,7 @@ import { Cell, Empty, Loading, Records, RowHead, When } from '../blocks';
 import { OfflineNotice } from '../offline-notice';
 import { IncidentNotice, LastRead } from './incident-notice';
 import { QueueNotice, ReviewCountNotice } from './queue-notice';
+import { SafetyAnswerNotice } from './safety-answer-notice';
 
 /**
  * The Operations home's queue sections (FIX-OPSW-002 D-2, D-3): the queue table and "My cases", each
@@ -230,6 +231,13 @@ export function QueueOverview({
 }) {
   const queues = useHomeQueues(showQueues);
   const reviews = useHomeReviews(showReviews, showQueues ? queues : undefined);
+  const open = useMemo(
+    (): Loaded<number, QueueRefusal> =>
+      reviews.state.phase === 'ready'
+        ? { ...reviews.state, data: reviews.state.data.open }
+        : reviews.state,
+    [reviews.state],
+  );
   const reading = (showQueues && queues.busy) || (showReviews && reviews.busy);
   const deps = useQueueDeps();
   const listened =
@@ -278,6 +286,7 @@ export function QueueOverview({
           </button>
         ) : null}
       </div>
+      {showReviews ? <SafetyAnswerNotice state={reviews.state} readAt={reviews.readAt} /> : null}
       {showQueues ? (
         <>
           <IncidentNotice state={queues.state} readAt={queues.readAt} />
@@ -289,7 +298,7 @@ export function QueueOverview({
       ) : null}
       {showReviews ? (
         <ReviewTile
-          state={reviews.state}
+          state={open}
           readAt={reviews.readAt}
           queuesReadAt={showQueues ? queues.readAt : undefined}
           busy={reviews.busy}

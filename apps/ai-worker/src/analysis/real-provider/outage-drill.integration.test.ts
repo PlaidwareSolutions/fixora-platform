@@ -51,6 +51,7 @@ import { createFakeToolkit, createFakeWriter } from '../../test-support/media-fa
 import { REAL_PROVIDER_KEY } from './anthropic.js';
 import { REAL_PROVIDER_MODEL, sha256Hex } from './index.js';
 import { ANALYSIS_PROMPT } from './prompt.js';
+import { confirmed } from '../../test-support/safety-statements.js';
 
 /**
  * FIX-PROD-004 Part 2: an AI provider that fails, rehearsed through the real `fixora-ai-worker`
@@ -335,7 +336,9 @@ describe('FIX-PROD-004 Part 2: the AI provider fails', () => {
       hasEquipment: () => Promise.resolve(true),
     };
     const created = await inTx((tx) =>
-      diagnosis.commands.createDiagnosticCase(tx, { actor, body: {}, propertyContext }),
+      diagnosis.commands
+        .createDiagnosticCase(tx, { actor, body: {}, propertyContext })
+        .then(confirmed(tx)),
     );
     const caseId = created.data.diagnostic_case_id;
     const asked = await inTx((tx) =>
