@@ -480,7 +480,8 @@ const toInteger = (raw) => (raw === undefined ? undefined : Number(raw.replaceAl
 
 /**
  * The fields of every `defineSection`/`definePublicSection` in a TypeScript source: key, kind
- * (`integer`, `string`, `enum` or `other` for a shared field constant), required, and integer bounds.
+ * (`integer`, `string`, `enum` or `other` for a shared field constant), required, secret, and integer
+ * bounds.
  */
 export function parseSectionFields(text) {
   const fields = [];
@@ -495,6 +496,7 @@ export function parseSectionFields(text) {
         key: key[1],
         kind,
         required: !/\.optional\(\)/.test(chunk) && !/\.withDefault\(/.test(chunk),
+        secret: /\.secret\(\)/.test(chunk),
         min: toInteger(/\bmin:\s*([\d_]+)/.exec(chunk)?.[1]),
         max: toInteger(/\bmax:\s*([\d_]+)/.exec(chunk)?.[1]),
       });
@@ -516,6 +518,20 @@ export function composedSections(text) {
       .filter(Boolean),
   );
   return [...new Set(names)];
+}
+
+/**
+ * Every key a configuration section declares `.secret()`. A web client that reads the same key (a
+ * staff server's `STYTCH_SECRET`) has no section of its own, so the rule asks this one list.
+ */
+export function declaredSecretKeys(root) {
+  const sources = new Set(Object.values(SECTION_SOURCES));
+  return new Set(
+    [...sources]
+      .flatMap((source) => parseSectionFields(readRepo(root, source)))
+      .filter((field) => field.secret)
+      .map((field) => field.key),
+  );
 }
 
 function readRepo(root, rel) {
@@ -678,6 +694,7 @@ export function loadContext(
     declared,
     deployables,
     keys,
+    secretKeys: declaredSecretKeys(root),
     edge: edgeContext(root, environment, declared, edge),
     fileName: fileName ?? `${environment}.json`,
     manifests: manifests ?? loadManifests(root),
@@ -775,6 +792,15 @@ function checkVariables(service, context, keys) {
     }
     if (typeof value !== 'string') {
       fail('RAILWAY_VARIABLE_INVALID', `${key} is not a string`);
+      continue;
+    }
+    // a secret has no recognisable shape: its name decides, and moving it out of `sealedVariables`
+    // changes nothing
+    if (context.secretKeys.has(key) && !Object.hasOwn(ALLOWED_REFERENCES, key)) {
+      fail(
+        'RAILWAY_VARIABLE_SECRET',
+        `${key} is a secret the owner seals, never a manifest variable`,
+      );
       continue;
     }
     if (contentFindings(value).length > 0 || contentFindings(`${key}=${value}`).length > 0) {

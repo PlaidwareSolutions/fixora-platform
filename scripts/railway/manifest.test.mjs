@@ -79,6 +79,7 @@ import {
   PRODUCTION_ADAPTERS_OFF,
   productionUnset,
   composedSections,
+  declaredSecretKeys,
   isCanonicalPath,
   loadContext,
   parseSectionFields,
@@ -1572,6 +1573,55 @@ describe('deploy/railway/development.json', () => {
 // ---------------------------------------------------------------------------------------------
 // The link guard (D1)
 // ---------------------------------------------------------------------------------------------
+
+describe('a secret the owner seals never sits in a manifest, by its name (FIX-VS-012 Part 2b review)', () => {
+  // the names the sections declare today; a new one is added here and is held at once
+  const SECRET_KEYS = [
+    'DATABASE_MIGRATION_URL',
+    'DIAGNOSIS_ANTHROPIC_API_KEY',
+    'EMAIL_PROVIDER_SECRET',
+    'EMAIL_PROVIDER_WEBHOOK_SECRET',
+    'ENGAGEMENT_UNSUBSCRIBE_SIGNING_KEYS',
+    'INTEGRATION_SECRET_TEST_RECEIVER',
+    'LABEL_READING_PROVIDER_API_KEY',
+    'PAYMENT_PROVIDER_SECRET',
+    'PAYMENT_WEBHOOK_SECRET',
+    'R2_ACCESS_KEY',
+    'R2_SECRET_KEY',
+    'STYTCH_SECRET',
+  ];
+
+  test('the list is read from the configuration sections', () => {
+    assert.deepEqual([...declaredSecretKeys(repoRoot)].sort(), SECRET_KEYS);
+  });
+
+  test('every declared secret is refused as a variable on every service that reads it, in every environment, also when it is no longer listed as sealed', () => {
+    const covered = new Set();
+    for (const environment of ['development', 'staging', 'production']) {
+      const scoped = loadContext(repoRoot, { environment });
+      const committed = scoped.manifests.find((m) => m.fileName === `${environment}.json`).manifest;
+      for (const { name } of committed.services) {
+        for (const key of SECRET_KEYS) {
+          if (scoped.keys.get(name)?.allowed.has(key) !== true) continue;
+          const manifest = structuredClone(committed);
+          const service = byName(manifest, name);
+          service.sealedVariables = (service.sealedVariables ?? []).filter((n) => n !== key);
+          service.variables[key] = 'a plain value of no known shape';
+          const found = checkManifest(manifest, scoped).filter(
+            (item) => item.code === 'RAILWAY_VARIABLE_SECRET',
+          );
+          assert.deepEqual(
+            found.map((item) => [item.service, item.message]),
+            [[name, `${key} is a secret the owner seals, never a manifest variable`]],
+            `${environment} ${name} ${key}`,
+          );
+          covered.add(key);
+        }
+      }
+    }
+    assert.deepEqual([...covered].sort(), SECRET_KEYS);
+  });
+});
 
 describe('the link guard', () => {
   for (const mode of ['plan', 'apply', 'verify']) {

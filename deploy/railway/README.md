@@ -99,7 +99,8 @@ A provider credential never sits in a manifest, and a `${{shared.*}}` reference 
 
 - `rules.mjs`: each name is a key the service reads and is not also in `variables`
   (`RAILWAY_VARIABLE_SEALED`); a web client's sealed names are exempt from "every `.env.example` key
-  is required".
+  is required". Every key a configuration section declares as a secret is refused in `variables` by its
+  name, listed as sealed or not (`RAILWAY_VARIABLE_SECRET`).
 - `apply.mjs`: never writes a sealed name; `verify` reads a live sealed variable by presence only
   (never its value, and never as "not in the manifest"), and reports each sealed name **absent** live
   while the service's provider key (`AUTH_PROVIDER` or `PUBLIC_AUTH_PROVIDER`) is `stytch` as
