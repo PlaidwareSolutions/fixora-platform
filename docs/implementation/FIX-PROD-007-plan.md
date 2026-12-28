@@ -48,6 +48,7 @@ Unit tests over fixtures for each rule, and by hand on this repository (recorded
    - a setting that exists only in `deploy/cloudflare/staging.json` (the Staging comparison reads the Railway files only);
    - a refusal thrown with another ending, such as `_UNDECIDED`, `_UNCONFIGURED` or `_NOT_CONFIGURED`. Those in the tree were read by hand on 2026-12-24: they belong to payments (`RG-21`), job results (`RG-35`), marketing (`RG-26`), policy versions (`OUT-01`), or to a list the start-up code already supplies. Two have no line of their own: a missing notice template (`ENGAGEMENT_TEMPLATE_NOT_CONFIGURED`, data in the database) and a trial with no approved variants (`INTELLIGENCE_EXPERIMENT_VARIANTS_UNDECIDED`). A new one would not be reported.
    - an approval refusal thrown through a variable instead of directly inside `AppError(...)`.
+   - **a swap between equal lines.** The register counts equal lines of one file, it does not know which is which. When one is lifted and another is added in the same change, the count stays the same and nothing is reported. In `platform/retention/src/registry.ts` that means: one retention class activated and a different one deferred goes unnoticed. The reviewer of a change to that file reads for it. Proposed, not built: section 9.
 3. **The protections (`PR-01` to `PR-09`)** stay. This is a lead classification (2026-12-24, with the independent reviewer's agreement), not an owner decision. The outline's permanent list stays at two.
 4. **"Holds back"** (beta, pilot, or neither by itself) is engineering's reading of the source records. The owner decides which locks the pilot needs (OD-W11-13); until then every gate counts as blocking.
 5. **The outline is not edited.** Its section 5 stays the 2026-11-27 reading; section 5 of the checklist records what changed.
@@ -106,3 +107,14 @@ None was a false hit and none was resolved. No gate was added or lifted, so the 
 **This reverses D-9 on purpose:** a pull request that adds, lifts or rewords a gate now has to update the register itself. Two pull requests that each add a copy of an equal line, such as a deferred retention class, agree only once the count is right for both.
 
 **The second acceptance criterion stays unticked.** The check runs in CI now, but the search cannot see every way a refusal can be written (section 5, point 2), so "fails when a refusal or placeholder exists that the checklist does not list" is not fully true.
+
+## 9. Notes of the third review (2026-12-28, approved at `86b5f3ff7`)
+
+| Note | Settled |
+| --- | --- |
+| M1: an unsound register, such as a made-up `permanent` entry or a gate that names nobody, passed the new test although the check stops with exit 2 | The test also asserts what `registerProblems` finds and prints it as `UNSOUND`; one "would fail" case for each of the two examples |
+| M2: a swap of equal lines is not noticed | Named in section 5, point 2, and in `scripts/README.md`; the proposal below |
+| M3: the checklist said the check is not in CI | Corrected in its section 2 |
+| M4: the "one more copy" case depended on a count in the register | It takes a line that the tree holds more than twice today |
+
+**Proposal for M2 (not built).** For this one file, let the search add the `id` of the class around the line to what it reports, and let `RG-31` list these ids in place of the count of 20. A swap would then show as one new and one stale entry, by name, and two pull requests that each defer a class would each add a line of their own instead of both changing one number. Cost: about 20 lines in `detect.mjs` with their tests, and one register edit. One point to solve first: eight of the lines stand in shared helper functions that serve several classes, so for those the `id` is the name of the helper, and a class moved from one helper to another would still go unnoticed.

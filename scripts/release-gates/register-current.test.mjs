@@ -16,6 +16,7 @@ import {
   checklistRows,
   compare,
   findAll,
+  registerProblems,
 } from './check.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -28,6 +29,7 @@ const checklist = () => readFileSync(resolve(ROOT, CHECKLIST_PATH), 'utf8');
 
 /** What is not current, as text for the person whose change caused it; empty when all is. */
 function notCurrent({ entries }, markdown) {
+  const unsound = registerProblems({ entries });
   const { states, unregistered, stale } = compare(finds, { entries });
   const drift = checklistDrift(checklistRows(markdown), states);
   const fresh = new Map();
@@ -40,6 +42,7 @@ function notCurrent({ entries }, markdown) {
     fresh.set(key, { places: [...(fresh.get(key)?.places ?? []), place], file, extra });
   }
   const lines = [
+    ...unsound.map((sentence) => `UNSOUND  ${sentence}`),
     ...[...fresh.values()].map(
       ({ file, places, extra }) => `NOT REGISTERED  ${file}: ${places.join(', ')}${extra}`,
     ),
@@ -58,6 +61,7 @@ function notCurrent({ entries }, markdown) {
     '  New: decide what it is, then add it to the entry it belongs to, or to a new one that says why,',
     '    who acts and which stage it holds back. A new gate also needs a row in the checklist.',
     '    Never call something neutral only to pass this test.',
+    '  Unsound: correct that entry. The check itself stops on it (exit 2), because it can hide a gate.',
     '  Lifted or removed: take it out of the register and update its checklist row with the evidence.',
     '  See the whole list: node scripts/release-gates/check.mjs',
   ].join('\n');
@@ -81,7 +85,12 @@ describe('the release gate register, in this repository', () => {
 
   it('would fail on one more copy of a registered line, once and not per copy', () => {
     const { entries } = register();
-    const site = entries.flatMap(({ code = [] }) => code).find(({ count }) => count > 2);
+    // a line the tree holds more than twice today, so that several copies stay registered
+    const copies = Map.groupBy(finds.source, ({ file, text }) => JSON.stringify([file, text]));
+    const [{ file, text }] = [...copies.values()].find((equal) => equal.length > 2);
+    const site = entries
+      .flatMap(({ code = [] }) => code)
+      .find((candidate) => candidate.file === file && candidate.text === text);
     site.count -= 1;
     const said = notCurrent({ entries }, checklist())
       .split('\n')
@@ -104,6 +113,23 @@ describe('the release gate register, in this repository', () => {
     const message = notCurrent({ entries }, checklist());
     assert.ok(message.includes(`STALE  ${gate.id}, ${gate.code[0].file}: `), message);
     assert.match(message, /in place of the old one/);
+  });
+
+  it('would fail on an entry that calls another file a permanent refusal', () => {
+    const { entries } = register();
+    const gate = gateWith(entries, 'code');
+    const site = gate.code.pop();
+    entries.push({ id: 'PM-99', class: 'permanent', title: 'Made up', why: 'x', code: [site] });
+    const message = notCurrent({ entries }, checklist());
+    assert.ok(message.includes(`UNSOUND  PM-99: ${site.file} is not a permanent refusal`), message);
+  });
+
+  it('would fail on a gate that does not say who acts', () => {
+    const { entries } = register();
+    const gate = gateWith(entries, 'code');
+    delete gate.who;
+    const message = notCurrent({ entries }, checklist());
+    assert.ok(message.includes(`UNSOUND  ${gate.id}: a gate names who acts`), message);
   });
 
   it('would fail on a registered gate without a checklist row', () => {
