@@ -234,13 +234,15 @@ Tests only. (Section 17 is Part 3, which waits in a pull request of its own.) P2
 |---|---|---|
 | API | `apps/api/src/privacy-logs.integration.test.ts` starts the real request pipeline and routes over PostgreSQL and calls **every operation of the contract** three times: as the contract asks, malformed, and with a database whose errors repeat the values. One marker is in every free text of the body, the query, the path and the headers. Four real saves of a homeowner (an e-mail address, a home address, a case, an answer) are made, and three of them again while the write fails. Every line, at every level, is searched for the marker, the sign-in token and the person's id at the sign-in provider | None of them |
 | Sign-in | A permission check, an account lookup and a sign-in provider that fail with the person in their error, in the same suite. The adapter of the real provider was already covered by `platform/auth-stytch/src/observe.test.ts` | Nothing personal |
-| AI worker | `adapter.integration.test.ts`: an answer and a transcript of the household go to the provider (scripted, no real call), which answers well, answers in the wrong form, repeats their words in an error, or cannot be reached. `media-pipeline.integration.test.ts`: every line of the whole suite, failures included | No words, no file name, no link |
+| AI worker | `adapter.integration.test.ts`: an answer and a transcript of the household go to the provider (scripted, no real call), which answers well, answers in the wrong form, repeats their words in an error, or cannot be reached. `media-pipeline.integration.test.ts`: every line of the whole suite, with a tool and a transcription that fail with the transcript, the file name and a link in their error and its cause | No words, no file name, no link |
 
 **Limits.**
 
 - Most operations of the contract end in "not found" or "not allowed for you", because the suite has one home and no booked job. The lines of the commands behind them are P2-2's.
+- The addresses where payment, e-mail and partner providers send their reports are not in the contract, so this suite does not call them.
+- The contract has no field for a phone number, so none is searched for.
 - A value with a fixed form (an id, a date, a choice) cannot hold the marker.
 - A refused request names its wrong fields in the line. A field **name** the caller made up is among them; the apps send fixed names only.
 - The staff and customer web servers, the hosting provider and outside services are not searched.
 
-**Broken by hand, each caught:** the cause of a failed request in its line; the person's id at the sign-in provider in the line; the raw path of an unknown address in the line; an answer of the household in a line of the AI worker. Rollback: revert; nothing but tests and this document changes.
+**Broken by hand, each caught:** the cause of a failed request in its line; the person's id at the sign-in provider in the line; the raw path of an unknown address in the line; an answer of the household in a line of the AI worker; the cause of a failed media step in its line. Rollback: revert; nothing but tests and this document changes.

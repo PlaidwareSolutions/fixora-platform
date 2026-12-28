@@ -48,7 +48,9 @@ describe('FIX-PROD-005: no log line of the API program repeats what a person sen
     person = await homeowner(a());
     a().authorizer.use(everything);
     requests = createContractRequests(a().contract, MARKER);
-    const home = await createPropertyCall(a(), person.principal, person.householdId);
+    const home = await createPropertyCall(a(), person.principal, person.householdId, {
+      address: { ...ADDRESS, line1: `4 ${MARKER} Lane` },
+    });
     expect(home.status).toBe(201);
     propertyId = home.data.property_id as string;
   });
@@ -106,6 +108,11 @@ describe('FIX-PROD-005: no log line of the API program repeats what a person sen
     }
     return statuses;
   }
+
+  test('the lines of the setup, a homeowner who registers and saves a home', () => {
+    expect(lines().length).toBeGreaterThan(0);
+    expect(kindsIn(textOf(lines()))).toEqual([]);
+  });
 
   test('positive control: a line that repeats a value is found', () => {
     const logger = createLogger({
