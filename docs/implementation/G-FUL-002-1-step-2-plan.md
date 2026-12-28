@@ -15,7 +15,7 @@ A work order says that work has started only through its state. When staff close
 
 ## Decisions
 
-- **D-1. A migration is needed.** The fact is stored nowhere that a domain may read: after the close only the audit trail and the event stream hold it, and neither is a source for a decision about money. Number `0164`, provisional: the last on `main` is `0162`, #1036 (open) holds `0163`, and #910 (`0159`) and #911 (`0161`) must take new numbers in any case.
+- **D-1. A migration is needed.** The fact is stored nowhere that a domain may read: after the close only the audit trail and the event stream hold it, and neither is a source for a decision about money. Number `0163`, provisional: the last on `main` is `0162`, and the runner allows no gap. #1036 (open) has the same number: whichever is merged second takes the next one. #910 (`0159`) and #911 (`0161`) need new numbers in any case.
 - **D-2. A trigger, not the command.** During a release the old program runs for a while against the new column. If the command wrote it, a start in those minutes would be lost without a trace. The trigger also makes a wrong write impossible: a value that a statement supplies is ignored.
 - **D-3. "Not known" is an answer.** Older rows: a state that only follows the start is `STARTED`. A cancelled row with a task, a part or a scope change is `STARTED`, because these can be recorded only after the start. Any other cancelled row is `NOT_KNOWN`. All other rows are `NOT_STARTED`. Nothing is guessed.
 - **D-4. The safe reading.** Whoever decides about money treats everything except `NOT_STARTED` as started, an unreadable value included. This is written on the port.
