@@ -313,10 +313,10 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   if (current.status !== 'DRAFT') return <SentView statusLabel={caseStatusLabel(current.status)} />;
   if (problem !== undefined) {
     return (
-      <CaseState
+      <StateView
         state={problem.state}
         {...(problem.failure === undefined ? {} : { reference: problem.failure.correlationId })}
-        {...(problem.retry === undefined ? {} : { onRetry: problem.retry })}
+        {...(problem.retry === undefined ? {} : { onRetry: problem.retry, alwaysRetry: true })}
         pageHeading="Add photos or video"
       />
     );
