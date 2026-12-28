@@ -1390,7 +1390,7 @@
       "id": "PR-04",
       "class": "protection",
       "title": "The scripted test partner is never composed in Production",
-      "why": "FIX-ECO partner contract tests only.",
+      "why": "OD-W10-03 A: partner contract tests and the Staging partner run only (FIX-VS-012 Part 2b). It stays off.",
       "code": [
         {
           "file": "platform/integrations/src/composition.ts",
@@ -1403,6 +1403,36 @@
         {
           "file": "platform/integrations/src/composition.ts",
           "text": "`partner composition refused: ${SCRIPTED_PARTNER_ADAPTER_KEY} and ${TEST_RECEIVER_PARTNER} are never composed in production`,"
+        },
+        {
+          "file": "platform/integrations/src/stand-in.ts",
+          "text": "'The scripted partner of the Staging partner run: off (no partner is composed), answering (it takes signed deliveries) or down (every call times out); refused in production unless off',"
+        },
+        {
+          "file": "platform/integrations/src/stand-in.ts",
+          "text": "if (environment === 'production') {"
+        },
+        {
+          "file": "platform/integrations/src/stand-in.ts",
+          "text": "'is refused in production: the scripted partner is composed only outside production (OD-W10-03)',"
+        }
+      ],
+      "settings": [
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-api].variables.INTEGRATION_SCRIPTED_PARTNER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-worker].variables.INTEGRATION_SCRIPTED_PARTNER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-api].sealedVariables.INTEGRATION_SECRET_TEST_RECEIVER"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[fixora-worker].sealedVariables.INTEGRATION_SECRET_TEST_RECEIVER"
         }
       ]
     },

@@ -369,6 +369,7 @@
         "AUTH_PROVIDER": "stytch",
         "EMAIL_PROVIDER": "none",
         "PAYMENT_PROVIDER": "unselected",
+        "INTEGRATION_SCRIPTED_PARTNER": "off",
         "LABEL_READING_PROVIDER": "none",
         "PORT": "8080",
         "ORGANIZATION_INVITATION_LIFETIME_MS": "604800000",
@@ -398,7 +399,8 @@
         "PAYMENT_PROVIDER_SECRET",
         "PAYMENT_WEBHOOK_SECRET",
         "PAYMENT_PUBLISHABLE_KEY",
-        "LABEL_READING_PROVIDER_API_KEY"
+        "LABEL_READING_PROVIDER_API_KEY",
+        "INTEGRATION_SECRET_TEST_RECEIVER"
       ],
       "customDomains": [
         {
@@ -481,6 +483,7 @@
         "FULFILLMENT_MATCHING_ENABLED": "false",
         "EMAIL_PROVIDER": "none",
         "PAYMENT_PROVIDER": "unselected",
+        "INTEGRATION_SCRIPTED_PARTNER": "off",
         "R2_ACCOUNT_ID": "db356ac44b40bc2b194b6838d03eb84b",
         "R2_BUCKET": "fixora-staging-private",
         "STORAGE_SIGNED_URL_TTL_SECONDS": "900",
@@ -496,7 +499,8 @@
         "R2_SECRET_KEY",
         "EMAIL_PROVIDER_SECRET",
         "PAYMENT_PROVIDER_SECRET",
-        "PAYMENT_PUBLISHABLE_KEY"
+        "PAYMENT_PUBLISHABLE_KEY",
+        "INTEGRATION_SECRET_TEST_RECEIVER"
       ]
     },
     {

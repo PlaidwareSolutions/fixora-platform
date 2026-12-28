@@ -72,6 +72,13 @@ import { findRepositoryRoot, loadEventContracts } from '@fixora/platform-events'
 import { type FlagDefinition, createFlagCatalog } from '@fixora/platform-feature-flags';
 import { createPostgresFlagSource } from '@fixora/platform-feature-flags/store';
 import {
+  type OutboundTransport,
+  createStandInPartner,
+  createSystemTransport,
+  integrationScriptedPartnerSection,
+  scriptedPartnerSwitchFrom,
+} from '@fixora/platform-integrations';
+import {
   type LogSink,
   type TelemetryExporter,
   createLogger,
@@ -286,6 +293,11 @@ export interface WorkerBootstrapOptions {
    * `payments` queue (its producer and its runner) and the clean-up of finished jobs.
    */
   readonly consumerQueuePrefix?: string;
+  /**
+   * Test-only: the transport of the scripted partner (FIX-VS-012 Part 2b); the system transport by
+   * default. `main.ts` never passes it, and it is unused while the switch is off.
+   */
+  readonly integrationTransport?: OutboundTransport;
 }
 
 /** The repository root above this module (`pnpm-workspace.yaml`), or a `TypeError`. */
@@ -368,6 +380,7 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
       workerFixturesSection,
       engagementUnsubscribeSection,
       paymentsSection,
+      integrationScriptedPartnerSection,
     ],
   });
   // FIX-ENG-006 D-4: refused here, before anything opens, unless none or switched on and complete
@@ -390,6 +403,12 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
   // FIX-COM-006 Part 2 (P2-D9): the payment provider, refused here before anything opens when
   // PAYMENT_PROVIDER=stripe and the key is missing, malformed or live; `unselected` composes nothing
   const paymentProviders = composeWorkerPayments(config.payments, config.runtime.APP_ENV);
+  // FIX-VS-012 Part 2b (OD-W10-03 A): the scripted partner of the integration lane; off unless set,
+  // and refused here, before anything opens, in production or without the receiver's secret
+  const scriptedPartner = scriptedPartnerSwitchFrom(
+    config.integrationScriptedPartner,
+    config.runtime.APP_ENV,
+  );
   const settings = dispatchSettingsFrom(config.outbox);
   const healthSettings = workerHealthSettingsFrom(config.worker_health);
   const retentionSettings = retentionExpirySettingsFrom(config.retention_expiry);
@@ -748,8 +767,8 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
               };
         // FIX-ECO-004 (plan D-13, D-18; OD-W10-16 A): the Ecosystem consumers (the held report and the
         // three delivery consumers, which only create deliveries) and the integration lane's six jobs,
-        // over the worker's outbox. No partner adapter is composed on main (OD-W10-03 A): a delivery
-        // or probe is deferred, never attempted. Signing secrets are read by name only, and only the
+        // over the worker's outbox. No partner adapter is composed (OD-W10-03 A) unless FIX-VS-012's
+        // switch is on: a delivery or probe is deferred, never attempted. Signing secrets are read by name only, and only the
         // INTEGRATION_SECRET_* variables are resolvable
         const ecosystem = createEcosystemWorker({
           database,
@@ -757,6 +776,17 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
           logger,
           telemetry,
           secrets: options.source,
+          ...(scriptedPartner.on
+            ? {
+                adapters: [
+                  createStandInPartner({
+                    environment: config.runtime.APP_ENV,
+                    mode: scriptedPartner.mode,
+                    transport: options.integrationTransport ?? createSystemTransport(),
+                  }),
+                ],
+              }
+            : {}),
         });
         // FIX-GROW-004 Part A (D-5, D-7, D-10, D-13): the Growth consumers (suppression on a
         // person's marketing consent or preference event; the ADR-0017 erasure participant) and its
@@ -978,6 +1008,11 @@ export async function startWorker(options: WorkerBootstrapOptions): Promise<void
             fixtures: fixtureList(),
             fixture_watermark: fixtureMode.watermark.toISOString(),
             fixture_regions: fixtureMode.audience.size,
+          });
+        }
+        if (scriptedPartner.on) {
+          logger.warn('fixora-worker started with the SCRIPTED PARTNER (not the product)', {
+            scripted_partner: scriptedPartner.mode,
           });
         }
         logger.info('fixora-worker started: outbox dispatcher running', {

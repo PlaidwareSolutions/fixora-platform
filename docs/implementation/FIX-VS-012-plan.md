@@ -160,3 +160,12 @@ Tests and test support only. No production code, route, table, event, configurat
 **Run steps:** `docs/runbooks/partner-staging-run.md`, with an empty run record. Nothing in it is filled in before the run.
 
 **Rollback:** set the switch to `off` and redeploy, or revert; no data is changed.
+
+### As built (2026-12-28)
+
+- **The switch and the partner:** `platform/integrations/src/stand-in.ts`, read by both programs. The secret's name is one more optional sealed setting.
+- **Found by the worker test:** the test receiver read the body of a partner's callback, not the body Fixora sends, so it would have refused every delivery. Fixed in the receiver alone: the signature and its time window first, as before, then the partner contract, version 1, through the contract's own check. A callback body is refused there. The shared verifier, the contract and what Fixora sends are unchanged (FIX-ECO-006 plan, D-17, correction).
+- **The release gate register** lists the switch and its Production refusal under PR-04.
+- **One test changed its rule:** "the bootstrap composes no partner" now asks that it composes one only behind the switch; what the switch does is proven over HTTP.
+- **Not proven here:** a call over the real network. The worker test replaces the lookup and the connection only; the guard, the signature, the body and the outcome are the real ones.
+- **Broken by hand, each caught by a test (13):** the default is on; an unknown value is taken; Production is allowed; the secret is not required; a short secret is taken; `down` sends; the receiver is open while off; the body is read before the signature; the contract check is skipped; the Production manifest rule is gone; an unknown manifest value passes; the sealed secret is asked for in one mode only; the Staging manifest is on.

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { SecretValue } from '@fixora/platform-config';
 import {
@@ -13,6 +14,7 @@ import {
   type DatabaseTestAdmin,
   createDatabaseTestAdmin,
 } from '@fixora/platform-database/testing';
+import { createKeyring, signDelivery } from '@fixora/platform-integrations';
 import { createLogger, createMemorySink } from '@fixora/platform-observability';
 import { readPins } from '@fixora/test-utils/pins';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -268,6 +270,122 @@ describe('fixora-api bootstrap against the real database', () => {
         'streams-on',
       ),
     ).toBe(401);
+  });
+
+  test('FIX-VS-012 Part 2b: the test receiver answers only while the switch is on, and then only a signed delivery, recorded once', async () => {
+    const VALUE = 'vs012-receiver-secret-0123456789abcdef-0123';
+    const RECEIVER = '/webhooks/integrations/fixora-test-receiver';
+    const markers = () =>
+      admin?.rows(
+        "SELECT operation FROM platform.idempotency_records WHERE operation LIKE '%integrations.fixora-test-receiver%'",
+      );
+    // the partner contract, version 1: its own published example, the shape Fixora sends
+    const [example] = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../contracts/schemas/partner-webhooks/partner-webhook.v1.examples.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as unknown[];
+    const body = Buffer.from(JSON.stringify(example));
+    const signed = (secret: string, deliveryId: string) =>
+      signDelivery({
+        deliveryId,
+        body,
+        keyring: createKeyring([{ secret: new SecretValue(secret), activeFrom: new Date(0) }]),
+        now: new Date(),
+      });
+    async function started<T>(
+      extra: Record<string, string>,
+      work: (post: (headers: Record<string, string>) => Promise<Response>) => Promise<T>,
+    ) {
+      const logs = createMemorySink();
+      const controller = new AbortController();
+      let listening: (address: ListeningAddress) => void = () => undefined;
+      const ready = new Promise<ListeningAddress>((resolve) => {
+        listening = resolve;
+      });
+      const run = startApi({
+        source: { ...source('partner'), ...extra },
+        signal: controller.signal,
+        sink: logs,
+        onListening: listening,
+      });
+      try {
+        const bound = await Promise.race([ready, run.then(() => undefined)]);
+        if (bound === undefined) throw new Error('the API stopped before listening');
+        const result = await work((headers) =>
+          fetch(`http://127.0.0.1:${String(bound.port)}${RECEIVER}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...headers },
+            body,
+          }),
+        );
+        return { result, records: logs.records };
+      } finally {
+        controller.abort();
+        await run;
+      }
+    }
+    const codes = async (answer: Response) => [
+      answer.status,
+      ((await answer.json()) as { error?: { code: string } }).error?.code,
+    ];
+
+    // off, unset or written out, and even with the secret set: no route, a signature changes nothing
+    for (const extra of [
+      {},
+      { INTEGRATION_SCRIPTED_PARTNER: 'off', INTEGRATION_SECRET_TEST_RECEIVER: VALUE },
+    ]) {
+      const off = await started(extra, async (post) => codes(await post(signed(VALUE, 'd-off'))));
+      expect(off.result).toEqual([404, 'API_ROUTE_NOT_FOUND']);
+      expect(JSON.stringify(off.records)).not.toMatch(/scripted/i);
+      const line = off.records.find((r) => r.message === 'fixora-api started: listening');
+      const without = sink.records.find((r) => r.message === 'fixora-api started: listening');
+      // the start line of an API without the switch (the first test of this file): same fields, same routes
+      expect(Object.keys(line ?? {}).sort()).toEqual(Object.keys(without ?? {}).sort());
+      expect(line?.routes).toBe(without?.routes);
+    }
+    expect(await markers()).toEqual([]);
+
+    for (const mode of ['answering', 'down']) {
+      const id = `d-${mode}`;
+      const on = await started(
+        { INTEGRATION_SCRIPTED_PARTNER: mode, INTEGRATION_SECRET_TEST_RECEIVER: VALUE },
+        async (post) => {
+          expect(await codes(await post({}))).toEqual([401, 'WEBHOOK_SIGNATURE_INVALID']);
+          expect(await codes(await post(signed(`${VALUE}-other`, id)))).toEqual([
+            401,
+            'WEBHOOK_SIGNATURE_INVALID',
+          ]);
+          const none = await markers();
+          const headers = signed(VALUE, id);
+          const answers = [await post(headers), await post(headers)];
+          return {
+            none: none?.length,
+            answers: await Promise.all(
+              answers.map(async (a) => [a.status, ((await a.json()) as { data: unknown }).data]),
+            ),
+            after: (await markers())?.length,
+          };
+        },
+      );
+      const before = mode === 'answering' ? 0 : 1;
+      expect(on.result).toEqual({
+        none: before,
+        answers: [
+          [202, { event_id: id, duplicate: false }],
+          [202, { event_id: id, duplicate: true }],
+        ],
+        after: before + 1,
+      });
+      expect(on.records.filter((r) => r.message.includes('SCRIPTED PARTNER'))).toMatchObject([
+        { level: 'warn', scripted_partner: mode },
+      ]);
+      expect(JSON.stringify(on.records)).not.toContain(VALUE);
+    }
   });
 
   test('G-COM-004-3: the API asks Trust & Risk itself for the open claims of a work order', async () => {
