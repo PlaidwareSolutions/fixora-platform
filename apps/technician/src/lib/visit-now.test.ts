@@ -1,7 +1,8 @@
 import { createApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
-import { type Asked, VISIT_NOW_OPERATIONS, visitAfter } from './visit-now';
+import { loadAppointment } from './appointments';
+import { type Asked, VISIT_NOW_OPERATIONS, stateNow, visitAfter } from './visit-now';
 
 const OLD = '77777777-7777-4777-8777-777777777777';
 const MINE = '78787878-7878-4878-8878-787878787878';
@@ -102,18 +103,34 @@ describe('what a reschedule came to, by the visit as it is now', () => {
       appointment: { id: THEIRS },
     });
   });
-  it('cancelled since, or the newer visit cannot be read: changed since, on what was read', async () => {
+  it('compares the end as well as the start', async () => {
+    const longer = { ...ASKED, ends_at: '2030-02-01T19:00:00.000Z' };
+    const rows = { ...moved, [MINE]: { state: 'CONFIRMED', at: longer } };
+    expect(await after(holding(rows, MINE), move, MINE)).toMatchObject({ kind: 'time_changed' });
+  });
+  it('cancelled since: changed since, on what was read', async () => {
     const gone = { ...moved, [MINE]: { state: 'CANCELLED', at: ASKED } };
     expect(await after(holding(gone, null), move, MINE)).toMatchObject({
       kind: 'visit_changed',
       appointment: { id: MINE, state: 'CANCELLED' },
     });
-    for (const down of [['assignments'], [THEIRS]])
-      expect(await after(holding(movedAgain, THEIRS, down), move, MINE)).toMatchObject({
-        kind: 'visit_changed',
-        appointment: { id: MINE, state: 'RESCHEDULED' },
-      });
   });
+  it('replaced, and the job has no visit now: that is said, and no replaced time is shown', async () => {
+    for (const answered of [MINE, undefined])
+      expect(await after(holding(movedAgain, null), move, answered)).toEqual({ kind: 'no_visit' });
+  });
+  it.each([
+    ['the job list', 'assignments'],
+    ['the newer visit', THEIRS],
+  ])(
+    'replaced, and %s cannot be read: never the replaced time; without an answer it stays open',
+    async (_name, down) => {
+      expect(await after(holding(movedAgain, THEIRS, [down]), move, MINE)).toEqual({
+        kind: 'unread',
+      });
+      expect(await after(holding(movedAgain, THEIRS, [down]), move)).toBeUndefined();
+    },
+  );
   it('answered and not readable: nothing is said of the visit', async () => {
     expect(await after(holding(moved, MINE, [MINE]), move, MINE)).toEqual({ kind: 'unread' });
   });
@@ -143,6 +160,35 @@ describe('what a cancel came to', () => {
       kind: 'visit_changed',
       appointment: { id: THEIRS },
     });
+  });
+});
+
+it('a cancel whose other visits cannot be read: answered, its own read proves it; without an answer it stays open', async () => {
+  const rows = { [OLD]: { state: 'CANCELLED', at: ASKED } };
+  const down = ['assignments'];
+  expect(await after(holding(rows, null, down), cancel, OLD)).toMatchObject({ kind: 'cancelled' });
+  expect(await after(holding(rows, null, down), cancel)).toBeUndefined();
+});
+
+describe('the current state of a visit that was read', () => {
+  const view = async (server: ReturnType<typeof holding>, id: string) => {
+    const read = await loadAppointment(server.api, id, REQUEST);
+    if (!read.ok) throw new Error('not readable');
+    return stateNow(server.api, read.data, REQUEST);
+  };
+  it('is the one that took its place, and never the replaced one', async () => {
+    expect(await view(holding(moved, MINE), OLD)).toMatchObject({ id: MINE });
+    expect(await view(holding(movedAgain, null), OLD)).toBe('no_visit');
+    expect(await view(holding(movedAgain, THEIRS, ['assignments']), OLD)).toBe('unread');
+    // replaced once more between the two reads
+    expect(await view(holding(movedAgain, MINE), OLD)).toBe('unread');
+  });
+  it('is itself while it stands, or when it was cancelled and no other can be read', async () => {
+    const server = holding(moved, MINE);
+    expect(await view(server, MINE)).toMatchObject({ id: MINE });
+    expect(server.sent).toHaveLength(1);
+    const rows = { [OLD]: { state: 'CANCELLED', at: ASKED } };
+    expect(await view(holding(rows, null, ['assignments']), OLD)).toMatchObject({ id: OLD });
   });
 });
 

@@ -166,9 +166,12 @@ describe('the appointment detail (FIX-TECH-004)', () => {
     const visit = settled({ kind: 'visit_changed', appointment: appt({ state: 'CANCELLED' }) });
     expect(visit).toContain('This visit was changed since');
     const unread = settled({ kind: 'unread' });
-    expect(unread).toContain('we could not read the visit again');
+    expect(unread).toContain('We could not read the current visit');
     expect(unread).not.toContain('data-testid="appointment"');
-    for (const out of [time, visit, unread]) expect(out).not.toMatch(/confirmed/i);
+    const none = settled({ kind: 'no_visit' });
+    expect(none).toContain('this job has no visit set now');
+    expect(none).not.toContain('data-testid="appointment"');
+    for (const out of [time, visit, unread, none]) expect(out).not.toMatch(/confirmed/i);
   });
   it('announces states through a mounted live region and moves focus when controls are replaced', () => {
     expect(html({ phase: 'loading' })).toContain('data-testid="live-region"');

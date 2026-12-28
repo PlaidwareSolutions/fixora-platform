@@ -161,7 +161,9 @@ export type Settled =
   | { readonly kind: 'time_changed'; readonly appointment: AppointmentView }
   /** The visit was cancelled, closed or replaced since. */
   | { readonly kind: 'visit_changed'; readonly appointment: AppointmentView }
-  /** Fixora answered and the visit could not be read again, so nothing is said of it. */
+  /** The visit was replaced, and the job has none now. */
+  | { readonly kind: 'no_visit' }
+  /** The current visit could not be read, so nothing is said of it. */
   | { readonly kind: 'unread' }
   | { readonly kind: 'en_route'; readonly appointment: AppointmentView }
   | { readonly kind: 'arrived'; readonly appointment: AppointmentView }

@@ -48,23 +48,52 @@ export function provenBy(asked: Asked, shown: AppointmentView): Settled {
   };
 }
 
-/** The visit the job has now, when it is another than the closed one that was read. */
-async function currentOf(
+/**
+ * The visit of the job now. A closed appointment is not it, unless the job has no other: `none`, or
+ * `unknown` when that could not be read.
+ */
+export type VisitNow =
+  | { readonly kind: 'visit'; readonly appointment: AppointmentView }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unknown' };
+
+export async function visitNow(
   api: Pick<ApiClient, 'call'>,
-  closed: AppointmentView,
+  read: AppointmentView,
   correlationId: string,
-): Promise<AppointmentView> {
-  const found = await findMyJob(api, closed.requestId, correlationId);
-  if (!found.ok || found.data.kind !== 'found') return closed;
+): Promise<VisitNow> {
+  if (!CLOSED.has(read.state)) return { kind: 'visit', appointment: read };
+  const found = await findMyJob(api, read.requestId, correlationId);
+  if (!found.ok || found.data.kind !== 'found') return { kind: 'unknown' };
   const { appointmentId } = found.data.job;
-  if (appointmentId === null || appointmentId === closed.id) return closed;
+  if (appointmentId === null || appointmentId === read.id) return { kind: 'none' };
   const now = await loadAppointment(api, appointmentId, correlationId);
-  return now.ok ? now.data : closed;
+  // replaced once more between the two reads: the one that took its place is not known
+  return now.ok && !isReplaced(now.data)
+    ? { kind: 'visit', appointment: now.data }
+    : { kind: 'unknown' };
+}
+
+/** Its window is not the visit's any more, so it is never shown as what Fixora holds now. */
+export const isReplaced = (appointment: AppointmentView): boolean =>
+  appointment.state === 'RESCHEDULED';
+
+/** What may be shown as the current state: the visit now, or the closed one when it was not replaced. */
+export async function stateNow(
+  api: Pick<ApiClient, 'call'>,
+  read: AppointmentView,
+  correlationId: string,
+): Promise<AppointmentView | 'no_visit' | 'unread'> {
+  const now = await visitNow(api, read, correlationId);
+  if (now.kind === 'visit') return now.appointment;
+  if (!isReplaced(read)) return read;
+  return now.kind === 'none' ? 'no_visit' : 'unread';
 }
 
 /**
  * Reads the visit after a send. `answered` is the appointment the answer named; without one no clear
- * answer came, and `undefined` says that the visit does not show the change: it stays "not confirmed".
+ * answer came, and `undefined` says that the visit does not show what came of it: it stays "not
+ * confirmed".
  */
 export async function visitAfter(
   api: Pick<ApiClient, 'call'>,
@@ -77,8 +106,15 @@ export async function visitAfter(
     answered ?? asked.appointmentId,
     correlationId,
   );
-  if (!read.ok) return answered === undefined ? undefined : { kind: 'unread' };
-  const closed = CLOSED.has(read.data.state);
-  if (answered === undefined && !closed) return undefined;
-  return provenBy(asked, closed ? await currentOf(api, read.data, correlationId) : read.data);
+  const unknown: Settled | undefined = answered === undefined ? undefined : { kind: 'unread' };
+  if (!read.ok) return unknown;
+  if (answered === undefined && !CLOSED.has(read.data.state)) return undefined;
+  const now = await visitNow(api, read.data, correlationId);
+  if (now.kind === 'visit') return provenBy(asked, now.appointment);
+  // a cancellation that was answered and reads as cancelled is proven by that read alone
+  const onItsOwn = provenBy(asked, read.data);
+  if (now.kind === 'unknown') {
+    return answered !== undefined && onItsOwn.kind === 'cancelled' ? onItsOwn : unknown;
+  }
+  return isReplaced(read.data) ? { kind: 'no_visit' } : onItsOwn;
 }
