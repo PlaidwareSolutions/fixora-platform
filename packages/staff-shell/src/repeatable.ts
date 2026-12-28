@@ -14,9 +14,10 @@ import type { DraftStore } from './drafts.js';
  * else when it runs again, is not one of these.
  *
  * A refusal of a later press about the same thing carries `earlierUnknown`: "nothing was changed" is
- * true of that press only, and what the earlier one made may stand, also when its reason was reworded. That ends when the outcome is
- * known: the command succeeds, or its refusal says what is in force (`settled`). That
- * refusal carries `earlierSettled`: what is in force may be what the earlier press made.
+ * true of that press only, and what the earlier one made may stand, also when its reason was reworded.
+ * That ends when the outcome is known: the command succeeds, or its refusal says what is in force
+ * (`settled`). That refusal carries `earlierSettled`: what is in force may be what the earlier press
+ * made.
  */
 export async function repeatable<T, R extends Answered>(
   drafts: Pick<DraftStore, 'forgetIntent' | 'get' | 'set' | 'delete'>,
