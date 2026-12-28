@@ -140,6 +140,29 @@ describe('the update controller', () => {
     ]);
   });
 
+  it('a worker already waiting at the start is looked past at once: it may be the switched-off one (T-UP-15)', async () => {
+    const calm = await setup();
+    expect(calm.registration.updates).toBe(0);
+    for (const failUpdate of [false, true]) {
+      const registration = new FakeRegistration();
+      registration.waiting = new FakeWorker();
+      registration.failUpdate = failUpdate;
+      const updates = createUpdateController({ report: () => undefined });
+      await updates.start({
+        container: new FakeContainer(registration, false),
+        caches: undefined,
+        enabled: true,
+        reload: () => {
+          throw new Error('reloaded');
+        },
+        stopLoading: () => undefined,
+      });
+      expect(registration.updates).toBe(1);
+      // the page had no worker when it loaded: nothing is offered
+      expect(updates.getSnapshot().status).toBe('idle');
+    }
+  });
+
   it('a first install is not an update: nothing is offered (T-UP-2)', async () => {
     const { updates, registration } = await setup({ controlled: false });
     registration.newBuild();

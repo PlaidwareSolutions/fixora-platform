@@ -3,6 +3,7 @@ import type { BrowserContext, Page, Response } from '@playwright/test';
 import {
   API_ORIGIN,
   STORAGE_ORIGIN,
+  WEB_ORIGIN,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -11,6 +12,7 @@ import {
   test,
 } from '../harness/index.js';
 import type { TestPrincipal } from '../harness/index.js';
+import { switchableApp } from '../harness/switchable-worker.js';
 
 /**
  * FIX-HO-018: the homeowner app's manifest, service worker, update flow and install offer, in the
@@ -23,12 +25,8 @@ test.beforeAll(async () => {
   await ensureFixtureZone();
 });
 
-/**
- * Loads a page, waits for the worker, and loads again so the page is controlled. The app registers
- * its worker on every load, some time after the page is controlled: that is waited for too, so a test
- * that registers another script never runs into it (G-HO-018-FLAKE-3).
- */
-async function controlled(page: Page, path = '/'): Promise<void> {
+/** Notes on the page when the app has registered its worker. */
+async function noteRegistration(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const container = ServiceWorkerContainer.prototype;
     const register = Reflect.get(container, 'register');
@@ -38,6 +36,18 @@ async function controlled(page: Page, path = '/'): Promise<void> {
       return registration;
     };
   });
+}
+
+const noted = (page: Page) =>
+  page.evaluate(() => document.documentElement.dataset.e2eRegistered === 'yes');
+
+/**
+ * Loads a page, waits for the worker, and loads again so the page is controlled. The app registers
+ * its worker on every load, some time after the page is controlled: that is waited for too, so a test
+ * that registers another script never runs into it (G-HO-018-FLAKE-3).
+ */
+async function controlled(page: Page, path = '/'): Promise<void> {
+  await noteRegistration(page);
   await page.goto(path);
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -375,6 +385,44 @@ test.describe('the service worker', () => {
     await expect.poll(() => cachedUrls(page)).toEqual([]);
     await page.reload();
     expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
+  });
+
+  test('switched on again while a page from before is still open: the next loads answer, and the new build is offered and applied', async ({
+    page,
+    context,
+  }) => {
+    const app = await switchableApp(WEB_ORIGIN);
+    try {
+      await controlled(page, `${app.origin}/`);
+      await page.waitForLoadState('networkidle');
+      await keepAsking(page);
+      app.serve(false);
+      // the browser's own check, as on a return to the tab
+      await page.evaluate(async () => {
+        await (await navigator.serviceWorker.getRegistration())?.update();
+      });
+      await expect.poll(() => registered(page)).toBe(false);
+
+      app.serve(true);
+      const other = await context.newPage();
+      await noteRegistration(other);
+      for (const path of ['/', '/', '/support', '/']) {
+        await other.goto(`${app.origin}${path}`, { timeout: 15_000 });
+        await expect.poll(() => noted(other)).toBe(true);
+        await other.waitForTimeout(500);
+      }
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'ready');
+      await Promise.all([
+        other.waitForEvent('load'),
+        other.getByRole('button', { name: 'Update now' }).click(),
+      ]);
+      await other.goto(`${app.origin}/support`, { timeout: 15_000 });
+      await expect.poll(() => cachedUrls(other)).not.toEqual([]);
+      expect(await registered(other)).toBe(true);
+      await expect(updateNotice(other)).toHaveAttribute('data-pwa-state', 'none');
+    } finally {
+      await app.close();
+    }
   });
 });
 
