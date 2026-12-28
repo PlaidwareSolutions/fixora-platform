@@ -37,14 +37,14 @@ async function enter(
   ds: DispatchStub,
   path: string,
   me: MeAnswer = DISPATCHER_ME,
-): Promise<{ logs: string[] }> {
+): Promise<{ logs: string[]; stubs: Awaited<ReturnType<typeof stub>> }> {
   const logs: string[] = [];
   page.on('console', (message) => logs.push(message.text()));
   const stubs = await stub(page, me);
   stubs.handler = ds.handler;
   await page.goto(path);
   await signInWithEmailCode(page);
-  return { logs };
+  return { logs, stubs };
 }
 
 const panel = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);
@@ -591,6 +591,81 @@ test('review I-1: after a command only the server’s newest read counts: what a
   await expect(page.getByTestId('request-version')).toHaveText(String(record?.version));
   await expect(panel(page, 'assign')).toHaveCount(0);
   await expect(panel(page, 'take-over')).toBeVisible();
+  noViolations(ds);
+});
+
+type Stubs = Awaited<ReturnType<typeof stub>>;
+
+/** The server carries the command out and its answer never arrives, for as long as `on` is true. */
+function loseAnswers(ds: DispatchStub, stubs: Stubs, end: string): { on: boolean } {
+  const net = { on: true };
+  stubs.handler = (request) => {
+    const answer = ds.handler(request);
+    return net.on && request.path.endsWith(end)
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  return net;
+}
+
+test('an offer whose answer was lost, with no policy active since: pressing again does not withdraw it', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, {
+      state: 'OFFERING',
+      reason: null,
+      version: 2,
+      candidates: [stubCandidate(1), stubCandidate(2)],
+    }),
+  ];
+  const { stubs } = await enter(page, ds, workbench(1));
+  const net = loseAnswers(ds, stubs, '/offer');
+  await confirm(page, 'offer');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  expect(ds.find(requestId(1))?.liveOffer).toBe(true);
+  net.on = false;
+  ds.policyActive = false;
+  await expect(panel(page, 'offer').getByRole('button').first()).toBeEnabled();
+  await confirm(page, 'offer');
+  await decided(page, 'This request had already been carried out');
+  await expect(page.getByTestId('request-state')).not.toContainText('manual dispatch');
+  expect(ds.find(requestId(1))).toMatchObject({ liveOffer: true, state: 'OFFERING' });
+  expect(new Set(posts(ds).map((r) => r.key)).size).toBe(1);
+  await axe(page);
+  noViolations(ds);
+});
+
+test('an assignment refused after one without an answer: the page does not say that nothing was changed', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const ds = new DispatchStub();
+  ds.serviceRequests = [
+    serviceRequest(1, { state: 'MANUAL_DISPATCH', candidates: [stubCandidate(1)] }),
+  ];
+  await enter(page, ds, workbench(1));
+  const refuse = (status: number, code: string, times: number): void => {
+    ds.failNext = {
+      match: /\/assign$/,
+      times,
+      answer: { status, body: { error: { code, message: 'x', retryable: false, details: {} } } },
+    };
+  };
+  refuse(500, 'INTERNAL_ERROR', 20);
+  await confirm(page, 'assign');
+  await expect(refusal(page)).toBeVisible({ timeout: 30_000 });
+  refuse(422, 'FULFILLMENT_NOT_ELIGIBLE', 1);
+  await expect(panel(page, 'assign').getByRole('button').first()).toBeEnabled();
+  await confirm(page, 'assign');
+  const said = page.locator('[data-refusal="not_eligible"]');
+  await expect(said).toContainText('An earlier try of this had no clear answer');
+  await expect(said).not.toContainText('Nothing was changed');
   noViolations(ds);
 });
 

@@ -138,7 +138,8 @@ function Decision<T>({
           },
           onRefusal: (refusal) => {
             onRefusal(refusal);
-            if (readBack && refusal.effect === 'retry') context.onRefetch();
+            const unread = refusal.effect === 'keep' && refusal.earlierUnknown === true;
+            if (readBack && (refusal.effect === 'retry' || unread)) context.onRefetch();
           },
         });
       }}

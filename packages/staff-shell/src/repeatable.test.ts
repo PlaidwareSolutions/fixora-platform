@@ -31,6 +31,7 @@ async function press(answers: readonly ApiFailure[]) {
       Promise.resolve({ ok: false, failure: left.shift() ?? LOST } as ApiResult<never>),
     async (send) => {
       while (left.length > 0) await send({ idempotencyKey: held, correlationId: 'c' });
+      return { ok: false };
     },
   );
   return { held, next: key() };
@@ -52,5 +53,37 @@ describe('the key of a command the server refuses while what it made is in force
   ])('%s: nothing was lost, so it is the same request', async (_name, answers) => {
     const { held, next } = await press(answers);
     expect(next).toBe(held);
+  });
+});
+
+describe('a refusal while an earlier press has no clear answer', () => {
+  const REFUSED = failure(409, 'NOT_ELIGIBLE');
+  it('is marked from the next press on, until the command succeeds', async () => {
+    const drafts = createDraftStore(() => 1);
+    const press = (answer: ApiResult<string>) =>
+      repeatable<string, { ok: boolean; refusal?: { id: string; earlierUnknown?: true } }>(
+        drafts,
+        's',
+        () => Promise.resolve(answer),
+        async (send) =>
+          (await send({ idempotencyKey: 'k', correlationId: 'c' })).ok
+            ? { ok: true }
+            : { ok: false, refusal: { id: 'refused' } },
+      );
+    const refused = { ok: false, failure: REFUSED } as const;
+    expect((await press(refused)).refusal).toEqual({ id: 'refused' });
+    expect((await press({ ok: false, failure: LOST })).refusal).toEqual({ id: 'refused' });
+    const marked = { id: 'refused', earlierUnknown: true };
+    expect((await press(refused)).refusal).toEqual(marked);
+    expect((await press(refused)).refusal).toEqual(marked);
+    const done: ApiResult<string> = {
+      ok: true,
+      status: 200,
+      replayed: false,
+      correlationId: 'c',
+      data: '',
+    };
+    expect(await press(done)).toEqual({ ok: true });
+    expect((await press(refused)).refusal).toEqual({ id: 'refused' });
   });
 });

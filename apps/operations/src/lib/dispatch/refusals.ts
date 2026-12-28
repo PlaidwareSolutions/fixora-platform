@@ -44,6 +44,8 @@ export interface DispatchRefusal {
   readonly reasonCodes?: readonly string[];
   /** The account lacks exactly the route's permission (see the review screens' `Refusal`). */
   readonly permissionMissing?: true;
+  /** An earlier press had no clear answer: "nothing was changed" is not said (`repeatable`). */
+  readonly earlierUnknown?: true;
 }
 
 interface Mapped {

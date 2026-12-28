@@ -24,6 +24,7 @@ async function server(code: string, details: Record<string, unknown> = {}) {
   const keys: string[] = [];
   let lose: 'no' | 'all' | 'once' = 'no';
   let down = false;
+  let signedIn = true;
   const api = createApiClient({
     baseUrl: 'https://api.example.test',
     client: { app: 'management-web', version: 't', buildId: 't' },
@@ -32,6 +33,7 @@ async function server(code: string, details: Record<string, unknown> = {}) {
       if (down) return Promise.reject(new TypeError('network'));
       const key = (init?.headers as Record<string, string>)['idempotency-key'] ?? '';
       keys.push(key);
+      if (!signedIn) return Promise.resolve(problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED'));
       if (kept.has(key)) {
         const again = json(201, kept.get(key));
         again.headers.set('idempotency-replayed', 'true');
@@ -58,6 +60,9 @@ async function server(code: string, details: Record<string, unknown> = {}) {
     },
     up: () => {
       down = false;
+    },
+    sign: (recent: boolean) => {
+      signedIn = recent;
     },
   };
 }
@@ -122,9 +127,21 @@ describe.each([
     const again = await send(deps);
     expect(again.ok).toBe(false);
     if (!again.ok && says !== undefined) {
-      expect(again.refusal).toMatchObject({ id: says, effect: 'refetch' });
+      expect(again.refusal).toMatchObject({ id: says, effect: 'refetch', earlierUnknown: true });
     }
     expect(state.made).toBe(1);
+  });
+
+  it('refused with nothing lost, for a fresh sign-in: the next press is the same request', async () => {
+    const { deps, state, keys, sign } = await server(code);
+    sign(false);
+    const refused = await send(deps);
+    expect(refused.ok ? '' : refused.refusal.id).toBe('recent_sign_in');
+    sign(true);
+    expect(await send(deps)).toEqual({ ok: true, data: { made: 1 }, replayed: false });
+    expect(state.made).toBe(1);
+    expect(keys.length).toBeGreaterThan(1);
+    expect(new Set(keys).size).toBe(1);
   });
 
   it('undone while the same press tries again: it is never sent under another key, and says that it is a replay', async () => {

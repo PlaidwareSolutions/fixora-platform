@@ -66,8 +66,6 @@ export const STATUS_TEXT: Readonly<Record<AccountStatusName, string>> = Object.f
 export interface UserRefusal extends Refusal<UserRefusalId> {
   /** The fields a `request_invalid` names, from the closed set; empty when none is known. */
   readonly fields?: readonly UserField[];
-  /** Why, in plain words from a closed set of `details`; no server prose. */
-  readonly because?: string;
 }
 
 export const USER_CODES: Readonly<Record<string, Mapped<UserRefusalId>>> = Object.freeze({

@@ -1,10 +1,18 @@
 'use client';
 
+import { EARLIER_UNKNOWN } from '@fixora/staff-shell';
 import { useEffect, useRef } from 'react';
 
 import type { Refusal, RefusalCopy } from '../../lib/commands/refusals';
 import type { Outcome } from './command';
 import { RefusalNotice } from './refusal-notice';
+
+/** The reason stays; what the usual text says of the outcome does not, while an earlier try is unclear. */
+function saidOf(refusal: Refusal<string>, copy: RefusalCopy): RefusalCopy {
+  if (refusal.earlierUnknown !== true) return copy;
+  const because = refusal.because === undefined ? '' : `${refusal.because} `;
+  return { ...copy, body: `${because}${EARLIER_UNKNOWN}` };
+}
 
 /**
  * The answer of the last command, or its refusal, at the top of its screen. The form it belongs to
@@ -34,7 +42,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
       {outcome.kind === 'refused' ? (
         <RefusalNotice
           id={outcome.refusal.id}
-          copy={copyOf(outcome.refusal)}
+          copy={saidOf(outcome.refusal, copyOf(outcome.refusal))}
           reference={outcome.refusal.reference}
         />
       ) : (

@@ -130,14 +130,6 @@ const REPEATABLE = [
     status: 200,
     says: 'state_changed',
   },
-  {
-    name: 'an offer',
-    send: (deps: Deps) => offerJob(deps, 's', A),
-    refusal: () => no('FULFILLMENT_OPEN_OFFER_EXISTS'),
-    made: offered,
-    status: 200,
-    says: 'open_offer',
-  },
 ] as const;
 
 describe.each(REPEATABLE)(
@@ -162,7 +154,12 @@ describe.each(REPEATABLE)(
       await send(deps);
       up();
       const again = await send(deps);
-      expect(again.ok ? 'ok' : again.refusal).toMatchObject({ id: says, effect: 'refetch' });
+      // the first one stands, so the refusal does not claim that nothing was changed
+      expect(again.ok ? 'ok' : again.refusal).toMatchObject({
+        id: says,
+        effect: 'refetch',
+        earlierUnknown: true,
+      });
       expect(server.state.made).toBe(1);
     });
 
@@ -207,6 +204,61 @@ describe.each(REPEATABLE)(
     });
   },
 );
+
+/**
+ * As the server runs it: the matching policy is read before an open offer is looked for, so without
+ * one the request goes to a person and its open offer is withdrawn.
+ */
+describe('an offer whose answer was lost', () => {
+  function matching() {
+    const state = { policy: true, manual: false, live: undefined as string | undefined, made: 0 };
+    return {
+      state,
+      run: (): Answer => {
+        if (state.manual) return no('FULFILLMENT_PRECONDITION_NOT_MET');
+        if (!state.policy) {
+          state.manual = true;
+          state.live = undefined;
+          return ok(
+            { routed_to: 'MANUAL_DISPATCH', reason: 'NO_ACTIVE_POLICY', admitted: 0, offer: null },
+            200,
+          );
+        }
+        if (state.live !== undefined) return no('FULFILLMENT_OPEN_OFFER_EXISTS');
+        state.made += 1;
+        state.live = state.made === 1 ? A : B;
+        return ok(offered(state.live), 200);
+      },
+    };
+  }
+
+  it('no policy meanwhile: the next press is the same request, and the live offer is not withdrawn', async () => {
+    const server = matching();
+    const { deps, net, up, keys } = await replaying(server.run);
+    net.mode = 'lost';
+    expect((await offerJob(deps, 's', A)).ok).toBe(false);
+    up();
+    server.state.policy = false;
+    expect(await offerJob(deps, 's', A)).toEqual({ ok: true, data: offered(A), replayed: true });
+    expect(server.state).toMatchObject({ live: A, manual: false, made: 1 });
+    expect(new Set(keys).size).toBe(1);
+    // it was answered, so only a press after it is a new request
+    expect(await offerJob(deps, 's', A)).toMatchObject({ ok: true, replayed: false });
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('declined meanwhile: the next press is told as carried out before, and the one after it offers again', async () => {
+    const server = matching();
+    const { deps, net, up } = await replaying(server.run);
+    net.mode = 'lost';
+    await offerJob(deps, 's', A);
+    up();
+    server.state.live = undefined;
+    expect(await offerJob(deps, 's', A)).toMatchObject({ ok: true, replayed: true });
+    expect(server.state.made).toBe(1);
+    expect(await offerJob(deps, 's', A)).toEqual({ ok: true, data: offered(B), replayed: false });
+  });
+});
 
 describe.each([
   { name: 'the credential case', send: (deps: Deps) => openReviewCase(deps, 's', 'TECHNICIAN', A) },

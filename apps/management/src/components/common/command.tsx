@@ -110,7 +110,11 @@ export function Command<T, R extends Refusal<string>>({
             if (refusal.effect === 'second_factor') context.onBlock(refusal);
             else if (refusal.effect === 'refetch') context.refresh();
             // the answer did not arrive: what holds now is read, not guessed
-            else if (refusal.effect === 'retry' && REPEATABLE.has(operation)) context.refresh();
+            else if (
+              refusal.earlierUnknown === true ||
+              (refusal.effect === 'retry' && REPEATABLE.has(operation))
+            )
+              context.refresh();
             else if (refusal.effect === 'step_up') {
               notices.raise('recent_sign_in_required');
               session.markExpired();

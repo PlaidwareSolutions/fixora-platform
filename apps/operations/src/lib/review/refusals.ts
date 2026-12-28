@@ -64,6 +64,8 @@ export interface Refusal {
    * that does not exist too, so it is no proof that the record exists.
    */
   readonly permissionMissing?: true;
+  /** An earlier press had no clear answer: "nothing was changed" is not said (`repeatable`). */
+  readonly earlierUnknown?: true;
 }
 
 const PERMISSION_MISSING_CODE = 'AUTH_FORBIDDEN';

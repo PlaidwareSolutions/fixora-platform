@@ -182,13 +182,19 @@ export function generateCandidates(
   );
 }
 
+/**
+ * Its key is kept after a lost answer: the server reads the matching policy before it looks for an
+ * open offer, so a second run without a policy withdraws the offer the first one made and hands the
+ * request to a person, and with more than one open offer allowed it makes another. A replay is told as
+ * such; only a press after it is a new request.
+ */
 export function offerJob(
   deps: DispatchDeps,
   scope: string,
   requestId: string,
 ): Promise<DispatchResult<MatchingResponse>> {
   const body = emptyBody();
-  return step(deps, `${scope}:offer`, body, (intent) =>
+  return submit(deps, `${scope}:offer`, body, (intent) =>
     deps.api.call('offerJob', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
