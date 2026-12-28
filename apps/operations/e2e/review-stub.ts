@@ -113,7 +113,7 @@ const BODY_FIELDS: Record<string, readonly string[]> = {
   route: ['expected_version'],
   complete: ['expected_version', 'outcome', 'notes'],
   close: ['expected_version', 'guidance_id', 'guidance_version'],
-  conclude: ['expected_version', 'recommendation_code', 'scope_content', 'notes'],
+  conclude: ['expected_version', 'recommendation_code', 'trade_code', 'scope_content', 'notes'],
 };
 
 export class ReviewStub {
@@ -131,6 +131,14 @@ export class ReviewStub {
   /** A production composition refuses scope content. */
   release = false;
   returnLimit = 2;
+  /** Supply's trades; `null`: this reviewer may not read them. */
+  trades: { code: string; retired?: boolean }[] | null = [
+    { code: 'HVAC' },
+    { code: 'PLUMBING' },
+    { code: 'OLD_TRADE', retired: true },
+  ];
+  /** The trades the server knows when a result names one. */
+  knownTrades = ['HVAC', 'PLUMBING'];
   /** Every request but `/me` answers this until cleared (the server is down). */
   down: ApiAnswer | undefined;
   /**
@@ -184,6 +192,17 @@ export class ReviewStub {
     const base = '/api/v1/manage';
     if (method === 'GET' && path === `${base}/diagnostic-reviews`) return ok(this.queue());
     if (method === 'GET' && path === `${base}/diagnostics/held`) return ok(this.heldList());
+    if (method === 'GET' && path === `${base}/trades`) {
+      if (this.trades === null) return err(403, 'AUTH_FORBIDDEN');
+      return ok({
+        trades: this.trades.map((trade, index) => ({
+          id: uuid(500 + index),
+          trade_code: trade.code,
+          retired_at: trade.retired === true ? '2026-11-01T00:00:00.000Z' : null,
+          skills: [],
+        })),
+      });
+    }
     const evidence = /^\/api\/v1\/manage\/diagnostics\/([0-9a-f-]{36})\/evidence$/.exec(path);
     if (method === 'GET' && evidence !== null) return this.readEvidence(evidence[1] ?? '');
     const routed = /^\/api\/v1\/manage\/diagnostics\/([0-9a-f-]{36})\/route-to-review$/.exec(path);
@@ -419,6 +438,9 @@ export class ReviewStub {
     if (codeProblem !== undefined) return err(422, codeProblem);
     if (this.approvedCodes !== null && !this.approvedCodes.includes(code)) {
       return err(422, 'DIAGNOSIS_RECOMMENDATION_CODE_NOT_APPROVED');
+    }
+    if (body.trade_code !== undefined && !this.knownTrades.some((t) => t === body.trade_code)) {
+      return err(422, 'DIAGNOSIS_TRADE_UNKNOWN');
     }
     const scope = body.scope_content as { summary?: string } | undefined;
     if (scope !== undefined) {
