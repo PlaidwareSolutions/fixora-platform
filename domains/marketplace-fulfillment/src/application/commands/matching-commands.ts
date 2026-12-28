@@ -20,6 +20,7 @@ import {
 } from '../../domain/state-machines/eligibility.js';
 import {
   createJobOffer,
+  isLiveOffer,
   isOpenOffer,
   sendOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
@@ -51,6 +52,10 @@ import type { ServiceRequestResult } from './request-commands.js';
  * freshness policy allows, no eligible candidate. Eligibility is decided BEFORE ranking and a rank
  * cannot lift a block (invariants 1 and 4); the offer limits, expiry and order are policy values,
  * never constants here.
+ *
+ * `OfferJob` never escalates over a live offer (Fulfillment specification, amendment 2026-12-28): with
+ * one, whatever keeps it from making another is `FULFILLMENT_OPEN_OFFER_EXISTS`. A person who wants the
+ * request anyway runs `EscalateManualDispatch`.
  */
 
 export interface MatchingResult extends ServiceRequestResult {
@@ -325,6 +330,9 @@ export async function generateMatchCandidates(
 
 const CLOSED_OFFER_STATES: readonly string[] = ['DECLINED', 'EXPIRED'];
 
+const openOfferExists = (): AppError =>
+  new AppError(FULFILLMENT_OPEN_OFFER_EXISTS, { details: { other_admission: false } });
+
 export async function offerJob(
   runtime: FulfillmentRuntime,
   tx: Transaction,
@@ -383,7 +391,12 @@ export async function offerJob(
       // the scope the booking was evaluated under, stored with the request (F1); none is never Global
       const scope: unknown = request.geographyScope;
 
+      const readAt = runtime.clock();
+      const live = offers.some((o) => isLiveOffer(o, readAt));
       const toManual = async (reason: string): Promise<CommandResult<OfferJobResult>> => {
+        // escalating withdraws every open offer, and "one more offer cannot be made" is no reason to
+        // take away one a technician can still accept: refused, nothing is written
+        if (live) throw openOfferExists();
         await ledger.flush();
         const records = await escalateRequest(runtime, tx, request, {
           reasonCode: reason,
@@ -417,9 +430,7 @@ export async function offerJob(
         const reason = matching.decision.reasonCodes[0] ?? 'VALUES_INVALID';
         // one offer at a time (OD-W4-02 A): an open offer is an obstacle, not a reason to escalate
         if (reason === 'OFFER_ALREADY_OPEN') {
-          throw new AppError(FULFILLMENT_OPEN_OFFER_EXISTS, {
-            details: { other_admission: false },
-          });
+          throw openOfferExists();
         }
         return toManual(reason);
       }
