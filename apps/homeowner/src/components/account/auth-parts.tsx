@@ -86,5 +86,9 @@ export function useStep() {
     clear: () => {
       setFailure(undefined);
     },
+    /** The words of a refused password go, so that the field has one message; any other failure stays. */
+    clearRefusedPassword: () => {
+      setFailure((now) => (now?.reason === 'weak_password' ? undefined : now));
+    },
   };
 }

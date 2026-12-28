@@ -367,6 +367,11 @@ test('FIX-HO-020 A7, A8: an empty code or password is refused in words that belo
   await expect(page.getByText('We sent a new code.')).toBeVisible();
   await confirmCode(page, idp.lastCode(EMAIL));
   await refused('Create account', '#sign-up-password', 'Enter a password.');
+  // after a refused password the empty field says one thing, not two (review of #1058)
+  await choosePassword(page, 'tiny');
+  await expect(page.getByRole('alert').filter({ hasText: 'at least 12' })).toBeVisible();
+  await refused('Create account', '#sign-up-password', 'Enter a password.');
+  await expect(page.locator('main form [role="alert"]')).toHaveCount(1);
   expect(idp.hasPassword(EMAIL)).toBe(false);
 
   idp.seed('reset@example.test', { password: PASSWORD, verified: true });
@@ -377,6 +382,11 @@ test('FIX-HO-020 A7, A8: an empty code or password is refused in words that belo
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   await page.goto(idp.lastResetLink('reset@example.test'));
   await refused('Set password', '#reset-password', 'Enter a password.');
+  await page.getByLabel('New password').fill('tiny');
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'at least 12' })).toBeVisible();
+  await refused('Set password', '#reset-password', 'Enter a password.');
+  await expect(page.locator('main form [role="alert"]')).toHaveCount(1);
 });
 
 test('AC-05: the provider being down is a retryable state on reset', async ({ page, idp }) => {

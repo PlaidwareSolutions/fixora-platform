@@ -74,7 +74,10 @@ export function SignUpFlow() {
   };
   const submitPassword = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!fields.check(event.currentTarget)) return;
+    if (!fields.check(event.currentTarget)) {
+      choose.clearRefusedPassword(); // one message for the field: what is missing now
+      return;
+    }
     void choose
       .run(() => session.signIn({ method: 'password', step: 'set_password', password }))
       .then((outcome) => {
