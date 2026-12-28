@@ -18,7 +18,7 @@ const ROUTES = fulfillmentRoutes(stubFulfillmentRoutes());
 const byId = new Map(ROUTES.map((route) => [route.operationId, route]));
 
 describe('fulfillmentRoutes', () => {
-  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 and the single dispatch read of FIX-OPSW-006', () => {
+  test('the nine Part A operations, the seventeen of Part B, the two technician reads of FIX-FUL-007, the staff takeover of FIX-FUL-008, the two booking reads of FIX-FUL-006, the equipment list of FIX-SVC-008 the single dispatch read of FIX-OPSW-006 and the two staff routes of G-FUL-002-1', () => {
     expect([...byId.keys()].sort()).toEqual([
       'acceptJobOffer',
       'assignTechnician',
@@ -27,6 +27,8 @@ describe('fulfillmentRoutes', () => {
       'cancelServiceRequest',
       'createServiceRequest',
       'declineJobOffer',
+      // G-FUL-002-1 step 1: the staff ending of a visit under way, and its list
+      'endVisitUnderWay',
       'escalateManualDispatch',
       'generateMatchCandidates',
       'getAppointment',
@@ -46,6 +48,7 @@ describe('fulfillmentRoutes', () => {
       'listOpenDispatchExceptions',
       // FIX-SVC-008 D-11: the equipment a part may name, under the brief's access rule
       'listTechnicianPropertyEquipment',
+      'listVisitsForStaff',
       'markTechnicianArrived',
       'markTechnicianEnRoute',
       'offerJob',
@@ -96,6 +99,9 @@ describe('fulfillmentRoutes', () => {
       listMyAssignments: 'technician.appointment.read',
       // FIX-FUL-008 D-4: the takeover is the first half of a reassignment, the assigner's authority
       takeOverServiceRequest: 'dispatch.assign',
+      // G-FUL-002-1: the same authority as the takeover
+      endVisitUnderWay: 'dispatch.assign',
+      listVisitsForStaff: 'dispatch.exception.read',
       // FIX-FUL-006
       getBookingOffer: 'service-request.create',
       listCaseServiceRequests: 'service-request.read',
@@ -122,14 +128,16 @@ describe('fulfillmentRoutes', () => {
       const staff = route.path.startsWith('/api/v1/manage/');
       expect(route.access?.requiredFactors === 'multi', route.operationId).toBe(staff);
       expect(route.access?.sessionAge === 'staff', route.operationId).toBe(staff);
-      // a routine operational action, not a power action (lead ruling 15); the one exception is the
-      // takeover, which ends a technician's assignment (FIX-FUL-008 D-4, OD-FUL-008-02)
+      // a routine operational action, not a power action (lead ruling 15); the exceptions are the
+      // takeover and the staff ending of a visit, which end a technician's assignment (FIX-FUL-008 D-4,
+      // OD-FUL-008-02; G-FUL-002-1)
       expect(route.access?.recentAuthentication ?? false, route.operationId).toBe(
-        route.operationId === 'takeOverServiceRequest',
+        ['takeOverServiceRequest', 'endVisitUnderWay'].includes(route.operationId),
       );
     }
     // FIX-FUL-008: the takeover's body carries the request version the staff member read
     expect(byId.get('takeOverServiceRequest')?.concurrency).toBe('expected-version');
+    expect(byId.get('endVisitUnderWay')?.concurrency).toBe('expected-version');
   });
 
   test("every technician route is authorised in the actor's own technician's contractor never by a body or a path id (Part B); none declares the technician session age, which is the technician.self.* surface (ADR-0014)", () => {

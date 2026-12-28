@@ -22,12 +22,13 @@ import type { EligibilityBlock } from '../../domain/state-machines/eligibility.j
  * Risk's requirement set and block state, Home Intelligence's confirmation of a region match, then
  * Supply's own eligibility rule over those inputs; the finding is stamped at compute time, after every
  * read. The rules themselves are their owners': Supply's coverage and eligibility, Trust & Risk's sets
- * and blocks. Fulfillment owns one table, Supply's reason codes onto its six blocks, and its own
- * `TRADE` (a skill of the request's trade) and `AVAILABILITY` (some window declared) blocks.
+ * and blocks. Fulfillment owns one table, Supply's reason codes onto its blocks, and its own
+ * `TRADE` (a skill of the request's trade), `AVAILABILITY` (some window declared) and `OWN_HOUSEHOLD`
+ * (no party to the job) blocks.
  */
 
 /**
- * Supply's eligibility reasons onto the six blocks of invariant 4: the one place Fulfillment names
+ * Supply's eligibility reasons onto the blocks of invariant 4: the one place Fulfillment names
  * them. `apps/api/src/composition/fulfillment.test.ts` holds it equal to Supply's `ELIGIBILITY_REASONS`
  * (every Supply reason mapped); a reason not in the table is a `POLICY` refusal, never a pass.
  */
@@ -112,6 +113,37 @@ async function serviceAreaOf(
   }
 }
 
+/** Whether the technician is a party to the job could not be read: never a pass, and never "not eligible". */
+export class IndependenceUnavailable extends Error {
+  constructor() {
+    super('eligibility source unavailable: independence');
+    this.name = 'IndependenceUnavailable';
+  }
+}
+
+/**
+ * The same meaning of "independent of the job" as OD-SVC-003-04: `false` for the person who asked for
+ * the job and for an owner or member of the household of its home. A row without a user is nobody's. A
+ * failed or malformed read rejects in every mode: it says nothing about the technician.
+ */
+async function independentOfJob(
+  sources: EligibilitySourcesPort,
+  request: PoolRequest,
+  userId: string | null,
+): Promise<boolean> {
+  let properties: unknown;
+  try {
+    if (userId !== null && typeof userId !== 'string') throw new TypeError('userId');
+    if (userId === null) return true;
+    if (userId === request.requesterUserId) return false;
+    properties = await sources.propertyIdsOfUser(userId);
+  } catch {
+    throw new IndependenceUnavailable();
+  }
+  if (!Array.isArray(properties)) throw new IndependenceUnavailable();
+  return !properties.includes(request.propertyId);
+}
+
 /** The candidate pool over the eligibility sources: the single assembly both deployables compose. */
 export function createCandidatePool(
   sources: EligibilitySourcesPort,
@@ -149,12 +181,25 @@ export function createCandidatePool(
     const blocks = new Set<EligibilityBlock>(evaluated.reasons.map(blockOfReason));
     if (!facts.skillIds.some((id) => trade.skillIds.includes(id))) blocks.add('TRADE');
     if (facts.availability.length === 0) blocks.add('AVAILABILITY');
-    const eligible = blocks.size === 0;
+    // asked last and only of a technician who is eligible otherwise: one read fewer for everybody else
+    if (
+      blocks.size === 0 &&
+      request.availabilityOnly !== true &&
+      !(await independentOfJob(sources, request, facts.userId))
+    ) {
+      blocks.add('OWN_HOUSEHOLD');
+    }
+    const outcome =
+      blocks.size > 0
+        ? ('INELIGIBLE' as const)
+        : request.availabilityOnly === true
+          ? ('UNDETERMINED' as const)
+          : ('ELIGIBLE' as const);
     return Object.freeze({
       finding: Object.freeze({
         technicianId,
         serviceRequestId: request.serviceRequestId,
-        outcome: eligible ? ('ELIGIBLE' as const) : ('INELIGIBLE' as const),
+        outcome,
         blocks: Object.freeze([...blocks]),
         // stamped at compute time, after every read above (the freshness policy measures from here)
         evaluatedAt: clock(),

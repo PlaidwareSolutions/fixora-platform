@@ -725,6 +725,11 @@ button.fit {
   border-top: 0;
 }
 
+/* the number and its time go under the link, whole, when there is no room beside it */
+.review-tile {
+  flex-wrap: wrap;
+}
+
 /* a small window with very large text: a label stands over its value, nothing is cut into letters */
 @media (max-width: 18rem) {
   .bench-facts .facts > div,
@@ -741,11 +746,27 @@ button.fit {
     float: none;
     max-width: none;
   }
-  .review-tile,
   .tile {
     flex-wrap: wrap;
   }
   .pick select {
     min-width: 0;
   }
+}
+/* the answers to the safety questions, first on the page of a review (G-HO-004-1) */
+.workspace .card.answers-urgent {
+  border: 2px solid #b3402c;
+}
+.answer-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.answer-list p {
+  margin: 0 0 0.15rem;
+}
+[data-testid='safety-answer-mark'] {
+  margin-left: 0.5rem;
 }

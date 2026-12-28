@@ -7,8 +7,12 @@ import { placeholderIntakeQuestionSet } from './intake-questions.js';
 import { placeholderResultWording } from './result-wording.js';
 import { placeholderStatusWording } from './status-wording.js';
 
+// what a question means (`meaning`) is no text and never leaves the server: not part of the wording
 const digest = (set: object): string =>
-  createHash('sha256').update(JSON.stringify(set)).digest('hex').slice(0, 12);
+  createHash('sha256')
+    .update(JSON.stringify(set, (key, value: unknown) => (key === 'meaning' ? undefined : value)))
+    .digest('hex')
+    .slice(0, 12);
 
 /**
  * A household reads these texts, and an answer or a consent is tied to their version. When this

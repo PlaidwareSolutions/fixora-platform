@@ -74,9 +74,12 @@ async function isLastSignOfReportedCharge(
  * Whether `item` is the last thing that shows this request to a person. Read under the request's lock:
  *
  * - a hold or a charge that the provider made for another amount than asked;
+ * - a hold whose id already carried another request, or whose answer and report disagree: no command
+ *   moves it (G-COM-005-29);
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
- * - a charge that was sent more than once and whose last answer is that it took nothing: the answer
- *   says nothing about the earlier send, and no command tries it again;
+ * - a charge that was sent and of which nothing proves that it took nothing, as `tookNothing` reads it:
+ *   sent more than once, only a status read or a report declined it (the hold is gone, G-COM-005-14),
+ *   or its id carried another request (G-COM-005-29). No command tries it again;
  * - a charge the provider rejected at its only send: `RetryDeclinedCapture` tries it again and closes
  *   the item. An item of another kind (an unclear answer, a conflict) is a doubt a person must settle
  *   and close before that retry is allowed, so it is not held back;
@@ -106,12 +109,13 @@ export async function isLastSignOfStuckRequest(
   const about = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
   if (about.some((other) => other.status === 'OPEN' && other.id !== item.id)) return false;
   if (await doneForAnotherAmount(tx, intent, about)) return true;
-  if (!isCaptureAttempt(intent)) return false;
-  if ((await tookNothing(tx, intent)) === 'REJECTED') return item.kind === 'PROVIDER_NOT_APPLIED';
-  const call = await readPaymentCallStanding(tx, intent.operationId);
-  return (
-    call !== undefined &&
-    call.attempts > 1 &&
-    (call.ownAnswer === 'DECLINED' || call.ownAnswer === 'NOT_APPLIED')
-  );
+  if (!isCaptureAttempt(intent)) {
+    return about.some(
+      (i) => i.kind === 'PROVIDER_CALL_MISMATCH' || i.kind === 'PROVIDER_ANSWER_CONFLICT',
+    );
+  }
+  const proven = await tookNothing(tx, intent);
+  if (proven === 'REJECTED') return item.kind === 'PROVIDER_NOT_APPLIED';
+  // one that was never sent has no call: nothing of it is unclear
+  return proven === null && (await readPaymentCallStanding(tx, intent.operationId)) !== undefined;
 }

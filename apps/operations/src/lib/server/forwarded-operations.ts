@@ -13,6 +13,7 @@ export const FORWARDED_OPERATION_IDS = Object.freeze([
   'routeHeldCaseToReview',
   'startHumanReview',
   'getDiagnosticEvidence',
+  'getSafetyAnswers',
   'completeHumanReview',
   'closeWithSafetyGuidance',
   'concludeHeldCaseWithResult',

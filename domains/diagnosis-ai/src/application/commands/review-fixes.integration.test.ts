@@ -32,6 +32,7 @@ import {
   openTestDatabase,
   registerVersions,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { STATEMENT_KEYS, confirmed } from './safety-answers.test-support.js';
 
 /**
  * The independent reviews of FIX-DIAG-002 at 162bba9, closed by behaviour tests: each test here
@@ -144,11 +145,13 @@ describe('FIX-DIAG-002 review fixes', () => {
     const userId = newId();
     consent.grant(userId, { audioNarration: true });
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: { type: 'user', userId },
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: { type: 'user', userId },
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     return { userId, caseId: created.data.diagnostic_case_id, version: created.data.version, ctx };
   }
@@ -788,11 +791,13 @@ describe('FIX-DIAG-002 review fixes', () => {
     const userId = newId();
     const create = (ctx: PropertyContext, body: unknown = {}) =>
       inTx((tx) =>
-        app.commands.createDiagnosticCase(tx, {
-          actor: { type: 'user', userId },
-          body,
-          propertyContext: ctx,
-        }),
+        app.commands
+          .createDiagnosticCase(tx, {
+            actor: { type: 'user', userId },
+            body,
+            propertyContext: ctx,
+          })
+          .then(confirmed(tx)),
       );
     expect((await refusal(create(context({ archived: true })))).code).toBe(
       'DIAGNOSIS_PROPERTY_ARCHIVED',
@@ -890,8 +895,10 @@ describe('FIX-DIAG-002 review fixes', () => {
         body: { expected_version: c.version, question_key: 'noise', answer: secret },
       }),
     );
-    expect(saved.data.intake_answers).toEqual([{ question_key: 'noise', answer: secret }]);
-    expect((await app.queries.getDiagnosticCase(c.caseId)).intake_answers).toHaveLength(1);
+    expect(saved.data.intake_answers).toContainEqual({ question_key: 'noise', answer: secret });
+    expect((await app.queries.getDiagnosticCase(c.caseId)).intake_answers).toHaveLength(
+      1 + STATEMENT_KEYS.length,
+    );
     expect(JSON.stringify(sink.records)).not.toContain(secret);
     expect(JSON.stringify(audits)).not.toContain(secret);
   });

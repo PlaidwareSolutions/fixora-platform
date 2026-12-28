@@ -168,7 +168,7 @@ Checks after the round: operations-web unit 330 of 330; typecheck and lint clean
 | P2-6 | **Skills** | The server replaces the complete set. The screen lays the person's changes over the set it read, shows the result, sends the complete set and the version it was read at. When somebody else changed it, the screen reads again and keeps the person's changes for another look | Sending only the additions: the server would drop the others |
 | P2-7 | **The case link** (Part 1's D-12) | One command opens a credential case or, when the server names an open one, shows that one | A second case for the same record |
 
-**The contractor application's address.** The answer holds a path. `PUBLIC_CONTRACTOR_APP_ORIGIN` (optional) puts the address before it. It must be an `https` origin with nothing after the host (`http` only for localhost). When it is missing or not valid, the screen shows the path and says where to open it; it never guesses. Setting it in an environment is a later owner step.
+**The contractor application's address.** The answer holds a path. `PUBLIC_CONTRACTOR_APP_ORIGIN` (optional) puts the address before it. It must be an `https` origin with nothing after the host (`http` only for localhost). When it is missing or not valid, the screen shows the path and says where to open it; it never guesses. Setting it in an environment is a later owner step. **2026-12-28:** Development and Staging name it in their manifests, each its own contractor host; a person applies it (`scripts/railway/apply.mjs`), as for H-11 of the FIX-OPSW-005 plan. In Production it stays absent until the contractor app has a host there.
 
 ### 10.2 Acceptance
 

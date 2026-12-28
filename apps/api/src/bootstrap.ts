@@ -73,6 +73,7 @@ import {
 import {
   createServiceExecutionFacade,
   createServiceExecutionCompletedWork,
+  createServiceExecutionVisitWork,
   createServiceExecutionWorkOrderCounts,
 } from '@fixora/domain-service-execution';
 
@@ -85,6 +86,7 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from './composition/fulfillment.js';
+import { createJobPartiesAdapter } from './composition/end-visit.js';
 import { composeWorkOrderLabels } from './composition/label-reading.js';
 import { composeOrganizationConfirmation } from './composition/organization.js';
 import { composeContractorJobReport } from './composition/contractor-job-report.js';
@@ -540,6 +542,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
     const fulfillmentSupply = createMarketplaceSupplyFacade({ database: decisionDatabase });
     const fulfillment = composeFulfillmentApplication({
       database,
+      // a refused new visit is told to dispatch staff in a transaction of its own (ADR-0011 P1)
+      refusalDatabase: decisionDatabase,
       logger,
       telemetry,
       outbox, // FIX-FUL-004 D-17: the events of every command, in its own transaction
@@ -547,6 +551,8 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
       // the decision pool; displayed to technicians and read by the booking rule (the blocks' wall
       // clock). API-only wiring, not a port of the shared spread
       regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+      // G-FUL-002-1: who has a tie to a job, for the staff command that ends a visit. API-only wiring
+      jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
       // FIX-FUL-009 review M1: the whole port wiring (providers and the pool each reads) is the shared
       // composition module's, the same call the worker makes
       ...composeFulfillmentPorts({
@@ -872,6 +878,9 @@ export async function startApi(options: ApiBootstrapOptions): Promise<void> {
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             // FIX-TECH-006 M1: the brief refuses a technician whose Supply row is not ACTIVE
             activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
+            // G-FUL-002-1 (S4, P1): how far the work is, Service Execution's own read
+            workOfRequests: createServiceExecutionVisitWork({ database: decisionDatabase })
+              .workOfRequests,
             // FIX-TECH-006 (R1, S4): the technician brief, composed over Diagnosis and Home Intelligence
             technicianBrief: composeTechnicianBrief({ diagnosis, home: homeIntelligence }),
             // S4: the case a booking is made from; `undefined` when unknown

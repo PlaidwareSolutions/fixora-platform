@@ -21,6 +21,7 @@ export function entry(overrides: Partial<HumanReviewQueueEntry> = {}): HumanRevi
     reviewer_user_id: ME,
     safety_escalation_recorded: false,
     evidence_returns_used: 0,
+    safety_answer_attention: null,
     ...overrides,
   };
 }

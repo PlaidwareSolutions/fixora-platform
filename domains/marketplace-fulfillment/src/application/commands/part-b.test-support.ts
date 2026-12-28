@@ -20,6 +20,7 @@ import { jobOfferRepository } from '../../infrastructure/repositories/job-offer-
 import { makeOffer, toOffering } from '../../infrastructure/repositories/rules.test-support.js';
 import { serviceRequestRepository } from '../../infrastructure/repositories/service-request-repository.js';
 import type { CandidateAssessment, CandidatePoolPort, TimeSpan } from '../ports/candidate-pool.js';
+import type { JobPartiesPort } from '../ports/job-parties.js';
 import type { RegionTimeZonePort } from '../ports/region-time-zone.js';
 import type { TransitionSink } from '../ports/transition-sink.js';
 import {
@@ -84,6 +85,10 @@ export interface WorldOptions {
   readonly clock?: () => Date;
   /** FIX-FUL-007 review M3: a database wrapper (a test counts the statements of a read). */
   readonly database?: Pick<Database, 'transaction'>;
+  /** G-FUL-002-1: an app that nobody told who has a tie to a job. */
+  readonly noParties?: boolean;
+  /** Where a refused new visit is told to staff; the world's database by default, `null` for none. */
+  readonly refusalDatabase?: Pick<Database, 'transaction'> | null;
   /** FIX-TECH-020: the zone port of this app (absent: every zone is unknown). */
   readonly regionTimeZones?: RegionTimeZonePort;
 }
@@ -127,6 +132,40 @@ export function createWorld(env: {
   const activeOf = (userId: string): string[] =>
     (techOfUser.get(userId) ?? []).filter((id) => !suspended.has(id));
   const availability = new Map<string, readonly TimeSpan[]>();
+  /** G-FUL-002-1: who has a tie to a job. `down` names the facts that cannot be read. */
+  const parties = {
+    companyOf: new Map<string, string>(),
+    companiesOf: new Map<string, string[]>(),
+    homesOf: new Map<string, string[]>(),
+    down: new Set<keyof JobPartiesPort>(),
+  };
+  const companyOf = (technicianId: string): string => {
+    const known = parties.companyOf.get(technicianId) ?? randomUUID();
+    parties.companyOf.set(technicianId, known);
+    return known;
+  };
+  const partyFact = <T>(name: keyof JobPartiesPort, value: () => T): Promise<T> =>
+    parties.down.has(name)
+      ? Promise.reject(new Error(`${name} is down`))
+      : Promise.resolve(value());
+  const jobParties: JobPartiesPort = {
+    technician: (id) =>
+      partyFact('technician', () =>
+        userOfTech.has(id)
+          ? { contractorId: companyOf(id), userId: userOfTech.get(id) ?? null }
+          : null,
+      ),
+    isTechnicianOfContractor: (contractorId, userId) =>
+      partyFact('isTechnicianOfContractor', () =>
+        (techOfUser.get(userId) ?? []).some((id) => companyOf(id) === contractorId),
+      ),
+    organizationIdsOfUser: (userId) =>
+      partyFact('organizationIdsOfUser', () => parties.companiesOf.get(userId) ?? []),
+    propertyIdsOfUser: (userId) =>
+      partyFact('propertyIdsOfUser', () => parties.homesOf.get(userId) ?? []),
+    activeTechniciansAmong: (ids) =>
+      partyFact('activeTechniciansAmong', () => ids.filter((id) => !suspended.has(id))),
+  };
   const findingOverride = new Map<
     string,
     (request: { serviceRequestId: string }) => EligibilityFinding | Error | null
@@ -192,6 +231,9 @@ export function createWorld(env: {
     const app = composeFulfillmentApplication({
       logger,
       database: options.database ?? env.db(),
+      ...(options.refusalDatabase === null
+        ? {}
+        : { refusalDatabase: options.refusalDatabase ?? env.db() }),
       policy: port,
       ...(options.noPool === true ? {} : { pool: options.pool ?? pool }),
       technicians: {
@@ -212,6 +254,7 @@ export function createWorld(env: {
       ...(env.outbox === undefined ? { transitions: sink } : { outbox: env.outbox }),
       // FIX-FUL-006: the fixture zone port by default (only the two fixture regions are known)
       regionTimeZones: options.regionTimeZones ?? FIXTURE_REGION_ZONES,
+      ...(options.noParties === true ? {} : { jobParties }),
       clock: options.clock ?? (() => clockNow),
     });
     return { app, policy: port };
@@ -411,6 +454,8 @@ export function createWorld(env: {
     userOfTech,
     techOfUser,
     suspended,
+    parties,
+    companyOf,
     setNow: (date: Date) => {
       clockNow = date;
     },

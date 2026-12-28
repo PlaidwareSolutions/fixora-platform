@@ -515,6 +515,26 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
       body: () => ({ expected_version: 1, reason_code: 'ASSIGNED_TECHNICIAN_SUSPENDED' }),
       allow: { who: ['staff'], status: 200 },
     },
+    {
+      // G-FUL-002-1 step 1: the staff ending of a visit under way, with the takeover's authority
+      operationId: 'endVisitUnderWay',
+      permission: 'dispatch.assign',
+      staff: true,
+      method: 'POST',
+      seed: { state: 'SCHEDULED', assignment: true, appointment: 'EN_ROUTE' },
+      path: (s) => `/manage/service-requests/${s.requestId}/end-visit`,
+      body: () => ({ expected_version: 1, next_step: 'REPLACE', reason_code: 'CUSTOMER_REQUEST' }),
+      allow: { who: ['staff'], status: 200 },
+    },
+    {
+      operationId: 'listVisitsForStaff',
+      permission: 'dispatch.exception.read',
+      staff: true,
+      method: 'GET',
+      seed: { state: 'SCHEDULED', assignment: true, appointment: 'EN_ROUTE' },
+      path: () => '/manage/visits-for-staff',
+      allow: { who: ['staff'], status: 200 },
+    },
     // ---- technician, organization-typed (the contractor of the resource's technician row) ----------
     {
       operationId: 'listMyJobOffers',
@@ -703,7 +723,8 @@ describe('FIX-FUL-005 the Fulfillment authorization matrix (33 routes x 13 actor
     );
     // FIX-FUL-008: +1 (takeOverServiceRequest); FIX-FUL-006: +2 (getBookingOffer, listCaseServiceRequests)
     // FIX-SVC-008: +1 (listTechnicianPropertyEquipment); FIX-OPSW-006: +1 (getDispatchRequest)
-    expect(ROWS).toHaveLength(34);
+    // G-FUL-002-1: +2 (endVisitUnderWay, listVisitsForStaff)
+    expect(ROWS).toHaveLength(36);
     expect(new Map(ROWS.map((r) => [r.operationId, r.permission]))).toEqual(declared);
     // the staff routes are exactly the /manage ones
     for (const route of routes) {

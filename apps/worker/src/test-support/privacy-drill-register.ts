@@ -183,7 +183,14 @@ export const REGISTER: Readonly<Record<string, RegisterLine>> = Object.freeze({
   'diagnosis.estimate_versions': leaves([words({ open: DIAGNOSIS })]),
   'diagnosis.estimates': linked(CASE, DIAGNOSIS),
   'diagnosis.human_reviews': erased({ exempt: { reviewer_user_id: STAFF } }),
-  'diagnosis.intake_answers': erased(),
+  // the question set and its version are stored together or not at all; neither is personal
+  'diagnosis.intake_answers': erased({
+    set: {
+      question_set_id: 'question-set',
+      question_set_version: '1',
+      earlier_answers: '{yes}',
+    },
+  }),
   'diagnosis.label_read_calls': none(TECHNICAL),
   'diagnosis.media_assets': erased({
     set: {

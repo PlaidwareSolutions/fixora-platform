@@ -98,6 +98,8 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 | The provider rejected the charge (`PROVIDER_NOT_APPLIED`) | The charge can be tried again (`retryDeclinedCapture`), and that closes the item. If the payment's page shows no button for it, tell the commerce lead |
 | The hold or charge was made for another amount than asked (`PROVIDER_FACT_REFUSED`) | A hold: see "The card was held for another amount than asked" below. A charge: look at it at the provider and tell the commerce lead |
 | The charge was sent more than once and then declined | Look at the provider whether the card was charged and tell the commerce lead. It cannot be tried again (G-COM-005-12) |
+| Nothing proves that the charge took no money: its answer was lost, or only a report or the provider's record said declined | Open the payment and press **Check with the provider**. If the hold shows as cancelled, nothing was charged and nothing can be: tell the commerce lead (G-COM-005-14) |
+| The provider's own answer and a report about a hold disagree (`PROVIDER_ANSWER_CONFLICT`), or its request number was already used for another request (`PROVIDER_CALL_MISMATCH`) | Look at the hold at the provider and tell the commerce lead. No step ends that payment yet, and the homeowner cannot enter another card (G-COM-005-29) |
 | The provider reported that an earlier try did charge the card (`PROVIDER_ANSWER_CONFLICT`) | It cannot be tried again. If the provider shows the card as charged, open the payment, press **Check with the provider**, then **Confirm that the card was charged**. That records the charge |
 
 **A refund made for another amount than asked** can be closed. While its item is open, nothing more of the payment can be refunded. Look at the provider first, tell the commerce lead what you saw, and close it. Fixora counts the amount that was asked, not the one that was paid.
@@ -172,7 +174,7 @@ The payment waits for its hold (`AUTHORIZATION_PENDING`), and the provider shows
 If the page says no, it says why in words. The codes below are the server's:
 
 - **`NOTHING_TO_CONFIRM`:** the hold is still there, or Fixora could not see it. Go back to step 1.
-- **`CHARGE_REPORTED`:** the provider reported that this hold was charged, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
+- **`CHARGE_REPORTED`:** the provider reported that this hold was charged, or that the customer's bank disputes it, so the customer may have paid. The payment cannot end, no new card is accepted for the job, and the last open item cannot be closed. Look at the charge at the provider and tell the commerce lead (G-COM-005-15).
 - **`REPORT_DISAGREES`:** the provider reported the hold after you asked. Ask again and confirm the new read.
 - **`SECOND_PERSON_NEEDED`:** you closed an alert about conflicting answers on this request. Somebody else confirms.
 - **`RESOLVED`:** this way does not cover the payment, for example because the provider made two holds. Tell the commerce lead.

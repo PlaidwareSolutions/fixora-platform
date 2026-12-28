@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   cancelAppointment,
   confirmAppointment,
+  endVisitUnderWay,
   isLiveAppointment,
   markNoShow,
   markTechnicianArrived,
@@ -423,6 +424,7 @@ describe('n-3: the request handed in must be the appointment’s own', () => {
     );
     wrong(() => cancelAppointment(appointment('SCHEDULED'), { request: foreign, now: NOW }));
     wrong(() => markNoShow(appointment('CONFIRMED'), { request: foreign, now: LATER }));
+    wrong(() => endVisitUnderWay(appointment('ARRIVED'), { request: foreign, now: NOW }));
     wrong(() =>
       scheduleAppointment(appointment('UNSCHEDULED'), {
         ...window,

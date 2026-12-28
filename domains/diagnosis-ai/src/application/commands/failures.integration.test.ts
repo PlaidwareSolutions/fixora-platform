@@ -36,6 +36,7 @@ import {
   registerVersions,
   testOutbox,
 } from '../../infrastructure/repositories/diagnosis.test-support.js';
+import { confirmed } from './safety-answers.test-support.js';
 
 /**
  * FIX-DIAG-005, failure tests of specification section 22 (requirement flow 4, AC-05, AC-06), on a
@@ -161,11 +162,13 @@ describe('FIX-DIAG-005: failure tests (specification section 22)', () => {
     const userId = newId();
     consent.grant(userId);
     const created = await inTx((tx) =>
-      app.commands.createDiagnosticCase(tx, {
-        actor: user(userId),
-        body: {},
-        propertyContext: ctx,
-      }),
+      app.commands
+        .createDiagnosticCase(tx, {
+          actor: user(userId),
+          body: {},
+          propertyContext: ctx,
+        })
+        .then(confirmed(tx)),
     );
     return { userId, ctx, caseId: created.data.diagnostic_case_id, version: created.data.version };
   }

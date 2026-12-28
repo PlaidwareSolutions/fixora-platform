@@ -29,7 +29,7 @@ All questions in the intake are `answer_type: yes_no`. The wire answer is `true`
 | `placeholder_understood_emergency` | safety | yes_no | proceed (no meaning; NOT FOR RELEASE) | proceed |
 | `placeholder_understood_not_watched` | safety | yes_no | proceed (no meaning; NOT FOR RELEASE) | proceed |
 
-The two placeholder keys carry no hazard meaning, so no stop is assigned to them. Flag: **FIX-HO-004 built no real safety questions.** Since 2026-12-26 their prompts are two sentences to read and understand, under new keys (until then `placeholder_safety_1` and `placeholder_safety_2`; an answer to an earlier text does not count for the new one), still with no effect (gap G-HO-004-1, `docs/execution/wave-2/founder-decisions-needed.md`, OD-W2-04).
+The two placeholder keys carry no hazard meaning, so no stop is assigned to them. Flag: **FIX-HO-004 built no real safety questions.** Since 2026-12-26 their prompts are two sentences to read and understand, under new keys (until then `placeholder_safety_1` and `placeholder_safety_2`; an answer to an earlier text does not count for the new one), still with no effect (gap G-HO-004-1, `docs/execution/wave-2/founder-decisions-needed.md`, OD-W2-04). Since 2026-12-28 a yes to a safety question that is not such a statement brings the case to a person (amendment A-58); no answer stops a case until the table below is approved. When the approved questions enter the set, each states its `meaning`, and each danger question is worded so that yes is the danger: the set is refused otherwise.
 
 **A2. PROPOSED new keys (not in the repo; the owner must approve before they enter the governed question set)**
 
