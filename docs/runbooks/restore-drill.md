@@ -33,6 +33,23 @@ drills. Its registration and removal are recorded.
 **No pull request is merged to `main` while a live run on Staging is in progress:** Staging deploys
 every `main` commit (OD-DEP-002-03).
 
+## Production (FIX-PROD-001, preparation only)
+
+**There is no way to run this against Production today.** The command line refuses `production` before
+any call; the rules below are proven on throwaway containers and wait for the Railway calls, the
+owner's decisions and the owner's approval of each step (`docs/implementation/FIX-PROD-001-plan.md`
+section 4). The standing approval above does not cover Production.
+
+A Production drill works on a **restored copy**, a service named `postgres-restored-<YYYYMMDDHHMM>`, and
+never on the live service. It asks the live service, the application's own connection and the copy who
+they are, and goes on only when the copy is certainly another server than the live one, holds a copy of
+its data and has no other user. It needs a typed confirmation that names the copy. It drops only the
+scratch database that carries its own run id; the copy itself is the owner's to remove.
+
+A drill that passes shows that the backup can be restored and read. It never says the restore is
+finished, because what happens to people erased after the backup is not decided (OD-DATA-006-05,
+OD-ENG-004-02).
+
 ## How to run
 
 ```text
@@ -72,6 +89,8 @@ the exit status of `railway ssh` is never trusted.
 | `RESTORE_DRILL_ENVIRONMENT`            | 2    | Not `development` or `staging` (`production` is refused by name), the manifest's IDs are not set, or the manifest breaks a rule of `scripts/railway/rules.mjs` (another environment's IDs among them). Nothing ran.                                                                         |
 | `RAILWAY_LINK_GUARD`                   | 2    | The existing link guard refused (the CLI is linked elsewhere). Nothing ran on the database. Fix the link (`apply.mjs plan --environment <name>`).          |
 | `RESTORE_DRILL_TARGET`                 | 2    | A scratch name off the pattern or equal to the source's, a database without the marker at a drop, or a copy step 2 created without the marker. Nothing was dropped. An unmarked one is the owner's. |
+| `RESTORE_DRILL_CONFIRMATION`           | 2    | Production only: the typed confirmation is missing or is for another copy, run or step. Nothing ran. |
+| `RESTORE_DRILL_LIVE`                   | 2    | Production only: the target is, or could be, the live database, or the servers cannot be told apart. Nothing was created. Do not work around it: find out which server the name leads to. |
 | `RESTORE_DRILL_STALE`                  | 2    | A drill database from an earlier run exists, step 2 failed after the server created and marked the copy, or a drop did not complete. Run `cleanup`.                                                                  |
 | `RESTORE_DRILL_TOOLING`                | 2    | A client tool missing; `pg_dump` or `pg_restore` of another major than the server's on Railway, or on the local transport with docker unavailable; or `fixora-api` lacks its working directory, node, pnpm or a parseable `DATABASE_URL`.                                |
 | `RESTORE_DRILL_DEPLOYING`              | 2    | A deployment is in progress, or its state cannot be read. Wait, then run again.                                                                         |
@@ -106,7 +125,9 @@ first test prints the `tooling` line (server and client majors, `direct`, `docke
 `refused`) as a test diagnostic. The other codes (`RESTORE_DRILL_ENVIRONMENT`, `RESTORE_DRILL_TOOLING`,
 `RESTORE_DRILL_DEPLOYING`, `RESTORE_DRILL_INCONCLUSIVE`, the link guard's refusal) and the Railway
 transport are proven only by `scripts/recovery/restore-drill.test.mjs`, against an in-memory server
-and CLI (`pnpm workspace:test`).
+and CLI (`pnpm workspace:test`). The same command also runs `production-restore.integration.mjs`: two
+PostgreSQL containers of its own, one playing the live service and one its physical copy, for
+`RESTORE_DRILL_LIVE`.
 
 ## Drill log
 
