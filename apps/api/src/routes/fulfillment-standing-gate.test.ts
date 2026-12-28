@@ -40,6 +40,7 @@ function gate(operationId: string, active: () => Promise<readonly string[]>) {
       calls.contractor += 1;
       return Promise.resolve(randomUUID());
     },
+    workOfRequests: () => Promise.resolve([]),
     activeTechnicianIdsOfUser: active,
   });
   const route = routes.find((r) => r.operationId === operationId);

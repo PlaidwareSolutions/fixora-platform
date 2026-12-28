@@ -2858,6 +2858,49 @@ export type TakeOverServiceRequestResponse = {
   readonly cancelled_appointment_ids: readonly string[];
 };
 
+/** The request version the staff member read, what happens next and a closed reason code (never free text). */
+export type EndVisitUnderWayRequest = {
+  readonly expected_version: number;
+  readonly next_step: "REPLACE" | "CLOSE";
+  readonly reason_code: string;
+};
+
+/** The request as it now is, the assignment that ended, the ids of the visits that were cancelled and the checks that could not be made and were passed over for safety (empty in every other case). */
+export type EndVisitUnderWayResponse = {
+  readonly request: ServiceRequestResponse;
+  readonly ended_assignment: StaffAssignmentResponse;
+  readonly cancelled_appointment_ids: readonly string[];
+  readonly not_checked: ReadonlyArray<"INDEPENDENCE_NOT_CHECKED" | "WORK_STATE_NOT_CHECKED">;
+};
+
+/** The live jobs that only staff can move on, the visits that ended before every check could be made (newest first), and what could not be read. */
+export type VisitsForStaffResponse = {
+  readonly visits: readonly VisitForStaffResponse[];
+  readonly ended_not_checked: readonly VisitNotCheckedResponse[];
+  readonly not_read: ReadonlyArray<"TECHNICIAN_STATUS" | "WORK_STATE" | "MORE_JOBS" | "MORE_NOT_CHECKED">;
+};
+
+/** One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet. */
+export type VisitForStaffResponse = {
+  readonly service_request_id: string;
+  readonly state: string;
+  readonly state_changed_at: string;
+  readonly version: number;
+  readonly trade_code: string;
+  readonly visit_state: string | null;
+  readonly technician_active: boolean | null;
+  readonly work: "NOT_STARTED" | "STARTED" | "STOP_CONFIRMED" | "NOT_KNOWN";
+  readonly step: "TAKE_OVER" | "END_VISIT_REPLACE" | "END_VISIT_CLOSE" | "READ_AGAIN" | "NO_STEP_YET";
+};
+
+/** A visit that was ended for safety without one check. ended_by_you: another person has to look at it. */
+export type VisitNotCheckedResponse = {
+  readonly service_request_id: string;
+  readonly not_checked: "INDEPENDENCE_NOT_CHECKED" | "WORK_STATE_NOT_CHECKED";
+  readonly ended_at: string;
+  readonly ended_by_you: boolean;
+};
+
 /** The assignment a manual dispatch created and the request as it now is. */
 export type AssignTechnicianResponse = {
   readonly assignment: StaffAssignmentResponse;
@@ -6311,6 +6354,12 @@ export interface OperationTypes {
     readonly body: undefined;
     readonly data: MatchCandidatesResponse;
   };
+  readonly endVisitUnderWay: {
+    readonly params: { readonly requestId: string; };
+    readonly query: undefined;
+    readonly body: EndVisitUnderWayRequest;
+    readonly data: EndVisitUnderWayResponse;
+  };
   readonly escalateManualDispatch: {
     readonly params: { readonly requestId: string; };
     readonly query: undefined;
@@ -6496,6 +6545,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: PrivilegedAccountRequest;
     readonly data: UserAccountResponse;
+  };
+  readonly listVisitsForStaff: {
+    readonly params: undefined;
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: VisitsForStaffResponse;
   };
   readonly getWaitlistDemand: {
     readonly params: undefined;

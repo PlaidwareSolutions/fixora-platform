@@ -120,7 +120,10 @@ import {
   createServicePropertyAccessAdapter,
   createServiceTechnicianAdapter,
 } from '../composition/service-execution.js';
-import { createServiceExecutionWorkOrderCounts } from '@fixora/domain-service-execution';
+import {
+  createServiceExecutionVisitWork,
+  createServiceExecutionWorkOrderCounts,
+} from '@fixora/domain-service-execution';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
 import { composeFeatureFlagRoutes, composeFlagCatalog } from '../composition/feature-flags.js';
@@ -156,6 +159,7 @@ import {
   createRegionTimeZoneAdapter,
   createTechnicianIdentityAdapter,
 } from '../composition/fulfillment.js';
+import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import {
   createServiceExecutionCompletedWork,
@@ -1163,6 +1167,11 @@ export async function startIdentityApi(
     outbox, // FIX-FUL-004: the same real outbox, so a route's events are validated
     // FIX-FUL-006: the zone port over Home Intelligence on the decision pool, as the bootstrap
     regionTimeZones: zonePort,
+    // G-FUL-002-1: as the bootstrap, on the decision pool
+    jobParties: createJobPartiesAdapter(
+      createMarketplaceSupplyFacade({ database: decision }),
+      identityFacade,
+    ),
     // FIX-FUL-009 second review item 5: with the real ports the shared wiring is the only wiring
     // (no port replaced after it); without them, the signed-in user's own technician through the
     // real Supply facade over the fault harness (FIX-FUL-002 Part B), and no policy or pool
@@ -1494,6 +1503,7 @@ export async function startIdentityApi(
           activeTechnicianIdsOfUser: activeTechnicianIdsOf(
             createMarketplaceSupplyFacade({ database: faults }),
           ),
+          workOfRequests: createServiceExecutionVisitWork({ database: decision }).workOfRequests,
           technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
           // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
           diagnosisCase: (caseId, propertyId) =>
