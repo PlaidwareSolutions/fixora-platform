@@ -340,7 +340,11 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
             setCancelSent(false);
             setLeft((n) => n + 1);
           }}
-          onReadAgain={retry}
+          onReadAgain={() => {
+            // the visit too: a refusal says that it is under way, so its card must not say otherwise
+            retry();
+            setTick((n) => n + 1);
+          }}
         />
       )}
     </>
