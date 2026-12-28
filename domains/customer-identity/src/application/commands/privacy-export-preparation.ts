@@ -665,8 +665,8 @@ export interface ExportCleanupSummary {
 
 /**
  * Deletes the objects of EXPIRED or FAILED requests: every file the export may have written. The
- * store's `delete` is idempotent and confirmed; any failure leaves the row for the next pass, so a
- * row is marked only after the objects are gone. The deletes run with no transaction open
+ * store's `delete` is idempotent and confirmed; any failure leaves the row for a later pass, behind
+ * the others, so a row is marked only after the objects are gone. The deletes run with no transaction open
  * (G-PROD-004-1); a closed request never opens again, so nothing needs to be held while they run.
  */
 export async function runExportObjectCleanupPass(
@@ -712,7 +712,10 @@ export async function runExportObjectCleanupPass(
         const request = await exportRequestRepository.find(tx, id, true);
         if (request === undefined) return;
         // a re-sweep of a request already marked only deletes again (idempotent) and records nothing new
-        if (request.objectsDeletedAt !== null) return;
+        if (request.objectsDeletedAt !== null) {
+          await exportRequestRepository.moveToBack(tx, request.id);
+          return;
+        }
         await exportRequestRepository.markObjectsDeleted(tx, {
           id: request.id,
           at: runtime.clock(),
@@ -730,6 +733,12 @@ export async function runExportObjectCleanupPass(
       runtime.logger.warn('export object cleanup retained a request', {
         error_code: isRecord(error) && typeof error.code === 'string' ? error.code : 'UNKNOWN',
       });
+      // the next pass starts with the requests this one did not reach
+      try {
+        await database.transaction((tx) => exportRequestRepository.moveToBack(tx, id));
+      } catch {
+        // the database does not answer either: the request keeps its place
+      }
     }
   }
   return Object.freeze({ examined: due.length, deleted, retained });

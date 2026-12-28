@@ -168,14 +168,16 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
       }),
     );
   };
-  const cleanup = (over: { storage?: PrivacyExportStorage; storageTimeoutMs?: number } = {}) =>
+  const cleanup = (
+    over: { storage?: PrivacyExportStorage; storageTimeoutMs?: number; batchSize?: number } = {},
+  ) =>
     unit(() =>
       worker(over).runExportObjectCleanupPass({
         actor: {
           type: 'system',
           id: systemActorId('customer-identity.export-cleanup', SYSTEM_ACTORS),
         },
-        batchSize: 200,
+        batchSize: over.batchSize ?? 200,
       }),
     );
   const erase = (userId: string, store: IdentityStore = IDENTITY_STORE) =>
@@ -386,6 +388,30 @@ describe('G-PROD-004-1 the export holds no connection while the file store works
     expect(await storage.names(id, CONTEXT)).toEqual([]);
     // and only the files of this copy
     expect(await storage.names(neighbour, CONTEXT)).toContain('a-section-of-another-version.json');
+  });
+
+  test('a store that cannot say what is left does not keep the clean-up at the same copies: every one gets its turn', async () => {
+    now = T0;
+    await cleanup(); // what other tests left behind
+    const copies = [await requested(), await requested()];
+    for (const { userId } of copies) await erase(userId);
+    const mute = watched((call) => {
+      if (call === 'names') throw new Error('fixture: the store does not say');
+    });
+    for (const { id } of copies) {
+      expect(await cleanup({ storage: mute, batchSize: 1 })).toEqual({
+        examined: 1,
+        deleted: 0,
+        retained: 1,
+      });
+      expect(await filesOf(id)).toEqual([]);
+      expect((await row(id)).objects_deleted_at).toBeNull();
+    }
+    // the store answers again: both are finished, again one at a time
+    for (const { id } of copies) {
+      await cleanup({ batchSize: 1 });
+      expect((await row(id)).objects_deleted_at).not.toBeNull();
+    }
   });
 
   test('the end of the run cuts a silent call short: interrupted, not an error; an overdue request still fails', async () => {

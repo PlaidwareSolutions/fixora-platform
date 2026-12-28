@@ -245,6 +245,30 @@ describe('FIX-PROD-005 plan section 17: requests, jobs and problem reports in th
       ],
       [
         me,
+        'service.scope_version_prices',
+        {
+          scope_version_id: ids.version2,
+          work_order_id: id(WORK_ORDERS),
+          total_minor: 18_500,
+          currency: 'USD',
+        },
+      ],
+      ...(['LABOR', 'MATERIALS'] as const).map(
+        (kind) =>
+          [
+            me,
+            'service.scope_version_price_lines',
+            {
+              id: randomUUID(),
+              scope_version_id: ids.version2,
+              line_kind: kind,
+              amount_minor: kind === 'LABOR' ? 12_000 : 6_500,
+              currency: 'USD',
+            },
+          ] as const,
+      ),
+      [
+        me,
         'service.scope_changes',
         {
           base_scope_version_id: id('service.scope_versions'),
@@ -377,6 +401,17 @@ describe('FIX-PROD-005 plan section 17: requests, jobs and problem reports in th
       'work_order_id',
     ];
     expect(fieldsOf(job.scope_versions)).toEqual([version, version]);
+    // the price inside a version too: its amounts and nothing else
+    expect((job.scope_versions as { price: unknown }[]).map(({ price }) => price)).toEqual([
+      null,
+      {
+        total: { amount_minor: 18_500, currency: 'USD' },
+        lines: [
+          { kind: 'LABOR', amount: { amount_minor: 12_000, currency: 'USD' } },
+          { kind: 'MATERIALS', amount: { amount_minor: 6_500, currency: 'USD' } },
+        ],
+      },
+    ]);
     expect(fieldsOf(job.scope_changes)).toEqual([
       [
         'base_scope_version_id',
