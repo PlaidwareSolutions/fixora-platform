@@ -1271,13 +1271,15 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 
 - **Every attempt has its own kept answer** from Stripe (G-COM-002-13), and none of those answers says that a payout was made. The same conditions hold when a report settled the request while the repeat was under way. An attempt that never answered, or whose answer was not kept, still refuses.
 - **Every payout that a report about the request names has failed**, by the last report about that payout, in the order Stripe dates them. Reported made and later failed is a failed payout (added after the review of pull request #869).
+- **Every payout that one of Stripe's own answers names has its own "failed" report** (added 2026-12-27, after an outside review). Example: Stripe declines the repeat and names payout X, and then reports that payout Y failed. Until then the failure of Y alone let the retry through; now X must be reported failed too.
+- **No attempt is left unexplained** (added 2026-12-27). Stripe answers a repeated request number with its first result, so one failed payout stands for every attempt. Two different payouts show that it did not. Then a request sent three times with two failed payouts refuses: the third attempt may have made a payout nobody named. This also holds after a person confirmed the failure of the named ones.
 - **No report ever said that one of them was paid**, also not one that later failed. That is stricter than for a payout Stripe took, because here Stripe's own answers say that it made nothing.
 - **Every report names its payout.**
-- **Stripe reported at least one of them as failed.** An answer to the repeat that says "declined" and names a payout is not that report: the payout is then `FAILED`, and retry refuses until the report comes.
+- **Stripe reported the failure.** An answer to the repeat that says "declined" and names a payout is not that report: the payout is then `FAILED`, and retry refuses until the report comes.
 
 **A request sent once and refused is judged as before:** any report about it refuses a new one, also one that says "failed", because the two statements contradict each other.
 
-**When the allowed retry is refused or withheld too**, staff may start the payout again (`StartPayoutAgain`). It accepts a request that was sent more than once under the same conditions as the retry. It stays stricter in one point: a request that Stripe never answered refuses, also when its payout was reported failed (G-COM-005-26).
+**When the allowed retry is refused or withheld too**, staff may start the payout again (`StartPayoutAgain`). It accepts a request that was sent more than once under the same conditions as the retry. **Since 2026-12-27** that includes a request that a report settled while the repeat was under way: the answers kept for every attempt count, as they do for the retry. Before, "start again" refused it for good, and no other way out existed: a person can read at Stripe only the last request of a payout, never one that failed and was replaced. The part-owner's answer of 2026-12-25 covers it by its words: Stripe answered every attempt and reported the payout as failed. It stays stricter in one point: a request that Stripe never answered refuses, also when its payout was reported failed (G-COM-005-26).
 
 **Payouts that still get stuck, and what frees them:**
 
@@ -1292,7 +1294,7 @@ Ana releases $400 and Stripe is too busy. Ben sends the same request again, and 
 | Stripe declined the repeat with an answer that names a payout, and no report says that it failed | Nothing. Retry refuses (`EARLIER_REQUEST_UNDECIDED`) | Stripe's "failed" report about that payout |
 | Stripe was too busy once. Stripe's "made" report arrived before the answer to the repeat, that answer agreed ("pending", the same payout), and the payout then failed | Nothing | No command exists: G-COM-005-32 |
 | Stripe never answered a request, its payout was reported failed, and the retry was then refused, withheld or too busy | Nothing | No command exists: G-COM-005-26 |
-| Stripe reported "made" while the repeat was under way, and then refused or declined that repeat. The payout failed, and the allowed retry was refused, withheld or too busy | Nothing. "Start again" refuses although every attempt answered: the report settled the call, so the repeat's own answer is kept beside it and "start again" does not count it (`EARLIER_REQUEST_UNDECIDED`) | No command exists |
+| Two or more payouts are named for one request that was sent more often than that | Nothing, also when all of them failed | No command exists |
 
 **Remedy (owed before live keys):** one command for these payouts, that reads every payout named for the request at Stripe and lets a person confirm it, also when the payout is `FAILED` or `RELEASED`; and one for a retry that was too busy after a reported failure. **Owner:** the lead.
 
@@ -1423,7 +1425,7 @@ Example: staff ask for a refund of $50, Fixora stops it before it is sent, and s
 
 Ana releases $400 and Stripe is too busy. Ben sends the same request again. Stripe's report "payout X was made" arrives first, and then its answer to Ben's request, "payout X is pending", which agrees. Later Stripe reports that payout X failed. **Nobody can pay the $400:** retry refuses for good (`EARLIER_REQUEST_UNDECIDED`), although every attempt answered and X failed. Had the answer come before the report, the same payout could be retried.
 
-**Why it refuses.** The report settles the request while the repeat is out, so the answer is only kept beside it. Fixora then uses its strict rule, where an own answer that says a payout was made refuses a new one (G-COM-005-19). It fails closed, and `main` refused it before that rule too: nothing is paid twice, the contractor waits. **This order of events is ordinary, not rare.** **Remedy, not built:** use the strict rule only when the last kept answer is a "no", or the command named under G-COM-005-19, which reads the payout at Stripe. **Deadline:** before live keys. Owner: the lead.
+**Why it refuses.** The report settles the request while the repeat is out, so the answer is only kept beside it. Fixora then uses its strict rule, where an own answer that says a payout was made refuses a new one (G-COM-005-19). It fails closed, and `main` refused it before that rule too: nothing is paid twice, the contractor waits. **This order of events is ordinary, not rare.** **The same order for a request sent once (reproduced 2026-12-27):** the retry works there, but when that retry is refused or withheld, "start again" refuses for good, because the answer that came second is only kept beside the request. **Remedy, not built:** use the strict rule only when the last kept answer is a "no", or the command named under G-COM-005-19, which reads the payout at Stripe. **Deadline:** before live keys. Owner: the lead.
 
 ### G-COM-006-1 A card hold that lapses before capture has no fact and no rule (lead item, with OD-W6-03 and OD-W6-17; raised by the FIX-COM-006 Part 2 plan, P2-D15)
 
