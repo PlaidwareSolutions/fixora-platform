@@ -38,6 +38,7 @@ export const INTENT_PROVIDER_OPERATION: Readonly<Record<IntentCommand, IntentPro
     AdjustAuthorization: 'adjustAuthorization',
     CapturePayment: 'capture',
     RefundPayment: 'refund',
+    ReleaseAuthorization: 'releaseAuthorization',
   });
 
 const COLUMNS = `operation_id, payment_id, currency, command, provider_operation,
@@ -58,7 +59,7 @@ interface IntentRow extends QueryRow {
   readonly split_policy_name: string | null;
   readonly split_policy_version: number | null;
   readonly split_rate_bps: number | null;
-  readonly asked_by_user_id: string;
+  readonly asked_by_user_id: string | null;
   readonly asked_at: Date;
   readonly resolution: IntentResolution | null;
   readonly resolved_at: Date | null;
@@ -129,7 +130,14 @@ function assertNewIntent(input: NewProviderCallIntent, operation: string): void 
     );
     assertThat(isRate(fee.rate), operation, 'feePolicy.rate', 'a basis-point Rate');
   }
-  assertThat(isUuid(input.askedByUserId), operation, 'askedByUserId', 'a lowercase uuid');
+  assertThat(
+    input.command === 'ReleaseAuthorization'
+      ? input.askedByUserId === null
+      : isUuid(input.askedByUserId),
+    operation,
+    'askedByUserId',
+    'a lowercase uuid, and null for a release',
+  );
   assertThat(isDate(input.askedAt), operation, 'askedAt', 'a valid Date');
 }
 

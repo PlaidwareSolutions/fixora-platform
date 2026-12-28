@@ -8,6 +8,7 @@ import type {
   ReconciliationItem,
 } from '../../domain/aggregates/model.js';
 import { isCaptureAttempt, isChargeReported, itemsAbout, tookNothing } from './capture-attempts.js';
+import { isEverSaidCharged } from './ended-payments.js';
 import { isHoldReportedCharged } from './provider-record.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -93,6 +94,8 @@ export async function closingOfChargeItem(
  * - a hold whose id already carried another request, or whose answer and report disagree: no command
  *   moves it (G-COM-005-29);
  * - a hold Fixora never recorded that was reported as charged, also once its payment ended;
+ * - a release of the hold that ended without freeing it, while the payment waits for it: Fixora asks once,
+ *   so nothing else shows it (G-COM-004-1);
  * - a charge, as `closingOfChargeItem` says.
  *
  * A raise is not among them, and no refund is: while an item about a refund is open, nothing more of that
@@ -113,10 +116,59 @@ export async function isLastSignOfStuckRequest(
   const last = !about.some((other) => other.status === 'OPEN' && other.id !== item.id);
   // also after the payment ended: no new card is held while the charge stands (G-COM-005-15)
   if (await isHoldReportedCharged(runtime, tx, intent)) return last;
+  if (last && intent.providerOperation === 'releaseAuthorization') {
+    return payment.state === 'VOID_PENDING';
+  }
   if (!last || intent.providerOperation !== 'authorize') return false;
   if (payment.state !== 'AUTHORIZATION_PENDING') return false;
   return (
     (await doneForAnotherAmount(tx, intent, about)) ||
     about.some((i) => i.kind === 'PROVIDER_CALL_MISMATCH' || i.kind === 'PROVIDER_ANSWER_CONFLICT')
   );
+}
+
+/** The states in which nobody has decided what becomes of a hold that Fixora did not free. */
+const HOLD_UNDECIDED: ReadonlySet<string> = new Set([
+  'AUTHORIZED',
+  'CAPTURE_PENDING',
+  'AUTH_FAILED',
+]);
+
+/**
+ * Whether this item tells of a hold that Fixora did not free (`HOLD_NOT_RELEASED`, G-COM-004-1) while the
+ * case is undecided. Work may be owed, it is told once, and nothing else shows it for certain, so it stays
+ * until the payment was charged or the hold was freed: also while a charge waits, also once the hold is
+ * older than the provider keeps one, and also when the payment ended without a charge, because none of
+ * these decides what is owed. While a release waits, the last item about that request stays by the rules
+ * above. This item may name no request, so the rule goes by its kind. Read under the payment's lock.
+ */
+export async function isUndecidedHold(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+  item: ReconciliationItem,
+): Promise<boolean> {
+  if (item.kind !== 'HOLD_NOT_RELEASED') return false;
+  const locked = await runtime.payments.lockPayment(tx, payment.id);
+  return locked !== undefined && HOLD_UNDECIDED.has(locked.state);
+}
+
+/**
+ * G-COM-005-24: a payment that ended without a charge, and something said since that its hold was charged
+ * after all. No other card of the job is held or charged then, no command moves this payment, and the money
+ * may be gone, so its last open item stays, whatever it is about. Read under the payment's lock.
+ */
+export async function isLastSignOfEndedCharge(
+  runtime: Records,
+  tx: Transaction,
+  payment: Payment,
+  item: ReconciliationItem,
+): Promise<boolean> {
+  // an ended payment stays ended, so only its own closings wait for each other
+  if (payment.state !== 'AUTH_FAILED') return false;
+  const locked = await runtime.payments.lockPayment(tx, payment.id);
+  if (locked?.state !== 'AUTH_FAILED' || !(await isEverSaidCharged(runtime, tx, locked)))
+    return false;
+  const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);
+  return !items.some((other) => other.status === 'OPEN' && other.id !== item.id);
 }

@@ -356,6 +356,8 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     );
     expect(before.status).toBe(200);
     expect(before.data.current_appointment_id).toBeNull();
+    // a member of the household reads the request; only the person who made it may cancel it
+    expect(before.data.allowed_actions).toEqual({ cancel: { reason_codes: [] } });
     const seeded = await seed();
     const read = await get(
       'getServiceRequest',
@@ -365,6 +367,7 @@ describe('FIX-FUL-007: the visit read model over HTTP', () => {
     expect(read.data.current_appointment_id).toBe(seeded.appointmentId);
     expect(Object.keys(read.data).sort()).toEqual(
       [
+        'allowed_actions',
         'current_appointment_id',
         'id',
         'postal_code',

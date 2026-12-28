@@ -35,6 +35,8 @@ import {
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
+  confirmAuthorizationRelease,
+  withdrawUnsentRelease,
   confirmCapture,
   endUntakenAuthorization,
   failAuthorization,
@@ -45,6 +47,7 @@ import { PROVIDER_ANSWER_ACTOR } from './actors.js';
 import { isCaptureAttempt, readCaptureStanding, tookNothing } from './capture-attempts.js';
 import { earlierRequestInTheWay } from './earlier-requests.js';
 import { isEndedPaymentCharged } from './ended-payments.js';
+import { ReleaseBlocked, jobEndOf, requireReleaseStillSafe } from './hold-release.js';
 import {
   AWAITS_PERSON,
   isPendingItem,
@@ -104,6 +107,9 @@ export const RECONCILIATION_KINDS = Object.freeze([
   'SWEEP_ADVANCE_FAILED',
   // re-review N-1: a call not sent because the work order was cancelled or its state unknown
   'WORK_ORDER_NOT_CHARGEABLE',
+  // G-COM-004-1 step 3: the job ended and Fixora could not free the card hold by itself; also when a
+  // charge is in the way, or when the work was completed first
+  'HOLD_NOT_RELEASED',
   // G-COM-002-6: a capture whose payout the creation sweep could not create (the provider's record
   // shows no fee or another amount, or the payee share does not exceed the fee, F-6)
   'PAYOUT_NOT_CREATED',
@@ -177,12 +183,7 @@ async function requestOf(
     }
     case 'adjustAuthorization':
     case 'capture': {
-      const hold = (await runtime.payments.listAuthorizations(tx, payment.id)).find(
-        (a) => a.id === intent.paymentAuthorizationId,
-      );
-      if (hold?.providerReference === null || hold === undefined) {
-        throw new Error('advance: the hold the intent names has no provider reference');
-      }
+      const authorizationReference = await holdReferenceOf(runtime, tx, intent);
       if (intent.providerOperation === 'capture') {
         // FIX-COM-006 P2-D3 (ADR-0021 SC-3 item 3; OD-W6-05): the provider takes Fixora's fee as its
         // application fee, computed exactly as the split after the capture is (Commerce section 14):
@@ -193,7 +194,7 @@ async function requestOf(
           operation: 'capture',
           input: {
             operationId,
-            authorizationReference: hold.providerReference,
+            authorizationReference,
             amount,
             platformFee: applyRate(amount, fee.rate, 'down'),
           },
@@ -201,7 +202,7 @@ async function requestOf(
       }
       return {
         operation: 'adjustAuthorization',
-        input: { operationId, authorizationReference: hold.providerReference, amount },
+        input: { operationId, authorizationReference, amount },
       };
     }
     case 'refund': {
@@ -214,7 +215,31 @@ async function requestOf(
         input: { operationId, captureReference: capture.providerReference, amount },
       };
     }
+    case 'releaseAuthorization':
+      return {
+        operation: 'releaseAuthorization',
+        input: {
+          operationId,
+          authorizationReference: await holdReferenceOf(runtime, tx, intent),
+          amount,
+        },
+      };
   }
+}
+
+/** The provider's reference of the hold the intent names. */
+async function holdReferenceOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+): Promise<string> {
+  const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
+    (a) => a.id === intent.paymentAuthorizationId,
+  );
+  if (hold?.providerReference === null || hold === undefined) {
+    throw new Error('advance: the hold the intent names has no provider reference');
+  }
+  return hold.providerReference;
 }
 
 const CONFLICT_CODES: ReadonlySet<string> = new Set([
@@ -605,6 +630,18 @@ export async function applyFact(
         },
       ]);
     }
+    case 'releaseAuthorization': {
+      const released = confirmAuthorizationRelease(payment, {
+        authorizations,
+        fact: evidence,
+        ...confirmation,
+      });
+      if (released.outcome === 'ALREADY_APPLIED') return 'ALREADY_APPLIED';
+      if (compare) return 'DIFFERS';
+      await runtime.payments.savePayment(tx, released.change);
+      // no fee: nothing was charged and ADR-0023 names none
+      return changeOf(released.transitions, []);
+    }
   }
 }
 
@@ -855,6 +892,8 @@ export async function applyResult(
       if (ended !== undefined) return ended;
       // PROVIDER_UNAVAILABLE was not sent: a person may advance it again (the next attempt, PC-3);
       // PROVIDER_REJECTED was refused by the provider: a person decides what follows
+      // G-COM-004-1: a release is asked once for a payment, and its request can always be built again, so one
+      // that was not sent stays open for that person; closed, it could never be asked again
       return openReconciliation(runtime, tx, intent, 'PROVIDER_NOT_APPLIED', {
         resolve: !(result.retryable && run.canResend === true),
         actor,
@@ -903,9 +942,12 @@ export async function applyEstablished(
   }
   if (
     fact.outcome === 'DECLINED' &&
-    (intent.providerOperation === 'capture' || intent.providerOperation === 'refund')
+    (intent.providerOperation === 'capture' ||
+      intent.providerOperation === 'refund' ||
+      intent.providerOperation === 'releaseAuthorization')
   ) {
-    // OD-COM-003-03: a declined capture or refund has no state; it reaches a person
+    // OD-COM-003-03: a declined capture or refund has no state; it reaches a person. So does a refused
+    // release (ADR-0023 RH-6)
     return openReconciliation(runtime, tx, intent, 'PROVIDER_DECLINED', {
       resolve: true,
       fact,
@@ -1070,8 +1112,17 @@ export async function auditAppliedAnswer(
       version: after.version,
       operation_id: intent.operationId,
       command: intent.command,
+      // ADR-0023 RH-9: whether the hold had ended by itself before Fixora's call; null when not known
+      ...(intent.providerOperation === 'releaseAuthorization'
+        ? { hold_already_ended: await holdHadEnded(tx, intent.operationId) }
+        : {}),
     },
   });
+}
+
+async function holdHadEnded(tx: Transaction, operationId: string): Promise<boolean | null> {
+  const call = await readPaymentCall(tx, operationId);
+  return call?.status === 'SUCCEEDED' ? (call.holdAlreadyEnded ?? null) : null;
 }
 
 /** The intent as a call to make, or its resolution when it is resolved already. */
@@ -1109,7 +1160,7 @@ async function prepare(
 /**
  * FIX-COM-006 P2-D3 (ADR-0021 SC-7): what a status read by operation id is narrowed by, each a
  * reference Commerce recorded: the payee's account at the provider (direct charges: the call was made
- * on it) and, for a refund, the captured payment it refunds. Absent rows give an empty scope, and a
+ * on it) and, for a refund, the captured payment it refunds; for a release, the hold. Absent rows give an empty scope, and a
  * provider that needs the account then refuses the read, so the call stays with a person (PC-5).
  */
 export async function statusReadScopeOf(
@@ -1130,11 +1181,14 @@ export async function statusReadScopeOf(
     intent.providerOperation === 'refund'
       ? (await runtime.payments.listCaptures(tx, payment.id))[0]
       : undefined;
+  // a release is read at the hold it ended (G-COM-004-1)
+  const paymentReference =
+    intent.providerOperation === 'releaseAuthorization'
+      ? await holdReferenceOf(runtime, tx, intent)
+      : capture?.providerReference;
   return {
     ...(payee === undefined ? {} : { accountReference: payee.providerPayeeReference }),
-    ...(capture?.providerReference === null || capture === undefined
-      ? {}
-      : { paymentReference: capture.providerReference }),
+    ...(paymentReference === undefined || paymentReference === null ? {} : { paymentReference }),
   };
 }
 
@@ -1195,6 +1249,104 @@ async function withholdIfNotChargeable(
     if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
     return openReconciliation(runtime, tx, intent, 'WORK_ORDER_NOT_CHARGEABLE', {
       resolve: state === 'REFUSED',
+      actor: run.actor,
+    });
+  });
+}
+
+/**
+ * G-COM-004-1 step 3: the same moment for a release, the other way round. It is sent only while the job
+ * is ended and no work was started. Otherwise nothing is sent and a person gets the item. Work that was
+ * completed first is charged as usual, and work that was started, or may have been, is not given up by
+ * Fixora itself, so in both cases the ask is taken back (`withdrawRelease`); else the
+ * request stays open, so their READ asks everything again. When another domain cannot be read, nothing
+ * is sent and nobody is told yet: the next run tries again, and the record-only sweep tells a person
+ * about a release that is still not sent after its margin.
+ */
+async function withholdIfJobNotEnded(
+  runtime: CommerceRuntime,
+  operationId: string,
+  workOrderId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome | undefined> {
+  const database = requireDatabase(runtime);
+  if (await database.transaction((tx) => callRecordedSince(tx, operationId))) return undefined;
+  let end;
+  try {
+    end = await jobEndOf(runtime, workOrderId);
+  } catch (error) {
+    if (isAppError(error)) return IN_PROGRESS_ELSEWHERE;
+    throw error;
+  }
+  if (end === 'ENDED') return undefined;
+  // a start of the work may still be on its way, so the next run asks again
+  if (end === 'JUST_TAKEN_BACK') return IN_PROGRESS_ELSEWHERE;
+  return end === 'COMPLETED_FIRST' || end === 'WORK_MAY_HAVE_STARTED'
+    ? withdrawRelease(runtime, operationId, run)
+    : releaseNotSent(runtime, operationId, run);
+}
+
+/**
+ * The way back of a release that was never sent and never should be: the work was completed first, work
+ * was started or may have been, or the card may have been charged. In one transaction, under the
+ * request's lock and then the payment's, the request is closed and the payment stands again where it
+ * stood before the ask, so staff can charge the work or settle the charge. A person gets the item and
+ * closes it.
+ *
+ * Only while the call's record shows no attempt at all and no report is about this request. Any attempt,
+ * also one that says it did not reach the provider, leaves everything as it is. A claim commits its record
+ * under the same lock before it sends, so either it is seen here, or it finds the request closed.
+ */
+async function withdrawRelease(
+  runtime: CommerceRuntime,
+  operationId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome> {
+  const withdrawn = await requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    if (intent.resolution !== null) return undefined;
+    if ((await readPaymentCall(tx, operationId)) !== undefined) return undefined;
+    if (await runtime.providerEvents.hasReportOfCall(tx, operationId)) return undefined;
+    const before = await runtime.payments.lockPayment(tx, intent.paymentId);
+    if (before?.state !== 'VOID_PENDING') return undefined;
+    const intents = await runtime.intents.listIntentsForPayment(tx, intent.paymentId);
+    const back = withdrawUnsentRelease(before, {
+      chargeAsked: intents.some(isCaptureAttempt),
+    });
+    const opened = await openReconciliation(runtime, tx, intent, 'HOLD_NOT_RELEASED', {
+      resolve: true,
+      actor: run.actor,
+    });
+    const saved = await runtime.payments.savePayment(tx, back.change);
+    await handOver(runtime, tx, intent.command, back.transitions, run.actor);
+    await runtime.audit(tx, {
+      actor: { type: run.actor.type, id: run.actor.id },
+      action: 'payment.hold-release.withdraw',
+      resource: { type: 'payment', id: before.id },
+      before: { state: before.state, version: before.version },
+      after: { state: saved.state, version: saved.version, operation_id: operationId },
+    });
+    return opened;
+  });
+  return withdrawn ?? releaseNotSent(runtime, operationId, run);
+}
+
+/** Nothing was sent: the item for a person, with the request left open. */
+async function releaseNotSent(
+  runtime: CommerceRuntime,
+  operationId: string,
+  run: AdvanceRun,
+): Promise<AdvanceOutcome> {
+  return requireDatabase(runtime).transaction(async (tx) => {
+    const intent = await runtime.intents.lockIntent(tx, operationId);
+    if (intent === undefined) throw new Error('advance: the intent vanished');
+    if (intent.resolution !== null) {
+      return Object.freeze({ kind: 'RESOLVED' as const, resolution: intent.resolution });
+    }
+    if (await callRecordedSince(tx, operationId)) return IN_PROGRESS_ELSEWHERE;
+    return openReconciliation(runtime, tx, intent, 'HOLD_NOT_RELEASED', {
+      resolve: false,
       actor: run.actor,
     });
   });
@@ -1328,8 +1480,18 @@ export class RepeatWindowOver extends Error {
   }
 }
 
-/** The claim's check of the time since the first claim, on the database's clock. A first send passes. */
-async function requireRepeatWindow(tx: Transaction, operationId: string): Promise<void> {
+/**
+ * The claim's check of the time since the first claim, on the database's clock. A first send passes. The
+ * release of a hold has no such limit (G-COM-004-1): asked twice it moves no money and frees nothing more,
+ * the provider answers a second one that the hold is gone, and closed it could never be asked again.
+ */
+async function requireRepeatWindow(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<void> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent?.providerOperation === 'releaseAuthorization') return;
   if (!(await isPaymentCallInRepeatWindow(tx, operationId))) throw new RepeatWindowOver();
 }
 
@@ -1381,7 +1543,14 @@ async function withholdBehindEarlierRequest(
   operationId: string,
 ): Promise<void> {
   const intent = await runtime.intents.loadIntent(tx, operationId);
-  if (intent === undefined || intent.providerOperation === 'capture') return;
+  // a release has its own check, `requireReleaseStillSafe`
+  if (
+    intent === undefined ||
+    intent.providerOperation === 'capture' ||
+    intent.providerOperation === 'releaseAuthorization'
+  ) {
+    return;
+  }
   const payment = await runtime.payments.loadPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('advance: the intent names no payment');
   const { providerOperation } = intent;
@@ -1486,7 +1655,12 @@ async function askTheRecord(
       if (holdReference === undefined) throw new Error('advance: the wrong hold has no reference');
       return { scope: { holdReference } };
     }
-    if (intent.providerOperation !== 'capture') return { scope };
+    if (
+      intent.providerOperation !== 'capture' &&
+      intent.providerOperation !== 'releaseAuthorization'
+    ) {
+      return { scope };
+    }
     const hold = (await runtime.payments.listAuthorizations(tx, intent.paymentId)).find(
       (a) => a.id === intent.paymentAuthorizationId,
     );
@@ -1720,17 +1894,20 @@ async function advanceInContext(
     outcome = held;
   } else if (prepared.kind === 'CALL' && providers !== undefined) {
     // G-COM-002-23: a refund gives money back, so it is sent whatever became of the work order
+    const { operation } = prepared.request;
     const withheld =
-      prepared.request.operation === 'refund'
+      operation === 'refund'
         ? undefined
-        : await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
+        : operation === 'releaseAuthorization'
+          ? await withholdIfJobNotEnded(runtime, operationId, prepared.workOrderId, run)
+          : await withholdIfNotChargeable(runtime, operationId, prepared.workOrderId, run);
     if (withheld !== undefined) return withheld;
     const stillOpen = intentStillOpen((tx) => runtime.intents.lockIntent(tx, operationId));
     const sent = await callPaymentProvider(database, providers, prepared.request, context, {
       beforeSend: async (tx) => {
         await stillOpen(tx);
         // before every other check: whatever they say, this request is not sent any more
-        await requireRepeatWindow(tx, operationId);
+        await requireRepeatWindow(runtime, tx, operationId);
         await earlierAttemptsStillDeclined(runtime, tx, operationId);
         if (!(await noDisputeOfRefund(runtime, tx, operationId))) {
           throw new RefundRetryBlocked('DISPUTE');
@@ -1744,14 +1921,21 @@ async function advanceInContext(
         await withholdBehindEarlierRequest(runtime, tx, operationId);
         const about = await refundNewsSinceAsked(runtime, tx, operationId);
         if (about !== undefined) throw new RefundRetryBlocked('NEWS_SINCE_ASKED', about);
+        await requireReleaseStillSafe(runtime, tx, operationId);
       },
     }).catch((error: unknown) =>
       error instanceof CaptureRetryBlocked ||
       error instanceof RefundRetryBlocked ||
-      error instanceof RepeatWindowOver
+      error instanceof RepeatWindowOver ||
+      error instanceof ReleaseBlocked
         ? error
         : answerWithheld(error),
     );
+    if (sent instanceof ReleaseBlocked) {
+      return sent.mayBeCharged
+        ? withdrawRelease(runtime, operationId, run)
+        : releaseNotSent(runtime, operationId, run);
+    }
     if (sent instanceof Error) {
       // nothing was sent: the attempt is closed and handed to a person. An attempt the provider did
       // not take keeps its own item (PROVIDER_NOT_APPLIED), which says so too

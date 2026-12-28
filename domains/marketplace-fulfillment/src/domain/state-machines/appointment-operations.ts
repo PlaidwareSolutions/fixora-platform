@@ -286,6 +286,14 @@ export function rescheduleAppointment(
   });
 }
 
+/**
+ * The technician has set out or is there. The staff takeover (OD-FUL-008-01) and the homeowner's
+ * cancellation of the request (G-FUL-002-1) are refused then; only `EndVisitUnderWay`, a command of
+ * staff, ends such a visit.
+ */
+export const isVisitUnderWay = (appointment: Pick<Appointment, 'state'>): boolean =>
+  appointment.state === 'EN_ROUTE' || appointment.state === 'ARRIVED';
+
 /** `UNSCHEDULED|SCHEDULED|CONFIRMED -> CANCELLED`. Consequences are OD-W4-10 and not applied. */
 export function cancelAppointment(
   appointment: Appointment,

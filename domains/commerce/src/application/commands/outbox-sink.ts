@@ -5,6 +5,7 @@ import {
   COMMERCE_PRODUCER,
   type CommerceEventIdentity,
   PAYMENT_AUTHORIZATION_FAILED,
+  PAYMENT_AUTHORIZATION_VOIDED,
   PAYMENT_AUTHORIZED,
   PAYMENT_CAPTURED,
   PAYMENT_CAPTURE_FAILED,
@@ -19,6 +20,7 @@ import {
   PAYOUT_HELD,
   PAYOUT_RELEASED,
   type PaymentAuthorizationFailedPayloadV1,
+  type PaymentAuthorizationVoidedPayloadV1,
   type PayoutEventPayloadV1,
   type PaymentAuthorizedPayloadV1,
   type PaymentCaptureFailedPayloadV1,
@@ -38,6 +40,7 @@ import type {
   ReconciliationRepository,
 } from '../../domain/aggregates/model.js';
 import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { latestHold } from '../../domain/state-machines/payment-operations.js';
 import type {
   CommerceEventActor,
   CommerceFact,
@@ -85,6 +88,12 @@ export const EVENT_OF_RECORD: Readonly<Record<string, RecordEntry>> = Object.fre
   'Payment:endUntakenAuthorization': NO_EVENT,
   // G-COM-005-14: the hold ended before it was charged; as above, nobody declined the card
   'Payment:endUnchargedPayment': NO_EVENT,
+  // G-COM-004-1 step 3 (ADR-0023): the ask is no fact yet; its end is announced
+  'Payment:requestAuthorizationRelease': NO_EVENT,
+  'Payment:withdrawReleaseToHold': NO_EVENT,
+  'Payment:withdrawReleaseToCharge': NO_EVENT,
+  'Payment:confirmAuthorizationRelease': PAYMENT_AUTHORIZATION_VOIDED,
+  'Payment:endRefusedRelease': PAYMENT_AUTHORIZATION_VOIDED,
   'Payment:confirmCapture': Object.freeze({ by: BY_FACT, fact: 'CAPTURE_CONFIRMED' as const }),
   'Payment:completeRefund': Object.freeze({ by: BY_FACT, fact: 'REFUND_COMPLETED' as const }),
   // FIX-COM-002 Part 12 (G-COM-004-7): DISPUTE_OPENED, from the dispute as recorded
@@ -366,6 +375,18 @@ async function eventOfRecord(
       payout.stateChangedAt,
       payload,
     );
+  }
+  if (identity === PAYMENT_AUTHORIZATION_VOIDED) {
+    const payment = await paymentOf(readers, tx, record.aggregateId);
+    const hold = latestHold(await readers.payments.listAuthorizations(tx, payment.id));
+    if (payment.state !== 'VOIDED' || hold === undefined) throw missing('released hold');
+    const payload: PaymentAuthorizationVoidedPayloadV1 = {
+      payment_id: payment.id,
+      work_order_id: payment.workOrderId,
+      amount: toWire(hold.amount),
+      payment_state: 'VOIDED',
+    };
+    return envelope(identity, paymentAggregate(payment), actor, payment.stateChangedAt, payload);
   }
   if (identity !== PAYMENT_AUTHORIZATION_FAILED) {
     throw new TypeError(`commerce outbox writer: no builder for ${identity.constant}`);
