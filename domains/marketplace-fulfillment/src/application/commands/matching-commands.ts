@@ -330,6 +330,15 @@ export async function generateMatchCandidates(
 
 const CLOSED_OFFER_STATES: readonly string[] = ['DECLINED', 'EXPIRED'];
 
+/** The reasons that say the policy is missing, unreadable or unusable, not that it decided against. */
+const POLICY_FAULTS: ReadonlySet<string> = new Set([
+  'GEOGRAPHY_UNKNOWN',
+  'NO_ACTIVE_POLICY',
+  'POLICY_UNAVAILABLE',
+  'VALUES_INVALID',
+  'ORDERING_RULE_UNKNOWN',
+]);
+
 const openOfferExists = (): AppError =>
   new AppError(FULFILLMENT_OPEN_OFFER_EXISTS, { details: { other_admission: false } });
 
@@ -396,7 +405,17 @@ export async function offerJob(
       const toManual = async (reason: string): Promise<CommandResult<OfferJobResult>> => {
         // escalating withdraws every open offer, and "one more offer cannot be made" is no reason to
         // take away one a technician can still accept: refused, nothing is written
-        if (live) throw openOfferExists();
+        if (live) {
+          if (POLICY_FAULTS.has(reason)) {
+            // the request waits for the offer, so nothing lists it for a person: the fault is told here
+            runtime.logger.warn('fulfillment: no further offer, the policy could not be used', {
+              operation,
+              service_request_id: requestId,
+              reason_code: reason,
+            });
+          }
+          throw openOfferExists();
+        }
         await ledger.flush();
         const records = await escalateRequest(runtime, tx, request, {
           reasonCode: reason,

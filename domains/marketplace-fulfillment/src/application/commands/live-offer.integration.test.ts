@@ -41,6 +41,8 @@ interface Row {
   readonly reason: string;
   /** The source is down rather than decided: the job retries later instead of escalating. */
   readonly unavailable?: true;
+  /** The policy is at fault: said in a warning, because the request waits and nothing lists it. */
+  readonly fault?: true;
 }
 /** Everything that keeps the command from making an offer and that says nothing of an open one. */
 const ROWS: readonly Row[] = [
@@ -48,16 +50,19 @@ const ROWS: readonly Row[] = [
     name: 'no active matching version',
     options: { active: without('fulfillment.matching') },
     reason: 'NO_ACTIVE_POLICY',
+    fault: true,
   },
   {
     name: 'a version of another market only',
     options: { policyOptions: { matchScope: { geography: { market: 'ELSEWHERE' } } } },
     reason: 'NO_ACTIVE_POLICY',
+    fault: true,
   },
   {
     name: 'the policy source down',
     options: { policyOptions: { onEvaluate: down } },
     reason: 'POLICY_UNAVAILABLE',
+    fault: true,
     unavailable: true,
   },
   {
@@ -67,17 +72,20 @@ const ROWS: readonly Row[] = [
       policyOptions: { valuesFail: true },
     },
     reason: 'POLICY_UNAVAILABLE',
+    fault: true,
     unavailable: true,
   },
   {
     name: 'a version with an unusable number',
     options: { active: matchingWith({ maxSimultaneousOffers: 0 }) },
     reason: 'VALUES_INVALID',
+    fault: true,
   },
   {
     name: 'a version with an unknown ordering rule',
     options: { active: matchingWith({ orderingRule: 'UNKNOWN' }) },
     reason: 'ORDERING_RULE_UNKNOWN',
+    fault: true,
   },
   {
     name: 'two offers allowed and no freshness version',
@@ -89,6 +97,7 @@ const ROWS: readonly Row[] = [
       ),
     },
     reason: 'NO_ACTIVE_POLICY',
+    fault: true,
   },
   {
     name: 'two offers allowed and the eligibility source down',
@@ -186,13 +195,26 @@ describe('OfferJob and a live offer', { timeout: 120_000 }, () => {
 
     test.each(ROWS)(
       '$name: the live offer stays, nothing is written, and it can be accepted',
-      async ({ options, unavailable }) => {
+      async ({ options, reason, unavailable, fault }) => {
         const { a, requestId, offerId, app } = await offered();
         const before = await print(requestId);
+        const logged = world.logs.length;
         const answer = await refusal(offerJob(world.build(options).app, requestId, by));
         if (unavailable === true && by.caller === 'the job') {
           expect(answer).toMatchObject({ code: 'FULFILLMENT_PORT_UNAVAILABLE' });
-        } else expect(answer).toEqual(OPEN);
+        } else {
+          expect(answer).toEqual(OPEN);
+          expect(
+            world.logs
+              .slice(logged)
+              .filter((r) => r.level === 'warn')
+              .map((r) => [r.message, r.service_request_id, r.reason_code]),
+          ).toEqual(
+            fault === true
+              ? [['fulfillment: no further offer, the policy could not be used', requestId, reason]]
+              : [],
+          );
+        }
         expect(await print(requestId)).toBe(before);
         await accept(app, a.userId, offerId);
         expect(await states(requestId)).toEqual({ request: 'ASSIGNED', offers: ['ACCEPTED'] });

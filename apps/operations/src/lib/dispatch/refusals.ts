@@ -135,7 +135,7 @@ const DISPATCH_COPY: Readonly<Record<DispatchRefusalId, RefusalCopy>> = Object.f
   },
   open_offer: {
     title: 'An offer is still open',
-    body: 'One offer at a time: the technician’s answer or the offer’s expiry comes first. The request was read again.',
+    body: 'The technician’s answer or the offer’s expiry comes first. The request was read again.',
   },
   not_eligible: {
     title: 'That technician is not eligible',
