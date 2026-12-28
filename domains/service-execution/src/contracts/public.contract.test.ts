@@ -54,7 +54,7 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
     expect(strip('./public.ts')).not.toMatch(/\bto[A-Z][A-Za-z]*Dto\b/);
   });
 
-  test('FIX-SVC-004: the events entry exports the sixteen identities of section 9, the producer, the aggregates and the consumed types; constants only', async () => {
+  test('FIX-SVC-004: the events entry exports the eighteen identities of section 9, the producer, the aggregates and the consumed types; constants only', async () => {
     const events = await import('./events.js');
     expect(events.SERVICE_EVENTS.map((e) => e.constant)).toEqual([
       'WORK_ORDER_CREATED',
@@ -74,6 +74,9 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
       'WORK_ORDER_CLOSED',
       // G-COM-004-1 step 1 (owner decision 2026-12-24)
       'WORK_ORDER_CANCELLED',
+      // G-FUL-002-1 step 3
+      'WORK_STOPPED_UNFINISHED',
+      'WORK_COMPLETED_IN_ENDED_VISIT',
     ]);
     // FIX-SVC-006 (W6-C4): the two scope events are published at version 2, version 1 retired;
     // FIX-SVC-008 (D-3): PART_INSTALLED too
@@ -96,6 +99,8 @@ describe('FIX-SVC-001 public contract surface (AC-3, AC-4)', () => {
         'SERVICE_AGGREGATES',
         'TECHNICIAN_ASSIGNED_EVENT_TYPE',
         'TECHNICIAN_ARRIVED_EVENT_TYPE',
+        // G-FUL-002-1 step 3: work that stopped before it was completed
+        'APPOINTMENT_CANCELLED_EVENT_TYPE',
         // G-SVC-DEL-1: the held report's trigger
         'ACCOUNT_ERASURE_REQUESTED_EVENT_TYPE',
       ].sort(),

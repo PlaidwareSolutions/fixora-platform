@@ -64,6 +64,7 @@ export const PRECONDITIONS = Object.freeze([
   'VISIT_NOT_UNDER_WAY',
   // the work has started, or a stop that staff confirmed ended it: sending somebody else is refused
   'WORK_STARTED',
+  'WORK_COMPLETED',
   'STOP_CONFIRMED',
   // closing needs the stop that staff confirmed after a rejected change
   'STOP_NOT_CONFIRMED',

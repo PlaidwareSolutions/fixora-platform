@@ -519,6 +519,18 @@ Recorded under the delegated authority of the engineering lead for spec amendmen
 - **What stays unseen.** Nothing looks through the assignments that exist, those made before this rule included: such a request appears when its next new visit is refused, not earlier.
 - **Data (sections 12 and 18).** A decision can now say that a technician belongs to the household of a job. `fulfillment.fulfillment_decisions` is therefore classed `CONFIDENTIAL`, in the table's comment and in the retention registry (`docs/implementation/own-household-matching-plan.md`, D-9 and D-10). The table is append only and keeps its deferred class, so after an account deletion these rows stay until OD-FUL-RET-01 is decided.
 
+# Amendment 2026-12-28: G-FUL-002-1 step 3 (staff end a visit after the work has started)
+
+**Recorded under the owner's standing delegation for specification amendments (2026-11-03), as the recommended option taken under the part-owner's standing instruction: an engineering reading of statements 3 and 4 of the founder direction of 2026-12-28. It changes the amendment of step 1 only where it says so. No event of this domain, migration, fee, reason code or founder value is added.**
+
+- **`EndVisitUnderWay` (section 7).** It takes one more input, `work_started_seen`. Work that has started is ended only when it is `true`; without it the command still refuses with `WORK_STARTED`. Both next steps are possible then:
+  - `REPLACE`: as before the start. Staff close the old work order before a replacement can work.
+  - `CLOSE`: the job ends, as after a confirmed stop.
+- **What it refuses, for every reason.** Completed work (`WORK_COMPLETED`), also when the completion is committed while the visit is being ended. Everything step 1 refuses. The authority, the independence rule and the safety exemption are those of step 1.
+- **Payment.** The hold is kept. It is neither freed nor charged by this command or because of it. Commerce refuses a charge once the assignment has ended, unless the work was completed.
+- **The staff list (section 8).** After the start `step` stays `NO_STEP_YET` and the new field `step_after_start` says `END_VISIT_WORK_STARTED`; the new field `work_completed` says that the started work is completed. The published values are unchanged, because a client may not know a new one (API contract specification section 31).
+- **A start or a completion in the same instant.** Service Execution reports work that had started in an ended visit (`WORK_STOPPED_UNFINISHED`), and work that was completed in the instant of the ending (`WORK_COMPLETED_IN_ENDED_VISIT`), and Operations opens a case. After the second one nobody else is sent.
+
 # Amendment 2026-12-28 (FIX-PROD-005 Part 3: this domain's section of a person's copy)
 
 Content decided under G-PROD-005-3 and OD-W2-08 (recommended option, confirmed by the part-owner on 2026-12-28). Plan: `docs/implementation/FIX-PROD-005-plan.md`, section 17.

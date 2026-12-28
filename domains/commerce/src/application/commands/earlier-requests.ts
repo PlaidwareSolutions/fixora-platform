@@ -1,6 +1,5 @@
 import type { Transaction } from '@fixora/platform-database';
 import {
-  closedCallLastShown,
   type PaymentCallStanding,
   latestClosedCallRead,
   readPaymentCallStanding,
@@ -16,7 +15,7 @@ import type {
 import { type Precondition, precondition } from '../../domain/state-machines/common.js';
 import { tookNothing } from './capture-attempts.js';
 import { isHoldReportedCharged, isShownDoneOnly, mayStillBePaid } from './provider-record.js';
-import { wasRefundReported } from './refund-attempts.js';
+import { wasRefundSaidPaid } from './refund-record.js';
 import { readRefundNews } from './refund-news.js';
 import type { CommerceRuntime } from './runtime.js';
 
@@ -144,7 +143,7 @@ export async function earlierRequestInTheWay(
       // G-COM-005-13: a refund that does not count any more (sent again, or withdrawn) and that a report
       // which joined no call says was paid: the money may be gone, so nothing more is refunded
       const failed = refunds.some((r) => r.id === intent.refundId && r.status === 'FAILED');
-      if (failed && (await wasRefundReported(runtime, tx, intent.operationId))) {
+      if (failed && (await wasRefundSaidPaid(runtime, tx, intent.operationId))) {
         return 'EARLIER_REQUEST_UNDECIDED';
       }
       if (await isShownDoneOnly(runtime, tx, intent)) return 'EARLIER_REQUEST_UNDECIDED';
@@ -180,7 +179,7 @@ export async function requireNoEarlierRequest(
  * what may still be refunded: the request is closed, which stops any later send (`intentStillOpen`); it
  * was never sent, or its only attempt was refused by the provider; no report says anything but declined
  * (G-COM-002-25: a report that says "declined" takes no money either); and the provider's own record
- * never showed it paid. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
+ * never showed it paid, for whatever amount. A declined refund still counts: it has rules of its own (OD-COM-003-03). So does
  * one that is open, unclear, was tried more than once, or whose provider could not be reached.
  */
 export async function refundsThatTookNothing(
@@ -193,9 +192,8 @@ export async function refundsThatTookNothing(
     if (intent.refundId === null || intent.resolution !== 'RECONCILIATION') continue;
     const neverSent = (await readPaymentCallStanding(tx, intent.operationId)) === undefined;
     if (!neverSent && (await tookNothing(tx, intent)) !== 'REJECTED') continue;
-    if (await wasRefundReported(runtime, tx, intent.operationId)) continue;
-    // G-COM-005-13: the provider's own record showed it paid; it counts, also once a person recorded it
-    if ((await closedCallLastShown(tx, intent.operationId)) === 'SUCCEEDED') continue;
+    // it counts, also once a person recorded it
+    if (await wasRefundSaidPaid(runtime, tx, intent.operationId)) continue;
     ids.add(intent.refundId);
   }
   return ids;

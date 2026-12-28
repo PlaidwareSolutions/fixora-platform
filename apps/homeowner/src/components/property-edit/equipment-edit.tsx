@@ -182,7 +182,11 @@ function EquipmentEdit({
         (changedElsewhere && failure.state === 'conflict') ? null : settled ? (
           <p role="alert" className="notice" data-testid="number-confirmed">
             {LABEL[failure.type]}: this one is already confirmed, so it cannot be changed here. If
-            it is wrong, <Link href={ROUTES.support}>contact support</Link>.
+            it is wrong,{' '}
+            <Link className="in-text" href={ROUTES.support}>
+              contact support
+            </Link>
+            .
           </p>
         ) : (
           <>
