@@ -135,3 +135,28 @@ Tests and test support only. No production code, route, table, event, configurat
 **Broken by hand, each caught:** the item for a person is not raised (worker and browser test); one of the six jobs is not on the worker's schedule (worker test).
 
 **Rollback:** revert; only tests and this document change.
+
+## 7. Part 2b: the test partner in the deployed programs, off (plan, written before the build)
+
+**Tier:** HIGH (a signed way in from outside, and a new outbound call of a deployed program). An independent reviewer reads it before it leaves draft.
+**Goal:** the Staging run needs a partner in the deployed `fixora-worker` and a receiver on the deployed `fixora-api`. FIX-ECO-004 (D-11) and FIX-ECO-006 (D-3, D-17) left both to this part. It ships **off**, and nothing is set on any environment by this pull request.
+**Basis:** OD-W10-03 A (the scripted partner only, never in Production), OD-W10-06 A (a secret is known by its variable's name), OD-W10-16 A (the jobs in `fixora-worker`; the receiver adds no service). No new decision is taken.
+
+| ID | Topic | Adopted | Rejected |
+| --- | --- | --- | --- |
+| B-1 | The switch | One setting, `INTEGRATION_SCRIPTED_PARTNER`: `off` (the default), `answering`, `down`. Both programs read the same section. An unknown value stops the start; it never falls back to `off` | Two booleans, which allow a combination that means nothing |
+| B-2 | Production | Any value but `off` stops the start before anything opens, and the manifest rules refuse it. The composition check of FIX-ECO-006 (D-14) stays as the second lock | A warning |
+| B-3 | The secret | `INTEGRATION_SECRET_TEST_RECEIVER`, set by the owner on both services. The repository holds its name only. With the switch on, a missing or short value stops the start; the message names the variable, never the value | A generated value: the two programs could not share it |
+| B-4 | The partner | `answering` sends each delivery through the real transport, with its destination guard and signature, and answers a probe as healthy. `down` sends nothing and answers every call as a time-out | The test script queues of `./scripted`: an empty queue throws, so a deployed program cannot use them |
+| B-5 | The receiver | `POST /webhooks/integrations/fixora-test-receiver` on `fixora-api` exists only while the switch is on. It checks the signature before any statement, and records only the receipt marker. While off, the address answers 404 as today | A route that always exists and refuses |
+| B-6 | While off | Same composition, same routes, same log lines as before. While on, one extra warning line at the start of each program, with the mode and no address | A new field in the start line |
+| B-7 | A forced outage | The owner changes the switch to `down` on both services and redeploys. The deployed retry times stay: six attempts over about 8.6 hours, so the run starts the outage the day before | A shorter retry setting for Staging: it would not prove the deployed one |
+| B-8 | Manifests | `off` in all three environments, for both services. The secret's name has its slot on Development and Staging only. `verify` reports a missing secret while the switch is on | Leaving the switch out: the state would not be visible |
+
+**Not in this part:** the Staging run itself, any value on Staging, any table, migration, contract, route of the staff API, screen or price.
+
+**Tests:** the settings (default, unknown value, Production for each value, missing or short secret); the partner in both modes; the deployed worker with the switch on (sent once, signed, confirmed) and with `down` (retrying, nothing sent); the deployed API off (404, same start line) and on (unsigned refused, signed taken, a repeat recorded once); the manifest rules. Each rule is broken by hand once.
+
+**Run steps:** `docs/runbooks/partner-staging-run.md`, with an empty run record. Nothing in it is filled in before the run.
+
+**Rollback:** set the switch to `off` and redeploy, or revert; no data is changed.
