@@ -302,6 +302,7 @@ export function seedJob(world: World, price: Money = usd(12_550n)): Job {
     serviceRequestId: job.serviceRequestId,
     assignmentId: job.serviceRequestId,
     workOrderState: 'SCOPE_CONFIRMED',
+    workStart: 'NOT_STARTED',
     current: { scopeVersionId: job.scopeVersionId, total: price },
     changePending: false,
   });
@@ -322,6 +323,7 @@ export function approveChange(world: World, job: Job, price: Money): string {
     serviceRequestId: job.serviceRequestId,
     assignmentId: job.serviceRequestId,
     workOrderState: 'IN_PROGRESS',
+    workStart: 'STARTED',
     current: { scopeVersionId, total: price },
     changePending: false,
   });

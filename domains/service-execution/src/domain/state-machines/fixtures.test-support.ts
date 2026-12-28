@@ -61,6 +61,7 @@ export const workOrder = (state: WorkOrderState, overrides: Partial<WorkOrder> =
     technicianId: TECH_ID,
     state,
     stateChangedAt: T0,
+    workStart: 'NOT_STARTED',
     version: 7,
     createdAt: T0,
     updatedAt: T0,
