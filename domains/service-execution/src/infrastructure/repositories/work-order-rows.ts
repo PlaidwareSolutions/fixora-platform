@@ -18,6 +18,7 @@ import type {
   FindingSourceType,
   RejectionPath,
   WorkOrderState,
+  WorkStart,
 } from '../../domain/value-objects/vocabulary.js';
 
 /**
@@ -26,7 +27,7 @@ import type {
  */
 
 export const WORK_ORDER_COLUMNS = `id, service_request_id, assignment_id, technician_id, state,
-  state_changed_at, version, created_at, updated_at`;
+  state_changed_at, work_start, version, created_at, updated_at`;
 
 export interface WorkOrderRow extends QueryRow {
   readonly id: string;
@@ -35,6 +36,7 @@ export interface WorkOrderRow extends QueryRow {
   readonly technician_id: string;
   readonly state: WorkOrderState;
   readonly state_changed_at: Date;
+  readonly work_start: WorkStart;
   readonly version: number;
   readonly created_at: Date;
   readonly updated_at: Date;
@@ -48,6 +50,7 @@ export const toWorkOrder = (row: WorkOrderRow): WorkOrder =>
     technicianId: row.technician_id,
     state: row.state,
     stateChangedAt: row.state_changed_at,
+    workStart: row.work_start,
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

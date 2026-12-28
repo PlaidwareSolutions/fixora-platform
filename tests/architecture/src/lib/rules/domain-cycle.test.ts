@@ -155,6 +155,7 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/diagnosis-ai SafetyPolicy trust-risk',
       'domains/diagnosis-ai RetentionHold trust-risk',
       'domains/diagnosis-ai TradeCatalog marketplace-supply',
+      'domains/diagnosis-ai PropertyAccess customer-identity',
       // FIX-ENG-002 D-5: Engagement's ContactFacts query port on Customer & Identity
       'domains/engagement ContactFacts customer-identity',
       // FIX-ENG-004 D-7: the one person a notice is for, from the record's owner

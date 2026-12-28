@@ -60,6 +60,8 @@ async function confirm(page: Page, id: string, title: string): Promise<void> {
   await press(panel(page, id), `Confirm: ${title}`).click();
 }
 
+const TAKE_OVER = 'Take over from a reviewer who may not review this case';
+
 async function axe(page: Page): Promise<void> {
   // a client-side navigation re-renders the head: wait for the title, so a scan in that gap does
   // not report `document-title` (a page with no title still fails here)
@@ -562,6 +564,54 @@ test('another reviewer sees the review read only; losing it between the read and
   // the list was read again, so the actions are gone
   await expect(page.getByTestId('read-only')).toBeVisible();
   await expect(panel(page, 'conclude')).toHaveCount(0);
+});
+
+test('a review is taken over only when its reviewer may not review the case; then it can be ended', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { reviewer: OTHER_ID, escalation: true })];
+  await enter(page, rs, open(1));
+  // the named reviewer may review it: refused, and nothing changes
+  await confirm(page, 'take-over', TAKE_OVER);
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'This review stays with its reviewer' }),
+  ).toBeVisible();
+  await expect(page.getByTestId('read-only')).toBeVisible();
+  expect(rs.find(1)?.reviewer).toBe(OTHER_ID);
+  // the named reviewer may not
+  rs.namedReviewerMayNotReview = true;
+  await confirm(page, 'take-over', TAKE_OVER);
+  await expect(panel(page, 'safety-close')).toBeVisible();
+  await expect(panel(page, 'take-over')).toHaveCount(0);
+  expect(rs.requestsTo(/\/start$/).at(-1)?.body).toEqual({ expected_version: 7 });
+  await axe(page);
+});
+
+test('a safety close refused for the reviewer sends them to another reviewer at once; what they typed stays', async ({
+  page,
+}) => {
+  expectConsoleErrors(REFUSED_STATUS);
+  const rs = new ReviewStub();
+  rs.reviews = [review(1, { escalation: true })];
+  await enter(page, rs, open(1));
+  const form = panel(page, 'safety-close');
+  await form.getByLabel('Guidance reference').fill('GUIDE_ONE');
+  await form.getByLabel('Guidance version').fill('1');
+  rs.failNext = {
+    match: /close-with-safety-guidance$/,
+    answer: {
+      status: 403,
+      body: { error: { code: 'AUTH_FORBIDDEN', message: 'x', retryable: false, details: {} } },
+    },
+  };
+  await confirm(page, 'safety-close', 'Close with safety guidance');
+  const notice = page.getByRole('alert').filter({ hasText: 'The case is still open' });
+  await expect(notice).toContainText('contact another reviewer now');
+  await expect(form.getByLabel('Guidance reference')).toHaveValue('GUIDE_ONE');
+  await expect(page.getByTestId('done')).toHaveCount(0);
+  await axe(page);
 });
 
 test('a version conflict reads the lists again, keeps the text and sends the new version under a new key', async ({
