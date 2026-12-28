@@ -137,11 +137,11 @@ export type Settled =
   | { readonly kind: 'expired' }
   /** The offer is no longer open for another reason; the server's own state word. */
   | { readonly kind: 'closed'; readonly state: string }
-  /** The server refused for a reason about the person (eligibility); nothing was accepted. */
+  /** The server refused: the person's eligibility, or the job's own booking (`not_bookable`); nothing was accepted. */
   | {
       readonly kind: 'refused';
       readonly reference: string;
-      readonly cause: 'not_eligible' | 'unconfirmed';
+      readonly cause: 'not_eligible' | 'unconfirmed' | 'not_bookable';
     }
   | { readonly kind: 'forbidden' }
   /** A conflict on an offer that is still open: nothing changed, the person may try again. */
@@ -223,6 +223,11 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
   const code = failure.kind === 'api' ? failure.code : '';
   if (code === 'FULFILLMENT_OFFER_EXPIRED') return { kind: 'expired' };
   if (code === 'FULFILLMENT_OFFER_ALREADY_ACCEPTED') return { kind: 'lost' };
+  // the booking of the job could not be confirmed: not a check on the person. When the policy cannot
+  // be read (`FULFILLMENT_POLICY_UNAVAILABLE`, a 503) nothing is decided: "not confirmed", key kept
+  if (code === 'FULFILLMENT_BOOKING_POLICY_UNAVAILABLE') {
+    return { kind: 'refused', reference: failure.correlationId, cause: 'not_bookable' };
+  }
   if (ELIGIBILITY_REFUSALS.has(code)) {
     return {
       kind: 'refused',

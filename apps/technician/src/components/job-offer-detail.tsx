@@ -173,6 +173,21 @@ function Result({
   );
 }
 
+type RefusedCause = Extract<Settled, { kind: 'refused' }>['cause'];
+
+const REFUSED_COPY: Readonly<Record<RefusedCause, string>> = Object.freeze({
+  not_eligible: 'Nothing was accepted. The check on your eligibility did not pass just now.',
+  unconfirmed:
+    'Nothing was accepted. Your eligibility could not be confirmed right now. Try again in a little while.',
+  not_bookable:
+    'Nothing was accepted. Fixora could not confirm the booking of this job. This is not about you or your eligibility.',
+});
+
+const refusedTitle = (cause: RefusedCause): string =>
+  cause === 'not_bookable'
+    ? 'This job cannot be accepted right now'
+    : 'Fixora could not confirm you for this job';
+
 /** The settled states, each in its own words: a conflict is a conflict, never merged into another. */
 function SettledView({
   settled,
@@ -250,16 +265,8 @@ function SettledView({
     case 'refused':
       return (
         <>
-          <Result
-            kind="refused"
-            title="Fixora could not confirm you for this job"
-            focusRef={focusRef}
-          >
-            <p>
-              {settled.cause === 'unconfirmed'
-                ? 'Nothing was accepted. Your eligibility could not be confirmed right now. Try again in a little while.'
-                : 'Nothing was accepted. The check on your eligibility did not pass just now.'}
-            </p>
+          <Result kind="refused" title={refusedTitle(settled.cause)} focusRef={focusRef}>
+            <p>{REFUSED_COPY[settled.cause]}</p>
             <p>
               Support reference: <code data-testid="support-reference">{settled.reference}</code>
             </p>
@@ -319,7 +326,6 @@ const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
   withdrawn: 'This offer was withdrawn',
   expired: 'This offer has expired',
   closed: 'This offer is no longer open',
-  refused: 'Fixora could not confirm you for this job',
   forbidden: 'This offer is not available to you',
   conflict: 'This offer changed',
   failed: 'Fixora could not answer. See the message on the page.',
@@ -343,6 +349,7 @@ export function announcementOf(detail: Detail): string {
         ? 'We could not confirm your acceptance. It is not final.'
         : 'We could not confirm your decline. It is not final.';
     case 'settled':
+      if (detail.settled.kind === 'refused') return refusedTitle(detail.settled.cause);
       return Object.hasOwn(SETTLED_TITLES, detail.settled.kind)
         ? (SETTLED_TITLES[detail.settled.kind] ?? '')
         : '';

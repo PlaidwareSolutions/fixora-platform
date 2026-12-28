@@ -234,6 +234,16 @@ describe('outcomes: the server code decides, a conflict stays a conflict (D7)', 
       });
     }
   });
+  it('a booking the server cannot confirm is a refusal of the job, never of the person', async () => {
+    const settled = await accept(failure(422, 'FULFILLMENT_BOOKING_POLICY_UNAVAILABLE'));
+    expect(settled).toEqual({ kind: 'refused', reference: 'ref-1', cause: 'not_bookable' });
+    expect(resolvesIntent(settled)).toBe(true);
+  });
+  it('a policy the server cannot read decides nothing: not confirmed, and the key stays', async () => {
+    const settled = await accept(failure(503, 'FULFILLMENT_POLICY_UNAVAILABLE'));
+    expect(settled).toEqual({ kind: 'unconfirmed' });
+    expect(resolvesIntent(settled)).toBe(false);
+  });
   it('403 is forbidden', async () => {
     expect(await accept(failure(403, 'FULFILLMENT_ACTOR_NOT_PERMITTED'))).toEqual({
       kind: 'forbidden',

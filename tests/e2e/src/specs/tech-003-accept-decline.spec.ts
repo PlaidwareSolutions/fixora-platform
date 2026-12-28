@@ -547,6 +547,25 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await checkAccessibility();
   });
 
+  test('a booking the server cannot confirm is not told as a problem of the technician', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mockDetail(page, {
+      accept: (route) => answer(route, 422, error('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE')),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    const refused = page.locator('[data-state="refused"]');
+    await expect(refused).toContainText('This job cannot be accepted right now');
+    await expect(refused).toContainText('This is not about you or your eligibility.');
+    await expect(refused.getByTestId('support-reference')).not.toBeEmpty();
+    expect(await storedIntents(page)).toEqual([]);
+    await checkAccessibility();
+  });
+
   test('an offer the server will not show is the plain not-available state', async ({
     page,
     signInAs,
