@@ -782,6 +782,21 @@ describe('G-COM-005-15: a hold of another amount than asked', () => {
       },
     );
 
+    test('G-COM-005-24: a dispute of the wrong hold of a payment that goes on tells nobody twice, and waits for nothing', async () => {
+      for (const lost of [false, true]) {
+        const of = lost ? await lostAnswer() : await wronglyHeld();
+        const before = await kindsOf(of);
+        // somebody else works on that payment: the dispute is recorded all the same
+        await inTx(async (tx) => {
+          await tx.query('SELECT 1 FROM commerce.payments WHERE id = $1 FOR UPDATE', [
+            of.paymentId,
+          ]);
+          await disputed(of);
+        });
+        expect(await kindsOf(of)).toEqual(before);
+      }
+    });
+
     test('G-COM-005-27: the dispute comes after the payment ended: no new card is held', async () => {
       for (const lost of [false, true]) {
         const of = lost ? await lostAnswer() : await wronglyHeld();

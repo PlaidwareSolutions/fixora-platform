@@ -97,8 +97,11 @@ const POLICY_ERRORS: readonly ErrorDefinition[] = Object.freeze([
 ]);
 const READ_ERRORS: readonly ErrorDefinition[] = Object.freeze([REQUEST_INVALID, PORT]);
 
-function requestInvalid(fields: readonly string[]): AppError {
-  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] } });
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
+  return new AppError(REQUEST_INVALID, { details: { fields: [...fields] }, unknownFields });
 }
 
 function pathId(request: ApiRequest, param: string, field: string): string {
@@ -127,7 +130,7 @@ function readBody(body: unknown, allowed: readonly string[]): Readonly<Record<st
   if (typeof body !== 'object' || Array.isArray(body)) throw requestInvalid(['body']);
   const record = body as Record<string, unknown>;
   const unknown = Object.keys(record).filter((field) => !allowed.includes(field));
-  if (unknown.length > 0) throw requestInvalid(unknown);
+  if (unknown.length > 0) throw requestInvalid(unknown, unknown);
   return record;
 }
 
