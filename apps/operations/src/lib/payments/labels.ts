@@ -1,19 +1,22 @@
-import type { ProviderAnswer, StaffPaymentResponse } from '@fixora/api-client';
+import type { ProviderAnswer } from '@fixora/api-client';
 
 import { isNoAmount } from './money';
-import type { PaymentState, PayoutState } from './offer';
+import type { PaymentCommand, PaymentState, PayoutState } from './offer';
 
 /** Plain labels for Commerce's closed values (FIX-OPSW-008). Functional text, not for release. */
 export const PAYMENT_STATE: Readonly<Record<PaymentState, string>> = Object.freeze({
   CREATED: 'Created, nothing held yet',
   AUTHORIZATION_PENDING: 'Asked to hold the card, no answer applied yet',
   AUTHORIZED: 'Held on the card, not charged',
-  AUTH_FAILED: 'The card could not be held',
+  AUTH_FAILED: 'No hold on the card, no charge recorded',
   CAPTURE_PENDING: 'Asked to charge, the outcome is not known yet',
   CAPTURED: 'Charged',
   PARTIALLY_REFUNDED: 'Charged, partly refunded',
   REFUNDED: 'Refunded',
   DISPUTED: 'Disputed by the customer’s bank',
+  // G-COM-004-1 step 3 (ADR-0023)
+  VOID_PENDING: 'The job ended: Fixora asked to free the hold, the outcome is not known yet',
+  VOIDED: 'The hold was freed, nothing was charged',
 });
 
 /** `RELEASED` is sent, never "paid": only the provider's report makes it so (D-6). */
@@ -28,13 +31,12 @@ export const PAYOUT_STATE: Readonly<Record<PayoutState, string>> = Object.freeze
 });
 
 /** Each completes "asked to ..." and "the request to ...". */
-export const COMMAND_LABEL: Readonly<
-  Record<StaffPaymentResponse['intents'][number]['command'], string>
-> = Object.freeze({
+export const COMMAND_LABEL: Readonly<Record<PaymentCommand, string>> = Object.freeze({
   AuthorizePayment: 'hold on the card',
   AdjustAuthorization: 'raise the hold on the card to',
   CapturePayment: 'charge the card',
   RefundPayment: 'refund',
+  ReleaseAuthorization: 'free the card hold of',
 });
 
 export const ANSWERED_AS: Readonly<Record<'APPLIED' | 'RECONCILIATION', string>> = Object.freeze({
@@ -135,12 +137,17 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   APPLY_CONFLICT: kind('A provider answer could not be applied', LOOKED),
   PROVIDER_CALL_NOT_SENT: kind(
     'A request was held back and never sent',
-    'Closing it does not send the request. If it is about a payout, open that payout: when its page offers to start a new payout request, that sends it and closes this item. The item cannot be closed while the payout is stuck. If the page offers nothing, tell the commerce lead.',
+    'Closing it does not send the request. If it is about a payout, open that payout: when its page offers to start a new payout request, that sends it and closes this item. The item cannot be closed while the payout is stuck. If the page offers nothing, tell the commerce lead. If it is about a charge that was never sent, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
   ),
   SWEEP_ADVANCE_FAILED: kind('Fixora could not finish a request by itself', LOOKED),
   WORK_ORDER_NOT_CHARGEABLE: kind(
     'A request was held back because of the work order',
-    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first.',
+    'The work order was cancelled or closed, the job was taken back from the company, or Fixora could not tell. Closing it does not send the request. If it is about a refund, ask for that refund again on this page first. If it is about a charge that was never sent, closing the last open item once the hold is older than 7 days ends the payment, and the customer can enter a card again.',
+  ),
+  // G-COM-004-1 step 3 (ADR-0023)
+  HOLD_NOT_RELEASED: kind(
+    'The job ended, and the card hold is not freed',
+    'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. Closing it does not free the hold. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. Look at the payment at the provider, and tell the commerce lead what must happen with the customer’s money.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

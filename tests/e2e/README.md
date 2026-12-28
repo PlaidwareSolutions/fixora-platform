@@ -167,3 +167,13 @@ for the same reason; the `technician-pwa` project runs `specs/tech-015-*-pwa.spe
 workers allowed, after `chromium` (its jobs need the fixture policies the `technician` project also
 waits for): `... --project technician-pwa` (add `--no-deps` when the fixture order does not matter
 locally). The mocked states spec `tech-015-update-states.spec.ts` runs in `technician`.
+
+## FIX-VS-012 part 2a additions
+
+- The Management app, `next start` on 3107 (`E2E_MANAGEMENT_PORT`), signed in through the same provider
+  stand-in as the Operations app. Playwright refuses to start when something already listens there.
+- The scripted partner of the API composition (`apps/api/src/test-support/e2e-partner.ts`) and the
+  worker's Ecosystem consumers and jobs over it, on a real scheduler with short intervals. Off by
+  default. `setPartnerLane(on)`, `setPartnerMode('answering' | 'holding' | 'down')` and `partnerState()`.
+  `holding` keeps every call waiting until the mode changes, so a test can say that something happened
+  while the partner did not answer. No spec runs a job by hand.

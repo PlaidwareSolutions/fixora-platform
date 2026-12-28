@@ -447,6 +447,9 @@ importers:
       '@fixora/platform-api-contract':
         specifier: workspace:*
         version: link:../../platform/api-contract
+      '@fixora/platform-scheduler':
+        specifier: workspace:*
+        version: link:../../platform/scheduler
       '@fixora/test-utils':
         specifier: workspace:*
         version: link:../../packages/test-utils
@@ -894,6 +897,9 @@ importers:
       '@fixora/platform-errors':
         specifier: workspace:*
         version: link:../../platform/errors
+      '@fixora/platform-idempotency':
+        specifier: workspace:*
+        version: link:../../platform/idempotency
       '@fixora/platform-observability':
         specifier: workspace:*
         version: link:../../platform/observability

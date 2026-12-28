@@ -1595,8 +1595,8 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         sentUnder.splice(0);
       });
 
-      /** G-COM-002-32, not solved. */
-      test('sent again and paid while a dispute is being recorded: once the old item is closed, nothing says the money went out', async () => {
+      /** G-COM-002-32: the item of the first try says that nothing was taken, so the payment gets its own. */
+      test('sent again and paid while a dispute is being recorded: an item of its own says the money went out, also once the old one is closed', async () => {
         const job = seedJob(world);
         const { charge, reference, evt } = refs();
         const paymentId = await captured(job, charge);
@@ -1619,9 +1619,18 @@ describe('FIX-COM-002 Part 12: disputes recorded from the provider and handled b
         });
         await composeFor(db(), world, providers).providerCalls.advance(asked);
         expect(fake.scripts.refund.callCount).toBe(2);
-        expect(await kindsOf(paymentId)).toEqual(['DISPUTE_OPENED', 'PROVIDER_NOT_APPLIED']);
-        for (const item of await openItems(paymentId)) await close(paymentId, item);
-        expect(await openItems(paymentId)).toEqual([]);
+        expect(await kindsOf(paymentId)).toEqual([
+          'DISPUTE_OPENED',
+          'PROVIDER_FACT_REFUSED',
+          'PROVIDER_NOT_APPLIED',
+        ]);
+        for (const item of await openItems(paymentId)) {
+          if (item.kind !== 'PROVIDER_FACT_REFUSED') await close(paymentId, item);
+        }
+        expect(await openItems(paymentId)).toMatchObject([{ kind: 'PROVIDER_FACT_REFUSED' }]);
+        // a late second advance finds the request ended and opens nothing more
+        await composeFor(db(), world, providers).providerCalls.advance(asked);
+        expect(await openItems(paymentId)).toHaveLength(1);
         expect(await app.queries.getPaymentAsStaff(paymentId)).toMatchObject({
           state: 'DISPUTED',
           refunds: [{ status: 'REQUESTED' }],

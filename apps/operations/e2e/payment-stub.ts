@@ -91,6 +91,8 @@ export const stubPayment = (n: number, overrides: Partial<StubPayment> = {}): St
   payer_user_id: PAYER_ID,
   payee_organization_id: COMPANY_ID,
   fee_splits: [],
+  hold_release: null,
+  hold_release_request: null,
   intents: [],
   reconciliation_items: [],
   disputes: [],
@@ -742,6 +744,10 @@ export class PaymentStub {
     if (name === 'refund-retry' || name === 'refund-withdraw') {
       return this.moveRefund(name, payment, inner);
     }
+    const release = payment.hold_release_request;
+    if (release && release.operation_id === fields.operation_id && release.resolution !== null) {
+      return this.reconcileRefusedRelease(payment, release, fields);
+    }
     const intent = payment.intents.find((i) => i.operation_id === fields.operation_id);
     if (intent === undefined) return err(404, 'COMMERCE_INTENT_NOT_FOUND');
     // neither step is for the payer: not the question, not the confirmation
@@ -927,6 +933,33 @@ export class PaymentStub {
     return ok({ payment, result: 'APPLIED' });
   }
 
+  /** The hold of an ended job that the provider refused to free: read, then recorded as gone. */
+  private reconcileRefusedRelease(
+    payment: StubPayment,
+    release: NonNullable<StubPayment['hold_release_request']>,
+    fields: Record<string, unknown>,
+  ): ApiAnswer {
+    if (fields.action === 'READ') {
+      const provider_read = {
+        id: uuid(9950 + this.counter),
+        found: this.requestRead,
+        read_at: AT,
+      };
+      this.waitingReads.push(() => {
+        payment.hold_release_request = { ...release, provider_read };
+      });
+      return this.waiting({ payment });
+    }
+    if (release.provider_read?.found !== 'DECLINED') {
+      return err(409, 'COMMERCE_RECONCILIATION_NOT_APPLICABLE', { reason: 'NOTHING_TO_CONFIRM' });
+    }
+    payment.version += 1;
+    payment.state = 'CREATED';
+    payment.hold_release = 'RELEASED';
+    this.closeItems(payment, release.reconciliation_item_id);
+    return ok({ payment, result: 'APPLIED' });
+  }
+
   /** A charge or a hold whose request was closed: asked about, then settled by naming the read. */
   private reconcileClosedRequest(
     payment: StubPayment,
@@ -943,16 +976,18 @@ export class PaymentStub {
     if (read === null) return refused('NOTHING_TO_CONFIRM');
     if (fields.provider_read_id !== read.id) return refused('READ_REPLACED');
     const charge = intent.command === 'CapturePayment';
-    if (read.found !== (charge ? 'SUCCEEDED' : 'DECLINED')) return refused('NOTHING_TO_CONFIRM');
+    // a hold that is gone ends its payment, also one that waits for its charge (G-COM-005-14)
+    const gone = read.found === 'DECLINED';
+    if (!gone && !(charge && read.found === 'SUCCEEDED')) return refused('NOTHING_TO_CONFIRM');
     const judged = payment.reconciliation_items.some(
       (i) => i.kind === 'PROVIDER_ANSWER_CONFLICT' && i.resolved_by_user_id === ME_ID,
     );
-    if (!charge && this.holdCharged) return refused('CHARGE_REPORTED');
-    if (charge && this.feesDiffer) return refused('FEES_DIFFER');
+    if (gone && this.holdCharged) return refused('CHARGE_REPORTED');
+    if (!gone && this.feesDiffer) return refused('FEES_DIFFER');
     if (judged) return refused('SECOND_PERSON_NEEDED');
     payment.version += 1;
-    payment.state = charge ? 'CAPTURED' : 'AUTH_FAILED';
-    if (charge) payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
+    payment.state = gone ? 'AUTH_FAILED' : 'CAPTURED';
+    if (!gone) payment.capture = { id: uuid(9800), amount: intent.amount, captured_at: AT };
     this.closeItems(payment, intent.reconciliation_item_id);
     return ok({ payment, result: 'APPLIED' });
   }

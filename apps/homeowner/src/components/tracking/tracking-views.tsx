@@ -331,12 +331,27 @@ function RescheduleForm({
   );
 }
 
-function CancelForm({
+interface CancelWords {
+  readonly legend: string;
+  readonly terms: string;
+  readonly keep: string;
+}
+
+const VISIT_WORDS: CancelWords = Object.freeze({
+  legend: 'Why are you cancelling this appointment?',
+  terms: `${CANCEL_FREE} ${CANCEL_VISIT_ONLY}`,
+  keep: 'Keep the appointment',
+});
+
+export function CancelForm({
+  words = VISIT_WORDS,
   reasons,
   sending,
   onSend,
   onBack,
 }: {
+  /** What is cancelled, in words; the visit when absent. */
+  readonly words?: CancelWords;
   readonly reasons: readonly string[];
   readonly sending: boolean;
   readonly onSend: (reasonCode: string) => void;
@@ -353,10 +368,8 @@ function CancelForm({
       }}
     >
       <fieldset>
-        <legend>Why are you cancelling this appointment?</legend>
-        <p data-testid="cancel-terms">
-          {CANCEL_FREE} {CANCEL_VISIT_ONLY}
-        </p>
+        <legend>{words.legend}</legend>
+        <p data-testid="cancel-terms">{words.terms}</p>
         {reasons.map((code) => (
           <p key={code}>
             <label>
@@ -389,7 +402,7 @@ function CancelForm({
           disabled={sending}
           data-testid="cancel-back"
         >
-          Keep the appointment
+          {words.keep}
         </button>
       </p>
     </form>

@@ -16,6 +16,8 @@ export interface ClientSettings {
   readonly providerPublicToken?: string;
   /** The one origin media is uploaded to (FIX-HO-005); absent means the page allows none. */
   readonly storageOrigin?: string;
+  /** FIX-HO-023: true only where the equipment pages offer to read a label from a photo. */
+  readonly labelPhoto: boolean;
   readonly client: { readonly app: string; readonly version: string; readonly buildId: string };
   /** FIX-HO-018 D9: the rest of the build identity (section 11), shown on the support page. */
   readonly release: { readonly deployedAt: string; readonly apiContractRange: string };
@@ -29,6 +31,7 @@ export interface SettingsInput {
   readonly PUBLIC_AUTH_PROVIDER: AuthProviderSetting;
   readonly PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN?: string | undefined;
   readonly PUBLIC_STORAGE_ORIGIN?: string | undefined;
+  readonly PUBLIC_LABEL_PHOTO?: 'off' | 'on' | undefined;
   readonly SERVICE_VERSION: string;
   /** FIX-HO-018: Next's build id (`.next/BUILD_ID`); absent in tests and before a build. */
   readonly BUILD_ID?: string | undefined;
@@ -75,6 +78,11 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
     }
     storageOrigin = storage.origin;
   }
+  const labelPhoto = input.PUBLIC_LABEL_PHOTO === 'on';
+  if (labelPhoto && input.PUBLIC_APP_ENV === 'production') {
+    // OD-W2-09, OD-W12-10: no customer's label is read before the owner decides both
+    throw new Error('PUBLIC_LABEL_PHOTO=on is refused in production');
+  }
   const version = VERSION.test(input.SERVICE_VERSION) ? input.SERVICE_VERSION : 'unknown';
   const identity = buildIdentityFrom({
     version,
@@ -90,6 +98,7 @@ export function clientSettingsFrom(input: SettingsInput): ClientSettings {
       ? { providerPublicToken: input.PUBLIC_AUTH_PROVIDER_PUBLIC_TOKEN }
       : {}),
     ...(storageOrigin === undefined ? {} : { storageOrigin }),
+    labelPhoto,
     // FIX-HO-018 D9: `b` + Next's build id when there is one; the release identifier otherwise
     client: Object.freeze({
       app: identity.appName,

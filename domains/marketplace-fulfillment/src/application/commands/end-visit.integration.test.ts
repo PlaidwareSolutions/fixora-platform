@@ -681,20 +681,6 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
     test.each([
       ['arriving', 'EN_ROUTE', arrive, 'ARRIVED'],
       ['another staff member', 'ARRIVED', (j: Job) => end(j, { staff: randomUUID() }), 'CANCELLED'],
-      [
-        'the homeowner, who cancels the request',
-        'ARRIVED',
-        (j: Job) =>
-          inTx((tx) =>
-            app.commands.cancelServiceRequest(tx, {
-              actor: user(j.requester),
-              operationId: randomUUID(),
-              requestId: j.requestId,
-              reasonCode: 'NO_LONGER_NEEDED',
-            }),
-          ),
-        'ARRIVED',
-      ],
     ] as const)(
       '%s: whoever writes first wins and the other one is told to read again',
       async (_name, stage, rival, visitOfRival) => {

@@ -36,13 +36,18 @@ import {
   completeRefund,
   confirmAuthorization,
   confirmAuthorizationAdjustment,
+  confirmAuthorizationRelease,
+  endRefusedRelease,
   confirmCapture,
   endUntakenAuthorization,
+  endUnchargedPayment,
   failAuthorization,
   openDispute,
   prepareAuthorizationAdjustment,
   prepareRefund,
   requestAuthorization,
+  requestAuthorizationRelease,
+  withdrawUnsentRelease,
   requestCapture,
   retryDeclinedCapture,
   resolveDispute,
@@ -67,6 +72,7 @@ import {
   type PAYMENT_CHILD_OPERATION_STATES,
   PAYMENT_MACHINE,
   PAYMENT_OPERATIONS,
+  PAYMENT_STATES_ALLOWING_ANOTHER,
   PAYOUT_MACHINE,
   PAYOUT_OPERATIONS,
   type PaymentOperation,
@@ -85,9 +91,15 @@ import {
  *  - every (from, to) state pair is asserted legal or refused.
  */
 
-const PAYMENT_EDGES = specificationEdges('Payment');
+/** The arrow the amendment of 2026-12-28 adds: a payment whose hold ended before the charge (G-COM-005-14). */
+const HOLD_ENDED = 'CAPTURE_PENDING>AUTH_FAILED';
+const isHoldEnded = (edge: string): boolean => edge === HOLD_ENDED;
+const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isHoldEnded)];
 // section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
-const PAYOUT_EDGES = [...specificationEdges('Payout'), ...amendmentEdges()];
+const PAYOUT_EDGES = [
+  ...specificationEdges('Payout'),
+  ...amendmentEdges().filter((edge) => !isHoldEnded(edge)),
+];
 
 function outcome(run: () => unknown): { readonly code: string } | { readonly value: unknown } {
   try {
@@ -99,8 +111,8 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 }
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
-  test('the Payment arrows are parsed as drawn: 8 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
-    expect([...PAYMENT_EDGES].sort()).toEqual(
+  test('the Payment arrows are parsed as drawn: 13 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
+    expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
         'AUTHORIZATION_PENDING>AUTHORIZED',
@@ -110,6 +122,12 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
         'CAPTURED>PARTIALLY_REFUNDED',
         'PARTIALLY_REFUNDED>REFUNDED',
         'CAPTURED>DISPUTED',
+        // G-COM-004-1 step 3: the hold of an ended job is freed (ADR-0023)
+        'AUTHORIZED>VOID_PENDING',
+        'CAPTURE_PENDING>VOID_PENDING',
+        'VOID_PENDING>VOIDED',
+        'VOID_PENDING>AUTHORIZED',
+        'VOID_PENDING>CAPTURE_PENDING',
       ].sort(),
     );
     expect(PAYMENT_EDGES).not.toContain('REFUNDED>DISPUTED');
@@ -140,8 +158,12 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02)', () => {
-    expect(amendmentEdges().sort()).toEqual(['FAILED>RELEASE_PENDING', 'RELEASED>FAILED']);
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the one of a hold that ended (G-COM-005-14)', () => {
+    expect(amendmentEdges().sort()).toEqual([
+      HOLD_ENDED,
+      'FAILED>RELEASE_PENDING',
+      'RELEASED>FAILED',
+    ]);
   });
 
   test.each([
@@ -153,9 +175,12 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
       const table = (machine as MachineDefinition<string, string>).transitions.map(
         (t) => `${t.from}>${t.to}`,
       );
-      // two operations use one arrow, each for its own reason (G-COM-002-2); no other arrow repeats
+      // two operations use one of these arrows, each for its own reason (G-COM-002-2, G-COM-004-1); no
+      // other arrow repeats
       const shared =
-        machine === (PAYMENT_MACHINE as unknown) ? ['AUTHORIZATION_PENDING>AUTH_FAILED'] : [];
+        machine === (PAYMENT_MACHINE as unknown)
+          ? ['AUTHORIZATION_PENDING>AUTH_FAILED', 'VOID_PENDING>VOIDED']
+          : [];
       expect([...table].sort()).toEqual([...edges, ...shared].sort());
       const states = new Set(edges.flatMap((e) => e.split('>')));
       expect([...machine.states].sort()).toEqual([...states].sort());
@@ -220,7 +245,12 @@ describe('every machine is well formed', () => {
     expect(PAYOUT_MACHINE.states).toBe(PAYOUT_STATES);
     expect(PAYMENT_MACHINE.initial).toBe('CREATED');
     expect(PAYOUT_MACHINE.initial).toBe('NOT_ELIGIBLE');
-    expect([...PAYMENT_MACHINE.terminal]).toEqual(['AUTH_FAILED', 'REFUNDED', 'DISPUTED']);
+    expect([...PAYMENT_MACHINE.terminal]).toEqual([
+      'AUTH_FAILED',
+      'REFUNDED',
+      'DISPUTED',
+      'VOIDED',
+    ]);
     expect([...PAYOUT_MACHINE.terminal]).toEqual(['PAID']);
   });
 
@@ -257,6 +287,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       fact: declined({ subject: 'AUTHORIZATION' }),
     }),
   endUntakenAuthorization: (p) => endUntakenAuthorization(p, { basis: 'NOT_TAKEN' }),
+  endUnchargedPayment: (p) => endUnchargedPayment(p, { basis: 'HOLD_GONE', captures: [] }),
   requestCapture: (p) =>
     requestCapture(p, {
       actor: STAFF,
@@ -272,6 +303,24 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       captures: [],
       fact: confirmed({ subject: 'CAPTURE', amount: usd(10_000n) }),
     }),
+  requestAuthorizationRelease: (p) =>
+    requestAuthorizationRelease(p, {
+      authorizations: [authorization(1)],
+      standing: { chargeRuledOut: true, earlierRequestUndecided: false },
+    }),
+  confirmAuthorizationRelease: (p) =>
+    confirmAuthorizationRelease(p, {
+      askedUnder: OPERATION_ID,
+      authorizations: [authorization(1)],
+      fact: confirmed({
+        subject: 'AUTHORIZATION_RELEASE',
+        amount: PRICE_1.amount,
+        providerReference: authorization(1).providerReference,
+      }),
+    }),
+  endRefusedRelease: (p) => endRefusedRelease(p, { standing: { chargeRuledOut: true } }),
+  withdrawReleaseToHold: (p) => withdrawUnsentRelease(p, { chargeAsked: false }),
+  withdrawReleaseToCharge: (p) => withdrawUnsentRelease(p, { chargeAsked: true }),
   completeRefund: (p) =>
     p.state === 'PARTIALLY_REFUNDED'
       ? // the refund that brings the completed total to the captured amount
@@ -353,6 +402,7 @@ function expectMove(
  * the payout's own reference and amount), which are already applied, not refused.
  */
 const ALREADY_APPLIED_PAIRS = new Set([
+  'VOIDED|confirmAuthorizationRelease',
   'AUTH_FAILED|failAuthorization',
   'FAILED|failPayoutRelease',
   'FAILED|failReleasedPayout',
@@ -581,5 +631,85 @@ describe('G-COM-005-9 (C, D): a payout is started again', () => {
     expect(() =>
       startPayoutAgain(payout('RELEASE_PENDING', { providerPayoutReference: 'po_1' }), input),
     ).toThrow(expect.objectContaining({ details: { precondition: 'EARLIER_REQUEST_UNDECIDED' } }));
+  });
+});
+
+describe('G-COM-004-1 step 3: the hold of an ended job is freed in full (ADR-0023)', () => {
+  const standing = { chargeRuledOut: true, earlierRequestUndecided: false };
+  const holds = [
+    authorization(1),
+    { ...authorization(1), sequenceNumber: 2, amount: PRICE_2.amount },
+  ];
+  const fact = (overrides: Record<string, unknown> = {}) =>
+    confirmed({
+      subject: 'AUTHORIZATION_RELEASE',
+      amount: PRICE_2.amount,
+      providerReference: authorization(1).providerReference,
+      ...overrides,
+    });
+  const details = (run: () => unknown): unknown => {
+    try {
+      run();
+    } catch (error) {
+      if (isAppError(error)) return error.details;
+      throw error;
+    }
+    return undefined;
+  };
+
+  test('the whole hold is asked for, raises included', () => {
+    const { hold } = requestAuthorizationRelease(payment('AUTHORIZED'), {
+      authorizations: holds,
+      standing,
+    });
+    expect(hold.amount).toEqual(PRICE_2.amount);
+    expect(hold.sequenceNumber).toBe(2);
+  });
+
+  test('refused while a charge may exist, while a hold or raise is undecided, and with no hold', () => {
+    const run = (input: Partial<Parameters<typeof requestAuthorizationRelease>[1]>) =>
+      details(() =>
+        requestAuthorizationRelease(payment('CAPTURE_PENDING'), {
+          authorizations: holds,
+          standing,
+          ...input,
+        }),
+      );
+    expect(run({})).toBeUndefined();
+    expect(run({ standing: { ...standing, chargeRuledOut: false } })).toEqual({
+      precondition: 'EARLIER_REQUEST_UNDECIDED',
+    });
+    expect(run({ standing: { ...standing, earlierRequestUndecided: true } })).toEqual({
+      precondition: 'EARLIER_REQUEST_UNDECIDED',
+    });
+    expect(run({ authorizations: [] })).toEqual({ precondition: 'NO_AUTHORIZATION' });
+  });
+
+  test('confirmed only by news of the same hold, in full, and once', () => {
+    const run = (f: unknown, state: PaymentState = 'VOID_PENDING') =>
+      confirmAuthorizationRelease(payment(state), {
+        askedUnder: OPERATION_ID,
+        authorizations: holds,
+        fact: f,
+      });
+    expect(applied(run(fact())).change).toMatchObject({ from: 'VOID_PENDING', state: 'VOIDED' });
+    expect(run(fact(), 'VOIDED')).toEqual({ outcome: 'ALREADY_APPLIED' });
+    expect(details(() => run(fact({ providerReference: 'pi_TEST_other' })))).toMatchObject({
+      precondition: 'PROVIDER_REFERENCE_MISMATCH',
+      reconciliation_required: true,
+    });
+    expect(
+      details(() => run(fact({ amount: usd(1n), askedAmount: PRICE_2.amount }))),
+    ).toMatchObject({ rule: 'PROVIDER_AMOUNT_MISMATCH', reconciliation_required: true });
+    expect(
+      outcome(() =>
+        run(declined({ subject: 'AUTHORIZATION_RELEASE', askedAmount: PRICE_2.amount })),
+      ),
+    ).toEqual({ code: 'COMMERCE_PROVIDER_OUTCOME_NOT_ESTABLISHED' });
+  });
+
+  test('a released payment ends there and keeps the work order: no charge, raise or new payment', () => {
+    expect(PAYMENT_MACHINE.terminal).toContain('VOIDED');
+    expect(PAYMENT_STATES_ALLOWING_ANOTHER).toEqual(['AUTH_FAILED']);
   });
 });
