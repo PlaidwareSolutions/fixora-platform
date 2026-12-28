@@ -794,24 +794,34 @@ describe('FIX-PROD-005: the privacy drill', () => {
   /**
    * The person's whole copy, made inside one transaction with the real commands, consumers and job, in
    * a file store of its own; `without` first removes the rows of one table: the person's own, or those of
-   * `of`. Undone at the end.
+   * `of`. The tables that only lead to a person get a row for both people here. Undone at the end.
    */
   const undone = new Error('undone on purpose');
+  /** A table that only leads to the person, and that the copy reads. */
+  const linkedTables = ['engagement.delivery_attempts'];
   async function copyOf(person: SyntheticPerson, without?: string, of = person): Promise<string> {
     let copy = '';
     const files = createPrivacyExportStorage(
       createMemoryObjectBytesStore({ bucket: DRILL_BUCKET }),
     );
     const work = async (tx: Transaction): Promise<void> => {
+      await tx.query('SET LOCAL session_replication_role = replica');
+      const plant = createPlanter(inTransaction(tx), columns);
+      for (const table of linkedTables) {
+        for (const owner of [me, other]) await plant(owner, table);
+      }
       if (without !== undefined) {
-        await tx.query('SET LOCAL session_replication_role = replica');
+        // a row of a linked table holds no value of the person, only the id of another planted row
+        const values = linkedTables.includes(without)
+          ? lines.map(([table]) => plantedId(of, table))
+          : [of.userId, of.street, of.marker];
         const removed = await tx.query(
           `DELETE FROM ${without} t WHERE to_jsonb(t)::text LIKE ANY ($1::text[])`,
-          [[of.userId, of.street, of.marker].map((value) => `%${value}%`)],
+          [values.map((value) => `%${value}%`)],
         );
         expect(removed.rowCount, without).toBeGreaterThan(0);
-        await tx.query('SET LOCAL session_replication_role = origin');
       }
+      await tx.query('SET LOCAL session_replication_role = origin');
       const database = {
         ...h().database,
         transaction: <T>(inner: (own: Transaction) => Promise<T>): Promise<T> => inner(tx),
@@ -883,11 +893,11 @@ describe('FIX-PROD-005: the privacy drill', () => {
 
   test('copy: which tables a person’s copy is made from is exactly what the list says', async () => {
     const named = lines.flatMap(([table, line]) => (line.person ? [table] : []));
-    expect(Object.keys(COPY).sort()).toEqual(named.sort());
+    expect(Object.keys(COPY).sort()).toEqual([...named, ...linkedTables].sort());
     const whole = await copyOf(me);
     expect(await copyOf(me)).toBe(whole); // so that a difference below comes from the table alone
     const wrong: string[] = [];
-    for (const table of plantedTables) {
+    for (const table of [...plantedTables, ...linkedTables]) {
       // without the account there is no copy at all
       if (table === 'identity.users') continue;
       const used = (await copyOf(me, table)) !== whole;
@@ -898,7 +908,7 @@ describe('FIX-PROD-005: the privacy drill', () => {
     expect(wrong).toEqual([]);
     // the other way round: no row of another person changes the copy, whatever its values look like
     const strangers: string[] = [];
-    for (const table of plantedTables) {
+    for (const table of [...plantedTables, ...linkedTables]) {
       if ((await copyOf(me, table, other)) !== whole) strangers.push(table);
     }
     expect(strangers, 'tables whose rows of another person are in the copy').toEqual([]);

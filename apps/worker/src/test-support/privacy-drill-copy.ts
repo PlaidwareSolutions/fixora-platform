@@ -38,6 +38,8 @@ export const COPY: Readonly<Record<string, CopyLine>> = Object.freeze({
   'diagnosis.preliminary_scopes': out(OPEN),
   'diagnosis.transcripts': out(OPEN),
 
+  // names nobody itself: it belongs to a notification, and the copy shows it there
+  'engagement.delivery_attempts': IN,
   'engagement.erasure_intents': out(PROTOCOL),
   'engagement.marketing_opt_out_requests': IN,
   'engagement.notifications': IN,
