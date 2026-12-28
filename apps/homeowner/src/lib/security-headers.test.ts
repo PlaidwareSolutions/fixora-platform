@@ -86,5 +86,11 @@ describe('securityHeaders (AC-14)', () => {
     expect(securityHeaders(base)['permissions-policy']).toBe(
       'camera=(), microphone=(), geolocation=()',
     );
+    // the preview of a clip plays from the page's own memory: that page only, and media only
+    const capture = securityHeaders({ ...base, allowCapture: true })['content-security-policy'];
+    expect(capture?.split('; ').filter((directive) => directive.includes('blob:'))).toEqual([
+      "media-src 'self' blob:",
+    ]);
+    expect(securityHeaders(base)['content-security-policy']).not.toContain('blob:');
   });
 });
