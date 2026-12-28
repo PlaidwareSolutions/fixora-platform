@@ -1028,3 +1028,44 @@ test('the case is not sent on a guess: when it cannot be read again, nothing is 
   await page.getByRole('button', { name: 'Send my case' }).click();
   await expect(page.getByTestId('capture-sent')).toBeVisible();
 });
+
+test('a file that arrived although consent was withdrawn is shown again before a later send', async ({
+  page,
+  signInAs,
+}) => {
+  const { principal, caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const confirm = await hold(page, '**/media/*/confirm', 'POST', true);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await confirm.caught;
+  await page.getByRole('button', { name: 'Withdraw my consent for photos and video' }).click();
+  // the withdrawal does not wait for the answer that is still held
+  await expect(page.getByRole('heading', { name: 'Before you add photos or video' })).toBeVisible();
+  confirm.release();
+  expect(submits(seen)).toBe(0);
+  expect((await readCase(principal, caseId)).media.filter((m) => m.verified)).toHaveLength(1);
+  await page.getByLabel('Allow Fixora to take in photos').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(received(page)).toHaveCount(1);
+  await expect(page.getByTestId('kept-note')).toBeVisible();
+});
+
+test('a case emptied while it was being sent is not sent without its own confirmation', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  const put = await hold(page, `${STORAGE_ORIGIN}/**`, 'PUT', false);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await put.caught;
+  await page.getByRole('button', { name: 'Remove Video 1' }).click();
+  put.release();
+  await expect(page.getByTestId('no-evidence-text')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send my case' })).toBeDisabled();
+  expect(submits(seen)).toBe(0);
+});

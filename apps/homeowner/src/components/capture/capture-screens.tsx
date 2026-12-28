@@ -750,6 +750,26 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     });
   };
 
+  /**
+   * Lets go of a removed file, so its picture does not stay in the memory of the page (D12). It
+   * stays known only while the server may hold it: then a later send shows it first.
+   */
+  const forget = async (item: Item): Promise<void> => {
+    if (item.work !== undefined) {
+      await item.work;
+      const fresh = alive() ? await refreshCase() : undefined;
+      if (
+        fresh === undefined ||
+        item.state !== 'REMOVED' ||
+        fresh.media.some((asset) => asset.verified && asset.asset_id === item.removedAsset)
+      ) {
+        return;
+      }
+    }
+    itemsRef.current = itemsRef.current.filter((entry) => entry !== item);
+    setItems(itemsRef.current);
+  };
+
   const withdraw = async (): Promise<void> => {
     await guard.current.run(async () => {
       // stop what is in flight first: a recording, a narration, every upload not yet stored (M-2)
@@ -769,7 +789,15 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         item.handle.cancel();
         patch(item.id, { state: 'REMOVED' });
       }
-      await Promise.all(stopped.map((item) => item.handle.discard()));
+      // only the freeing is waited for: a withdrawal never waits for a slow upload to end
+      await Promise.all(
+        stopped.map((item) => {
+          const freed = item.handle.discard();
+          if (item.work !== undefined) item.work = Promise.allSettled([item.work, freed]);
+          return freed;
+        }),
+      );
+      for (const item of stopped) void forget(item);
       const outcome = await flow.withdrawConsent('media_capture');
       if (!alive()) return;
       if (!outcome.ok) {
@@ -797,8 +825,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     // a file still being sent is stopped, then freed on the server
     item.removedAsset = item.handle.assetId;
     item.handle.cancel();
-    item.work = Promise.allSettled([item.work, item.handle.discard()]);
+    // one never sent has nothing to stop or to free
+    if (item.work !== undefined) {
+      item.work = Promise.allSettled([item.work, item.handle.discard()]);
+    }
     patch(id, { state: 'REMOVED' });
+    void forget(item);
   };
 
   const live = items.filter((item) => item.state !== 'REMOVED');
