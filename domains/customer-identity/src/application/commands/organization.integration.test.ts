@@ -1056,6 +1056,76 @@ describe('FIX-ID-007 organization membership and invitations against a real Post
     valueOf(await accept(other, again.secret));
   });
 
+  test('OD-SEC-H-S1-01: the person who issued an invitation cannot accept it, nothing is written, and the invited person still can', async () => {
+    const organizationId = org();
+    const issuer = (await userAt(h(), 'ACTIVE')).userId;
+    for (const roleKeys of [['contractor_admin'], ['technician']]) {
+      const invitation = await invite(issuer, organizationId, roleKeys);
+      const own = await accept(issuer, invitation.secret);
+      expect(codeOf(own)).toBe('IDENTITY_INVITATION_NOT_VALID');
+      expect(own.tables).toEqual([]);
+      expect(
+        await countOf(
+          'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1',
+          [issuer],
+        ),
+      ).toBe(0);
+      expect(
+        await countOf(
+          'SELECT count(*)::text AS n FROM identity.organization_invitations WHERE id = $1 AND status = $2',
+          [invitation.id, 'SENT'],
+        ),
+      ).toBe(1);
+      const invited = (await userAt(h(), 'ACTIVE')).userId;
+      expect(valueOf(await accept(invited, invitation.secret)).data.status).toBe('ACCEPTED');
+    }
+  });
+
+  test('OD-SEC-H-S1-01: a member who opens a link they issued is still told that they are already a member', async () => {
+    const { organizationId, administrator } = await organizationWithAdmin();
+    const invitation = await invite(administrator, organizationId, ['technician']);
+    const own = await accept(administrator, invitation.secret);
+    expect(codeOf(own)).toBe('IDENTITY_ORGANIZATION_ALREADY_MEMBER');
+    expect(own.tables).toEqual([]);
+  });
+
+  test('OD-SEC-H-S1-01: an administrator who was removed from the company cannot come back with a link they issued before', async () => {
+    const { organizationId, administrator } = await organizationWithAdmin();
+    const second = (await userAt(h(), 'ACTIVE')).userId;
+    const joined = await invite(administrator, organizationId, ['contractor_admin']);
+    valueOf(await accept(second, joined.secret));
+    const own = await invite(administrator, organizationId, ['contractor_admin']);
+    const [membership] = await one<{ id: string }>(
+      'SELECT id FROM identity.organization_memberships WHERE organization_id = $1 AND user_id = $2 AND ended_at IS NULL',
+      [organizationId, administrator],
+    );
+    valueOf(
+      await h().run((tx) =>
+        h().app.commands.removeOrganizationMember(tx, {
+          actor: as(second),
+          organizationId,
+          membershipId: membership?.id ?? '',
+        }),
+      ),
+    );
+    // the link itself is still open, so the refusal is about the person who issued it
+    expect(
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_invitations WHERE id = $1 AND status = $2',
+        [own.id, 'SENT'],
+      ),
+    ).toBe(1);
+    const refused = await accept(administrator, own.secret);
+    expect(codeOf(refused)).toBe('IDENTITY_INVITATION_NOT_VALID');
+    expect(refused.tables).toEqual([]);
+    expect(
+      await countOf(
+        'SELECT count(*)::text AS n FROM identity.organization_memberships WHERE user_id = $1 AND ended_at IS NULL',
+        [administrator],
+      ),
+    ).toBe(0);
+  });
+
   test('account status: a pending, suspended or closed account cannot invite or accept', async () => {
     const operator = (await userAt(h(), 'ACTIVE')).userId;
     const organizationId = org();

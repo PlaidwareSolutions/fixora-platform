@@ -65,6 +65,8 @@ One module answers it, `refund-record.ts`: `wasRefundSaidPaid` (a report that is
 | The contractor's payout (`refundsThatMayTakeMoney`) | Refused | Refused | Refused | Refused, also once its alert is closed | Changes nothing | Refused |
 | Closing the alert (`isShownDoneOnly`, `mayStillBePaid`) | Not while it is the last one: confirm it | Yes | No | Yes | No alert | No |
 
+The withdrawal row is about a failed refund that does not count. After a real look that showed it as paid, the replaced refund counts again and holds its own amount, so withdrawing the replacement that was never sent is allowed.
+
 A newer "not paid" ends each of these as section 1.2 says. A row older than `0166` whose alert was closed before that migration holds back the payout only; such rows exist only in test environments.
 
 ## 2. At the same moment
