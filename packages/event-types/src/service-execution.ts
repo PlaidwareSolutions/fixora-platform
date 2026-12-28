@@ -182,3 +182,17 @@ export interface WorkOrderCancelledPayloadV1 {
   readonly cause: 'REJECTED_SCOPE_CHANGE' | 'SUPERSEDED' | 'ASSIGNMENT_ENDED';
   readonly cancelled_at: string;
 }
+
+/** G-FUL-002-1 step 3: work had started, and its assignment ended before the work was completed. */
+export interface WorkStoppedUnfinishedPayloadV1 {
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly assignment_ended_at: string;
+}
+
+/** G-FUL-002-1 step 3: the work was completed in the instant in which its visit was ended. */
+export interface WorkCompletedInEndedVisitPayloadV1 {
+  readonly work_order_id: string;
+  readonly service_request_id: string;
+  readonly assignment_ended_at: string;
+}
