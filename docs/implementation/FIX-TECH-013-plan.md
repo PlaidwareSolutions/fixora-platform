@@ -118,7 +118,7 @@ No ADR: no technology, deployable, vendor or boundary change; the new Service Ex
 
 ## 6. Ready to complete (2026-12-24)
 
-**Status:** still IN PROGRESS. FIX-COM-002, FIX-COM-004 and FIX-COM-005 are not DONE, so no box is ticked. This section is what the completing pull request checks again on the `main` of that day.
+**Status:** DONE in pull request #1063 (2026-12-28). FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE. The 3 boxes were checked again on that day against the code and the tests of 6.1 (results in 6.3), and all are ticked. "IN PROGRESS" in older sections describes the day they were written.
 
 **Added here.** Tests only: the payout of a disputed, failed and resent job, followed over HTTP on both reads, and the browser test of a status the app does not know. The app needed no change.
 
@@ -176,7 +176,7 @@ All on current `main`, after the merge of the dispute changes.
 
 ### 6.5 Not proved, or for someone else
 
-- **Dependencies:** FIX-COM-002, FIX-COM-004 and FIX-COM-005 DONE.
+- **Dependencies:** met on 2026-12-28: FIX-COM-002, FIX-COM-004 and FIX-COM-005 are DONE.
 - **Staging and real Stripe:** no environment composes a provider or has an active fee or release version (G-COM-002-6, OD-W6-05, OD-W6-07, OD-W6-17), so no real payout has been read.
 - **Owner:** an amount for a technician needs a decision that makes a technician a payee (OD-W6-20).
 - **Words that may promise too much (not changed; the read gives no reason, so the screen cannot tell the cases apart):** a payout withheld at the last check stays `RELEASE_PENDING` and reads "Being sent to your company" (G-COM-005-9); a payout refused for good after a lost dispute still reads "Not ready for payout yet" or "Waiting for Fixora to release it"; a payment disputed before its payout exists reads "No payout recorded yet".
