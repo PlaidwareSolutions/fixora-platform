@@ -103,7 +103,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe('the unfinished wording of the homeowner app, in this repository', () => {
   const report = () => {
     const out = [];
-    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => {} });
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
     return { code, ...JSON.parse(out.join('\n')) };
   };
   const WORDING = ['RG-17', 'RG-18', 'RG-19', 'RG-20', 'RG-23'];
@@ -128,7 +128,7 @@ describe('the unfinished wording of the homeowner app, in this repository', () =
 describe("the server's draft wording of a diagnosis, in this repository", () => {
   it('still blocks release: every draft set and the mark itself are found', () => {
     const out = [];
-    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => {} });
+    const code = main(['--json'], { stdout: (text) => out.push(text), stderr: () => undefined });
     const { open, stale } = JSON.parse(out.join('\n'));
     assert.equal(code, 1);
     const found = open.find(({ id }) => id === 'RG-11').found.map(({ file }) => file);
