@@ -18,7 +18,12 @@ import {
   toTechnicianAssignmentDto,
   toTechnicianOfferDto,
 } from '../../domain/aggregates/dto.js';
-import type { Appointment, Assignment, ServiceRequest } from '../../domain/aggregates/model.js';
+import type {
+  Appointment,
+  Assignment,
+  FulfillmentDecision,
+  ServiceRequest,
+} from '../../domain/aggregates/model.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import {
   isLiveAppointment,
@@ -171,13 +176,35 @@ export interface DispatchExceptionDto {
   readonly version: number;
 }
 
+/**
+ * The decisions a reason is read from. "The assigned technician is not available" is about one
+ * assignment: it counts only while that assignment is live, the rule `listAssignedRequestsFlagged`
+ * reads the list by. A record written while the request was being taken over says nothing any more.
+ */
+async function currentDecisions(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  requestId: string,
+): Promise<readonly FulfillmentDecision[]> {
+  const decisions = await runtime.decisions.listDecisions(tx, requestId);
+  if (!decisions.some((d) => d.decisionCode === ASSIGNED_TECHNICIAN_UNAVAILABLE)) return decisions;
+  const live = await runtime.assignments.loadActiveAssignment(tx, requestId);
+  return decisions.filter((d) => {
+    if (d.decisionCode !== ASSIGNED_TECHNICIAN_UNAVAILABLE) return true;
+    if (live === undefined) return false;
+    return (
+      d.technicianId === live.technicianId && d.evaluatedAt.getTime() >= live.assignedAt.getTime()
+    );
+  });
+}
+
 /** The one mapping of a request to the staff dispatch view, the rule for `reason` included. */
 async function dispatchView(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   request: ServiceRequest,
 ): Promise<DispatchExceptionDto> {
-  const decisions = await runtime.decisions.listDecisions(tx, request.id);
+  const decisions = await currentDecisions(runtime, tx, request.id);
   // the decision that sent it to a person, else the latest (equal times are possible)
   const latest =
     decisions.findLast(
