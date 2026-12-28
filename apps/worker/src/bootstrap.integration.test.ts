@@ -313,6 +313,9 @@ describe('fixora-worker bootstrap against real services', () => {
         'service-execution.technician-arrived',
         // G-SVC-DEL-1: the Service Execution held report in the account-deletion run
         'service-execution.erasure-held-report',
+        // G-FUL-002-1 step 3: started work whose assignment has ended
+        'service-execution.work-started',
+        'service-execution.visit-cancelled',
         // FIX-ENG-004 section 4: the six notice consumers, the projection and the erasure participant
         'engagement.diagnostic-result-ready',
         'engagement.technician-assigned',

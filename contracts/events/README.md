@@ -178,6 +178,17 @@ aggregate `Payment`, `CONFIDENTIAL`: the payment, its work order, the amount tha
 (`VOIDED`). The whole card hold was freed and nothing was charged. It carries no fee, reason or provider
 reference. Its one consumer is the Operations timeline.
 
+**`WORK_STOPPED_UNFINISHED` (G-FUL-002-1 step 3).** Version 1, the seventeenth event of
+`service-execution`, aggregate `WorkOrder`, `INTERNAL`: `work_order_id`, `service_request_id` and
+`assignment_ended_at`. Work had started and its assignment ended before the work was completed. It is
+written once for each work order by the consumers of `WORK_STARTED` and `APPOINTMENT_CANCELLED`. It
+never carries why the visit ended. Operations opens a `SERVICE_RECOVERY` case from it.
+
+**`WORK_COMPLETED_IN_ENDED_VISIT` (G-FUL-002-1 step 3).** Version 1, the eighteenth event of
+`service-execution`, with the same aggregate, class and fields. The work was completed in the instant
+in which its visit was ended. Operations opens a `SERVICE_RECOVERY` case: the work is finished, and
+nobody else is to be sent.
+
 ## Trust & Risk eligibility block events (FIX-RISK-010)
 
 `fixora.trust_risk.eligibility_block_created` and `_cleared` v1 under `trust-risk/` (producer
