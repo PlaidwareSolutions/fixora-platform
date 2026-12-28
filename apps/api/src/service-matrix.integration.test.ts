@@ -4,6 +4,7 @@ import { createMemoryObjectStore } from '@fixora/platform-storage/testing';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 import { serviceExecutionRoutes } from './routes/service-execution.js';
+import { cancelledDuringTheVisit } from './test-support/cancelled-visit.js';
 import { stubServiceExecutionRoutes } from './test-support/domains.js';
 import { ADDRESS, createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
@@ -1647,16 +1648,16 @@ describe('FIX-SVC-005 the Service Execution authorization matrix (42 routes x 14
       } while (after !== null);
       return { rows, codes };
     };
-    /** The homeowner cancels the request during the visit: Fulfillment ends the assignment. */
-    const homeownerCancels = async (r: Seed) => {
-      const got = await post(
-        'cancelServiceRequest',
-        `/service-requests/${r.requestId}/cancel`,
-        person('owner').principal,
-        { reason_code: 'NO_LONGER_NEEDED' },
+    /** A cancellation during the visit, as those before G-FUL-002-1 left it; the API refuses it now. */
+    const homeownerCancels = (r: Seed) =>
+      cancelledDuringTheVisit(sql, r.requestId, () =>
+        post(
+          'cancelServiceRequest',
+          `/service-requests/${r.requestId}/cancel`,
+          person('owner').principal,
+          { reason_code: 'NO_LONGER_NEEDED' },
+        ),
       );
-      expect(got.status, JSON.stringify(got.body)).toBe(200);
-    };
     const closeOver = (r: Seed, who: Principal, version: number | undefined) =>
       post(
         'closeWorkOrderAfterAssignmentEnded',

@@ -1,6 +1,6 @@
 import type { Transaction } from '@fixora/platform-database';
 import { regionZoneOf } from '../commands/region-zone.js';
-import { AppError } from '@fixora/platform-errors';
+import { AppError, isAppError } from '@fixora/platform-errors';
 
 import {
   type HomeownerAppointmentDto,
@@ -37,7 +37,7 @@ import {
 import type { JobOfferState, ServiceRequestState } from '../../domain/value-objects/vocabulary.js';
 import { ASSIGNED_TECHNICIAN_UNAVAILABLE } from '../../domain/value-objects/decisions.js';
 import { technicianAssignmentView, technicianOfferView } from '../commands/offer-commands.js';
-import { CANCEL_REASONS_PROVISIONAL } from '../commands/request-commands.js';
+import { CANCEL_REASONS_PROVISIONAL, homeownerCancellation } from '../commands/request-commands.js';
 import type { FulfillmentRuntime } from '../commands/runtime.js';
 import {
   actorNotPermitted,
@@ -79,19 +79,46 @@ export const LIST_LIMIT = 50;
 /**
  * `GetServiceRequest` for the household (the route checked the property grant): the request and its
  * CURRENT appointment id (FIX-FUL-007 D-6; closes FIX-HO-009 H-1), so the homeowner's card is found
- * from the request and follows a replacement made by either side.
+ * from the request and follows a replacement made by either side. With a `viewer`, also whether THIS
+ * person may cancel the whole request now (G-FUL-002-1 step 1b): only the one who made it, asked of the
+ * command's own rule.
  */
 export async function getServiceRequest(
   runtime: FulfillmentRuntime,
   tx: Transaction,
   id: string,
+  viewer?: ServiceRequestViewer,
 ): Promise<HomeownerServiceRequestDto> {
   const found = await runtime.requests.loadServiceRequest(tx, readId(id, 'id'));
   if (found === undefined) throw new AppError(FULFILLMENT_SERVICE_REQUEST_NOT_FOUND);
   return toHomeownerServiceRequestDto(
     found,
     await runtime.appointments.currentAppointmentIdOfRequest(tx, found.id),
+    viewer === undefined ? undefined : await cancelReasonsFor(runtime, tx, found, viewer),
   );
+}
+
+export interface ServiceRequestViewer {
+  readonly userId: string;
+  /** The caller holds the permission of the cancel route on this request. */
+  readonly mayCancel: boolean;
+}
+
+async function cancelReasonsFor(
+  runtime: FulfillmentRuntime,
+  tx: Transaction,
+  request: ServiceRequest,
+  viewer: ServiceRequestViewer,
+): Promise<readonly string[]> {
+  if (!viewer.mayCancel || request.requesterUserId !== readId(viewer.userId, 'userId')) return [];
+  const visits = await runtime.appointments.listAppointmentsForRequest(tx, request.id);
+  try {
+    homeownerCancellation(request, visits);
+  } catch (error) {
+    if (isAppError(error)) return [];
+    throw error;
+  }
+  return CANCEL_REASONS_PROVISIONAL;
 }
 
 export interface MatchCandidateDto {

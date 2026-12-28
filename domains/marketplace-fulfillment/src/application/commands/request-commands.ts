@@ -1,7 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
-import type { ServiceRequest } from '../../domain/aggregates/model.js';
+import type { Appointment, ServiceRequest } from '../../domain/aggregates/model.js';
 import { type ServiceRequestDto, toServiceRequestDto } from '../../domain/aggregates/dto.js';
 import {
   MAX_WINDOWS_PER_REQUEST,
@@ -9,9 +9,12 @@ import {
   isOrdered,
 } from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
-import { cancelAppointment } from '../../domain/state-machines/appointment-operations.js';
+import {
+  cancelAppointment,
+  isVisitUnderWay,
+} from '../../domain/state-machines/appointment-operations.js';
 import { endAssignment } from '../../domain/state-machines/assignment-operations.js';
-import type { TransitionRecord } from '../../domain/state-machines/common.js';
+import { type TransitionRecord, precondition } from '../../domain/state-machines/common.js';
 import {
   isLiveOffer,
   isOpenOffer,
@@ -422,6 +425,25 @@ export const CANCEL_REASONS_PROVISIONAL = Object.freeze([
   'OTHER',
 ] as const);
 
+/**
+ * The homeowner's cancellation, or its refusal; nothing is written. The command makes this move and the
+ * request read asks it (`allowed_actions`), so the screen offers what the command accepts.
+ *
+ * G-FUL-002-1: free until the technician is on the way; from then on only staff end the visit
+ * (`EndVisitUnderWay`), so the refusal says whom to ask. A visit stays ARRIVED after the work, so this
+ * holds then too.
+ */
+export function homeownerCancellation(
+  request: ServiceRequest,
+  appointments: readonly Appointment[],
+): ReturnType<typeof cancelRequest> {
+  const move = cancelRequest(request);
+  if (appointments.some(isVisitUnderWay)) {
+    throw precondition('VISIT_UNDER_WAY', 'CONTACT_FIXORA');
+  }
+  return move;
+}
+
 export interface CancelServiceRequestInput {
   readonly actor: unknown;
   readonly operationId: string;
@@ -457,7 +479,8 @@ export async function cancelServiceRequest(
       return { outcome: 'unchanged', aggregateId: requestId, data: toResult(request) };
     }
     const now = runtime.clock();
-    const move = cancelRequest(request);
+    const appointments = await runtime.appointments.listAppointmentsForRequest(tx, requestId);
+    const move = homeownerCancellation(request, appointments);
     // the claim: the request first, under the version read (plan section 5.2)
     const saved = await runtime.requests.saveServiceRequest(tx, move.change);
     const records: TransitionRecord[] = [move.transition];
@@ -477,10 +500,7 @@ export async function cancelServiceRequest(
       await runtime.assignments.endAssignment(tx, ended.end);
       records.push(ended.transition);
     }
-    for (const appointment of await runtime.appointments.listAppointmentsForRequest(
-      tx,
-      requestId,
-    )) {
+    for (const appointment of appointments) {
       if (
         appointment.state !== 'UNSCHEDULED' &&
         appointment.state !== 'SCHEDULED' &&

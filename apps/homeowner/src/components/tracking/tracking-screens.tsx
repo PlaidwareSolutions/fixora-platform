@@ -22,6 +22,7 @@ import { Protected } from '../protected';
 import { PaymentLink } from '../payment/payment-link';
 import { WorkStatusCard, WorkUnavailable } from '../service-work/work-status';
 import { StateView } from '../state-view';
+import { CancelRequest } from './cancel-request';
 import {
   ActionRefusalView,
   AppointmentPanelView,
@@ -253,10 +254,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         outcome: 'neutral' as const,
         currentAppointmentId: undefined,
         noAppointment: false,
+        cancelReasons: [],
       },
     } as const;
   }, `request:${requestId}`);
   const [tick, setTick] = useState(0);
+  const [cancelAnswered, setCancelAnswered] = useState(false);
   const reported = useRef<string | undefined>(undefined);
   const outcome = state.phase === 'success' ? state.data.outcome : undefined;
   useEffect(() => {
@@ -314,7 +317,19 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         noVisit={state.data.noAppointment}
         stale={state.stale}
         onRetry={retry}
+        focused={cancelAnswered && state.data.outcome === 'cancelled'}
       />
+      {/* while nobody is assigned; with a visit, the visit's own card offers what can be cancelled */}
+      {state.data.outcome === 'matching' || state.data.outcome === 'manual' ? (
+        <CancelRequest
+          requestId={requestId}
+          reasons={state.data.cancelReasons}
+          onAnswered={() => {
+            setCancelAnswered(true);
+          }}
+          onReadAgain={retry}
+        />
+      ) : null}
       {isActive(state.data.outcome) ? (
         <ServiceWork requestId={requestId} tick={tick}>
           {(started) =>

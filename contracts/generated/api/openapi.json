@@ -28311,7 +28311,7 @@
       "post": {
         "operationId": "cancelServiceRequest",
         "summary": "Cancel a service request",
-        "description": "CancelServiceRequest by the person who made it. Open offers are withdrawn and no consequence is applied. Permission service-request.cancel.",
+        "description": "CancelServiceRequest by the person who made it, until the technician is on the way (G-FUL-002-1, OD-W4-10). Open offers are withdrawn, a visit that has not started is cancelled and no consequence is applied. Once a visit of the request is EN_ROUTE or ARRIVED, also after the work, it answers 409 FULFILLMENT_PRECONDITION_NOT_MET with details.precondition VISIT_UNDER_WAY and details.next_step CONTACT_FIXORA, and nothing is written: from then on only staff end the visit (endVisitUnderWay). Permission service-request.cancel.",
         "security": [
           {
             "bearerAuth": []
@@ -57230,7 +57230,7 @@
         }
       },
       "HomeownerServiceRequestResponse": {
-        "description": "A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester.",
+        "description": "A service request as the household sees it (FIX-FUL-007 D-6): state, trade, area (ZIP), version and the request's CURRENT appointment id (the latest appointment that was not replaced by a reschedule; null while there is none). No address, name or requester. `allowed_actions` says whether the caller may cancel the whole request now (G-FUL-002-1 step 1b).",
         "type": "object",
         "required": [
           "id",
@@ -57272,6 +57272,31 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "allowed_actions": {
+            "description": "What the caller may do now, always sent. An empty list of reasons means that cancelling is not offered: the caller did not make the request, it is closed, or a visit is on the way or has arrived. The reasons are the provisional closed list (OD-W4-10).",
+            "type": "object",
+            "required": [
+              "cancel"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "cancel": {
+                "type": "object",
+                "required": [
+                  "reason_codes"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "reason_codes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },

@@ -701,8 +701,17 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
       permission: SERVICE_REQUEST_READ,
       resource: onRequest,
       errors: [REQUEST_INVALID, NOT_FOUND],
-      handle: async (request) =>
-        ok(await queries.getServiceRequest(pathId(request, 'requestId', 'request_id'))),
+      handle: async (request) => {
+        // G-FUL-002-1 step 1b: whether THIS viewer may cancel now; the permission of the cancel route is
+        // asked on the resource that route authorises on
+        const resource = await onRequest(request);
+        return ok(
+          await queries.getServiceRequest(pathId(request, 'requestId', 'request_id'), {
+            userId: actingUser(request).userId,
+            mayCancel: await holds(request, SERVICE_REQUEST_CANCEL, { resource }),
+          }),
+        );
+      },
     }),
     route({
       method: 'POST',

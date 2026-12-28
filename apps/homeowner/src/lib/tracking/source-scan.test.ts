@@ -104,8 +104,10 @@ describe('FIX-HO-009 source scans', () => {
         f,
       ).toBe(false);
   });
-  it('has no cancel of a whole request (OD-W4-10 is open)', () => {
-    for (const f of files) expect(code(f).includes('cancelServiceRequest'), f).toBe(false);
+  it('cancels a whole request in one place only (G-FUL-002-1 step 1b)', () => {
+    expect(files.filter((f) => code(f).includes('cancelServiceRequest'))).toEqual([
+      resolve(SRC, 'lib/tracking/use-request-cancel.ts'),
+    ]);
   });
   it('reads every copy table with Object.hasOwn', () => {
     for (const f of [
@@ -130,7 +132,7 @@ describe('FIX-HO-009 source scans', () => {
         (m) => m[1] ?? '',
       ),
     );
-    expect(reports).toHaveLength(2);
+    expect(reports).toHaveLength(3);
     for (const body of reports) {
       expect(body).toMatch(/kind: 'funnel'/);
       expect(
