@@ -1433,7 +1433,8 @@ describe('FIX-TECH-016 Part 2: nothing of the appointment or the offer is queued
   });
 
   it('a Wave 4 queued tap is deleted at load through loadedDetail (behaviour-tested), and the load sends nothing', () => {
-    expect(detail).toMatch(/show\(loadedDetail\(appointment, store, owner\.data\)\);/);
+    expect(detail).toMatch(/let first = loadedDetail\(appointment, store, owner\.data\);/);
+    expect(detail).toMatch(/\n {6}show\(first\);/);
     const loader = /export function loadedDetail\([\s\S]*?\n\}/.exec(detail)?.[0] ?? '';
     expect(loader.indexOf('store.dropQueuedTap(appointment.id)')).toBeLessThan(
       loader.indexOf('store.get(appointment.id, ownerId)'),
@@ -1631,6 +1632,13 @@ describe('FIX-TECH-OWNER-BIND: the action and offer intent stores are bound to t
     for (const [name, helpers] of Object.entries(sends)) {
       const text = code(join(SRC, name));
       expect(text.split(STOP).length - 1, `${name}: one stop check`).toBe(1);
+      // a send another page got the answer of is not tried again (the profile steps carry the
+      // version they act on, so a late try of one is refused by the server)
+      if (name !== 'components/profile-onboarding.tsx') {
+        expect(text, name).toMatch(
+          /const gate = await ownerAllows\([\s\S]*?\n\s*\(\) => store\.settledElsewhere\(intent\),\n\s*\);/,
+        );
+      }
       const stop = text.indexOf(STOP);
       const gate = text.search(/const gate = await ownerAllows\(/);
       expect(gate, name).toBeGreaterThan(-1);

@@ -236,6 +236,22 @@ describe('the offer detail states (FIX-TECH-003)', () => {
     expect(out).toContain('ref-9');
   });
 
+  it('a job whose booking cannot be confirmed does not blame the technician, on the page and aloud', () => {
+    const detail: Detail = {
+      phase: 'settled',
+      offer: undefined,
+      settled: { kind: 'refused', reference: 'ref-9', cause: 'not_bookable' },
+    };
+    const out = html(detail);
+    expect(out).toContain('This job cannot be accepted right now');
+    expect(out).toContain(
+      'Nothing was accepted. Fixora could not confirm the booking of this job. This is not about you or your eligibility.',
+    );
+    expect(out).toContain('ref-9');
+    expect(out).not.toContain('could not confirm you');
+    expect(announcementOf(detail)).toBe('This job cannot be accepted right now');
+  });
+
   it('a hostile server state word renders the fallback and never crashes', () => {
     for (const state of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
       const out = html({ phase: 'settled', offer: undefined, settled: { kind: 'closed', state } });

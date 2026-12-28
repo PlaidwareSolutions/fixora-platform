@@ -1,6 +1,8 @@
 import { type IdGenerator, createIntent, isUuid, randomId } from '@fixora/api-client';
 import type { SessionController } from '@fixora/auth-client';
 
+import { recordLacksKey } from './pending-intents';
+
 /**
  * The in-flight intent of a technician write (FIX-TECH-004 D6; Client Experience Standard sections 14
  * and 20): the one `Idempotency-Key` of a reschedule, a cancel, an availability save, the start
@@ -114,8 +116,13 @@ export interface ActionIntentStore {
    * still never returned and never sent); undefined when there is none.
    */
   dropQueuedTap(subjectId: string): DroppedTap | undefined;
-  /** Removes the owner's intent for the subject: the server answered definitively. */
-  resolve(subjectId: string, ownerId: OwnerId): void;
+  /**
+   * Removes the owner's send with this key: it is finished. Another send for the same subject stays:
+   * a page that was left goes on with its tries, and its late answer is not the newer send's.
+   */
+  resolve(subjectId: string, ownerId: OwnerId, idempotencyKey: string): void;
+  /** Whether the stored record no longer holds this send: another page or tab got its answer. */
+  settledElsewhere(intent: ActionIntent): boolean;
   /**
    * FIX-TECH-017 S-4 (with FIX-TECH-OWNER-BIND): every stored unresolved send of the owner, oldest
    * first (a Wave 4 queued tap is never returned); nothing for an unknown owner. Nothing is written.
@@ -226,6 +233,8 @@ export function createActionIntentStore(
   const now = options.now ?? (() => Date.now());
   const generateId = options.generateId ?? randomId;
   const memory = new Map<string, ActionIntent>();
+  /** Keys the device refused to store: their absence from the record says nothing. */
+  const unwritten = new Set<string>();
   /** The owner's entries; anything else of the storage (another person, no owner, malformed) is deleted. */
   const ownEntries = (ownerId: string): ActionIntent[] => {
     const own = readAll(storage, now()).filter((i) => i.ownerId === ownerId);
@@ -277,7 +286,8 @@ export function createActionIntentStore(
       });
       memory.set(subjectId, intent);
       // read-merge-write against what the store holds NOW, so another tab's entry for a different subject survives
-      writeAll(storage, [...ownEntries(ownerId).filter((i) => i.subjectId !== subjectId), intent]);
+      const others = ownEntries(ownerId).filter((i) => i.subjectId !== subjectId);
+      if (!writeAll(storage, [...others, intent])) unwritten.add(intent.idempotencyKey);
       return { kind: 'intent', intent };
     },
     dropQueuedTap(subjectId: string): DroppedTap | undefined {
@@ -287,12 +297,22 @@ export function createActionIntentStore(
       const written = writeAll(storage, readAll(storage, now()));
       return { action: queued, removed: written && queuedTapOf(storage, subjectId) === undefined };
     },
-    resolve(subjectId: string, ownerId: OwnerId) {
+    resolve(subjectId: string, ownerId: OwnerId, idempotencyKey: string) {
       if (!known(ownerId)) return;
-      if (memory.get(subjectId)?.ownerId === ownerId) memory.delete(subjectId);
+      const held = memory.get(subjectId);
+      if (held?.ownerId === ownerId && held.idempotencyKey === idempotencyKey)
+        memory.delete(subjectId);
       writeAll(
         storage,
-        ownEntries(ownerId).filter((i) => i.subjectId !== subjectId),
+        ownEntries(ownerId).filter(
+          (i) => i.subjectId !== subjectId || i.idempotencyKey !== idempotencyKey,
+        ),
+      );
+    },
+    settledElsewhere(intent: ActionIntent) {
+      return (
+        !unwritten.has(intent.idempotencyKey) &&
+        recordLacksKey(storage, ACTION_INTENTS_STORAGE_KEY, intent.idempotencyKey)
       );
     },
     list(ownerId: OwnerId) {

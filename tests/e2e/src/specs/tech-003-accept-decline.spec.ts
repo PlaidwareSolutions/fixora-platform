@@ -547,6 +547,25 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await checkAccessibility();
   });
 
+  test('a booking the server cannot confirm is not told as a problem of the technician', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    await mockDetail(page, {
+      accept: (route) => answer(route, 422, error('FULFILLMENT_BOOKING_POLICY_UNAVAILABLE')),
+    });
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    const refused = page.locator('[data-state="refused"]');
+    await expect(refused).toContainText('This job cannot be accepted right now');
+    await expect(refused).toContainText('This is not about you or your eligibility.');
+    await expect(refused.getByTestId('support-reference')).not.toBeEmpty();
+    expect(await storedIntents(page)).toEqual([]);
+    await checkAccessibility();
+  });
+
   test('an offer the server will not show is the plain not-available state', async ({
     page,
     signInAs,
@@ -697,6 +716,81 @@ test.describe('FIX-TECH-003 mocked API origin: every state, the allowlist and th
     await expect(page.locator('[data-state="accepted"]')).toBeVisible();
     expect(new Set(posts.map((p) => p.key)).size).toBe(1); // still that one key
     expect(await storedIntents(page)).toEqual([]);
+  });
+
+  for (const action of ['accept', 'decline'] as const) {
+    test(`an answer to the ${action} that cannot be read is not final: the key stays, and the check reads the offer`, async ({
+      page,
+      signInAs,
+    }) => {
+      await signInAs('homeowner');
+      const posts = recordPosts(page);
+      const done = action === 'accept' ? 'ACCEPTED' : 'DECLINED';
+      let applied = false;
+      const unreadable = (route: Route) => {
+        applied = true;
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: CORS,
+          body: '<html>a proxy page</html>',
+        });
+      };
+      await mockDetail(page, {
+        read: (route) => answer(route, 200, { data: offer(applied ? done : 'OFFERED') }),
+        [action]: unreadable,
+      });
+      await page.goto(`/offers/${OFFER}`);
+      await page.getByTestId(action).click();
+      if (action === 'decline') await page.getByRole('button', { name: 'Confirm decline' }).click();
+      await expect(page.locator('[data-state="unconfirmed"]')).toContainText('not final');
+      expect(await storedIntents(page)).toHaveLength(1);
+      expect(posts).toHaveLength(1);
+      await page.getByRole('button', { name: 'Check with Fixora' }).click();
+      await expect(page.locator(`[data-state="${done.toLowerCase()}"]`)).toBeVisible();
+      expect(posts).toHaveLength(1);
+      expect(await storedIntents(page)).toEqual([]);
+    });
+  }
+
+  test('another tab was told the acceptance is refused: the check reads the offer again and sends nothing', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    const person = await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let refused = false;
+    const mocks: Mocks = {
+      accept: (route) =>
+        refused ? answer(route, 422, error('FULFILLMENT_NOT_ELIGIBLE')) : route.abort('failed'),
+    };
+    await mockDetail(page, mocks);
+    await page.goto(`/offers/${OFFER}`);
+    await page.getByTestId('accept').click();
+    const check = { name: 'Check with Fixora' };
+    await expect(page.getByRole('button', check)).toBeVisible();
+    const tries = posts.length;
+
+    const other = await context.newPage();
+    await other.addInitScript(
+      ([key, token]) => {
+        sessionStorage.setItem(key, token);
+      },
+      [FIXTURE_SESSION_KEY, person.token] as const,
+    );
+    await mockDetail(other, mocks);
+    await other.goto(`/offers/${OFFER}`);
+    await expect(other.getByRole('button', check)).toBeVisible();
+    refused = true;
+    await other.getByRole('button', check).click();
+    await expect(other.locator('[data-state="refused"]')).toBeVisible();
+    expect(await storedIntents(page)).toEqual([]);
+
+    await page.getByRole('button', check).click();
+    await expect(page.getByTestId('accept')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    expect(posts).toHaveLength(tries);
   });
 
   /** An offer whose acceptance got no answer; every later offer read waits until it is released. */

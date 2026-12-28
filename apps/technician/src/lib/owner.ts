@@ -152,6 +152,12 @@ export async function ownerAllows(
   ownerId: string,
   correlationId: string,
   refuse: OwnerRefusal,
+  /**
+   * Whether this send already ended elsewhere: a page that was left goes on with its tries, and
+   * once another page got the answer one more try could run a request the person was told is
+   * refused. No further try goes out then.
+   */
+  endedElsewhere: () => boolean = () => false,
 ): Promise<OwnerGate | undefined> {
   // G-CMD-RETRY-PERSON-1: the owner read, its re-check and the send share ONE binding (the screen's
   // mount binding); once it is stale nothing is read or sent and no refusal runs
@@ -180,7 +186,7 @@ export async function ownerAllows(
     withRenewal: <T>(call: () => Promise<T>, isExpired: (answer: T) => boolean): Promise<T> => {
       let renewed = false;
       return run.withRenewal(async () => {
-        if (stop !== undefined) return DROPPED as unknown as T;
+        if (stop !== undefined || endedElsewhere()) return DROPPED as unknown as T;
         if (renewed) {
           // the session was renewed: whoever it now belongs to is read before anything is resent
           // its own correlation id: the re-check is a separate request from the gate's read
@@ -194,7 +200,7 @@ export async function ownerAllows(
         return call();
       }, isExpired);
     },
-    current: run.current,
+    current: () => run.current() && !endedElsewhere(),
   };
   return {
     session: bound,

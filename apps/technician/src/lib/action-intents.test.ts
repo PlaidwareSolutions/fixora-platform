@@ -45,6 +45,51 @@ describe('the action intent store (FIX-TECH-004 D6)', () => {
     expect(createActionIntentStore(storage, { now: () => 2000 }).get('a1', A)).toEqual(intent);
   });
 
+  it('a late answer of an older send leaves the newer one: only its own key is removed', () => {
+    const storage = memoryStorage();
+    // two pages of the app: the one that was left holds the older send, the open one the newer
+    const left = createActionIntentStore(storage, { generateId: ids() });
+    const open = createActionIntentStore(storage, { generateId: () => crypto.randomUUID() });
+    left.begin('a1', A, 'en_route', {});
+    const seen = open.get('a1', A);
+    open.resolve('a1', A, seen?.idempotencyKey ?? '');
+    const begun = open.begin('a1', A, 'arrived', {});
+    const newer = begun.kind === 'intent' ? begun.intent : undefined;
+    left.resolve('a1', A, seen?.idempotencyKey ?? '');
+    expect(open.get('a1', A)).toEqual(newer);
+    expect(storage.raw()).toContain(newer?.idempotencyKey);
+    // and the page that was left holds no copy of its own answered send
+    expect(left.get('a1', A)).toEqual(newer);
+  });
+
+  it('settledElsewhere: only when a readable record was written with the key and no longer has it', () => {
+    const storage = memoryStorage();
+    const store = createActionIntentStore(storage, { generateId: ids() });
+    store.begin('a1', A, 'en_route', {});
+    const sent = store.get('a1', A);
+    if (sent === undefined) throw new Error('not begun');
+    expect(store.settledElsewhere(sent)).toBe(false);
+    createActionIntentStore(storage).resolve('a1', A, sent.idempotencyKey);
+    expect(store.settledElsewhere(sent)).toBe(true);
+    // no record (a sign-out, a cleared device) or an unreadable one proves nothing
+    for (const raw of ['', 'null', '{', '{"version":1}', '7']) {
+      storage.setItem('k', raw);
+      expect(store.settledElsewhere(sent), raw).toBe(false);
+    }
+    // a device that refuses to store the key: its absence is not an answer
+    const full = {
+      getItem: () => '{"version":1,"intents":[]}',
+      setItem: () => {
+        throw new Error('full');
+      },
+    };
+    const memoryOnly = createActionIntentStore(full, { generateId: ids() });
+    memoryOnly.begin('a1', A, 'en_route', {});
+    const held = memoryOnly.get('a1', A);
+    if (held === undefined) throw new Error('not begun');
+    expect(memoryOnly.settledElsewhere(held)).toBe(false);
+  });
+
   it('a different action or a different body is not started while one is unresolved', () => {
     const store = createActionIntentStore(memoryStorage(), { generateId: ids() });
     store.begin('a1', A, 'reschedule', WINDOW);
@@ -61,7 +106,7 @@ describe('the action intent store (FIX-TECH-004 D6)', () => {
     const storage = memoryStorage();
     const store = createActionIntentStore(storage, { generateId: ids() });
     const first = store.begin('a1', A, 'cancel', { reason_code: 'OTHER' });
-    store.resolve('a1', A);
+    store.resolve('a1', A, first.kind === 'intent' ? first.intent.idempotencyKey : '');
     expect(store.get('a1', A)).toBeUndefined();
     expect(storage.raw()).not.toContain('a1');
     const second = store.begin('a1', A, 'cancel', { reason_code: 'OTHER' });
@@ -237,7 +282,7 @@ describe('no tap is queued offline any more (FIX-TECH-016 Part 2, G-TECH-016-3 o
     expect(storedSubjects(storage.raw())).toEqual(['a2', 't1']);
     expect(storage.raw()).not.toContain(KEY_A);
     const resolved = memoryStorage(wave4());
-    createActionIntentStore(resolved, { now: () => 2 }).resolve('a2', A);
+    createActionIntentStore(resolved, { now: () => 2 }).resolve('a2', A, KEY_B);
     expect(storedSubjects(resolved.raw())).toEqual([]);
   });
   it('a Wave 4 tap made offline that WAS sent is an ordinary unresolved send of its owner (same key, same body)', () => {
@@ -329,7 +374,7 @@ describe('FIX-TECH-OWNER-BIND: an unresolved send is bound to the person who mad
       const store = createActionIntentStore(storage, { now: () => 2, generateId: ids() });
       expect(store.get('a1', none)).toBeUndefined();
       expect(store.begin('a2', none, 'en_route', {})).toEqual({ kind: 'blocked' });
-      store.resolve('a1', none);
+      store.resolve('a1', none, 'k');
       expect(storage.raw()).toBe(before);
     }
   });
@@ -350,7 +395,7 @@ describe('FIX-TECH-OWNER-BIND: an unresolved send is bound to the person who mad
       entryOf({ ownerId: B, subjectId: 'b1' }),
       entryOf({ subjectId: 'b2', ownerId: B }),
     );
-    createActionIntentStore(storage, { now: () => 2 }).resolve('b1', B);
+    createActionIntentStore(storage, { now: () => 2 }).resolve('b1', B, KEY);
     expect(storedOwners(storage.raw())).toEqual([B]);
     expect(storage.raw()).toContain('b2');
   });

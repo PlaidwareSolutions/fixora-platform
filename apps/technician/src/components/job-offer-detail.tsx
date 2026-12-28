@@ -173,6 +173,21 @@ function Result({
   );
 }
 
+type RefusedCause = Extract<Settled, { kind: 'refused' }>['cause'];
+
+const REFUSED_COPY: Readonly<Record<RefusedCause, string>> = Object.freeze({
+  not_eligible: 'Nothing was accepted. The check on your eligibility did not pass just now.',
+  unconfirmed:
+    'Nothing was accepted. Your eligibility could not be confirmed right now. Try again in a little while.',
+  not_bookable:
+    'Nothing was accepted. Fixora could not confirm the booking of this job. This is not about you or your eligibility.',
+});
+
+const refusedTitle = (cause: RefusedCause): string =>
+  cause === 'not_bookable'
+    ? 'This job cannot be accepted right now'
+    : 'Fixora could not confirm you for this job';
+
 /** The settled states, each in its own words: a conflict is a conflict, never merged into another. */
 function SettledView({
   settled,
@@ -250,16 +265,8 @@ function SettledView({
     case 'refused':
       return (
         <>
-          <Result
-            kind="refused"
-            title="Fixora could not confirm you for this job"
-            focusRef={focusRef}
-          >
-            <p>
-              {settled.cause === 'unconfirmed'
-                ? 'Nothing was accepted. Your eligibility could not be confirmed right now. Try again in a little while.'
-                : 'Nothing was accepted. The check on your eligibility did not pass just now.'}
-            </p>
+          <Result kind="refused" title={refusedTitle(settled.cause)} focusRef={focusRef}>
+            <p>{REFUSED_COPY[settled.cause]}</p>
             <p>
               Support reference: <code data-testid="support-reference">{settled.reference}</code>
             </p>
@@ -319,7 +326,6 @@ const SETTLED_TITLES: Readonly<Record<string, string>> = Object.freeze({
   withdrawn: 'This offer was withdrawn',
   expired: 'This offer has expired',
   closed: 'This offer is no longer open',
-  refused: 'Fixora could not confirm you for this job',
   forbidden: 'This offer is not available to you',
   conflict: 'This offer changed',
   failed: 'Fixora could not answer. See the message on the page.',
@@ -343,6 +349,7 @@ export function announcementOf(detail: Detail): string {
         ? 'We could not confirm your acceptance. It is not final.'
         : 'We could not confirm your decline. It is not final.';
     case 'settled':
+      if (detail.settled.kind === 'refused') return refusedTitle(detail.settled.cause);
       return Object.hasOwn(SETTLED_TITLES, detail.settled.kind)
         ? (SETTLED_TITLES[detail.settled.kind] ?? '')
         : '';
@@ -637,10 +644,21 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
               setAttempt((n) => n + 1);
             },
           },
+          () => store.settledElsewhere(intent),
         );
         if (gate === undefined) return;
         // a newer check took over while the person was read: that one sends, or nobody does
         if (!newest()) return;
+        // another page got this response's answer: nothing more is sent, the offer is read again
+        const readAgain = (): void => {
+          store.resolve(offer.id, intent.ownerId, intent.idempotencyKey);
+          show({ phase: 'loading' });
+          setAttempt((n) => n + 1);
+        };
+        if (store.settledElsewhere(intent)) {
+          readAgain();
+          return;
+        }
         postingRef.current = true;
         show({ phase: 'sending', offer, action });
         let settled =
@@ -649,6 +667,10 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
             : settleDecline(await sendDecline(api, gate.session, offer.id, intent));
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
+        if (settled.kind === 'unconfirmed' && store.settledElsewhere(intent)) {
+          readAgain();
+          return;
+        }
         if (settled.kind === 'reread') {
           // a conflict: the server's state of the offer decides what is said, never a guess
           const again = await loadOffer(api, offer.id, createCorrelation().correlationId);
@@ -661,7 +683,8 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         }
         // G-CMD-RETRY-PERSON-1: the person may have changed during the re-read: nothing is applied
         if (!gate.current()) return;
-        if (resolvesIntent(settled)) store.resolve(offer.id, ownerRef.current);
+        if (resolvesIntent(settled))
+          store.resolve(offer.id, ownerRef.current, intent.idempotencyKey);
         if (settled.kind === 'accepted') {
           reporter.report({ kind: 'funnel', name: 'job_offer_accept_confirmed', route });
         } else if (settled.kind === 'declined') {
@@ -727,13 +750,12 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
         show({ phase: 'unconfirmed', offer, action: stored.action, initial: true });
         return;
       }
+      if (stored !== undefined && step.kind !== 'none' && step.kind !== 'unconfirmed') {
+        store.resolve(offer.id, owner.data, stored.idempotencyKey);
+      }
       if (step.kind === 'confirm_declined') {
-        store.resolve(offer.id, owner.data);
         show({ phase: 'settled', offer, settled: { kind: 'declined' } });
         return;
-      }
-      if (step.kind === 'confirm_accepted' || step.kind === 'clear') {
-        store.resolve(offer.id, owner.data);
       }
       if (offer.state === 'OFFERED') {
         show({ phase: 'ready', offer, confirmingDecline: false });
@@ -853,7 +875,7 @@ export function JobOfferDetailScreen({ offerId }: { readonly offerId: string }) 
           await run(again.data, stored.action, stored);
           return;
         }
-        store.resolve(offer.id, ownerRef.current);
+        store.resolve(offer.id, ownerRef.current, stored.idempotencyKey);
         if (step.kind === 'confirm_declined') {
           show({ phase: 'settled', offer: again.data, settled: { kind: 'declined' } });
         } else if (step.kind === 'confirm_accepted') {

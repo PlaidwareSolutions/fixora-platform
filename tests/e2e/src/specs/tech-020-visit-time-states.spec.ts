@@ -2,6 +2,7 @@ import type { Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
@@ -726,6 +727,48 @@ test.describe('Set the visit time (mocked states)', () => {
     await expect(page.locator('[data-state="visit_no_fit"]')).toBeVisible();
     expect(reads).toBeGreaterThan(before);
     expect(posts).toEqual([]);
+  });
+
+  test('another tab got the answer: the check reads the job again and sends nothing', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    const person = await signInAs('homeowner');
+    const posts = schedulePosts(page);
+    let answered = false;
+    const mocks: Mocks = {
+      jobs: (route) =>
+        answer(route, 200, {
+          data: { assignments: [job({ can_schedule: !answered })], next_after: null },
+        }),
+      schedule: (route) =>
+        answered ? answer(route, 201, confirmed) : route.abort('connectionreset'),
+    };
+    await mock(page, mocks);
+    await openAndFill(page);
+    await page.getByTestId('send-visit-time').click();
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toBeVisible();
+    const tries = posts.length;
+
+    const other = await context.newPage();
+    await other.addInitScript(
+      ([key, token]) => {
+        sessionStorage.setItem(key, token);
+      },
+      [FIXTURE_SESSION_KEY, person.token] as const,
+    );
+    await mock(other, mocks);
+    await other.goto(`/jobs/${REQUEST}/visit-time`);
+    await expect(other.getByTestId('visit-check')).toBeVisible();
+    answered = true;
+    await other.getByTestId('visit-check').click();
+    await expect(other.locator('[data-state="visit_scheduled"]')).toBeVisible();
+
+    await page.getByTestId('visit-check').click();
+    await expect(page.locator('[data-state="visit_not_schedulable"]')).toBeVisible();
+    await expect(page.locator('[data-state="visit_unconfirmed"]')).toHaveCount(0);
+    expect(posts).toHaveLength(tries);
   });
 
   test('checked twice once the stored send is gone: only the newest read is shown', async ({

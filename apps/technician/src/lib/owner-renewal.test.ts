@@ -127,6 +127,22 @@ describe('G-OWNER-BIND-1: no retry under another person after a renewal', () => 
     expect(w.refused).toEqual([]);
   });
 
+  it('the send ended on another page: the retry is not sent, neither after a renewal nor as a next try', async () => {
+    const w = world(A);
+    await w.session.restore();
+    const gate = await ownerAllows(w.api, w.session, A, 'c', w.refuse, () => w.sends.length > 0);
+    if (gate === undefined) throw new Error('the gate refused the owner');
+    expect(gate.session.current()).toBe(true);
+    const answer = await w.send(gate.session);
+    expect(answer.ok).toBe(false);
+    expect(w.sends).toEqual([1]);
+    expect(gate.session.current()).toBe(false);
+    // the person is still the same: no refusal runs, and the page reads its state again
+    expect(gate.current()).toBe(true);
+    expect(gate.stopped()).toBe(false);
+    expect(w.refused).toEqual([]);
+  });
+
   it('the same person after the renewal: the retry goes out once', async () => {
     const w = world(A);
     const gate = await gateOf(w);

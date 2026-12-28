@@ -2,6 +2,7 @@ import type { Page, Request, Route } from '@playwright/test';
 
 import {
   API_ORIGIN,
+  FIXTURE_SESSION_KEY,
   TECHNICIAN_WEB_ORIGIN,
   checkMockedAnswer,
   expect,
@@ -829,11 +830,41 @@ test.describe('reschedule and cancel: only when the response allows, with the in
     const { posts } = await movedAgain(page);
     await page.getByTestId('send-reschedule').click();
     await isShownNow(page);
-    // the tries of that one press share a key, which stays stored: only an answer ends it
+    // the tries of that one press share a key; its visit reads as replaced, so the key is finished
     const sent = posts.length;
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
-    expect(await storedIntents(page)).toHaveLength(1);
+    expect(await storedIntents(page)).toEqual([]);
     await page.waitForTimeout(1_000);
+    expect(posts).toHaveLength(sent);
+  });
+
+  test('a move that got no answer, opened again from Sync once its visit is closed: the reads settle it, nothing is sent, Sync lists it no more', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const { posts } = await movedAgain(page);
+    // while the job's visits cannot be read nothing is settled: the key stays
+    let down = true;
+    await page.route(`${API_ORIGIN}/api/v1/technician/assignments*`, (route) =>
+      down ? route.abort('failed') : route.fallback(),
+    );
+    await page.getByTestId('send-reschedule').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const sent = posts.length;
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    expect(await storedIntents(page)).toHaveLength(1);
+    down = false;
+    await page.goto('/sync');
+    const item = page.getByText('Rescheduling an appointment');
+    await expect(item).toBeVisible();
+    await page.getByTestId('sync-unconfirmed-link').click();
+    await isShownNow(page);
+    expect(await storedIntents(page)).toEqual([]);
+    await page.goto('/sync');
+    await expect(page.getByTestId('sync-empty')).toBeVisible();
+    await expect(item).toHaveCount(0);
     expect(posts).toHaveLength(sent);
   });
 
@@ -1173,6 +1204,51 @@ test.describe('the availability editor (OD-W4-11)', () => {
     expect(new Set(posts.map((p) => p.key)).size).toBe(1);
     expect(new Set(posts.map((p) => p.body)).size).toBe(1);
     expect(posts.length).toBeGreaterThanOrEqual(4);
+  });
+
+  test('another tab got the answer: the check reads the availability again and sends nothing', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    const person = await signInAs('homeowner');
+    const posts = recordPosts(page);
+    let refused = false;
+    const mocks: Mocks = {
+      availabilityGet: (route) => answer(route, 200, heldAvailability(refused ? 6 : 4, held)),
+      availabilitySet: (route) => {
+        if (!refused) return route.abort('failed');
+        return answer(route, 409, error('VERSION_CONFLICT'));
+      },
+    };
+    await mock(page, mocks);
+    await page.goto('/availability');
+    await page.getByTestId('add-window').click();
+    await page.getByLabel('Window 2 starts (UTC)').fill('2030-01-06T15:00');
+    await page.getByLabel('Window 2 ends (UTC)').fill('2030-01-06T19:00');
+    await page.getByTestId('save').click();
+    await expect(page.getByTestId('check')).toBeVisible();
+    const tries = posts.length;
+
+    const other = await context.newPage();
+    await other.addInitScript(
+      ([key, token]) => {
+        sessionStorage.setItem(key, token);
+      },
+      [FIXTURE_SESSION_KEY, person.token] as const,
+    );
+    await mock(other, mocks);
+    await other.goto('/availability');
+    refused = true;
+    await other.getByTestId('check').click();
+    await expect(other.getByTestId('save-notice')).toBeVisible();
+    expect(await storedIntents(page)).toEqual([]);
+
+    await page.getByTestId('check').click();
+    await expect(page.getByTestId('add-window')).toBeVisible();
+    await expect(page.locator('[data-state="unconfirmed"]')).toHaveCount(0);
+    await expect(page.getByTestId('held-window')).toHaveCount(1);
+    expect(posts).toHaveLength(tries);
   });
 
   test('checked twice once the stored save is gone: only the newest list is shown', async ({

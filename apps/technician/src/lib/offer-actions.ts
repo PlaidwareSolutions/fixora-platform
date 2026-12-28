@@ -137,16 +137,16 @@ export type Settled =
   | { readonly kind: 'expired' }
   /** The offer is no longer open for another reason; the server's own state word. */
   | { readonly kind: 'closed'; readonly state: string }
-  /** The server refused for a reason about the person (eligibility); nothing was accepted. */
+  /** The server refused: the person's eligibility, or the job's own booking (`not_bookable`); nothing was accepted. */
   | {
       readonly kind: 'refused';
       readonly reference: string;
-      readonly cause: 'not_eligible' | 'unconfirmed';
+      readonly cause: 'not_eligible' | 'unconfirmed' | 'not_bookable';
     }
   | { readonly kind: 'forbidden' }
   /** A conflict on an offer that is still open: nothing changed, the person may try again. */
   | { readonly kind: 'conflict' }
-  /** No answer could be had (outage, timeout, offline, expired session): NOT final, the key is kept. */
+  /** No answer, or none this app can read (outage, timeout, offline, expired session, malformed): NOT final, the key is kept. */
   | { readonly kind: 'unconfirmed' }
   /** The offer has to be read again before anything is said (a generic conflict). */
   | { readonly kind: 'reread' }
@@ -165,6 +165,9 @@ const NO_ANSWER: ReadonlySet<string> = new Set([
   'in_progress',
   'rate_limited',
   'session_expired',
+  // an outcome this app cannot read (malformed 2xx, ambiguous 5xx, abort) is UNKNOWN: the key stays
+  'unexpected',
+  'aborted',
 ]);
 
 /** The server state word of an offer that is not open, as the screen's settled state. */
@@ -198,14 +201,21 @@ export async function settleAcceptedRead(
 
 /** One command outcome as a settled state; codes only, never the server's message text. */
 export function settleAccept(outcome: CommandOutcome<AcceptJobOfferResponse>): Settled {
-  if (outcome.ok)
-    return { kind: 'accepted', assignment: toAssignmentView(outcome.data.assignment) };
-  return settleFailure(outcome);
+  if (!outcome.ok) return settleFailure(outcome);
+  try {
+    if (outcome.data.offer.state === 'ACCEPTED')
+      return { kind: 'accepted', assignment: toAssignmentView(outcome.data.assignment) };
+  } catch {
+    // a 2xx without the offer or the assignment proves nothing
+  }
+  return { kind: 'unconfirmed' };
 }
 
 export function settleDecline(outcome: CommandOutcome<TechnicianOfferCommandResponse>): Settled {
-  if (outcome.ok) return { kind: 'declined' };
-  return settleFailure(outcome);
+  if (!outcome.ok) return settleFailure(outcome);
+  // a 2xx that does not say so proves nothing
+  const data = outcome.data as { readonly offer?: { readonly state?: unknown } } | null;
+  return data?.offer?.state === 'DECLINED' ? { kind: 'declined' } : { kind: 'unconfirmed' };
 }
 
 function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): Settled {
@@ -213,6 +223,11 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
   const code = failure.kind === 'api' ? failure.code : '';
   if (code === 'FULFILLMENT_OFFER_EXPIRED') return { kind: 'expired' };
   if (code === 'FULFILLMENT_OFFER_ALREADY_ACCEPTED') return { kind: 'lost' };
+  // the booking of the job could not be confirmed: not a check on the person. When the policy cannot
+  // be read (`FULFILLMENT_POLICY_UNAVAILABLE`, a 503) nothing is decided: "not confirmed", key kept
+  if (code === 'FULFILLMENT_BOOKING_POLICY_UNAVAILABLE') {
+    return { kind: 'refused', reference: failure.correlationId, cause: 'not_bookable' };
+  }
   if (ELIGIBILITY_REFUSALS.has(code)) {
     return {
       kind: 'refused',
@@ -229,7 +244,7 @@ function settleFailure(outcome: Extract<CommandOutcome<unknown>, { ok: false }>)
   return { kind: 'failed', state, reference: failure.correlationId };
 }
 
-/** Whether the intent is finished: only "no answer" keeps the key for another try. */
+/** Whether the intent is finished: "no answer" and an unreadable answer keep the key for another try. */
 export function resolvesIntent(settled: Settled): boolean {
   return settled.kind !== 'unconfirmed';
 }

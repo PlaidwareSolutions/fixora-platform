@@ -2,7 +2,7 @@ import { createApiClient } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { loadAppointment } from './appointments';
-import { type Asked, VISIT_NOW_OPERATIONS, stateNow, visitAfter } from './visit-now';
+import { type Asked, VISIT_NOW_OPERATIONS, settledByRead, stateNow, visitAfter } from './visit-now';
 
 const OLD = '77777777-7777-4777-8777-777777777777';
 const MINE = '78787878-7878-4878-8878-787878787878';
@@ -168,6 +168,30 @@ it('a cancel whose other visits cannot be read: answered, its own read proves it
   const down = ['assignments'];
   expect(await after(holding(rows, null, down), cancel, OLD)).toMatchObject({ kind: 'cancelled' });
   expect(await after(holding(rows, null, down), cancel)).toBeUndefined();
+});
+
+describe('a stored send whose visit is closed when it is opened again', () => {
+  const opened = async (server: ReturnType<typeof holding>, asked: Asked) => {
+    const read = await loadAppointment(server.api, OLD, REQUEST);
+    if (!read.ok) throw new Error('fixture unreadable');
+    return settledByRead(server.api, asked, read.data, REQUEST);
+  };
+  it('is settled by what the reads show, for each way a visit closes', async () => {
+    expect(await opened(holding(moved, MINE), move)).toMatchObject({ kind: 'rescheduled' });
+    expect(await opened(holding(movedAgain, THEIRS), move)).toMatchObject({ kind: 'time_changed' });
+    expect(await opened(holding(moved, null), move)).toEqual({ kind: 'no_visit' });
+    for (const state of ['CANCELLED', 'NO_SHOW'])
+      expect(await opened(holding({ [OLD]: { state, at: OTHER } }, null), move)).toMatchObject({
+        kind: 'visit_changed',
+        appointment: { state },
+      });
+  });
+  it('stays open while the visit stands, in a state this app does not know, or when the job cannot be read', async () => {
+    for (const state of ['SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'SOMETHING_NEW'])
+      expect(await opened(holding({ [OLD]: { state, at: OTHER } }, OLD), move)).toBeUndefined();
+    expect(await opened(holding(moved, MINE, ['assignments']), move)).toBeUndefined();
+    expect(await opened(holding(moved, MINE, [MINE]), move)).toBeUndefined();
+  });
 });
 
 describe('the current state of a visit that was read', () => {

@@ -338,7 +338,8 @@ export function ProfileOnboarding({
         const settled = settleStep(await sendStep(api, gate.session, id, intent));
         // G-OWNER-BIND-1: a retry dropped after a renewal to someone else: nothing more is done here
         if (gate.stopped()) return;
-        if (resolvesStep(settled)) store.resolve(subjectOf(action, id), ownerId);
+        if (resolvesStep(settled))
+          store.resolve(subjectOf(action, id), ownerId, intent.idempotencyKey);
         const route = '/home';
         switch (settled.kind) {
           case 'done':

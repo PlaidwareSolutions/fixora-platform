@@ -401,6 +401,154 @@ test.describe('en route and arrival round-trip, pending until the server confirm
   });
 });
 
+/** A held answer: the route waits until it is released. */
+function held(): { readonly wait: Promise<void>; readonly release: () => void } {
+  let release: () => void = () => undefined;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    wait,
+    release: () => {
+      release();
+    },
+  };
+}
+
+test.describe('the visit is left while its send is still on its way, and opened again', () => {
+  const listed: Handler = (route) =>
+    answer(route, 200, { data: { appointments: [read('CONFIRMED', ALLOW_EN_ROUTE)] } });
+
+  /** Leaves by the page's own link, so its send goes on, and opens the visit again. */
+  async function leaveAndReopen(page: Page): Promise<void> {
+    await page.getByTestId('back-to-schedule').click();
+    await page.locator(`a[href="/schedule/${APPT}"]`).click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+  }
+
+  test('the late answer of the left page does not erase the key of the NEXT step', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    const first = held();
+    let sent = 0;
+    const seen = await mock(page, {
+      list: listed,
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: async (route) => {
+        sent += 1;
+        if (sent === 1) await first.wait;
+        return answer(route, 200, { data: { appointment: appointment('EN_ROUTE') } });
+      },
+      arrived: (route) => route.abort('failed'),
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect.poll(() => posts.length).toBe(1);
+    await leaveAndReopen(page);
+    await page.getByTestId('check').click();
+    await expect(page.locator('[data-state="en_route"]')).toBeVisible();
+    expect(posts.map((p) => p.key)).toEqual([posts[0]?.key, posts[0]?.key]);
+    await page.waitForTimeout(600); // the second half of a double tap is held back
+    await page.getByTestId('arrived').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const arrival = await storedIntents(page);
+    expect(arrival.map((i) => i.action)).toEqual(['arrived']);
+
+    const reads = () => seen.filter((s) => s === `GET /technician/appointments/${APPT}`).length;
+    const before = reads();
+    first.release();
+    await expect.poll(reads).toBeGreaterThan(before); // the left page has its answer
+    await page.waitForTimeout(500);
+    expect(await storedIntents(page)).toEqual(arrival);
+    await page.reload();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+  });
+
+  test('a refusal told after opening it again is final: the left page sends no further try', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    const first = held();
+    let sent = 0;
+    await mock(page, {
+      list: listed,
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: async (route) => {
+        sent += 1;
+        if (sent === 1) {
+          await first.wait;
+          return route.abort('failed');
+        }
+        return answer(route, 409, error('FULFILLMENT_INVALID_STATE_TRANSITION'));
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect.poll(() => posts.length).toBe(1);
+    await leaveAndReopen(page);
+    await page.getByTestId('check').click();
+    await expect(page.locator('[data-state="not_allowed"]')).toBeVisible();
+    expect(posts).toHaveLength(2);
+    expect(await storedIntents(page)).toEqual([]);
+
+    first.release();
+    await page.waitForTimeout(2_500); // longer than both waits between tries
+    expect(posts).toHaveLength(2);
+    await expect(page.locator('[data-state="not_allowed"]')).toBeVisible();
+  });
+
+  test('the send is answered on another page while "Check" reads who is signed in: nothing is sent, the visit is read again once', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const posts = recordPosts(page);
+    const owner = held();
+    let holding = false;
+    const seen = await mock(page, {
+      one: (route) => answer(route, 200, { data: read('CONFIRMED', ALLOW_EN_ROUTE) }),
+      enRoute: (route) => route.abort('failed'),
+      memberships: async (route) => {
+        if (holding) await owner.wait;
+        return membershipsOf(() => PERSON_A)(route);
+      },
+    });
+    await page.goto(`/schedule/${APPT}`);
+    await page.getByTestId('en-route').click();
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    await page.reload(); // the page holds no copy of the key but the stored one
+    await expect(page.locator('[data-state="unconfirmed"]')).toBeVisible();
+    const tries = posts.length;
+    const reads = () => seen.filter((s) => s === `GET /technician/appointments/${APPT}`).length;
+    const owners = () => seen.filter((s) => s === 'GET /me/organization-memberships').length;
+    const [readsBefore, ownersBefore] = [reads(), owners()];
+
+    holding = true;
+    await page.getByTestId('check').click();
+    await expect.poll(owners).toBeGreaterThan(ownersBefore);
+    // what the page that was left does with its answer
+    await page.evaluate((key) => {
+      localStorage.setItem(key, JSON.stringify({ version: 1, intents: [] }));
+    }, INTENTS_KEY);
+    await page.waitForTimeout(600);
+    await page.getByTestId('check').click();
+    await page.waitForTimeout(300);
+    expect(reads()).toBe(readsBefore);
+
+    holding = false;
+    owner.release();
+    await expect(page.getByTestId('en-route')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(posts).toHaveLength(tries);
+    expect(reads()).toBe(readsBefore + 1);
+  });
+});
+
 test.describe('FIX-TECH-OWNER-BIND review: the person is read again right before a stored key is sent', () => {
   test('another person at the FIRST tap: nothing is sent, the screen reads again, and the tap is not kept for them', async ({
     page,
