@@ -243,6 +243,7 @@ export function ContextView({
   onRefused = () => undefined,
   onSend,
   onOwnerChanged,
+  onAccountRefused,
 }: {
   readonly context: TechnicianContext;
   /** A start or submit the server refused as a conflict: the screen reads the state again once. */
@@ -250,6 +251,8 @@ export function ContextView({
   readonly onSend?: () => void;
   /** Review MINOR-1: the server names another person at a send: the context is read again. */
   readonly onOwnerChanged?: () => void;
+  /** A step heard that the account is refused: no company of the person is shown any more. */
+  readonly onAccountRefused?: (refusal: AccountRefusal) => void;
 }) {
   const flowProps = (contractorId: string) => ({
     // FIX-TECH-OWNER-BIND: the flow's stored step is bound to the person the server named
@@ -259,6 +262,7 @@ export function ContextView({
     },
     ...(onSend === undefined ? {} : { onSend }),
     ...(onOwnerChanged === undefined ? {} : { onOwnerChanged }),
+    ...(onAccountRefused === undefined ? {} : { onAccountRefused }),
   });
   const claimable = (context.claimable ?? []).map((entry) => (
     <ProfileOnboarding
@@ -387,6 +391,7 @@ export function TechnicianContextScreen() {
             onRefused={onRefused}
             onSend={onSend}
             onOwnerChanged={retry}
+            onAccountRefused={setAccountRefused}
           />
         </div>
       </div>

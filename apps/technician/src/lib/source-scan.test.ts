@@ -82,6 +82,9 @@ function withoutAccountRefusal(text: string): string {
   const found = text.match(block) ?? [];
   if (found.length !== 1)
     throw new Error(`expected one account refusal block, found ${String(found.length)}`);
+  // the error is the only screen it writes
+  if (found.join('').match(/\b(?:setScreen|applyRead)\(/g)?.length !== 1)
+    throw new Error('the account refusal block writes more than the error');
   // the findings screen keeps no view through a failed read, so it has none to drop
   if (
     /rereadFailed|pollFailed/.test(text) &&

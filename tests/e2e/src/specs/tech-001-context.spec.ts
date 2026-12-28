@@ -441,6 +441,28 @@ test('profile start: a claim lost to someone else reloads the state once and, wi
   await checkAccessibility();
 });
 
+test('profile start: the account refused by the step itself: no company is shown, and "Try again" reads all', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await mockContext(page, {
+    self: (route) => answer(route, 404, error('SUPPLY_TECHNICIAN_NOT_FOUND')),
+  });
+  await page.route(`${API_ORIGIN}/api/v1/contractors/*/technicians/claimable`, (route) =>
+    route.request().method() === 'GET' ? answer(route, 200, claimable(SLOT)) : route.continue(),
+  );
+  await mockSteps(page, {
+    start: (route) => answer(route, 403, error('IDENTITY_ACCOUNT_RESTRICTED')),
+  });
+  await page.goto('/home');
+  await page.getByTestId('profile-start').click();
+  await expect(page.locator('[data-state="account_restricted"]')).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('Acme Heating LLC');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('profile-start')).toBeVisible();
+});
+
 test('profile start: no answer is not final, and "Try again" sends the same key', async ({
   page,
   signInAs,

@@ -20,6 +20,7 @@ import {
   settleStep,
   subjectOf,
 } from '../lib/profile-onboarding';
+import { type AccountRefusal, isAccountRefusal } from '../lib/refusal';
 import { StateView } from './state-view';
 
 /**
@@ -279,6 +280,7 @@ export function ProfileOnboarding({
   onRefused,
   onSend,
   onOwnerChanged,
+  onAccountRefused,
   cardFor,
 }: {
   readonly initial: Exclude<Base, { kind: 'submitted' }>;
@@ -290,6 +292,8 @@ export function ProfileOnboarding({
   readonly onSend?: () => void;
   /** Review MINOR-1: the server now names someone else; the context is read again, nothing is sent. */
   readonly onOwnerChanged?: () => void;
+  /** The account is refused, by the step or the check before it: no company is shown any more. */
+  readonly onAccountRefused?: (refusal: AccountRefusal) => void;
   readonly cardFor: (technician: TechnicianResponse) => ReactNode;
 }) {
   const { api, reporter } = useServices();
@@ -309,6 +313,13 @@ export function ProfileOnboarding({
   const show = useCallback((next: Flow) => {
     if (live.current) setFlow(next);
   }, []);
+
+  const { notice } = flow;
+  useEffect(() => {
+    if (notice?.kind === 'failed' && isAccountRefusal(notice.state)) {
+      onAccountRefused?.({ state: notice.state, reference: notice.reference });
+    }
+  }, [notice, onAccountRefused]);
 
   const run = useCallback(
     async (base: Base) => {
