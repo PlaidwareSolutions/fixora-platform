@@ -230,15 +230,36 @@ describe('no tap is queued offline any more (FIX-TECH-016 Part 2, G-TECH-016-3 o
       removed: true,
     });
   });
-  it('any write of any screen deletes every Wave 4 queued tap', () => {
+  it('no other visit and no other screen erases a queued tap: it waits, unsent, for its own visit', () => {
     const storage = memoryStorage(wave4());
     const store = createActionIntentStore(storage, { now: () => 2, generateId: ids() });
+    store.get('a2', A);
+    store.get('a2', B);
     store.begin('t1', A, 'availability', { windows: [] });
-    expect(storedSubjects(storage.raw())).toEqual(['a2', 't1']);
-    expect(storage.raw()).not.toContain(KEY_A);
-    const resolved = memoryStorage(wave4());
-    createActionIntentStore(resolved, { now: () => 2 }).resolve('a2', A);
-    expect(storedSubjects(resolved.raw())).toEqual([]);
+    store.resolve('t1', A);
+    expect(store.dropQueuedTap('t1')).toBeUndefined();
+    expect(storedSubjects(storage.raw())).toEqual(['a1']);
+    expect(store.get('a1', A)).toBeUndefined();
+    expect(store.list(A)).toEqual([]);
+    expect(store.hasAny()).toBe(false);
+    expect(store.dropQueuedTap('a1')).toEqual({ action: 'en_route', removed: true });
+    expect(storedSubjects(storage.raw())).toEqual([]);
+  });
+  it('two queued taps: opening the one visit leaves the other one for its own', () => {
+    const taps = ['a1', 'a3'].map((subjectId) => ({
+      subjectId,
+      action: 'arrived',
+      idempotencyKey: KEY_A,
+      correlationId: COR_A,
+      payload: {},
+      createdAt: 1,
+      sent: false,
+    }));
+    const storage = memoryStorage(JSON.stringify({ version: 1, intents: taps }));
+    const store = createActionIntentStore(storage, { now: () => 2 });
+    expect(store.dropQueuedTap('a1')).toEqual({ action: 'arrived', removed: true });
+    expect(JSON.parse(storage.raw() ?? '')).toEqual({ version: 1, intents: [taps[1]] });
+    expect(store.dropQueuedTap('a3')).toEqual({ action: 'arrived', removed: true });
   });
   it('a Wave 4 tap made offline that WAS sent is an ordinary unresolved send of its owner (same key, same body)', () => {
     const store = createActionIntentStore(memoryStorage(wave4({ sent: true, ownerId: A })), {
