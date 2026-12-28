@@ -18,7 +18,6 @@ import {
   type LeftVisit,
   type Visit,
   type VisitsAnswer,
-  bookedVisits,
   joinVisits,
   leftVisits,
   visitsOf,
@@ -122,7 +121,7 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
           ...v,
           zone: zones.get(v.appointment.requestId)?.zone ?? v.zone,
         }));
-        const gone = leftVisits(bookedVisits(shown.current), fresh, at);
+        const gone = leftVisits(shown.current, fresh, at);
         if (gone.length > 0) setLeft((was) => [...was, ...gone]);
       }
       setView({ phase: 'ready', answer: answer.data });

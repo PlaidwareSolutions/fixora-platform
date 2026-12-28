@@ -778,6 +778,127 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     expect(asked).toBe(3);
   });
 
+  test('the connection goes after the first of three photos: it says one is attached, never "nothing was sent", and the list shows it once read again', async ({
+    page,
+    context,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const listed: string[] = [];
+    let asked = 0;
+    const counts = await mock(page, {
+      read: (route) =>
+        answer(route, 200, evidenceBody({ evidence: listed.map((id) => rowOf(id)) })),
+      request: async (route) => {
+        const id = IDS[asked] ?? E1;
+        asked += 1;
+        await answer(route, 201, { data: { ...slot().data, evidence: row({ id }) } });
+      },
+      attach: async (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-2) ?? '';
+        listed.push(id);
+        // the answer still arrives; the device has no connection for the next photo
+        if (listed.length === 1) {
+          await page.evaluate(() => {
+            Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+          });
+        }
+        await answer(route, 200, { data: { work_order: workOrder(), evidence: rowOf(id) } });
+      },
+    });
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    await page.getByTestId('evidence-kind-AFTER').check();
+    await page.getByTestId('evidence-file').setInputFiles(several);
+    await page.getByTestId('evidence-send').click();
+    const attempt = page.getByTestId('evidence-attempt');
+    await expect(attempt).toHaveAttribute('data-evidence-state', 'offline');
+    await expect(attempt).toContainText('You are offline, so this photo was not sent');
+    await expect(page.getByTestId('evidence-attached-before')).toContainText(
+      'Fixora already attached 1 photo of this sending.',
+    );
+    await expect(attempt).not.toContainText(/nothing was sent/i);
+    // the list was read again without being asked
+    await expect(page.getByTestId('evidence-item-attached')).toHaveCount(1);
+    expect(asked).toBe(1);
+    // truly no connection: the read fails, and the page says the list may be old
+    await context.setOffline(true);
+    await page.getByTestId('evidence-refresh').click();
+    await expect(page.locator('main')).toContainText(/connection|offline|Try again/i);
+    await context.setOffline(false);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(navigator, 'onLine');
+    });
+    await page.locator('main').getByRole('button', { name: 'Try again' }).first().click();
+    await expect(page.getByTestId('evidence-retry')).toBeVisible();
+    await page.getByTestId('evidence-retry').click();
+    await expect(page.getByTestId('evidence-result')).toContainText(
+      '3 photos attached. Fixora confirmed them.',
+    );
+    expect(asked).toBe(3);
+    expect(counts.puts).toBe(3);
+  });
+
+  test('six files, one without a type: both reasons are said, and each removal moves the focus on', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    await mock(page);
+    await page.goto(`/jobs/${REQUEST}/evidence`);
+    await page
+      .getByTestId('evidence-file')
+      .setInputFiles([
+        ...several,
+        { name: 'unknown', mimeType: '', buffer: photo.buffer },
+        photo,
+        { ...photo, name: 'last.jpg' },
+      ]);
+    await expect(page.getByTestId('evidence-picked-photo')).toHaveCount(4);
+    const told = page.getByTestId('evidence-result');
+    await expect(told).toContainText('This file cannot be sent');
+    await expect(told).toContainText('1 more was left out.');
+    const remove = page.getByTestId('evidence-picked-remove');
+    await remove.nth(3).click();
+    await expect(remove).toHaveCount(3);
+    await expect(remove.nth(2)).toBeFocused();
+    await remove.nth(0).click();
+    await expect(remove).toHaveCount(2);
+    await expect(remove.nth(0)).toBeFocused();
+    await remove.nth(0).click();
+    await remove.nth(0).click();
+    await expect(page.getByRole('heading', { name: 'Add a photo' })).toBeFocused();
+  });
+
+  test('while a photo is being sent the steps of the job lead nowhere; afterwards they do again', async ({
+    page,
+    signInAs,
+    checkAccessibility,
+  }) => {
+    await signInAs('homeowner');
+    let reply: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      reply = resolve;
+    });
+    await mock(page, {
+      request: async (route) => {
+        await held;
+        await answer(route, 201, slot());
+      },
+    });
+    await openAndPick(page);
+    const steps = page.getByTestId('job-steps');
+    await steps.locator('summary').click();
+    await expect(steps.getByRole('link')).toHaveCount(7);
+    await page.getByTestId('evidence-send').click();
+    await expect(page.getByTestId('evidence-attempt-state')).toBeVisible();
+    await expect(steps.getByRole('link')).toHaveCount(0);
+    await expect(page.getByTestId('job-steps-held')).toBeVisible();
+    await checkAccessibility();
+    reply();
+    await expect(page.getByTestId('evidence-result')).toBeVisible();
+    await expect(steps.getByRole('link')).toHaveCount(7);
+  });
+
   test('a chosen photo is shown before it is sent, more than four are not taken, and one can be taken off the page', async ({
     page,
     signInAs,
@@ -803,6 +924,8 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     // drawn from the page's memory, under the app's own security policy
     expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await expect(picture).toHaveAttribute('src', /^data:image\/jpeg/);
+    // a small copy, whatever the size of the photo
+    expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(240);
     // a file the browser cannot draw shows its type instead of a broken picture
     await expect(page.getByRole('img', { name: 'Chosen photo 2' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Remove photo 1' }).click();

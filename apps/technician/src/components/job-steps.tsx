@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { useJobStepsHeld } from '../lib/job-steps-hold';
 import {
   briefPath,
   completePath,
@@ -36,6 +37,7 @@ export function JobSteps({
   /** This page's step; none on the page of a scope change. */
   readonly current?: JobStep;
 }) {
+  const held = useJobStepsHeld();
   if (briefPath(requestId) === undefined) return null;
   const at = JOB_STEPS.findIndex((step) => step.id === current);
   const change = scopeChangePath(requestId);
@@ -59,11 +61,18 @@ export function JobSteps({
         </span>
       </summary>
       <nav aria-label="Steps of this job">
+        {held ? (
+          <div className="job-steps-held" data-testid="job-steps-held">
+            These pages cannot be opened from here right now.
+          </div>
+        ) : null}
         <ol>
           {JOB_STEPS.map((step, index) => (
             <li key={step.id}>
               {index === at ? (
                 <span aria-current="step">{step.name}</span>
+              ) : held ? (
+                <span data-held="true">{step.name}</span>
               ) : (
                 <Link href={step.path(requestId) ?? ''}>{step.name}</Link>
               )}
@@ -73,7 +82,11 @@ export function JobSteps({
         </ol>
         {change === undefined || at < 0 ? null : (
           <p>
-            <Link href={change}>The work changed</Link>
+            {held ? (
+              <span data-held="true">The work changed</span>
+            ) : (
+              <Link href={change}>The work changed</Link>
+            )}
             <span className="job-steps-about">Ask the homeowner to approve a change.</span>
           </p>
         )}

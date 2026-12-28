@@ -1134,6 +1134,13 @@ describe('FIX-TECH-010 evidence source scans', () => {
     expect(screen).toMatch(/const accept = limits\.allowedContentTypes\.join\(','\);/);
     // no compression or re-encoding (Technician App Specification section 18)
     expect(screen).not.toMatch(/canvas|toBlob|createImageBitmap|getUserMedia/);
+    // the small picture is a copy for the eye only: it is made elsewhere and handed to nobody
+    expect(screen).toMatch(/body: current\.file,/);
+    const preview = code(join(SRC, 'components/photo-preview.tsx'));
+    expect(preview).toMatch(/finally \{\s*bitmap\.close\(\);/);
+    expect(preview).not.toMatch(
+      /readAsDataURL|toBlob|createObjectURL|\bapi\b|fetch\(|getUserMedia/,
+    );
   });
 
   it('nothing is sent while offline; never polled; every read applies through the latest-read gate', () => {

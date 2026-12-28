@@ -8,6 +8,7 @@ import { useMountBinding, useServices } from '../lib/app-context';
 import { isRequestId } from '../lib/brief';
 import { isOnline } from '../lib/connectivity';
 import { findWorkOrder } from '../lib/findings';
+import { useHoldJobSteps } from '../lib/job-steps-hold';
 import {
   type PartBody,
   type PartIntent,
@@ -1028,6 +1029,7 @@ export function PartsBody({
   const equipment: EquipmentState =
     screen.phase === 'ready' ? screen.equipment : { kind: 'not_read' };
   const busy = outcome?.kind === 'sending' || refreshing;
+  useHoldJobSteps(busy);
   const reread = busy ? null : (
     <div className="actions">
       <button type="button" className="quiet" onClick={handlers.reload} data-testid="parts-refresh">

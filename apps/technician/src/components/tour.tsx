@@ -27,7 +27,7 @@ export const TOUR = Object.freeze([
     title: 'From Offer to Booking',
     lead: 'Accept an offer while it is open, then set the visit time.',
     points: [
-      ['clock', 'Each offer says how long it stays open. Declining is one tap.'],
+      ['clock', 'Each offer says how long it stays open. Declining is final, so you confirm it.'],
       ['calendar', 'You choose an arrival window inside the times the homeowner gave.'],
       ['history', 'Booked visits are on Schedule and Calendar, with a copy for your phone.'],
     ],

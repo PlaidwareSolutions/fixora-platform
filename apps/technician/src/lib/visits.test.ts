@@ -7,6 +7,7 @@ import {
   bookedVisits,
   entryOf,
   joinVisits,
+  MAX_LISTED_VISITS,
   leftVisits,
   stillBooked,
   tradeText,
@@ -139,6 +140,21 @@ describe('a visit that left the schedule while the page was open', () => {
       [],
     );
     expect(leftVisits(before, after, NOW)[0]?.now?.startsAt).toBe('2030-01-07T02:00:00Z');
+  });
+  it('at the length the server cuts its list, no visit is said to have left', () => {
+    const many = (count: number, from = 0) =>
+      joinVisits(
+        Array.from({ length: count }, (_, n) => appointment(`x${String(n + from)}`)),
+        [],
+      );
+    // a new earlier visit pushed the last one off the end
+    expect(leftVisits(many(MAX_LISTED_VISITS, 1), many(MAX_LISTED_VISITS), NOW)).toEqual([]);
+    expect(leftVisits(many(MAX_LISTED_VISITS), many(MAX_LISTED_VISITS - 1), NOW)).toEqual([]);
+    expect(leftVisits(many(MAX_LISTED_VISITS - 2), many(MAX_LISTED_VISITS), NOW)).toEqual([]);
+    // below it, the comparison stands
+    expect(leftVisits(many(MAX_LISTED_VISITS - 1), many(MAX_LISTED_VISITS - 2), NOW)).toHaveLength(
+      1,
+    );
   });
   it('one that is still there, or whose window is over, is not named', () => {
     expect(leftVisits(before, joinVisits([appointment('a1')], []), NOW)).toEqual([]);

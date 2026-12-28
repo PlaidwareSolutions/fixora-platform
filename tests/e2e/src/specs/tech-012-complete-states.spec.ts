@@ -279,6 +279,9 @@ test.describe('Complete work (mocked states)', () => {
     await expect(page.getByTestId('completion-result')).toContainText(
       'Work completed. Fixora confirmed it.',
     );
+    // FIX-TECH-012 D-1: a completed job leads on to My jobs only, not back into its steps
+    await page.getByTestId('job-steps').locator('summary').click();
+    await expect(page.getByTestId('job-steps').getByRole('link')).toHaveCount(0);
     const sent = completes(seen);
     expect(sent.length).toBeGreaterThanOrEqual(2);
     expect(new Set(sent.map((p) => p.key)).size).toBe(1);

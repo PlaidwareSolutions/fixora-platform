@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { NoticeItem } from '../lib/notifications';
 import { ConnectionBannerView } from './connection-banner';
-import { NoticesView } from './notifications';
+import { NoticesView, TOLD_WORDS } from './notifications';
 import { TOUR, TourView } from './tour';
 
 const item = (id: string, over: Partial<NoticeItem> = {}): NoticeItem => ({
@@ -46,6 +46,17 @@ describe('the notifications page', () => {
     expect(draw([item('a'), item('b')])).toContain('Mark all as read');
     expect(draw([item('a', { unread: false })])).toContain('All read');
   });
+  it('while older notices are not on the page, nothing is said of all of them', () => {
+    const older = { hasOlder: true };
+    const none = draw([item('a', { unread: false })], older);
+    expect(none).toContain('The ones shown here are read');
+    expect(none).not.toContain('All read');
+    const two = draw([item('a'), item('b')], older);
+    expect(two).toContain('2 unread shown here');
+    expect(two).toContain('Mark the ones shown as read');
+    expect(two).not.toMatch(/Mark all|All read/);
+    expect(TOLD_WORDS.shown).toBe('The ones shown here are marked as read.');
+  });
   it('the words of a notice are text, never markup or a link', () => {
     const html = draw([item('a', { body: '<a href="x">Open</a> https://example.test' })]);
     expect(html).toContain('&lt;a href=&quot;x&quot;&gt;');
@@ -62,7 +73,7 @@ describe('the line across the page', () => {
   it('says there is no connection, and how much waits here, with the way to it', () => {
     expect(line(false, 0)).toContain('No connection.');
     const kept = line(true, 2);
-    expect(kept).toContain('2 saved on this device, not sent to Fixora yet.');
+    expect(kept).toContain('2 saved on this device, not confirmed by Fixora yet.');
     expect(kept).toContain('href="/sync"');
     expect(line(true, 2, true)).not.toContain('href="/sync"');
   });

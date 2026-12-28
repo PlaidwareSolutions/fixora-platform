@@ -286,6 +286,7 @@ export function JobOffersScreen() {
         });
         // an earlier good answer stays on screen under a failed poll, with a notice; only a first failure is a screen
         setFailedAt(at);
+        navCounts.set({ offers: undefined }); // the menu shows no number that is not the latest
         setView((current) =>
           current.phase === 'ready'
             ? current

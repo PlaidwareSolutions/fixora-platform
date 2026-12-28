@@ -1,6 +1,6 @@
 'use client';
 
-import { classifyFailure, createCorrelation } from '@fixora/api-client';
+import { createCorrelation } from '@fixora/api-client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -43,7 +43,7 @@ export function NavCountsReader() {
       apply: ({ unread, inbox }) => {
         navCounts.set({ unread });
         if (inbox === undefined) return;
-        refused = !inbox.ok && classifyFailure(inbox.failure) === 'forbidden';
+        refused = inbox.ok && inbox.data.kind === 'refused';
         navCounts.set({ offers: inbox.ok ? openCount(inbox.data, Date.now()) : undefined });
       },
     });

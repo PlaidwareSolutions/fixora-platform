@@ -1111,6 +1111,16 @@ main dl.facts {
   font-weight: 700;
   text-decoration: none;
 }
+/* while a send is in flight the names stay and lead nowhere */
+.job-steps [data-held] {
+  color: var(--muted);
+  font-weight: 700;
+}
+.job-steps-held {
+  padding: 0.625rem 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
 /* the whole line is the way to that page */
 .job-steps :is(li, nav > p) > a::after {
   content: '';

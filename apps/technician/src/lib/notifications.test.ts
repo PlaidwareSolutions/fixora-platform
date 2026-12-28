@@ -13,6 +13,8 @@ import {
   markRead,
   markResultOf,
   noticePageOf,
+  withNewest,
+  withOlder,
   withRead,
 } from './notifications';
 
@@ -129,5 +131,30 @@ describe('the notices of the signed-in person', () => {
   it('shows as read what the server recorded, and leaves the rest', () => {
     const two = [item, { ...item, id: N2 }];
     expect(withRead(two, new Set([N2])).map((i) => i.unread)).toEqual([true, false]);
+  });
+});
+
+describe('the pages of notices put together', () => {
+  const of = (id: string, over: Partial<NoticeItem> = {}): NoticeItem => ({ ...item, id, ...over });
+  const ids = (items: readonly NoticeItem[]) => items.map((i) => i.id).join('');
+  it('a new notice never pushes one that is shown off the page', () => {
+    const shown = [of('c'), of('b'), of('a')]; // b ends the newest page of two; a came from an older one
+    const next = withNewest(shown, { items: [of('d'), of('c')], nextAfter: 'c' });
+    expect(ids(next.items)).toBe('dcba');
+    expect(next.fresh).toBe(false);
+  });
+  it('the newest words win', () => {
+    const next = withNewest([of('a')], { items: [of('a', { version: 3 })], nextAfter: null });
+    expect(next.items[0]?.version).toBe(3);
+  });
+  it('with no overlap and more behind it, the newest page starts the list again: no hidden gap', () => {
+    const next = withNewest([of('b'), of('a')], { items: [of('z'), of('y')], nextAfter: 'y' });
+    expect(ids(next.items)).toBe('zy');
+    expect(next.fresh).toBe(true);
+  });
+  it('an older page follows, and refreshes one already shown', () => {
+    const all = withOlder([of('c'), of('b')], [of('b', { version: 9 }), of('a')]);
+    expect(ids(all)).toBe('cba');
+    expect(all[1]?.version).toBe(9);
   });
 });
