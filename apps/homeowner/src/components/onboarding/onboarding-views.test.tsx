@@ -150,7 +150,7 @@ describe('the equipment step (AC-07, AC-12)', () => {
   const values = {
     systemCategory: 'plumbing',
     systemId: 's0',
-    equipmentCategory: 'furnace',
+    equipmentCategory: 'water_softener',
     model: '',
     serial: '',
   } as const;
@@ -188,6 +188,15 @@ describe('the equipment step (AC-07, AC-12)', () => {
     expect(markup).toContain('Add equipment</button>');
     expect(markup).toContain('Finish');
     expect(markup).toContain('That is too long.');
+    // the system is plumbing: only its kinds and the catch-all are offered
+    const kinds = /<select id="equipment-category">(.*?)<\/select>/.exec(markup)?.[1] ?? '';
+    expect([...kinds.matchAll(/<option value="([a-z_]+)"/g)].map((m) => m[1])).toEqual([
+      'water_softener',
+      'water_filter',
+      'sump_pump',
+      'garbage_disposal',
+      'other',
+    ]);
   });
 });
 

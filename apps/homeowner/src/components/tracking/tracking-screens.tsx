@@ -243,6 +243,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         state: '',
         outcome: 'neutral' as const,
         currentAppointmentId: undefined,
+        noAppointment: false,
       },
     } as const;
   }, `request:${requestId}`);
@@ -299,7 +300,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const appointmentId = state.data.currentAppointmentId;
   return (
     <>
-      <RequestOutcomeView outcome={state.data.outcome} stale={state.stale} onRetry={retry} />
+      <RequestOutcomeView
+        outcome={state.data.outcome}
+        noVisit={state.data.noAppointment}
+        stale={state.stale}
+        onRetry={retry}
+      />
       {isActive(state.data.outcome) ? (
         <ServiceWork requestId={requestId} tick={tick}>
           {(started) =>

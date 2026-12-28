@@ -72,6 +72,8 @@ interface Screen {
    * rows here: the browser reports and announces that problem.
    */
   readonly submit?: string;
+  /** A signed-in page of words only: it has no read that could fail. */
+  readonly readsNothing?: true;
   /** The row shows a transient state (loading, empty, refused, an outcome): it must be live (A8). */
   readonly announces?: true;
 }
@@ -166,6 +168,14 @@ const SCREENS: readonly Screen[] = [
     announces: true,
   },
   {
+    page: '/welcome',
+    state: 'the first step',
+    persona: 'owner',
+    path: () => '/welcome',
+    marker: '[data-testid="tour"][data-step="1"]',
+    readsNothing: true,
+  },
+  {
     page: '/services',
     state: 'an open case',
     persona: 'owner',
@@ -207,6 +217,20 @@ const SCREENS: readonly Screen[] = [
     persona: 'owner',
     path: (w) => `/property/equipment/${w.equipmentId}?property=${w.propertyId}`,
     marker: 'main h1',
+  },
+  {
+    page: '/property/equipment/[equipmentId]/edit',
+    state: 'model and serial number form',
+    persona: 'owner',
+    path: (w) => `/property/equipment/${w.equipmentId}/edit?property=${w.propertyId}`,
+    marker: h1('Correct model and serial number'),
+  },
+  {
+    page: '/property/address',
+    state: 'saved address in the form',
+    persona: 'owner',
+    path: (w) => `/property/address?property=${w.propertyId}`,
+    marker: h1('Change the address'),
   },
   {
     page: '/property/onboard',
@@ -382,6 +406,22 @@ const SCREENS: readonly Screen[] = [
     state: 'refused: not your home',
     persona: 'owner',
     path: () => `/property/equipment/${STRANGER}?property=${STRANGER}`,
+    marker: 'main [role="alert"][data-state]',
+    announces: true,
+  },
+  {
+    page: '/property/address',
+    state: 'refused: not your home',
+    persona: 'owner',
+    path: () => `/property/address?property=${STRANGER}`,
+    marker: 'main [role="alert"][data-state]',
+    announces: true,
+  },
+  {
+    page: '/property/equipment/[equipmentId]/edit',
+    state: 'refused: not your home',
+    persona: 'owner',
+    path: () => `/property/equipment/${STRANGER}/edit?property=${STRANGER}`,
     marker: 'main [role="alert"][data-state]',
     announces: true,
   },
@@ -635,7 +675,9 @@ test.describe('FIX-HO-020 accessibility baseline of the homeowner screens (no vi
     await failProvider();
     try {
       const paths = new Map([
-        ...SCREENS.filter((s) => s.persona !== 'none').map((s) => [s.page, s.path(w)] as const),
+        ...SCREENS.filter((s) => s.persona !== 'none' && s.readsNothing !== true).map(
+          (s) => [s.page, s.path(w)] as const,
+        ),
         ...SERVICE_PAGES.map(
           (template) =>
             [

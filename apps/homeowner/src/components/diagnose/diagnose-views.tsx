@@ -125,7 +125,7 @@ function QuestionField({
         </>
       )}
       {error ? (
-        <p id={errorId} role="alert" data-testid="field-error">
+        <p id={errorId} role="alert" data-testid="field-error" className="field-error">
           {isStatement(question) && value === 'no'
             ? 'Please read this again. You can go on when you answer Yes.'
             : 'This question needs an answer.'}
