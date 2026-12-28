@@ -960,3 +960,40 @@ test('closing with an unsaved change asks first, and leaving the page with unsen
   expect(asked).toEqual(['beforeunload']);
   await expect(page.getByTestId('asset')).toHaveCount(0);
 });
+
+test('a safety stop that answers a file already removed is still shown', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await expect(page.getByRole('heading', { name: 'Add photos or video' })).toBeVisible();
+  const request = await hold(page, '**/media/upload-requests', 'POST', false);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await request.caught;
+  await scriptSafety('deny');
+  await page.getByRole('button', { name: 'Remove Video 1' }).click();
+  request.release();
+  await expect(page.getByTestId('outcome-stop')).toBeVisible();
+});
+
+test('the case is not sent on a guess: when it cannot be read again, nothing is submitted', async ({
+  page,
+  signInAs,
+}) => {
+  const { caseId } = await ready(signInAs);
+  const seen = watch(page);
+  await page.goto(`/diagnose/capture?case=${caseId}`);
+  await page.getByLabel('Choose photos or video').setInputFiles(file());
+  await uploadNow(page);
+  await expect(received(page)).toHaveCount(1);
+  await page.route(`**/diagnostics/${caseId}`, (route) => route.abort('failed'));
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  expect(submits(seen)).toBe(0);
+  await page.unroute(`**/diagnostics/${caseId}`);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('button', { name: 'Send my case' }).click();
+  await expect(page.getByTestId('capture-sent')).toBeVisible();
+});

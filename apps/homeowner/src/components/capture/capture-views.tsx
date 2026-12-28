@@ -527,8 +527,8 @@ export function CaptureView({
             <>
               <p className="help" data-testid="ready-note">
                 Files marked &quot;Ready to send&quot; are only on this page, and are lost if you
-                close or reload it. Open one to look at it, edit it or remove it. They go to Fixora
-                when you send your case, or now if you prefer.
+                leave, close or reload it. Open one to look at it, edit it or remove it. They go to
+                Fixora when you send your case, or now if you prefer.
               </p>
               <button type="button" className="secondary" onClick={onUploadNow} disabled={sending}>
                 Upload now

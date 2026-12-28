@@ -221,10 +221,10 @@ export function FileWindow({
   const take = (next: Blob): void => {
     const refused = onChange(next);
     setProblem(refused);
+    setSaved(refused === undefined);
     if (refused !== undefined) return;
     setEdit(NO_EDIT);
     setLeaving(false);
-    setSaved(true);
   };
   const type = outputType(blob.type, accept.split(','));
   const canEdit =
@@ -339,6 +339,7 @@ export function FileWindow({
           <input
             id="replace-file"
             type="file"
+            disabled={saving}
             accept={accept}
             onChange={(event) => {
               const next = event.currentTarget.files?.[0];

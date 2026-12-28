@@ -430,6 +430,20 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     );
   };
 
+  /** What a refusal means for the whole page, whatever became of the file it was about. */
+  const heed = async (reason: FailureReason): Promise<void> => {
+    if (reason === 'consent_required') await refreshConsents();
+    if (reason === 'safety_denied') {
+      // the server refused the link on a deny: the server's own wording, no way on
+      setSafety(
+        outcomeView(
+          { safety_check: { outcome: 'deny', allows_result: false, reason_codes: [] } },
+          questions.outcome_notices,
+        ),
+      );
+    }
+  };
+
   const upload = async (item: Item): Promise<boolean> => {
     patch(item.id, { reason: undefined, retryable: false, progress: 0 });
     const run = item.handle.run();
@@ -441,7 +455,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       if (result.ok) {
         keep([item]);
         await refreshCase();
-      }
+      } else await heed(result.reason);
       return false;
     }
     if (result.ok) {
@@ -454,16 +468,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       reason: result.reason,
       retryable: result.retryable,
     });
-    if (result.reason === 'consent_required') await refreshConsents();
-    if (result.reason === 'safety_denied') {
-      // the server refused the link on a deny: the server's own wording, no way on
-      setSafety(
-        outcomeView(
-          { safety_check: { outcome: 'deny', allows_result: false, reason_codes: [] } },
-          questions.outcome_notices,
-        ),
-      );
-    }
+    await heed(result.reason);
     return false;
   };
 
@@ -706,11 +711,22 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       // the version of the case now, because every confirmed asset moved it
       const fresh = await refreshCase();
       if (!alive()) return;
+      if (fresh === undefined) {
+        // what the case holds could not be read, so it is not sent on a guess
+        setProblem({
+          state: 'unavailable',
+          failure: undefined,
+          retry: () => {
+            setProblem(undefined);
+          },
+        });
+        return;
+      }
       // the server has the last word on what the case holds: nothing removed goes out unseen
       const late = itemsRef.current.filter(
         (item) =>
           item.state === 'REMOVED' &&
-          fresh?.media.some((asset) => asset.verified && asset.asset_id === item.removedAsset),
+          fresh.media.some((asset) => asset.verified && asset.asset_id === item.removedAsset),
       );
       if (late.length > 0) {
         keep(late);
@@ -718,7 +734,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       }
       // a file that came in at the last moment is not left behind: the person sends again
       if (itemsRef.current.some((item) => item.state === 'SELECTED_OR_CAPTURED')) return;
-      const outcome = await flow.submit(caseId, (fresh ?? current).version);
+      // a case that became empty meanwhile needs its own confirmation first
+      if (!emptyConfirmed && !fresh.media.some((asset) => asset.verified)) return;
+      const outcome = await flow.submit(caseId, fresh.version);
       if (!alive()) return;
       if (!outcome.ok) {
         if (outcome.state === 'conflict') await refreshCase();
@@ -746,11 +764,11 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         (item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED',
       );
       for (const item of stopped) {
+        // they stay known as removed, so one that arrived all the same is shown before a later send
+        item.removedAsset = item.handle.assetId;
         item.handle.cancel();
         patch(item.id, { state: 'REMOVED' });
       }
-      itemsRef.current = itemsRef.current.filter((item) => !stopped.includes(item));
-      setItems(itemsRef.current);
       await Promise.all(stopped.map((item) => item.handle.discard()));
       const outcome = await flow.withdrawConsent('media_capture');
       if (!alive()) return;
