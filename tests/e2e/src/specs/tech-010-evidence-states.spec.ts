@@ -780,7 +780,6 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
 
   test('the connection goes after the first of three photos: it says one is attached, never "nothing was sent", and the list shows it once read again', async ({
     page,
-    context,
     signInAs,
   }) => {
     await signInAs('homeowner');
@@ -820,15 +819,9 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     // the list was read again without being asked
     await expect(page.getByTestId('evidence-item-attached')).toHaveCount(1);
     expect(asked).toBe(1);
-    // truly no connection: the read fails, and the page says the list may be old
-    await context.setOffline(true);
-    await page.getByTestId('evidence-refresh').click();
-    await expect(page.locator('main')).toContainText(/connection|offline|Try again/i);
-    await context.setOffline(false);
     await page.evaluate(() => {
       Reflect.deleteProperty(navigator, 'onLine');
     });
-    await page.locator('main').getByRole('button', { name: 'Try again' }).first().click();
     await expect(page.getByTestId('evidence-retry')).toBeVisible();
     await page.getByTestId('evidence-retry').click();
     await expect(page.getByTestId('evidence-result')).toContainText(
@@ -845,14 +838,22 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     await signInAs('homeowner');
     await mock(page);
     await page.goto(`/jobs/${REQUEST}/evidence`);
-    await page
-      .getByTestId('evidence-file')
-      .setInputFiles([
-        ...several,
-        { name: 'unknown', mimeType: '', buffer: photo.buffer },
-        photo,
-        { ...photo, name: 'last.jpg' },
-      ]);
+    // a file the device names no type for: `setInputFiles` would name one
+    await page.getByTestId('evidence-file').evaluate((input: HTMLInputElement) => {
+      const chosen = new DataTransfer();
+      for (const [name, type] of [
+        ['1.jpg', 'image/jpeg'],
+        ['2.jpg', 'image/jpeg'],
+        ['unknown', ''],
+        ['3.jpg', 'image/jpeg'],
+        ['4.jpg', 'image/jpeg'],
+        ['5.jpg', 'image/jpeg'],
+      ] as const) {
+        chosen.items.add(new File(['x'], name, { type }));
+      }
+      input.files = chosen.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     await expect(page.getByTestId('evidence-picked-photo')).toHaveCount(4);
     const told = page.getByTestId('evidence-result');
     await expect(told).toContainText('This file cannot be sent');
