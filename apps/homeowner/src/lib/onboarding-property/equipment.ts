@@ -2,6 +2,7 @@ import type {
   AddEquipmentRequest,
   AddPropertySystemRequest,
   IdentifyEquipmentRequest,
+  PropertyTwinResponse,
 } from '@fixora/api-client';
 
 /**
@@ -85,6 +86,27 @@ export const EQUIPMENT_SYSTEM: Readonly<Record<EquipmentCategory, SystemCategory
   clothes_dryer: 'appliances',
   other: 'other',
 });
+
+/**
+ * The system's category as the server's rule reads it: its current `category` fact (a correction),
+ * else the category first recorded. The home read sends only current facts; a superseded one is
+ * skipped all the same.
+ */
+export function currentSystemCategory(
+  twin: Pick<PropertyTwinResponse, 'systems' | 'facts'>,
+  systemId: string,
+): string {
+  const system = twin.systems.find((item) => item.system_id === systemId);
+  if (system === undefined) return '';
+  const fact = twin.facts.find(
+    (item) =>
+      item.status !== 'SUPERSEDED' &&
+      item.attribute === 'category' &&
+      item.subject.type === 'system' &&
+      item.subject.system_id === systemId,
+  );
+  return typeof fact?.value === 'string' ? fact.value : system.category_key;
+}
 
 /**
  * The kinds of equipment that fit a system, in the order of the labels. Never empty: `other` fits

@@ -8,6 +8,7 @@ import {
   SYSTEM_CATEGORIES,
   SYSTEM_LABELS,
   type SystemCategory,
+  currentSystemCategory,
   equipmentFor,
   equipmentLabel,
   systemLabel,
@@ -49,8 +50,7 @@ export function EquipmentStepView({
   readonly equipmentNotice?: ReactNode;
 }) {
   const added = twin.systems.length > 0 || twin.equipment.length > 0;
-  const systemKey =
-    twin.systems.find((system) => system.system_id === values.systemId)?.category_key ?? '';
+  const systemKey = currentSystemCategory(twin, values.systemId);
   return (
     <>
       <h1>{later ? 'Add equipment' : 'Tell us about your equipment'}</h1>
@@ -64,7 +64,9 @@ export function EquipmentStepView({
           <h2 id="added-heading">Added so far</h2>
           <ul data-testid="added-list" className="plain-rows">
             {twin.systems.map((system) => (
-              <li key={system.system_id}>System: {systemLabel(system.category_key)}</li>
+              <li key={system.system_id}>
+                System: {systemLabel(currentSystemCategory(twin, system.system_id))}
+              </li>
             ))}
             {twin.equipment.map((item) => (
               <li key={item.equipment_id}>Equipment: {equipmentLabel(item.category_key)}</li>
@@ -124,7 +126,7 @@ export function EquipmentStepView({
               >
                 {twin.systems.map((system) => (
                   <option key={system.system_id} value={system.system_id}>
-                    {systemLabel(system.category_key)}
+                    {systemLabel(currentSystemCategory(twin, system.system_id))}
                   </option>
                 ))}
               </select>

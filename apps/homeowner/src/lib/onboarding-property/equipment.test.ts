@@ -6,6 +6,7 @@ import {
   EQUIPMENT_CATEGORIES,
   EQUIPMENT_SYSTEM,
   SYSTEM_CATEGORIES,
+  currentSystemCategory,
   equipmentFor,
   equipmentLabel,
   equipmentPayload,
@@ -64,17 +65,88 @@ const domain = (path: string): string =>
   );
 
 describe('the equipment that fits a system', () => {
-  it('is exactly the server list (a change there fails here)', () => {
-    const entries = [
-      ...domain('value-objects/categories.ts').matchAll(
-        /^ {2}entry\('([a-z_]+)', '([a-z_]+)'\),$/gm,
-      ),
-    ].map((match) => [match[1], match[2]]);
-    expect(entries).toHaveLength(24);
-    expect(Object.entries(EQUIPMENT_SYSTEM)).toEqual(entries);
-    expect(domain('state-machines/operation-support.ts')).toContain(
-      "if (equipmentCategory === 'other') return;",
+  /** The text of one exported function of the domain, comments out and white space single. */
+  const ruleOf = (name: string): string => {
+    const found = new RegExp(`^export function ${name}\\([\\s\\S]*?^\\}$`, 'm').exec(
+      domain('state-machines/operation-support.ts'),
     );
+    if (found === null) throw new Error(`${name} not found`);
+    return found[0]
+      .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  it('is exactly the server list (a change there fails here)', () => {
+    const source = domain('value-objects/categories.ts');
+    const list =
+      /export const EQUIPMENT_CATEGORIES\b[^=]*= Object\.freeze\(\[([\s\S]*?)\n\]\);/.exec(
+        source,
+      )?.[1];
+    if (list === undefined) throw new Error('EQUIPMENT_CATEGORIES not found');
+    const entries = [...list.matchAll(/\bentry\(\s*'([a-z0-9_]+)',\s*'([a-z0-9_]+)',?\s*\)/g)].map(
+      (match) => [match[1], match[2]],
+    );
+    // nothing in the list is left unread: every call is parsed, and only parsed calls are in it
+    expect(entries).toHaveLength((source.match(/\bentry\(/g) ?? []).length);
+    expect(
+      list
+        .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+        .replace(/\bentry\(\s*'[a-z0-9_]+',\s*'[a-z0-9_]+',?\s*\)/g, '')
+        .replace(/[\s,]/g, ''),
+    ).toBe('');
+    expect(Object.entries(EQUIPMENT_SYSTEM)).toEqual(entries);
+  });
+
+  it('follows the whole server rule: one exception, and the current category of the system', () => {
+    expect(ruleOf('assertEquipmentCategoryFits')).toBe(
+      'export function assertEquipmentCategoryFits( aggregate: PropertyAggregate, systemId: string, equipmentCategory: string, ): void { ' +
+        "if (equipmentCategory === 'other') return; " +
+        'const entry = EQUIPMENT_CATEGORIES.find((item) => item.key === equipmentCategory); ' +
+        'if (entry?.systemCategory !== systemCategoryOf(aggregate, systemId)) { ' +
+        'throw new AppError(HOME_EQUIPMENT_CATEGORY_MISMATCH); } }',
+    );
+    expect(ruleOf('systemCategoryOf')).toBe(
+      'export function systemCategoryOf(aggregate: PropertyAggregate, systemId: string): string { ' +
+        'const system = aggregate.systems.find((item) => item.id === systemId); ' +
+        'if (system === undefined) throw new AppError(HOME_SUBJECT_NOT_FOUND); ' +
+        "const fact = currentFact(aggregate, { type: 'system', systemId }, CATEGORY_ATTRIBUTE); " +
+        "return typeof fact?.value === 'string' ? fact.value : system.categoryKey; }",
+    );
+  });
+
+  it('reads the category of a system from its current fact, else as first recorded', () => {
+    type Twin = Parameters<typeof currentSystemCategory>[0];
+    const fact = (over: object) =>
+      ({
+        attribute: 'category',
+        value: 'electrical',
+        status: 'REPORTED',
+        subject: { type: 'system', system_id: 's1', equipment_id: null },
+        ...over,
+      }) as Twin['facts'][number];
+    const of = (...facts: Twin['facts'][number][]) =>
+      currentSystemCategory(
+        {
+          systems: [
+            { system_id: 's1', category_key: 'plumbing', created_at: '2026-01-01T00:00:00Z' },
+          ],
+          facts,
+        },
+        's1',
+      );
+    expect(of()).toBe('plumbing');
+    expect(of(fact({}))).toBe('electrical');
+    expect(of(fact({ status: 'DISPUTED' }))).toBe('electrical');
+    expect(of(fact({ status: 'SUPERSEDED' }))).toBe('plumbing');
+    expect(of(fact({ value: null }))).toBe('plumbing');
+    expect(of(fact({ attribute: 'note' }))).toBe('plumbing');
+    for (const subject of [
+      { type: 'system', system_id: 's2', equipment_id: null },
+      { type: 'equipment', system_id: null, equipment_id: 's1' },
+    ])
+      expect(of(fact({ subject }))).toBe('plumbing');
+    expect(currentSystemCategory({ systems: [], facts: [] }, 's1')).toBe('');
   });
 
   it('offers only what fits, and never nothing', () => {

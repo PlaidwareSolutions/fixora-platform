@@ -269,6 +269,33 @@ test('an assigned request says no visit time is set, links to the calendar, and 
   await expect(none).toHaveCount(0);
 });
 
+test('an assigned request whose visit cannot be read never says that no visit time is set', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  // a malformed id is served on purpose below
+  servesMalformedOnPurpose();
+  // the server names a visit and then refuses to show it
+  const stub = await install(page, { requestState: 'ASSIGNED', appointments: {} });
+  await open(page);
+  await expect(page.getByTestId('request-title')).toHaveText('A technician is assigned');
+  await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+  await expect(page.getByTestId('request-no-visit')).toHaveCount(0);
+  expect(await text(page)).not.toMatch(/no visit time/i);
+  // nor does an id this app cannot read
+  stub.current = 'not-an-id';
+  await page.reload();
+  await expect(page.getByTestId('request-title')).toHaveText('A technician is assigned');
+  await expect(page.getByTestId('request-no-visit')).toHaveCount(0);
+  stub.current = APPT;
+  // read again once the server answers, the visit is there
+  stub.appointments[APPT] = appointment();
+  await page.reload();
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
+  await expect(page.getByTestId('request-no-visit')).toHaveCount(0);
+});
+
 test('the appointment shows the server window and survives a reload; hostile fields never reach the page; no technician card, ETA or position', async ({
   page,
   signInAs,

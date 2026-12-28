@@ -16,6 +16,8 @@ export interface RequestView {
    * none or names it malformed.
    */
   readonly currentAppointmentId: string | undefined;
+  /** True only when the server says outright that there is none (`null`): never for a missing or malformed value. */
+  readonly noAppointment: boolean;
 }
 
 const OUTCOMES: Readonly<Record<string, Outcome>> = Object.freeze({
@@ -59,5 +61,6 @@ export function readRequest(raw: unknown): RequestView | undefined {
     state,
     outcome: outcomeOf(state),
     currentAppointmentId: typeof current === 'string' && UUID.test(current) ? current : undefined,
+    noAppointment: current === null,
   });
 }

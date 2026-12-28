@@ -31,7 +31,7 @@ One screen grows: `/diagnose/request` (moved from `components/booking` to `compo
 | --------------------------------- | -------------------------- | ------------------------------------------------------------------ |
 | CREATED, MATCHING, OFFERING       | matching                   | Looking for a technician (polled)                                  |
 | MANUAL_DISPATCH                   | manual                     | A person is looking at your request (honest manual dispatch; polled, it becomes assigned) |
-| ASSIGNED                          | assigned                   | A technician is assigned; with no current visit: no visit time is set for this request yet, and a link to the calendar |
+| ASSIGNED                          | assigned                   | A technician is assigned; when the server says there is no current visit (an explicit `null`): no visit time is set for this request yet, and a link to the calendar |
 | SCHEDULED                         | scheduled                  | Your appointment is scheduled                                      |
 | UNFULFILLED / CANCELLED / unknown | none / cancelled / neutral | as FIX-HO-008                                                      |
 

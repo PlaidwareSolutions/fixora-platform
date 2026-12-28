@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import {
+  currentSystemCategory,
   equipmentPayload,
   fittingEquipment,
   identifierError,
@@ -95,7 +96,7 @@ export function EquipmentFlow() {
     : (twin.systems[twin.systems.length - 1]?.system_id ?? '');
   // the server refuses a kind that does not belong to the system: hold one that fits at all times
   const equipmentCategory = fittingEquipment(
-    twin.systems.find((system) => system.system_id === systemId)?.category_key ?? '',
+    currentSystemCategory(twin, systemId),
     values.equipmentCategory,
   );
   const errors = {

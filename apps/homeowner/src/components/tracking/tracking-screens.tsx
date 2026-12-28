@@ -243,6 +243,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         state: '',
         outcome: 'neutral' as const,
         currentAppointmentId: undefined,
+        noAppointment: false,
       },
     } as const;
   }, `request:${requestId}`);
@@ -301,7 +302,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
     <>
       <RequestOutcomeView
         outcome={state.data.outcome}
-        noVisit={appointmentId === undefined}
+        noVisit={state.data.noAppointment}
         stale={state.stale}
         onRetry={retry}
       />

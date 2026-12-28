@@ -356,7 +356,7 @@ export function RequestOutcomeView({
   notice,
 }: {
   readonly outcome: Outcome;
-  /** The server names no current visit of the request; a visit it names is shown by the page. */
+  /** The server says outright that the request has no current visit; a visit it names is shown by the page. */
   readonly noVisit?: boolean;
   readonly stale: boolean;
   readonly onRetry: () => void;
@@ -372,10 +372,7 @@ export function RequestOutcomeView({
         <p data-testid="request-text">{copy.text}</p>
         {outcome === 'assigned' && noVisit ? (
           <div data-testid="request-no-visit">
-            <p>
-              No visit time is set for this request yet. Once it is, you will see it here and in
-              your calendar.
-            </p>
+            <p>No visit time is set for this request yet. Once it is, you will see it here.</p>
             <p>
               <Link href={ROUTES.calendar}>Open your calendar</Link>
             </p>

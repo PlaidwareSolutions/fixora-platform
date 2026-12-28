@@ -155,6 +155,47 @@ test('equipment: only what fits the chosen system is offered, and what is chosen
   await expect(added).toContainText('Equipment: Furnace');
 });
 
+test('equipment: a system whose category was corrected offers what fits the corrected one', async ({
+  page,
+  signInAs,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  const { version } = data<{ version: number }>(
+    await api(owner, 'POST', `/properties/${propertyId}/systems`, {
+      expected_version: 1,
+      category_key: 'plumbing',
+    }),
+    201,
+    'addPropertySystem',
+  );
+  const { facts } = data<{
+    facts: { fact_id: string; attribute: string; subject: { type: string } }[];
+  }>(await api(owner, 'GET', `/properties/${propertyId}/twin`), 200, 'getPropertyTwin');
+  const category = facts.find((f) => f.attribute === 'category' && f.subject.type === 'system');
+  data(
+    await api(
+      owner,
+      'POST',
+      `/properties/${propertyId}/facts/${category?.fact_id ?? ''}/supersede`,
+      { expected_version: version, value: 'electrical' },
+    ),
+    201,
+    'supersedePropertyFact',
+  );
+  await page.goto(`/property/onboard/equipment?property=${propertyId}&back=list`);
+  await expect(page.getByLabel('System', { exact: true }).locator('option')).toHaveText([
+    'Electrical',
+  ]);
+  await expect(page.getByLabel('Type of equipment').locator('option')).toHaveText([
+    'Electrical panel',
+    'Generator',
+    'Other',
+  ]);
+  await page.getByRole('button', { name: 'Add equipment' }).click();
+  await expect(page.getByTestId('added-list')).toContainText('Equipment: Electrical panel');
+});
+
 test('equipment: another item from the list, then its numbers are corrected one by one', async ({
   page,
   signInAs,
