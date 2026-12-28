@@ -1,5 +1,6 @@
 'use client';
 
+import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -100,6 +101,7 @@ export function Decision<T>({
   onReview,
   send,
   done,
+  readBack = false,
   children,
 }: {
   readonly context: DecisionContext;
@@ -115,6 +117,11 @@ export function Decision<T>({
   readonly send: () => Promise<CredentialResult<T>>;
   /** What the page says once it is done; the page reads its record again. */
   readonly done: (data: T) => string;
+  /**
+   * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
+   * done, and an answer that did not arrive reads the page again.
+   */
+  readonly readBack?: boolean;
   readonly children?: ReactNode;
 }) {
   const action = useAction<CredentialRefusal>(reports);
@@ -131,9 +138,16 @@ export function Decision<T>({
         context.onNotice(undefined);
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onDone(`${done(data)}${applied(replayed)}`);
+            const said = done(data);
+            context.onDone(
+              replayed && readBack ? CARRIED_OUT_BEFORE : `${said}${applied(replayed)}`,
+            );
           },
-          onRefusal,
+          onRefusal: (refusal) => {
+            onRefusal(refusal);
+            const unread = refusal.effect === 'keep' && refusal.earlierUnknown === true;
+            if (readBack && (refusal.effect === 'retry' || unread)) context.onRefetch();
+          },
         });
       }}
     >
