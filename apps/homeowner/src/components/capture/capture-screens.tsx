@@ -54,7 +54,6 @@ import {
   PeopleView,
   SentResult,
   UnavailableView,
-  WordingMarker,
   refusalText,
 } from './capture-views';
 import { CaseState } from '../diagnose/case-state';
@@ -868,7 +867,6 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       submitted: false,
     });
 
-  const wording = <WordingMarker status={requirements.release_status} />;
   const notice = (
     <section className="card form-page" data-testid="safety-notice" data-outcome={safety.outcome}>
       <h2>Please read this</h2>
@@ -877,30 +875,21 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   );
 
   if (step === 'unavailable' || limits === null) {
-    return (
-      <>
-        {wording}
-        <UnavailableView />
-      </>
-    );
+    return <UnavailableView />;
   }
   if (declined && step === 'consent') {
     return (
-      <>
-        {wording}
-        <DeclinedView
-          notice={requirements.declined_notice}
-          onChange={() => {
-            setDeclined(false);
-          }}
-        />
-      </>
+      <DeclinedView
+        notice={requirements.declined_notice}
+        onChange={() => {
+          setDeclined(false);
+        }}
+      />
     );
   }
   if (step === 'consent') {
     return (
       <>
-        {wording}
         {notice}
         <ConsentView
           requirements={requirements}
@@ -918,7 +907,6 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   if (step === 'people') {
     return (
       <>
-        {wording}
         {notice}
         <PeopleView
           text={requirements.people_in_frame.text}
@@ -932,7 +920,6 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   }
   return (
     <>
-      {wording}
       {notice}
       <CaptureView
         requirements={requirements}

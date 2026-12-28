@@ -6,11 +6,11 @@ import type { HoldRaise, PaymentState, PaymentView } from './read';
  * The plain-words payment status (FIX-HO-013 D-4, D-5, D-10, D-11; OD-W6-19 option A): a total copy
  * table from the server's payment state, what the page offers, and when it asks again. Every word
  * comes from the server's state or its amounts: nothing here infers a payment from the browser, and
- * no time or outcome is promised. Every sentence is a placeholder marked not for release (OD-W6-12).
+ * no time or outcome is promised. Every sentence is a draft (OD-W6-12).
  */
 
-/** OD-W6-12: counsel has not answered; every payment sentence is marked with this. */
-export const NOT_FOR_RELEASE = 'Placeholder payment wording, not for release (OD-W6-12).';
+/** OD-W6-12: counsel has not answered; the payment page ends with this and "(Placeholder)". */
+export const BEING_PREPARED = 'The final wording of this page is being prepared.';
 
 /**
  * OD-W6-12 placeholder (fails closed): the payment wording is shown in Development and Staging only;

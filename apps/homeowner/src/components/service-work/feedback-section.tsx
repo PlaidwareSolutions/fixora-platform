@@ -19,7 +19,7 @@ import {
 } from '../../lib/service-work/feedback';
 import { useServiceFunnel } from '../../lib/telemetry/service-funnel';
 import { StateView } from '../state-view';
-import { TestMark } from '../test-mark';
+import { Placeholder } from '../placeholder';
 
 /**
  * The private feedback section of the completion page (FIX-HO-014 Part 4, plan P4-9). It reads the
@@ -83,7 +83,6 @@ export function FeedbackView({
   return (
     <section data-testid="completion-feedback" aria-labelledby={FEEDBACK_IDS.heading}>
       <h2 id={FEEDBACK_IDS.heading}>{FEEDBACK_WORDS.heading}</h2>
-      <TestMark testId="completion-feedback-placeholder">{FEEDBACK_WORDS.notForRelease}</TestMark>
       <div aria-live="polite" data-testid="completion-feedback-region">
         {words === undefined ? null : (
           <p
@@ -108,7 +107,10 @@ export function FeedbackView({
             if (!busy) onSend();
           }}
         >
-          <p>{FEEDBACK_WORDS.explain}</p>
+          <p>
+            {FEEDBACK_WORDS.explain}{' '}
+            <Placeholder status="not-for-release" testId="completion-feedback-placeholder" />
+          </p>
           {FEEDBACK_QUESTIONS.map((q) => (
             <fieldset key={q.key} data-testid={`completion-feedback-${q.key}`}>
               <legend>{q.question}</legend>

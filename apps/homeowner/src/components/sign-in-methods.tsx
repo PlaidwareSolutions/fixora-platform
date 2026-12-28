@@ -86,7 +86,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             required
           />
           <p className="help" id={`${idPrefix}-fixture-help`}>
-            This is a test version of Fixora. Paste the token of a test person here.
+            Paste your test sign-in token.
           </p>
           <button type="submit" disabled={busy}>
             Sign in

@@ -6,24 +6,13 @@ import type { OutcomeView } from '../../lib/diagnose/outcome';
 import type { PickerItem } from '../../lib/property-dashboard/views';
 import { ROUTES } from '../../lib/routes';
 import { StepsBar } from '../steps-bar';
-import { TestMark } from '../test-mark';
 
 /**
  * Presentational views of the diagnostic intake (FIX-HO-004). They hold no state and call nothing;
  * the glue passes values and handlers. Every question, prompt and outcome sentence is the server's
- * (`GetIntakeQuestions`); the words here are labels of controls. A set the server marks
- * `NOT_FOR_RELEASE` carries a visible marker (OD-W2-03, OD-W2-04, OD-W2-07).
+ * (`GetIntakeQuestions`); the words here are labels of controls. A text that is
+ * not final yet says so itself (OD-W2-03, OD-W2-04, OD-W2-07); nothing is added beside it.
  */
-
-export function PlaceholderMarker({ status }: { readonly status: string }) {
-  if (status !== 'NOT_FOR_RELEASE') return null;
-  return (
-    <TestMark>
-      The questions and sentences on this page are placeholders and are not for release. The real
-      content is decided by Fixora and its counsel.
-    </TestMark>
-  );
-}
 
 export function StartView({
   items,

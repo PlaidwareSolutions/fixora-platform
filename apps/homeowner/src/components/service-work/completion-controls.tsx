@@ -13,7 +13,7 @@ import {
   statementLength,
 } from '../../lib/service-work/completion-actions';
 import { ROUTES } from '../../lib/routes';
-import { TestMark } from '../test-mark';
+import { Placeholder } from '../placeholder';
 
 /**
  * The completion page's two controls (FIX-HO-014 H-6, H-8). Each is offered only when the server's
@@ -86,7 +86,7 @@ export function SignoffSection({
       ) : (
         <h2 id="completion-signoff-heading">{SIGNOFF_WORDS.heading}</h2>
       )}
-      <p data-testid="completion-signoff-interim" role="note">
+      <p role="note" data-status="not-for-release" data-testid="completion-signoff-interim">
         {SIGNOFF_INTERIM_LABEL}
       </p>
       <blockquote data-testid="completion-signoff-statement">
@@ -269,10 +269,12 @@ export function ProblemSection(props: ProblemSectionProps) {
       ) : (
         <h2 id="completion-problem-heading">{PROBLEM_WORDS.heading}</h2>
       )}
-      <TestMark testId="completion-problem-placeholder">{PROBLEM_WORDS.notForRelease}</TestMark>
       {stage === 'closed' ? (
         <>
-          <p>{PROBLEM_WORDS.explain}</p>
+          <p>
+            {PROBLEM_WORDS.explain}{' '}
+            <Placeholder status="not-for-release" testId="completion-problem-placeholder" />
+          </p>
           <p>
             <button
               type="button"
@@ -289,7 +291,10 @@ export function ProblemSection(props: ProblemSectionProps) {
       {stage === 'form' ? <ProblemForm {...props} /> : null}
       {stage === 'confirm' ? (
         <div data-testid="completion-problem-confirm">
-          <p>{PROBLEM_WORDS.confirmText}</p>
+          <p>
+            {PROBLEM_WORDS.confirmText}{' '}
+            <Placeholder status="not-for-release" testId="completion-problem-placeholder" />
+          </p>
           <blockquote data-testid="completion-problem-confirm-text">
             <p className="scope-words">{draft}</p>
           </blockquote>

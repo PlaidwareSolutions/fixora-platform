@@ -50,7 +50,7 @@ no next page, so the page says when older ones may be missing.
 
 Where `GET /me` sends the person is `src/lib/onboarding.ts` (server data only). The terms step is
 the interim rule of plan D13 (shown while the person belongs to no household) until change request
-HO1-F1 puts the terms state on `GET /me`; the version token `placeholder-0-not-for-release` can
+HO1-F1 puts the terms state on `GET /me`; the version token `placeholder-1-not-for-release` can
 never be mistaken for a released version (OD-ID-001-01 stays open).
 
 Every async surface renders loading, success, a recoverable error with retry, or a terminal error,

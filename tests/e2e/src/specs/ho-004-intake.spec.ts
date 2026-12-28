@@ -77,8 +77,8 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page).toHaveURL(/\/diagnose\/intake\?case=[0-9a-f-]{36}$/);
 
-  // the server's placeholder questions, marked not for release
-  await expect(page.getByTestId('not-for-release')).toBeVisible();
+  // the server's placeholder questions say so themselves; the app adds no second mark
+  await expect(page.getByTestId('not-for-release')).toHaveCount(0);
   await expect(page.getByText(/placeholder question 1, describe the issue/i)).toBeVisible();
   await checkAccessibility();
   await answerIntake(page);
