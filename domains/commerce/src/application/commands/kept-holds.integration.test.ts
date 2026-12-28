@@ -1274,7 +1274,10 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
 
     test('one person reads it, another confirms: a new card is held and charged', async () => {
       const { of, operationId } = await endedAndReported();
+      const reported = async () => (await view(of.paymentId)).reported_charge;
+      expect(await reported()).toEqual({ operation_id: operationId, read_by_user_id: null });
       const readId = await gone(of, operationId);
+      expect(await reported()).toEqual({ operation_id: operationId, read_by_user_id: STAFF });
       const same = await refused(of.paymentId, () =>
         reconcile(of.paymentId, operationId, 'CONFIRM', STAFF, readId),
       );
@@ -1282,6 +1285,7 @@ describe('FIX-COM-005 box 4: a payment that no command could move has a way out'
       await reconcile(of.paymentId, operationId, 'CONFIRM', OTHER_STAFF, readId);
       expect(await stateOf(of.paymentId)).toBe('AUTH_FAILED');
       expect(await itemsOf(of.paymentId)).toEqual([]);
+      expect(await reported()).toBeNull();
       expect(await audited(of.paymentId, 'payment.reconcile.false-charge')).toMatchObject([
         { after_summary: { read_by_user_id: STAFF, confirmed_by_user_id: OTHER_STAFF } },
       ]);

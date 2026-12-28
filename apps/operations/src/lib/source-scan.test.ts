@@ -246,6 +246,11 @@ describe('source scans', () => {
       'retryDeclinedRefund',
       'retryFailedPayout',
       'withdrawUnsentRefund',
+      'getKeptHoldOptions',
+      'freeKeptHold',
+      'proposeKeptHoldCharge',
+      'confirmKeptHoldCharge',
+      'withdrawKeptHoldCharge',
     ].map((operation) => `lib/payments/payment-api.ts:${operation}`);
     expect(calls).toEqual(
       [

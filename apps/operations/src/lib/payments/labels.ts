@@ -147,7 +147,7 @@ export const ITEM_KIND: Readonly<Record<string, ItemKindText>> = Object.freeze({
   // G-COM-004-1 step 3 (ADR-0023)
   HOLD_NOT_RELEASED: kind(
     'The job ended, and the card hold is not freed',
-    'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. Closing it does not free the hold. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. Look at the payment at the provider, and tell the commerce lead what must happen with the customer’s money.',
+    'Fixora frees the hold by itself only when the job ended before any work was started. Here it did not: work was started or completed, a charge may have been made, or Fixora could not tell. This item stays until the case is decided: until the work was charged or the hold was freed, also when the hold has run out meanwhile. When work was started and not completed, a person decides on this page: free the whole hold, or propose a charge for the work done, which a second person confirms. When the work was completed, charge it as usual.',
   ),
   PAYOUT_NOT_CREATED: kind(
     'A payout could not be created',

@@ -184,7 +184,19 @@ export interface PaymentPayoutDto {
   readonly state_changed_at: string;
 }
 
+/**
+ * FIX-COM-005 box 4: the payment ended without a charge, and something said since that its hold was charged,
+ * so no card can be entered for the job. `operation_id` is the request to ask the provider about; `null` when
+ * nobody can ask, because there is not exactly one hold or its answer is still expected.
+ */
+export interface ReportedChargeDto {
+  readonly operation_id: string | null;
+  /** Who asked for the latest read: another person must confirm it. */
+  readonly read_by_user_id: string | null;
+}
+
 export interface StaffPaymentDto extends PaymentDto {
+  readonly reported_charge: ReportedChargeDto | null;
   readonly hold_release_request: HoldReleaseRequestDto | null;
   /** What staff decided about a kept hold, oldest first (FIX-COM-005 box 4). */
   readonly kept_hold_decisions: readonly KeptHoldDecisionDto[];
@@ -225,6 +237,7 @@ export interface PaymentFacts {
 }
 
 export interface StaffPaymentFacts extends PaymentFacts {
+  readonly reportedCharge: ReportedChargeDto | null;
   readonly splits: readonly FeeSplitRecord[];
   readonly items: readonly ReconciliationItem[];
   /** By the item's id. */
@@ -381,6 +394,7 @@ export function toStaffPaymentDto(facts: StaffPaymentFacts): StaffPaymentDto {
             provider_answer: answerTo(facts, release.operationId),
           }),
     refunds: Object.freeze(facts.refunds.map(toRefundDto)),
+    reported_charge: facts.reportedCharge,
     kept_hold_decisions: Object.freeze(facts.keptHoldDecisions.map(toKeptHoldDecisionDto)),
     payer_user_id: facts.payment.payerUserId,
     payee_organization_id: facts.payment.payeeOrganizationId,

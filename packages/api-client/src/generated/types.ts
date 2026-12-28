@@ -3468,6 +3468,10 @@ export type StaffPaymentResponse = {
   readonly requests: readonly PaymentRequestStatus[];
   readonly hold_release: "PENDING" | "RELEASED" | null;
   readonly unfinished_work_charge: UnfinishedWorkCharge;
+  readonly reported_charge: {
+    readonly operation_id: string | null;
+    readonly read_by_user_id: string | null;
+  } | null;
   readonly kept_hold_decisions: readonly KeptHoldDecision[];
   readonly hold_release_request: {
     readonly operation_id: string;

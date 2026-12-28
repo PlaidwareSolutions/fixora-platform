@@ -3,9 +3,10 @@ import { type ClosedCallRead, latestClosedCallRead } from '@fixora/platform-paym
 
 import type { PayoutRepository } from '../../domain/aggregates/model.js';
 import { checkStands } from '../../domain/state-machines/dispute-result.js';
+import { isSaidChargedAfterTheEnd, readStandingOf } from '../commands/false-charge.js';
 import type { CommerceRuntime } from '../commands/runtime.js';
 import { notParticipant } from '../commands/runtime.js';
-import type { PaymentFacts, StaffPaymentFacts } from './dto.js';
+import type { PaymentFacts, ReportedChargeDto, StaffPaymentFacts } from './dto.js';
 import { type ProviderAnswerDto, providerAnswerOf } from './provider-answer.js';
 
 /**
@@ -32,6 +33,25 @@ export async function readPaymentFacts(
     intents,
     keptHoldDecisions,
   });
+}
+
+/** A charge that was reported after the payment had ended, and how staff can look into it. */
+async function reportedChargeOf(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  { payment, intents }: PaymentFacts,
+  reads: ReadonlyMap<string, ClosedCallRead>,
+): Promise<ReportedChargeDto | null> {
+  if (!(await isSaidChargedAfterTheEnd(runtime, tx, payment))) return null;
+  let asked: string | null = null;
+  for (const intent of intents) {
+    if (intent.providerOperation !== 'authorize') continue;
+    if ((await readStandingOf(runtime, tx, intent)) === 'ASK') asked = intent.operationId;
+  }
+  const read = asked === null ? undefined : reads.get(asked);
+  const kept =
+    read === undefined ? undefined : await runtime.keptHolds.loadFalseChargeRead(tx, read.id);
+  return Object.freeze({ operation_id: asked, read_by_user_id: kept?.readByUserId ?? null });
 }
 
 /** An engineering bound on the payouts of one payment (it has one per payee share). */
@@ -86,6 +106,7 @@ export async function readStaffPaymentFacts(
   }
   return Object.freeze({
     ...facts,
+    reportedCharge: await reportedChargeOf(runtime, tx, facts, reads),
     splits,
     items,
     itemSubjects,

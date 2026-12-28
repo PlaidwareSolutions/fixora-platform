@@ -61122,6 +61122,7 @@
           "hold_release_request",
           "unfinished_work_charge",
           "kept_hold_decisions",
+          "reported_charge",
           "payer_user_id",
           "payee_organization_id",
           "fee_splits",
@@ -61230,6 +61231,34 @@
           },
           "unfinished_work_charge": {
             "$ref": "#/components/schemas/UnfinishedWorkCharge"
+          },
+          "reported_charge": {
+            "description": "FIX-COM-005: the payment ended without a charge, and something said since that its hold was charged, so no card can be entered for the job; null when nothing did. operation_id is the request to ask the provider about with reconcilePayment, null when nobody can ask. read_by_user_id asked for the latest read: another person must confirm it.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "operation_id",
+              "read_by_user_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "operation_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "read_by_user_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            }
           },
           "kept_hold_decisions": {
             "description": "What staff decided about a kept hold, oldest first (FIX-COM-005).",

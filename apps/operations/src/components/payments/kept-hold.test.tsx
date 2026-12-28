@@ -1,0 +1,209 @@
+import type { KeptHoldOptionsResponse, StaffPaymentResponse } from '@fixora/api-client';
+import { describe, expect, it } from 'vitest';
+
+import { PERSON_ID, item, payment, usd } from '../../lib/payments/fixtures';
+import {
+  type KeptHoldDecision,
+  decisionInWords,
+  evidenceInWords,
+  isHoldKept,
+  recordInWords,
+} from '../../lib/payments/kept-hold';
+import type { PaymentDeps } from '../../lib/payments/payment-api';
+import { ShellContext } from '../../lib/shell-context';
+import { CONFIGURED, render, scriptedProvider, testServices } from '../../lib/test-services';
+import { KeptHoldForms } from './kept-hold';
+import type { PaymentContext } from './payment-forms';
+import { PaymentBody } from './payment-workbench';
+
+/**
+ * The decision about a kept hold on the payment's page (FIX-COM-005). What is sent is proved in the browser
+ * suite (`e2e/specs/kept-hold.spec.ts`).
+ */
+const noop = (): void => undefined;
+const RECORD = { kind: 'MATERIAL', id: 'part', recorded_at: '2026-12-20T10:00:00.000Z' } as const;
+const PART = { ...RECORD, label: 'P trap' };
+const DECISION: KeptHoldDecision = {
+  id: 'decision',
+  outcome: 'CHARGE',
+  status: 'PROPOSED',
+  charge: {
+    amount: usd(4500),
+    held: usd(30000),
+    limit: usd(25000),
+    charged_for: 'WORK_AND_MATERIALS',
+    evidence: { kind: 'MATERIAL', id: 'part' },
+  },
+  proposed_by_user_id: 'somebody-else',
+  proposed_at: '2026-12-21T10:00:00.000Z',
+  decided_by_user_id: null,
+  decided_at: null,
+  ended_at: null,
+};
+const KEPT = payment({ reconciliation_items: [item({ kind: 'HOLD_NOT_RELEASED' })] });
+const options = (overrides: Partial<KeptHoldOptionsResponse> = {}): KeptHoldOptionsResponse => ({
+  payment_id: KEPT.id,
+  payment_version: 3,
+  held: usd(30000),
+  limit: usd(25000),
+  release_refusal: null,
+  charge_refusal: null,
+  records: [PART],
+  proposal: null,
+  ...overrides,
+});
+const proposal = (confirm_refusal: string | null) => ({
+  decision: DECISION,
+  reason: 'The old trap was removed',
+  proposed_by_you: confirm_refusal !== null,
+  confirm_refusal,
+});
+
+function show(node: (context: PaymentContext) => React.ReactNode, permissions: readonly string[]) {
+  const { services } = testServices(scriptedProvider(), CONFIGURED);
+  const context: PaymentContext = {
+    deps: { drafts: services.drafts } as unknown as PaymentDeps,
+    onDone: noop,
+    onRefetch: noop,
+    onBlock: noop,
+    onNotice: noop,
+  };
+  return render(
+    services,
+    <ShellContext.Provider value={{ userId: PERSON_ID, staleLists: undefined, permissions }}>
+      {node(context)}
+    </ShellContext.Provider>,
+  );
+}
+const forms = (answer: KeptHoldOptionsResponse, of: StaffPaymentResponse = KEPT): string =>
+  show((context) => <KeptHoldForms context={context} payment={of} options={answer} />, []);
+const page = (of: StaffPaymentResponse, permissions = ['payment.capture']): string =>
+  show((context) => <PaymentBody payment={of} context={context} notice={null} />, permissions);
+const actions = (markup: string): string[] =>
+  [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1] ?? '');
+
+describe('the decision about a kept hold', () => {
+  it('is asked for while its item is open, and only of a person who may charge', () => {
+    expect(isHoldKept(KEPT)).toBe(true);
+    expect(page(KEPT)).toContain('data-testid="kept-hold"');
+    const reader = page(KEPT, []);
+    expect(reader).not.toContain('data-testid="kept-hold"');
+    expect(reader).toContain('not-your-action');
+    const closed = payment({
+      reconciliation_items: [item({ kind: 'HOLD_NOT_RELEASED', status: 'RESOLVED' })],
+    });
+    expect(isHoldKept(closed)).toBe(false);
+    expect(page(closed)).not.toContain('data-testid="kept-hold"');
+    expect(isHoldKept(payment({ reconciliation_items: [item()] }))).toBe(false);
+  });
+
+  it('both ways are offered; the limit is the server’s, and no amount is suggested', () => {
+    const markup = forms(options());
+    expect(actions(markup)).toEqual(['kept-hold-free', 'kept-hold-propose']);
+    expect(markup).toContain('At most $250.00.');
+    expect(markup).toContain('P trap');
+    expect(/id="kept-hold-propose-amount"[^>]*value="([^"]*)"/.exec(markup)?.[1]).toBe('');
+  });
+
+  it('a way that is refused is not offered, and the page says why', () => {
+    const noCharge = forms(options({ charge_refusal: 'PROBLEM_REPORT_OPEN', limit: null }));
+    expect(actions(noCharge)).toEqual(['kept-hold-free']);
+    expect(noCharge).toContain('A problem report or dispute about this job is open');
+    const neither = forms(
+      options({ release_refusal: 'WORK_COMPLETED', charge_refusal: 'A_NEW_REASON' }),
+    );
+    expect(actions(neither)).toEqual([]);
+    expect(neither).toContain('The work was completed');
+    expect(neither).toContain('A_NEW_REASON');
+    expect(forms(options({ records: [] }))).toContain('nothing can be charged for it');
+  });
+
+  it('the second person sees amount, limit, record and reason before confirming', () => {
+    const markup = forms(options({ proposal: proposal(null) }));
+    expect(actions(markup)).toEqual(['kept-hold-confirm', 'kept-hold-withdraw']);
+    for (const said of [
+      '$45.00',
+      '$300.00',
+      '$250.00',
+      'work done and materials used',
+      'Material: P trap',
+      'The old trap was removed',
+      'staff member',
+    ]) {
+      expect(markup).toContain(said);
+    }
+  });
+
+  it('the person who proposed it cannot confirm it, and can take it back', () => {
+    const markup = forms(options({ proposal: proposal('SECOND_PERSON_NEEDED') }));
+    expect(actions(markup)).toEqual(['kept-hold-withdraw']);
+    expect(markup).toContain('Another staff member must do this');
+  });
+
+  it('a hold that has ended is decided without a word about freeing it', () => {
+    const markup = forms(
+      options({ charge_refusal: 'HOLD_NOT_KEPT' }),
+      payment({ ...KEPT, state: 'AUTH_FAILED' }),
+    );
+    expect(markup).toContain('Decide that nothing is charged');
+  });
+});
+
+describe('the words of a decision', () => {
+  const at = (): string => 'then';
+  it('every outcome and status has its own, and none says that money was taken', () => {
+    const said = (['PROPOSED', 'DECIDED', 'WITHDRAWN', 'OVERTAKEN', 'NOT_CHARGED'] as const).map(
+      (status) => decisionInWords({ ...DECISION, status }),
+    );
+    expect(new Set(said).size).toBe(5);
+    expect(said.join(' ')).not.toMatch(/was charged/);
+    expect(decisionInWords({ ...DECISION, outcome: 'RELEASE', charge: null })).toContain(
+      'without a charge',
+    );
+  });
+
+  it('a record that is gone is said to be gone', () => {
+    expect(evidenceInWords([PART], { kind: 'PHOTO', id: 'part' }, at)).toContain('cannot be shown');
+    expect(evidenceInWords([PART], { kind: 'MATERIAL', id: 'part' }, at)).toBe(
+      'Material: P trap, then',
+    );
+    expect(recordInWords({ ...RECORD, kind: 'PHOTO', label: 'BEFORE' }, at)).toBe(
+      'Photo before the work, then',
+    );
+    expect(recordInWords({ ...RECORD, kind: 'PHOTO', label: 'NEW' }, at)).toBe('Photo, then');
+    expect(recordInWords({ ...RECORD, kind: 'VISIT', label: null }, at)).toContain('arrived');
+  });
+});
+
+describe('a reported charge of an ended payment', () => {
+  it('whoever asked the provider is told that another person confirms', () => {
+    const OPERATION = '0c1d2e3f-4a5b-4c6d-8e7f-000000800301';
+    const ended = (reader: string) =>
+      payment({
+        state: 'AUTH_FAILED',
+        reported_charge: { operation_id: OPERATION, read_by_user_id: reader },
+        intents: [
+          {
+            operation_id: OPERATION,
+            command: 'AuthorizePayment',
+            amount: usd(30000),
+            asked_by_user_id: PERSON_ID,
+            asked_at: '2026-12-20T11:00:00.000Z',
+            resolution: 'APPLIED',
+            resolved_at: '2026-12-20T11:00:01.000Z',
+            reconciliation_item_id: null,
+            refund_id: null,
+            provider_answer: { status: 'CONFIRMED', amount: usd(30000), needs_confirmation: false },
+            provider_read: { id: 'read', found: 'DECLINED', read_at: '2026-12-22T11:00:00.000Z' },
+          },
+        ],
+      });
+    const mine = page(ended(PERSON_ID), ['payment.reconcile']);
+    expect(actions(mine)).toEqual([`reported-check-${OPERATION}`]);
+    expect(mine).toContain('Another staff member must confirm that');
+    expect(actions(page(ended('somebody-else'), ['payment.reconcile']))).toEqual([
+      `reported-confirm-${OPERATION}`,
+      `reported-check-${OPERATION}`,
+    ]);
+  });
+});
