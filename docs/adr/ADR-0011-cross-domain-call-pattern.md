@@ -137,6 +137,16 @@ A new edge that would close a cycle uses route composition instead (S4).
 | --- | --- | --- |
 | Marketplace Fulfillment | Home Intelligence | `ListMarkets`, through `RegionTimeZonePort` (the technician's display and the booking rule, FIX-FUL-006; on the decision pool; a failed read is an unknown zone, and a refused booking) |
 
+### Wave 4 ports, the staff ending of a visit (G-FUL-002-1 step 1; recorded by engineering, no decision changes)
+
+*Amendment, 2026-12-28.* Marketplace Fulfillment declares `JobPartiesPort` under `src/application/ports/` (S2): who has a tie to a job, and which technicians are active. `apps/api/src/composition/end-visit.ts` implements it over the facades on the decision pool (P1), each read at depth 1 (P2). It is composed by `fixora-api` only; the worker ends no visit for staff. An unreadable fact is never "no tie" (S6): the command refuses with the retryable `FULFILLMENT_PORT_UNAVAILABLE`, or, for the reason `SAFETY_CONCERN` alone, goes on and records what was not checked. Whether the work has started is Service Execution's fact. Service Execution already reads Fulfillment, so Fulfillment declares no port to it: the API route reads `createServiceExecutionVisitWork` on the decision pool and hands the answer over (S4). The graph stays acyclic: Customer & Identity declares no port to Fulfillment or Supply, and Supply none to Fulfillment.
+
+| Consumer | Port | Provider | Operation | What it decides |
+| --- | --- | --- | --- | --- |
+| Marketplace Fulfillment | `JobPartyTechnicians` | Marketplace Supply | `GetTechnician` | the company and user of the technician, whether a user has a row there, which rows are `ACTIVE` |
+| Marketplace Fulfillment | `JobPartyHomes` | Customer & Identity | `GetPropertyAccess` | the homes of the staff member |
+| Marketplace Fulfillment | `JobPartyCompanies` | Customer & Identity | `GetOrganizationMemberships` | the companies of the staff member |
+
 ### Wave 4 port graph (FIX-FUL-002, FIX-FUL-009; recorded by engineering, no decision changes)
 
 *Amendment, 2026-11-24.* Marketplace Fulfillment declares its ports under `src/application/ports/` (S2) and, for the first time, in its manifest (`domains/marketplace-fulfillment/manifest.yaml`, `ports`), so `ARCH_DOMAIN_CYCLE` sees every edge. The ports of FIX-FUL-002 (the policy port, the candidate pool, the technician identity) were built in Wave 4 but left undeclared; FIX-FUL-009 splits the candidate pool into its eligibility sources and declares all of them. They are implemented by ONE composition module that both deployables compose (`apps/api/src/composition/fulfillment.ts`, byte-identical to `apps/worker/src/fulfillment-composition.ts`, rule `ARCH_FULFILLMENT_ELIGIBILITY_ASSEMBLY`), every provider built over the caller's decision pool (P1); each source is one read at depth 1 (P2), and every failure or unknown answer fails closed (S6).

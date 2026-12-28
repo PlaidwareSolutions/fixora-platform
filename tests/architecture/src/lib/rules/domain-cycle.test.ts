@@ -189,6 +189,10 @@ describe('ARCH_DOMAIN_CYCLE', () => {
       'domains/marketplace-fulfillment TechnicianIdentity marketplace-supply',
       'domains/marketplace-fulfillment TechnicianAffiliation marketplace-supply',
       'domains/marketplace-fulfillment RegionTimeZone home-intelligence',
+      // G-FUL-002-1 step 1: the independence of the staff member who ends a visit, and the staff list
+      'domains/marketplace-fulfillment JobPartyTechnicians marketplace-supply',
+      'domains/marketplace-fulfillment JobPartyHomes customer-identity',
+      'domains/marketplace-fulfillment JobPartyCompanies customer-identity',
       // FIX-OPS-002 Part 2: the manual-action ports (ADR-0011 S3 manual-action amendment)
       'domains/operations DispatchTakeoverRequestRead marketplace-fulfillment',
       'domains/operations DispatchTakeover marketplace-fulfillment',

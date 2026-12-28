@@ -121,6 +121,12 @@ export interface MarketplaceSupplyFacade {
    */
   technicianIdsOfContractor(contractorId: string): Promise<readonly string[]>;
   /**
+   * G-FUL-002-1: which of these technician rows are exactly `ACTIVE`, for Fulfillment's staff list. A
+   * suspended, a deactivated and an unknown row are all absent. A failed read rejects and is never read
+   * as "none" (ADR-0011 S6).
+   */
+  activeTechniciansAmong(technicianIds: readonly string[]): Promise<readonly string[]>;
+  /**
    * Whose technician this is (FIX-RISK-012 D-7): the contractor they belong to and their own user,
    * `null` while they are invited and have none; `null` as a whole for an unknown technician or an id
    * that is not a uuid. Ids only, no status and no personal data. A failed read rejects and is never
@@ -247,6 +253,11 @@ export function createMarketplaceSupplyFacade(options: {
       if (!isUuid(contractorId)) return Object.freeze([]);
       return database.transaction((tx) =>
         technicianRepository.listTechnicianIdsOfContractor(tx, contractorId),
+      );
+    },
+    async activeTechniciansAmong(technicianIds: readonly string[]) {
+      return database.transaction((tx) =>
+        technicianRepository.listActiveTechnicianIdsAmong(tx, technicianIds),
       );
     },
     async technicianEligibilityFacts(technicianId: string) {

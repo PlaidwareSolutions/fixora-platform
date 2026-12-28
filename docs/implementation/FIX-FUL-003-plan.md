@@ -81,10 +81,14 @@ The two `takeOverAssignment` rows were added by FIX-FUL-008 (founder round 17, G
 | `UNSCHEDULED` | `cancelAppointment`     | `CANCELLED`   |
 | `SCHEDULED`   | `cancelAppointment`     | `CANCELLED`   |
 | `CONFIRMED`   | `cancelAppointment`     | `CANCELLED`   |
+| `EN_ROUTE`    | `endVisitUnderWay`      | `CANCELLED`   |
+| `ARRIVED`     | `endVisitUnderWay`      | `CANCELLED`   |
 | `SCHEDULED`   | `markNoShow`            | `NO_SHOW`     |
 | `CONFIRMED`   | `markNoShow`            | `NO_SHOW`     |
 | `EN_ROUTE`    | `markNoShow`            | `NO_SHOW`     |
 | `ARRIVED`     | `markNoShow`            | `NO_SHOW`     |
+
+*Amendment, 2026-12-28 (G-FUL-002-1 step 1).* The two `endVisitUnderWay` rows are the staff ending of a visit that nobody else can end; `cancelAppointment` still ends no visit under way.
 
 ### Assignment
 

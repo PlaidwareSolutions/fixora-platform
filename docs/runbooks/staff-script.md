@@ -129,10 +129,27 @@ Per-trade licence, credential and insurance requirements are counsel's (OD-W3-02
 | Step | Operation | Parameters and body | Answer |
 | --- | --- | --- | --- |
 | Read the version | `getDispatchRequest` | `requestId` | the request's `state` and `version`, whether or not `listOpenDispatchExceptions` lists it |
-| Take over | `takeOverServiceRequest` | `requestId`; body `{"expected_version": n, "reason_code": "ASSIGNED_TECHNICIAN_SUSPENDED"}` (a closed upper-case code, never free text) | 200: the request in `MANUAL_DISPATCH`, the ended assignment (`end_reason` `STAFF_TAKEOVER`) and the ids of the visits it cancelled; the open offers are withdrawn and the technician can no longer see or act on the job. `409 VERSION_CONFLICT`: read again. `409 FULFILLMENT_INVALID_STATE_TRANSITION`: the request is not `ASSIGNED` or `SCHEDULED`. `409 FULFILLMENT_PRECONDITION_NOT_MET` (`VISIT_UNDER_WAY`): the technician is already on the way or has arrived; the takeover is refused and nothing changed; no operation resolves that request today (OD-FUL-008-01, a founder item): record it for the owner |
+| Take over | `takeOverServiceRequest` | `requestId`; body `{"expected_version": n, "reason_code": "ASSIGNED_TECHNICIAN_SUSPENDED"}` (a closed upper-case code, never free text) | 200: the request in `MANUAL_DISPATCH`, the ended assignment (`end_reason` `STAFF_TAKEOVER`) and the ids of the visits it cancelled; the open offers are withdrawn and the technician can no longer see or act on the job. `409 VERSION_CONFLICT`: read again. `409 FULFILLMENT_INVALID_STATE_TRANSITION`: the request is not `ASSIGNED` or `SCHEDULED`. `409 FULFILLMENT_PRECONDITION_NOT_MET` (`VISIT_UNDER_WAY`): the technician is already on the way or has arrived; the takeover is refused and nothing changed; end the visit with `endVisitUnderWay` (below) |
 | Assign another technician | `assignTechnician` | `requestId`; body `{"assignee_technician_id": "..."}` | 200, `ASSIGNED`; eligibility is checked again, never waived |
 
 Run the takeover with `--dry-run` first and read the printed body: it cannot be undone (the ended assignment stays ended; the request is assigned again, not restored).
+
+**Ending a visit that nobody else can end (G-FUL-002-1 step 1).** For a technician who is on the way or has arrived and cannot go on, and for a job that staff stopped while its visit stayed open. **Nothing prompts anyone**: during a controlled run the named engineer polls the list. Ending a visit is a **power action**: sign in again within the last 15 minutes. Do it only as a person with no tie to the job: not its homeowner or household, not its technician, and not anybody of that technician's company. **If somebody is in danger, call the emergency services first; this command calls nobody.**
+
+| Step | Operation | Parameters and body | Answer |
+| --- | --- | --- | --- |
+| List the jobs | `listVisitsForStaff` | none | `visits`: `service_request_id`, `version`, `visit_state`, `technician_active`, `work` and `step`. `step` says what to do: `TAKE_OVER` (`takeOverServiceRequest`), `END_VISIT_REPLACE` or `END_VISIT_CLOSE` (next row), `READ_AGAIN` (the work could not be read: list again later), `NO_STEP_YET` (the work has started: no operation exists yet, record it for the lead). `not_read` names what is missing from this answer; when it is not empty, list again later. A job whose technician is active is not listed: read its version with `getDispatchRequest` |
+| End the visit | `endVisitUnderWay` | `requestId`; body `{"expected_version": n, "next_step": "REPLACE", "reason_code": "TECHNICIAN_UNAVAILABLE"}`. `REPLACE`: another technician is needed. `CLOSE`: only after the confirmed stop of a rejected change. The reason is one of the takeover's | 200: the visit is cancelled and the assignment has ended; the request is in `MANUAL_DISPATCH` (`REPLACE`: go on with `assignTechnician`) or `CANCELLED` (`CLOSE`). `409 VERSION_CONFLICT`: read again. `409 FULFILLMENT_PRECONDITION_NOT_MET`: `VISIT_NOT_UNDER_WAY` (use the takeover), `WORK_STARTED` (no operation exists yet: record it for the lead), `STOP_CONFIRMED` (use `CLOSE`), `STOP_NOT_CONFIRMED` (use `confirmRejectionPath` first). `403 FULFILLMENT_ACTOR_NOT_PERMITTED`: you have a tie to the job, another person does it. `503 FULFILLMENT_PORT_UNAVAILABLE`: a check could not be made, try again; with `SAFETY_CONCERN` and `REPLACE` the visit ends anyway and `not_checked` names the missing check |
+| Look at what was not checked | `listVisitsForStaff` | none; by **another person** than the one who ended it (`ended_by_you` is `false`) | `ended_not_checked`: read the request (`getDispatchRequest`) and its work orders (`listWorkOrdersForServiceRequestAsStaff`), and record what you found for the lead. An entry stays on the list: marking it as done is not built yet |
+
+```sh
+node scripts/staff/staff-call.mjs call listVisitsForStaff --environment development
+node scripts/staff/staff-call.mjs call endVisitUnderWay --environment development --dry-run \
+  --param requestId=<service_request_id> \
+  --body '{"expected_version": <n>, "next_step": "REPLACE", "reason_code": "<code>"}'
+```
+
+No fee, hold or refund follows from it. After `REPLACE` the homeowner's own times may be over: then `assignTechnician` works, but no visit can be planned, and the homeowner cancels and books again.
 
 **Rejection paths awaiting a person (G-TECH-009-1; OD-W5-06 option A, OD-W5-02 option A).** After the homeowner rejects a scope change, the work order's technician records the path (resume on the last approved scope, or cancel) and the work order waits until a person confirms it. **Nothing prompts anyone**: during a controlled run the named engineer polls this list (no reminder or time limit is decided). Confirm only as a staff member who is **not** the work order's technician; the confirmation is not a power action.
 
@@ -157,7 +174,7 @@ node scripts/staff/staff-call.mjs call closeWorkOrderAfterAssignmentEnded --envi
   --param workOrderId=<work_order_id> --body '{"expected_version": <n>, "reason_code": "<code>"}'
 ```
 
-A work order whose assignment is still live while its technician is no longer `ACTIVE` is not on this list and cannot be closed (G-SVC-003-05-1); end the assignment through Fulfillment's takeover first, or read it from the records and record it for the lead.
+A work order whose assignment is still live while its technician is no longer `ACTIVE` is not on this list and cannot be closed (G-SVC-003-05-1); it is on `listVisitsForStaff`, which names the step that ends the assignment.
 
 **Records a person must look at (FIX-SVC-007; OD-W5-02 option B).** Two read-only lists. **Nothing prompts anyone**: during a controlled run the named engineer polls both (no reminder or age limit is decided). Neither changes anything; a person resolves each record through the existing Service Execution commands above, never by editing a table. Each page read writes an audit row naming you. Neither is a power action.
 

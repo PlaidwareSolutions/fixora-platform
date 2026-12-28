@@ -4,6 +4,7 @@ import {
   APPOINTMENT_CANCEL,
   APPOINTMENT_RESCHEDULE,
   type AppointmentSide,
+  type AssignmentWork,
   BOOKABLE_CASE_STATUSES,
   CANCEL_REASONS_PROVISIONAL,
   DISPATCH_ASSIGN,
@@ -104,6 +105,12 @@ export interface FulfillmentRoutesOptions {
   readonly activeTechnicianIdsOfUser: (userId: string) => Promise<readonly string[]>;
   /** Built by the bootstrap over Diagnosis and Home Intelligence (S4, R1): the technician diagnostic brief. */
   readonly technicianBrief: TechnicianBriefReaders;
+  /**
+   * Built by the bootstrap over Service Execution (S4), on the decision pool: how far the work of these
+   * requests is (G-FUL-002-1). Fulfillment declares no port to Service Execution, which reads
+   * Fulfillment already, so the route reads the fact and hands it over. A rejection: not readable.
+   */
+  readonly workOfRequests: (requestIds: readonly string[]) => Promise<readonly AssignmentWork[]>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -204,6 +211,7 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
     contractorsOfUser,
     activeTechnicianIdsOfUser,
     technicianBrief,
+    workOfRequests,
   } = options;
   const { commands, queries, lookups } = application;
 
@@ -1313,6 +1321,55 @@ export function fulfillmentRoutes(options: FulfillmentRoutesOptions): RouteDefin
         });
         return ok(result.data);
       },
+    }),
+    // G-FUL-002-1 step 1 (founder direction 2026-12-28, statement 4): a visit under way that only staff
+    // can end, before the work starts or after its "stop" was confirmed. Permission and recent sign-in
+    // of the takeover; the command itself refuses a person who is not independent of the job
+    route({
+      method: 'POST',
+      path: '/manage/service-requests/:requestId/end-visit',
+      operationId: 'endVisitUnderWay',
+      permission: DISPATCH_ASSIGN,
+      staff: true,
+      power: true,
+      versioned: true,
+      errors: [...COMMAND_ERRORS, error('FULFILLMENT_PORT_UNAVAILABLE')],
+      handle: async (request) => {
+        const requestId = pathId(request, 'requestId', 'request_id');
+        const body = readBody(request.body, ['expected_version', 'next_step', 'reason_code']);
+        const version = request.expectedVersion;
+        if (version === undefined) throw requestInvalid(['expected_version']);
+        if (body.next_step !== 'REPLACE' && body.next_step !== 'CLOSE') {
+          throw requestInvalid(['next_step']);
+        }
+        if (typeof body.reason_code !== 'string') throw requestInvalid(['reason_code']);
+        const work = await workOfRequests([requestId]).catch(() => null);
+        const result = await commands.endVisitUnderWay(transactionOf(request), {
+          actor: actingUser(request),
+          operationId: crypto.randomUUID(),
+          requestId,
+          expectedVersion: version,
+          nextStep: body.next_step,
+          reasonCode: body.reason_code,
+          work,
+        });
+        return ok(result.data);
+      },
+    }),
+    route({
+      method: 'GET',
+      path: '/manage/visits-for-staff',
+      operationId: 'listVisitsForStaff',
+      permission: DISPATCH_EXCEPTION_READ,
+      staff: true,
+      errors: [],
+      handle: async (request) =>
+        ok(
+          await queries.listVisitsForStaff({
+            userId: actingUser(request).userId,
+            readWork: workOfRequests,
+          }),
+        ),
     }),
   ];
 }
