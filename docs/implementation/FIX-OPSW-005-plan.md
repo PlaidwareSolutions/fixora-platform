@@ -51,6 +51,8 @@ None was done by this lane (no Railway, Cloudflare, provider or manifest action)
 | M-3 (OPSW-001) | The shared `classifyFailure` reads the multi-factor code as `session_expired`; this app overrides it locally | Lead, `@fixora/api-client` | |
 | M-4 (OPSW-001) | Shared client-foundation package (this app copies nothing new) | Lead | |
 
+**H-11, the repository half done on 2026-12-28.** H-11 (and OD-OPSW-005-01) left the address to the owner until the storage host was known. It is known since the private buckets exist: the storage endpoint of the account in `deploy/cloudflare/r2/<environment>.json`, which the API signs its links with and the uploading apps already name. The recommended option was taken under the part-owner's standing instruction: exactly this one origin in Development and in Staging, no wildcard. `operations-web` carries `PUBLIC_EVIDENCE_ORIGIN` in both manifests and `.env.example`. It opens nothing new: the evidence read already returns these links, is refused without the permission and two factors, and is audited; the key only lets the browser load them. The credential documents use the same key (FIX-OPSW-007 D-6). **Rule R-1 is unchanged: no real data.** Merging changes no live variable; a person applies it: `node scripts/railway/apply.mjs plan`, `apply`, then `verify`, each with `--environment <name>`. Production holds none, and `scripts/railway/rules.mjs` refuses it there.
+
 ## 3. Phase 1 plan
 
 ### 3.1 Understanding

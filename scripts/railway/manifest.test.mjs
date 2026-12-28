@@ -32,6 +32,7 @@ import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
+import { corsOriginsOf, desiredCors } from '../cloudflare/r2-rules.mjs';
 import { parseYamlSubset } from '../manifest-yaml.mjs';
 import { contentFindings, templateKeys } from '../secret-patterns.mjs';
 import { SAMPLES } from '../test-support/secret-samples.mjs';
@@ -3187,6 +3188,10 @@ describe('deploy/railway/staging.json (FIX-DEP-002)', () => {
       if (service.name === 'operations-web' || service.name === 'management-web') {
         service.variables.STAFF_APP_ORIGIN = `https://${STAGING_HOSTS[service.name]}`;
       }
+      // FIX-OPSW-007: the invitation link staff hand over opens on its own environment's contractor app
+      if (service.name === 'operations-web') {
+        service.variables.PUBLIC_CONTRACTOR_APP_ORIGIN = `https://${STAGING_HOSTS['contractor-web']}`;
+      }
       // Invitation acceptance D7 (hand-off H-B): the bounce forwards to its own environment's
       // technician origin.
       if (service.name === 'contractor-web') {
@@ -3733,6 +3738,87 @@ test("fixora-api names its environment's private R2 bucket and account, the cred
   }
 });
 
+describe('the public origins a web client names (FIX-TECH-010 H-1, FIX-OPSW-005 H-11)', () => {
+  const read = (path) => readFileSync(join(repoRoot, path), 'utf8');
+  const storage = ({ r2 }) => `https://${r2.account.id}.r2.cloudflarestorage.com`;
+  const hostOf =
+    (role) =>
+    ({ manifest }) =>
+      `https://${byName(manifest, role).customDomains[0].hostname}`;
+  /** What each key must hold; the keys themselves are read from the sources below. */
+  const ORIGINS = {
+    PUBLIC_STORAGE_ORIGIN: storage,
+    PUBLIC_EVIDENCE_ORIGIN: storage,
+    PUBLIC_TECHNICIAN_APP_ORIGIN: hostOf('technician-web'),
+    PUBLIC_CONTRACTOR_APP_ORIGIN: hostOf('contractor-web'),
+  };
+  // The public configuration of the application decides, so a new client or key is not forgotten:
+  // a key this table does not know fails the first test.
+  const named = APPROVED_DEPLOYABLES.filter((app) => app.kind === 'web').flatMap((app) =>
+    [
+      ...read(`apps/${app.dir}/src/lib/public-config.ts`).matchAll(/^\s*(PUBLIC_\w+_ORIGIN):/gm),
+    ].map(([, key]) => [app, key]),
+  );
+
+  test('the clients and their origin keys, each one known here', () => {
+    assert.deepEqual(named.map(([app, key]) => `${app.service} ${key}`).sort(), [
+      'contractor-web PUBLIC_STORAGE_ORIGIN',
+      'contractor-web PUBLIC_TECHNICIAN_APP_ORIGIN',
+      'homeowner-web PUBLIC_STORAGE_ORIGIN',
+      'operations-web PUBLIC_CONTRACTOR_APP_ORIGIN',
+      'operations-web PUBLIC_EVIDENCE_ORIGIN',
+      'technician-web PUBLIC_STORAGE_ORIGIN',
+    ]);
+    for (const [app, key] of named) {
+      assert.ok(Object.hasOwn(ORIGINS, key), key);
+      assert.ok(
+        templateKeys(read(`apps/${app.dir}/.env.example`)).includes(key),
+        `${app.service}: ${key} is a named key of .env.example`,
+      );
+    }
+  });
+
+  for (const environment of ['development', 'staging']) {
+    test(`${environment}: every client holds each of its origins, with the right value`, () => {
+      const manifest = JSON.parse(read(`deploy/railway/${environment}.json`));
+      const r2 = JSON.parse(read(`deploy/cloudflare/r2/${environment}.json`));
+      for (const [{ service }, key] of named) {
+        assert.equal(
+          byName(manifest, service).variables[key],
+          ORIGINS[key]({ manifest, r2 }),
+          `${environment} ${service} ${key}`,
+        );
+      }
+    });
+
+    test(`${environment}: the bucket admits an upload from the host of each client that uploads`, () => {
+      const manifest = JSON.parse(read(`deploy/railway/${environment}.json`));
+      const r2 = JSON.parse(read(`deploy/cloudflare/r2/${environment}.json`));
+      const cors = desiredCors(r2, corsOriginsOf(repoRoot, environment).origins);
+      for (const [{ service }] of named.filter(([, key]) => key === 'PUBLIC_STORAGE_ORIGIN')) {
+        const web = byName(manifest, service);
+        assert.ok(web.customDomains.length > 0, `${environment} ${service} has a host`);
+        for (const { hostname } of web.customDomains) {
+          assert.ok(
+            cors.some(
+              ({ allowed }) =>
+                allowed.methods.includes('PUT') && allowed.origins.includes(`https://${hostname}`),
+            ),
+            `${environment} ${service}: the bucket admits PUT from ${hostname}`,
+          );
+        }
+      }
+    });
+  }
+
+  test('Production holds none of them', () => {
+    const manifest = JSON.parse(read('deploy/railway/production.json'));
+    for (const [{ service }, key] of named) {
+      assert.equal(Object.hasOwn(byName(manifest, service).variables, key), false, key);
+    }
+  });
+});
+
 describe('the AI worker processing switch as committed (FIX-DIAG-009)', () => {
   test('both manifests carry the same switch state, and only off or on', () => {
     const states = ['development', 'staging'].map((environment) => {
@@ -3843,6 +3929,20 @@ describe('deploy/railway/production.json (FIX-DEP-003)', () => {
   });
 
   const violations = [
+    [
+      'an evidence origin while there is no object store',
+      (m) =>
+        (byName(m, 'operations-web').variables.PUBLIC_EVIDENCE_ORIGIN =
+          'https://storage.example.com'),
+      'RAILWAY_PRODUCTION operations-web',
+    ],
+    [
+      'the contractor origin while the contractor app has no Production host',
+      (m) =>
+        (byName(m, 'operations-web').variables.PUBLIC_CONTRACTOR_APP_ORIGIN =
+          'https://contractor.example.com'),
+      'RAILWAY_PRODUCTION operations-web',
+    ],
     [
       'an adapter switched on',
       (m) => (byName(m, 'fixora-api').variables.AUTH_PROVIDER = 'stytch'),

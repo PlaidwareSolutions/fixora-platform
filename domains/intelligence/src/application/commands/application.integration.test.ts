@@ -211,11 +211,12 @@ describe('FIX-INT-002: Intelligence commands and queries', () => {
         return result;
       });
       await inserted.promise;
-      const second = define(main, loser, 'HUMAN_REVIEW_RATE', { reason: 'b' });
+      // its refusal is awaited from the start: it may come before the first call has answered
+      const refused = appRejection(define(main, loser, 'HUMAN_REVIEW_RATE', { reason: 'b' }));
       await new Promise((resolve) => setTimeout(resolve, 200));
       hold.resolve();
       expect((await first).data.metric_definition.definition_version).toBe(1);
-      expect((await appRejection(second)).code).toBe('INTELLIGENCE_WRITE_CONFLICT');
+      expect((await refused).code).toBe('INTELLIGENCE_WRITE_CONFLICT');
       expect((await versionsOf('HUMAN_REVIEW_RATE')).map((v) => v.definitionVersion)).toEqual([1]);
       expect(await auditsOf(loser.userId)).toEqual([]);
     });
