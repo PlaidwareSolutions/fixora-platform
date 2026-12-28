@@ -1056,6 +1056,8 @@ Tier HIGH, test money only. **Recommended option taken under the part-owner's st
 | W-8 | A charge that Fixora never asked for is recorded without a fee, because nobody knows whether one was taken | A guessed fee |
 | W-9 | The homeowner sees the charge also when nobody is on the request any more, or a new job took its place. The payment page asks each ended work order for it | Showing it only while a technician is assigned: the person charged would not be told |
 
+**A visit that staff ended after "on the way"** (#980) is the first case too, also when the job was only taken back and somebody else was sent. The new work order has its own payment, and the homeowner's page shows the earlier charge.
+
 **Tests,** on real PostgreSQL with the scripted provider: `kept-holds.integration`; the records in `job-records.integration` and `part-b.integration`; the routes in `commerce-matrix.integration`, `staff-routes.test` and `commerce.test`. In the browser, on answers checked against the published contract: Operations `kept-hold.spec`, homeowner `ho-013-payment-states.spec`, company `con-010-payouts-states.spec`.
 
 **Rules broken by hand once, each caught** (`kept-holds.integration`):
@@ -1087,6 +1089,7 @@ Two things were found this way and corrected: a report that named only the hold,
 - The table of state changes has 18 rows and 15 arrows (16 and 13 before). Retention and schema counts: 13 migrations and 33 tables of Commerce.
 - `contractor-payouts.integration`: the answer has one field more, `unfinished_jobs`. The route matrix has 38 rows (33 before), and the list of commands that start work after the commit has two more.
 - Operations: a release that the provider answered with "it was charged" now offers a check, where the page said before that no button helps. The words of `SECOND_PERSON_NEEDED` and `HOLD_NOT_RELEASED` name the new commands.
+- API contract test: 8 money amounts in the document (5 before), all in the one approved form.
 - Homeowner `load.test`: a request that nobody works on asks for its work orders too (two calls, one before), and the list of work orders also names the earlier ones.
 
 **Open, each blocks live keys** (register G-COM-004-1, checklist Z-100): the approved words and the legal side of the charge for unfinished work; a message to the homeowner; how the company is paid for it; the support line that takes an objection. **Only the provider's sandbox can show:** that a charge below the hold frees the rest; the answer to a release of a charged hold; a refund of a charge that carried no Fixora fee; what a read shows for a cancelled hold.
