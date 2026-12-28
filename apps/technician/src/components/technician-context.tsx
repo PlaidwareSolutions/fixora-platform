@@ -319,12 +319,13 @@ export function TechnicianContextScreen() {
   useEffect(() => {
     if (viewed && refused !== undefined) noticeRef.current?.focus();
   }, [viewed, refused]);
-  // on a phone these rows are the only way to four sections, so no state of the read hides them
+  // on a phone these rows are the only way to four sections, so no state of the read hides them;
+  // the one key keeps them the same rows when the answer lands, so the keyboard focus stays on them
   if (result.phase === 'loading') {
     return (
       <>
         <StateView state="loading" />
-        <Shortcuts />
+        <Shortcuts key="shortcuts" />
       </>
     );
   }
@@ -332,7 +333,7 @@ export function TechnicianContextScreen() {
     return (
       <>
         <StateView state={result.state} reference={result.failure.correlationId} onRetry={retry} />
-        <Shortcuts />
+        <Shortcuts key="shortcuts" />
       </>
     );
   }
@@ -366,7 +367,7 @@ export function TechnicianContextScreen() {
           />
         </div>
       </div>
-      <Shortcuts />
+      <Shortcuts key="shortcuts" />
     </>
   );
 }

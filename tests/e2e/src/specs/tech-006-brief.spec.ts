@@ -195,7 +195,7 @@ test.describe('the brief screen (mocked server answers)', () => {
     await expect(page.getByTestId('preliminary')).toContainText('not a confirmed finding');
     await expect(page.getByTestId('recommendations')).toContainText('Inspect the igniter.');
     await expect(page.getByTestId('confidence-notice')).toHaveText('Confidence is limited.');
-    await expect(page.getByTestId('equipment-category')).toHaveText('WATER_HEATER');
+    await expect(page.getByTestId('equipment-category')).toHaveText('Water heater');
     await expect(page.getByTestId('area')).toHaveText('77406');
     const main = page.locator('main');
     const text = await main.innerText();

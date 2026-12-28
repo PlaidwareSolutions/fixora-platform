@@ -3,6 +3,7 @@ import type { ApiResult } from '@fixora/api-client';
 import type { AppointmentView } from './appointments';
 import type { CalendarEntry } from './calendar-file';
 import type { JobView, JobsAnswer } from './jobs';
+import { codeWords } from './words';
 import { type Zone, UTC_ZONE, localDateKey, zoneOf } from './zoned-time';
 
 /**
@@ -106,10 +107,7 @@ export function visitsOf(
 }
 
 /** "ELECTRICAL_GENERAL" reads "Electrical general": the server's trade code, humanised. */
-export const tradeText = (code: string): string => {
-  const text = code.replace(/[_-]+/g, ' ').toLowerCase();
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
+export const tradeText = (code: string): string => codeWords(code);
 
 export const COPY_WARNING =
   'If the visit changes or is cancelled, edit or delete this copy in your phone calendar.';

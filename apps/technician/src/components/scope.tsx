@@ -319,22 +319,27 @@ function OutcomeView({
             </blockquote>
           </>
         )}
-        <p>
+        <p className="notice">
+          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
+        </p>
+        <div className="actions">
           <button type="button" onClick={handlers.check} data-testid="scope-check">
             {notTaken ? 'Try again' : 'Check with Fixora'}
-          </button>{' '}
-          <button type="button" onClick={handlers.forget} data-testid="scope-forget">
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={handlers.forget}
+            data-testid="scope-forget"
+          >
             Forget it on this device
           </button>
-        </p>
+        </div>
         {outcome.reference === undefined ? null : (
           <p>
             Support reference: <code data-testid="support-reference">{outcome.reference}</code>
           </p>
         )}
-        <p className="notice">
-          Forgetting it removes it from this device only. If Fixora already took it, it stays done.
-        </p>
       </Result>
     );
   }
@@ -453,10 +458,9 @@ function ScopeForm({
       <h3 id="scope-form-heading">Confirm the scope of work</h3>
       <label htmlFor="scope-input">The work you will do</label>
       <p id="scope-input-help" className="notice">
-        Write the scope as you confirm it on site, from your own findings; revise it here until it
-        is right. Confirming records it with Fixora as a scope version that cannot be edited
-        afterwards, and Fixora checks it live: it is never kept to send later. Text that is not
-        confirmed is lost if you leave this page. Up to {String(MAX_WORK_DESCRIPTION)} characters.
+        Write the work as you agree it on site, from your own findings. A confirmed scope cannot be
+        edited afterwards, and words you do not confirm are lost if you leave this page. Up to{' '}
+        {String(MAX_WORK_DESCRIPTION)} characters.
       </p>
       <textarea
         id="scope-input"
@@ -489,11 +493,11 @@ function ScopeForm({
         }}
       />
       {entry.kind === 'unavailable' ? null : (
-        <p>
+        <div className="actions">
           <button type="submit" data-testid="confirm-scope">
             Review the scope and price
           </button>
-        </p>
+        </div>
       )}
     </form>
   );
@@ -526,14 +530,19 @@ function ConfirmStep({
       <p>The price Fixora will receive:</p>
       <PriceLines price={confirming.view} testId="scope-confirm-price" />
       <NotForRelease testId="scope-confirm-not-for-release" />
-      <p>
+      <div className="actions">
         <button type="button" onClick={handlers.confirm} data-testid="scope-confirm-yes">
           Yes, confirm this scope and price
-        </button>{' '}
-        <button type="button" onClick={handlers.cancel} data-testid="scope-confirm-cancel">
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          onClick={handlers.cancel}
+          data-testid="scope-confirm-cancel"
+        >
           Not now
         </button>
-      </p>
+      </div>
     </section>
   );
 }
@@ -606,6 +615,67 @@ function ConflictView({
   );
 }
 
+/** The job's other screens, also when the scope could not be read. */
+function JobLinks({ requestId, busy }: { readonly requestId: string; readonly busy: boolean }) {
+  const findings = findingsPath(requestId);
+  const changes = scopeChangePath(requestId);
+  const parts = partsPath(requestId);
+  const tasks = tasksPath(requestId);
+  const evidence = evidencePath(requestId);
+  const complete = completePath(requestId);
+  return (
+    <nav aria-label="This job" className="job-links">
+      {/* FIX-TECH-009 D-1: not offered while a send or re-read is in flight (the view is about to change) */}
+      {changes === undefined || busy ? null : (
+        <p>
+          <Link href={changes} data-testid="scope-change-link">
+            Changes to this scope
+          </Link>
+        </p>
+      )}
+      {/* FIX-TECH-011 D-1: below the scope's controls, and not drawn while a send or re-read is in flight */}
+      {parts === undefined || busy ? null : (
+        <p>
+          <Link href={parts} data-testid="scope-parts-link">
+            Parts used on this job
+          </Link>
+        </p>
+      )}
+      {/* FIX-TECH-022 D-1: beside the parts link, and like it not drawn while a send or re-read is in flight */}
+      {tasks === undefined || busy ? null : (
+        <p>
+          <Link href={tasks} data-testid="scope-tasks-link">
+            Tasks done on this job
+          </Link>
+        </p>
+      )}
+      {/* FIX-TECH-010 D-1: after the parts link, and like it not drawn while a send or re-read is in flight */}
+      {evidence === undefined || busy ? null : (
+        <p>
+          <Link href={evidence} data-testid="scope-evidence-link">
+            Photos of this job
+          </Link>
+        </p>
+      )}
+      {/* FIX-TECH-012 D-1: after the photos link, and like it not drawn while a send or re-read is in flight */}
+      {complete === undefined || busy ? null : (
+        <p>
+          <Link href={complete} data-testid="scope-complete-link">
+            Complete the work
+          </Link>
+        </p>
+      )}
+      {findings === undefined ? null : (
+        <p>
+          <Link href={findings} data-testid="scope-findings-link">
+            Your findings on this job
+          </Link>
+        </p>
+      )}
+    </nav>
+  );
+}
+
 /** The scope, the confirmation form and the start of work, from the server's read. */
 export function ScopeRegion({
   view,
@@ -642,12 +712,6 @@ export function ScopeRegion({
   const conflict =
     outcome?.kind === 'settled' &&
     (outcome.settled.kind === 'confirm_conflict' || outcome.settled.kind === 'confirm_key_reused');
-  const findings = findingsPath(requestId);
-  const changes = scopeChangePath(requestId);
-  const parts = partsPath(requestId);
-  const tasks = tasksPath(requestId);
-  const evidence = evidencePath(requestId);
-  const complete = completePath(requestId);
   let confirmPart: ReactNode = null;
   // review MINOR-2: offered only while the read still names what the confirm state names
   const named = confirming !== undefined && stillNamed(confirming, readNow(view));
@@ -679,11 +743,11 @@ export function ScopeRegion({
       <section aria-labelledby="start-heading" data-testid="start-offer">
         <h3 id="start-heading">Start work</h3>
         <p>Fixora allows the start of work on this job now, on the scope shown above.</p>
-        <p>
+        <div className="actions">
           <button type="button" onClick={handlers.start} data-testid="start-work">
             Start work
           </button>
-        </p>
+        </div>
       </section>
     );
   } else if (!busy) {
@@ -730,54 +794,8 @@ export function ScopeRegion({
         {!conflict && (busy || !view.canConfirm) ? <UnsavedText draft={draft} /> : null}
         {startPart}
         <History view={view} />
-        {/* FIX-TECH-009 D-1: not offered while a send or re-read is in flight (the view is about to change) */}
-        {changes === undefined || busy ? null : (
-          <p>
-            <Link href={changes} data-testid="scope-change-link">
-              Changes to this scope
-            </Link>
-          </p>
-        )}
-        {/* FIX-TECH-011 D-1: below the scope's controls, and not drawn while a send or re-read is in flight */}
-        {parts === undefined || busy ? null : (
-          <p>
-            <Link href={parts} data-testid="scope-parts-link">
-              Parts used on this job
-            </Link>
-          </p>
-        )}
-        {/* FIX-TECH-022 D-1: beside the parts link, and like it not drawn while a send or re-read is in flight */}
-        {tasks === undefined || busy ? null : (
-          <p>
-            <Link href={tasks} data-testid="scope-tasks-link">
-              Tasks done on this job
-            </Link>
-          </p>
-        )}
-        {/* FIX-TECH-010 D-1: after the parts link, and like it not drawn while a send or re-read is in flight */}
-        {evidence === undefined || busy ? null : (
-          <p>
-            <Link href={evidence} data-testid="scope-evidence-link">
-              Photos of this job
-            </Link>
-          </p>
-        )}
-        {/* FIX-TECH-012 D-1: after the photos link, and like it not drawn while a send or re-read is in flight */}
-        {complete === undefined || busy ? null : (
-          <p>
-            <Link href={complete} data-testid="scope-complete-link">
-              Complete the work
-            </Link>
-          </p>
-        )}
-        {findings === undefined ? null : (
-          <p>
-            <Link href={findings} data-testid="scope-findings-link">
-              Your findings on this job
-            </Link>
-          </p>
-        )}
       </section>
+      <JobLinks requestId={requestId} busy={busy} />
     </>
   );
 }
@@ -814,11 +832,11 @@ export function ScopeBody({
 }) {
   const busy = outcome?.kind === 'sending' || refreshing;
   const reread = busy ? null : (
-    <p>
-      <button type="button" onClick={handlers.reload} data-testid="scope-refresh">
+    <div className="actions">
+      <button type="button" className="quiet" onClick={handlers.reload} data-testid="scope-refresh">
         Read the scope again
       </button>
-    </p>
+    </div>
   );
   const result =
     outcome === undefined ? null : (
@@ -840,6 +858,7 @@ export function ScopeBody({
             alwaysRetry
           />
           <UnsavedText draft={draft} />
+          <JobLinks requestId={requestId} busy={busy} />
         </>
       );
       break;
@@ -1282,7 +1301,7 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
   };
 
   return (
-    <>
+    <div className="job-work">
       <ScopeBody
         screen={screen}
         draft={draft}
@@ -1303,6 +1322,6 @@ export function ScopeScreen({ requestId }: { readonly requestId: string }) {
           Back to My jobs
         </Link>
       </p>
-    </>
+    </div>
   );
 }

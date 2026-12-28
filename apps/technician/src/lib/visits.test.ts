@@ -11,6 +11,7 @@ import {
   joinVisits,
   nextJobs,
   stillBooked,
+  tradeText,
   visitsOf,
 } from './visits';
 import { UTC_ZONE } from './zoned-time';
@@ -111,6 +112,11 @@ describe('visits for the schedule and the calendar', () => {
       'late',
     ]);
   });
+  it('a trade reads as words, and HVAC keeps its capitals', () => {
+    expect(tradeText('PLUMBING')).toBe('Plumbing');
+    expect(tradeText('HVAC')).toBe('HVAC');
+  });
+
   it('the calendar copy names the trade and the window, never an address, name, phone or ZIP', () => {
     const [visit] = bookedVisits(joinVisits([appointment('a1')], [job('a1')]));
     if (visit === undefined) throw new Error('no visit');

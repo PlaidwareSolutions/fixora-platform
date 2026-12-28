@@ -155,26 +155,28 @@ export function PriceFields({
         homeowner approves exactly this price. Digits and at most one decimal point; nothing is
         rounded.
       </p>
-      <AmountField
-        id={`${idPrefix}-labor`}
-        helpId={`${idPrefix}-price-help`}
-        label={LINE_WORDS.LABOR}
-        value={draft.labor}
-        problem={invalid?.labor}
-        onChange={(labor) => {
-          onChange({ ...draft, labor });
-        }}
-      />
-      <AmountField
-        id={`${idPrefix}-materials`}
-        helpId={`${idPrefix}-price-help`}
-        label={LINE_WORDS.MATERIALS}
-        value={draft.materials}
-        problem={invalid?.materials}
-        onChange={(materials) => {
-          onChange({ ...draft, materials });
-        }}
-      />
+      <div className="fields">
+        <AmountField
+          id={`${idPrefix}-labor`}
+          helpId={`${idPrefix}-price-help`}
+          label={LINE_WORDS.LABOR}
+          value={draft.labor}
+          problem={invalid?.labor}
+          onChange={(labor) => {
+            onChange({ ...draft, labor });
+          }}
+        />
+        <AmountField
+          id={`${idPrefix}-materials`}
+          helpId={`${idPrefix}-price-help`}
+          label={LINE_WORDS.MATERIALS}
+          value={draft.materials}
+          problem={invalid?.materials}
+          onChange={(materials) => {
+            onChange({ ...draft, materials });
+          }}
+        />
+      </div>
       {invalid?.total === undefined ? null : (
         <p className="notice" data-testid={`${idPrefix}-total-problem`}>
           The total of these amounts is larger than Fixora can record.

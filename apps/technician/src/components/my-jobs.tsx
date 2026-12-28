@@ -16,6 +16,7 @@ import { type Poller, createPoller } from '../lib/poller';
 import { ROUTES, briefPath, findingsPath, visitTimePath } from '../lib/routes';
 import { type Zone, zoneOf } from '../lib/zoned-time';
 import { isExpiredAnswer } from '../lib/use-load';
+import { tradeText } from '../lib/visits';
 import { StateView } from './state-view';
 import { TimeRange } from './time-range';
 
@@ -58,7 +59,7 @@ export function JobCard({
   return (
     <article className="profile offer job" aria-labelledby={heading} data-testid="job">
       <Heading id={heading}>
-        <span data-testid="job-trade">{job.tradeCode}</span>
+        <span data-testid="job-trade">{tradeText(job.tradeCode)}</span>
         {' in '}
         <span data-testid="job-area">{job.postalCode ?? 'an area not stated'}</span>
       </Heading>

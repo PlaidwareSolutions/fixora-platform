@@ -14,6 +14,7 @@ import {
 } from '../lib/brief';
 import { ROUTES, findingsPath } from '../lib/routes';
 import { useLoad } from '../lib/use-load';
+import { codeWords } from '../lib/words';
 import { StateView } from './state-view';
 
 /**
@@ -36,6 +37,9 @@ const SUBJECT_WORDS: Readonly<Record<Fact['subject'], string>> = Object.freeze({
   system: 'System',
   equipment: 'Equipment',
 });
+
+/** A code in capitals as words; any other text of the server is shown exactly as it came. */
+const asWords = (text: string): string => (/^[A-Z][A-Z0-9_]*$/.test(text) ? codeWords(text) : text);
 
 function Safety({ notice }: { readonly notice: string }) {
   const ref = useRef<HTMLElement>(null);
@@ -81,7 +85,7 @@ function Media({ items }: { readonly items: NonNullable<BriefView['media']> }) {
   return (
     <section className="profile" aria-labelledby="media-heading" data-testid="media">
       <h2 id="media-heading">Media from the homeowner</h2>
-      <ul>
+      <ul className="plain">
         {items.map((item, index) => (
           <li key={`${String(index)}-${item.contentType}`}>
             <Tile item={item} index={index} />
@@ -100,79 +104,83 @@ export function BriefContent({ brief }: { readonly brief: BriefView }) {
   return (
     <>
       <Safety notice={brief.safetyNotice} />
-      <section className="profile" aria-labelledby="result-heading" data-testid="result">
-        <h2 id="result-heading">Preliminary result</h2>
-        <p data-testid="preliminary">
-          Preliminary: this is not a confirmed finding and not a scope of work.
-        </p>
-        {presentation === null ? null : (
-          <>
-            <p data-testid="preliminary-label">{presentation.preliminaryLabel}</p>
-            {recommendations.length > 0 ? (
-              <ul data-testid="recommendations">
-                {recommendations.map((item, index) => (
-                  <li key={`${String(index)}-${item.text}`}>{item.text}</li>
-                ))}
-              </ul>
-            ) : null}
-            <p data-testid="confidence-notice">{presentation.confidenceNotice}</p>
-            <p data-testid="limitations-notice">{presentation.limitationsNotice}</p>
-            {presentation.reviewedNotice === null ? null : (
-              <p data-testid="reviewed-notice">{presentation.reviewedNotice}</p>
-            )}
-          </>
-        )}
-      </section>
-      {hasContext ? (
-        <section className="profile" aria-labelledby="context-heading" data-testid="context">
-          <h2 id="context-heading">Property context</h2>
-          <dl className="facts">
-            {equipment === null ? null : (
-              <>
-                <div className="fact" data-icon="tools">
-                  <dt>Equipment category</dt>
-                  <dd data-testid="equipment-category">{equipment.category}</dd>
-                </div>
-                {equipment.model === null ? null : (
-                  <div className="fact" data-icon="tools">
-                    <dt>Model</dt>
-                    <dd data-testid="equipment-model">{equipment.model}</dd>
-                  </div>
-                )}
-                {equipment.serial === null ? null : (
-                  <div className="fact" data-icon="tools">
-                    <dt>Serial</dt>
-                    <dd data-testid="equipment-serial">{equipment.serial}</dd>
-                  </div>
-                )}
-              </>
-            )}
-            {postalCode === null ? null : (
-              <div className="fact" data-icon="pin">
-                <dt>Area</dt>
-                <dd data-testid="area">{postalCode}</dd>
-              </div>
-            )}
-            {systems.length > 0 ? (
-              <div className="fact" data-icon="tools">
-                <dt>Systems</dt>
-                <dd data-testid="systems">{systems.join(', ')}</dd>
-              </div>
-            ) : null}
-          </dl>
-          {facts.length > 0 ? (
-            <ul data-testid="facts">
-              {facts.map((fact, index) => (
-                <li key={`${String(index)}-${fact.subject}-${fact.attribute}`}>
-                  {SUBJECT_WORDS[fact.subject]}: {fact.attribute}: {fact.value ?? 'Not stated'} (
-                  {fact.status})
-                </li>
-              ))}
-            </ul>
-          ) : null}
+      <div className="split">
+        <section className="profile" aria-labelledby="result-heading" data-testid="result">
+          <h2 id="result-heading">Preliminary result</h2>
+          <p data-testid="preliminary">
+            Preliminary: this is not a confirmed finding and not a scope of work.
+          </p>
+          {presentation === null ? null : (
+            <>
+              <p data-testid="preliminary-label">{presentation.preliminaryLabel}</p>
+              {recommendations.length > 0 ? (
+                <ul data-testid="recommendations">
+                  {recommendations.map((item, index) => (
+                    <li key={`${String(index)}-${item.text}`}>{item.text}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <p data-testid="confidence-notice">{presentation.confidenceNotice}</p>
+              <p data-testid="limitations-notice">{presentation.limitationsNotice}</p>
+              {presentation.reviewedNotice === null ? null : (
+                <p data-testid="reviewed-notice">{presentation.reviewedNotice}</p>
+              )}
+            </>
+          )}
         </section>
-      ) : null}
-      {media === null ? null : <Media items={media} />}
+        <div>
+          {hasContext ? (
+            <section className="profile" aria-labelledby="context-heading" data-testid="context">
+              <h2 id="context-heading">Property context</h2>
+              <dl className="facts">
+                {equipment === null ? null : (
+                  <>
+                    <div className="fact" data-icon="tools">
+                      <dt>Equipment category</dt>
+                      <dd data-testid="equipment-category">{asWords(equipment.category)}</dd>
+                    </div>
+                    {equipment.model === null ? null : (
+                      <div className="fact" data-icon="tools">
+                        <dt>Model</dt>
+                        <dd data-testid="equipment-model">{equipment.model}</dd>
+                      </div>
+                    )}
+                    {equipment.serial === null ? null : (
+                      <div className="fact" data-icon="tools">
+                        <dt>Serial</dt>
+                        <dd data-testid="equipment-serial">{equipment.serial}</dd>
+                      </div>
+                    )}
+                  </>
+                )}
+                {postalCode === null ? null : (
+                  <div className="fact" data-icon="pin">
+                    <dt>Area</dt>
+                    <dd data-testid="area">{postalCode}</dd>
+                  </div>
+                )}
+                {systems.length > 0 ? (
+                  <div className="fact" data-icon="tools">
+                    <dt>Systems</dt>
+                    <dd data-testid="systems">{systems.map(asWords).join(', ')}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              {facts.length > 0 ? (
+                <ul className="plain" data-testid="facts">
+                  {facts.map((fact, index) => (
+                    <li key={`${String(index)}-${fact.subject}-${fact.attribute}`}>
+                      {SUBJECT_WORDS[fact.subject]}: {fact.attribute}: {fact.value ?? 'Not stated'}{' '}
+                      ({fact.status})
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+          {media === null ? null : <Media items={media} />}
+        </div>
+      </div>
     </>
   );
 }
@@ -187,7 +195,7 @@ function NoticeState({
   readonly children: React.ReactNode;
 }) {
   return (
-    <section className="state" data-state={kind} role="status" aria-live="polite">
+    <section className="state" data-state={kind} data-icon="file" role="status" aria-live="polite">
       <h2>{title}</h2>
       {children}
     </section>
@@ -198,9 +206,23 @@ function NoticeState({
  * FIX-TECH-007 D-1: from the brief to the technician's own findings of the same job. The id is the
  * route's, UUID-validated by `findingsPath`; the findings screen decides what the person may do.
  */
-function FindingsLink({ requestId }: { readonly requestId: string }) {
+function FindingsLink({
+  requestId,
+  main = false,
+}: {
+  readonly requestId: string;
+  /** The one main action of a ready brief; beside "Try again" it is the quieter way on. */
+  readonly main?: boolean;
+}) {
   const findingsHref = findingsPath(requestId);
   if (findingsHref === undefined) return null;
+  if (main) {
+    return (
+      <Link href={findingsHref} className="button" data-testid="brief-findings">
+        Record findings
+      </Link>
+    );
+  }
   return (
     <p>
       <Link href={findingsHref} data-testid="brief-findings">
@@ -234,12 +256,12 @@ export function BriefBody({
       return (
         <>
           <BriefContent brief={answer.brief} />
-          <p>
+          <div className="actions">
+            <FindingsLink requestId={requestId} main />
             <button type="button" className="quiet" onClick={onRetry} data-testid="refresh-brief">
               Check for an update
             </button>
-          </p>
-          <FindingsLink requestId={requestId} />
+          </div>
           {BACK}
         </>
       );
@@ -248,11 +270,11 @@ export function BriefBody({
         <>
           <NoticeState kind="brief_not_ready" title="The brief is not ready yet">
             <p>There is nothing to show yet. Please check again a little later.</p>
-            <p>
+            <div className="actions">
               <button type="button" onClick={onRetry} data-testid="retry-brief">
                 Try again
               </button>
-            </p>
+            </div>
           </NoticeState>
           <FindingsLink requestId={requestId} />
           {BACK}
@@ -272,11 +294,11 @@ export function BriefBody({
         <>
           <NoticeState kind="brief_unreadable" title="The brief could not be shown">
             <p>Fixora sent an answer this app cannot show safely. Nothing from it is displayed.</p>
-            <p>
+            <div className="actions">
               <button type="button" onClick={onRetry} data-testid="retry-brief">
                 Try again
               </button>
-            </p>
+            </div>
           </NoticeState>
           {BACK}
         </>

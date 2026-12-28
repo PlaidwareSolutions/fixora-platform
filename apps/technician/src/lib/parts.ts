@@ -259,7 +259,7 @@ export const offeredEquipment = (items: readonly EquipmentItem[]): readonly Equi
 export const equipmentLabel = (item: EquipmentItem): string =>
   item.category === null || item.category === ''
     ? `Equipment item ${String(item.number)}`
-    : `Equipment item ${String(item.number)}, ${item.category}`;
+    : `Equipment item ${String(item.number)}, ${item.category.replaceAll('_', ' ')}`;
 
 /** The offered item of a list with this id, if any (the check before a send, D-8). */
 export function offeredItem(

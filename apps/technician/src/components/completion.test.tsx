@@ -91,7 +91,7 @@ describe('the completion body (FIX-TECH-012)', () => {
         missing: ['AFTER'],
       }),
     });
-    expect(html).toContain('Still needed: photos of after work.');
+    expect(html).toContain('Still needed: after work photos.');
     expect(html).toContain(`href="/jobs/${REQUEST}/evidence"`);
     expect(html).toContain('<strong>Still needed</strong>');
     expect(html.match(/<strong>Done<\/strong>/g)).toHaveLength(1);

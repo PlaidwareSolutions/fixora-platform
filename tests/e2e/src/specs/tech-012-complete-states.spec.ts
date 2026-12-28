@@ -14,6 +14,7 @@ import {
   signOutThenSignInB,
   unavailableWithWait,
 } from '../harness/person-change.js';
+import { expectStrayLinkHeld, pressAt } from '../harness/second-tap.js';
 
 /**
  * FIX-TECH-012: the states of the completion screen that the real server cannot be driven to on
@@ -467,5 +468,29 @@ test.describe('G-CMD-RETRY-PERSON-1: a send is never retried under another perso
     expect(completes(seen)).toHaveLength(1);
     expect(errors).toEqual([]);
     await expect(page.getByTestId('completion-result')).toHaveCount(0);
+  });
+
+  test('while Fixora is asked to complete the work, a click meant for the button never follows a link', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reply: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      reply = resolve;
+    });
+    await mock(page, {
+      complete: async (route) => {
+        await held;
+        await answer(route, 409, error('VERSION_CONFLICT')).catch(() => undefined);
+      },
+    });
+    await openConfirm(page);
+    await expectStrayLinkHeld(page, async () => {
+      const point = await pressAt(page, 'completion-confirm-yes');
+      await expect(page.getByTestId('completion-sending')).toBeVisible();
+      return point;
+    });
+    reply();
   });
 });

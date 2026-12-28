@@ -283,7 +283,7 @@ test.describe.serial('FIX-SVC-008 Part B "Fitted to" on the real server', () => 
     const group = page.getByTestId('part-equipment-choice');
     await expect(group.getByRole('radio')).toHaveCount(3);
     await expect(group.locator('label[for="part-equipment-1"]')).toHaveText(
-      'Equipment item 1, air_conditioner',
+      'Equipment item 1, air conditioner',
     );
     await expect(group.locator('label[for="part-equipment-2"]')).toHaveText(
       'Equipment item 2, furnace',

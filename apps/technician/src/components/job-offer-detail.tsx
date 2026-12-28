@@ -34,6 +34,7 @@ import {
 } from '../lib/pending-intents';
 import { ROUTES } from '../lib/routes';
 import { isExpiredAnswer } from '../lib/use-load';
+import { tradeText } from '../lib/visits';
 import { OfferCard, when, windowText } from './job-offers';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
 import { useHoldsUnsent } from '../lib/telemetry/use-holds-unsent';
@@ -106,7 +107,7 @@ function Assignment({ assignment }: { readonly assignment: AssignmentView }) {
         </div>
         <div className="fact" data-icon="tools">
           <dt>Trade</dt>
-          <dd data-testid="assignment-trade">{assignment.tradeCode}</dd>
+          <dd data-testid="assignment-trade">{tradeText(assignment.tradeCode)}</dd>
         </div>
         <div className="fact" data-icon="pin">
           <dt>Area</dt>

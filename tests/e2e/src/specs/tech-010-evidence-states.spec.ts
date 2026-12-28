@@ -15,6 +15,7 @@ import {
   signOutThenSignInB,
   unavailableWithWait,
 } from '../harness/person-change.js';
+import { expectStrayLinkHeld, pressAt } from '../harness/second-tap.js';
 
 /**
  * FIX-TECH-010: the states of the evidence screen that the real server cannot be driven to on
@@ -589,6 +590,30 @@ test.describe('Evidence (mocked states)', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       ),
     ).toBeLessThanOrEqual(0);
+  });
+
+  test('while the photo is being sent, a click meant for the button never follows a link', async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    let reply: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      reply = resolve;
+    });
+    await mock(page, {
+      request: async (route) => {
+        await held;
+        await answer(route, 201, slot()).catch(() => undefined);
+      },
+    });
+    await openAndPick(page);
+    await expectStrayLinkHeld(page, async () => {
+      const point = await pressAt(page, 'evidence-send');
+      await expect(page.getByTestId('evidence-attempt-state')).toBeVisible();
+      return point;
+    });
+    reply();
   });
 });
 

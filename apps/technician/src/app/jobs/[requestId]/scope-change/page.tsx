@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 
+import { PageHead } from '../../../../components/page-head';
 import { Protected } from '../../../../components/protected';
 import { ScopeChangeScreen } from '../../../../components/scope-change';
 
@@ -10,7 +11,10 @@ export default function ScopeChangePage() {
   const params = useParams<{ requestId: string }>();
   return (
     <Protected>
-      <h1>Scope change</h1>
+      <PageHead
+        title="Scope change"
+        lead="Changes to the agreed work, for the homeowner to decide."
+      />
       <ScopeChangeScreen key={params.requestId} requestId={params.requestId} />
     </Protected>
   );
