@@ -229,7 +229,7 @@ test('a visit that moves is named on the schedule until the person has seen it',
   await mock(page, {
     'GET /technician/appointments': () => [
       200,
-      { data: { appointments: [moved ? visit(8, 3) : visit(7, 2)], next_after: null }, meta },
+      { data: { appointments: [moved ? visit(8, 3) : visit(7, 2)] }, meta },
     ],
     'GET /technician/assignments': () => [
       200,
