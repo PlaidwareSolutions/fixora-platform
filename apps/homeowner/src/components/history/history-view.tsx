@@ -33,7 +33,7 @@ function When({
   readonly zone: string | null;
 }) {
   return (
-    <p>
+    <p className="help">
       {label}: <time dateTime={at}>{formatInstant(at, zone)}</time>
     </p>
   );
@@ -89,7 +89,7 @@ export function HistoryEntryView({
         {findings.length === 0 ? (
           <p>{HISTORY_WORDS.noFindings}</p>
         ) : (
-          <ul aria-labelledby={`${headingId}-findings`}>
+          <ul aria-labelledby={`${headingId}-findings`} className="entries">
             {findings.map((finding) => (
               <li key={finding.id} data-testid="history-finding">
                 <RecordText text={finding.text} />
@@ -103,7 +103,7 @@ export function HistoryEntryView({
         {parts.length === 0 ? (
           <p>{HISTORY_WORDS.noParts}</p>
         ) : (
-          <ul aria-labelledby={`${headingId}-parts`}>
+          <ul aria-labelledby={`${headingId}-parts`} className="entries">
             {parts.map((part) => (
               <li key={part.id} data-testid="history-part">
                 <RecordText text={part.text} />
@@ -159,10 +159,17 @@ export function HistoryList({
     <>
       {entries.length === 0 ? (
         statesEmpty(entries.length, more) ? (
-          <p data-testid="history-empty">{HISTORY_WORDS.empty}</p>
+          <section className="empty">
+            <span aria-hidden="true" className="icon-chip" data-icon="history" />
+            <p data-testid="history-empty">{HISTORY_WORDS.empty}</p>
+          </section>
         ) : null
       ) : (
-        <ul aria-label={HISTORY_WORDS.pageHeading} data-testid="history-list">
+        <ul
+          aria-label={HISTORY_WORDS.pageHeading}
+          data-testid="history-list"
+          className="plain-list"
+        >
           {entries.map((entry) => (
             <HistoryEntryView key={entry.workOrderId} entry={entry} zone={zone} />
           ))}
@@ -170,7 +177,7 @@ export function HistoryList({
       )}
       {more ? (
         <p>
-          <button type="button" data-testid="history-older" onClick={onOlder}>
+          <button className="secondary" type="button" data-testid="history-older" onClick={onOlder}>
             {HISTORY_WORDS.showOlder}
           </button>
         </p>
@@ -183,7 +190,7 @@ export function HistoryUnreadable({ onRetry }: { readonly onRetry: () => void })
   return (
     <section role="alert" data-testid="history-unreadable">
       <p>{HISTORY_WORDS.unreadable}</p>
-      <button type="button" onClick={onRetry}>
+      <button className="secondary" type="button" onClick={onRetry}>
         {HISTORY_WORDS.tryAgain}
       </button>
     </section>
@@ -192,9 +199,9 @@ export function HistoryUnreadable({ onRetry }: { readonly onRetry: () => void })
 
 export function HistoryStale({ onRetry }: { readonly onRetry: () => void }) {
   return (
-    <p role="status" data-testid="history-stale">
+    <p className="notice stale" role="status" data-testid="history-stale">
       {HISTORY_WORDS.stale}{' '}
-      <button type="button" onClick={onRetry}>
+      <button className="secondary" type="button" onClick={onRetry}>
         {HISTORY_WORDS.tryAgain}
       </button>
     </p>

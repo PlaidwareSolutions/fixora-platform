@@ -22,7 +22,7 @@ import { keptPropertySummary } from '../../lib/offline/kept-reads';
 import { useKeptRead, useRetainKept } from '../../lib/offline/use-kept-read';
 import { propertyStores } from '../../lib/property/stores';
 import { gatedRead } from '../../lib/property-dashboard/gated-read';
-import { attributeLabel, factDetail, historyView } from '../../lib/property-dashboard/fact-detail';
+import { categoryLabel, factDetail, historyView } from '../../lib/property-dashboard/fact-detail';
 import type { DataState } from '../../lib/property-dashboard/revalidating-load';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
 import {
@@ -37,10 +37,12 @@ import { HistoryLink } from '../history/history-screen';
 import { EquipmentWarranties, RecordsLink } from '../records/records-screen';
 import { KeptReadPanel } from '../offline/kept-read-view';
 import { StateView } from '../state-view';
+import { Tile } from '../tile';
 import { FactHistory, FactList } from './fact-list';
 import {
   EmptyTwin,
-  EquipmentTable,
+  EquipmentList,
+  EquipmentSummary,
   PendingAccess,
   PropertyPicker,
   PropertySummary,
@@ -51,7 +53,7 @@ import {
 
 function BackToHomes() {
   return (
-    <p>
+    <p className="foot-links">
       <Link href={ROUTES.property}>Back to your homes</Link>
     </p>
   );
@@ -203,41 +205,56 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
   const groups = groupFacts(twin);
   return (
     <>
-      <h1>Your home</h1>
+      <div className="page-head">
+        <div>
+          <h1>Your home</h1>
+          <p className="lead">What Fixora knows about this home, and where it comes from.</p>
+        </div>
+        <p className="actions">
+          <Link href={ROUTES.diagnoseFor(property.property_id)} className="button">
+            Start a diagnosis for this home
+          </Link>
+        </p>
+      </div>
       <PropertySummary property={property} />
-      <p>
-        <Link href={ROUTES.property}>All your homes</Link>
-      </p>
-      <p>
-        <Link href={ROUTES.diagnoseFor(property.property_id)}>Start a diagnosis for this home</Link>
-      </p>
-      <RecordsLink propertyId={property.property_id} />
-      <HistoryLink propertyId={property.property_id} />
+      <div className="grid home-links">
+        <RecordsLink propertyId={property.property_id} />
+        <HistoryLink propertyId={property.property_id} />
+        <Tile href={ROUTES.property} icon="building" title="All your homes" />
+      </div>
       {empty ? (
         <EmptyTwin addHref={ROUTES.propertyOnboardEquipment(property.property_id)} />
       ) : (
         <>
-          <section aria-labelledby="eq">
-            <h2 id="eq">Equipment</h2>
-            <EquipmentTable
+          <section aria-labelledby="eq" className="plain">
+            <div className="section-title">
+              <h2 id="eq">Equipment</h2>
+              <p>
+                <Link href={ROUTES.propertyEquipmentList(property.property_id)}>
+                  Equipment list
+                </Link>
+              </p>
+            </div>
+            <EquipmentList
               equipment={twin.equipment}
               hrefFor={(id) => ROUTES.propertyEquipmentItem(property.property_id, id)}
             />
-            <p>
-              <Link href={ROUTES.propertyEquipmentList(property.property_id)}>Equipment list</Link>
-            </p>
           </section>
-          <section aria-labelledby="facts">
-            <h2 id="facts">What we know, and how</h2>
-            {groups.map((group) => (
-              <section key={group.heading}>
-                <h3>{group.heading}</h3>
-                <FactList
-                  label={group.heading}
-                  facts={group.facts.map((fact) => factDetail(fact, zone, twin.equipment))}
-                />
-              </section>
-            ))}
+          <section aria-labelledby="facts" className="plain">
+            <div className="section-title">
+              <h2 id="facts">What we know, and how</h2>
+            </div>
+            <div className="grid fact-groups">
+              {groups.map((group) => (
+                <section key={group.heading} className="card">
+                  <h3>{group.heading}</h3>
+                  <FactList
+                    label={group.heading}
+                    facts={group.facts.map((fact) => factDetail(fact, zone, twin.equipment))}
+                  />
+                </section>
+              ))}
+            </div>
           </section>
         </>
       )}
@@ -268,6 +285,7 @@ function PropertyList() {
         return (
           <>
             <h1>Your homes</h1>
+            <p className="lead">Choose the home you want to look at.</p>
             <PropertyPicker items={pickerItems(data.properties)} hrefFor={ROUTES.propertyFor} />
           </>
         );
@@ -285,11 +303,14 @@ function PropertyHome() {
 
 function EmptyHomes() {
   return (
-    <section className="state" data-state="empty" role="status" aria-live="polite">
+    <section className="empty" data-state="empty" role="status" aria-live="polite">
+      <span aria-hidden="true" className="icon-chip" data-icon="property" />
       <h2>No homes yet</h2>
       <p>Add your home to see what Fixora knows about it.</p>
       <p>
-        <Link href={ROUTES.propertyOnboarding}>Add your home</Link>
+        <Link href={ROUTES.propertyOnboarding} className="button">
+          Add your home
+        </Link>
       </p>
     </section>
   );
@@ -318,15 +339,18 @@ function EquipmentListScreen({ propertyId }: { readonly propertyId: string }) {
       {(data) => (
         <>
           <h1>Equipment</h1>
+          <p className="lead">
+            Everything recorded for this home. Open an item to see its details.
+          </p>
           {data.equipment.length === 0 ? (
             <EmptyTwin addHref={ROUTES.propertyOnboardEquipment(propertyId)} />
           ) : (
-            <EquipmentTable
+            <EquipmentList
               equipment={data.equipment}
               hrefFor={(id) => ROUTES.propertyEquipmentItem(propertyId, id)}
             />
           )}
-          <p>
+          <p className="foot-links">
             <Link href={ROUTES.propertyFor(propertyId)}>Back to your home</Link>
           </p>
         </>
@@ -388,7 +412,12 @@ function HistoryButton({
       {phase.kind === 'shown' ? (
         <FactHistory entries={historyView(phase.facts, timeZone, equipment)} />
       ) : (
-        <button type="button" onClick={load} disabled={phase.kind === 'loading'}>
+        <button
+          className="secondary"
+          type="button"
+          onClick={load}
+          disabled={phase.kind === 'loading'}
+        >
           {phase.kind === 'failed' ? 'Try showing the history again' : 'Show history'}
         </button>
       )}
@@ -431,16 +460,14 @@ function EquipmentItemScreen({
       {({ item: data, zone }) => (
         <>
           <h1>Equipment details</h1>
-          <EquipmentTable
-            equipment={[data.equipment]}
-            hrefFor={(id) => ROUTES.propertyEquipmentItem(propertyId, id)}
-          />
+          <p className="lead">What is recorded for this item, and where it comes from.</p>
+          <EquipmentSummary equipment={data.equipment} />
           {data.facts.length === 0 ? (
-            <p>No facts are recorded for this item yet.</p>
+            <p className="notice">No facts are recorded for this item yet.</p>
           ) : (
-            <ul className="facts" aria-label="Facts">
+            <ul className="grid fact-groups" aria-label="Facts">
               {data.facts.map((fact) => (
-                <li key={fact.fact_id}>
+                <li key={fact.fact_id} className="card">
                   <FactList
                     label={fact.attribute}
                     facts={[factDetail(fact, zone, [data.equipment])]}
@@ -460,10 +487,10 @@ function EquipmentItemScreen({
           <EquipmentWarranties
             propertyId={propertyId}
             equipmentId={data.equipment.equipment_id}
-            name={attributeLabel(data.equipment.category_key)}
+            name={categoryLabel(data.equipment.category_key)}
             zone={zone}
           />
-          <p>
+          <p className="foot-links">
             <Link href={ROUTES.propertyEquipmentList(propertyId)}>Back to the equipment list</Link>
           </p>
         </>

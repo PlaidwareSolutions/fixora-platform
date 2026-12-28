@@ -290,16 +290,24 @@ function InboxScreen() {
 export function InboxPage() {
   return (
     <Protected>
-      <h1 id={INBOX_HEADING_ID} tabIndex={-1}>
-        {INBOX_WORDS.heading}
-      </h1>
-      <p>{INBOX_WORDS.intro}</p>
-      {/* FIX-HO-017 Part 2 (plan D-18): the choices are on their own page */}
-      <p>
-        <Link href={ROUTES.accountPreferences} data-testid="inbox-preferences-link">
-          {INBOX_WORDS.preferences}
-        </Link>
-      </p>
+      <div className="page-head">
+        <div>
+          <h1 id={INBOX_HEADING_ID} tabIndex={-1}>
+            {INBOX_WORDS.heading}
+          </h1>
+          <p className="lead">{INBOX_WORDS.intro}</p>
+        </div>
+        {/* FIX-HO-017 Part 2 (plan D-18): the choices are on their own page */}
+        <p className="actions">
+          <Link
+            href={ROUTES.accountPreferences}
+            className="button secondary"
+            data-testid="inbox-preferences-link"
+          >
+            {INBOX_WORDS.preferences}
+          </Link>
+        </p>
+      </div>
       <InboxScreen />
     </Protected>
   );

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { CATEGORY_FACTS, fact, property } from './fixtures.test-support';
-import { addressLine, chooseView, geographyRows, pickerItems, provenanceReports } from './views';
+import {
+  addressLine,
+  chooseView,
+  geographyRows,
+  openHomes,
+  pickerItems,
+  provenanceReports,
+} from './views';
 
 describe('view models', () => {
   it('shows only the geography names the server returned', () => {
@@ -35,6 +42,13 @@ describe('view models', () => {
     expect(chooseView([property, second], null)).toEqual({ kind: 'picker' });
     expect(chooseView([property], 'anything')).toEqual({ kind: 'twin', propertyId: 'anything' });
     expect(pickerItems([property, second])).toHaveLength(2);
+  });
+
+  it('offers a new diagnosis for every home but an archived one', () => {
+    const draft = { ...property, property_id: 'd', status: 'DRAFT' as const };
+    const archived = { ...property, property_id: 'a', status: 'ARCHIVED' as const };
+    expect(openHomes([archived, property, draft])).toEqual([property, draft]);
+    expect(openHomes([archived])).toEqual([]);
   });
 
   it('reports contradictions and unknowns once each, and never a withdrawn confirmed fact', () => {

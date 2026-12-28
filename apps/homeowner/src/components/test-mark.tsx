@@ -1,21 +1,21 @@
 import type { ReactNode } from 'react';
 
-/** A mark a rule keeps on the page: said in a few words, the whole of it one tap away. */
+/**
+ * The mark of undecided wording (FD-14): one quiet line that stays on the page and is announced as a
+ * note, the statement itself unchanged one tap inside. The wording a person accepts, approves, pays
+ * or signs under shows its own statement in the open instead.
+ */
 export function TestMark({
   children,
-  short = 'Placeholder text, not for release',
+  testId = 'not-for-release',
 }: {
   readonly children: ReactNode;
-  readonly short?: string;
+  readonly testId?: string;
 }) {
   return (
-    <div data-testid="not-for-release" className="test-mark" role="note">
+    <div data-testid={testId} className="test-mark" role="note">
       <details className="more">
-        <summary>
-          <span className="chip" data-tone="wait">
-            {short}
-          </span>
-        </summary>
+        <summary>Test version: do not use with real data</summary>
         <p>{children}</p>
       </details>
     </div>

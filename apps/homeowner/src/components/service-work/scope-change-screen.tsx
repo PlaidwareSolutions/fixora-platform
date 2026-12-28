@@ -223,12 +223,11 @@ function ScopeChangeScreen({ requestId }: { readonly requestId: string }) {
           }}
         />
       ) : null}
-      <p>
+      <p className="foot-links">
         <Link href={ROUTES.serviceScope(requestId)} data-testid="change-scope-link">
           See the scope of work
         </Link>{' '}
-        · <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link> ·{' '}
-        <Link href={ROUTES.support}>Contact support</Link>
+        · <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
   );
@@ -239,7 +238,12 @@ export function ServiceScopeChangePage({ requestId }: { readonly requestId: stri
     <Protected>
       <h1>Change to the scope of work</h1>
       {isUuid(requestId) ? (
-        <ScopeChangeScreen key={requestId} requestId={requestId} />
+        <>
+          <ScopeChangeScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)}>Back to your request</Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}
