@@ -1,5 +1,6 @@
 'use client';
 
+import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { MatchingResponse } from '@fixora/api-client';
 import type { ReactNode } from 'react';
 
@@ -98,6 +99,7 @@ function Decision<T>({
   valid = true,
   send,
   done,
+  readBack = false,
   children,
 }: {
   readonly context: DispatchContext;
@@ -109,6 +111,11 @@ function Decision<T>({
   readonly valid?: boolean;
   readonly send: () => Promise<DispatchResult<T>>;
   readonly done: (data: T) => string;
+  /**
+   * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
+   * done, and an answer that did not arrive reads the page again.
+   */
+  readonly readBack?: boolean;
   readonly children?: ReactNode;
 }) {
   const action = useAction<DispatchRefusal>(DISPATCH_REPORTS);
@@ -124,9 +131,16 @@ function Decision<T>({
         context.onNotice(undefined);
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onDone(`${done(data)}${applied(replayed)}`);
+            const said = done(data);
+            context.onDone(
+              replayed && readBack ? CARRIED_OUT_BEFORE : `${said}${applied(replayed)}`,
+            );
           },
-          onRefusal,
+          onRefusal: (refusal) => {
+            onRefusal(refusal);
+            const unread = refusal.effect === 'keep' && refusal.earlierUnknown === true;
+            if (readBack && (refusal.effect === 'retry' || unread)) context.onRefetch();
+          },
         });
       }}
     >
@@ -166,6 +180,7 @@ function AssignDecision({
     <Decision
       context={context}
       id="assign"
+      readBack
       reportAs="assign"
       title="Assign a technician"
       statement={`This assigns technician ${UUID.test(technicianId) ? shortRef(technicianId) : ''} to the request, with your account as the dispatcher. Fixora checks the technician’s eligibility again and never waives it, and refuses assigning yourself. The technician then sees the job.`}
@@ -239,6 +254,7 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="start-matching"
+          readBack
           reportAs="start_matching"
           title="Start matching"
           statement="This moves the request from created to matching, so candidates can be generated. It offers the job to nobody yet."
@@ -253,6 +269,7 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="generate-candidates"
+          readBack
           reportAs="generate_candidates"
           title="Generate candidates"
           statement="This asks Fixora to admit eligible technicians in its order (hard eligibility first, then soonest availability). With no active policy or no eligible technician Fixora sends the request to manual dispatch and records why."
@@ -265,6 +282,7 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="offer"
+          readBack
           reportAs="offer"
           title="Offer the job"
           statement="This offers the job to the next admitted technician in rank order, one at a time. After the policy’s count of offers Fixora sends the request to manual dispatch instead."
@@ -277,6 +295,7 @@ export function DispatchDecision({
         <Decision
           context={context}
           id="escalate"
+          readBack
           reportAs="escalate"
           title="Escalate to manual dispatch"
           statement="This moves the request to manual dispatch with the reason you chose, and withdraws every open offer. A person then assigns a technician."

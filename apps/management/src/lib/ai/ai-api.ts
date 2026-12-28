@@ -9,6 +9,7 @@ import type {
   PromptVersionRegistrationResponse,
   RuleVersionRegistrationResponse,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -16,6 +17,7 @@ import {
   keyed,
   readWith,
   submit,
+  submitRepeatable,
 } from '../commands/command-api';
 import { costWords } from './cost';
 import { type Evidence, ofSet } from './evidence';
@@ -199,8 +201,13 @@ export function proposeAiRollout(
           expected_active_rollout_id: activeRolloutId,
           reason,
         };
-  return submit(deps, aiRefusalOf, `${AI_SCOPE}:propose:${proposal.kind}`, body, (intent) =>
-    deps.api.call('proposeAiRollout', { body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    aiRefusalOf,
+    refusedWith('DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED'),
+    `${AI_SCOPE}:propose:${proposal.kind}`,
+    body,
+    (intent) => deps.api.call('proposeAiRollout', { body, ...keyed(intent) }),
   );
 }
 
