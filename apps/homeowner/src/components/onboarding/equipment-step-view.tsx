@@ -3,12 +3,12 @@ import type { ReactNode } from 'react';
 import type { PropertyTwinResponse } from '@fixora/api-client';
 
 import {
-  EQUIPMENT_CATEGORIES,
   EQUIPMENT_LABELS,
   type EquipmentCategory,
   SYSTEM_CATEGORIES,
   SYSTEM_LABELS,
   type SystemCategory,
+  equipmentFor,
   equipmentLabel,
   systemLabel,
 } from '../../lib/onboarding-property/equipment';
@@ -49,6 +49,8 @@ export function EquipmentStepView({
   readonly equipmentNotice?: ReactNode;
 }) {
   const added = twin.systems.length > 0 || twin.equipment.length > 0;
+  const systemKey =
+    twin.systems.find((system) => system.system_id === values.systemId)?.category_key ?? '';
   return (
     <>
       <h1>{later ? 'Add equipment' : 'Tell us about your equipment'}</h1>
@@ -136,7 +138,7 @@ export function EquipmentStepView({
                   onChange('equipmentCategory', event.target.value as EquipmentCategory);
                 }}
               >
-                {EQUIPMENT_CATEGORIES.map((key) => (
+                {equipmentFor(systemKey).map((key) => (
                   <option key={key} value={key}>
                     {EQUIPMENT_LABELS[key]}
                   </option>

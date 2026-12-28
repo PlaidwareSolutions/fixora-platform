@@ -336,7 +336,7 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
   },
   assigned: {
     title: 'A technician is assigned',
-    text: 'A technician has been assigned to your request. The appointment time is not confirmed on this screen.',
+    text: 'A technician has been assigned to your request.',
   },
   scheduled: {
     title: 'Your appointment is scheduled',
@@ -350,11 +350,14 @@ const TITLES: Readonly<Record<Outcome, { title: string; text: string }>> = {
 
 export function RequestOutcomeView({
   outcome,
+  noVisit = false,
   stale,
   onRetry,
   notice,
 }: {
   readonly outcome: Outcome;
+  /** The server names no current visit of the request; a visit it names is shown by the page. */
+  readonly noVisit?: boolean;
   readonly stale: boolean;
   readonly onRetry: () => void;
   readonly notice?: string | null;
@@ -367,6 +370,12 @@ export function RequestOutcomeView({
         <span aria-hidden="true" className="icon-chip" data-icon="route" />
         <h2 data-testid="request-title">{copy.title}</h2>
         <p data-testid="request-text">{copy.text}</p>
+        {outcome === 'assigned' && noVisit ? (
+          <p data-testid="request-no-visit">
+            No visit time is set for this request yet. Once it is, you will see it here and in{' '}
+            <Link href={ROUTES.calendar}>your calendar</Link>.
+          </p>
+        ) : null}
         {stale ? (
           <p className="notice stale" data-testid="request-stale">
             This may be out of date.{' '}

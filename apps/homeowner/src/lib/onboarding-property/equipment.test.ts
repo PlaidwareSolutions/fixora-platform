@@ -1,10 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
   EQUIPMENT_CATEGORIES,
+  EQUIPMENT_SYSTEM,
   SYSTEM_CATEGORIES,
+  equipmentFor,
   equipmentLabel,
   equipmentPayload,
+  fittingEquipment,
   identifierError,
   identifierPayload,
   systemLabel,
@@ -45,5 +50,47 @@ describe('the equipment step (AC-07)', () => {
     expect(identifierError('AB-123')).toBeUndefined();
     expect(identifierError('x'.repeat(129))).toBeDefined();
     expect(identifierError('a\u0007b')).toBeDefined();
+  });
+});
+
+/**
+ * The domain's own sources, read as TEXT (nothing is imported across the boundary): the copy that
+ * decides what the form offers must be the server's list, and its rule must still let `other` fit.
+ */
+const domain = (path: string): string =>
+  readFileSync(
+    resolve(import.meta.dirname, '../../../../../domains/home-intelligence/src/domain', path),
+    'utf8',
+  );
+
+describe('the equipment that fits a system', () => {
+  it('is exactly the server list (a change there fails here)', () => {
+    const entries = [
+      ...domain('value-objects/categories.ts').matchAll(
+        /^ {2}entry\('([a-z_]+)', '([a-z_]+)'\),$/gm,
+      ),
+    ].map((match) => [match[1], match[2]]);
+    expect(entries).toHaveLength(24);
+    expect(Object.entries(EQUIPMENT_SYSTEM)).toEqual(entries);
+    expect(domain('state-machines/operation-support.ts')).toContain(
+      "if (equipmentCategory === 'other') return;",
+    );
+  });
+
+  it('offers only what fits, and never nothing', () => {
+    expect(equipmentFor('electrical')).toEqual(['electrical_panel', 'generator', 'other']);
+    expect(equipmentFor('roofing')).toEqual(['other']);
+    expect(equipmentFor('other')).toEqual(['other']);
+    expect(equipmentFor('not_a_category')).toEqual(['other']);
+    for (const system of SYSTEM_CATEGORIES)
+      for (const key of equipmentFor(system))
+        expect(key === 'other' || EQUIPMENT_SYSTEM[key] === system).toBe(true);
+  });
+
+  it('keeps the choice while it fits and picks the first that does otherwise', () => {
+    expect(fittingEquipment('heating_cooling', 'thermostat')).toBe('thermostat');
+    expect(fittingEquipment('electrical', 'furnace')).toBe('electrical_panel');
+    expect(fittingEquipment('roofing', 'furnace')).toBe('other');
+    expect(fittingEquipment('plumbing', 'other')).toBe('other');
   });
 });

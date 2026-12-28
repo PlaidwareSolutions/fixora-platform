@@ -238,6 +238,37 @@ for (const [state, outcome, title] of STATES) {
   });
 }
 
+test('an assigned request says no visit time is set, links to the calendar, and shows the time once the server has one', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { requestState: 'ASSIGNED', current: null });
+  await open(page);
+  const none = page.getByTestId('request-no-visit');
+  await expect(none).toContainText('No visit time is set for this request yet.');
+  await expect(none.getByRole('link', { name: 'your calendar' })).toHaveAttribute(
+    'href',
+    '/calendar',
+  );
+  await expect(page.getByTestId('appointment')).toHaveCount(0);
+  await checkAccessibility();
+  // the technician sets the visit while the page is open: coming back to it reads the server again
+  stub.requestState = 'SCHEDULED';
+  stub.current = APPT;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByTestId('request-title')).toHaveText('Your appointment is scheduled');
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
+  await expect(none).toHaveCount(0);
+  // a visit the server names is shown whatever the request's own state says, and never denied above it
+  stub.requestState = 'ASSIGNED';
+  await page.reload();
+  await expect(page.getByTestId('request-outcome')).toHaveAttribute('data-outcome', 'assigned');
+  await expect(page.getByTestId('appointment-window')).toContainText('Friday, March 1');
+  await expect(none).toHaveCount(0);
+});
+
 test('the appointment shows the server window and survives a reload; hostile fields never reach the page; no technician card, ETA or position', async ({
   page,
   signInAs,

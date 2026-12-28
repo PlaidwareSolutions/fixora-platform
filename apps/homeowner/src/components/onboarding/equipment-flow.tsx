@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useServices } from '../../lib/app-context';
 import {
   equipmentPayload,
+  fittingEquipment,
   identifierError,
   identifierPayload,
   systemPayload,
@@ -92,6 +93,11 @@ export function EquipmentFlow() {
   const systemId = twin.systems.some((system) => system.system_id === values.systemId)
     ? values.systemId
     : (twin.systems[twin.systems.length - 1]?.system_id ?? '');
+  // the server refuses a kind that does not belong to the system: hold one that fits at all times
+  const equipmentCategory = fittingEquipment(
+    twin.systems.find((system) => system.system_id === systemId)?.category_key ?? '',
+    values.equipmentCategory,
+  );
   const errors = {
     model: identifierError(values.model),
     serial: identifierError(values.serial),
@@ -136,7 +142,7 @@ export function EquipmentFlow() {
   const addEquipment = async (): Promise<void> => {
     setEquipmentNotice(undefined);
     if (errors.model !== undefined || errors.serial !== undefined || systemId === '') return;
-    const signature = `${systemId}|${values.equipmentCategory}|${values.model.trim()}|${values.serial.trim()}`;
+    const signature = `${systemId}|${equipmentCategory}|${values.model.trim()}|${values.serial.trim()}`;
     const state: Progress =
       progress?.signature === signature
         ? { ...progress }
@@ -153,7 +159,7 @@ export function EquipmentFlow() {
         (intent) =>
           api.call('addEquipment', {
             params: { propertyId },
-            body: equipmentPayload(expected, systemId, values.equipmentCategory),
+            body: equipmentPayload(expected, systemId, equipmentCategory),
             idempotencyKey: intent.idempotencyKey,
             correlationId: intent.correlationId,
           }),
@@ -237,7 +243,7 @@ export function EquipmentFlow() {
     <EquipmentStepView
       twin={twin}
       later={later}
-      values={{ ...values, systemId }}
+      values={{ ...values, systemId, equipmentCategory }}
       errors={errors}
       busy={commands.pending !== undefined}
       onChange={(name, value) => {

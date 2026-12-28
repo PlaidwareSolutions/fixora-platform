@@ -116,6 +116,45 @@ test('an address no area covers is saved and said to be not served; a home chang
   await expect(page.getByTestId('address-not-served')).toBeVisible();
 });
 
+test('equipment: only what fits the chosen system is offered, and what is chosen first is accepted', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  const owner = await signInAs('homeowner');
+  const propertyId = await createPropertyFor(owner, await createHouseholdFor(owner));
+  await page.goto(`/property/onboard/equipment?property=${propertyId}&back=list`);
+  const system = page.getByLabel('System', { exact: true });
+  const type = page.getByLabel('Type of equipment');
+  const submit = page.getByRole('button', { name: 'Add equipment' });
+  const added = page.getByTestId('added-list');
+  for (const kind of ['heating_cooling', 'roofing', 'electrical']) {
+    await page.getByLabel('Kind of system').selectOption(kind);
+    await page.getByRole('button', { name: 'Add system' }).click();
+    await expect(system.locator('option:checked')).toHaveText(
+      { heating_cooling: 'Heating and cooling', roofing: 'Roofing', electrical: 'Electrical' }[
+        kind
+      ] ?? '',
+    );
+  }
+  // the newest system is chosen, with a kind that belongs to it: sent untouched, the server takes it
+  await expect(type.locator('option')).toHaveText(['Electrical panel', 'Generator', 'Other']);
+  await expect(type).toHaveValue('electrical_panel');
+  await checkAccessibility();
+  await submit.click();
+  await expect(added).toContainText('Equipment: Electrical panel');
+  // a system with no kind of its own still has the catch-all, which the server takes too
+  await system.selectOption({ label: 'Roofing' });
+  await expect(type.locator('option')).toHaveText(['Other']);
+  await submit.click();
+  await expect(added).toContainText('Equipment: Other');
+  await system.selectOption({ label: 'Heating and cooling' });
+  await expect(type).toHaveValue('furnace');
+  await expect(type.locator('option', { hasText: 'Generator' })).toHaveCount(0);
+  await submit.click();
+  await expect(added).toContainText('Equipment: Furnace');
+});
+
 test('equipment: another item from the list, then its numbers are corrected one by one', async ({
   page,
   signInAs,

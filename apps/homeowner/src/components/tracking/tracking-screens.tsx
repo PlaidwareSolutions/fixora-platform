@@ -299,7 +299,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const appointmentId = state.data.currentAppointmentId;
   return (
     <>
-      <RequestOutcomeView outcome={state.data.outcome} stale={state.stale} onRetry={retry} />
+      <RequestOutcomeView
+        outcome={state.data.outcome}
+        noVisit={appointmentId === undefined}
+        stale={state.stale}
+        onRetry={retry}
+      />
       {isActive(state.data.outcome) ? (
         <ServiceWork requestId={requestId} tick={tick}>
           {(started) =>

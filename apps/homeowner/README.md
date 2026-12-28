@@ -75,8 +75,10 @@ The address lives only in component memory (never a storage area, cookie or URL)
 this tab is remembered by id in memory (`src/lib/property/recent-creation.ts`); only for such an id does
 `waitForPropertyAccess` wait for the access grant (404 only, bounded, then a pending state with a manual
 re-check). The wait bound is recorded below ("Access-grant wait bound", FIX-VS-001 AC-16). The client holds no ZIP,
-zone, market, time-zone or compatibility table (`scripts/check-homeowner-geography.mjs`); the only
+zone, market or time-zone table (`scripts/check-homeowner-geography.mjs`); the only
 geography literal is the country `US` in `src/lib/onboarding-property/address.ts`. The equipment step
+offers only the kinds that fit the chosen system, from a copy of the domain's list that a unit test holds
+equal to it (HO2-F2 would publish it); the server still refuses a mismatch. It
 sends only the contract's fields: the contract has no write for brand or approximate age (HO2-F1), so the
 step ships without them. The waitlist consent wording and the privacy statements are governed
 placeholders marked "not for release" (`waitlist-copy.ts`, FD-14 F-1). Funnel events added:
