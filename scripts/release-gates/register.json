@@ -1295,10 +1295,10 @@
     {
       "id": "RG-36",
       "class": "gate",
-      "title": "An answer to a safety question has no effect",
-      "who": "Engineering; owner and counsel (which answers stop a case, OD-W2-04)",
+      "title": "No answer to a safety question stops a case",
+      "who": "Owner and counsel (which answers stop a case, OD-W2-04); then Engineering",
       "stage": "unpaid beta and paid pilot",
-      "why": "Gap G-HO-004-1, checklist line Z-97. The safety check is told how many answers there are, never what they say; nobody is alerted and the reviewer does not see them. The check watches the line that counts them. Whoever builds the effect updates this entry by hand and checks all three halves of the gap.",
+      "why": "Gap G-HO-004-1, checklist line Z-97. A yes brings the case to a person first and the reviewer reads the answers (amendment A-58), but the safety policy is still told how many answers there are, never what they say, so no answer stops a case. The check watches the line that counts them. Whoever builds the stop updates this entry by hand, with the owner's and counsel's list.",
       "code": [
         {
           "file": "domains/diagnosis-ai/src/application/commands/case-commands.ts",

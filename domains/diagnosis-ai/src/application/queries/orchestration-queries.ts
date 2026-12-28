@@ -1,4 +1,8 @@
-import { safetyAnswerRule, safetyAttention } from '../../domain/value-objects/safety-answers.js';
+import {
+  type SafetyAttention,
+  safetyAnswerRule,
+  safetyAttention,
+} from '../../domain/value-objects/safety-answers.js';
 import {
   WAITING_FOR_A_REVIEWER,
   listCasesNeedingAPerson,
@@ -76,6 +80,7 @@ export interface HoldSummary {
   readonly reasons: readonly HoldReason[];
   readonly usableMedia: number;
   readonly uploadsInProgress: number;
+  readonly safetyAnswers: SafetyAttention | null;
 }
 
 export async function holdSummary(
@@ -87,24 +92,15 @@ export async function holdSummary(
   const hold = safetyHoldOf(factsOf(check));
   const failed = mediaFailed(aggregate.mediaAssets);
   const reasons: HoldReason[] = [];
-  // a draft is not finished: nobody is asked about answers that were not sent yet
-  const attention =
-    aggregate.case.status === 'DRAFT'
-      ? null
-      : safetyAttention(runtime.intakeQuestions, aggregate.intakeAnswers);
-  if (attention !== null) reasons.push(`SAFETY_ANSWER_${attention}`);
   if (hold === 'REFUSED') reasons.push('SAFETY_CHECK_REFUSED');
   if (hold === 'HELD_FOR_PERSON') {
-    // a check that asks for a person because of the answers alone names no policy that did
-    if (check?.reasonCodes.includes(SAFETY_ANSWER_NEEDS_PERSON) === true) {
-      if (attention === null) reasons.push('SAFETY_ANSWER_UNCLEAR');
-    } else {
-      reasons.push(
-        check?.policyName === null || check === undefined
-          ? 'NO_ACTIVE_SAFETY_POLICY'
-          : 'SAFETY_POLICY_REVIEW_REQUIRED',
-      );
-    }
+    // a check whose policy could not be read holds the case for its answers, not for want of a policy
+    const answers = check?.reasonCodes.includes(SAFETY_ANSWER_NEEDS_PERSON) === true;
+    reasons.push(
+      (check?.policyName ?? null) === null && !answers
+        ? 'NO_ACTIVE_SAFETY_POLICY'
+        : 'SAFETY_POLICY_REVIEW_REQUIRED',
+    );
   }
   if (failed) reasons.push('MEDIA_FAILED');
   const floor = evidenceFloor(aggregate.mediaAssets);
@@ -114,6 +110,7 @@ export async function holdSummary(
     reasons: Object.freeze(reasons),
     usableMedia: floor.usable,
     uploadsInProgress: floor.inProgress,
+    safetyAnswers: safetyAttention(runtime.safetyQuestions, aggregate.intakeAnswers),
   });
 }
 
@@ -207,7 +204,7 @@ export function listHeldCases(
     const answered = await listCasesNeedingAPerson(
       tx,
       WAITING_FOR_A_REVIEWER.filter((status) => status !== 'REVIEW_REQUIRED'),
-      safetyAnswerRule(runtime.intakeQuestions),
+      safetyAnswerRule(runtime.safetyQuestions),
       HELD_SCAN,
     );
     const seen = new Set(answered.map((c) => c.id));
@@ -232,6 +229,7 @@ export function listHeldCases(
           hold_reasons: reasons,
           usable_media_count: summary.usableMedia,
           uploads_in_progress_count: summary.uploadsInProgress,
+          safety_answer_attention: summary.safetyAnswers,
           updated_at: aggregate.case.updatedAt.toISOString(),
         }),
       );

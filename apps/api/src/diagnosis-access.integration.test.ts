@@ -6,6 +6,7 @@ import type { Transaction } from '@fixora/platform-database';
 import { noActiveVersionError } from '@fixora/platform-policy';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
+import { confirmSafetyStatements } from './test-support/diagnosis-actors.js';
 import { createPropertyCall, grantHousehold, homeowner } from './test-support/home-api.js';
 import {
   type IdentityApi,
@@ -220,6 +221,7 @@ describe('FIX-DIAG-002: diagnosis routes with the real Authorizer', () => {
     });
     const made = await create(owner.principal);
     const caseId = String(made.data.diagnostic_case_id);
+    await confirmSafetyStatements(a(), caseId);
     d.consent.grant(owner.userId);
     const asked = await a().call({
       operationId: 'requestMediaUpload',

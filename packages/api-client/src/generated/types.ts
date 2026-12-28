@@ -2044,13 +2044,18 @@ export type AiRolloutListResponse = {
   readonly next_after: string | null;
 };
 
-/** The open human reviews, oldest first. */
+/** The open human reviews: first the cases with a yes to a safety question, then those with a safety question that has no readable answer, then the others, each oldest first (G-HO-004-1). */
 export type HumanReviewQueueResponse = {
+  readonly safety_answers: {
+    readonly waiting_count: number;
+    readonly newest_submitted_at: string | null;
+  };
   readonly reviews: readonly HumanReviewQueueEntry[];
 };
 
 /** A review waiting in the queue, with why its case is held and the evidence it stands on (amendment A-27): the closed hold reasons, the verified processed uploads and the uploads still arriving; and (amendment A-40) who started it, whether a safety escalation is recorded and how many times the case already went back for more evidence. */
 export type HumanReviewQueueEntry = {
+  readonly safety_answer_attention: "YES" | "UNCLEAR" | null;
   readonly review_id: string;
   readonly diagnostic_case_id: string;
   readonly status: string;
@@ -2066,9 +2071,10 @@ export type HumanReviewQueueEntry = {
   readonly evidence_returns_used: number;
 };
 
-/** The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only. */
+/** The held cases, those with a safety answer that needs a person first (a yes, then an unreadable or missing one), then oldest first. A reviewer can route one in MEDIA_PROCESSING or PRELIMINARY_RESULT_READY; one in SUBMITTED or ANALYZING is listed for its safety answer and moves on by itself. Identifiers, versions, closed reasons and times only. */
 export type HeldCasesResponse = {
   readonly cases: ReadonlyArray<{
+    readonly safety_answer_attention: "YES" | "UNCLEAR" | null;
     readonly diagnostic_case_id: string;
     readonly version: number;
     readonly status: string;
@@ -2076,6 +2082,25 @@ export type HeldCasesResponse = {
     readonly usable_media_count: number;
     readonly uploads_in_progress_count: number;
     readonly updated_at: string;
+  }>;
+};
+
+/** The safety questions of a case under review and what was answered, for its reviewer. It never says that a case is safe. */
+export type SafetyAnswersResponse = {
+  readonly diagnostic_case_id: string;
+  readonly question_set_id: string;
+  readonly question_set_version: number;
+  readonly answers: ReadonlyArray<{
+    readonly question_key: string;
+    readonly prompt: string | null;
+    readonly kind: "question" | "statement" | "unknown";
+    readonly answer: "yes" | "no" | "unanswered" | "unreadable";
+    readonly attention: "YES" | "UNCLEAR" | null;
+    readonly answered_at: string | null;
+    readonly answered_under: {
+      readonly question_set_id: string;
+      readonly question_set_version: number;
+    } | null;
   }>;
 };
 
@@ -5451,6 +5476,12 @@ export interface OperationTypes {
     readonly query: undefined;
     readonly body: ReviewVersionRequest;
     readonly data: CaseTransitionResponse;
+  };
+  readonly getSafetyAnswers: {
+    readonly params: { readonly diagnosticId: string; };
+    readonly query: undefined;
+    readonly body: undefined;
+    readonly data: SafetyAnswersResponse;
   };
   readonly getAITrace: {
     readonly params: { readonly diagnosticId: string; };

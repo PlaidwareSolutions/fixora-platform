@@ -130,7 +130,10 @@ const STUBS: StaffSessionStubOptions = Object.freeze({
   providerPort: PROVIDER_PORT,
   admission: {
     path: '/api/v1/manage/diagnostic-reviews',
-    body: { data: { reviews: [] }, meta: {} },
+    body: {
+      data: { reviews: [], safety_answers: { waiting_count: 0, newest_submitted_at: null } },
+      meta: {},
+    },
   },
 });
 

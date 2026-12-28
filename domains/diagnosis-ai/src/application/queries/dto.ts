@@ -205,6 +205,7 @@ export interface HumanReviewQueueEntry extends HumanReviewResponse {
   readonly reviewer_user_id: string | null;
   readonly safety_escalation_recorded: boolean;
   readonly evidence_returns_used: number;
+  readonly safety_answer_attention: SafetyAttention | null;
 }
 
 export interface HumanReviewQueueResponse {
@@ -398,9 +399,6 @@ export const toResultEntry = (r: Recommendation): AITraceResponse['results'][num
 
 /** Why a case is held (amendments A-13, A-20, A-21): closed values, never free text. */
 export type HoldReason =
-  // G-HO-004-1: a safety question answered yes, or one with no readable answer
-  | 'SAFETY_ANSWER_YES'
-  | 'SAFETY_ANSWER_UNCLEAR'
   | 'SAFETY_CHECK_REFUSED'
   | 'NO_ACTIVE_SAFETY_POLICY'
   | 'SAFETY_POLICY_REVIEW_REQUIRED'
@@ -417,6 +415,8 @@ export interface HeldCaseResponse {
   readonly usable_media_count: number;
   /** Uploads still arriving: a written result needs none (A-27). */
   readonly uploads_in_progress_count: number;
+  /** G-HO-004-1: a safety question answered yes, or one with no readable answer. */
+  readonly safety_answer_attention: SafetyAttention | null;
   readonly updated_at: string;
 }
 

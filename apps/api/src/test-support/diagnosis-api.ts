@@ -29,6 +29,7 @@ import type { StaffGrantChecks } from '../composition/feature-flags.js';
 import type { DiagnosisRoutesOptions } from '../routes/diagnosis.js';
 import { assertLocalTestRun } from './e2e-guard.js';
 import { RELEASE_WORDING_FOR_TESTS } from './release-wording.js';
+import { type SafetyQuestionSwitch, withSafetyQuestion } from './safety-question.js';
 
 export const TEST_MEDIA_LIMITS: MediaLimits = Object.freeze({
   allowedContentTypes: ['video/mp4', 'audio/mp4'],
@@ -77,6 +78,8 @@ export function diagnosisRoutesForTests(input: {
   readonly safety: ReturnType<typeof createStaticSafetyPolicy>;
   readonly store: ReturnType<typeof createMemoryObjectStore>;
   readonly application: DiagnosisApplication;
+  /** G-HO-004-1: one more safety question, whose yes is a danger; off until a test asks it. */
+  readonly safetyQuestion: SafetyQuestionSwitch;
 } {
   if (input.release !== undefined) {
     assertLocalTestRun(input.release.databaseUrl, process.env.NODE_ENV);
@@ -96,30 +99,34 @@ export function diagnosisRoutesForTests(input: {
     // matrix's); no list exists in any real composition, so a real one publishes nothing
     approvedRecommendationCodes: ['RECOMMENDATION_CODE_FOR_TESTS', 'X'],
   };
-  const application = createDiagnosisApplication({
-    database: input.database,
-    logger: input.logger,
-    telemetry: input.telemetry,
-    outbox: input.outbox,
-    governance: {
-      settings,
-      mediaLimits: input.mediaLimits ?? TEST_MEDIA_LIMITS,
-      ...(input.release === undefined ? {} : RELEASE_WORDING_FOR_TESTS),
-    },
-    release: input.release !== undefined,
-    consent,
-    safety,
-    tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
-    propertyAccess: input.propertyAccess ?? createStaticPropertyAccess(),
-    ...(store === 'none' ? {} : { objectStore: store }),
-    environment: input.environment ?? 'development',
-    ...(input.labelReading === undefined ? {} : { labelReading: input.labelReading }),
-    ...(input.staffGrants === undefined
-      ? {}
-      : { rolloutStaffGrants: composeRolloutStaffGrants(input.staffGrants) }),
-  });
+  const safetyQuestion = withSafetyQuestion((intakeQuestions) =>
+    createDiagnosisApplication({
+      database: input.database,
+      logger: input.logger,
+      telemetry: input.telemetry,
+      outbox: input.outbox,
+      governance: {
+        settings,
+        mediaLimits: input.mediaLimits ?? TEST_MEDIA_LIMITS,
+        ...(input.release === undefined ? {} : RELEASE_WORDING_FOR_TESTS),
+        ...(intakeQuestions === undefined ? {} : { intakeQuestions }),
+      },
+      release: input.release !== undefined,
+      consent,
+      safety,
+      tradeCatalog: input.tradeCatalog ?? createStaticTradeCatalog(),
+      propertyAccess: input.propertyAccess ?? createStaticPropertyAccess(),
+      ...(store === 'none' ? {} : { objectStore: store }),
+      environment: input.environment ?? 'development',
+      ...(input.labelReading === undefined ? {} : { labelReading: input.labelReading }),
+      ...(input.staffGrants === undefined
+        ? {}
+        : { rolloutStaffGrants: composeRolloutStaffGrants(input.staffGrants) }),
+    }),
+  );
   return {
-    application,
+    application: safetyQuestion.application,
+    safetyQuestion,
     settings,
     propertyContext: input.propertyContext ?? (() => Promise.resolve(undefined)),
     consent: staticConsent,

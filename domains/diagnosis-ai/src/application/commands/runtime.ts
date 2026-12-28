@@ -34,6 +34,7 @@ import type { AiProviderCallRepository } from '../../domain/value-objects/ai-cos
 import type { AiRolloutEnvironment } from '../../domain/value-objects/ai-rollout.js';
 import { isUuid } from '../../domain/value-objects/checks.js';
 import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
+import type { SafetyQuestions } from '../../domain/value-objects/safety-answers.js';
 import type { ApplicationRepository } from '../../infrastructure/repositories/application-repository.js';
 import type { TransitionService } from './transition-service.js';
 import type { MediaConsentPort } from '../ports/media-consent.js';
@@ -118,6 +119,7 @@ export interface DiagnosisRuntime {
   readonly app: ApplicationRepository;
   /** The question set in force: which answers are safety answers, and what a new answer was given under. */
   readonly intakeQuestions: IntakeQuestionSet;
+  readonly safetyQuestions: SafetyQuestions;
   readonly consent: MediaConsentPort | undefined;
   readonly safety: SafetyPolicyPort | undefined;
   /** FIX-DIAG-010: Supply's trade codes, for the reviewer's bookable trade; absent means unknown (S6). */

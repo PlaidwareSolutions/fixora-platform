@@ -197,7 +197,7 @@ export async function evaluateSafety(
   input: { readonly actor: UserActor; readonly propertyContext: PropertyContext },
 ): Promise<Omit<NewSafetyCheck, 'diagnosticCaseId' | 'operationId'>> {
   const { intakeAnswers } = aggregate;
-  const attention = safetyAttention(runtime.intakeQuestions, intakeAnswers);
+  const attention = safetyAttention(runtime.safetyQuestions, intakeAnswers);
   // A household that answered yes is not turned away because the policy cannot be read: a person
   // reads the case instead. Every other case waits for the policy (ADR-0011 S6).
   const unreadable = (cause?: unknown) => {
@@ -251,7 +251,7 @@ export async function evaluateSafety(
       reasonCodes: decision.reasonCodes.length > 0 ? decision.reasonCodes : ['NO_REASON_GIVEN'],
     };
     // the policy sees how many answers there are, never what they say: the answers win here
-    return withSafetyAnswers(decided, runtime.intakeQuestions, intakeAnswers);
+    return withSafetyAnswers(decided, runtime.safetyQuestions, intakeAnswers);
   } catch (error) {
     // only "no active version" is the absence of a policy; a placeholder version and a resolution
     // fault are POLICY_UNRESOLVED too, and are faults: the submit is refused with the retryable

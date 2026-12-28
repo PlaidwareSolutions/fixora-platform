@@ -30,6 +30,26 @@ export interface SafetyAnswer {
   readonly attention: SafetyAttention | null;
 }
 
+/** What the reading needs: the set in force and the keys asked outside it. */
+export interface SafetyQuestions extends Pick<IntakeQuestionSet, 'questions'> {
+  /** Confirmations stored with the answers but asked elsewhere: the people in the picture. */
+  readonly confirmationKeys: readonly string[];
+}
+
+/**
+ * Keys of earlier releases that were never a safety question: the earlier confirmation of the people
+ * in the picture, and two questions about the problem. A yes to one of them is not a danger.
+ */
+const EARLIER_CALM_KEYS: readonly string[] = [
+  'people_in_frame_confirmed',
+  'placeholder_intake_2',
+  'placeholder_intake_3',
+];
+const calmOutsideTheSet = (questions: SafetyQuestions): readonly string[] => {
+  const asked = new Set(questions.questions.map((q) => q.question_key));
+  return [...EARLIER_CALM_KEYS, ...questions.confirmationKeys].filter((key) => !asked.has(key));
+};
+
 /** The keys of a question set by what an answer to them means, for the database's ordering. */
 export interface SafetyAnswerRule {
   /** Every key of the safety section: each needs a yes or a no. */
@@ -41,13 +61,14 @@ export interface SafetyAnswerRule {
 /** The same reading as the homeowner app's: `understood_` at a word boundary of the key. */
 export const isStatementKey = (key: string): boolean => /(?:^|_)understood_/.test(key);
 
-export function safetyAnswerRule(set: IntakeQuestionSet): SafetyAnswerRule {
+export function safetyAnswerRule(set: SafetyQuestions): SafetyAnswerRule {
   const safety = set.questions.filter((q) => q.section === 'safety').map((q) => q.question_key);
   return Object.freeze({
     safetyKeys: Object.freeze(safety),
     calmKeys: Object.freeze([
       ...set.questions.filter((q) => q.section === 'intake').map((q) => q.question_key),
       ...safety.filter(isStatementKey),
+      ...calmOutsideTheSet(set),
     ]),
   });
 }
@@ -72,10 +93,10 @@ export const safetyRank = (attention: SafetyAttention | null): number => RANK[at
  * what needs a person first, then in the order of the set.
  */
 export function readSafetyAnswers(
-  set: IntakeQuestionSet,
+  set: SafetyQuestions,
   answers: readonly StoredAnswer[],
 ): readonly SafetyAnswer[] {
-  const known = new Set(set.questions.map((q) => q.question_key));
+  const known = new Set([...set.questions.map((q) => q.question_key), ...calmOutsideTheSet(set)]);
   const entry = (
     questionKey: string,
     prompt: string | null,
@@ -105,6 +126,6 @@ export function readSafetyAnswers(
 
 /** What the answers of a case ask for, the strongest first; `null` when they ask for nothing. */
 export const safetyAttention = (
-  set: IntakeQuestionSet,
+  set: SafetyQuestions,
   answers: readonly StoredAnswer[],
 ): SafetyAttention | null => readSafetyAnswers(set, answers)[0]?.attention ?? null;

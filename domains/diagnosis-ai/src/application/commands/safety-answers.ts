@@ -1,7 +1,10 @@
 import type { Transaction } from '@fixora/platform-database';
 
-import type { IntakeQuestionSet } from '../../domain/value-objects/intake-questions.js';
-import { type StoredAnswer, safetyAttention } from '../../domain/value-objects/safety-answers.js';
+import {
+  type SafetyQuestions,
+  type StoredAnswer,
+  safetyAttention,
+} from '../../domain/value-objects/safety-answers.js';
 import type {
   ApplicationRepository,
   NewSafetyCheck,
@@ -28,7 +31,7 @@ const MAX_REASON_CODES = 16;
 
 export function withSafetyAnswers<C extends Pick<NewSafetyCheck, 'outcome' | 'reasonCodes'>>(
   check: C,
-  set: IntakeQuestionSet,
+  set: SafetyQuestions,
   answers: readonly StoredAnswer[],
 ): C {
   if (check.outcome !== 'allow' || safetyAttention(set, answers) === null) return check;
@@ -49,7 +52,7 @@ export function withSafetyAnswers<C extends Pick<NewSafetyCheck, 'outcome' | 're
  */
 export function answeringRepository(
   app: ApplicationRepository,
-  set: IntakeQuestionSet,
+  set: SafetyQuestions,
 ): ApplicationRepository {
   return Object.freeze({
     ...app,

@@ -20502,6 +20502,96 @@
         ]
       }
     },
+    "/api/v1/manage/diagnostics/{diagnosticId}/safety-answers": {
+      "get": {
+        "operationId": "getSafetyAnswers",
+        "summary": "Safety answers of a case",
+        "description": "GetSafetyAnswers (G-HO-004-1): each safety question of the case with what the household answered and the question set it was answered under, for a reviewer while the case waits for or is under review. What needs a person comes first. It states no judgement of the case and needs no storage. The read is audited, without the answers. Permission diagnostic.evidence.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "diagnosticId",
+            "in": "path",
+            "required": true,
+            "description": "The diagnostic case id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The safety questions and their answers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SafetyAnswersResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "DIAGNOSIS_CASE_NOT_FOUND",
+          "DIAGNOSIS_CASE_NOT_UNDER_REVIEW",
+          "DIAGNOSIS_REQUEST_INVALID",
+          "INTERNAL_UNEXPECTED"
+        ]
+      }
+    },
     "/api/v1/manage/diagnostics/{diagnosticId}/evidence": {
       "get": {
         "operationId": "getDiagnosticEvidence",
@@ -54017,13 +54107,36 @@
         }
       },
       "HumanReviewQueueResponse": {
-        "description": "The open human reviews, oldest first.",
+        "description": "The open human reviews: first the cases with a yes to a safety question, then those with a safety question that has no readable answer, then the others, each oldest first (G-HO-004-1).",
         "type": "object",
         "required": [
-          "reviews"
+          "reviews",
+          "safety_answers"
         ],
         "additionalProperties": false,
         "properties": {
+          "safety_answers": {
+            "type": "object",
+            "description": "The submitted cases with a yes to a safety question that no reviewer has taken yet, counted beyond the limit of the lists. A number and a time only.",
+            "required": [
+              "waiting_count",
+              "newest_submitted_at"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "waiting_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "newest_submitted_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          },
           "reviews": {
             "type": "array",
             "items": {
@@ -54048,10 +54161,19 @@
           "uploads_in_progress_count",
           "reviewer_user_id",
           "safety_escalation_recorded",
-          "evidence_returns_used"
+          "evidence_returns_used",
+          "safety_answer_attention"
         ],
         "additionalProperties": false,
         "properties": {
+          "safety_answer_attention": {
+            "description": "Why the answers to the safety questions need a person (G-HO-004-1): YES, a question answered yes; UNCLEAR, one with no readable answer; null when neither.",
+            "enum": [
+              "YES",
+              "UNCLEAR",
+              null
+            ]
+          },
           "review_id": {
             "type": "string",
             "format": "uuid"
@@ -54119,7 +54241,7 @@
         }
       },
       "HeldCasesResponse": {
-        "description": "The held cases a reviewer can route, oldest first. Identifiers, versions, closed reasons and times only.",
+        "description": "The held cases, those with a safety answer that needs a person first (a yes, then an unreadable or missing one), then oldest first. A reviewer can route one in MEDIA_PROCESSING or PRELIMINARY_RESULT_READY; one in SUBMITTED or ANALYZING is listed for its safety answer and moves on by itself. Identifiers, versions, closed reasons and times only.",
         "type": "object",
         "required": [
           "cases"
@@ -54137,10 +54259,19 @@
                 "hold_reasons",
                 "usable_media_count",
                 "uploads_in_progress_count",
-                "updated_at"
+                "updated_at",
+                "safety_answer_attention"
               ],
               "additionalProperties": false,
               "properties": {
+                "safety_answer_attention": {
+                  "description": "As in HumanReviewQueueEntry.",
+                  "enum": [
+                    "YES",
+                    "UNCLEAR",
+                    null
+                  ]
+                },
                 "diagnostic_case_id": {
                   "type": "string",
                   "format": "uuid"
@@ -54175,6 +54306,117 @@
                 "updated_at": {
                   "type": "string",
                   "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "SafetyAnswersResponse": {
+        "description": "The safety questions of a case under review and what was answered, for its reviewer. It never says that a case is safe.",
+        "type": "object",
+        "required": [
+          "diagnostic_case_id",
+          "question_set_id",
+          "question_set_version",
+          "answers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "diagnostic_case_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "question_set_id": {
+            "type": "string",
+            "description": "The question set in force, whose wording prompt is."
+          },
+          "question_set_version": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "question_key",
+                "prompt",
+                "kind",
+                "answer",
+                "attention",
+                "answered_at",
+                "answered_under"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "question_key": {
+                  "type": "string"
+                },
+                "prompt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Null for a question the set in force does not hold."
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "statement: something the person confirms, never a danger. unknown: not in the set in force.",
+                  "enum": [
+                    "question",
+                    "statement",
+                    "unknown"
+                  ]
+                },
+                "answer": {
+                  "type": "string",
+                  "enum": [
+                    "yes",
+                    "no",
+                    "unanswered",
+                    "unreadable"
+                  ]
+                },
+                "attention": {
+                  "description": "Why the answer needs a person; null when it does not.",
+                  "enum": [
+                    "YES",
+                    "UNCLEAR",
+                    null
+                  ]
+                },
+                "answered_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "answered_under": {
+                  "description": "The question set the answer was given under; null when that was not recorded.",
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "question_set_id",
+                        "question_set_version"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "question_set_id": {
+                          "type": "string"
+                        },
+                        "question_set_version": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }

@@ -32,7 +32,10 @@ const refused: ApiAnswer = {
 const reviews = (count: number): ApiAnswer => ({
   status: 200,
   body: {
-    data: { reviews: Array.from({ length: count }, () => ({})) },
+    data: {
+      reviews: Array.from({ length: count }, () => ({})),
+      safety_answers: { waiting_count: 0, newest_submitted_at: null },
+    },
     meta: { request_id: AGENT_ID, correlation_id: AGENT_ID },
   },
 });
@@ -100,7 +103,8 @@ test('the count cannot be read: said, never a number, and the other counts stay;
   await expect(page.getByText('SERVER PROSE')).toHaveCount(0);
   await expect(page.getByTestId('open-count').first()).toHaveText('2');
   await expect(page.getByTestId('my-cases')).toContainText('Dispatch: 1');
-  await expect(page.getByRole('link', { name: 'AI review queue' })).toHaveAttribute(
+  const tile = page.getByTestId('review-tile');
+  await expect(tile.getByRole('link', { name: 'AI review queue' })).toHaveAttribute(
     'href',
     '/ops/ai-review',
   );

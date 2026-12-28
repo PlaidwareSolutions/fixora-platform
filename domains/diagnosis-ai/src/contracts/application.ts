@@ -749,7 +749,11 @@ export function createDiagnosisApplication(
     assertReleaseResultWording(governance.resultWording);
   }
   // every reader of a safety check goes through this one, so no answer is overlooked by any of them
-  const app = answeringRepository(applicationRepository, intakeQuestions);
+  const safetyQuestions = Object.freeze({
+    questions: intakeQuestions.questions,
+    confirmationKeys: Object.freeze([captureWording.people_in_frame.confirmation_key]),
+  });
+  const app = answeringRepository(applicationRepository, safetyQuestions);
   const transitions = createTransitionService({
     cases: diagnosticCaseRepository,
     analyses: analysisRepository,
@@ -772,6 +776,7 @@ export function createDiagnosisApplication(
     rolloutStaffGrants: options.rolloutStaffGrants,
     app,
     intakeQuestions,
+    safetyQuestions,
     consent: options.consent,
     safety: options.safety,
     tradeCatalog: options.tradeCatalog,

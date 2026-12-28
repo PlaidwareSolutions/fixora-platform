@@ -41,18 +41,27 @@ export const NOTHING_HEARD: Heard = Object.freeze({ count: 0, newest: null, spok
  * the newest one is newer, as when one is taken while another arrives). The same answer returns the
  * same object, so nothing is said again; an incident that was taken clears the sentence silently.
  */
-export function hear(before: Heard, queue: OpsQueue | undefined): Heard {
-  const count = queue?.untaken_incident_count ?? 0;
-  const newest = queue?.newest_untaken_incident_opened_at ?? null;
+export const hear = (before: Heard, queue: OpsQueue | undefined): Heard =>
+  hearNew(
+    before,
+    queue?.untaken_incident_count ?? 0,
+    queue?.newest_untaken_incident_opened_at ?? null,
+    (count, at) => `${URGENT_INCIDENT}. ${waitingText(count)} The newest was opened ${at}.`,
+  );
+
+/** The same rule for anything that waits: `sentence` words what appeared. */
+export function hearNew(
+  before: Heard,
+  count: number,
+  newest: string | null,
+  sentence: (count: number, newestAt: string) => string,
+): Heard {
   if (count === before.count && newest === before.newest) return before;
   const appeared =
     count > before.count ||
     (newest !== null && before.newest !== null && Date.parse(newest) > Date.parse(before.newest));
   // to the second, so two incidents in one minute are two different sentences
-  const spoken =
-    appeared && newest !== null
-      ? `${URGENT_INCIDENT}. ${waitingText(count)} The newest was opened ${whenText(newest, true)}.`
-      : '';
+  const spoken = appeared && newest !== null ? sentence(count, whenText(newest, true)) : '';
   return Object.freeze({ count, newest, spoken });
 }
 
@@ -60,3 +69,11 @@ export const waitingText = (count: number): string =>
   count === 1
     ? '1 incident is open and nobody has taken it. It may involve an injury, so look at it first.'
     : `${String(count)} incidents are open and nobody has taken them. They may involve an injury, so look at them first.`;
+
+/** A yes to a safety question that no reviewer has taken yet (G-HO-004-1). No hazard and no severity. */
+export const URGENT_ANSWER = 'Urgent: safety answer';
+
+export const answersWaitingText = (count: number): string =>
+  count === 1
+    ? '1 case has a yes to a safety question and no reviewer has taken it. Look at it first.'
+    : `${String(count)} cases have a yes to a safety question and no reviewer has taken them. Look at them first.`;

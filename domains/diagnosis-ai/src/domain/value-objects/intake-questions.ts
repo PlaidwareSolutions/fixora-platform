@@ -9,11 +9,12 @@ import { draft } from './placeholder-mark.js';
  * "(Placeholder)", is NOT FOR RELEASE and is refused by `assertReleaseIntakeQuestions`. The set
  * arrives as governed data (like the media limits), so real content needs no client release.
  *
- * The two safety prompts are sentences to read, not hazard questions, because today no answer has an
- * effect (gap G-HO-004-1): the safety policy sees how many answers there are, never what they say,
- * nobody is alerted, and the staff review screen does not show them. A prompt such as "Do you smell
- * gas?" may only come with a change that acts on the answer. For the same reason the first question
- * asks only what the person sees, and says before anything is typed that nobody is alerted.
+ * The two safety prompts are sentences to read, not hazard questions: no answer stops a case, and
+ * which ones will is the owner's and counsel's decision (OD-W2-04, gap G-HO-004-1). A yes to a hazard
+ * question, and any answer that cannot be read, already brings the case to a person before the others
+ * (`safety-answers.ts`), but the safety policy sees only how many answers there are, and nobody is
+ * paged. So a prompt such as "Do you smell gas?" waits for that decision, and the first question asks
+ * only what the person sees and says before anything is typed that nobody is alerted.
  *
  * A key belongs to one statement: an answer is stored under it, so a changed statement gets a new
  * key, never the old one, and a changed text gets the next version of the set. A key with

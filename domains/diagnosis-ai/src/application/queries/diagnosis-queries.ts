@@ -409,7 +409,7 @@ export function getSafetyAnswers(
     await assertUnderReview(deps, tx, aggregate);
     const set = deps.intakeQuestions;
     const stored = new Map(aggregate.intakeAnswers.map((a) => [a.questionKey, a]));
-    const answers = readSafetyAnswers(set, aggregate.intakeAnswers);
+    const answers = readSafetyAnswers(deps.runtime.safetyQuestions, aggregate.intakeAnswers);
     await deps.runtime.audit(tx, {
       actor: auditActor(actor),
       action: 'diagnostic-safety-answers.read',
@@ -482,7 +482,7 @@ export function listHumanReviewQueue(
 ): Promise<HumanReviewQueueResponse> {
   return deps.database.transaction(async (tx) => {
     const statuses: ReviewStatus[] = ['REQUESTED', 'IN_PROGRESS'];
-    const rule = safetyAnswerRule(deps.intakeQuestions);
+    const rule = safetyAnswerRule(deps.runtime.safetyQuestions);
     const lists = await Promise.all(
       statuses.map((status) => deps.runtime.reviews.listReviewsByStatus(tx, status, limit, rule)),
     );
@@ -492,7 +492,7 @@ export function listHumanReviewQueue(
       const attention =
         aggregate === undefined
           ? null
-          : safetyAttention(deps.intakeQuestions, aggregate.intakeAnswers);
+          : safetyAttention(deps.runtime.safetyQuestions, aggregate.intakeAnswers);
       found.push({ review, aggregate, rank: safetyRank(attention) });
     }
     const waiting = await waitingSafetyAnswers(tx, rule);
@@ -520,6 +520,7 @@ export function listHumanReviewQueue(
           hold_reasons: summary?.reasons ?? [],
           usable_media_count: summary?.usableMedia ?? 0,
           uploads_in_progress_count: summary?.uploadsInProgress ?? 0,
+          safety_answer_attention: summary?.safetyAnswers ?? null,
           reviewer_user_id: review.reviewerUserId,
           safety_escalation_recorded: escalationRecorded(analyses),
           evidence_returns_used: evidenceReturns(analyses, reviewsOfCase),
