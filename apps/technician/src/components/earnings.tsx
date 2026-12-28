@@ -13,6 +13,7 @@ import {
   type EarningsView,
   type StaleReason,
   earningsDisplay,
+  historyOf,
   loadEarnings,
   payoutStatusCopy,
   watchConnectivity,
@@ -64,49 +65,61 @@ export function EarningsList({
           <p data-testid="earnings-empty">Fixora holds no completed job of yours here yet.</p>
         </div>
       ) : (
-        <ul className="rows" data-testid="earnings-list">
-          {view.jobs.map((job) => (
-            <li
-              key={job.workOrderId}
-              data-testid="earnings-job"
-              data-work-order-id={job.workOrderId}
-            >
-              <span className="icon-chip" data-icon="check" aria-hidden="true" />
-              <div className="row-text">
-                <span className="row-title">Job completed {whenHere(job.completedAt)}</span>
-              </div>
-              {job.payouts.length === 0 ? (
-                <p className="row-note" data-testid="payout-none">
-                  No payout recorded yet
-                </p>
-              ) : (
-                <ul className="plain payouts" aria-label="Payouts for this job">
-                  {job.payouts.map((payout, index) => {
-                    const copy = payoutStatusCopy(payout.status);
-                    return (
-                      <li
-                        key={`${String(index)}-${payout.status}`}
-                        data-testid="payout-status"
-                        data-status={payout.status}
-                      >
-                        <span className="badge" data-tone={copy.tone}>
-                          {copy.words}
-                        </span>
-                        {copy.known ? null : (
-                          <>
-                            {' '}
-                            <code data-testid="payout-status-code">{payout.status}</code>
-                          </>
-                        )}{' '}
-                        <span className="row-note">(since {whenHere(payout.statusChangedAt)})</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </li>
+        <div data-testid="earnings-list">
+          {historyOf(view.jobs).map((month) => (
+            <section key={month.key} aria-label={month.name} className="month">
+              <h4>{month.name}</h4>
+              <ul className="rows">
+                {month.jobs.map((job) => (
+                  <li
+                    key={job.workOrderId}
+                    data-testid="earnings-job"
+                    data-work-order-id={job.workOrderId}
+                  >
+                    <span className="icon-chip" data-icon="check" aria-hidden="true" />
+                    <div className="row-text">
+                      <span className="row-title">Job completed {whenHere(job.completedAt)}</span>
+                      <span className="row-note">
+                        Job reference <code>{job.workOrderId.slice(0, 8)}</code>
+                      </span>
+                    </div>
+                    {job.payouts.length === 0 ? (
+                      <p className="row-note" data-testid="payout-none">
+                        No payout recorded yet
+                      </p>
+                    ) : (
+                      <ul className="plain payouts" aria-label="Payouts for this job">
+                        {job.payouts.map((payout, index) => {
+                          const copy = payoutStatusCopy(payout.status);
+                          return (
+                            <li
+                              key={`${String(index)}-${payout.status}`}
+                              data-testid="payout-status"
+                              data-status={payout.status}
+                            >
+                              <span className="badge" data-tone={copy.tone}>
+                                {copy.words}
+                              </span>
+                              {copy.known ? null : (
+                                <>
+                                  {' '}
+                                  <code data-testid="payout-status-code">{payout.status}</code>
+                                </>
+                              )}{' '}
+                              <span className="row-note">
+                                (since {whenHere(payout.statusChangedAt)})
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
       {view.hasMore ? (
         <p data-testid="earnings-more">Only your 50 most recent completed jobs are shown.</p>

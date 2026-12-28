@@ -5,10 +5,13 @@ import type { AppointmentView } from './appointments';
 import { calendarFile } from './calendar-file';
 import type { JobView, JobsAnswer } from './jobs';
 import {
+  MAX_LISTED_VISITS,
   NO_JOBS_YET,
   bookedVisits,
   entryOf,
   joinVisits,
+  leftVisits,
+  leftWithoutJobs,
   nextJobs,
   stillBooked,
   tradeText,
@@ -161,5 +164,53 @@ describe('visits for the schedule and the calendar', () => {
     expect(shown.visits[0]).toMatchObject({ tradeCode: null, postalCode: null, zone: UTC_ZONE });
     expect(nextJobs(refused, failed(503)).jobs).toBeUndefined();
     expect(nextJobs(refused, listed(job('a1'))).read).toBe('read');
+  });
+});
+
+describe('a visit that left the schedule while the page was open', () => {
+  const NOW = Date.parse('2030-01-05T12:00:00Z');
+  const before = bookedVisits(joinVisits([appointment('a1')], [job('a1')]));
+  it('is named with the zone it was shown in', () => {
+    const [left, ...more] = leftVisits(before, [], NOW);
+    expect(more).toEqual([]);
+    expect(left?.visit.zone.id).toBe('America/Chicago');
+    expect(left?.now).toBeUndefined();
+  });
+  it('once the job list is refused it is named without the trade, the ZIP or the zone', () => {
+    const after = joinVisits(
+      [appointment('a2', { startsAt: '2030-01-07T02:00:00Z', endsAt: '2030-01-07T04:00:00Z' })],
+      [job('a2')],
+    );
+    const [left] = leftWithoutJobs(leftVisits(before, after, NOW));
+    for (const visit of [left?.visit, left?.now]) {
+      expect(visit).toMatchObject({ tradeCode: null, postalCode: null, zone: UTC_ZONE });
+    }
+    expect(left?.visit).toMatchObject({ day: '2030-01-06', startsAt: '2030-01-06T02:00:00Z' });
+  });
+  it('a new appointment of the same job is a moved visit, with its new time', () => {
+    const after = joinVisits(
+      [appointment('a2', { startsAt: '2030-01-07T02:00:00Z', endsAt: '2030-01-07T04:00:00Z' })],
+      [],
+    );
+    expect(leftVisits(before, after, NOW)[0]?.now?.startsAt).toBe('2030-01-07T02:00:00Z');
+  });
+  it('at the length the server cuts its list, no visit is said to have left', () => {
+    const many = (count: number, from = 0) =>
+      joinVisits(
+        Array.from({ length: count }, (_, n) => appointment(`x${String(n + from)}`)),
+        [],
+      );
+    // a new earlier visit pushed the last one off the end
+    expect(leftVisits(many(MAX_LISTED_VISITS, 1), many(MAX_LISTED_VISITS), NOW)).toEqual([]);
+    expect(leftVisits(many(MAX_LISTED_VISITS), many(MAX_LISTED_VISITS - 1), NOW)).toEqual([]);
+    expect(leftVisits(many(MAX_LISTED_VISITS - 2), many(MAX_LISTED_VISITS), NOW)).toEqual([]);
+    // below it, the comparison stands
+    expect(leftVisits(many(MAX_LISTED_VISITS - 1), many(MAX_LISTED_VISITS - 2), NOW)).toHaveLength(
+      1,
+    );
+  });
+  it('one that is still there, or whose window is over, is not named', () => {
+    expect(leftVisits(before, joinVisits([appointment('a1')], []), NOW)).toEqual([]);
+    expect(leftVisits(before, [], Date.parse('2030-01-06T05:00:00Z'))).toEqual([]);
   });
 });

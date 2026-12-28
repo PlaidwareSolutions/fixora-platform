@@ -7,6 +7,8 @@ import { useEffect, type ReactNode } from 'react';
 import { useServices, useSessionStatus } from '../lib/app-context';
 import { ROUTES } from '../lib/routes';
 import { holdStrayTaps } from '../lib/second-tap';
+import { ConnectionBanner } from './connection-banner';
+import { CountedLink, NavCountsReader, useNavCounts } from './nav-counts';
 import { AppInfo, PwaNotices } from './pwa/pwa-notices';
 import { SyncNavLink } from './sync-center';
 
@@ -22,6 +24,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const path = usePathname();
   const here = (route: string) => (path === route ? { 'aria-current': 'page' as const } : {});
   useEffect(() => holdStrayTaps(window), []);
+  const counts = useNavCounts();
   const signedIn = status === 'signed_in' || status === 'session_expired';
   return (
     <div className={signedIn ? 'has-dock workspace' : 'welcome'}>
@@ -36,9 +39,14 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
           <ul>
             {signedIn ? (
               <li className="dock" data-slot="1" data-icon="inbox">
-                <Link href={ROUTES.offers} {...here(ROUTES.offers)}>
-                  Job offers
-                </Link>
+                <CountedLink
+                  href={ROUTES.offers}
+                  name="Job offers"
+                  count={counts.offers}
+                  one="open"
+                  many="open"
+                  current={path === ROUTES.offers}
+                />
               </li>
             ) : null}
             {signedIn ? (
@@ -96,6 +104,19 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
               </li>
             ) : null}
             {signedIn ? (
+              <li data-icon="bell">
+                <CountedLink
+                  href={ROUTES.notifications}
+                  name="Notifications"
+                  count={counts.unread}
+                  one="unread"
+                  many="unread"
+                  current={path === ROUTES.notifications}
+                  testId="nav-notifications"
+                />
+              </li>
+            ) : null}
+            {signedIn ? (
               <li data-icon="exit">
                 <button
                   type="button"
@@ -115,6 +136,8 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
       <main id="main">
         {/* FIX-TECH-015: the update and local-state notices; the build identity in the footer */}
         <PwaNotices />
+        {signedIn ? <ConnectionBanner /> : null}
+        {status === 'signed_in' ? <NavCountsReader /> : null}
         {children}
       </main>
       <footer className="shell-footer">

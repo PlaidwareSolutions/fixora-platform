@@ -158,7 +158,12 @@ test('AC-4: a signed-in person with no technician profile sees a clear state, an
   await expect(state.getByRole('heading', { name: 'No technician profile' })).toBeVisible();
   await expect(page.locator('[data-state="unexpected"], [data-state="forbidden"]')).toHaveCount(0);
   await checkAccessibility();
-  expect(calls).toEqual(['GET /api/v1/me/organization-memberships']);
+  // the frame asks for the menu's two numbers, each the person's own; the page asks only who they are
+  expect([...calls].sort()).toEqual([
+    'GET /api/v1/me/organization-memberships',
+    'GET /api/v1/notifications/unread-count',
+    'GET /api/v1/technician/job-offers',
+  ]);
 });
 
 test('an unregistered account sees "finish setting up", not an error page', async ({

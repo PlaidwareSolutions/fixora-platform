@@ -14,7 +14,18 @@ import { loadMyJobs } from './jobs';
 import { POLL_INTERVAL_MS } from './offers';
 import { type Poller, createPoller } from './poller';
 import { isExpiredAnswer } from './use-load';
-import { type HeldJobs, NO_JOBS_YET, type VisitsAnswer, nextJobs, visitsOf } from './visits';
+import {
+  type HeldJobs,
+  type LeftVisit,
+  NO_JOBS_YET,
+  type Visit,
+  type VisitsAnswer,
+  joinVisits,
+  leftVisits,
+  leftWithoutJobs,
+  nextJobs,
+  visitsOf,
+} from './visits';
 
 export type VisitsPhase =
   | { readonly phase: 'loading' }
@@ -28,6 +39,9 @@ export interface VisitsRead {
   readonly updatedAt: number;
   /** When the latest poll failed; the last good answer then stays on the screen. */
   readonly failedAt: number | null;
+  /** The visits that left the schedule or were moved while the page was open, until dismissed. */
+  readonly left: readonly LeftVisit[];
+  readonly dismissLeft: () => void;
 }
 
 interface Polled {
@@ -52,7 +66,10 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
   const [refreshing, setRefreshing] = useState(false);
   const [updatedAt, setUpdatedAt] = useState(() => Date.now());
   const [failedAt, setFailedAt] = useState<number | null>(null);
+  const [left, setLeft] = useState<readonly LeftVisit[]>([]);
   const pollerRef = useRef<Poller | undefined>(undefined);
+  /** The visits as last shown, with their zones, to compare the next answer with. */
+  const shown = useRef<readonly Visit[]>([]);
 
   const refresh = useCallback(() => {
     void pollerRef.current?.refresh();
@@ -98,6 +115,18 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
       }
       setFailedAt(null);
       setUpdatedAt(at);
+      if (answer.data.kind === 'refused') {
+        setLeft([]); // the visits named there are no longer this person's to see
+      } else {
+        // the job list of this round may still be on its way: the shown visits name the zones
+        const zones = new Map(shown.current.map((v) => [v.appointment.requestId, v]));
+        const fresh = joinVisits(answer.data.appointments, []).map((v) => ({
+          ...v,
+          zone: zones.get(v.appointment.requestId)?.zone ?? v.zone,
+        }));
+        const gone = leftVisits(shown.current, fresh, at);
+        if (gone.length > 0) setLeft((was) => [...was, ...gone]);
+      }
       setView({ phase: 'ready', answer: answer.data });
     };
     const poller = createPoller({
@@ -133,5 +162,16 @@ export function useVisits(route: '/schedule' | '/calendar'): VisitsRead {
           },
     [listed, jobs],
   );
-  return { view, refresh, refreshing, updatedAt, failedAt };
+  useEffect(() => {
+    shown.current =
+      view.phase === 'ready' && view.answer.kind === 'visits' ? view.answer.visits : [];
+  }, [view]);
+  const dismissLeft = useCallback(() => {
+    setLeft([]);
+  }, []);
+  const told = useMemo(
+    () => (jobs.read === 'refused' ? leftWithoutJobs(left) : left),
+    [jobs, left],
+  );
+  return { view, refresh, refreshing, updatedAt, failedAt, left: told, dismissLeft };
 }

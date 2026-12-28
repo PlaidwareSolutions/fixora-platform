@@ -24,6 +24,7 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/jobs/[requestId]/scope-change',
   '/jobs/[requestId]/tasks',
   '/jobs/[requestId]/visit-time',
+  '/notifications',
   '/offers',
   '/offers/[offerId]',
   '/organization-invitations/accept',
@@ -31,6 +32,7 @@ export const ROUTE_TEMPLATES = Object.freeze([
   '/schedule/[appointmentId]',
   '/sign-in',
   '/sync',
+  '/welcome',
 ] as const);
 
 /** The route of a path that matches no page (FIX-OBS-002's label for an unknown route). */

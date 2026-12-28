@@ -135,3 +135,45 @@ export const stillBooked = (copied: BookedVisit, booked: readonly BookedVisit[])
       v.startsAt === copied.startsAt &&
       v.endsAt === copied.endsAt,
   );
+
+/** The server lists at most this many appointments, soonest first, and does not say it left some out. */
+export const MAX_LISTED_VISITS = 50;
+
+/** A booked visit that was on the last answer and is not on this one. */
+export interface LeftVisit {
+  readonly visit: BookedVisit;
+  /** The same job's visit now, when it was moved to another time. */
+  readonly now: BookedVisit | undefined;
+}
+
+/**
+ * The visits that left the schedule between two answers, or were moved: moving one makes a new
+ * appointment of the same job. One whose window has ended leaves in the ordinary way and is not
+ * named. Why a visit left is not in the answer, so nothing here says why. When either answer is as
+ * long as the server's list can be, a visit may only have been pushed off its end, so none is named.
+ */
+export function leftVisits(
+  before: readonly Visit[],
+  after: readonly Visit[],
+  nowMs: number,
+): readonly LeftVisit[] {
+  if (before.length >= MAX_LISTED_VISITS || after.length >= MAX_LISTED_VISITS) return [];
+  const still = new Set(after.map((v) => v.appointment.id));
+  const booked = bookedVisits(after);
+  return bookedVisits(before)
+    .filter((v) => !still.has(v.appointment.id) && Date.parse(v.endsAt) > nowMs)
+    .map((visit) => ({
+      visit,
+      now: booked.find((v) => v.appointment.requestId === visit.appointment.requestId),
+    }));
+}
+
+/** The same visits with nothing the job list said of them: the server refuses that list now. */
+export function leftWithoutJobs(left: readonly LeftVisit[]): readonly LeftVisit[] {
+  const bare = (visit: BookedVisit): BookedVisit =>
+    bookedVisits(joinVisits([visit.appointment], []))[0] ?? visit;
+  return left.map(({ visit, now }) => ({
+    visit: bare(visit),
+    now: now === undefined ? undefined : bare(now),
+  }));
+}

@@ -64,6 +64,36 @@ export async function loadEarnings(
   };
 }
 
+/** The jobs of one month, newest first: the month they were completed in on the reader's own clock. */
+export interface EarningsMonth {
+  readonly key: string;
+  /** "January 2030". */
+  readonly name: string;
+  readonly jobs: readonly EarningsJobView[];
+}
+
+const MONTH = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
+
+/**
+ * The finished jobs as a history: newest first whatever order they came in, under the month each was
+ * completed in. A date that does not parse goes to the end under its own words, never away.
+ */
+export function historyOf(jobs: readonly EarningsJobView[]): readonly EarningsMonth[] {
+  const at = (job: EarningsJobView): number => {
+    const time = Date.parse(job.completedAt);
+    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+  };
+  const months: { key: string; name: string; jobs: EarningsJobView[] }[] = [];
+  for (const job of [...jobs].sort((a, b) => (at(b) > at(a) ? 1 : at(b) < at(a) ? -1 : 0))) {
+    const time = at(job);
+    const name = Number.isFinite(time) ? MONTH.format(new Date(time)) : 'Date unavailable';
+    const open = months.at(-1);
+    if (open?.name === name) open.jobs.push(job);
+    else months.push({ key: name, name, jobs: [job] });
+  }
+  return months;
+}
+
 export interface PayoutStatusCopy {
   readonly words: string;
   readonly tone: 'ready' | 'progress' | 'blocked';

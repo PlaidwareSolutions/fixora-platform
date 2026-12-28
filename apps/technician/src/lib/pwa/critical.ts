@@ -72,6 +72,8 @@ export const NON_CRITICAL_PAGES: Readonly<Record<string, string>> = Object.freez
   [ROUTES.credentials]: 'read only',
   // FIX-TECH-013: the payout status of the technician's own jobs, read only and never cached
   [ROUTES.earnings]: 'read only',
+  [ROUTES.notifications]: 'a list; marking a notice read is one tap and nothing is typed',
+  [ROUTES.welcome]: 'three pages of text, no form',
   // FIX-TECH-006: the brief is read only and never cached (amendment 2026-11-15)
   [jobPage(briefPath)]: 'read only',
 });
