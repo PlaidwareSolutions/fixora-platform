@@ -143,6 +143,17 @@ It answers "Not shown: `FAILED` on a created payout" of section 5. The provider 
 
 ### 6.3 Results
 
+**Again on 2026-12-28,** on the code of #912 (which contains #1046, #1053 and #910); the boxes are ticked on this run:
+
+| Check | Result |
+| --- | --- |
+| Technician unit tests | 1758 passed, 1 todo |
+| `apps/api`: `technician-earnings`, `authorization-matrix`; `payout-reads`, `commerce-matrix` and the other payment suites; contract | 12 of 12; 98 of 98; 26 of 26 |
+| Commerce integration, whole suite; Service Execution `completed-work` | 1855 passed, 1 skipped; 5 of 5 |
+| Browser: `tech-013` and `con-010` | 22 of 22 |
+
+**Earlier, 2026-12-24:**
+
 All on current `main`, after the merge of the dispute changes.
 
 | Check | Result |
