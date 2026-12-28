@@ -147,7 +147,9 @@ test('AC-02: a case the safety check denied shows the stop alone on the result a
   await page.goto(`/diagnose/result?case=${caseId}`);
   const stop = page.getByTestId('status-stop');
   await expect(stop).toBeVisible();
-  await expect(stop.getByTestId('safety-notice')).toContainText('did not allow this case');
+  await expect(stop.getByTestId('safety-notice')).toContainText(
+    'We cannot continue an online assessment for this problem.',
+  );
   await expect(page.getByTestId('result-page')).toHaveCount(0);
   await checkAccessibility();
 });

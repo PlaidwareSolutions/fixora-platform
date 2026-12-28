@@ -190,7 +190,9 @@ test('AC-04: a case the safety check denied opens as the stop at once, with no p
   await openFromStartScreen(page);
   const stop = page.getByTestId('status-stop');
   await expect(stop).toBeVisible();
-  await expect(stop.getByTestId('safety-notice')).toContainText('did not allow this case');
+  await expect(stop.getByTestId('safety-notice')).toContainText(
+    'We cannot continue an online assessment for this problem.',
+  );
   await expect(page.getByTestId('status-live')).toHaveCount(0);
   await expect(page.getByTestId('status-updated')).toHaveCount(0);
   await checkAccessibility();
