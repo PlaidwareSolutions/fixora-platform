@@ -119,6 +119,8 @@ Who decides: **Founder** (a business position), **Counsel** (a legal answer the 
 
 ### OD-W2-04 Safety rules, review thresholds and do-it-yourself guidance (FD-03, FD-04, founder; counsel for wording)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Emergencies and safety incidents need a path, and safety escalation comes first in the order of work. Which answers stop a case, the thresholds and the wording stay open. G-HO-004-1 below is the first step (C-14).
+
 **Partly decided 2026-11-05 (section 1): no DIY in Wave 2, how an escalated case ends, and refused cases. The hazard list, the review thresholds and the wording stay open.**
 
 - **Question.** Which conditions always stop automation (gas smell, smoke, arcing, active flooding, possible structural problems are given only as examples in the business plan section 4.5), when must a person review, and is any "you may fix this yourself" guidance allowed at all?
