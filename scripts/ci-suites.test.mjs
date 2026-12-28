@@ -270,5 +270,13 @@ describe('reading what a command prints', () => {
       3,
     );
     assert.notEqual(defaultRun('no-such-command-here', [], { capture: true }).status, 0);
+    // cut off, and it ends with 0 all the same
+    const stubborn = `process.on('SIGTERM', () => {});
+      process.stdout.write('x'.repeat(5000), () => setTimeout(() => process.exit(0), 200));`;
+    const cutOff = defaultRun(process.execPath, ['-e', stubborn], {
+      capture: true,
+      maxBuffer: 1000,
+    });
+    assert.notEqual(cutOff.status, 0);
   });
 });
