@@ -106,16 +106,32 @@ export const toAppointmentDto = (value: Appointment): AppointmentDto =>
 // FIX-FUL-007: the visit read model, one shape per audience (plan section 4). The two allowance
 // shapes share a field name on the wire but never a type or a schema.
 
-/** The homeowner's request read: the request and its CURRENT appointment id (D-6), nothing more. */
+/**
+ * The homeowner's request read: the request, its CURRENT appointment id (D-6) and, for a viewer, the
+ * reasons a cancellation of the whole request may give now (G-FUL-002-1 step 1b). An empty list means
+ * that cancelling is not offered.
+ */
 export interface HomeownerServiceRequestDto extends ServiceRequestDto {
   readonly current_appointment_id: string | null;
+  readonly allowed_actions?: { readonly cancel: { readonly reason_codes: readonly string[] } };
 }
 
 export const toHomeownerServiceRequestDto = (
   value: ServiceRequest,
   currentAppointmentId: string | null,
+  cancelReasonCodes?: readonly string[],
 ): HomeownerServiceRequestDto =>
-  Object.freeze({ ...toServiceRequestDto(value), current_appointment_id: currentAppointmentId });
+  Object.freeze({
+    ...toServiceRequestDto(value),
+    current_appointment_id: currentAppointmentId,
+    ...(cancelReasonCodes === undefined
+      ? {}
+      : {
+          allowed_actions: Object.freeze({
+            cancel: Object.freeze({ reason_codes: Object.freeze([...cancelReasonCodes]) }),
+          }),
+        }),
+  });
 
 /**
  * What the homeowner may do now (FIX-HO-009 H-3): the replacement windows the server offers and the

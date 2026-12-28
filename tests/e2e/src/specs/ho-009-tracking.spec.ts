@@ -63,6 +63,8 @@ interface Posted {
 }
 interface Stub {
   requestState: string;
+  /** The reasons the server lists for cancelling the whole request (G-FUL-002-1 step 1b). */
+  requestCancel: readonly string[];
   /** FIX-FUL-007 D-6: the appointment the request names as current (the card's only source). */
   current: string | null;
   /** The appointments the server holds, by id. */
@@ -141,6 +143,7 @@ function apply(stub: Stub, path: string, key: string, body: Record<string, unkno
 async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
   const stub: Stub = {
     requestState: 'SCHEDULED',
+    requestCancel: [],
     current: APPT,
     appointments: { [APPT]: appointment({ allowed_actions: ALLOWED }) },
     posts: [{ status: 200 }],
@@ -159,11 +162,41 @@ async function install(page: Page, over: Partial<Stub> = {}): Promise<Stub> {
         postal_code: '77406',
         version: 1,
         current_appointment_id: stub.current,
+        allowed_actions: { cancel: { reason_codes: stub.requestCancel } },
         price: '$99 HOSTILE',
         technician_name: 'HOSTILE NAME',
       },
     }),
   );
+  await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/cancel`, async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    const key = request.headers()['idempotency-key'] ?? '';
+    stub.posted.push({
+      path: 'cancel-request',
+      key,
+      body: request.postDataJSON() as Record<string, unknown>,
+    });
+    const next = stub.posts[Math.min(stub.posted.length - 1, stub.posts.length - 1)] ?? {
+      status: 200,
+    };
+    if (next.status !== 200) return answer(route, next.status, next.body);
+    if (!stub.applied.includes(key)) stub.applied.push(key);
+    stub.requestState = 'CANCELLED';
+    stub.requestCancel = [];
+    return answer(route, 200, {
+      data: {
+        request: {
+          id: REQUEST,
+          state: 'CANCELLED',
+          state_changed_at: '2030-01-01T00:00:00.000Z',
+          trade_code: 'TEST_TRADE',
+          postal_code: '77406',
+          version: 2,
+        },
+      },
+    });
+  });
   // FIX-HO-011: the request's work orders (none: the request screen stays the Wave 4 view)
   await page.route(`${API_ORIGIN}/api/v1/service-requests/${REQUEST}/work-orders`, (route) =>
     answer(route, 200, { data: { work_orders: [] } }),
@@ -701,6 +734,94 @@ test('a refusal is read by code, neutral, changes nothing and a repeat is a new 
   await expect(page.getByTestId('action-refused')).toHaveAttribute('data-kind', 'state');
   expect(stub.applied).toHaveLength(0);
   expect(stub.posted).toHaveLength(3);
+});
+
+test('a request that waits for a person can be cancelled: with a reason, once, and the page says it is closed', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, {
+    requestState: 'MANUAL_DISPATCH',
+    current: null,
+    requestCancel: ['NO_LONGER_NEEDED', 'OTHER'],
+    posts: [{ status: 503, body: error('DATABASE_UNAVAILABLE') }, { status: 200 }],
+  });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await expect(page.locator('#cancel-request-heading')).toBeFocused();
+  await expect(page.getByTestId('cancel-terms')).toContainText('closes the whole request');
+  await checkAccessibility();
+  await page.getByTestId('cancel-send').click();
+  expect(stub.posted).toEqual([]);
+  await page.getByLabel('I no longer need this').check();
+  await page.getByTestId('cancel-send').click();
+  // no clear answer: never said to be cancelled, and the same choice goes out with the same key
+  const refused = page.getByTestId('cancel-request-refused');
+  await expect(refused).toHaveAttribute('data-kind', 'unclear');
+  await checkAccessibility();
+  await refused.getByRole('button', { name: 'Try again' }).click();
+  await page.getByLabel('I no longer need this').check();
+  await page.getByTestId('cancel-send').click();
+  await expect(page.getByTestId('request-title')).toHaveText('This request was cancelled');
+  await expect(page.locator('#request-heading')).toBeFocused();
+  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+  expect(new Set(stub.posted.map((p) => p.key)).size).toBe(1);
+  expect(stub.posted.at(-1)?.body).toEqual({ reason_code: 'NO_LONGER_NEEDED' });
+});
+
+test('the whole request is not offered for cancelling when the server lists no reason, or a technician is assigned', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  const stub = await install(page, { requestState: 'MANUAL_DISPATCH', current: null });
+  await open(page);
+  await expect(page.getByTestId('request-outcome')).toBeVisible();
+  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+  stub.requestState = 'ASSIGNED';
+  stub.requestCancel = ['OTHER'];
+  await open(page);
+  await expect(page.getByTestId('request-no-visit')).toBeVisible();
+  await expect(page.getByTestId('cancel-request')).toHaveCount(0);
+});
+
+test('a technician who set out in the meantime: the refusal says that a person at Fixora can stop the visit', async ({
+  page,
+  signInAs,
+  checkAccessibility,
+}) => {
+  await signInAs('homeowner');
+  const refusal = error('FULFILLMENT_PRECONDITION_NOT_MET');
+  await install(page, {
+    requestState: 'MANUAL_DISPATCH',
+    current: null,
+    requestCancel: ['OTHER'],
+    posts: [
+      {
+        status: 409,
+        body: {
+          error: {
+            ...refusal.error,
+            details: { precondition: 'VISIT_UNDER_WAY', next_step: 'CONTACT_FIXORA' },
+          },
+        },
+      },
+    ],
+  });
+  await open(page);
+  await page.getByTestId('cancel-request-open').click();
+  await page.getByLabel('Another reason').check();
+  await page.getByTestId('cancel-send').click();
+  const refused = page.getByTestId('cancel-request-refused');
+  await expect(refused).toHaveAttribute('data-kind', 'under_way');
+  await expect(refused).toContainText('only a person at Fixora can stop this visit');
+  await expect(refused.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
+    'href',
+    '/support',
+  );
+  await checkAccessibility();
 });
 
 test('no screen of the flow shows a price, an estimate or a payment word', async ({

@@ -17,6 +17,7 @@ export const CRITICAL_MUTATIONS: Readonly<Partial<Record<OperationId, string>>> 
   createServiceRequest: 'booking',
   rescheduleAppointmentAsHomeowner: 'booking',
   cancelAppointmentAsHomeowner: 'cancellation',
+  cancelServiceRequest: 'cancellation',
   approveScopeChange: 'scope approval',
   rejectScopeChange: 'scope approval',
   recordCustomerSignoffAsHomeowner: 'final sign-off',

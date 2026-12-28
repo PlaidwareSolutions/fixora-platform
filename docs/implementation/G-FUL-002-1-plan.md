@@ -27,8 +27,9 @@
 | D-5 | Setting out and cancelling at the same moment: both write the request row first under the version they read, so one wins and the other gets `VERSION_CONFLICT` (or, if it reads later, the refusal above). The visit's own version is a second guard | The existing claim; no new lock |
 | D-6 | The same key sent again answers what was stored; a cancellation accepted earlier stays accepted | The platform's idempotency, unchanged |
 | D-7 | The refusal says who can go on: `details.next_step` is `CONTACT_FIXORA`. Staff then use `endVisitUnderWay`. Two cases had no exit but the homeowner's cancellation: a technician suspended on the way or after arriving (`REPLACE`, after which the homeowner may cancel again), and a "stop" that staff confirmed after a rejected change (`CLOSE`). Both are on `listVisitsForStaff` | Never leave a customer or work order stranded (statement 4 of the direction) |
+| D-8 | **The homeowner's page offers "Cancel this request"** while no technician is assigned, so also after staff ended a visit (step 1b). The server says so with the request (`allowed_actions.cancel.reason_codes`, an added field): only to the person who made it, and only when the command would accept it, because both ask one function (`homeownerCancellation`). With a technician assigned, the visit's own card stays the only offer | Nobody waits for a job they no longer want. The screen never offers what the server refuses |
 
-No fee, no money movement, no screen, no migration, no event, no permission.
+No fee, no money movement, no migration, no event, no permission.
 
 ## What this changes for others (an owner should know)
 
@@ -44,5 +45,7 @@ Refused on the way, arrived, and after the work, with nothing written; allowed w
 ## Open
 
 - **Before the beta:** a working support contact (RG-20), because "contact Fixora" helps nobody without one; and the staff screens (step 9 of the proposal). Until then staff use `docs/runbooks/staff-script.md`.
-- **Before the work starts staff can end the visit but not the job** (step 1b of the proposal). After `REPLACE` the homeowner may cancel, but no screen offers that yet.
+- **A homeowner who cannot be reached:** before the work starts staff can end the visit, but only the homeowner can close the job (Q7a of the proposal: may staff close it for them?).
+- **The homeowner's times are over** after a long wait: no command adds new times (step 6 of the proposal). The homeowner can cancel and send a new request.
+- **The hold on the card.** Nothing on `main` frees a hold when a job ends; the bank lets it lapse. The rule that frees it is in pull requests #910 and #912, which are not merged. The screen says nothing about the card.
 - **Owner, with counsel:** what a cancellation costs from "on the way" on (OD-W4-10, OD-W6-06), and no-shows.

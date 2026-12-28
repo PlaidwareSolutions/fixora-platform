@@ -340,7 +340,10 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
   });
 
   /** Staff find the work order on the list of ended assignments and close it. */
-  const closeWorkOrder = async (j: Job): Promise<void> => {
+  const closeWorkOrder = async (
+    j: Job,
+    workStart: 'STARTED' | 'NOT_STARTED' = 'STARTED',
+  ): Promise<void> => {
     const stranded = done(
       await call(
         'listEndedAssignmentWorkOrders',
@@ -374,7 +377,7 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
       [j.workOrderId],
     );
     // the payment side can still tell that work was done
-    expect(after).toEqual({ state: 'CANCELLED', work_start: 'STARTED' });
+    expect(after).toEqual({ state: 'CANCELLED', work_start: workStart });
   };
 
   test('after the start, in every state of the work: the visit ends, staff close the work order, and "started" stays known', async () => {
@@ -493,8 +496,17 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
         owner.principal,
         { reason_code: 'NO_LONGER_NEEDED' },
       );
+    /** What the homeowner's page is told: the reasons a cancellation may give now, or none. */
+    const offered = async (j: Job) => {
+      const read = done(
+        await call('getServiceRequest', 'GET', `/service-requests/${j.requestId}`, owner.principal),
+      );
+      return (read.data.allowed_actions as { cancel: { reason_codes: string[] } }).cancel
+        .reason_codes;
+    };
     const refusedAndPointedToStaff = async (j: Job) => {
       const before = await request(j);
+      expect(await offered(j)).toEqual([]);
       const answer = await cancel(j);
       expect([answer.status, answer.code]).toEqual([409, 'FULFILLMENT_PRECONDITION_NOT_MET']);
       expect((answer.body as { error: { details: unknown } }).error.details).toEqual({
@@ -528,9 +540,13 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
           request: { state: 'MANUAL_DISPATCH' },
           ended_assignment: { end_reason: 'STAFF_TAKEOVER' },
         });
-        // nobody is on the way any more, so cancelling is free again
+        // nobody is on the way any more: the page offers it again, and the job is closed for good
+        expect(await offered(j)).toContain('NO_LONGER_NEEDED');
         done(await cancel(j));
         expect((await request(j)).state).toBe('CANCELLED');
+        expect(await offered(j)).toEqual([]);
+        await closeWorkOrder(j, 'NOT_STARTED');
+        expect((await workOrder(j)).state).toBe('CANCELLED');
       },
     );
 
