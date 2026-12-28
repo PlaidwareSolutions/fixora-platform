@@ -186,7 +186,7 @@ Tier STANDARD: screens and styles only. No route, contract, migration, permissio
 | Part | Before | Now |
 | --- | --- | --- |
 | Account forms (sign in, sign up, code, forgotten and new password; G-HO-020-5) | An empty field was refused by the browser's own bubble, which goes away and belongs to no field | `form-check.tsx`: the message stays, belongs to its field, is announced, and goes when the field is changed; the first wrong field has the focus. Refused is only what the browser refused before (empty, or not an address); no password rule (OD-HO-021-03) |
-| Links inside a sentence (G-HO-020-6) | Drawn as a 44 px box, and by the shared theme as a pill, in the middle of the words | Nine links say `in-text` and flow with their words. `in-text-links.test.ts` reads the source and fails on a link that forgets to |
+| Links inside a sentence (G-HO-020-6) | Drawn as a 44 px box, and by the shared theme as a pill, in the middle of the words | At least twelve links say `in-text` and flow with their words. `in-text-links.test.ts` reads the source, also behind conditions and in link components of the same file, and fails on a link that forgets to |
 | Contrast of a control pointed at, pressed and focused (A11) | Left to the person | `a11y-contrast.ts` measures the drawn pixels on every screen of the baseline, light and dark, at phone width |
 | The person's runbook | A table for someone who knows screen readers; five pages missing | Step by step for anyone, about two hours a phone; `screen-reader-runbook.test.ts` keeps its pages equal to the app's |
 
@@ -201,4 +201,16 @@ The theme is shared, so the technician, contractor and staff apps get both repai
 
 It checks one control of every kind on a screen, not each one; it needs three of the ring's four sides to be clear, because the round button of the bar crosses one; and it does not check fields being filled in by the browser, or disabled controls.
 
-RESULTS
+### 8.4 Results
+
+| Check | Result |
+| --- | --- |
+| This baseline, the password screens and large text | 194 passed |
+| Service work with a live service, the technician baseline and the other live specs of this lane | 110 passed |
+| The wide homeowner run | 696 passed, 7 failed. Five name a fixed port that another program held and pass on it when the port is changed; one ran against an old build and passes after a rebuild; one found a real unmarked link in a payment page, now fixed. A second run, stopped by hand before its end, had 594 passed and only the old-build failure |
+| Broken by hand, unit | The browser's bubble back, a message not announced, a field not tied to its message, a link not marked, the pill back for a sentence link, a page missing in the runbook: each is caught |
+| Broken by hand, browser | No focus on the first wrong field, a message that stays, a see-through focus ring, the menu entry's colour repair removed: each is caught. The unit tests do not catch the first two |
+
+Early runs of A11 twice reported other low values that no later run repeated; the cause found was a control re-drawn while it was measured, and the check now finds it again and retries.
+
+Not done here: the person's pass with a real screen reader (AC-1).
