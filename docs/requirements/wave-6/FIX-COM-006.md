@@ -1,7 +1,7 @@
 # FIX-COM-006 - Payments: provider port, scripted fake and webhook ingress
 
 **Status:** IN PROGRESS
-**Progress:** Part 1 merged on 2026-11-26 (#424), built to ADR-0019 (accepted by the owner on 2026-11-25 with PC-5a option B, a person confirms). Part 2 (the Stripe Connect adapter; OD-W6-17 decided by the owner on 2026-12-01) is built on a local branch and not merged (2026-12-02): the adapter, verifier, `payments` section with the live-key refusal, and the composition behind `PAYMENT_PROVIDER=stripe`, which every manifest keeps `unselected`; the owner steps (the webhook secret, the fee version, the vendor confirmations) and the Commerce hand-offs remain, so it is not DONE. Its ADR, ADR-0021, was Accepted by the owner on 2026-12-01 (direct charges with an application fee). Still open: a Stripe test-mode account and its keys as environment secrets (before the build's sandbox run), and, before live money, the vendor confirmations and the merchant-of-record and negative-balance questions with Stripe and counsel. Plan `docs/implementation/FIX-COM-006-plan.md` (Part 1, and the Part 2 section).
+**Progress:** Part 1 merged on 2026-11-26 (#424), built to ADR-0019 (accepted by the owner on 2026-11-25 with PC-5a option B, a person confirms). Part 2 (the Stripe Connect adapter; OD-W6-17 decided by the owner on 2026-12-01) is on `main`: the adapter, verifier, `payments` section with the live-key refusal, and the composition behind `PAYMENT_PROVIDER=stripe`, which every manifest keeps `unselected`. The Commerce hand-offs are done (the boxes below). The run of the adapter in the provider's test mode and the owner steps (the webhook secret, the fee version, the vendor confirmations) remain, so it is not DONE. Its ADR, ADR-0021, was Accepted by the owner on 2026-12-01 (direct charges with an application fee). Still open: a Stripe test-mode account and its keys as environment secrets (before the build's sandbox run), and, before live money, the vendor confirmations and the merchant-of-record and negative-balance questions with Stripe and counsel. Plan `docs/implementation/FIX-COM-006-plan.md` (Part 1, and the Part 2 section).
 **Wave:** 6 - Commerce
 **Sequence:** 03 of 16 (approved 2026-11-23; see `docs/execution/wave-6/execution-sequence.md`). Added by correction W6-C3 (founder round 18). Two parts: Part 1 (port, fake, webhook route) before FIX-COM-002 is planned for build; Part 2 (the chosen provider's adapter) after OD-W6-17 and before FIX-VS-007 Part 2. May run beside FIX-COM-003; the early-start approval does not cover it.
 **Priority:** P0
@@ -10,6 +10,8 @@
 **Client applications:** - (the provider's payment entry is consumed by FIX-HO-013)
 **Dependencies:** FIX-PLAT-001, FIX-PLAT-003, FIX-PLAT-008, FIX-API-005, FIX-EVT-004, FIX-DATA-007; OD-W6-17 (Part 2 only), OD-W6-24
 **Required reading:** Initial Deployment Specification sections 4, 29, 32 and 41; Architecture Constitution sections 14, 15 and 23; Commerce Domain Specification sections 6, 13, 17 and 18; API and Contract Specification section 22; `platform/adapters/README.md`; `platform/webhooks/README.md`; `platform/idempotency/README.md`; `platform/retention/src/registry.ts` (`webhook-receipt-marker`); FIX-PLAT-008 and FIX-API-005 records; `docs/execution/wave-6/outline.md` (G-2, G-3, G-13); `docs/execution/wave-6/founder-decisions-needed.md`
+
+> **Boxes compared with the code on 2026-12-28:** nine boxes are ticked with their evidence below. **One stays open: the run of the adapter in the provider's test mode** (the fourth acceptance criterion). It needs a provider test account and its keys, so this requirement stays IN PROGRESS.
 
 > Draft added by correction W6-C3 (`docs/execution/wave-6/outline.md` section 8). **READY for planning: the owner approved the sequence, OD-W6-01 and this row in founder round 18 on 2026-11-23** (`docs/01-business/founder-decisions/founder-round-18.md`). It has no plan and its body is not approved as written. Sections left at "Set by the plan" are decided when this requirement is planned. No founder, legal, commercial or vendor value is invented here: every unknown is an `OD-W6-nn` stub in `docs/execution/wave-6/founder-decisions-needed.md` with a fail-closed placeholder.
 
@@ -76,21 +78,29 @@ Set by the plan, following the provider-call ADR and the FIX-PLAT-008 and FIX-AP
 
 ## Acceptance Criteria
 
-- [ ] Part 1: the ports compile with no vendor import; the architecture suite refuses a vendor SDK import outside the adapter.
-- [ ] Part 1: the fake scripts every outcome, including `PROVIDER_OUTCOME_UNKNOWN`, for every method.
-- [ ] Part 1: a test webhook is verified once, a duplicate is answered as duplicate, a bad signature is refused with `WEBHOOK_SIGNATURE_INVALID`.
+- [x] Part 1: the ports compile with no vendor import; the architecture suite refuses a vendor SDK import outside the adapter.
+  - Evidence (2026-12-28): `tests/architecture/src/lib/rules/payments-vendor.test.ts` and `vendor-sdk.test.ts` (an import of the vendor SDK is refused everywhere but in the one client module of the adapter); the type check of `platform/payments`.
+- [x] Part 1: the fake scripts every outcome, including `PROVIDER_OUTCOME_UNKNOWN`, for every method.
+  - Evidence (2026-12-28): `platform/payments/src/testing.test.ts` (every method: a success and each of the four provider failures).
+- [x] Part 1: a test webhook is verified once, a duplicate is answered as duplicate, a bad signature is refused with `WEBHOOK_SIGNATURE_INVALID`.
+  - Evidence (2026-12-28): `apps/api/src/payments-webhook.integration.test.ts` (real pipeline and database).
 - [ ] Part 2: the adapter passes the same port suite as the fake in test mode; live-mode keys are refused in Development and Staging.
   - **Open (2026-12-25).** Built: one shared port suite (`platform/payments/src/port-suite.ts`) that the fake and the Stripe adapter both pass, and the refusal of live keys. Missing: a run of the adapter against Stripe's test mode. The adapter's answers in the suite are fixtures written from Stripe's published object shapes, not recorded from Stripe. The run needs a Stripe test account and its keys; it is not recorded yet.
-- [ ] Part 2: the `webhook-receipt-marker` class carries the provider's stated horizon with its source.
+- [x] Part 2: the `webhook-receipt-marker` class carries the provider's stated horizon with its source.
+  - Evidence (2026-12-28): `platform/retention/src/registry.ts`: active, 30 days, with the horizons the provider states and where they are recorded (G-COM-006-2); held by `registry.contract.test.ts`.
 
 ## Hand-off from FIX-COM-003 (2026-11-25)
 
 Acceptance items added by the FIX-COM-003 review (`docs/implementation/FIX-COM-003-plan.md`, D-5, D-23 and section 8). They add to the criteria above.
 
-- [ ] Provider facts reach the Commerce rules only from the port (verified webhooks, the port's answers, reconciliation reads), as a branded fact type the rules accept, with a test-only builder for the rule tests; FIX-COM-003 did not brand the type because no production minting path exists yet.
-- [ ] Every confirmation that writes or settles a money row (hold, raised hold, capture, refund, dispute, payout release and payment) carries the provider's amount; an ambiguous answer is `UNKNOWN`.
-- [ ] The provider's own time of each fact is stored durably in its event record (for a webhook `provider_events.occurred_at`; for a synchronous answer the provider-call record): the Commerce rows hold Fixora's applied time and never order by the provider's (FIX-COM-003 D-26).
-- [ ] A fact delivered twice (the synchronous answer, then the webhook) reaches the rules as the same reference and amount, which they answer `ALREADY_APPLIED` (FIX-COM-003 D-27).
+- [x] Provider facts reach the Commerce rules only from the port (verified webhooks, the port's answers, reconciliation reads), as a branded fact type the rules accept, with a test-only builder for the rule tests; FIX-COM-003 did not brand the type because no production minting path exists yet.
+  - Evidence (2026-12-28): `platform/payments/src/facts.test.ts` and `sources.test.ts`; in Commerce `provider-path.test.ts` and `invariants.test.ts` (a fact built by hand is refused).
+- [x] Every confirmation that writes or settles a money row (hold, raised hold, capture, refund, dispute, payout release and payment) carries the provider's amount; an ambiguous answer is `UNKNOWN`.
+  - Evidence (2026-12-28): Commerce `provider-path.test.ts` (every money confirmation without its amount is refused); `platform/payments/src/answers.test.ts` and `webhook-facts.test.ts` (without the amount it is unusable or `UNKNOWN`).
+- [x] The provider's own time of each fact is stored durably in its event record (for a webhook `provider_events.occurred_at`; for a synchronous answer the provider-call record): the Commerce rows hold Fixora's applied time and never order by the provider's (FIX-COM-003 D-26).
+  - Evidence (2026-12-28): `platform/payments/src/calls.integration.test.ts` (`provider_occurred_at`) for an answer; Commerce `provider-webhook.integration.test.ts` for a report. The capture row holds Fixora's time: `state-machines/invariants.test.ts` and `repositories/provider-facts.integration.test.ts` (both marked D-26). **By reading only:** no test holds that money rows are never ordered by the provider's time; on 2026-12-28 no query of those rows does.
+- [x] A fact delivered twice (the synchronous answer, then the webhook) reaches the rules as the same reference and amount, which they answer `ALREADY_APPLIED` (FIX-COM-003 D-27).
+  - Evidence (2026-12-28): Commerce `provider-facts.integration.test.ts` (the answer, then the webhook: applied, then `ALREADY_APPLIED`).
 - [x] The provider-call record of OD-W6-24 persists the amount asked for each hold, raise, capture and refund, so a confirmation is checked against the recorded ask.
 
 ## Tests
@@ -120,4 +130,5 @@ As the Wave 0 platform requirement files and the Wave 3 to Wave 5 domain files: 
 
 ## Note 2026-11-25 (FIX-COM-006 Part 1, final check)
 
-- [ ] **The reconciliation sweep before the webhook address (FIX-COM-006 final check m5).** The `ReconcilePayments` sweep (re-settling from recorded provider events, re-joining held facts, resolving unknown calls) is a hard dependency: Part 2 does not switch on `/webhooks/payments/<provider>` until it is DONE, because an after-commit settlement cut off by a crash or a shutdown is redone only by it.
+- [x] **The reconciliation sweep before the webhook address (FIX-COM-006 final check m5).** The `ReconcilePayments` sweep (re-settling from recorded provider events, re-joining held facts, resolving unknown calls) is a hard dependency: Part 2 does not switch on `/webhooks/payments/<provider>` until it is DONE, because an after-commit settlement cut off by a crash or a shutdown is redone only by it.
+  - Evidence (2026-12-28): FIX-COM-004 is DONE and holds the sweep (`sweep.integration.test.ts`, `provider-sweep.integration.test.ts`). Every environment file on `main` keeps the provider unselected.
