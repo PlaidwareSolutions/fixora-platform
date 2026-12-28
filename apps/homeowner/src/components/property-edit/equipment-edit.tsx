@@ -95,7 +95,7 @@ function EquipmentEdit({
   const settled =
     failure?.failure.kind === 'api' && failure.failure.code === 'HOME_FACT_TRANSITION_INVALID';
   return (
-    <>
+    <div className="form-page">
       <form
         className="card form-page"
         noValidate
@@ -164,7 +164,7 @@ function EquipmentEdit({
       <p className="foot-links">
         <Link href={itemPage}>Back to this item</Link>
       </p>
-    </>
+    </div>
   );
 }
 

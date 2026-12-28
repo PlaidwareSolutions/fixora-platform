@@ -1010,3 +1010,6 @@ details.more > summary::after {
     outline-offset: -3px;
   }
 }
+[data-testid='address-saved'] .actions {
+  margin-top: 1.25rem;
+}

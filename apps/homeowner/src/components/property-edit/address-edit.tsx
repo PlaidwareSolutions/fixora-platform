@@ -99,7 +99,7 @@ function AddressEdit({
 
   if (saved !== undefined) return <AddressSaved property={saved} />;
   return (
-    <>
+    <div className="form-page">
       <AddressFormView
         heading={HEADING}
         lead="Correct a mistake in the address of this home."
@@ -142,7 +142,7 @@ function AddressEdit({
       <p className="foot-links">
         <Link href={ROUTES.propertyFor(property.property_id)}>Back to your home</Link>
       </p>
-    </>
+    </div>
   );
 }
 
