@@ -86,7 +86,7 @@ interface DecisionInput extends PaymentCommandInput {
 }
 
 /** Never the payer, and never a member of the company the payment pays. */
-async function requireOutsider(
+export async function requireOutsider(
   runtime: CommerceRuntime,
   payment: Payment,
   actor: UserActor,
@@ -354,12 +354,11 @@ export async function workRecordsOf(
   }
 }
 
-async function requireEvidence(
-  runtime: CommerceRuntime,
-  scope: ApprovedScopeView,
+/** The record a charge names must be one of the job's own. */
+export function requireEvidence(
+  records: readonly WorkRecord[],
   evidence: KeptHoldCharge['evidence'],
-): Promise<void> {
-  const records = await workRecordsOf(runtime, scope);
+): void {
   if (!records.some((r) => r.kind === evidence.kind && r.id === evidence.id)) {
     throw precondition('EVIDENCE_NOT_FOUND');
   }
@@ -431,7 +430,7 @@ export async function proposeKeptHoldChargeCommand(
     requireExpectedVersion(read.version, input.expectedVersion);
     await requireOutsider(runtime, read, actor);
     const job = await chargeableJobOf(runtime, read);
-    await requireEvidence(runtime, job.scope, evidence);
+    requireEvidence(await workRecordsOf(runtime, job.scope), evidence);
     const { payment, charges } = await lockForDecision(
       runtime,
       tx,
@@ -529,7 +528,7 @@ export async function confirmKeptHoldChargeCommand(
     const samePerson = proposed.proposedByUserId === actor.userId;
     if (samePerson && !input.onePersonAllowed) throw precondition('SECOND_PERSON_NEEDED');
     const job = await chargeableJobOf(runtime, read);
-    await requireEvidence(runtime, job.scope, proposed.charge.evidence);
+    requireEvidence(await workRecordsOf(runtime, job.scope), proposed.charge.evidence);
     const fee = await feePolicyOf(runtime, read, actor);
     const { payment, charges } = await lockForDecision(
       runtime,
@@ -638,8 +637,9 @@ export async function refusalOf(work: () => Promise<unknown>): Promise<string | 
     await work();
     return null;
   } catch (error) {
-    if (!isAppError(error) || !(error.status >= 400)) throw error;
-    const { precondition: named, reason } = error.details ?? {};
-    return typeof named === 'string' ? named : typeof reason === 'string' ? reason : error.code;
+    // a rule of Commerce; a failure of the database or a defect is not an answer
+    if (!isAppError(error) || !error.code.startsWith('COMMERCE_')) throw error;
+    const { precondition: named, reason, rule } = error.details ?? {};
+    return [named, reason, rule].find((word) => typeof word === 'string') ?? error.code;
   }
 }

@@ -265,6 +265,12 @@ import {
   type TechnicianEarningsDto,
   getTechnicianEarnings,
 } from '../application/queries/earnings.js';
+import type { KeptHoldDecisionDto } from '../application/queries/kept-hold-dto.js';
+import {
+  type KeptHoldOptionsDto,
+  type WorkRecordDto,
+  getKeptHoldOptions,
+} from '../application/queries/kept-hold.js';
 import {
   type PaymentViewer,
   getPayment,
@@ -473,6 +479,9 @@ export type {
   ResolveUnmatchedItemData,
   ResolveUnmatchedItemInput,
   RefundPaymentInput,
+  KeptHoldDecisionDto,
+  KeptHoldOptionsDto,
+  WorkRecordDto,
   StaffPaymentDto,
 };
 
@@ -701,6 +710,10 @@ export interface CommerceApplication {
       paymentId: string,
     ) => Promise<PaymentDto>;
     readonly getPaymentAsStaff: (paymentId: string) => Promise<StaffPaymentDto>;
+    /** FIX-COM-005 box 4 (`GetKeptHoldOptions`): what staff may decide about a kept hold now. */
+    readonly getKeptHoldOptions: (
+      input: Parameters<typeof getKeptHoldOptions>[1],
+    ) => Promise<KeptHoldOptionsDto>;
     /** FIX-OPSW-008 (`GetReconciliationStatus`): the open reconciliation items (staff). */
     readonly listReconciliationItems: (status: unknown) => Promise<ReconciliationItemsDto>;
     /** FIX-COM-002 Part 3 (P3-D11): one payout with its release requests (staff). */
@@ -976,6 +989,8 @@ export function composeCommerceApplication(deps: CommerceApplicationDeps): Comme
       getPayment: (viewer: { readonly kind: 'payer'; readonly userId: string }, id: string) =>
         getPayment(runtime, viewer, id),
       getPaymentAsStaff: (id: string) => getPaymentAsStaff(payoutRuntime, id),
+      getKeptHoldOptions: (input: Parameters<typeof getKeptHoldOptions>[1]) =>
+        getKeptHoldOptions(runtime, input),
       listReconciliationItems: (status: unknown) => listReconciliationItems(runtime, status),
       getPayoutAsStaff: (id: string) => getPayoutAsStaff(payoutRuntime, id),
       getTechnicianEarnings: (viewer: { readonly userId: string }, contractorId: string) =>

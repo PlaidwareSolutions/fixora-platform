@@ -23,7 +23,15 @@ export async function readPaymentFacts(
   const captures = await runtime.payments.listCaptures(tx, paymentId);
   const refunds = await runtime.payments.listRefunds(tx, paymentId);
   const intents = await runtime.intents.listIntentsForPayment(tx, paymentId);
-  return Object.freeze({ payment, authorizations, captures, refunds, intents });
+  const keptHoldDecisions = await runtime.keptHolds.listDecisions(tx, paymentId);
+  return Object.freeze({
+    payment,
+    authorizations,
+    captures,
+    refunds,
+    intents,
+    keptHoldDecisions,
+  });
 }
 
 /** An engineering bound on the payouts of one payment (it has one per payee share). */

@@ -408,7 +408,7 @@ async function endPayment(
   read: ClosedCallRead,
   ended: PaymentResult,
 ): Promise<CommandResult<PaymentCommandData>> {
-  const { actor, payment, intent } = input;
+  const { actor, intent } = input;
   const items = await itemsToSettle(runtime, tx, intent, actor);
   await runtime.payments.savePayment(tx, ended.change);
   await handOver(runtime, tx, intent.command, ended.transitions, personActor(actor));
