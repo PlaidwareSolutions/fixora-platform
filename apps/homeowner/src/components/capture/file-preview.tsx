@@ -20,8 +20,16 @@ import { attachClip, previewKind } from '../../lib/capture/preview';
  * exchanged or removed; once Fixora has it, it is evidence and the window only shows it.
  */
 
-/** Reads the photo once per file; `none` when this browser cannot show that kind. */
-function usePhoto(blob: Blob, wanted: boolean): ImageBitmap | 'none' | undefined {
+/** Where the file is: only `received` means Fixora has it. */
+export type FileStage = 'device' | 'sending' | 'failed' | 'received';
+
+const THUMB_WIDTH = 240;
+
+/**
+ * Reads the photo once per file; `none` when this browser cannot show that kind. A small picture is
+ * read small: a full photo held for every row would fill the memory of a phone.
+ */
+function usePhoto(blob: Blob, wanted: boolean, width?: number): ImageBitmap | 'none' | undefined {
   const [photo, setPhoto] = useState<
     { readonly of: Blob; readonly bitmap: ImageBitmap | 'none' } | undefined
   >(undefined);
@@ -29,7 +37,11 @@ function usePhoto(blob: Blob, wanted: boolean): ImageBitmap | 'none' | undefined
     if (!wanted) return;
     let gone = false;
     let made: ImageBitmap | undefined;
-    createImageBitmap(blob).then(
+    const reading =
+      width === undefined
+        ? createImageBitmap(blob)
+        : createImageBitmap(blob, { resizeWidth: width, resizeQuality: 'medium' });
+    reading.then(
       (bitmap) => {
         if (gone) {
           bitmap.close();
@@ -46,7 +58,7 @@ function usePhoto(blob: Blob, wanted: boolean): ImageBitmap | 'none' | undefined
       gone = true;
       made?.close();
     };
-  }, [blob, wanted]);
+  }, [blob, wanted, width]);
   return photo?.of === blob ? photo.bitmap : undefined;
 }
 
@@ -130,14 +142,14 @@ export function Thumbnail({
   readonly onOpen: () => void;
 }) {
   const kind = previewKind(blob.type);
-  const photo = usePhoto(blob, kind === 'photo');
+  const photo = usePhoto(blob, kind === 'photo', THUMB_WIDTH);
   return (
     <button type="button" className="thumb" aria-label={`Open ${label}`} onClick={onOpen}>
       {kind === 'photo' ? (
         photo === undefined ? null : photo === 'none' ? (
           <NoPreview small />
         ) : (
-          <PhotoCanvas photo={photo} edit={NO_EDIT} label={undefined} maxSide={240} />
+          <PhotoCanvas photo={photo} edit={NO_EDIT} label={undefined} maxSide={THUMB_WIDTH} />
         )
       ) : kind === 'video' ? (
         <Clip blob={blob} label={label} kind="video" small />
@@ -155,10 +167,16 @@ const SIDES = [
   ['right', 'Cut from the right'],
 ] as const;
 
+const STAGE_TEXT: Readonly<Record<Exclude<FileStage, 'device'>, string>> = {
+  sending: 'This file is being sent, so it cannot be changed now.',
+  failed: 'This file was not sent. Close this window to see why, or remove the file.',
+  received: 'Fixora already has this file, so it can no longer be changed or removed here.',
+};
+
 export function FileWindow({
   blob,
   label,
-  editable,
+  stage,
   accept,
   onChange,
   onRemove,
@@ -166,8 +184,7 @@ export function FileWindow({
 }: {
   readonly blob: Blob;
   readonly label: string;
-  /** Still on this device: it may be changed or removed. */
-  readonly editable: boolean;
+  readonly stage: FileStage;
   readonly accept: string;
   /** Takes the new file; answers why not when it is refused. */
   readonly onChange: (blob: Blob) => string | undefined;
@@ -180,6 +197,12 @@ export function FileWindow({
   const [edit, setEdit] = useState<PhotoEdit>(NO_EDIT);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  /** The person is closing with a change they have not saved. */
+  const [leaving, setLeaving] = useState(false);
+  const closeButton = useRef<HTMLButtonElement | null>(null);
+  // still on this device: it may be changed or removed
+  const editable = stage === 'device';
   useEffect(() => {
     const element = dialog.current;
     if (element !== null && !element.open) element.showModal();
@@ -188,7 +211,12 @@ export function FileWindow({
   const take = (next: Blob): void => {
     const refused = onChange(next);
     setProblem(refused);
-    if (refused === undefined) setEdit(NO_EDIT);
+    if (refused !== undefined) return;
+    setEdit(NO_EDIT);
+    setLeaving(false);
+    setSaved(true);
+    // the button that was pressed goes away with the change it saved
+    closeButton.current?.focus();
   };
   const type = outputType(blob.type, accept.split(','));
   const canEdit =
@@ -199,8 +227,23 @@ export function FileWindow({
     setSaving(true);
     const next = await editedPhoto(photo, edit, type);
     setSaving(false);
+    // the window went away meanwhile: nothing is changed behind it
+    if (dialog.current?.open !== true) return;
     if (next === undefined) setProblem('This photo could not be changed here.');
     else take(next);
+  };
+
+  const unsaved = canEdit && isEdited(edit);
+  const change = (next: PhotoEdit): void => {
+    setSaved(false);
+    setLeaving(false);
+    setEdit(next);
+  };
+  /** Closes, unless a change would be lost without a word: a crop may hide something private. */
+  const leave = (): void => {
+    if (saving) return;
+    if (unsaved) setLeaving(true);
+    else dialog.current?.close();
   };
 
   return (
@@ -209,6 +252,18 @@ export function FileWindow({
       className="card file-window"
       aria-labelledby="file-window-heading"
       onClose={onClose}
+      onCancel={(event) => {
+        // the file input inside the window has a cancel of its own
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        leave();
+      }}
+      onKeyDown={(event) => {
+        // a browser closes on a second Escape without asking
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        leave();
+      }}
     >
       <h2 id="file-window-heading">{label}</h2>
       <div className="file-stage">
@@ -234,7 +289,7 @@ export function FileWindow({
               type="button"
               className="secondary"
               onClick={() => {
-                setEdit(turned(edit, -1));
+                change(turned(edit, -1));
               }}
             >
               Turn left
@@ -243,7 +298,7 @@ export function FileWindow({
               type="button"
               className="secondary"
               onClick={() => {
-                setEdit(turned(edit, 1));
+                change(turned(edit, 1));
               }}
             >
               Turn right
@@ -261,7 +316,7 @@ export function FileWindow({
                     max={MAX_CROP}
                     value={edit[side]}
                     onChange={(event) => {
-                      setEdit({ ...edit, [side]: Number(event.target.value) });
+                      change({ ...edit, [side]: Number(event.target.value) });
                     }}
                   />
                 </label>
@@ -285,23 +340,47 @@ export function FileWindow({
           />
         </p>
       ) : (
-        <p className="help" data-testid="file-kept">
-          Fixora already has this file, so it can no longer be changed or removed here.
+        <p className="help" data-testid={stage === 'received' ? 'file-kept' : 'file-stage'}>
+          {STAGE_TEXT[stage]}
         </p>
       )}
+      <p role="status" data-testid="file-saved">
+        {saved ? 'Your change is saved.' : ''}
+      </p>
+      {leaving && unsaved ? (
+        <p role="alert" data-testid="file-unsaved">
+          Your change is not saved yet. Without saving, the photo is sent as it was.
+        </p>
+      ) : null}
       <p className="actions">
-        {canEdit && isEdited(edit) ? (
+        {unsaved ? (
           <button type="button" disabled={saving} onClick={() => void save()}>
             {saving ? 'Saving' : 'Save changes'}
           </button>
         ) : null}
-        {editable ? (
-          <button type="button" className="secondary" onClick={onRemove}>
+        {editable || stage === 'failed' ? (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              dialog.current?.close();
+              onRemove();
+            }}
+          >
             Remove this file
           </button>
         ) : null}
-        <button type="button" className="secondary" onClick={() => dialog.current?.close()}>
-          Close
+        <button
+          type="button"
+          className="secondary"
+          ref={closeButton}
+          disabled={saving}
+          onClick={() => {
+            if (leaving) dialog.current?.close();
+            else leave();
+          }}
+        >
+          {leaving && unsaved ? 'Close without saving' : 'Close'}
         </button>
       </p>
     </dialog>

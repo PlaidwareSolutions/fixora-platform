@@ -330,6 +330,8 @@ export function CaptureView({
   noEvidenceConfirmed,
   onNoEvidenceChange,
   sending,
+  recordingNow = false,
+  keptNote,
   accept,
   onStartCamera,
   onRecord,
@@ -362,6 +364,10 @@ export function CaptureView({
   readonly noEvidenceConfirmed?: boolean;
   readonly onNoEvidenceChange?: (confirmed: boolean) => void;
   readonly sending: boolean;
+  /** A recording or narration is running: the case waits for it. */
+  readonly recordingNow?: boolean;
+  /** Set when a send stopped because a removed file had already arrived. */
+  readonly keptNote?: string | undefined;
   readonly accept: string;
   readonly onStartCamera: () => void;
   readonly onRecord: () => void;
@@ -413,7 +419,11 @@ export function CaptureView({
             </p>
           ) : null}
           {videoOffered && !live ? (
-            <button type="button" onClick={onStartCamera} disabled={device === 'requesting'}>
+            <button
+              type="button"
+              onClick={onStartCamera}
+              disabled={sending || device === 'requesting'}
+            >
               {device === 'requesting' ? 'Opening the camera' : 'Open the camera'}
             </button>
           ) : null}
@@ -426,7 +436,7 @@ export function CaptureView({
                     Stop recording
                   </button>
                 ) : (
-                  <button type="button" onClick={onRecord}>
+                  <button type="button" onClick={onRecord} disabled={sending}>
                     Start recording
                   </button>
                 )}{' '}
@@ -449,7 +459,7 @@ export function CaptureView({
                   Stop narration
                 </button>
               ) : (
-                <button type="button" className="secondary" onClick={onNarrate}>
+                <button type="button" className="secondary" onClick={onNarrate} disabled={sending}>
                   Record spoken narration
                 </button>
               )}
@@ -465,6 +475,7 @@ export function CaptureView({
               type="file"
               accept={accept}
               multiple
+              disabled={sending}
               onChange={(event) => {
                 const files = event.currentTarget.files;
                 if (files !== null && files.length > 0) onFiles(files);
@@ -481,7 +492,9 @@ export function CaptureView({
           ) : null}
         </section>
         <section className="card">
-          <h2>Your files</h2>
+          <h2 id="your-files" tabIndex={-1}>
+            Your files
+          </h2>
           {items.length === 0 && unfinished.length === 0 ? (
             <p className="help">Nothing added yet.</p>
           ) : null}
@@ -513,9 +526,9 @@ export function CaptureView({
           {items.some((item) => item.state === 'SELECTED_OR_CAPTURED') ? (
             <>
               <p className="help" data-testid="ready-note">
-                Files marked &quot;Ready to send&quot; are only on this device. Open one to look at
-                it, edit it or remove it. They go to Fixora when you send your case, or now if you
-                prefer.
+                Files marked &quot;Ready to send&quot; are only on this page, and are lost if you
+                close or reload it. Open one to look at it, edit it or remove it. They go to Fixora
+                when you send your case, or now if you prefer.
               </p>
               <button type="button" className="secondary" onClick={onUploadNow} disabled={sending}>
                 Upload now
@@ -546,6 +559,16 @@ export function CaptureView({
                 />{' '}
                 I confirm
               </label>
+            </p>
+          )}
+          {recordingNow ? (
+            <p className="help" data-testid="recording-note">
+              Stop the recording first, so it goes with your case.
+            </p>
+          ) : null}
+          {keptNote === undefined ? null : (
+            <p role="alert" data-testid="kept-note">
+              {keptNote}
             </p>
           )}
           <button type="button" onClick={onSend} disabled={!canSend}>

@@ -124,7 +124,7 @@ describe('the capture views show the server wording and nothing assumed', () => 
     for (const text of ['Open Photo 1', 'Edit Photo 1', 'Remove Photo 1', 'Upload now']) {
       expect(ready).toContain(text);
     }
-    expect(ready).toContain('only on this device');
+    expect(ready).toContain('only on this page, and are lost');
     const kept = view({ items: [{ ...base, state: 'UPLOADED' }] });
     expect(kept).toContain('Open Photo 1');
     for (const text of ['Edit Photo 1', 'Remove Photo 1', 'Upload now']) {

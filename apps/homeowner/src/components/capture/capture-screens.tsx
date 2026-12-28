@@ -58,7 +58,7 @@ import {
   refusalText,
 } from './capture-views';
 import { CaseState } from '../diagnose/case-state';
-import { FileWindow } from './file-preview';
+import { type FileStage, FileWindow } from './file-preview';
 
 /** The capture and upload screen (FIX-HO-005 D3 to D9): thin glue over the flow and the views. */
 
@@ -70,6 +70,10 @@ interface Item {
   progress: number | undefined;
   reason: FailureReason | undefined;
   retryable: boolean;
+  /** What is still running for this file; a send waits for it, even when the file was removed. */
+  work?: Promise<unknown>;
+  /** The server's asset when the file was removed, to find out whether the removal came too late. */
+  removedAsset?: string | undefined;
 }
 
 interface Problem {
@@ -93,6 +97,13 @@ function useOnline(): boolean {
     () => navigator.onLine,
     () => true,
   );
+}
+
+/** What the window of a file may say and offer: only a confirmed upload counts as received (D7). */
+function stageOf(state: MediaState, sending: boolean): FileStage {
+  if (state === 'UPLOADED') return 'received';
+  if (state === 'FAILED') return 'failed';
+  return state === 'SELECTED_OR_CAPTURED' && !sending ? 'device' : 'sending';
 }
 
 const LABEL = { photo: 'Photo', video: 'Video', audio: 'Narration' } as const;
@@ -159,6 +170,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   const [narrating, setNarrating] = useState(false);
   const [sending, setSending] = useState(false);
   const sendingNow = useRef(false);
+  /** Why a send stopped when a removed file turned out to be with Fixora already. */
+  const [keptNote, setKeptNote] = useState<string | undefined>(undefined);
   /** The file whose window is open. */
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [sent, setSent] = useState<SubmittedDiagnosticCaseResponse | undefined>(undefined);
@@ -235,6 +248,21 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per load, on the first readable draft
   }, [current?.status, questions]);
+
+  // files not sent yet live in this page only, so the browser asks before they are lost
+  const unsent =
+    sent === undefined &&
+    items.some((item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED');
+  useEffect(() => {
+    if (!unsent) return;
+    const ask = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => {
+      window.removeEventListener('beforeunload', ask);
+    };
+  }, [unsent]);
 
   // a stream is stopped when the screen goes away
   useEffect(
@@ -389,10 +417,33 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     });
   };
 
+  /** Shows removed files again that Fixora had already received: they are part of the case. */
+  const keep = (late: readonly Item[]): void => {
+    const here = late.filter((item) => itemsRef.current.includes(item));
+    if (here.length === 0) return;
+    for (const item of here) {
+      Object.assign(item, { state: 'UPLOADED', progress: undefined, reason: undefined });
+    }
+    setItems([...itemsRef.current]);
+    setKeptNote(
+      'A file you removed had already reached Fixora, so it could not be removed. It is shown again above, and your case was not sent.',
+    );
+  };
+
   const upload = async (item: Item): Promise<boolean> => {
     patch(item.id, { reason: undefined, retryable: false, progress: 0 });
-    const result = await item.handle.run();
+    const run = item.handle.run();
+    item.work = run;
+    const result = await run;
     if (!alive()) return false;
+    // removed on its way: the send stops here, and a removal that came too late is said out loud
+    if (item.state === 'REMOVED') {
+      if (result.ok) {
+        keep([item]);
+        await refreshCase();
+      }
+      return false;
+    }
     if (result.ok) {
       patch(item.id, { state: 'UPLOADED', progress: undefined });
       await refreshCase();
@@ -416,12 +467,22 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     return false;
   };
 
-  /** Sends every file still on the device, one after the other; false as soon as one did not arrive. */
+  /**
+   * Sends every file still on the device, one after the other, those added meanwhile included;
+   * false as soon as one did not arrive or was removed on its way.
+   */
   const uploadReady = async (): Promise<boolean> => {
     setOpened(undefined);
-    for (const item of [...itemsRef.current]) {
+    setKeptNote(undefined);
+    // a file removed just before this may still be arriving
+    const removed = itemsRef.current.filter((item) => item.state === 'REMOVED');
+    await Promise.allSettled(removed.map((item) => item.work ?? Promise.resolve()));
+    if (!alive() || removed.some((item) => item.state !== 'REMOVED')) return false;
+    for (;;) {
       if (blocked.current) return false;
-      if (item.state === 'SELECTED_OR_CAPTURED' && !(await upload(item))) return false;
+      const next = itemsRef.current.find((item) => item.state === 'SELECTED_OR_CAPTURED');
+      if (next === undefined) break;
+      if (!(await upload(next))) return false;
     }
     return alive() && !blocked.current;
   };
@@ -555,7 +616,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     if (type === undefined) return;
     // the microphone is asked for only with the audio narration consent in hand (AC-02)
     const opened = await openMicrophone(port, microphoneAllowed(consents));
-    if (!alive()) {
+    // a send that started while the browser was asking goes without a narration
+    if (!alive() || sendingNow.current) {
       if (opened.ok) stopStream(opened.stream);
       return;
     }
@@ -631,15 +693,31 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     if (sendingNow.current) return;
     sendingNow.current = true;
     setSending(true);
-    await uploadReady();
-    sendingNow.current = false;
-    if (alive()) setSending(false);
+    try {
+      await uploadReady();
+    } finally {
+      sendingNow.current = false;
+      if (alive()) setSending(false);
+    }
   };
 
   const submitCase = async (): Promise<void> => {
     await guard.current.run(async () => {
       // the version of the case now, because every confirmed asset moved it
       const fresh = await refreshCase();
+      if (!alive()) return;
+      // the server has the last word on what the case holds: nothing removed goes out unseen
+      const late = itemsRef.current.filter(
+        (item) =>
+          item.state === 'REMOVED' &&
+          fresh?.media.some((asset) => asset.verified && asset.asset_id === item.removedAsset),
+      );
+      if (late.length > 0) {
+        keep(late);
+        return;
+      }
+      // a file that came in at the last moment is not left behind: the person sends again
+      if (itemsRef.current.some((item) => item.state === 'SELECTED_OR_CAPTURED')) return;
       const outcome = await flow.submit(caseId, (fresh ?? current).version);
       if (!alive()) return;
       if (!outcome.ok) {
@@ -699,8 +777,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     const item = items.find((entry) => entry.id === id);
     if (item === undefined) return;
     // a file still being sent is stopped, then freed on the server
+    item.removedAsset = item.handle.assetId;
     item.handle.cancel();
-    void item.handle.discard();
+    item.work = Promise.allSettled([item.work, item.handle.discard()]);
     patch(id, { state: 'REMOVED' });
   };
 
@@ -719,7 +798,10 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   const verifiedCount = current.media.filter((asset) => asset.verified).length;
   const ready = live.filter((item) => item.state === 'SELECTED_OR_CAPTURED');
   const needsEmptyConfirm = verifiedCount === 0 && ready.length === 0;
+  // a recording still running would be left out of the case
+  const recordingNow = device === 'recording' || narrating;
   const allowSend =
+    !recordingNow &&
     (!needsEmptyConfirm || emptyConfirmed) &&
     canSubmit({
       // files still on the device are sent as the first part of the send
@@ -812,6 +894,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
         noEvidenceConfirmed={emptyConfirmed}
         onNoEvidenceChange={setEmptyConfirmed}
         sending={sending}
+        recordingNow={recordingNow}
+        keptNote={keptNote}
         accept={limits.allowed_content_types.join(',')}
         onStartCamera={() => {
           void startCamera();
@@ -854,12 +938,14 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
           key={shown.id}
           blob={shown.blob}
           label={views.find((entry) => entry.id === shown.id)?.label ?? 'Your file'}
-          editable={shown.state === 'SELECTED_OR_CAPTURED' && !sending}
+          stage={stageOf(shown.state, sending)}
           accept={limits.allowed_content_types.join(',')}
           onChange={(blob) => exchange(shown.id, blob)}
           onRemove={() => {
             remove(shown.id);
             setOpened(undefined);
+            // the row and its buttons are gone: the place the person was at takes the focus
+            document.getElementById('your-files')?.focus();
           }}
           onClose={() => {
             setOpened(undefined);
