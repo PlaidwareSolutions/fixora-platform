@@ -52,6 +52,7 @@ describe('the Service Execution composition', () => {
                 requesterUserId: ID(7),
                 serviceRegionId: null,
                 postalCode: '77406',
+                tradeCode: 'PLUMBING',
                 geographyScope: { geography: { country: 'US', state: 'US-TX' } },
               }
             : undefined,
@@ -76,6 +77,8 @@ describe('the Service Execution composition', () => {
       requesterUserId: ID(7),
       // G-SVC-006-1: a minimum price of the job's area applies to the job
       geography: { country: 'US', state: 'US-TX' },
+      // C-10: so does one of its trade
+      tradeCode: 'PLUMBING',
     });
     expect(await port.request(ID(9))).toBeNull();
   });
@@ -91,6 +94,7 @@ describe('the Service Execution composition', () => {
             propertyId: ID(5),
             requesterUserId: ID(7),
             geographyScope: geographyScope,
+            tradeCode: 'PLUMBING',
           }),
       });
       expect(await port.request(ID(2))).toMatchObject({ geography: null });

@@ -328,6 +328,7 @@ describe('FIX-SVC-005: the Service Execution consumers, duplicate delivery and e
               propertyId: randomUUID(),
               requesterUserId: randomUUID(),
               geography: { country: 'US' },
+              tradeCode: 'PLUMBING',
             }),
         },
         technicians: {

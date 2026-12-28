@@ -155,6 +155,7 @@ import {
   createServiceFulfillmentAdapter,
   createServicePolicyAdapter,
   createServiceTechnicianAdapter,
+  createServiceTradeAdapter,
   acceptPlaceholderValues,
   minimumPriceAlert,
   interimSignoffStatementVersion,
@@ -967,6 +968,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
       composeFulfillmentApplication({ database: decisionDatabase, logger, outbox }).lookups,
     ),
     technicians: createServiceTechnicianAdapter(fulfillmentSupply),
+    trades: createServiceTradeAdapter(fulfillmentSupply),
     // test data, not the decided limits (OD-SVC-001-01 is configuration of a deployed API)
     objectStore: storage.store,
     evidenceLimits: {
@@ -1220,6 +1222,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
           trustRisk: {
             application: trustRisk,
             geography: (id) => homeGeography.getGeographyPath(id),
+            activeTrade: (id) => fulfillmentSupply.activeTradeExists(id),
             isSoleActivePlatformHolder: (userId, permissionKey) =>
               identityFacade.isSoleActivePlatformHolder(userId, permissionKey),
             overrideScope,

@@ -11,7 +11,7 @@ import {
   MINIMUM_JOB_PRICE_POLICY_NAME,
   PLACEHOLDER_NOT_FOR_RELEASE,
 } from '../../policies/minimum-job-price.js';
-import type { ServicePolicyPort } from '../ports/policy.js';
+import type { ActivePolicyValues, ServicePolicyPort } from '../ports/policy.js';
 import { type ServiceRuntime, portUnavailable, requestParties } from './runtime.js';
 
 /**
@@ -28,6 +28,12 @@ import { type ServiceRuntime, portUnavailable, requestParties } from './runtime.
  *   so it hides no approved minimum; without one no minimum applies and the audit row names the version
  *   and says `PLACEHOLDER_NOT_APPLIED`. Either way staff are told, in the same transaction. Trust &
  *   Risk refuses to approve or activate either in Production; this is the second line;
+ * - the trade counts as the area does (C-10, founder direction of 2026-12-28, point 6): a version for the
+ *   trade and the area comes before one for the area alone. Where a placeholder leaves two approved
+ *   minimums of which neither is the more specific (one narrower by area, one by trade), nobody has said
+ *   which counts: `SERVICE_MINIMUM_PRICE_NOT_USABLE`;
+ * - an unknown trade: the versions for every trade apply. While a minimum for a single trade is in force
+ *   anywhere, nobody can say whether it is the one of this job: `SERVICE_MINIMUM_PRICE_NOT_USABLE`;
  * - an unknown area: a version for everywhere applies here too. Without one the price is accepted only
  *   when no minimum is in force anywhere; else nobody can say whether it is the one of this job:
  *   `SERVICE_MINIMUM_PRICE_NOT_USABLE`;
@@ -102,19 +108,25 @@ type Answer =
       readonly placeholder: boolean;
     };
 
-/** What the version in force for `geography` says. Faults throw; only an absent amount is an answer. */
+/** A node of the scope of a job: its area, and its trade while that is asked for. */
+interface Scope {
+  readonly geography: Geography;
+  readonly trade?: string;
+}
+
+/** What the version in force for `scope` says. Faults throw; only an absent amount is an answer. */
 async function answerFor(
   runtime: ServiceRuntime,
   policy: ServicePolicyPort,
   context: PricedWork,
-  geography: Geography,
+  scope: Scope,
 ): Promise<Answer> {
   let decision;
   try {
     decision = await policy.evaluate({
       policyName: MINIMUM_JOB_PRICE_POLICY_NAME,
       subject: { type: 'work_order', id: context.workOrderId },
-      scope: { geography },
+      scope,
       context: {
         work_order_id: context.workOrderId,
         placeholder_accepted: runtime.acceptPlaceholderValues,
@@ -161,23 +173,91 @@ async function answerFor(
   return { kind: 'minimum', version, decisionId, minimum, placeholder };
 }
 
-/** Refuses unless no minimum is in force in any area: only then has a job of unknown area none. */
-async function requireNoneAnywhere(
-  runtime: ServiceRuntime,
-  policy: ServicePolicyPort,
-): Promise<void> {
+type Minimum = Extract<Answer, { kind: 'minimum' }>;
+
+/** Every version in force; without an answer the caller cannot know, so it fails closed. */
+async function activeVersions(policy: ServicePolicyPort): Promise<readonly ActivePolicyValues[]> {
   if (policy.activeValues === undefined) throw notUsable();
-  let versions;
   try {
-    versions = await policy.activeValues(MINIMUM_JOB_PRICE_POLICY_NAME);
+    return await policy.activeValues(MINIMUM_JOB_PRICE_POLICY_NAME);
   } catch {
     throw portUnavailable();
   }
+}
+
+/**
+ * The minimum of the job. The version Trust & Risk names counts; when it is a placeholder, the versions
+ * it stood before are asked for: the same area for every trade, and the next wider area for the trade.
+ */
+async function minimumFor(
+  runtime: ServiceRuntime,
+  policy: ServicePolicyPort,
+  context: PricedWork,
+  own: Scope,
+  placeholders: Map<number, string | null>,
+): Promise<Minimum | undefined> {
+  const found = new Map<number, Minimum>();
+  const asked = new Set<string>();
+  const waiting: Scope[] = [own];
+  for (let scope = waiting.shift(); scope !== undefined; scope = waiting.shift()) {
+    const key = JSON.stringify([LEVELS.map((level) => scope?.geography[level]), scope.trade]);
+    if (asked.has(key)) continue;
+    asked.add(key);
+    const answer = await answerFor(runtime, policy, context, scope);
+    if (answer.kind === 'minimum') found.set(answer.version, answer);
+    if (answer.kind !== 'placeholder') continue;
+    if (!placeholders.has(answer.version)) placeholders.set(answer.version, answer.decisionId);
+    if (scope.trade !== undefined) waiting.push({ geography: scope.geography });
+    const next = wider(scope.geography);
+    if (next !== undefined) waiting.push({ ...scope, geography: next });
+  }
+  const minimums = [...found.values()];
+  const [first, ...others] = minimums;
+  if (others.length === 0) return first;
+  // ADR-0010 PE-5: the version at least as specific as every other, by area and by trade
+  const scopes = new Map(
+    (await activeVersions(policy)).map((version) => [
+      versionNumberOf(version.policyVersion),
+      version.scope,
+    ]),
+  );
+  const winner = minimums.find((one) =>
+    minimums.every((other) => {
+      const [a, b] = [scopes.get(one.version), scopes.get(other.version)];
+      return a !== undefined && b !== undefined && a.levels >= b.levels && (a.trade || !b.trade);
+    }),
+  );
+  if (winner === undefined) throw notUsable();
+  return winner;
+}
+
+/**
+ * Refuses while a minimum is in force that may be the one of this job: anywhere for a job of unknown
+ * area, for a single trade for a job of unknown trade.
+ */
+async function requireNoneInForce(
+  runtime: ServiceRuntime,
+  policy: ServicePolicyPort,
+  only: 'every-version' | 'trade-versions',
+): Promise<void> {
+  const versions = await activeVersions(policy);
   const sets = versions.some(
-    ({ values }) =>
-      values !== null && (values.placeholder !== true || runtime.acceptPlaceholderValues),
+    ({ values, scope }) =>
+      (only === 'every-version' || scope.trade) &&
+      values !== null &&
+      (values.placeholder !== true || runtime.acceptPlaceholderValues),
   );
   if (sets) throw notUsable();
+}
+
+/** Supply's id of the trade of the job; `null` while nobody can name it. */
+async function tradeOf(runtime: ServiceRuntime, tradeCode: string): Promise<string | null> {
+  if (runtime.trades === undefined) return null;
+  try {
+    return await runtime.trades.tradeId(tradeCode);
+  } catch {
+    throw portUnavailable();
+  }
 }
 
 export async function requireMinimumPrice(
@@ -191,14 +271,15 @@ export async function requireMinimumPrice(
   const request = await requestParties(runtime, context.serviceRequestId);
   if (request === null) throw portUnavailable();
   const placeholders = new Map<number, string | null>();
-  let area: Geography | undefined = request.geography ?? {};
-  let answer: Answer = { kind: 'none' };
-  while (area !== undefined) {
-    answer = await answerFor(runtime, policy, context, area);
-    if (answer.kind !== 'placeholder') break;
-    if (!placeholders.has(answer.version)) placeholders.set(answer.version, answer.decisionId);
-    area = wider(area);
-  }
+  const trade = await tradeOf(runtime, request.tradeCode);
+  const answer = await minimumFor(
+    runtime,
+    policy,
+    context,
+    { geography: request.geography ?? {}, ...(trade === null ? {} : { trade }) },
+    placeholders,
+  );
+  if (trade === null) await requireNoneInForce(runtime, policy, 'trade-versions');
   const judged = (
     version: number,
     decisionId: string | null,
@@ -211,7 +292,7 @@ export async function requireMinimumPrice(
       minimum_price,
     });
   let result: MinimumPriceApplied;
-  if (answer.kind === 'minimum') {
+  if (answer !== undefined) {
     const { minimum, placeholder } = answer;
     if (minimum.currency !== total.currency) throw notUsable();
     if (compare(total, minimum) < 0) {
@@ -221,7 +302,7 @@ export async function requireMinimumPrice(
     }
     result = judged(answer.version, answer.decisionId, 'APPLIED');
   } else {
-    if (request.geography === null) await requireNoneAnywhere(runtime, policy);
+    if (request.geography === null) await requireNoneInForce(runtime, policy, 'every-version');
     // the version of the job's own area is the one the audit names
     const [first] = placeholders;
     result = first === undefined ? NO_MINIMUM : judged(...first, 'PLACEHOLDER_NOT_APPLIED');

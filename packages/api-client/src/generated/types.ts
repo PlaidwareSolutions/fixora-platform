@@ -1177,12 +1177,13 @@ export type FactSupersededResponse = {
   readonly fact: FactResponse;
 };
 
-/** The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other key, a trade node included, is refused. The route reads a market or service region path from Home Intelligence. */
+/** The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other combination is refused. The route reads a market or service region path from Home Intelligence. With `trade`, the id of an active trade, the version is for that trade only (C-10); a policy that does not take trades refuses it (POLICY_SCOPE_INVALID, trade-not-supported). */
 export type PolicyScopeNodeRequest = {
   readonly country?: string;
   readonly state?: string;
   readonly market?: string;
   readonly service_region?: string;
+  readonly trade?: string;
 };
 
 /** A version's parameter values by declared parameter name: a number, boolean, string or string list, or a governed placeholder { kind: unresolved, decision }. */
@@ -1246,7 +1247,7 @@ export type RetiredPolicyVersionResponse = {
   readonly operation: "retire" | "abandon";
 };
 
-/** A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global. */
+/** A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global. `trade` is the one trade it is for; absent, it is for every trade. */
 export type PolicyScopeResponse = {
   readonly geography: {
     readonly country?: string;
@@ -1254,6 +1255,7 @@ export type PolicyScopeResponse = {
     readonly market?: string;
     readonly service_region?: string;
   };
+  readonly trade?: string;
 };
 
 /** One policy version with its stored scope path, its own values and its lifecycle instants (FIX-RISK-005); never an actor id. */
@@ -1282,6 +1284,7 @@ export type PolicyListResponse = {
     readonly declared: boolean;
     readonly registered: boolean;
     readonly active_versions: readonly string[];
+    readonly trade_scopes: boolean;
     readonly parameters: Readonly<Record<string, unknown>> | null;
   }>;
 };

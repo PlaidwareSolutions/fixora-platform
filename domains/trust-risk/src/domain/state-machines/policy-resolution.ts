@@ -43,21 +43,21 @@ export interface ResolutionCandidate {
   readonly state: PolicyVersionState;
   /** The stored geography path, root first. */
   readonly path: readonly GeographyNode[];
-  /** The trade node; always `null` for a stored version (PE-2). */
+  /** The trade node of a trade-scoped version; `null` for any trade (PE-2 as amended 2026-12-28). */
   readonly trade: string | null;
   readonly effectiveFrom: Date | null;
   readonly effectiveTo: Date | null;
   readonly values: PolicyConditions;
 }
 
-/** The candidate of a stored version: its geography path and no trade. */
+/** The candidate of a stored version: its geography path and its trade, if any. */
 export function resolutionCandidate(version: PolicyVersionAggregate): ResolutionCandidate {
   return Object.freeze({
     versionId: version.id,
     label: version.label,
     state: version.state,
     path: PolicyScope.geographyPath(version.scope),
-    trade: null,
+    trade: version.scope.trade ?? null,
     effectiveFrom: version.effectiveFrom,
     effectiveTo: version.effectiveTo,
     values: version.conditions,

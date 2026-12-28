@@ -47,7 +47,7 @@ export interface ScopeWindow {
   readonly label: string;
   /** The stored geography path, root first. */
   readonly path: readonly GeographyNode[];
-  /** The trade node; always `null` for a stored version (PE-2). */
+  /** The trade node of a trade-scoped version; `null` for any trade (PE-2 as amended 2026-12-28). */
   readonly trade: string | null;
   readonly from: Date;
   /** `null`: open-ended. */
@@ -72,7 +72,7 @@ export function scopeWindow(
     versionId: version.id,
     label: version.label,
     path: PolicyScope.geographyPath(version.scope),
-    trade: null,
+    trade: version.scope.trade ?? null,
     from: version.effectiveFrom,
     to: version.effectiveTo,
   });

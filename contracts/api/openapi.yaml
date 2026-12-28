@@ -36517,7 +36517,7 @@ components:
         fact:
           $ref: '#/components/schemas/FactResponse'
     PolicyScopeNodeRequest:
-      description: 'The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other key, a trade node included, is refused. The route reads a market or service region path from Home Intelligence.'
+      description: 'The one geography node a policy version is scoped to (FIX-RISK-005 D3): {} (global), { country }, { country, state }, { market } or { service_region }; any other combination is refused. The route reads a market or service region path from Home Intelligence. With `trade`, the id of an active trade, the version is for that trade only (C-10); a policy that does not take trades refuses it (POLICY_SCOPE_INVALID, trade-not-supported).'
       type: object
       additionalProperties: false
       properties:
@@ -36529,6 +36529,9 @@ components:
           type: string
           format: uuid
         service_region:
+          type: string
+          format: uuid
+        trade:
           type: string
           format: uuid
     PolicyValues:
@@ -36709,7 +36712,7 @@ components:
             - retire
             - abandon
     PolicyScopeResponse:
-      description: "A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global."
+      description: "A version's stored scope: the full geography path of its node (ADR-0010 PE-2); {} is global. `trade` is the one trade it is for; absent, it is for every trade."
       type: object
       required:
         - geography
@@ -36729,6 +36732,9 @@ components:
             service_region:
               type: string
               format: uuid
+        trade:
+          type: string
+          format: uuid
     PolicyVersionDetailResponse:
       description: 'One policy version with its stored scope path, its own values and its lifecycle instants (FIX-RISK-005); never an actor id.'
       type: object
@@ -36821,6 +36827,7 @@ components:
               - registered
               - active_versions
               - parameters
+              - trade_scopes
             additionalProperties: false
             properties:
               name:
@@ -36836,6 +36843,9 @@ components:
                 items:
                   type: string
                   pattern: '^v[1-9][0-9]*$'
+              trade_scopes:
+                description: Whether a version of this policy may be for one trade only (C-10).
+                type: boolean
               parameters:
                 description: "FIX-MGMT-004 D-2: each declared parameter's kind by name, from the policy's code definition (structure, never a value); null for a registered policy this deployable does not declare."
                 type:

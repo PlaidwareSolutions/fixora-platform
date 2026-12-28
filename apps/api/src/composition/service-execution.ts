@@ -14,6 +14,7 @@ import {
   type ServicePolicyPort,
   type ServicePropertyAccessPort,
   type ServiceTechnicianPort,
+  type ServiceTradePort,
   composeServiceApplication,
   createServiceFulfillmentPort,
 } from '@fixora/domain-service-execution/application';
@@ -145,6 +146,13 @@ export const minimumPriceAlert: MinimumPriceAlertPort = Object.freeze<MinimumPri
   close: (tx, version) =>
     resolveJobFailure(tx, MINIMUM_PRICE_ALERT.jobType, minimumPriceAlertId(version)),
 });
+
+/** The trade of a job by its code, from Supply (C-10): retired ones included, so an old job keeps its trade. */
+export function createServiceTradeAdapter(
+  supply: Pick<MarketplaceSupplyFacade, 'tradeIdOfCode'>,
+): ServiceTradePort {
+  return Object.freeze({ tradeId: (tradeCode: string) => supply.tradeIdOfCode(tradeCode) });
+}
 
 /**
  * Over Trust & Risk's facade (review M4; ADR-0010 PE-22; ADR-0011 S2, S3): `evaluatePolicy` is the
