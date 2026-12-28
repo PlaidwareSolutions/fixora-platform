@@ -23,7 +23,7 @@ In plain words: two people of the group sign in as staff, one person plays the h
 
 **Missing today, so do these first:**
 
-1. **The technician app on Staging cannot take photos (N8).** One setting is not there. Without it phase 5 row 6 stops, and no job can be completed with a photo.
+1. **The technician app on Staging cannot take photos (N8).** One setting is not there. Without it phase 5 row 6 stops, and no job can be completed with a photo. **The session does not start until this is done.**
 2. **Staff B's sign-in is not confirmed, and both staff sign-ins need the identity project's id and secret (N1, N3).** Only the group holds these.
 
 **Accounts and people** (roles only; no names in this public repository)
@@ -44,14 +44,14 @@ The Homeowner and the Technician must be different people who share **no** house
 | # | What | State | How to check | Only the group can give it |
 | --- | --- | --- | --- | --- |
 | N7 | The lead can read Staging's logs and database (read only), and can change `FULFILLMENT_MATCHING_ENABLED` on `fixora-worker` for the session | unknown | the lead opens the Staging project | **yes** |
-| N8 | `PUBLIC_STORAGE_ORIGIN` on `technician-web`. The homeowner and contractor apps have it; the technician app does not (`deploy/railway/staging.json`; hand-off H-1 of `docs/implementation/FIX-TECH-010-plan.md`, never done). The photo page then says "Photo upload is not available yet." | **missing** | the manifest; after the change, the technician's photo page offers "Take a photo" | no: a small pull request (the contractor app's value, in the manifest and the app's `.env.example`), then the lead applies it |
-| N9 | The file store accepts uploads from the technician app's address | unknown: the rule is derived from the addresses of the apps | `node scripts/cloudflare/r2.mjs verify --environment staging` | no |
+| N8 | `PUBLIC_STORAGE_ORIGIN` on `technician-web`. The homeowner and contractor apps have it; the technician app does not (`deploy/railway/staging.json`; hand-off H-1 of `docs/implementation/FIX-TECH-010-plan.md`). The photo page then says "Photo upload is not available yet." | **missing** | the manifest; after the change, the technician's photo page offers "Take a photo" | no: a separate pull request is adding it (in `deploy/railway/development.json`, `deploy/railway/staging.json` and the app's `.env.example`); then the lead applies it |
+| N9 | The file store accepts uploads from the technician app's address | unknown: the rule is derived from the addresses of the apps | `node scripts/cloudflare/r2.mjs verify --environment staging`; it reads only, and needs `CLOUDFLARE_R2_API_TOKEN`, which the owner holds | **yes** (the token) |
 | N10 | `SERVICE_EVIDENCE_ALLOWED_CONTENT_TYPES` and `SERVICE_EVIDENCE_MAX_SIZE_BYTES` on `fixora-api` | ready in the manifest | the lead compares the live names with the manifest | no |
 | N11 | `DIAGNOSIS_PROCESSING` is `on` on `fixora-ai-worker`: without it no case reaches a person | ready in the manifest | the start line of the service | no |
 | N12 | `FULFILLMENT_MATCHING_ENABLED` is `false` before the session. The lead turns it on in phase 2 of the dispatch run and off at the end | ready in the manifest | the start line of `fixora-worker` | no |
 | N13 | `main` is green, Staging runs it, and **nothing is merged to `main` during the session**: every merge reaches Staging by itself and restarts the services | to do on the day | `node scripts/railway/smoke.mjs --environment staging`; the deployment list; the CI run of that commit | the pause of merging: **yes** |
 
-**Policy versions** (Staff A: `listPolicies`)
+**Policy versions** (Staff A: `listPolicies`). Write down the id, the scope and the **values** of every version of these policies that is ACTIVE before the session. A retired version does not come back; the lead decides at closing whether one with the same values is made again.
 
 | # | Must be so | State | If it is not |
 | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ The Homeowner and the Technician must be different people who share **no** house
 
 **Decided already:** gap G-VS-005-2b-1 below (option A, 2026-12-24), the sign-in helper for Staging (2026-12-24), and that no real photo list exists (OD-W5-08), so phase 5 uses the test value.
 
-**The next free step for the group:** N1, N3 and a date. **For the lead:** N8, then N7 and the counts.
+**The next free step for the group:** N1, N3 and a date. **For the lead:** N8, N9, then N7 and the counts.
 
 ### Two steps no screen offers
 
@@ -88,6 +88,10 @@ Found while this sheet was written; both concern the forced failure of FIX-VS-00
   So the order of phase 5 works, as long as nobody reloads between rows 7 and 9.
 
 ## The run
+
+**Do not start without photo upload (N8).** Before phase 1, and before any policy version is made, the lead confirms that `PUBLIC_STORAGE_ORIGIN` is live on `technician-web` and that N9 passes. Otherwise choose another day.
+
+**If the session stops for any reason, at any row, do phase 7 before anyone signs out.** Otherwise the test versions stay ACTIVE and automatic matching stays on. This holds for the phases of the dispatch run too.
 
 **Wait for the sentence with "Fixora confirmed it" (or "Fixora recorded it") before you leave a page.** A page left while it still says "Recording ..." may not have saved.
 
@@ -164,9 +168,9 @@ Do **not** choose to stop the work at row 11: what then ends the technician's as
 | 1 | Technician | **Parts**: record one part | "Part recorded. Fixora confirmed it." |
 | 2 | Technician | open the completion page | "Fixora has not set up what completing a job needs yet ..."; no completion button |
 | 3 | Staff A | `createPolicyVersion`, `policyName` = `service.completion-evidence`, body `{"scope": {}, "values": {"minimumBeforeCount": 0, "minimumAfterCount": 1, "minimumScopeChangeCount": 0, "minimumCompletionCount": 0}}`; then `validatePolicyVersion` | 201 `DRAFT`, then `VALIDATED`. Keep the version id and the version number of each answer |
-| 4 | Staff B | `approvePolicyVersion`, then `activatePolicyVersion` (reason "Fixture for the FIX-VS-005 Staging run") | ACTIVE. (Staff A approving their own version is refused `POLICY_APPROVAL_SEPARATION_REQUIRED`.) **Staff B stays signed in: row 8 needs a sign-in within 15 minutes** |
+| 4 | Staff B | `approvePolicyVersion`, then `activatePolicyVersion` (reason "Fixture for the FIX-VS-005 Staging run") | ACTIVE. (Staff A approving their own version is refused `POLICY_APPROVAL_SEPARATION_REQUIRED`.) **Staff B stays signed in: rows 8 and 11 and phase 7 each need a sign-in within 15 minutes; sign in again when asked** |
 | 5 | Technician | reload the completion page | "Still needed: photos of after work."; no completion button |
-| 6 | Technician | add one **After** photo of something neutral, with no person, address or document in it | "Photo attached. Fixora confirmed it." (Needs N8; if the page says "Photo upload is not available yet.", stop here) |
+| 6 | Technician | add one **After** photo of something neutral, with no person, address or document in it | "Photo attached. Fixora confirmed it." (Needs N8; if the page says "Photo upload is not available yet.", the job cannot be completed: stop, and **do phase 7 before anyone signs out**) |
 | 7 | Technician | open the completion page, press "Complete the work", and **stop at the confirmation**. Do not reload, leave the page or press "Check with Fixora again" until row 9 | "Complete the work on this job?" |
 | 8 | Staff B | `retirePolicyVersion` (reason "Forced failure of the FIX-VS-005 Staging run") | RETIRED |
 | 9 | Technician | "Yes, complete the work" | "Fixora did not complete the work", "... Nothing was completed."; the button is gone |
@@ -175,7 +179,7 @@ Do **not** choose to stop the work at row 11: what then ends the technician's as
 
 The entry of row 10 stays on the list for good and later shows the work order as `COMPLETED`; that is expected.
 
-If the phone reloaded the page by itself between rows 7 and 9, the confirmation and the button are gone, and nothing was sent. No record exists then. Do row 11 first, then rows 7 to 10 once more; the photo is still attached. If it happens again, record it and treat this leg as not proven on Staging (G-VS-005-2b-2).
+If the phone reloaded the page by itself between rows 7 and 9, the confirmation and the button are gone, and nothing was sent. No record exists then. Do row 11 first, then rows 7 to 10 once more, then row 11 again; the photo is still attached. If it happens again, record it and treat this leg as not proven on Staging (G-VS-005-2b-2).
 
 ### 6. Completion, and the end of the technician's access
 
@@ -188,10 +192,14 @@ If the phone reloaded the page by itself between rows 7 and 9, the confirmation 
 
 ### 7. Closing
 
-1. Staff B retires the `service.completion-evidence` version, the `service.minimum-job-price` version if this run made it, and the dispatch run's fixture versions (its phase 12).
-2. The lead restores every Staging variable the dispatch run changed (its phase 12).
-3. Everyone signs out; `exit` each staff shell, which ends its session.
-4. The synthetic records stay. List them in the run record.
+Also when the session stopped early: do every step that applies, in this order. Staff B needs a sign-in within 15 minutes for each retirement.
+
+1. The lead sets `FULFILLMENT_MATCHING_ENABLED` back to `false` on `fixora-worker` and waits until the worker is back.
+2. Wait until no offer is open: the lead counts `SELECT count(*) FROM fulfillment.job_offers WHERE state = 'OFFERED';` until it is 0. The Technician can decline an open offer; otherwise it ends by itself, after two hours at most.
+3. Staff B retires the four `fulfillment.*` versions of this run, then **every** `service.completion-evidence` version this run made and still ACTIVE (there may be more than one), and the `service.minimum-job-price` version if this run made it. For the six versions of N14, and for any version that was ACTIVE before the session and was changed or retired for it, the lead decides from the values written down at the start (N14 to N17).
+4. **Check:** Staff A runs `listPolicies`: no version made by this run is ACTIVE, except one the lead decided to keep in step 3 (write down which). The lead reads the worker's start line: `fulfillment_matching: false`. Both go into the run record.
+5. Everyone signs out; `exit` each staff shell, which ends its session.
+6. The synthetic records stay. List them in the run record.
 
 ## Evidence the lead records
 
@@ -251,4 +259,5 @@ Nothing below is on `main` at `efc856d6b`. When one merges before the session, c
 - Phase 4 rows 4 and 11, phase 5 rows 3, 4, 7 and 9, phase 6 row 3: the exact words of the screens and answers.
 - Phase 5: the order of G-VS-005-2b-2 was rehearsed and holds; what to do if the page reloads is new.
 - Phase 6 row 2: the completed-work page now offers "Sign off" and "Report a problem"; leave them.
+- Phase 7: the closing order (matching off, no open offer, then retire), a check at the end, and the rule that it is done whenever the session stops.
 - The dispatch run, phases 0 to 8: its own list is at its top.
