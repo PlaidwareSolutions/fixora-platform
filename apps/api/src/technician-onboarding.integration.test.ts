@@ -46,12 +46,20 @@ const OVERRIDE_REASON = 'Checked the renewal with the carrier by telephone';
 const creator = { type: 'user' as const, id: '0b8f2c3e-5d1a-4f6b-9c7d-2e4a6b8c0d1e' };
 const approver = { type: 'user' as const, id: '1c9a3d4f-6e2b-4a7c-8d8e-3f5b7c9d1e2f' };
 const minutes = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
+const INVITED = 'invited.person@example.test';
 const SESSIONS = {
   'signed-in-16-minutes-ago': {
     authenticatedAt: minutes(16),
     factors: ['email_code', 'totp'],
     emailVerified: false,
     sessionStartedAt: minutes(16),
+  },
+  // the person each link is for signs in with this address
+  invited: {
+    authenticatedAt: minutes(1),
+    factors: ['email_code'],
+    emailVerified: true,
+    verifiedEmail: INVITED,
   },
 } as const;
 
@@ -94,14 +102,14 @@ describe('FIX-VS-003 technician onboarding, end to end (part 1, server side)', (
       method: 'POST',
       path: `/api/v1/organizations/${organizationId}/invitations`,
       principal: who.principal,
-      body: { role_keys: roleKeys },
+      body: { role_keys: roleKeys, invited_email: INVITED },
     });
   const acceptLink = (who: Person, token: string) =>
     a().call({
       operationId: 'acceptOrganizationInvitation',
       method: 'POST',
       path: '/api/v1/organization-invitations/accept',
-      principal: who.principal,
+      principal: sessionAs(who.principal, 'invited'),
       body: { token },
     });
   /** A command of the technician with the current version; keeps `version` current. */

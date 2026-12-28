@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useState } from 'react';
 
 import { useServices } from '../../lib/app-context';
+import { invitedEmailValid } from '../../lib/credentials/bodies';
 import { cancelInvitation, inviteAdministrator } from '../../lib/credentials/credential-api';
 import {
   type InvitationView,
@@ -18,6 +19,7 @@ import type { CredentialRefusal } from '../../lib/credentials/refusals';
 import { useAction } from '../../lib/review/use-action';
 import { useShell } from '../../lib/shell-context';
 import { takeFocus } from '../../lib/use-confirm-focus';
+import { CheckedField } from '../checked-field';
 import { ActionPanel } from '../review/action-panel';
 import { shortRef } from '../review/labels';
 import { type DecisionContext, ONBOARDING_REPORTS, useRefusalHandler } from './decision-forms';
@@ -30,8 +32,8 @@ import { When } from '../blocks';
  * an address, a report, a log or storage, and the server cannot show it again.
  */
 
-const INVITE_STATEMENT =
-  'This invites one person to become the administrator of this company and shows a one-time link here, once. Fixora sends nothing: you hand the link to that person yourself. Whoever holds the link can join the company as its administrator until it expires.';
+const inviteStatement = (email: string): string =>
+  `This invites the person who signs in as ${email} to become the administrator of this company and shows a one-time link here, once. Fixora sends nothing: you hand the link to that person yourself. It works for nobody else, until it expires.`;
 
 export function LinkPanel({
   view,
@@ -49,8 +51,9 @@ export function LinkPanel({
       <h3 id="invitation-link-title">The one-time link</h3>
       <p role="alert">
         This link is shown <strong>only once</strong>. Copy it now and hand it to the person
-        directly. Keep it out of chats, tickets and notes: anyone who has it can join the company as
-        its administrator until <When iso={view.expiresAt} />.
+        directly. Keep it out of chats, tickets and notes. It works only for a person who signs in
+        with the email address you entered, until <When iso={view.expiresAt} />. If that address was
+        wrong, cancel the invitation and create a new one.
       </p>
       {contractorAppOrigin === undefined ? (
         <p data-testid="invitation-path-only">
@@ -117,22 +120,27 @@ function InviteForm({
   const { session } = useServices();
   const action = useAction<CredentialRefusal>(ONBOARDING_REPORTS);
   const onRefusal = useRefusalHandler(context);
+  // in memory only, like the link: never a stored draft, a report or an address
+  const [email, setEmail] = useState('');
+  const valid = invitedEmailValid(email);
   return (
     <>
-      <p className="hint">
-        No screen lists the invitations of a company yet, so an earlier one is not shown here.
+      <p className="hint" data-testid="older-invitations">
+        No screen lists the invitations of a company yet, so an earlier one is not shown here. A
+        link created before this form asked for an email address no longer works: create a new
+        invitation for that person.
       </p>
       <ActionPanel
         id="invite-administrator"
         title="Invite the company’s administrator"
-        statement={INVITE_STATEMENT}
-        valid
+        statement={inviteStatement(email.trim())}
+        valid={valid}
         action={action}
         onConfirm={() => {
           context.onNotice(undefined);
           void action.run(
             'invite_administrator',
-            () => inviteAdministrator(context.deps, context.scope, contractorId),
+            () => inviteAdministrator(context.deps, context.scope, contractorId, email),
             {
               onOk: (data) => {
                 onInvited({
@@ -147,7 +155,16 @@ function InviteForm({
             },
           );
         }}
-      />
+      >
+        <CheckedField
+          id="invited-email"
+          label="Email address the administrator signs in with"
+          value={email}
+          invalid={email !== '' && !valid}
+          error="Enter one complete email address."
+          onChange={setEmail}
+        />
+      </ActionPanel>
     </>
   );
 }

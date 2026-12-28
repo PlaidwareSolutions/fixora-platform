@@ -59,6 +59,7 @@ describe('the entry points', () => {
       'isPermissionDefinition',
       'isPrincipal',
       'isStaffGrant',
+      'isVerifiedEmail',
       'parseAuthorizationHeader',
       'readAllowingGrant',
       'readAuthenticationFacts',

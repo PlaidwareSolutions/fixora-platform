@@ -437,8 +437,9 @@ export async function inviteAdministrator(
   deps: CredentialDeps,
   scope: string,
   contractorId: string,
+  invitedEmail: string,
 ): Promise<CredentialResult<InvitationAnswer>> {
-  const body = invitationBody();
+  const body = invitationBody(invitedEmail);
   let path: string | undefined;
   const result = await submit<InvitationFacts>(deps, `${scope}:invite`, body, async (intent) => {
     const answer = await deps.api.call('inviteToOrganization', {

@@ -5,12 +5,13 @@ import {
   PROVIDER_UNAVAILABLE,
   providerFailure,
 } from '@fixora/platform-adapters';
-import type {
-  AuthCredential,
-  AuthFactor,
-  AuthenticationFacts,
-  AuthenticationProvider,
-  AuthenticationVerdict,
+import {
+  type AuthCredential,
+  type AuthFactor,
+  type AuthenticationFacts,
+  type AuthenticationProvider,
+  type AuthenticationVerdict,
+  isVerifiedEmail,
 } from '@fixora/platform-auth';
 import type { ErrorDefinition } from '@fixora/platform-errors';
 import { isRecord } from '@fixora/shared-types';
@@ -141,7 +142,9 @@ function factorOf(type: unknown, deliveryMethod: unknown): AuthFactor {
  * Reads the session and user of a `200` answer into the port's authentication facts, or `undefined`
  * when the time cannot be established (the principal is then "not recent": fail closed). The time is
  * the latest `last_authenticated_at` of the factors; "email verified" is any user email the vendor
- * marks verified; `sessionStartedAt` is the session's `started_at` when it parses.
+ * marks verified; `verifiedEmail` is that address when the vendor marks exactly one (ADR-0014
+ * amendment of 2026-11-27: none, several or an unreadable one leaves it off);
+ * `sessionStartedAt` is the session's `started_at` when it parses.
  */
 function factsOf(session: Record<string, unknown>, user: unknown): AuthenticationFacts | undefined {
   const raw: unknown = session.authentication_factors;
@@ -159,9 +162,11 @@ function factsOf(session: Record<string, unknown>, user: unknown): Authenticatio
   }
   if (Number.isNaN(latest)) return undefined;
   const emails: unknown = isRecord(user) ? user.emails : undefined;
-  const emailVerified =
-    Array.isArray(emails) &&
-    (emails as unknown[]).some((email) => isRecord(email) && email.verified === true);
+  const verified = Array.isArray(emails)
+    ? (emails as unknown[]).filter(isRecord).filter((email) => email.verified === true)
+    : [];
+  const emailVerified = verified.length > 0;
+  const address: unknown = verified.length === 1 ? verified[0]?.email : undefined;
   // ADR-0014 amendment of 2026-11-07: the session's own start, which a later factor does not move;
   // absent or unreadable leaves it off the facts, which a staff route refuses (fail closed)
   // strict ISO 8601 UTC, as `readAuthenticationFacts` reads it: anything else is unreadable (HIGH review m-2)
@@ -173,6 +178,7 @@ function factsOf(session: Record<string, unknown>, user: unknown): Authenticatio
     authenticatedAt: new Date(latest).toISOString(),
     factors: Object.freeze([...new Set(factors)]),
     emailVerified,
+    ...(isVerifiedEmail(address) ? { verifiedEmail: address } : {}),
     ...(Number.isNaN(started) ? {} : { sessionStartedAt: new Date(started).toISOString() }),
   });
 }

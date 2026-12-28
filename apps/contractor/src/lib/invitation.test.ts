@@ -6,6 +6,7 @@ import {
   type InviteEvent,
   type InviteState,
   acceptanceUrl,
+  invitedEmailValid,
   inviteReducer,
   linkOrigin,
   splitInvitation,
@@ -155,5 +156,16 @@ describe('the screen state: shown once, absent afterwards', () => {
     });
     expect(seen).toHaveLength(1);
     expect(JSON.stringify(seen)).not.toContain(SECRET);
+  });
+});
+
+describe('the invited person\u2019s address', () => {
+  it('is one complete address, by the shape the server asks for', () => {
+    for (const good of ['sam@example.test', ' Sam.Lee+work@example.test ']) {
+      expect(invitedEmailValid(good), good).toBe(true);
+    }
+    for (const bad of ['', 'sam', '@example.test', 'sam@', 'a@b@c.test', 'a b@example.test']) {
+      expect(invitedEmailValid(bad), bad).toBe(false);
+    }
   });
 });

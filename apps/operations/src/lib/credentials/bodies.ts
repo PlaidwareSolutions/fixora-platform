@@ -92,9 +92,20 @@ export const companyBody = (name: string): CreateContractorRequest => ({ legal_n
  * The one partner role a company's first administrator is invited with. Opaque (ADR-0012 R10): sent as
  * the server's catalog names it, never compared against.
  */
-export const invitationBody = (): InviteToOrganizationRequest => ({
+export const invitationBody = (invitedEmail: string): InviteToOrganizationRequest => ({
   role_keys: ['contractor_admin'],
+  invited_email: invitedEmail.trim(),
 });
+
+/**
+ * Whether the text can be the invited person's address, by the server's own shape rule (one `@`, a
+ * dot in the domain, no space, at most 254 characters). The server decides; this only keeps a slip of
+ * the finger from being sent.
+ */
+export function invitedEmailValid(text: string): boolean {
+  const email = text.trim();
+  return email.length <= 254 && /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/.test(email);
+}
 
 export const blockBody = (
   subjectType: CreateEligibilityBlockRequest['subject_type'],

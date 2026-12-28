@@ -78,6 +78,8 @@ export const contractorId = (n: number): string => uuid(600 + n);
 export const credentialId = (n: number): string => uuid(700 + n);
 export const blockId = (n: number): string => uuid(800 + n);
 export const newCompanyId = (n: number): string => uuid(650 + n);
+/** The address the tests type into the invitation form. */
+export const INVITED_EMAIL = 'admin@example.test';
 export const invitationId = (n: number): string => uuid(1100 + n);
 export interface StubWindow {
   starts_at: string;
@@ -208,7 +210,7 @@ const BODY_FIELDS: Record<string, readonly string[]> = {
   'background-checks': ['provider_key', 'provider_reference'],
   override: ['clear_reason_code', 'reason'],
   'create-company': ['legal_name'],
-  invite: ['role_keys'],
+  invite: ['role_keys', 'invited_email'],
   'cancel-invitation': [],
   'place-block': ['subject_type', 'subject_id', 'reason'],
   skills: ['expected_version', 'skill_ids', 'reason_code'],
@@ -677,9 +679,9 @@ export class CredentialStub {
   }
 
   private invite(organizationId: string, rawBody: unknown): ApiAnswer {
-    const roles = (rawBody as Record<string, unknown>).role_keys;
-    if (JSON.stringify(roles) !== '["contractor_admin"]') {
-      this.violations.push(`invited with the roles ${JSON.stringify(roles)}`);
+    const { role_keys: roles, invited_email: email } = rawBody as Record<string, unknown>;
+    if (JSON.stringify(roles) !== '["contractor_admin"]' || email !== INVITED_EMAIL) {
+      this.violations.push(`invited with ${JSON.stringify(rawBody)}`);
       return err(400, 'IDENTITY_REQUEST_INVALID');
     }
     const n = this.invitations.length + 1;

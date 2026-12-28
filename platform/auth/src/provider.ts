@@ -52,6 +52,26 @@ export interface AuthenticationFacts {
    * absent means "older than any limit" (FIX-SEC-004).
    */
   readonly sessionStartedAt?: string;
+  /**
+   * ADR-0014 amendment of 2026-11-27: the one address the provider verified for this person, as the
+   * provider spells it. Absent whenever the adapter cannot name exactly one; absent means "no proven
+   * address". Personal data: it lives on the principal for the length of the request and is never
+   * logged, stored, put on an event or an error.
+   */
+  readonly verifiedEmail?: string;
+}
+
+/** The longest address a verdict may carry (the bound of a stored contact address). */
+export const MAX_VERIFIED_EMAIL_LENGTH = 254;
+
+/** Text of 3 to 254 characters with one `@` inside and no whitespace or control character. */
+export function isVerifiedEmail(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= 3 &&
+    value.length <= MAX_VERIFIED_EMAIL_LENGTH &&
+    /^[^\s\p{Cc}@]+@[^\s\p{Cc}@]+$/u.test(value)
+  );
 }
 
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
@@ -66,21 +86,26 @@ const isIsoUtc = (value: unknown): value is string =>
 export function readAuthenticationFacts(value: unknown): AuthenticationFacts | undefined {
   try {
     if (!isRecord(value)) return undefined;
-    const withStart = hasExactKeys(value, [
-      'authenticatedAt',
-      'factors',
-      'emailVerified',
-      'sessionStartedAt',
-    ]);
-    if (!withStart && !hasExactKeys(value, ['authenticatedAt', 'factors', 'emailVerified'])) {
+    const withStart = 'sessionStartedAt' in value;
+    const withEmail = 'verifiedEmail' in value;
+    if (
+      !hasExactKeys(value, [
+        'authenticatedAt',
+        'factors',
+        'emailVerified',
+        ...(withStart ? ['sessionStartedAt'] : []),
+        ...(withEmail ? ['verifiedEmail'] : []),
+      ])
+    ) {
       return undefined;
     }
-    const { authenticatedAt, factors, emailVerified } = value;
-    const sessionStartedAt: unknown = withStart ? value.sessionStartedAt : undefined;
+    const { authenticatedAt, factors, emailVerified, sessionStartedAt, verifiedEmail } = value;
     if (
       !isIsoUtc(authenticatedAt) ||
       (withStart && !isIsoUtc(sessionStartedAt)) ||
       typeof emailVerified !== 'boolean' ||
+      // an address is proven or it is not there
+      (withEmail && (!emailVerified || !isVerifiedEmail(verifiedEmail))) ||
       !Array.isArray(factors) ||
       factors.length > AUTH_FACTORS.length
     ) {
@@ -98,6 +123,7 @@ export function readAuthenticationFacts(value: unknown): AuthenticationFacts | u
       factors: Object.freeze(kinds),
       emailVerified,
       ...(typeof sessionStartedAt === 'string' ? { sessionStartedAt } : {}),
+      ...(typeof verifiedEmail === 'string' ? { verifiedEmail } : {}),
     });
   } catch {
     return undefined;

@@ -17,6 +17,16 @@ import type { ApiSuccess, ClientState, OrganizationInvitationResponse } from '@f
  */
 export const INVITE_ROLE_KEYS: readonly string[] = Object.freeze(['technician']);
 
+/**
+ * Whether the text can be the invited person's address, by the server's own shape rule (one `@`, a
+ * dot in the domain, no space, at most 254 characters). The server decides; this only keeps a slip of
+ * the finger from being sent.
+ */
+export function invitedEmailValid(text: string): boolean {
+  const email = text.trim();
+  return email.length <= 254 && /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/.test(email);
+}
+
 /** The path the server issues: the secret is the 43-character fragment (FIX-ID-007 D-10). */
 const LINK_PATH = /^\/organization-invitations\/accept#token=[A-Za-z0-9_-]{43}$/;
 

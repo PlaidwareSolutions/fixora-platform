@@ -350,10 +350,13 @@ export function readAnswer(status, text) {
   };
 }
 
+const UNHASHED_BODY_KEYS = new Set(['invited_email']);
+
 /**
  * One line of the audit file: the `intent` before the request leaves or the `outcome` after. It
  * never holds the session, a body value or the answer body. The body hash is unsalted, so a small
- * body (a version number, a known id) can be recovered from it by trying values.
+ * body (a version number, a known id) can be recovered from it by trying values. A person's address
+ * is therefore left out of it; its key name is still listed.
  */
 export function auditRecord({
   phase,
@@ -369,7 +372,11 @@ export function auditRecord({
   answer,
   durationMs,
 }) {
-  const bodyText = body === undefined ? null : JSON.stringify(body);
+  const hashed =
+    body === undefined
+      ? undefined
+      : Object.fromEntries(Object.entries(body).filter(([key]) => !UNHASHED_BODY_KEYS.has(key)));
+  const bodyText = hashed === undefined ? null : JSON.stringify(hashed);
   return {
     phase,
     at,

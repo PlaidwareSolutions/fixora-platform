@@ -102,7 +102,7 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
         h().app.commands.inviteToOrganization(tx, {
           actor: as(operator.userId),
           organizationId,
-          body: { role_keys: ['contractor_admin'] },
+          body: { role_keys: ['contractor_admin'], invited_email: 'invited@example.test' },
         }),
       ),
     ).data;
@@ -111,6 +111,7 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
         h().app.commands.acceptOrganizationInvitation(tx, {
           actor: as(administrator.userId),
           body: { token: adminInvitation.acceptance_secret },
+          verifiedEmail: 'invited@example.test',
         }),
       ),
     );
@@ -119,7 +120,7 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
         h().app.commands.inviteToOrganization(tx, {
           actor: as(administrator.userId),
           organizationId,
-          body: { role_keys: ['technician'] },
+          body: { role_keys: ['technician'], invited_email: 'invited@example.test' },
         }),
       ),
     ).data;
@@ -128,6 +129,7 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
         h().app.commands.acceptOrganizationInvitation(tx, {
           actor: as(technician.userId),
           body: { token: techInvitation.acceptance_secret },
+          verifiedEmail: 'invited@example.test',
         }),
       ),
     ).data;
@@ -385,7 +387,7 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
         h().app.commands.inviteToOrganization(tx, {
           actor: as(a.administrator.userId),
           organizationId: a.organizationId,
-          body: { role_keys: ['technician'] },
+          body: { role_keys: ['technician'], invited_email: 'invited@example.test' },
         }),
       ),
     ).data;
@@ -394,6 +396,7 @@ describe('FIX-ID-007 the Authorizer decides inside an organization against a rea
         h().app.commands.acceptOrganizationInvitation(tx, {
           actor: as(user.userId),
           body: { token: invitation.acceptance_secret },
+          verifiedEmail: 'invited@example.test',
         }),
       ),
     );

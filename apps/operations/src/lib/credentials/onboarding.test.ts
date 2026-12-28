@@ -156,15 +156,15 @@ describe('what is sent', () => {
       ok({ ...invitation, acceptance_link: PATH }, 201),
       replay(invitation),
     ]);
-    const first = await inviteAdministrator(deps, 's', CONTRACTOR_ID);
+    const first = await inviteAdministrator(deps, 's', CONTRACTOR_ID, ' admin@example.test ');
     expect(first.ok && first.data.path).toBe(PATH);
     expect(first.ok && 'acceptance_link' in first.data).toBe(false);
     expect(seen[0]).toMatchObject({
       method: 'POST',
       path: `/api/v1/organizations/${CONTRACTOR_ID}/invitations`,
-      body: { role_keys: ['contractor_admin'] },
+      body: { role_keys: ['contractor_admin'], invited_email: 'admin@example.test' },
     });
-    const replayed = await inviteAdministrator(deps, 's', CONTRACTOR_ID);
+    const replayed = await inviteAdministrator(deps, 's', CONTRACTOR_ID, ' admin@example.test ');
     expect(replayed.ok && replayed.data.path).toBe(undefined);
   });
 
@@ -181,9 +181,14 @@ describe('what is sent', () => {
   it('an invitation, a block and a skill revision are power actions: a refusal for a fresh sign-in keeps the key', async () => {
     const stale = () => problem(401, 'AUTH_RECENT_SIGN_IN_REQUIRED');
     const invite = await recordedDeps([stale(), ok({ ...invitation, acceptance_link: PATH }, 201)]);
-    const old = await inviteAdministrator(invite.deps, 's', CONTRACTOR_ID);
+    const old = await inviteAdministrator(invite.deps, 's', CONTRACTOR_ID, ' admin@example.test ');
     expect(old.ok ? 'ok' : old.refusal.effect).toBe('step_up');
-    const fresh = await inviteAdministrator(invite.deps, 's', CONTRACTOR_ID);
+    const fresh = await inviteAdministrator(
+      invite.deps,
+      's',
+      CONTRACTOR_ID,
+      ' admin@example.test ',
+    );
     expect(fresh.ok && fresh.data.path).toBe(PATH);
     expect(invite.seen[1]?.headers['idempotency-key']).toBe(
       invite.seen[0]?.headers['idempotency-key'],

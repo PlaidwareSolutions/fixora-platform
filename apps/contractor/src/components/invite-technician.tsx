@@ -16,6 +16,7 @@ import {
   type InvitationFacts,
   type InviteView,
   inviteReducer,
+  invitedEmailValid,
   linkOrigin,
   splitInvitation,
 } from '../lib/invitation';
@@ -42,31 +43,69 @@ import { StateView } from './state-view';
 /** Before anything is created: what the link is, and the warning not to send it yet. */
 export function CreatePanel({
   working,
+  email,
+  onEmail,
   onCreate,
 }: {
   readonly working: boolean;
+  readonly email: string;
+  readonly onEmail: (email: string) => void;
   readonly onCreate: () => void;
 }) {
+  const wrong = email !== '' && !invitedEmailValid(email);
   return (
-    <div className="card narrow">
+    <form
+      className="card narrow"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!working && invitedEmailValid(email)) onCreate();
+      }}
+    >
       <h2>A link you share yourself</h2>
       <p>Fixora does not email the link.</p>
+      <label htmlFor="invited-email">The technician’s email address</label>
+      <input
+        id="invited-email"
+        type="email"
+        autoComplete="off"
+        value={email}
+        disabled={working}
+        aria-describedby={wrong ? 'invited-email-problem invited-email-help' : 'invited-email-help'}
+        aria-invalid={wrong}
+        onChange={(event) => {
+          onEmail(event.target.value);
+        }}
+      />
+      {wrong ? (
+        <p className="problem" id="invited-email-problem">
+          Enter one complete email address.
+        </p>
+      ) : null}
+      <p className="help" id="invited-email-help">
+        Only a person who signs in with this address can use the link.
+      </p>
       <p className="caution" data-testid="do-not-send-yet">
         Technician sign-in is not open in the live environments yet, so do not send this link to
         anyone yet.
       </p>
       <p className="actions">
-        <button type="button" disabled={working} onClick={onCreate}>
+        <button type="submit" disabled={working || !invitedEmailValid(email)}>
           Create invitation
         </button>
       </p>
-    </div>
+      <p role="note" data-testid="older-invitations">
+        Did you invite someone before this page asked for an email address? That link no longer
+        works. Create a new invitation for them here.
+      </p>
+    </form>
   );
 }
 
 /** The link panel (props in, markup out). The link field is read-only and selectable. */
 export function LinkPanel({
   link,
+  email,
   expiresAt,
   copied,
   copyFailed,
@@ -74,6 +113,7 @@ export function LinkPanel({
   onDone,
 }: {
   readonly link: string;
+  readonly email: string;
   readonly expiresAt: string;
   readonly copied: boolean;
   readonly copyFailed: boolean;
@@ -92,9 +132,9 @@ export function LinkPanel({
         anyone yet.
       </p>
       <p role="note">
-        This link is shown <strong>only once</strong>. Copy it now and send it yourself. Anyone who
-        has it can join your company as a technician until it expires on{' '}
-        {minuteText(Date.parse(expiresAt))}.
+        This link is shown <strong>only once</strong>. Copy it now and send it yourself. It works
+        for one person, who signs in as <strong>{email}</strong>, until it expires on{' '}
+        {minuteText(Date.parse(expiresAt))}. If the address is wrong, create a new invitation.
       </p>
       <label htmlFor="invitation-link">Invitation link</label>
       <div className="copy-field">
@@ -193,6 +233,8 @@ function referenceOf(outcome: Extract<CommandOutcome<unknown>, { ok: false }>): 
 function InviteBody({ organizationId }: { readonly organizationId: string }) {
   const { api, reporter, settings } = useServices();
   const [state, dispatch] = useReducer(inviteReducer, INITIAL_INVITE);
+  // in memory only, like the link: never in the address bar, storage or a report
+  const [email, setEmail] = useState('');
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const slot = useCommand<TechnicianResponse>();
@@ -210,7 +252,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
           params: { organizationId },
           idempotencyKey: intent.idempotencyKey,
           correlationId: intent.correlationId,
-          body: { role_keys: INVITE_ROLE_KEYS },
+          body: { role_keys: INVITE_ROLE_KEYS, invited_email: email.trim() },
         },
       );
       if (!answer.ok) return answer;
@@ -310,12 +352,18 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
         lead="This adds a technician to your company and gives you a one-time link."
       />
       {view.kind === 'idle' || view.kind === 'working' ? (
-        <CreatePanel working={view.kind === 'working'} onCreate={() => void start()} />
+        <CreatePanel
+          working={view.kind === 'working'}
+          email={email}
+          onEmail={setEmail}
+          onCreate={() => void start()}
+        />
       ) : null}
       {view.kind === 'working' ? <StateView state="loading" /> : null}
       {view.kind === 'shown' ? (
         <LinkPanel
           link={view.link}
+          email={email.trim()}
           expiresAt={view.expiresAt}
           copied={copied}
           copyFailed={copyFailed}
@@ -325,6 +373,7 @@ function InviteBody({ organizationId }: { readonly organizationId: string }) {
           onDone={() => {
             setCopied(false);
             setCopyFailed(false);
+            setEmail('');
             dispatch({ type: 'dismissed' });
           }}
         />

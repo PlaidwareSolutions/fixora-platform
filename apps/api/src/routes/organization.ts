@@ -110,6 +110,12 @@ function actingUser(request: ApiRequest): UserActor {
   return Object.freeze({ type: 'user', userId: actor.id });
 }
 
+/** The address the provider verified for this sign-in, if it named exactly one (ADR-0014). */
+function verifiedEmailOf(request: ApiRequest): string | undefined {
+  const { principal } = request;
+  return principal.kind === 'authenticated' ? principal.authentication?.verifiedEmail : undefined;
+}
+
 function transactionOf(request: ApiRequest): Transaction {
   if (request.transaction === undefined) {
     throw new Error('an organization command was reached without its request transaction');
@@ -187,6 +193,8 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
       operationId: 'inviteToOrganization',
       body: 'json',
       idempotency: 'required',
+      // the invited address is kept nowhere, also not as part of a digest somebody could guess at
+      privateBodyFields: ['invited_email'],
       access: access(ORGANIZATION_INVITATION_CREATE, {
         organization: confirmedPath,
         recentAuthenticationWhen: namesAdministrator,
@@ -322,6 +330,7 @@ export function organizationRoutes(options: OrganizationRoutesOptions): RouteDef
           await commands.acceptOrganizationInvitation(transactionOf(request), {
             actor: actingUser(request),
             body: request.body,
+            verifiedEmail: verifiedEmailOf(request),
           }),
         ),
     }),

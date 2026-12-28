@@ -11,6 +11,7 @@ import {
   confirmServiceZone,
   data,
   expect,
+  emailOf,
   mintPrincipal,
   renewPrincipal,
   placeBlock,
@@ -168,6 +169,7 @@ test.describe
   test('1. the administrator invites a technician in the contractor app and gets a one-time link', async () => {
     await signInContractor(adminPage, company.admin);
     await adminPage.goto(`${CONTRACTOR_ORIGIN}/technicians/invite`);
+    await adminPage.getByLabel('The technician’s email address').fill(emailOf(invitee));
     await adminPage.getByRole('button', { name: 'Create invitation' }).click();
     const field = adminPage.getByTestId('invitation-link');
     await expect(field).toBeVisible();

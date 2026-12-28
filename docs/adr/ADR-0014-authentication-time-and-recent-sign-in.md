@@ -114,3 +114,14 @@ Recorded by the engineering lead under delegated authority; the owner is told (t
 ## Note, 2026-12-25 (making a member a company administrator needs the same; G-OPSW-007-8)
 
 The recommended option, taken by the lead under the part-owner's standing instruction of 2026-12-24, not a separate answer. `changeOrganizationMemberRoles` follows the rule of the note above whenever the roles it sets include `contractor_admin`, for staff and for a company's own administrator. The request names the complete set and the rule is asked before anything is looked up, so a change that only keeps that role needs the recent sign-in too. A set without it does not, so an administrator can always be demoted at once.
+
+## Addition, 2026-12-28 (proposed: the verified sign-in email decides who may accept an organization invitation)
+
+**Proposed**: drafted by engineering, accepted only by the owner. It uses the field of the amendment of 2026-11-27 (`verifiedEmail`), which is itself the owner's to accept, for a second purpose.
+
+1. An organization invitation names the address the invited person signs in with. Only a request whose facts carry that address as `verifiedEmail` may accept it. An absent field means "not proven": refused.
+2. The letters A to Z compare without their case, unlike rule 2 of that amendment, where a stored contact address must match exactly. Nothing else is changed.
+3. The address is not stored. The invitation keeps an HMAC-SHA-256 of it under the secret of its link, which is stored nowhere. Rule 6 of that amendment (never logged, audited, published or stored with a request) applies.
+4. The open points of that amendment about the provider's answer (field name, primary mark, spelling) are checked on a live answer before anything merges.
+
+Plan: `docs/implementation/company-invitation-invitee-plan.md`.

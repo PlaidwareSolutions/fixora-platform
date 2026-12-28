@@ -350,6 +350,12 @@ function preflightRefusal(reason: PreflightRefusal): AppError {
   return new AppError(API_CORS_PREFLIGHT_REFUSED, { details: { reason } });
 }
 
+/** The body as the stored fingerprint sees it: without the fields the route declares private. */
+function withoutFields(body: unknown, fields: readonly string[] | undefined): unknown {
+  if (fields === undefined || !isRecord(body)) return body;
+  return Object.fromEntries(Object.entries(body).filter(([name]) => !fields.includes(name)));
+}
+
 /**
  * The actor step (FIX-ID-002 D4): the resolver's answer under the deadline, read strictly. An
  * answer that is not an actor is the resolver's programming error and fails the request as an
@@ -991,7 +997,7 @@ export function createRequestListener(deps: PipelineDependencies): RequestListen
           operationId: route.operationId,
           params,
           query: [...apiRequest.query.entries()],
-          body,
+          body: withoutFields(body, route.privateBodyFields),
         });
         // FIX-HOME-006 R2: what the handler asks to run once its transaction has committed
         const afterCommitHooks: (() => Promise<void> | void)[] = [];
