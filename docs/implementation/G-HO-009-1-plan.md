@@ -3,6 +3,8 @@
 **Work item:** answer 5 of the owner record of 2026-12-26 ("Is cancelling free until the technician is on the way?": yes, and the payment is on hold until then; no fee was named for later). The record is `owner-decision-2026-12-26-six-answers.md`, on branch `req/operations-incident-cases` until it merges. It answers a part of OD-W4-10 and OD-W6-06. Not a catalog requirement.
 **Branch:** `req/free-cancel-until-en-route`, from `origin/main` at `4768fcf9f`.
 
+> **Later (2026-12-28, G-FUL-002-1).** The whole request can no longer be cancelled from "on the way" on, and the page of a request without a technician now offers "Cancel this request". The text below describes 2026-12-26.
+
 ## The question
 
 Can a homeowner today cancel free until the technician is on the way, and what happens from "on the way" on?

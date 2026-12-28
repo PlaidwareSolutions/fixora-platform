@@ -43,6 +43,8 @@ export default defineConfig({
         /svc-008-.*\.spec\.ts$/,
         // FIX-VS-009: the refused manual action on the Operations screen (its visit needs them)
         /vs-009-.*\.spec\.ts$/,
+        // FIX-VS-012: a partner outage beside a visit (its visit needs them)
+        /vs-012-.*\.spec\.ts$/,
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -81,6 +83,8 @@ export default defineConfig({
         /svc-008-.*\.spec\.ts$/,
         // FIX-VS-009: the refused manual action on the real Operations screen
         /vs-009-.*\.spec\.ts$/,
+        // FIX-VS-012: the partner page of the real Management app, and an outage beside a visit
+        /vs-012-.*\.spec\.ts$/,
       ],
       // FIX-TECH-015: the worker specs run in technician-pwa (below)
       testIgnore: /tech-015-.*-pwa\.spec\.ts$/,

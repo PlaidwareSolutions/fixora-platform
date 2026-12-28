@@ -17,19 +17,17 @@ import { API_ORIGIN, E2E_PORTS, STORAGE_ORIGIN } from './ports.js';
  * adapter does for the other apps. It answers no Fixora API request.
  */
 export const OPERATIONS_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.operations)}`;
+/** FIX-VS-012 Part 2a: the Management app of the harness, composed the same way. */
+export const MANAGEMENT_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.management)}`;
 const STAFF_PROVIDER_ORIGIN = `http://127.0.0.1:${String(E2E_PORTS.staffProvider)}`;
 const CODE = '123456';
 
-const OPERATIONS_ENV: Readonly<Record<string, string>> = Object.freeze({
+const STAFF_ENV: Readonly<Record<string, string>> = Object.freeze({
   APP_ENV: 'development',
-  SERVICE_NAME: 'operations-web',
   SERVICE_VERSION: 'e2e',
   PUBLIC_APP_ENV: 'development',
   PUBLIC_API_BASE_URL: API_ORIGIN,
-  PUBLIC_EVIDENCE_ORIGIN: STORAGE_ORIGIN,
-  PUBLIC_CONTRACTOR_APP_ORIGIN: 'https://contractor.example.test',
   PUBLIC_AUTH_PROVIDER: 'stytch',
-  STAFF_APP_ORIGIN: OPERATIONS_ORIGIN,
   STAFF_PROVIDER_API_ORIGIN: STAFF_PROVIDER_ORIGIN,
   // fixture values, none real
   STYTCH_PROJECT_ID: 'fixture-project-0000',
@@ -38,21 +36,45 @@ const OPERATIONS_ENV: Readonly<Record<string, string>> = Object.freeze({
   NEXT_TELEMETRY_DISABLED: '1',
 });
 
+const OPERATIONS_ENV: Readonly<Record<string, string>> = Object.freeze({
+  ...STAFF_ENV,
+  SERVICE_NAME: 'operations-web',
+  STAFF_APP_ORIGIN: OPERATIONS_ORIGIN,
+  PUBLIC_EVIDENCE_ORIGIN: STORAGE_ORIGIN,
+  PUBLIC_CONTRACTOR_APP_ORIGIN: 'https://contractor.example.test',
+});
+
+const MANAGEMENT_ENV: Readonly<Record<string, string>> = Object.freeze({
+  ...STAFF_ENV,
+  SERVICE_NAME: 'management-web',
+  STAFF_APP_ORIGIN: MANAGEMENT_ORIGIN,
+});
+
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..', '..');
 
-/** The `next start` entry of the built Operations app, as a Playwright `webServer`. */
-export function operationsServer(path: string, log: string) {
+/** The `next start` entry of a built staff app, as a Playwright `webServer`. */
+function staffServer(
+  app: 'operations' | 'management',
+  env: Readonly<Record<string, string>>,
+  path: string,
+  log: string,
+) {
   return {
-    command: `node ${resolve(root, 'apps/operations/node_modules/next/dist/bin/next')} start --port ${String(E2E_PORTS.operations)} --hostname 127.0.0.1 ${log}`,
-    cwd: resolve(root, 'apps/operations'),
-    url: `${OPERATIONS_ORIGIN}/health`,
-    env: { PATH: path, ...OPERATIONS_ENV },
+    command: `node ${resolve(root, `apps/${app}/node_modules/next/dist/bin/next`)} start --port ${String(E2E_PORTS[app])} --hostname 127.0.0.1 ${log}`,
+    cwd: resolve(root, `apps/${app}`),
+    url: `http://127.0.0.1:${String(E2E_PORTS[app])}/health`,
+    env: { PATH: path, ...env },
     reuseExistingServer: false,
     timeout: 120_000,
     stdout: 'ignore' as const,
     stderr: 'pipe' as const,
   };
 }
+
+export const operationsServer = (path: string, log: string) =>
+  staffServer('operations', OPERATIONS_ENV, path, log);
+export const managementServer = (path: string, log: string) =>
+  staffServer('management', MANAGEMENT_ENV, path, log);
 
 export interface StaffProvider {
   /** A work address and code that sign in as `principal`. */

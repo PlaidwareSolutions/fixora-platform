@@ -28,7 +28,7 @@ export interface ToolkitScript {
 export interface FakeToolkit extends MediaToolkit {
   script(key: string, script: ToolkitScript): void;
   /** The next `times` calls of `method` throw (a toolkit that cannot run). */
-  failNext(method: ToolkitMethod, times: number): void;
+  failNext(method: ToolkitMethod, times: number, error?: Error): void;
   /**
    * The next call of `method` never settles by itself: it ends when the call's signal aborts, or
    * when the returned handle releases it (`release('continue')` lets it go on as a success).
@@ -49,6 +49,7 @@ const bytes = (n: number): Uint8Array => new Uint8Array(n).fill(7);
 export function createFakeToolkit(): FakeToolkit {
   const scripts = new Map<string, ToolkitScript>();
   const failures = new Map<ToolkitMethod, number>();
+  let failure = new Error('fake toolkit failure');
   const hangs = new Map<
     ToolkitMethod,
     { entered: () => void; released: Promise<'throw' | 'continue'> }
@@ -62,7 +63,7 @@ export function createFakeToolkit(): FakeToolkit {
     const remaining = failures.get(method) ?? 0;
     if (remaining > 0) {
       failures.set(method, remaining - 1);
-      throw new Error('fake toolkit failure');
+      throw failure;
     }
     const hang = hangs.get(method);
     if (hang !== undefined) {
@@ -93,8 +94,9 @@ export function createFakeToolkit(): FakeToolkit {
     script: (key, script) => {
       scripts.set(key, script);
     },
-    failNext: (method, times) => {
+    failNext: (method, times, error = new Error('fake toolkit failure')) => {
       failures.set(method, times);
+      failure = error;
     },
     hangNext: (method) => {
       let entered!: () => void;
@@ -170,7 +172,7 @@ export function createFakeWriter(store: MemoryObjectStore): DerivedObjectWriter 
 export interface FakeTranscription extends TranscriptionProvider {
   /** What the next calls return; absent means a fixed text. */
   respondWith(text: string, confidence?: number | null): void;
-  failNext(times: number): void;
+  failNext(times: number, error?: Error): void;
   hangNext(): void;
   /** Every call from now on never answers by itself: it ends when its signal aborts. */
   hangAlways(): void;
@@ -181,6 +183,7 @@ export function createFakeTranscription(modelVersionId: string): FakeTranscripti
   let text = 'fixture transcript';
   let confidence: number | null = 0.9;
   let failures = 0;
+  let failure = new Error('fake provider unavailable');
   let hang = false;
   let hangForever = false;
   let count = 0;
@@ -191,8 +194,9 @@ export function createFakeTranscription(modelVersionId: string): FakeTranscripti
       text = next;
       confidence = level;
     },
-    failNext: (times) => {
+    failNext: (times, error = new Error('fake provider unavailable')) => {
       failures = times;
+      failure = error;
     },
     hangNext: () => {
       hang = true;
@@ -204,7 +208,7 @@ export function createFakeTranscription(modelVersionId: string): FakeTranscripti
       count += 1;
       if (failures > 0) {
         failures -= 1;
-        throw new Error('fake provider unavailable');
+        throw failure;
       }
       if (hang || hangForever) {
         hang = false;
