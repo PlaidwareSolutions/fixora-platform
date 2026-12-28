@@ -341,7 +341,7 @@ describe("second review item 2: an unreadable Trust & Risk or Home Intelligence 
   });
 });
 
-describe('nobody is matched with a job of their own household (the rule of OD-SVC-003-04)', () => {
+describe('nobody is matched with a job of their own household ("independent" as in OD-SVC-003-04)', () => {
   const strict = { ...REQ, rejectUnavailable: true };
 
   test.each([

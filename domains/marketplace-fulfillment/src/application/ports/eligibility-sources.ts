@@ -77,7 +77,7 @@ export interface EligibilitySourcesPort {
   /**
    * Port `PropertyAccess` (Customer & Identity `GetPropertyAccess`): the properties the user may access
    * now, as an owner or member of the household holding them; the fact Service Execution reads for the
-   * same rule (OD-SVC-003-04 option D). A rejection is "unavailable", never "no property".
+   * same meaning of "independent" (OD-SVC-003-04 option D). A rejection is "unavailable", never "no property".
    */
   propertyIdsOfUser(userId: string): Promise<readonly string[]>;
   /**

@@ -2,21 +2,24 @@
 
 **Work item:** an engineering rule of independence for matching; not a catalog row, no `**Status:**` to set. Review tier **HIGH** (authorization).
 **Decision rule:** the recommended option, taken under the part-owner's standing instruction. No founder, legal or commercial value is set. OD-SVC-005-01 is not answered by this and stays open.
-**Authority:** OD-SVC-003-04 (what "independent of the job" excludes); specification `docs/04-domains/05-marketplace-fulfillment.md` section 6, invariants 1, 4 and 6; ADR-0011 S2, S3, S6, P1, P2.
+**Authority:** OD-SVC-003-04 (the same meaning of "independent"; that decision is about the staff person who closes a stranded job); specification `docs/04-domains/05-marketplace-fulfillment.md` section 6, invariants 1, 4 and 6; ADR-0011 S2, S3, S6, P1, P2.
 
 ## Decisions
 
 | # | Topic | Adopted | Rejected |
 | --- | --- | --- | --- |
 | D-1 | Where the rule lives | in the one eligibility assembly (`createCandidatePool`), as a seventh block `OWN_HOUSEHOLD` | a check in each command (one could be forgotten) |
-| D-2 | The facts | Supply's `technicianAffiliation` and Customer & Identity's `getPropertyAccess`, the reads Service Execution makes for the same rule | a new query, or a copy of memberships in Fulfillment |
+| D-2 | The facts | the user of the technician row, which Supply's `technicianMatchingFacts` now carries, and Customer & Identity's `getPropertyAccess`, the read Service Execution makes for the same meaning | a new query, or a copy of memberships in Fulfillment |
 | D-3 | Unreadable | the assessment rejects in every mode; each command answers as it does for a source that is down, and an assignment, acceptance or new visit with `FULFILLMENT_PORT_UNAVAILABLE` | "not eligible" (it says nothing about the technician); a pass |
 | D-4 | The technician's answer | the block is named `POLICY` for the technician's own commands | the block's own name |
-| D-5 | Order | asked last, and only of a technician who is eligible otherwise | two more reads for every candidate |
+| D-5 | Order | asked last, and only of a technician who is eligible otherwise | one more read for every candidate |
 | D-6 | An assignment made before | stays; a new visit is refused and staff can take the request over | ending it automatically |
+| D-7 | A technician who becomes a party after the assignment | the refused new visit leaves `ASSIGNED_TECHNICIAN_UNAVAILABLE` / `TECHNICIAN_OWN_HOUSEHOLD` in a transaction of its own (the decision pool), once for each assignment; the dispatch list reads it as for a suspension | a new list or state; a scan of all assignments (older ones appear with their next refusal) |
+| D-8 | Moving an agreed visit | the assembly is asked for the availability only and never answers "eligible" in that mode | the household read, which would hold up an agreed visit while it is down |
+| D-9 | Data class | `fulfillment_decisions` is `CONFIDENTIAL`; what an account deletion does to it stays OD-FUL-RET-01 | `INTERNAL` |
 
 ## Tests
 
-- `own-household.integration.test.ts` (PostgreSQL, the real commands): passed over, not offered, not assignable, cannot accept, cannot plan a visit, for both kinds of party; each source down; a live offer stays. 20 of its 21 tests fail on the code before this change; the other one is the unaffected technician.
+- `own-household.integration.test.ts` (PostgreSQL, the real commands): passed over, not offered, not assignable, cannot accept, cannot plan a visit, for both kinds of party; each source down; a live offer stays. It also covers the record for staff: listed with the reason, once under simultaneous tries, gone after the takeover, a takeover that commits first, a record that cannot be written, and an agreed visit that is moved while the check is down.
 - `apps/worker/src/fulfillment-ports.integration.test.ts`: the real rows of Customer & Identity on a decision pool of one connection (owner, member, a home no longer held, an unreadable table).
 - `apps/api/src/composition/fulfillment.test.ts`: the shared composition over fake providers.

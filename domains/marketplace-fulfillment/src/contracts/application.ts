@@ -560,6 +560,7 @@ type RuntimeDeps = Pick<
   | 'technicians'
   | 'policy'
   | 'pool'
+  | 'refusalDatabase'
   | 'clock'
   | 'newId'
   | 'systemActors'

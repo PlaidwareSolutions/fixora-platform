@@ -14,7 +14,7 @@ import type { WorldOptions } from './part-b.test-support.js';
 import { A_END, A_START, createFixtures, fingerprint, proofWorld } from './proving.test-support.js';
 
 /**
- * Nobody works on a job of their own household (the rule of OD-SVC-003-04), on PostgreSQL through the
+ * Nobody works on a job of their own household ("independent" as in OD-SVC-003-04), on PostgreSQL through the
  * real commands and the one eligibility assembly; the providers' answers are scripted. A technician who
  * asked for the job, or who may access its home, is no candidate, gets no offer, cannot be assigned by
  * staff and cannot accept. When that cannot be read nothing goes through and a live offer stays. The
@@ -251,6 +251,21 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
       expect(await print(requestId)).toBe(before);
     });
 
+    test('who accepts too late is told the offer is over', async () => {
+      const { requestId, offeredTech, offerId } = await fixtures.offering();
+      await join(requestId, offeredTech.technicianId);
+      const userId = world.userOfTech.get(offeredTech.technicianId) ?? '';
+      world.setNow((await world.offersOf(requestId))[0]?.expiresAt ?? new Date(NaN));
+      expect(await refusal(accept(userId, offerId ?? ''))).toMatchObject({
+        code: 'FULFILLMENT_OFFER_EXPIRED',
+      });
+      // while the check cannot be made it is "try again", before the end and after it
+      failing = 'user';
+      expect(await refusal(accept(userId, offerId ?? ''))).toMatchObject({
+        code: 'FULFILLMENT_PORT_UNAVAILABLE',
+      });
+    });
+
     test('cannot plan a new visit for a job they hold, is not told why, and staff find the job until they take it over', async () => {
       const { requestId, offeredTech, otherTech } = await fixtures.assigned();
       await join(requestId, offeredTech.technicianId);
@@ -299,9 +314,9 @@ describe('a job of the technician’s own household', { timeout: 120_000 }, () =
     test('a takeover that commits first leaves nothing to tell', async () => {
       const { requestId, offeredTech } = await partyWith();
       const late: NonNullable<WorldOptions['refusalDatabase']> = {
-        transaction: async (work, options) => {
+        transaction: async (work) => {
           await takeOver(requestId);
-          return db().transaction(work, options);
+          return db().transaction(work);
         },
       };
       expect(await refusal(plan(requestId, offeredTech.userId, { refusalDatabase: late }))).toEqual(

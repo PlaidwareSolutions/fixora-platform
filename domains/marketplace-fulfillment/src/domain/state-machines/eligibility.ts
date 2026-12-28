@@ -25,7 +25,7 @@ export type EligibilityOutcome = (typeof ELIGIBILITY_OUTCOMES)[number];
 
 /**
  * The blocks of invariant 4: credential, insurance, policy, trade, zone, availability; and own household
- * (the rule of OD-SVC-003-04): the technician asked for the job or belongs to the household of its home.
+ * ("independent" as in OD-SVC-003-04): the technician asked for the job or belongs to the household of its home.
  */
 export const ELIGIBILITY_BLOCKS = Object.freeze([
   'CREDENTIAL',

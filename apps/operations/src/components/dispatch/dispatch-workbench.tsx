@@ -19,7 +19,7 @@ import { shortRef } from '../review/labels';
 import { DispatchCaseLinkSection } from './dispatch-case-link';
 import { type DispatchContext, DispatchDecision } from './dispatch-forms';
 import { DispatchNotice } from './dispatch-notice';
-import { requestStateLabel } from './labels';
+import { dispatchReason, requestStateLabel } from './labels';
 import {
   Cell,
   Coded,
@@ -74,7 +74,11 @@ export function DispatchWorkbenchBody({
               </Fact>
               <Fact label="ZIP">{request.postal_code ?? 'Not recorded'}</Fact>
               <Fact label="Recorded reason" testId="request-reason">
-                {request.reason === null ? 'None recorded' : <Coded code={request.reason} />}
+                {request.reason === null ? (
+                  'None recorded'
+                ) : (
+                  <Coded code={request.reason} words={dispatchReason(request.reason)} />
+                )}
               </Fact>
               <Fact label="Version" testId="request-version">
                 {request.version}

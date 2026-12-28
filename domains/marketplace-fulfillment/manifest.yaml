@@ -154,7 +154,7 @@ ports:
     provider: marketplace-supply
     operation: GetTechnician
     kind: query
-  # nobody works on a job of their own household (the fact Service Execution reads, OD-SVC-003-04)
+  # nobody works on a job of their own household (the fact Service Execution reads for OD-SVC-003-04)
   - port: PropertyAccess
     provider: customer-identity
     operation: GetPropertyAccess

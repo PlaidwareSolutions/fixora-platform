@@ -114,6 +114,23 @@ describe('the actions offered per request state (D-4; AC-1)', () => {
     expect(markup.includes('data-testid="no-action"')).toBe(offered.length === 0);
   });
 
+  it('a request whose times are over says so, with the recorded code beside it', () => {
+    const reason = 'NO_WINDOWS';
+    const markup = body(
+      dispatchWorkbench({ request: exception({ state: 'MANUAL_DISPATCH', reason }) }),
+    );
+    expect(markup).toContain('The booked times are over or missing');
+    expect(markup).toContain(reason);
+    expect(markup).not.toContain('No windows');
+  });
+
+  it('a job whose technician is a party to it says so', () => {
+    const reason = 'TECHNICIAN_OWN_HOUSEHOLD';
+    const markup = body(dispatchWorkbench({ request: exception({ state: 'ASSIGNED', reason }) }));
+    expect(markup).toContain('The assigned technician is the customer or in their household');
+    expect(has(markup, 'take-over')).toBe(true);
+  });
+
   it('G-OPSW-006-2: the state, version and offers are the server’s read of this request, whatever the state', () => {
     const markup = body(
       dispatchWorkbench({ request: exception({ state: 'SCHEDULED', version: 7 }) }),

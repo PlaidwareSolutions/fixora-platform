@@ -122,7 +122,7 @@ export class IndependenceUnavailable extends Error {
 }
 
 /**
- * The rule of OD-SVC-003-04 ("independent of the job"): `false` for the person who asked for
+ * The same meaning of "independent of the job" as OD-SVC-003-04: `false` for the person who asked for
  * the job and for an owner or member of the household of its home. A row without a user is nobody's. A
  * failed or malformed read rejects in every mode: it says nothing about the technician.
  */
