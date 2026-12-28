@@ -160,6 +160,8 @@ test('S3: consent, people check, a recording on the fake camera, upload to the p
   await page.getByRole('button', { name: 'Start recording' }).click();
   await page.waitForTimeout(1500);
   await page.getByRole('button', { name: 'Stop recording' }).click();
+  // the clip stays on the device until the case is sent, or until this
+  await page.getByRole('button', { name: 'Upload now' }).click();
 
   const received = page.getByTestId('asset-state').filter({ hasText: 'Received' });
   try {
