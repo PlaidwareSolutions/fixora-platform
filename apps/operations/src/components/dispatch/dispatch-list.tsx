@@ -10,7 +10,7 @@ import { readableCode } from '../../lib/words';
 import { shortRef } from '../review/labels';
 import { OfflineNotice } from '../offline-notice';
 import { DispatchNotice } from './dispatch-notice';
-import { requestStateLabel } from './labels';
+import { dispatchReason, requestStateLabel } from './labels';
 import { Cell, Empty, Loading, Records, RowHead, SecondFactorNeeded, When } from '../blocks';
 import { PageHead, RefreshButton } from '../page-head';
 
@@ -21,6 +21,12 @@ import { PageHead, RefreshButton } from '../page-head';
  * decides nothing: no "overdue", no priority, no age band (the server returns the time; no threshold
  * is invented).
  */
+
+/**
+ * The most the server returns in one read; it sends no total. The same number as `LIST_LIMIT` in
+ * `domains/marketplace-fulfillment/src/application/queries/queries.ts`: change both.
+ */
+const LIST_LIMIT = 50;
 
 function Row({ entry }: { readonly entry: DispatchException }) {
   return (
@@ -42,7 +48,7 @@ function Row({ entry }: { readonly entry: DispatchException }) {
       <Cell label="Trade">{readableCode(entry.trade_code)}</Cell>
       <Cell label="ZIP">{entry.postal_code ?? 'Not recorded'}</Cell>
       <Cell label="Recorded reason">
-        {entry.reason === null ? 'None recorded' : readableCode(entry.reason)}
+        {entry.reason === null ? 'None recorded' : dispatchReason(entry.reason)}
       </Cell>
     </tr>
   );
@@ -129,22 +135,30 @@ export function DispatchList() {
               No request is waiting for a person.
             </Empty>
           ) : (
-            <Records
-              label="Requests a person must handle"
-              caption="Longest in its state first, 50 at most"
-              columns={[
-                'Request',
-                'State',
-                'In this state since',
-                'Trade',
-                'ZIP',
-                'Recorded reason',
-              ]}
-            >
-              {state.data.map((entry) => (
-                <Row key={entry.service_request_id} entry={entry} />
-              ))}
-            </Records>
+            <>
+              {state.data.length < LIST_LIMIT ? null : (
+                <p className="help" role="status" data-testid="dispatch-list-full">
+                  This list shows {LIST_LIMIT} requests at most, so more may be waiting. They appear
+                  here once some of these are handled and the list is refreshed.
+                </p>
+              )}
+              <Records
+                label="Requests a person must handle"
+                caption="Longest in its state first, 50 at most"
+                columns={[
+                  'Request',
+                  'State',
+                  'In this state since',
+                  'Trade',
+                  'ZIP',
+                  'Recorded reason',
+                ]}
+              >
+                {state.data.map((entry) => (
+                  <Row key={entry.service_request_id} entry={entry} />
+                ))}
+              </Records>
+            </>
           )}
         </section>
       ) : null}

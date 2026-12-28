@@ -58,8 +58,14 @@ export function When({ iso }: { readonly iso: string }) {
 }
 
 /** A closed value of the server in plain words, with the code beside it for search and support. */
-export function Coded({ code }: { readonly code: string }) {
-  const words = readableCode(code);
+export function Coded({
+  code,
+  words = readableCode(code),
+}: {
+  readonly code: string;
+  /** The screen's own words for the code, when the code alone says too little. */
+  readonly words?: string;
+}) {
   // a value that is no code, or an abbreviation, is said once
   if (words === code) return <code>{code}</code>;
   return (

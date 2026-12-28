@@ -4,6 +4,7 @@ import {
   API_ORIGIN,
   FIXTURE_SESSION_KEY,
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -11,6 +12,7 @@ import {
   expect,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -130,6 +132,11 @@ test.describe.serial('FIX-TECH-007 Record findings on the real server', () => {
 
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('from My jobs: no form before the job is accepted; accepted on the SCREEN (one request), the form appears; a double tap records ONE finding, shown apart from the AI hypothesis; a correction marks the first', async ({

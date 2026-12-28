@@ -65,7 +65,10 @@ const MARKED_STATES: readonly ServiceRequestState[] = ['CREATED', 'MATCHING'];
 /** The marker of a job that failed past its limit (FIX-FUL-004 review item 3). */
 const JOB_FAILED_REASON_CODE = 'JOB_FAILED';
 
-/** A page bound for list queries (input hygiene, not a business value). */
+/**
+ * A page bound for list queries (input hygiene, not a business value). The dispatch list of the operations
+ * app says when its page is full and holds the same number (`dispatch-list.tsx`): change both.
+ */
 export const LIST_LIMIT = 50;
 
 /**
@@ -194,8 +197,9 @@ async function dispatchView(
 
 /**
  * `ListOpenDispatchExceptions` (the read the audited script of OD-W4-01 uses): requests that
- * automation could not place, oldest first. `MANUAL_DISPATCH` requests, and `OFFERING` requests
- * with no live offer, an expired offer counting as none (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
+ * automation could not place, oldest first, at most `LIST_LIMIT`. One a job gave up on in `CREATED` has
+ * its place before the others: it is in no job, so this page is all that shows it.
+ * `MANUAL_DISPATCH` requests, and `OFFERING` requests with no live offer, an expired offer counting as none (the next offer is FIX-FUL-004's `DispatchRetry`; until then the script's).
  * No age threshold is invented: the state change time is returned, the reader decides.
  */
 export async function listOpenDispatchExceptions(
@@ -207,30 +211,38 @@ export async function listOpenDispatchExceptions(
   ];
   // FIX-FUL-004 D-9: an assigned request whose technician was suspended or blocked is a third source;
   // the machines have no way out of ASSIGNED (A-9), so a person decides and the list shows it
-  const flagged = [
-    ...(await runtime.jobs.listAssignedRequestsFlagged(tx, {
-      states: ASSIGNED_STATES,
-      decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
-      limit: LIST_LIMIT,
-    })),
-    // a request a job failed past its limit on and could not send to a person
-    ...(await runtime.jobs.listRequestsWithDecision(tx, {
-      states: MARKED_STATES,
-      decisionCode: JOB_FAILED_REASON_CODE,
-      limit: LIST_LIMIT,
-    })),
-  ];
-  for (const stub of flagged) {
+  const assigned = await runtime.jobs.listAssignedRequestsFlagged(tx, {
+    states: ASSIGNED_STATES,
+    decisionCode: ASSIGNED_TECHNICIAN_UNAVAILABLE,
+    limit: LIST_LIMIT,
+  });
+  // a request a job failed past its limit on and could not send to a person. Read per state: the ones in
+  // `CREATED` are in no job, so others must not take their place in this read either
+  const marked = [];
+  for (const state of MARKED_STATES) {
+    marked.push(
+      ...(await runtime.jobs.listRequestsWithDecision(tx, {
+        states: [state],
+        decisionCode: JOB_FAILED_REASON_CODE,
+        limit: LIST_LIMIT,
+      })),
+    );
+  }
+  for (const stub of [...assigned, ...marked]) {
     const request = await runtime.requests.loadServiceRequest(tx, stub.id);
     if (request !== undefined && !requests.some((r) => r.id === request.id)) requests.push(request);
   }
-  requests.sort(
-    (a, b) =>
-      a.stateChangedAt.getTime() - b.stateChangedAt.getTime() ||
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
+  const inNoJob = new Set(marked.filter((stub) => stub.state === 'CREATED').map((stub) => stub.id));
+  const byAge = (a: ServiceRequest, b: ServiceRequest): number =>
+    a.stateChangedAt.getTime() - b.stateChangedAt.getTime() ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  // the page is cut after those were given their place, then shown oldest first
+  const page = requests
+    .sort((a, b) => Number(inNoJob.has(b.id)) - Number(inNoJob.has(a.id)) || byAge(a, b))
+    .slice(0, LIST_LIMIT)
+    .sort(byAge);
   const result: DispatchExceptionDto[] = [];
-  for (const request of requests.slice(0, LIST_LIMIT)) {
+  for (const request of page) {
     result.push(await dispatchView(runtime, tx, request));
   }
   return Object.freeze(result);

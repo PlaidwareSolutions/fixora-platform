@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 import {
   activateFulfillmentPolicies,
+  activateSchedulingFixture,
   api,
   createHouseholdFor,
   createPropertyFor,
@@ -10,6 +11,7 @@ import {
   FIXTURE_SESSION_KEY,
   mintPlatformAdmin,
   mintPrincipal,
+  retireSchedulingFixture,
   seedOffers,
   test,
 } from '../harness/index.js';
@@ -160,6 +162,11 @@ test.describe.serial('FIX-TECH-019 Part 2: workflow abandonment on the real serv
 
   test.beforeAll(async () => {
     await activateFulfillmentPolicies();
+    await activateSchedulingFixture();
+  });
+
+  test.afterAll(async () => {
+    await retireSchedulingFixture();
   });
 
   test('R1: leaving the findings with nothing typed reports nothing', async ({ page }) => {
