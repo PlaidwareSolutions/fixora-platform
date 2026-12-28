@@ -1131,9 +1131,9 @@ test.describe('the availability editor (OD-W4-11)', () => {
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('held-window')).toHaveCount(1);
     // the refusal was of the account, not of the times: they are kept, and checking is the same save
-    await expect(page.getByLabel('Window 1 ends (UTC)')).toHaveValue('2030-01-05T18:00');
     await page.getByTestId('check').click();
     await expect.poll(() => posts.length).toBe(2);
+    expect(posts[0]?.body).toContain('2030-01-05T18:00');
     expect(posts[1]).toEqual(posts[0]);
   });
 
