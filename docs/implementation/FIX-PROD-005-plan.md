@@ -166,7 +166,7 @@ Part 2 adds three parts to the same drill. Test code and documents only: no migr
 | P2-2 | **The logs** | Every line the run logs, at every level, is searched for both people. Only the account id may be found |
 | P2-3 | **After a restore** | The whole database is backed up twice, as rows: before the person closes the account, and while the request waits. After the erasure each backup is put back, with empty queues as `docs/runbooks/postgresql-restore.md` says |
 
-**Limits.** P2-1 covers the tables that name the person directly. The tables that only lead to the person through another id (section 10) are not compared, with one exception that is in the copy: `engagement.delivery_attempts`, compared both ways. It cannot compare the tables the run writes itself; their lines are stated, not proven. P2-2 covers only the log lines of the steps the drill runs: the commands, the consumers and the jobs. The drill does not start the API program, a sign-in or the AI worker, so their log lines are not checked, and neither is what the hosting provider or an outside service logs. P2-3 is a logical backup of the test database; a provider's own backup is FIX-PROD-001's drill.
+**Limits.** P2-1 covers the tables that name the person directly. The tables that only lead to the person through another id (section 10) are not compared, with one exception that is in the copy: `engagement.delivery_attempts`, compared both ways. It cannot compare the tables the run writes itself; their lines are stated, not proven. P2-2 covers only the log lines of the steps the drill runs: the commands, the consumers and the jobs. The drill does not start the API program, a sign-in or the AI worker; section 18 searches their lines. What the hosting provider or an outside service logs is not checked. P2-3 is a logical backup of the test database; a provider's own backup is FIX-PROD-001's drill.
 
 ## 13. What Part 2 found (synthetic data)
 
@@ -209,7 +209,7 @@ The requirement stays IN PROGRESS.
 | PostgreSQL | The drill searches every table | Exactly the register's list is left (section 10) | **Blocking:** the open questions of section 10 |
 | Files (R2) | The drill, with a stand-in for the store | Diagnosis files and the copy go; work and credential files stay | **Blocking:** OD-W5-11, OD-W3-09; a run with the real store |
 | Redis | The drill, real Redis | Only finished jobs, at most 30 days | **Blocking:** a run on Staging. The repository part is done |
-| Logs of the program | P2-2, for the steps the drill runs; not the API program, sign-in or the AI worker | The account id only | **Blocking:** how long logs are kept (FD-14 F-4); the log service is not chosen |
+| Logs of the program | P2-2 for the steps the drill runs; section 18 for the API program, a sign-in and the AI worker | The account id only (limits in section 18) | **Blocking:** how long logs are kept (FD-14 F-4); the log service is not chosen |
 | Sign-in provider | Read in the code | An erasure removes Fixora's link to the account there. Nothing asks the provider to delete | **Blocking:** counsel brief question 1.4 |
 | AI provider | Read in the code and FD-14 statement 7 | Nothing asks for a deletion. Statement 7 is a condition for the contract: at most 30 days, except flagged content. The acceptance of the provider's terms is on record (`docs/01-business/founder-decisions/anthropic-terms-acceptance-2026-11-14.md`); whether they meet the condition was not checked here | **Blocking:** the same question, and evidence of the contract |
 | E-mail provider | Read in the code | It receives the address and the message. Nothing asks for a deletion | **Blocking:** the same question |
@@ -225,3 +225,22 @@ The requirement stays IN PROGRESS.
 ## 16. Verification of Part 2
 
 The drill (14 tests) on a real PostgreSQL and Redis. Broken by hand, each caught: a wrong line in the list of the copy; a section of the copy that loses its rows; a log line with an e-mail address; a restore that forgets a table; another person's rows in the copy, tried on the eleven queries of the Home, Diagnosis and Engagement sections that name the person (each break named by its table). The restore check notices a forgotten table only if the run had changed its rows. Rollback: revert; nothing but tests and documents changes.
+
+## 18. The log lines of the API program, a sign-in and the AI worker
+
+Tests only. (Section 17 is Part 3, which waits in a pull request of its own.) P2-2 searches the lines of the commands, consumers and jobs; these are the programs around them.
+
+| Program | How | Found |
+|---|---|---|
+| API | `apps/api/src/privacy-logs.integration.test.ts` starts the real request pipeline and routes over PostgreSQL and calls **every operation of the contract** three times: as the contract asks, malformed, and with a database whose errors repeat the values. One marker is in every free text of the body, the query, the path and the headers. Four real saves of a homeowner (an e-mail address, a home address, a case, an answer) are made, and three of them again while the write fails. Every line, at every level, is searched for the marker, the sign-in token and the person's id at the sign-in provider | None of them |
+| Sign-in | A permission check, an account lookup and a sign-in provider that fail with the person in their error, in the same suite. The adapter of the real provider was already covered by `platform/auth-stytch/src/observe.test.ts` | Nothing personal |
+| AI worker | `adapter.integration.test.ts`: an answer and a transcript of the household go to the provider (scripted, no real call), which answers well, answers in the wrong form, repeats their words in an error, or cannot be reached. `media-pipeline.integration.test.ts`: every line of the whole suite, failures included | No words, no file name, no link |
+
+**Limits.**
+
+- Most operations of the contract end in "not found" or "not allowed for you", because the suite has one home and no booked job. The lines of the commands behind them are P2-2's.
+- A value with a fixed form (an id, a date, a choice) cannot hold the marker.
+- A refused request names its wrong fields in the line. A field **name** the caller made up is among them; the apps send fixed names only.
+- The staff and customer web servers, the hosting provider and outside services are not searched.
+
+**Broken by hand, each caught:** the cause of a failed request in its line; the person's id at the sign-in provider in the line; the raw path of an unknown address in the line; an answer of the household in a line of the AI worker. Rollback: revert; nothing but tests and this document changes.

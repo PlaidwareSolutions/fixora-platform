@@ -1144,4 +1144,12 @@ describe('FIX-DIAG-006 media jobs against PostgreSQL', () => {
     expect(systemActorId(MEDIA_UPLOADED_CONSUMER)).toMatch(/^[0-9a-f-]{36}$/);
     expect(systemActorId(AI_WORKER_KEY)).toMatch(/^[0-9a-f-]{36}$/);
   });
+
+  test('FIX-PROD-005: no line of this whole suite, failures included, holds a transcript, a file name or a link', () => {
+    const logs = JSON.stringify(sink.records);
+    expect(sink.records.length).toBeGreaterThan(100);
+    for (const secret of [NEEDLE_TEXT, 'diagnostics/', 'memory://']) {
+      expect(logs).not.toContain(secret);
+    }
+  });
 });
