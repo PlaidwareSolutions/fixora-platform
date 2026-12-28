@@ -125,7 +125,7 @@ function QuestionField({
         </>
       )}
       {error ? (
-        <p id={errorId} role="alert" data-testid="field-error">
+        <p className="field-error" id={errorId} role="alert" data-testid="field-error">
           This question needs an answer.
         </p>
       ) : null}
