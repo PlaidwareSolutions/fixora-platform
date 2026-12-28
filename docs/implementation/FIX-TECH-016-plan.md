@@ -183,6 +183,8 @@ Nothing else of the queue is stored: no photo, signed link, brief, address, name
 | P2-6 | **The job-offer acceptance** (P6, never-queue list: "job acceptance where an offer may have changed") | Refuses offline: the pure `routeOfferResponse(action, online)` (`refuse_offline` for `accept` when offline) is applied before `store.begin`; the screen shows a settled `accept_offline` result in the Part 1 wording ("This device is offline, so the job was not accepted" / "Nothing was sent and nothing is kept on this device. Accepting needs a connection to Fixora: accept the job when you are back online.") with the offer and its buttons. The online path is unchanged. **Corrected by the review fix round (10.7, MAJOR-1):** a stored accept or decline is no longer sent by itself on the next load (FIX-TECH-003 D6's resend on load is withdrawn); it is "not confirmed" and only the person's "Check with Fixora" sends it, with the same key, after reading the offer again and only while it is still offered | Leaving it (today an offline accept is attempted, fails, is kept and is sent by itself the next time the offer is opened: the effect of the Wave 4 queue on a never-queue action) |
 | P2-7 | Everything else found (section 10.4) | Registered, not changed: G-TECH-016-4 | Changing actions not on the never-queue list without a ruling |
 
+**P2-3 amended (2026-12-28, technician follow-ups):** a queued tap of another visit was erased without a word by the first write of any screen. A write now keeps every queued tap as it is, still never returned and never sent; `dropQueuedTap` removes only the tap of the visit being opened, and that screen names it.
+
 ### 10.3 Test matrix
 
 | Rule | Tests |
