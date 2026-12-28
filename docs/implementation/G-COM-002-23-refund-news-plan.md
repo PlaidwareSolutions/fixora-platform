@@ -38,6 +38,37 @@ The audit record of each read says which of these was shown (`provider_showed`).
 
 RN-1 holds because an item can be closed only by somebody who saw it, so by a transaction that began after the one that opened it. News that the asking did not see was therefore closed later than the asking began. When the two overlap in the other direction, the refund is not sent although staff saw the item closed: they ask again.
 
+### 1.2 Which newer answer ends a doubt (G-COM-002-33)
+
+Every read that proves nothing is kept with what it showed and which refund of the provider's it was about (`closedCallDoubts`). A newer read ends it as follows:
+
+| Shown before | Ended by |
+| --- | --- |
+| Paid for another amount, or under another reference | "Not paid" of the same refund, or of the one the call itself named |
+| Still pending | The same; or "paid", for whatever amount, of the same refund |
+| An answer nobody could read | Any "not paid" |
+
+Until then the refund counts, or is held back, as section 1.1 says, and it also refuses the contractor's payout (G-COM-005-28). "Not found" and "no answer" say nothing and end nothing. "Paid for another amount" after "pending" opens an item of its own; then both can be closed. The refund still counts in full after that, whatever ended it first, until the same refund is shown as not paid.
+
+### 1.3 Who asks whether a refund was paid (added 2026-12-28)
+
+One module answers it, `refund-record.ts`: `wasRefundSaidPaid` (a report that is not "declined", or the provider's record, for whatever amount) and `readRefundRecord` (what the kept reads say together). A source test names everybody who may ask, and stops every other module from reading the record by itself. "The alert" is the item of the read.
+
+| Who asks | Paid as asked | Paid otherwise | Still pending | Not readable | Not found, no answer | A row older than `0166` |
+| --- | --- | --- | --- | --- | --- | --- |
+| What already counts as refunded, when a refund is asked for or tried again, and just before any send (`refundsThatTookNothing`, `refundsFitTheCharge`) | Counts | Counts | Does not count; its alert stops every refund and stays | Does not count once its alert is closed | Changes nothing | As pending while its alert is open |
+| Sending a declined refund again, at the button and just before the send (`readRefundStanding`) | Refused | Refused | Refused by its alert, which stays | Refused until its alert is closed | Changes nothing | As pending while its alert is open |
+| Any other refund of the payment (`earlierRequestInTheWay`) | Refused until recorded | Refused until its alert is closed, then it counts | Refused, its alert stays | Refused until its alert is closed | Changes nothing | As pending while its alert is open |
+| A failed refund counts again after a read (`advance.ts`) | Yes | Yes | No | No | No | No such read any more |
+| It fails again after "not paid" (`failCountedRefundAgain`) | Only when the same refund is shown as not paid | The same | The same | After any "not paid" | Changes nothing | After any "not paid" |
+| Withdrawing one that was never sent, for itself and for each failed one it replaced (`refund-withdraw.ts`) | Refused | Refused | Allowed: the alert still stops every new refund | Allowed: the same | Allowed | Allowed: the same |
+| The contractor's payout (`refundsThatMayTakeMoney`) | Refused | Refused | Refused | Refused, also once its alert is closed | Changes nothing | Refused |
+| Closing the alert (`isShownDoneOnly`, `mayStillBePaid`) | Not while it is the last one: confirm it | Yes | No | Yes | No alert | No |
+
+The withdrawal row is about a failed refund that does not count. After a real look that showed it as paid, the replaced refund counts again and holds its own amount, so withdrawing the replacement that was never sent is allowed.
+
+A newer "not paid" ends each of these as section 1.2 says. A row older than `0166` whose alert was closed before that migration holds back the payout only; such rows exist only in test environments.
+
 ## 2. At the same moment
 
 Every check runs in the claim, just before the send, under the payment's lock. A report that names the request, or a provider refund that an earlier report or the call's own answer tied to it, locks the payment before it is recorded: the claim sees it, or it comes after the claim. The second part of that (a reference only) is new.
@@ -55,10 +86,7 @@ Before, a refund asked for before the first one was recorded as paid went out af
 - **News after the send** stops nothing. A person gets an item.
 - **A report with no name Fixora knows** connects to no payment: G-COM-005-13, point 5. It blocks live keys.
 - **A refund that was tried and then stopped by this rule** cannot be withdrawn and keeps counting, as before for the other stops (G-COM-002-29). It fails closed.
-- **Before live keys (G-COM-002-33, checklist Z-99):**
-  - After one "pending" answer only "paid, exactly as asked" or "not paid" gives a way out. Paid for another amount, not found, or an answer nobody can read leaves the item open and refuses further refunds. The table in section 1.1 holds for an answer that did not follow a "pending" one.
-  - A declined refund whose own answer named no reference, shown as paid for another amount or in an answer nobody can read, and later as not paid, goes on counting.
+- **Before live keys (G-COM-002-33, checklist Z-99):** a refund shown as pending once, and after that only as not found or in answers nobody can read, keeps its item, and further refunds are refused.
 - **A refund that the provider shows as pending for good** keeps its item, and nothing more of that payment is refunded in Fixora. It fails closed.
-- **A pending refund whose own answer named no reference** is matched by the newest read alone, because a pending read keeps no reference. If the provider then answered about another refund, that answer would be believed. The provider finds a refund by Fixora's own id, so this needs two refunds under one id.
-- **A refund the provider refused to take, later shown as paid for another amount,** does not count against the total once its item is closed. The provider's own limit is then the only one.
+- **A read kept before migration `0166`** does not say what it showed. It is treated as a doubt that any newer "not paid" clears. Such rows exist only in test environments.
 - What real Stripe sends is not known.

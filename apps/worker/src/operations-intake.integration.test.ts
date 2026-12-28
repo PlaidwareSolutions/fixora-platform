@@ -32,7 +32,7 @@ import { createConsumerRouter } from './consumers.js';
 
 /**
  * FIX-OPS-004 Part A1 acceptance criterion 1 and Part B (criterion 4) over a REAL PostgreSQL and a
- * REAL Redis: each of the eleven signals, appended through the real outbox and published by the dispatcher to BullMQ,
+ * REAL Redis: each of the thirteen signals, appended through the real outbox and published by the dispatcher to BullMQ,
  * is consumed by the Operations case intake through the real runner and router (which validates the
  * envelope against its registered contract) and opens exactly one case with one signal record and
  * one OPS_CASE_CREATED; the same event published again creates nothing more. Redis keys live under
@@ -146,6 +146,10 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
     ]) {
       if (field in payload) payload[field] = subjectId;
     }
+    // G-FUL-002-1 step 3: the case is about the work order, and the request is only named beside it
+    if (/work_(stopped_unfinished|completed_in_ended_visit)$/.test(eventType)) {
+      payload.work_order_id = subjectId;
+    }
     if ('escalate' in payload) {
       Object.assign(payload, {
         final: true,
@@ -215,7 +219,7 @@ describe('FIX-OPS-004: the Operations case intake through the real router and Re
   const casesAbout = (subjectId: string) =>
     count('SELECT count(*) AS n FROM operations.ops_cases WHERE subject_id = $1', [subjectId]);
 
-  test('each of the eleven signals (Part A1, Part B, FIX-GROW-006, G-OPS-004-8 and G-OPS-004-9) received twice opens one case', async () => {
+  test('each of the thirteen signals (Part A1, Part B, FIX-GROW-006, G-OPS-004-8, G-OPS-004-9 and G-FUL-002-1) received twice opens one case', async () => {
     const { harness, connection, publisher, dispatcher, worker } = pipeline();
     const signalsAbout = (subjectId: string) =>
       count(

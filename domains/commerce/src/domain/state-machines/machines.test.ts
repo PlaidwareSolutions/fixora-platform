@@ -38,6 +38,7 @@ import {
   confirmAuthorizationAdjustment,
   confirmCapture,
   endUntakenAuthorization,
+  endUnchargedPayment,
   failAuthorization,
   openDispute,
   prepareAuthorizationAdjustment,
@@ -85,9 +86,15 @@ import {
  *  - every (from, to) state pair is asserted legal or refused.
  */
 
-const PAYMENT_EDGES = specificationEdges('Payment');
+/** The arrow the amendment of 2026-12-28 adds: a payment whose hold ended before the charge (G-COM-005-14). */
+const HOLD_ENDED = 'CAPTURE_PENDING>AUTH_FAILED';
+const isHoldEnded = (edge: string): boolean => edge === HOLD_ENDED;
+const PAYMENT_EDGES = [...specificationEdges('Payment'), ...amendmentEdges().filter(isHoldEnded)];
 // section 5 as drawn, with the arrows of the dated amendment of 2026-12-02 (the failed payout)
-const PAYOUT_EDGES = [...specificationEdges('Payout'), ...amendmentEdges()];
+const PAYOUT_EDGES = [
+  ...specificationEdges('Payout'),
+  ...amendmentEdges().filter((edge) => !isHoldEnded(edge)),
+];
 
 function outcome(run: () => unknown): { readonly code: string } | { readonly value: unknown } {
   try {
@@ -100,7 +107,7 @@ function outcome(run: () => unknown): { readonly code: string } | { readonly val
 
 describe('the machines are exactly specification section 5 (decision D-3)', () => {
   test('the Payment arrows are parsed as drawn: 8 edges, AUTH_FAILED under AUTHORIZATION_PENDING, DISPUTED under CAPTURED', () => {
-    expect([...PAYMENT_EDGES].sort()).toEqual(
+    expect(specificationEdges('Payment').sort()).toEqual(
       [
         'CREATED>AUTHORIZATION_PENDING',
         'AUTHORIZATION_PENDING>AUTHORIZED',
@@ -140,8 +147,12 @@ describe('the machines are exactly specification section 5 (decision D-3)', () =
     expect(() => edgesOf('A_A -> B_B\n  -> C_C')).toThrow();
   });
 
-  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02)', () => {
-    expect(amendmentEdges().sort()).toEqual(['FAILED>RELEASE_PENDING', 'RELEASED>FAILED']);
+  test('the dated amendments add exactly the two arrows of the failed payout (owner decision 2026-12-02) and the one of a hold that ended (G-COM-005-14)', () => {
+    expect(amendmentEdges().sort()).toEqual([
+      HOLD_ENDED,
+      'FAILED>RELEASE_PENDING',
+      'RELEASED>FAILED',
+    ]);
   });
 
   test.each([
@@ -257,6 +268,7 @@ const PAYMENT_RUNS: Record<PaymentOperation, (p: Payment) => unknown> = {
       fact: declined({ subject: 'AUTHORIZATION' }),
     }),
   endUntakenAuthorization: (p) => endUntakenAuthorization(p, { basis: 'NOT_TAKEN' }),
+  endUnchargedPayment: (p) => endUnchargedPayment(p, { basis: 'HOLD_GONE', captures: [] }),
   requestCapture: (p) =>
     requestCapture(p, {
       actor: STAFF,

@@ -555,9 +555,47 @@ export function requireRetryStillSafe(input: {
   // the reported charge first: it is the more important thing for a person to know. Then the hold:
   // once it lapsed no try is ever possible, whatever is still unclear about the earlier ones
   if (input.standing.chargeReported) throw precondition('CHARGE_REPORTED');
-  const first = Math.min(...input.authorizations.map((a) => a.authorizedAt.getTime()));
-  if (!(input.now.getTime() - first < HOLD_VALIDITY_MS)) throw precondition('HOLD_LAPSED');
+  if (isHoldLapsed(input.authorizations, input.now)) throw precondition('HOLD_LAPSED');
   if (!input.standing.everyDeclineProven) throw precondition('DECLINE_NOT_PROVEN');
+}
+
+/**
+ * Why nothing was charged and nothing can be any more: Fixora read at the provider that the hold is gone,
+ * or no charge was ever sent and the hold is older than the provider keeps one.
+ */
+export const UNCHARGED_BASES = Object.freeze(['HOLD_GONE', 'NEVER_SENT_AND_LAPSED'] as const);
+export type UnchargedBasis = (typeof UNCHARGED_BASES)[number];
+
+/** Whether the provider keeps the first hold no longer (`HOLD_VALIDITY_MS`; a raise does not extend it). */
+export const isHoldLapsed = (authorizations: readonly PaymentAuthorization[], now: Date): boolean =>
+  !(
+    now.getTime() - Math.min(...authorizations.map((a) => a.authorizedAt.getTime())) <
+    HOLD_VALIDITY_MS
+  );
+
+/**
+ * G-COM-005-14 (test money): the hold ended before it was charged, so the payment ends as after a hold
+ * that was never made, and the homeowner may enter a card again. No card was declined and no money moved,
+ * so nothing is announced about the homeowner. The caller proves the basis under the request's and the
+ * payment's lock, and that nothing ever said that the hold was charged.
+ */
+export function endUnchargedPayment(
+  payment: Payment,
+  input: { readonly basis: UnchargedBasis; readonly captures: readonly PaymentCapture[] },
+): PaymentResult {
+  const operation = 'endUnchargedPayment';
+  assertPayment(payment, operation);
+  assertThat(isRecord(input), operation, 'input', 'an object');
+  assertThat(
+    (UNCHARGED_BASES as readonly unknown[]).includes(input.basis),
+    operation,
+    'input.basis',
+    'HOLD_GONE or NEVER_SENT_AND_LAPSED',
+  );
+  assertMove(payment, operation);
+  assertOwnRows(input.captures, payment, operation, 'captures');
+  if (input.captures.length > 0) throw precondition('CAPTURE_ALREADY_RECORDED');
+  return move(payment, operation);
 }
 
 const capturedHold = (latest: PaymentAuthorization): CapturedHold =>

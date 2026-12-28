@@ -42,6 +42,8 @@ export interface TransitionRecord {
    * state it leaves, which may be the supersession's or the rejection's.
    */
   readonly cancellationCause?: CancellationCause;
+  /** Set by the notice of stopped work only (G-FUL-002-1 step 3): when its assignment ended. */
+  readonly assignmentEndedAt?: Date;
 }
 
 /**

@@ -492,7 +492,7 @@
       "post": {
         "operationId": "retryDeclinedCapture",
         "summary": "Try a declined charge again (staff)",
-        "description": "RetryDeclinedCapture (FIX-COM-005; part-owner answer 2026-12-24, OD-COM-003-03, test money only: a staff member may try a declined charge again, nothing tries again on its own). The payment stays CAPTURE_PENDING. The same hold and exactly the held approved price, no amount in the body, under a new operation id; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) unless the provider answered every earlier attempt with a decline, or with its own rejection of a request sent exactly once (DECLINE_NOT_PROVEN, also after an unclear answer or while the provider was unavailable), once any report said that an attempt charged the card (CHARGE_REPORTED), while an alert about anything but such a decline or rejection is open (RECONCILIATION_ITEM_OPEN), for a person who closed an alert that an earlier charge of this payment was in doubt (SECOND_PERSON_NEEDED), when the hold is no longer the approved price (HOLD_NOT_CURRENT) and seven days after the hold was made (HOLD_LAPSED). A charge that was sent more than once is also refused (DECLINE_NOT_PROVEN): a later decline does not show that the first request took no money. Refused for a cancelled or closed work order. A reason is required and audited. Never the payer. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
+        "description": "RetryDeclinedCapture (FIX-COM-005; part-owner answer 2026-12-24, OD-COM-003-03, test money only: a staff member may try a declined charge again, nothing tries again on its own). The payment stays CAPTURE_PENDING. The same hold and exactly the held approved price, no amount in the body, under a new operation id; the provider is asked after the commit. Refused (COMMERCE_PRECONDITION_NOT_MET) unless the provider answered every earlier attempt with a decline, or with its own rejection of a request sent exactly once (DECLINE_NOT_PROVEN, also after an unclear answer or while the provider was unavailable), once any report said that an attempt, or the hold of an ended payment of the job, charged the card (CHARGE_REPORTED), while an alert about anything but such a decline or rejection is open (RECONCILIATION_ITEM_OPEN), for a person who closed an alert that an earlier charge of this payment was in doubt (SECOND_PERSON_NEEDED), when the hold is no longer the approved price (HOLD_NOT_CURRENT) and seven days after the hold was made (HOLD_LAPSED). A charge that was sent more than once is also refused (DECLINE_NOT_PROVEN): a later decline does not show that the first request took no money. Refused for a cancelled or closed work order. A reason is required and audited. Never the payer. Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
         "security": [
           {
             "bearerAuth": []
@@ -622,7 +622,7 @@
       "post": {
         "operationId": "capturePaymentV2",
         "summary": "Capture a payment with a reason (staff)",
-        "description": "CapturePayment (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge; OD-COM-001-01: exactly the held approved price, no amount in the body). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.platform-fee has no active version (OD-W6-05), before anything is written or asked. AUTHORIZED -> CAPTURE_PENDING; the provider is asked after the commit and the fee split is computed from the policy version the request took. A reason is required and audited (G-COM-005-1; OD-W6-08 option A). Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
+        "description": "CapturePayment (FIX-COM-003 D-8; OD-W6-03 option D: a named staff member presses charge; OD-COM-001-01: exactly the held approved price, no amount in the body). Refused (COMMERCE_POLICY_NOT_CONFIGURED) while commerce.platform-fee has no active version (OD-W6-05), before anything is written or asked. AUTHORIZED -> CAPTURE_PENDING; the provider is asked after the commit and the fee split is computed from the policy version the request took. Refused while the hold of an earlier, ended payment of the job is said to have been charged (COMMERCE_PRECONDITION_NOT_MET, CHARGE_REPORTED; G-COM-005-24). A reason is required and audited (G-COM-005-1; OD-W6-08 option A). Staff, two factors, a sign-in within 15 minutes. Permission payment.capture.",
         "security": [
           {
             "bearerAuth": []
@@ -874,7 +874,7 @@
       "post": {
         "operationId": "reconcilePayment",
         "summary": "Reconcile a payment call (staff)",
-        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile.",
+        "description": "ReconcilePayment for the payment's own provider calls (FIX-COM-002 D-6; ADR-0019 PC-5, PC-5a option B; OD-W6-08 option A, OD-W6-25 option A). READ (202): the call is advanced again after the commit and an unclear call is settled from a status read bound to its operation; nothing that needs a person is applied. CONFIRM (200): a fact that a provider read or a recorded provider webhook established (FIX-COM-002 Part 2: the recorded event is its source) is applied with the caller as the confirming staff member (never the payer, never a member of the payee company) and the reconciliation item is resolved. A refund whose request was closed without a result is served too, and so is the last request to charge that was sent, while the payment waits for its charge (G-COM-005-13, G-COM-005-12; ADR-0019 PC-5, second and third amendment of 2026-12-24): READ keeps what the provider's own record shows for exactly that refund, or for the hold the charge was asked on (provider_read on the request in getPaymentAsStaff), and CONFIRM records a refund shown as paid or a hold shown as charged; it names that read by provider_read_id, and is refused when a newer read replaced it, while a provider report disagrees, and for whoever closed an alert about conflicting answers on that refund, or on any request to charge that payment; a charge is refused as well when the requests that were sent carried different platform fees. A hold the provider made for another amount than asked is served as well while the payment waits for its hold (G-COM-005-15; fourth amendment, 2026-12-25): READ keeps whether that hold is gone (DECLINED), and only then does CONFIRM end the payment, so a card can be entered again. The same when a payment waits for its charge and the read shows that its hold is gone (G-COM-005-14; amendment of 2026-12-28, test money): CONFIRM ends the payment, unless anything said that the hold was charged (CHARGE_REPORTED). A raise, a charge or a refund the provider did not take is sent again by READ for 23 hours after its first try only; after that nothing is sent and the request is closed (G-COM-005-25). Staff, two factors, a sign-in within 15 minutes, for READ as for CONFIRM never the payer and never a member of the payee company; a reason is audited. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -1153,7 +1153,7 @@
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and, but for a payment whose hold ran out before any charge was sent, no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected or declined, a charge that was never sent, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). When no charge of the payment was ever sent and its hold is older than seven days, closing the last item ends the payment, so a card can be entered again (G-COM-005-14, test money). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -30243,7 +30243,7 @@
       "post": {
         "operationId": "endVisitUnderWay",
         "summary": "End a visit that only staff can end",
-        "description": "EndVisitUnderWay (G-FUL-002-1 step 1): staff end the visit of an ASSIGNED or SCHEDULED request under the version they read. next_step REPLACE: the visit is EN_ROUTE or ARRIVED and the work has not started; the visit is cancelled, the assignment ends STAFF_TAKEOVER, the open offers are withdrawn and the request is back in MANUAL_DISPATCH for assignTechnician. next_step CLOSE: staff confirmed the stop after a rejected change, so the work order is over and its visit is not; the visit is cancelled, the assignment ends REQUEST_CANCELLED and the request is CANCELLED. Every other case is 409 FULFILLMENT_PRECONDITION_NOT_MET and writes nothing: VISIT_NOT_UNDER_WAY, WORK_STARTED, STOP_CONFIRMED, STOP_NOT_CONFIRMED. A person who is not independent of the job (its requester, an owner or member of the household, its technician, or anybody of the company of that technician) is 403 FULFILLMENT_ACTOR_NOT_PERMITTED. When the independence or the state of the work cannot be read the answer is 503 FULFILLMENT_PORT_UNAVAILABLE, except for REPLACE with reason_code SAFETY_CONCERN: the visit ends, not_checked names what was not checked, and listVisitsForStaff lists it for a second person. No payment, hold, fee or work order is changed. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the takeover list (founder round 34 item 4), any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "description": "EndVisitUnderWay (G-FUL-002-1 steps 1 and 3): staff end the visit of an ASSIGNED or SCHEDULED request under the version they read. next_step REPLACE: the visit is EN_ROUTE or ARRIVED; the visit is cancelled, the assignment ends STAFF_TAKEOVER, the open offers are withdrawn and the request is back in MANUAL_DISPATCH for assignTechnician. next_step CLOSE: the work has started, or staff confirmed the stop after a rejected change; the visit is cancelled, the assignment ends REQUEST_CANCELLED and the request is CANCELLED. Work that has started is ended only with work_started_seen true; staff then close its work order (closeWorkOrderAfterAssignmentEnded) before a replacement can work, and an Operations case asks a person to look at the job and its payment. Nothing is released or charged. Every other case is 409 FULFILLMENT_PRECONDITION_NOT_MET and writes nothing: VISIT_NOT_UNDER_WAY, WORK_STARTED (not confirmed as seen), WORK_COMPLETED, STOP_CONFIRMED, STOP_NOT_CONFIRMED. A person who is not independent of the job (its requester, an owner or member of the household, its technician, or anybody of the company of that technician) is 403 FULFILLMENT_ACTOR_NOT_PERMITTED. When the independence or the state of the work cannot be read the answer is 503 FULFILLMENT_PORT_UNAVAILABLE, except for REPLACE with reason_code SAFETY_CONCERN: the visit ends, not_checked names what was not checked, and listVisitsForStaff lists it for a second person. No payment, hold, fee or work order is changed. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the takeover list (founder round 34 item 4), any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
         "security": [
           {
             "bearerAuth": []
@@ -57991,6 +57991,10 @@
           "reason_code": {
             "type": "string",
             "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "work_started_seen": {
+            "type": "boolean",
+            "description": "true: the person knows that the work has started. Needed only then; the payment hold stays for a person to decide."
           }
         }
       },
@@ -58067,7 +58071,7 @@
         }
       },
       "VisitForStaffResponse": {
-        "description": "One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet.",
+        "description": "One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started; step_after_start then says END_VISIT_WORK_STARTED, and endVisitUnderWay with work_started_seen true ends the visit.",
         "type": "object",
         "required": [
           "service_request_id",
@@ -58120,6 +58124,10 @@
               "NOT_KNOWN"
             ]
           },
+          "work_completed": {
+            "type": "boolean",
+            "description": "true: the started work is completed. false: it is not, or it could not be read."
+          },
           "step": {
             "type": "string",
             "enum": [
@@ -58129,6 +58137,17 @@
               "READ_AGAIN",
               "NO_STEP_YET"
             ]
+          },
+          "step_after_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "END_VISIT_WORK_STARTED",
+              null
+            ],
+            "description": "What staff can do when step is NO_STEP_YET because the work has started; null in every other case. A field of its own, because a client may not know a new value of step."
           }
         }
       },

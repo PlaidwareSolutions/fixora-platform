@@ -1,6 +1,6 @@
 # FIX-HO-023 - Homeowner: photograph an equipment label instead of typing it
 
-**Status:** READY
+**Status:** IN PROGRESS
 **Wave:** 12 - Low-Typing Input (label reading and voice)
 **Sequence:** 02 of 09 (`docs/execution/wave-12/execution-sequence.md`)
 **Priority:** P1

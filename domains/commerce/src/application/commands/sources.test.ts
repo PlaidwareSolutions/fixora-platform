@@ -211,10 +211,10 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(advance.text).toMatch(
       /const withheld =\s*prepared\.request\.operation === 'refund'\s*\? undefined\s*: await withholdIfNotChargeable\([^;]*\);\s*if \(withheld !== undefined\) return withheld;\s*const stillOpen = intentStillOpen\([^;]*\);\s*const sent = await callPaymentProvider\(/,
     );
-    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the earlier charges, then
+    // FIX-COM-005 (plans R-9 and F-8): the claim checks the intent, then the time since the first try (G-COM-005-25), then the earlier charges, then
     // that a refund is of no disputed payment (G-COM-002-26), then the refunds this one replaces; G-COM-002-23: that all refunds fit in the charge; G-COM-002-14: and that no earlier hold, raise or refund is in the way, nor was one doubted since this refund was asked for
     expect(advance.text).toMatch(
-      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*\}/,
+      /beforeSend: async \(tx\) => \{\s*await stillOpen\(tx\);\s*await requireRepeatWindow\(tx, operationId\);\s*await earlierAttemptsStillDeclined\(runtime, tx, operationId\);\s*if \(!\(await noDisputeOfRefund\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('DISPUTE'\);\s*\}\s*if \(!\(await replacedRefundsStillFailed\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('REPLACED_REFUND_IN_DOUBT'\);\s*\}\s*if \(!\(await refundsFitTheCharge\(runtime, tx, operationId\)\)\) \{\s*throw new RefundRetryBlocked\('EXCEEDS_CHARGE'\);\s*\}\s*await withholdBehindEarlierRequest\(runtime, tx, operationId\);\s*const about = await refundNewsSinceAsked\(runtime, tx, operationId\);\s*if \(about !== undefined\) throw new RefundRetryBlocked\('NEWS_SINCE_ASKED', about\);\s*\}/,
     );
     const check = advance.text.slice(
       advance.text.indexOf('async function withholdIfNotChargeable('),
@@ -251,6 +251,38 @@ describe('FIX-COM-002: the application layer reaches the provider only outside a
     expect(recorder.text).not.toMatch(
       /approvedScopeOf|runtime\.(approvedScope|parties|memberships|policy)/,
     );
+  });
+});
+
+describe('G-COM-002-33: whether a refund was paid is answered in one place', () => {
+  const askers = (name: string): string[] =>
+    sources
+      .filter(({ text }) => new RegExp(`(?<!function )\\b${name}\\s*\\(`).test(text))
+      .map((module) => module.name);
+
+  test('only refund-record.ts reads what the provider\u2019s record or a report says about a refund', () => {
+    expect(askers('closedCallDoubts')).toEqual(['commands/refund-record.ts']);
+    expect(askers('wasRefundReported')).toEqual(['commands/refund-record.ts']);
+    // the other two ask about a charge
+    expect(askers('closedCallLastShown').sort()).toEqual([
+      'commands/capture-attempts.ts',
+      'commands/provider-record.ts',
+      'commands/refund-record.ts',
+    ]);
+    // the other one asks whether an unclear report is there at all
+    expect(askers('hasReportedRefund').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/refund-record.ts',
+    ]);
+  });
+
+  test('everybody who may give the money back again asks it', () => {
+    expect(askers('wasRefundSaidPaid').sort()).toEqual([
+      'commands/earlier-requests.ts',
+      'commands/refund-attempts.ts',
+      'commands/refund-unpaid.ts',
+      'commands/refund-withdraw.ts',
+    ]);
   });
 });
 

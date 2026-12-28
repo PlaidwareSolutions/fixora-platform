@@ -114,9 +114,13 @@ export function rolloutDto(rollout: FlagRollout): FlagRolloutDto {
   });
 }
 
-function requestInvalid(fields: readonly string[]): AppError {
+function requestInvalid(
+  fields: readonly string[],
+  unknownFields: readonly string[] = [],
+): AppError {
   return new AppError(FEATURE_FLAG_REQUEST_INVALID, {
     details: { fields: [...new Set(fields)].sort() },
+    unknownFields,
   });
 }
 
@@ -124,7 +128,7 @@ function requestInvalid(fields: readonly string[]): AppError {
 function readBody(value: unknown, allowed: readonly string[]): Readonly<Record<string, unknown>> {
   if (!isRecord(value)) throw requestInvalid(['body']);
   const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
-  if (unknown.length > 0) throw requestInvalid(unknown);
+  if (unknown.length > 0) throw requestInvalid(unknown, unknown);
   return value;
 }
 
