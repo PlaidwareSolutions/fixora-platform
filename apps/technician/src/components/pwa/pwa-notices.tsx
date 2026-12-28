@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { isCriticalPath } from '../../lib/pwa/critical';
@@ -18,7 +18,8 @@ export function PwaNotices() {
   const { pwa } = useServices();
   const pathname = usePathname();
   const held = isCriticalPath(pathname);
-  useEffect(() => {
+  // with the page, not a moment after it: a reload that is due must not fall in between
+  useLayoutEffect(() => {
     pwa.updates.setHeld(held);
   }, [pwa, held]);
   const update = useSyncExternalStore(

@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 import { useServices } from '../../lib/app-context';
 import { isCriticalPath } from '../../lib/pwa/critical';
@@ -18,7 +18,9 @@ export function PwaNotices() {
   const { pwa } = useServices();
   const pathname = usePathname();
   const held = isCriticalPath(pathname);
-  useEffect(() => {
+  // in the same step that shows the page: with an ordinary effect a reload that was due could still
+  // run in the moment after a critical page appeared (G-HO-018-FLAKE-4)
+  useLayoutEffect(() => {
     pwa.updates.setHeld(held);
     pwa.install.setHeld(held);
   }, [pwa, held]);

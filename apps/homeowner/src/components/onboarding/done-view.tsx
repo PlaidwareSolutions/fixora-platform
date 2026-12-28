@@ -2,7 +2,11 @@ import Link from 'next/link';
 
 import type { PropertyTwinResponse } from '@fixora/api-client';
 
-import { equipmentLabel, systemLabel } from '../../lib/onboarding-property/equipment';
+import {
+  currentSystemCategory,
+  equipmentLabel,
+  systemLabel,
+} from '../../lib/onboarding-property/equipment';
 import { statusLabel } from '../../lib/onboarding-property/status';
 import { ROUTES } from '../../lib/routes';
 
@@ -43,7 +47,9 @@ export function DoneView({ twin }: { readonly twin: PropertyTwinResponse }) {
           <h2>What you added</h2>
           <ul className="plain-rows">
             {twin.systems.map((system) => (
-              <li key={system.system_id}>{systemLabel(system.category_key)}</li>
+              <li key={system.system_id}>
+                {systemLabel(currentSystemCategory(twin, system.system_id))}
+              </li>
             ))}
             {twin.equipment.map((item) => (
               <li key={item.equipment_id}>{equipmentLabel(item.category_key)}</li>

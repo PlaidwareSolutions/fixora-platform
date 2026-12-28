@@ -102,6 +102,7 @@ export function Decision<T>({
   send,
   done,
   readBack = false,
+  replayed: saidOfReplay = CARRIED_OUT_BEFORE,
   children,
 }: {
   readonly context: DecisionContext;
@@ -122,6 +123,8 @@ export function Decision<T>({
    * done, and an answer that did not arrive reads the page again.
    */
   readonly readBack?: boolean;
+  /** What a replay is told as, with `readBack`; never what its kept answer says. */
+  readonly replayed?: string;
   readonly children?: ReactNode;
 }) {
   const action = useAction<CredentialRefusal>(reports);
@@ -139,9 +142,7 @@ export function Decision<T>({
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
             const said = done(data);
-            context.onDone(
-              replayed && readBack ? CARRIED_OUT_BEFORE : `${said}${applied(replayed)}`,
-            );
+            context.onDone(replayed && readBack ? saidOfReplay : `${said}${applied(replayed)}`);
           },
           onRefusal: (refusal) => {
             onRefusal(refusal);
@@ -349,6 +350,13 @@ export function TechnicianDecision({
   }
 }
 
+/**
+ * A check whose key was kept after a lost answer replays the first outcome, and a newer check may
+ * exist. No read returns the outcome of a check, so none is named: the page read again says what holds.
+ */
+const CHECK_RECORDED_BEFORE =
+  'This background check was already recorded, and nothing was recorded twice. A newer check may have been recorded since, so no outcome is shown here. The page is read again: go by what it shows now.';
+
 export function BackgroundCheckDecision({
   context,
   technicianId,
@@ -369,6 +377,8 @@ export function BackgroundCheckDecision({
       valid={PROVIDER_KEY_PATTERN.test(providerKey) && providerReferenceValid(reference)}
       send={() => recordBackgroundCheck(deps, scope, technicianId, providerKey, reference)}
       done={(data) => `The background check is recorded (outcome ${data.outcome_code}).`}
+      readBack
+      replayed={CHECK_RECORDED_BEFORE}
     >
       <CheckedField
         id="background-provider"

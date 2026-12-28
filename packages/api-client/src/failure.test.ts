@@ -81,5 +81,7 @@ describe('classifyFailure', () => {
     ] as const) {
       expect(isOutcomeUnknown(api(status, code))).toBe(false);
     }
+    // the caller gave up before anything was sent
+    expect(isOutcomeUnknown({ kind: 'aborted', correlationId: C, notSent: true })).toBe(false);
   });
 });
