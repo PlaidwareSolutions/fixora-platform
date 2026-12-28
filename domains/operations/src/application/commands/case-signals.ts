@@ -13,7 +13,8 @@ import { isRecord, isUuid } from '../../domain/value-objects/checks.js';
  * shown as a tile) and `TECHNICIAN_SUSPENDED` (D-4, G-OPS-004-3: the event carries no open-work fact).
  * Part B (plan D-21): Commerce's declined capture and failed payout, and Trust & Risk's opened claim.
  * FIX-GROW-006: Growth's failed campaign run. G-OPS-004-8: Trust & Risk's opened complaint.
- * G-OPS-004-9: Trust & Risk's opened incident (owner answer of 2026-12-26).
+ * G-OPS-004-9: Trust & Risk's opened incident (owner answer of 2026-12-26). G-FUL-002-1 step 3: Service
+ * Execution's work that stopped unfinished, or was completed in an ended visit.
  */
 export interface SignalSubject {
   readonly subjectType: string;
@@ -147,5 +148,21 @@ export const CASE_SIGNALS: readonly SignalDefinition[] = Object.freeze([
   // share one case) or its reason code, and it sets no severity, order or consequence
   define('operations.incident-opened', CONSUMED_EVENT_TYPES.INCIDENT_OPENED, 'SAFETY', (c, p) =>
     subject('INCIDENT', idOf(c, p, 'incident_id')),
+  ),
+  // G-FUL-002-1 step 3 (D-6). Service Execution: work had started and its assignment ended before it
+  // was completed; a person looks at the job and its payment. The case decides nothing of either
+  define(
+    'operations.work-stopped-unfinished',
+    CONSUMED_EVENT_TYPES.WORK_STOPPED_UNFINISHED,
+    'SERVICE_RECOVERY',
+    (c, p) => subject('WORK_ORDER', idOf(c, p, 'work_order_id')),
+  ),
+  // G-FUL-002-1 step 3 (D-9). Service Execution: the work was completed in the instant in which its visit
+  // was ended. The work is finished: the person sends nobody else, and looks at the request and payment
+  define(
+    'operations.work-completed-in-ended-visit',
+    CONSUMED_EVENT_TYPES.WORK_COMPLETED_IN_ENDED_VISIT,
+    'SERVICE_RECOVERY',
+    (c, p) => subject('WORK_ORDER', idOf(c, p, 'work_order_id')),
   ),
 ]);

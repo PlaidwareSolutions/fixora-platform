@@ -110,8 +110,9 @@ export async function readCaptureStanding(
   for (const attempt of attempts) {
     const proven = await tookNothing(tx, attempt);
     if (proven === null) everyDeclineProven = false;
-    if (proven === 'REJECTED' && attempt.reconciliationItemId !== null) {
-      settled.add(attempt.reconciliationItemId);
+    if (proven !== 'REJECTED') continue;
+    for (const item of await runtime.reconciliation.listItemsOfOperation(tx, attempt.operationId)) {
+      settled.add(item.id);
     }
   }
   const items = await runtime.reconciliation.listReconciliationItemsForPayment(tx, payment.id);

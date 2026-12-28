@@ -137,11 +137,19 @@ export const LATEST_PAYOUT_FAILURE_READ_SQL =
 /** G-COM-005-13 (ADR-0019 PC-5, second amendment of 2026-12-24): `closed-calls.ts` only. */
 export const PAYMENT_CLOSED_CALL_READS_TABLE = 'platform.payment_closed_call_reads';
 export const INSERT_CLOSED_CALL_READ_SQL =
-  'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz) RETURNING read_id::text AS read_id';
+  'INSERT INTO platform.payment_closed_call_reads (operation_id, finding, provider_reference, provider_occurred_at, started_at, showed, showed_reference) VALUES ($1::uuid, $2, $3, $4::timestamptz, $5::timestamptz, $6, $7) RETURNING read_id::text AS read_id';
 export const LATEST_CLOSED_CALL_READ_SQL =
   'SELECT read_id::text AS read_id, finding, provider_reference, provider_occurred_at, started_at FROM platform.payment_closed_call_reads WHERE operation_id = $1::uuid ORDER BY started_at DESC, id DESC LIMIT 1';
 export const CLOSED_CALL_LAST_SHOWN_SQL =
   "SELECT CASE WHEN bool_or(r.finding = 'SUCCEEDED' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND n.finding = 'DECLINED' AND n.provider_reference = r.provider_reference AND (n.started_at, n.id) > (r.started_at, r.id))) THEN 'SUCCEEDED' WHEN count(*) > 0 THEN 'DECLINED' END AS finding FROM platform.payment_closed_call_reads r WHERE r.operation_id = $1::uuid AND r.finding <> 'NOTHING'";
+
+/**
+ * What earlier reads showed that no newer one has cleared. "Not paid" clears it when it is about the same
+ * object of the provider, or the one the call itself named; after an answer nobody could read, or a row
+ * older than migration 0166, any does. Pending is also cleared by "paid" about that same object.
+ */
+export const CLOSED_CALL_DOUBTS_SQL =
+  "SELECT DISTINCT coalesce(r.showed, 'UNKNOWN') AS showed FROM platform.payment_closed_call_reads r JOIN platform.payment_provider_calls c ON c.operation_id = r.operation_id WHERE r.operation_id = $1::uuid AND r.finding = 'NOTHING' AND r.showed IS DISTINCT FROM 'NONE' AND NOT EXISTS (SELECT 1 FROM platform.payment_closed_call_reads n WHERE n.operation_id = r.operation_id AND (n.started_at, n.id) > (r.started_at, r.id) AND ((n.finding = 'DECLINED' AND (r.showed IS NULL OR r.showed = 'UNREADABLE' OR n.provider_reference IN (r.showed_reference, c.provider_reference))) OR (r.showed = 'PENDING' AND r.showed_reference IN (CASE WHEN n.finding = 'SUCCEEDED' THEN n.provider_reference END, CASE WHEN n.showed = 'PAID_OTHERWISE' THEN n.showed_reference END))))";
 
 /** Whether the first claim of an operation id is younger than the given seconds (database clock). */
 export const IN_REPEAT_WINDOW_SQL =

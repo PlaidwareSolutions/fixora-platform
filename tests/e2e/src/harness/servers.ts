@@ -70,6 +70,8 @@ export const HOMEOWNER_ENV: Readonly<Record<string, string>> = Object.freeze({
   PUBLIC_API_BASE_URL: API_ORIGIN,
   PUBLIC_AUTH_PROVIDER: 'fixture',
   PUBLIC_STORAGE_ORIGIN: STORAGE_ORIGIN,
+  // FIX-HO-023: the label photo is offered; the E2E API has no reader, so its specs script the answer
+  PUBLIC_LABEL_PHOTO: 'on',
   NEXT_TELEMETRY_DISABLED: '1',
 });
 

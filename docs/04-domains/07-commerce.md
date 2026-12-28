@@ -1070,7 +1070,7 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **The same when the first refund was recorded as paid** by a confirmed read (G-COM-005-13).
 - **The same when a refund recorded as paid** is later reported for another amount.
 - **A read that shows the refund** as paid for another amount or under another reference, or an answer that cannot be read, opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before. Only money shown as gone back makes a refund that was sent again count once more; a later read that shows it as not paid undoes that.
-- **A read that shows the refund as still pending** opens a `CONFIRMATION_REQUIRED` item. No other refund of the payment is asked for or sent, and the item cannot be closed (`CONFIRMATION_WAITING`), until a read shows the refund as paid (it is confirmed) or as not paid.
+- **A read that shows the refund as still pending** opens a `CONFIRMATION_REQUIRED` item. No other refund of the payment is asked for or sent, and the item cannot be closed (`CONFIRMATION_WAITING`), until a read shows that same refund as paid (it is confirmed), as paid for another amount (an item of its own says so) or as not paid. What a read showed, and which refund it was about, is kept with the read (migration `0166`, a provisional number; G-COM-002-33).
 - **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids. `payment.refund.changed-by-read` records a refund that a read made count, or fail, again.
 
 # Amendment 2026-12-28: a refund that took nothing no longer stops the payout (G-COM-005-28; section 7)
@@ -1078,7 +1078,7 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 **Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/G-COM-005-28-plan.md`. No state, arrow, event, permission or table changes.
 
 - **The release rule (`REFUND_RECORDED`)** counts only a refund that took money or may still take it. A refund is left out when its request is closed, a person closed every item about it, it provably paid nothing, and neither a report nor the provider's record says otherwise.
-- **Provably paid nothing** means: never sent; or declined or refused in the provider's own answer to its only try; or accepted by the provider and then shown as failed under the same reference, by a report or by the provider's record when a person asked. Once an answer about the refund was in conflict, a newer read counts only when it names the refund that the call itself named.
+- **Provably paid nothing** means: never sent; or declined or refused in the provider's own answer to its only try; or accepted by the provider and then shown as failed under the same reference, by a report or by the provider's record when a person asked. Once an answer about the refund was in conflict, a newer read counts only when it is about the same refund of the provider's, or the one that the call itself named.
 - **Every other refund still refuses:** one that was paid in part or in full (OD-W6-06), that waits, is unclear, could not be reached or was sent more than once. So does a report of a paid refund that Fixora cannot join to any request, until a person has dealt with it.
 - **Asked at the evaluation, the release, the retry, "send again", "start again", just before the send, and once more in the claim** under the payment's lock. A report, a read or a new refund that comes first stops the payout.
 - **A second person (`SECOND_PERSON_NEEDED`).** Whoever closed an item that held the payout because of a refund may not release, retry, repeat or start it again: a `PROVIDER_ANSWER_CONFLICT` or `CONFIRMATION_REQUIRED` item about a refund of the payment, or an `UNMATCHED_REFUND` item closed after a refund of the payment was asked for. Asked again just before the send, as for a dispute's item.
@@ -1091,3 +1091,29 @@ No state, arrow, event or permission changes.
 - **`commerce.check_failures`** counts how often in a row a scheduled check failed: the check of payment requests, of provider reports, of the provider's answers, and the check of one payout. It holds a check name, a payout id, a number, a code and instants. No row is deleted (OD-W6-14).
 - **Five counted failures in a row, at least 30 minutes apart,** are told to staff once: one payout by its own item, as before; a whole check by one record on the list of failed jobs (`platform.job_failures`), which the first run that works closes.
 - **It only tells.** No money moves, nothing is sent again, and no payment, payout or request changes.
+
+# Amendment 2026-12-28: a request is sent again for 23 hours only (G-COM-005-25; sections 6 and 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`. No state, arrow, event, permission or table changes.
+
+- **A raise, a charge or a refund that the provider did not take** goes out again, by a staff `READ`, for 23 hours after its first try only: the limit of a payout, a customer record and a company account. It is checked in the claim, before every other check, by the database's clock. A second try does not start the time again.
+- **After that** nothing is sent. The request is closed, its item stays open, and the same `READ` asks the provider's record about a charge or a refund. Money shown as moved waits for `CONFIRM`, as before.
+- **What ends the case.** A raise can be asked for again. The payment of a charge ends once its hold is gone (next amendment). A refund that the provider does not show as paid goes on counting against what may be refunded: a refund that was sent is never withdrawn (record of 2026-12-24; G-COM-002-29).
+- **Section 15.** `payment.request.not-sent-again` records the end with a fixed reason code.
+
+# Amendment 2026-12-28: a payment whose hold ended before the charge ends too (G-COM-005-14, G-COM-005-24; sections 5, 7 and 15)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/FIX-COM-005-plan.md`. No event, permission or table changes.
+
+One arrow is added to section 5:
+
+```text
+CAPTURE_PENDING -> AUTH_FAILED
+```
+
+- **Section 7: `ReconcilePayment`.** When a `READ` about a charge showed its hold as cancelled, `CONFIRM` of that read ends the payment, and the homeowner may enter a card again. A read alone moves nothing. Refused once anything said that the hold was charged (`CHARGE_REPORTED`): an answer, a report, the provider's record, or a dispute of it.
+- **Section 7: `ResolveReconciliationItem`.** When no charge of the payment was ever sent, there is no call to ask the provider about. Once the hold is older than the provider keeps one (seven days), closing the last item ends the payment.
+- **Until then the last item about a waiting charge stays** (`REQUEST_STUCK`), also about a charge that was declined once or never sent. Trying a declined charge again closes it, as before. A doubt about a charge that is proven to have taken nothing can be closed, because that retry asks for it; an item that says "declined" or "not taken" is opened in its place.
+- **Nothing is announced about the homeowner:** no `PAYMENT_AUTHORIZATION_FAILED`, because nobody declined the card at this step.
+- **The next payment of the job.** Once anything says that the hold of an ended payment was charged after all, no other card is held for the job, and no other hold of it is charged (`CapturePayment` and `RetryDeclinedCapture` refuse with `CHARGE_REPORTED`; asked again in the claim). The same for a payment that ended after a hold of another amount.
+- **A report of such a charge that names only the hold** opens an item on the ended payment (`PROVIDER_ANSWER_CONFLICT`, one for all such reports), so that staff see why the new payment is refused. The payment is locked for it.

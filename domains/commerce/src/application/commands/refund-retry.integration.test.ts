@@ -43,7 +43,7 @@ import {
   usd,
 } from './application.test-support.js';
 import { requireNoEarlierRequest } from './earlier-requests.js';
-import { wasRefundReported } from './refund-attempts.js';
+import { wasRefundReported } from './refund-record.js';
 
 /**
  * FIX-COM-005, "A declined refund may be sent again" (OD-COM-003-03; plan F-1 to F-10), on a real
