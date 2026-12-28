@@ -1296,6 +1296,30 @@ export function createProviderEventRepository(): ProviderEventRepository {
       return rows[0]?.operation_id;
     },
 
+    async hasUnplacedRefundReport(tx: Transaction, provider) {
+      const operation = 'hasUnplacedRefundReport';
+      assertTransaction(tx, operation);
+      assertThat(isProvider(provider), operation, 'provider', 'a provider key');
+      const { rows } = await tx.query<{ found: boolean } & QueryRow>(
+        `SELECT EXISTS (
+           SELECT 1 FROM commerce.provider_event_facts f
+             JOIN commerce.provider_events e ON e.id = f.provider_event_id
+             LEFT JOIN commerce.provider_event_fact_sweeps s
+               ON s.provider_event_id = f.provider_event_id
+             LEFT JOIN commerce.reconciliation_items item
+               ON item.id = coalesce(s.reconciliation_item_id, f.reconciliation_item_id)
+            WHERE f.subject = 'REFUND' AND f.outcome <> 'DECLINED' AND e.provider = $1
+              AND item.status IS DISTINCT FROM 'RESOLVED'
+              AND NOT EXISTS (
+                SELECT 1 FROM commerce.provider_call_intents i
+                 WHERE i.operation_id IN
+                   (f.ask_operation_id, f.echoed_operation_id, s.restored_operation_id))
+         ) AS found`,
+        [provider],
+      );
+      return rows[0]?.found === true;
+    },
+
     async findRefundRequestOfReference(tx: Transaction, input) {
       const operation = 'findRefundRequestOfReference';
       assertTransaction(tx, operation);

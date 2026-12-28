@@ -63,6 +63,7 @@ import {
   resolveApplied,
   stuckBasis,
 } from './payout-stuck.js';
+import { refundsThatMayTakeMoney } from './refund-unpaid.js';
 import { handOver, requireDatabase, requireProviders } from './runtime.js';
 
 /**
@@ -582,6 +583,19 @@ async function withholdIfNotEligible(
   });
 }
 
+/** The claim's check of the refunds, under the payment's lock (after the requests', as everywhere). */
+async function refundTakesPart(
+  runtime: PayoutRuntime,
+  tx: Transaction,
+  payoutId: string,
+): Promise<boolean> {
+  const payout = await runtime.payoutRecords.loadPayout(tx, payoutId);
+  const payment =
+    payout === undefined ? undefined : await runtime.payments.lockPayment(tx, payout.paymentId);
+  if (payment === undefined) throw new Error('payout advance: the payout names no payment');
+  return (await refundsThatMayTakeMoney(runtime, tx, payment)).length > 0;
+}
+
 /**
  * `advancePayoutRelease` (P3-D7). Must run outside any transaction (`callPaymentProvider` refuses
  * inside one). A write conflict re-reads and re-runs the rule once, then hands the fact to a person.
@@ -700,6 +714,12 @@ async function advanceInContext(
           intent !== undefined &&
           (await earlierRequestsRefuse(runtime, tx, askedFor(intent))) !== undefined
         ) {
+          throw new SendWithheld();
+        }
+        // G-COM-005-28: a refund left out because it took nothing may be reported as paid at any moment.
+        // Such a report, a read and a new refund lock the payment before they are recorded: each is seen
+        // here, or comes after the claim
+        if (intent !== undefined && (await refundTakesPart(runtime, tx, intent.payoutId))) {
           throw new SendWithheld();
         }
       },

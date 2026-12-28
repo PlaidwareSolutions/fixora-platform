@@ -1070,6 +1070,16 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **The same when the first refund was recorded as paid** by a confirmed read (G-COM-005-13).
 - **A read that shows the refund** as paid for another amount, under another reference, or as still pending opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before.
 
+# Amendment 2026-12-28: a refund that took nothing no longer stops the payout (G-COM-005-28; section 7)
+
+**Status: in force for test money only; looked at again before live keys. Recommended option taken under the part-owner's standing instruction.** Record: `docs/implementation/G-COM-005-28-plan.md`. No state, arrow, event, permission or table changes.
+
+- **The release rule (`REFUND_RECORDED`)** counts only a refund that took money or may still take it. A refund is left out when its request is closed, a person closed every item about it, it provably paid nothing, and neither a report nor the provider's record says otherwise.
+- **Provably paid nothing** means: never sent; or declined or refused in the provider's own answer to its only try; or accepted by the provider and then reported as failed under the same reference.
+- **Every other refund still refuses:** one that was paid in part or in full (OD-W6-06), that waits, is unclear, could not be reached or was sent more than once. So does a report of a paid refund that Fixora cannot join to any request, until a person has dealt with it.
+- **Asked at the evaluation, the release, the retry, "send again", "start again", just before the send, and once more in the claim** under the payment's lock. A report, a read or a new refund that comes first stops the payout.
+- **The refund's own record does not change.** A refund that was sent is never withdrawn (owner decision of 2026-12-24).
+
 # Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)
 
 No state, arrow, event or permission changes.

@@ -73,7 +73,7 @@ You get a `PROVIDER_FACT_REFUSED` item, and the payout stays refused. Closing th
 
 | `dispute_check` | What it means | What to do |
 | --- | --- | --- |
-| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout, unless a refund is recorded on the payment: then the release is refused (`REFUND_RECORDED`), also when that refund was never paid. Tell the engineering lead |
+| `ALL_WON` | The provider shows every dispute of this charge as won: the homeowner lost | Close the items. **Another person** releases the payout, unless a refund that was paid, or may have been, is recorded on the payment: then the release is refused (`REFUND_RECORDED`). Tell the engineering lead |
 | `OPEN` | A dispute is still open | Handle it at the provider. Check again when it has ended |
 | `LOST` | The homeowner won one | Leave the payout. The owner has not decided who bears the loss (G-COM-005-6) |
 | `OTHER` | One was closed without a winner | Ask the commerce lead |
@@ -119,7 +119,7 @@ Disputed or not, this item says that Fixora charged the homeowner but could not 
 | Not zero, and `CheckCaptureAgain` answers `NOTHING_TO_CHECK` | The fee is larger than the contractor's share | Tell the commerce lead. Staff decide case by case, then close the item |
 | Zero, and no payout after days | The fee may be exactly as large as the share (then Fixora has stopped trying), or Stripe never shows it | Look at the fee at Stripe and tell the commerce lead |
 
-- **Setting the payout up pays nobody.** A person still releases it, after every check. A dispute, a refund or an open claim still blocks it.
+- **Setting the payout up pays nobody.** A person still releases it, after every check. A dispute, a refund or an open claim still blocks it. A refund that gave no money back blocks it until every item about that refund is closed. **So close such an item only after you looked at the provider and saw that no money went back,** and only when nobody is going to send the refund again (G-COM-005-28).
 - **A staff member must close the item,** except after `CheckCaptureAgain` found equal amounts: that closes it in the name of the person who asked.
 - **A payment can have several such items:** the first shows zero, and later ones show a difference. Close what is still open once the case is decided.
 - **Never pay the contractor outside Fixora because of an item that shows zero.** Fixora can still set the payout up, and it could then be paid a second time.

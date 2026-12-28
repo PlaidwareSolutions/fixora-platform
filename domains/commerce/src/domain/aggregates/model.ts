@@ -997,6 +997,11 @@ export interface ProviderEventRepository {
     tx: Transaction,
     input: { readonly provider: string; readonly providerReference: string },
   ): Promise<string | undefined>;
+  /**
+   * G-COM-005-28: whether this provider reported a refund as anything but declined that no request of
+   * Fixora's is known for, and that no person has dealt with.
+   */
+  hasUnplacedRefundReport(tx: Transaction, provider: string): Promise<boolean>;
   /** The refund request that a report names together with this provider refund, the earliest. */
   findRefundRequestOfReference(
     tx: Transaction,
