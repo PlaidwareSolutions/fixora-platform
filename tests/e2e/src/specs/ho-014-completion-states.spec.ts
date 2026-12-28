@@ -8,6 +8,7 @@ import {
   takeContractViolations,
   test,
 } from '../harness/index.js';
+import { largeTextProblems } from '../harness/large-text.js';
 
 /**
  * FIX-HO-014 Part 1 against a STUBBED API origin, for the states the real composition cannot reach
@@ -796,4 +797,16 @@ test('review MINOR-4: a failed send (503) leaves the confirm state open with foc
     'Fixora recorded your sign-off.',
   );
   expect(new Set(stub.sent.map((p) => p.key)).size).toBe(1);
+});
+
+test('text at 200% on the smallest phone: the completed work, signing off and reporting fit, with one way back', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  await install(page, { canSignOff: true, canReport: true, outcome: 'The trap was replaced.' });
+  await open(page);
+  await expect(page.getByTestId('completion-request-link')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to your request' })).toHaveCount(1);
+  expect(await largeTextProblems(page)).toEqual([]);
 });

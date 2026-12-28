@@ -244,7 +244,8 @@ export function NotificationsScreen() {
         });
         setFailed(true);
         setView((was) =>
-          was.phase === 'ready'
+          // a failed check keeps the list; a refusal means it is no longer this person's to see
+          was.phase === 'ready' && state !== 'forbidden'
             ? was
             : { phase: 'error', state, reference: answer.failure.correlationId },
         );
@@ -361,6 +362,8 @@ export function NotificationsScreen() {
       );
     } else {
       setFailed(true);
+      const state = answer.ok ? undefined : classifyFailure(answer.failure);
+      if (state === 'forbidden') setView({ phase: 'error', state, reference: correlationId });
     }
   };
 

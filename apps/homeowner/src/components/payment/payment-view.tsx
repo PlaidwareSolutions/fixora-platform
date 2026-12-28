@@ -64,7 +64,7 @@ export function ScopeSection({ scope }: { readonly scope: AuthorizedScopeView | 
               Fixora holds no confirmed price for this work, so there is nothing to authorize yet.
             </p>
           ) : (
-            <dl data-testid="payment-price">
+            <dl className="amounts" data-testid="payment-price">
               {scope.price.lines.map((line) => (
                 <div key={line.kind}>
                   <dt>{LINE_WORDS[line.kind]}</dt>
@@ -116,7 +116,7 @@ export function StatusSection({
         <p data-testid="payment-status-text">{copy.text}</p>
       </div>
       {payment !== null && hold !== undefined ? (
-        <dl data-testid="payment-holds">
+        <dl className="amounts" data-testid="payment-holds">
           <div>
             <dt>{raised ? 'Held now (the hold was raised)' : 'Held on your card'}</dt>
             <dd data-testid="payment-hold-amount">{formatAmount(hold.amount)}</dd>
@@ -132,7 +132,7 @@ export function StatusSection({
         </dl>
       ) : null}
       {payment !== null && payment.capture !== null ? (
-        <dl data-testid="payment-capture">
+        <dl className="amounts" data-testid="payment-capture">
           <div>
             <dt>Charged, {when(payment.capture.at)}</dt>
             <dd data-testid="payment-capture-amount">{formatAmount(payment.capture.amount)}</dd>
@@ -140,7 +140,7 @@ export function StatusSection({
         </dl>
       ) : null}
       {payment !== null && payment.refunds.length > 0 ? (
-        <ul data-testid="payment-refunds" aria-label="Refunds">
+        <ul className="entries" data-testid="payment-refunds" aria-label="Refunds">
           {payment.refunds.map((refund, index) => (
             <li key={index} data-testid="payment-refund">
               {formatAmount(refund.amount)}{' '}
@@ -154,7 +154,7 @@ export function StatusSection({
       {stale ? (
         <p data-testid="payment-stale">
           This may be out of date.{' '}
-          <button type="button" onClick={onRetry}>
+          <button className="secondary" type="button" onClick={onRetry}>
             Try again
           </button>
         </p>
@@ -367,7 +367,13 @@ export function StepUp({
               ? COMMAND_WORDS.raiseStepUp
               : COMMAND_WORDS.stepUp}
       </p>
-      <button type="button" data-testid="payment-resend" disabled={busy} onClick={onResend}>
+      <button
+        className="secondary"
+        type="button"
+        data-testid="payment-resend"
+        disabled={busy}
+        onClick={onResend}
+      >
         {step === 'entry'
           ? COMMAND_WORDS.entryReopen
           : step === 'raise'
@@ -380,14 +386,21 @@ export function StepUp({
 
 export function PaymentInactive({ requestId }: { readonly requestId: string }) {
   return (
-    <section data-testid="payment-inactive" aria-labelledby="payment-inactive-heading">
+    <section
+      data-testid="payment-inactive"
+      aria-labelledby="payment-inactive-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="wallet" />
       <h2 id="payment-inactive-heading">No payment to show</h2>
       <p>
         Fixora shows the payment for the work here while a technician is assigned to this request.
         The request page shows where it stands.
       </p>
       <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)}>Go to your request</Link>
+        <Link href={ROUTES.diagnoseRequest(requestId)} className="button">
+          Go to your request
+        </Link>
       </p>
     </section>
   );
@@ -395,7 +408,8 @@ export function PaymentInactive({ requestId }: { readonly requestId: string }) {
 
 export function PaymentNoWorkOrder() {
   return (
-    <section data-testid="payment-none" aria-labelledby="payment-none-heading">
+    <section data-testid="payment-none" aria-labelledby="payment-none-heading" className="empty">
+      <span aria-hidden="true" className="icon-chip" data-icon="wallet" />
       <h2 id="payment-none-heading">No work to pay for yet</h2>
       <p>Your technician has not started the work order for this visit.</p>
     </section>
@@ -406,9 +420,9 @@ export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => void })
   return (
     <section data-testid="payment-unreadable" aria-labelledby="payment-unreadable-heading">
       <h2 id="payment-unreadable-heading">The payment could not be shown</h2>
-      <p>
-        This app could not read what Fixora holds for this payment, so it shows nothing.{' '}
-        <button type="button" onClick={onRetry}>
+      <p>This app could not read what Fixora holds for this payment, so it shows nothing.</p>
+      <p className="actions">
+        <button className="secondary" type="button" onClick={onRetry}>
           Try again
         </button>{' '}
         <Support />
@@ -420,7 +434,12 @@ export function PaymentUnreadable({ onRetry }: { readonly onRetry: () => void })
 /** OD-W6-12 placeholder: a production build shows no payment wording and offers nothing. */
 export function PaymentNotOffered() {
   return (
-    <section data-testid="payment-not-offered" aria-labelledby="payment-not-offered-heading">
+    <section
+      data-testid="payment-not-offered"
+      aria-labelledby="payment-not-offered-heading"
+      className="empty"
+    >
+      <span aria-hidden="true" className="icon-chip" data-icon="wallet" />
       <h2 id="payment-not-offered-heading">Payment is not available in this app yet</h2>
       <p>
         <Support />

@@ -6,7 +6,8 @@ export function FactDetail({ fact }: { readonly fact: FactDetailView }) {
   return (
     <details data-fact-id={fact.factId}>
       <summary>
-        <span className="fact-attribute">{fact.attribute}</span>: <span>{fact.value}</span>{' '}
+        <span className="fact-attribute">{fact.attribute}</span>:{' '}
+        <strong className="fact-value">{fact.value}</strong>{' '}
         <ProvenanceBadge
           label={fact.presentation.label}
           statusBadge={fact.presentation.statusBadge}
@@ -41,7 +42,7 @@ export function FactList({
   readonly facts: readonly FactDetailView[];
   readonly label: string;
 }) {
-  if (facts.length === 0) return <p>No facts are recorded for this yet.</p>;
+  if (facts.length === 0) return <p className="help">No facts are recorded for this yet.</p>;
   return (
     <ul aria-label={label} className="facts">
       {facts.map((fact) => (

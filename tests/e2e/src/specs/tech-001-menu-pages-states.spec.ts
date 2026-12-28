@@ -337,6 +337,32 @@ test('notices: a failed read is an error with a way to try again, and no number'
   await expect(page.getByTestId('notice')).toHaveCount(2);
 });
 
+for (const older of [false, true]) {
+  test(`notices: a failed check keeps the list and says so; a refused ${older ? 'older page' : 'check'} takes it away`, async ({
+    page,
+    signInAs,
+  }) => {
+    await signInAs('homeowner');
+    const world: Record<string, Handler> = inbox();
+    await mock(page, world);
+    await page.goto('/notifications');
+    await expect(page.getByTestId('notice')).toHaveCount(2);
+    const look = () =>
+      older
+        ? page.getByTestId('notices-older').click()
+        : page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    world['GET /notifications'] = () => [503, refusal('DATABASE_UNAVAILABLE')];
+    await look();
+    await expect(page.getByTestId('notices-stale')).toBeVisible();
+    await expect(page.getByTestId('notice')).toHaveCount(2);
+    world['GET /notifications'] = () => [403, refusal('IDENTITY_ACTOR_NOT_PERMITTED')];
+    await look();
+    await expect(page.locator('[data-state="forbidden"]')).toBeVisible();
+    await expect(page.getByTestId('notice')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('Words of notice');
+  });
+}
+
 test('the line about the connection comes and goes with it', async ({ page, signInAs }) => {
   await signInAs('homeowner');
   await mock(page, inbox());
@@ -393,6 +419,80 @@ test('a visit that moves is named on the schedule until the person has seen it',
   await checkAccessibility();
   await page.getByRole('button', { name: 'Got it' }).click();
   await expect(page.getByTestId('left-visits')).toHaveText('');
+});
+
+test('a job list refused after a visit was named: the zone it stated is not shown any more', async ({
+  page,
+  signInAs,
+}) => {
+  await signInAs('homeowner');
+  let step = 0;
+  const day = 86_400_000;
+  const at = (days: number): string => new Date(Date.now() + days * day).toISOString();
+  await mock(page, {
+    'GET /technician/appointments': () => [
+      200,
+      {
+        data: {
+          appointments: [
+            {
+              id: id(step === 0 ? 7 : 8),
+              service_request_id: id(90),
+              state: 'CONFIRMED',
+              window_starts_at: at(step === 0 ? 2 : 3),
+              window_ends_at: at(step === 0 ? 2.1 : 3.1),
+              version: 1,
+              allowed_actions: [],
+            },
+          ],
+        },
+        meta,
+      },
+    ],
+    'GET /technician/assignments': () =>
+      step === 2
+        ? [403, refusal('FULFILLMENT_ACTOR_NOT_PERMITTED')]
+        : [
+            200,
+            {
+              data: {
+                assignments: [
+                  {
+                    id: id(70),
+                    service_request_id: id(90),
+                    assigned_at: '2030-01-01T00:00:00Z',
+                    ended_at: null,
+                    trade_code: 'PLUMBING',
+                    postal_code: '77406',
+                    service_region_id: id(80),
+                    availability_windows: [],
+                    version: 1,
+                    current_appointment_id: null,
+                    can_schedule: false,
+                    arrival_window_minutes: 120,
+                    time_zone: ['America', 'Chicago'].join('/'),
+                  },
+                ],
+                next_after: null,
+              },
+              meta,
+            },
+          ],
+  });
+  await page.goto('/schedule');
+  await expect(page.locator('main')).toContainText('Plumbing');
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  step = 1;
+  await refresh.click();
+  const left = page.getByTestId('left-visits');
+  await expect(left).toContainText('A visit was moved');
+  await expect(left).toContainText(/C[SD]T/);
+  step = 2;
+  await refresh.click();
+  await expect(page.getByTestId('pull-note')).toContainText('is not showing you your job list');
+  await expect(left).toContainText('A visit was moved');
+  await expect(left).toContainText('UTC');
+  expect(await page.locator('main').innerText()).not.toMatch(/C[SD]T|Plumbing|77406/);
 });
 
 test('the tour opens from its link only, moves both ways and leads back', async ({
