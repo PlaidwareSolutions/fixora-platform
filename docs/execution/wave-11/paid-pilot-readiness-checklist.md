@@ -52,7 +52,7 @@ If the beta includes contractors doing real work, the contractor and job-wording
 
 Written from the gate check, which fails when this table and the code disagree. "Holds back" is an engineering reading of the source records; the owner decides which locks the pilot needs (OD-W11-13). If contractors do real work during the beta, the "Paid pilot" rows about contractors and job wording hold it back too.
 
-0 met, 35 blocking, 0 not checked.
+0 met, 36 blocking, 0 not checked.
 
 | ID | Gate (holds back) | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -91,6 +91,7 @@ Written from the gate check, which fails when this table and the code disagree. 
 | RG-33 | Reminder and stale-work times are not set (Owner says (OD-W11-13)) | Owner | blocking | `UNFULFILLED_AFTER`, `REMINDER_LEAD`, `STALE_SCOPE_CHANGE_AFTER`, `SIGNOFF_REMINDER_AFTER` |
 | RG-34 | Every AI model switch is refused, the first one included (Beta and pilot) | Engineering | blocking | `ai-rollout-commands.ts` and a database rule refuse it. The owner's approval step is decided (OD-DIAG-011-01, founder round 34) and not built (hand-off H-2 of FIX-DIAG-011) |
 | RG-35 | Recording the result of a job is refused (Paid pilot) | Engineering | blocking | The API passes no list of results, so the job record falls back to none. The three results are decided (OD-SVC-002-02, 2026-12-24) and not built. Closing a job does not need a result |
+| RG-36 | An answer to a safety question has no effect (Beta and pilot) | Engineering; owner and counsel (which answers stop a case, OD-W2-04) | blocking | Gap G-HO-004-1, line Z-97. The safety check reads only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`) |
 
 ## 4. Hand-offs from earlier waves
 
@@ -350,7 +351,7 @@ The dependency line of `docs/requirements/wave-11/FIX-PROD-007.md`; status lines
 
 The registers of Waves 2 to 12 were read item by item for what is still open and due before a payment provider is connected, the beta, the pilot, or real people or money. Items without such a deadline are not repeated here. Each stays open in its own register.
 
-3 met, 78 blocking, 5 not checked.
+3 met, 79 blocking, 5 not checked.
 
 | ID | What | Who acts | State | Evidence or reason |
 | --- | --- | --- | --- | --- |
@@ -440,6 +441,7 @@ The registers of Waves 2 to 12 were read item by item for what is still open and
 | Z-90 | G-COM-005-27: a wrong hold can be ended and a new card held when only a dispute says the old one was charged | Engineering | blocking | "Blocks live keys". Reproduced in review. It needs a provider that contradicts itself. Not built |
 | Z-91 | G-COM-005-28: a payment whose refund was withdrawn can never release its payout | Engineering | blocking | "Blocks live keys". No money moves; the contractor stays unpaid and no command helps. Not built |
 | Z-96 | G-OPS-004-10: nobody is paged for a recorded incident, such as an injury | Owner | blocking | Recording one opens a case that the staff home names first (G-OPS-004-9). Staff see it only when they look; no email, text message or page is approved or built |
+| Z-97 | G-HO-004-1: a "yes" to a safety question changes nothing, alerts nobody, and the reviewer does not see it | Engineering; owner and counsel (which answers stop a case, OD-W2-04) | blocking | Blocks the beta; gate RG-36. The safety check reads only the number of answers (`domains/diagnosis-ai/src/application/commands/case-commands.ts`), and the staff review reads carry no answer (`domains/diagnosis-ai/src/application/queries/dto.ts`). The draft wording says so. Not built |
 
 ## 14. Refusals that stay
 

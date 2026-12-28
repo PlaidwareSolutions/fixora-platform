@@ -109,7 +109,7 @@ test('AC-01, AC-02, AC-07, AC-08: start, answer, reload mid-way, check; the outc
   await expect(outcome).toBeVisible();
   await expect(page.getByTestId('outcome-held')).toHaveAttribute('data-outcome', 'review');
   await expect(page.getByTestId('outcome-notice')).toContainText(
-    /A person needs to review your case.*call 911 or the gas company.*\(Placeholder\)$/,
+    /No result is shown for this case until a person has reviewed it.*call 911 or the gas company.*\(Placeholder\)$/,
   );
   await expect(outcome).not.toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('outcome-stop')).toHaveCount(0);

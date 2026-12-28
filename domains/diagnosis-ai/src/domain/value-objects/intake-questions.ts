@@ -12,7 +12,11 @@ import { draft } from './placeholder-mark.js';
  * The two safety prompts are sentences to read, not hazard questions, because today no answer has an
  * effect (gap G-HO-004-1): the safety policy sees how many answers there are, never what they say,
  * nobody is alerted, and the staff review screen does not show them. A prompt such as "Do you smell
- * gas?" may only come with a change that acts on the answer.
+ * gas?" may only come with a change that acts on the answer. For the same reason the first question
+ * asks only what the person sees, and says before anything is typed that nobody is alerted.
+ *
+ * A key belongs to one statement: an answer is stored under it, so a changed statement gets a new
+ * key, never the old one, and a changed text gets the next version of the set.
  */
 export type IntakeSection = 'intake' | 'safety';
 export type IntakeAnswerType = 'text' | 'yes_no';
@@ -58,33 +62,33 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
   ): IntakeQuestion => Object.freeze({ question_key, section, prompt, answer_type, required });
   return Object.freeze({
     question_set_id: PLACEHOLDER_SET_ID,
-    version: 1,
+    version: 2,
     release_status: 'NOT_FOR_RELEASE' as const,
     questions: Object.freeze([
       q(
         'placeholder_issue_description',
         'intake',
-        'What is the problem? Tell us what you see, hear or smell, and when it started.',
+        'If there is danger right now, leave the home first, then call 911 or the gas company. Nobody is alerted by what you write here. What is the problem? Tell us what you see and when it started.',
         'text',
         true,
       ),
-      q('placeholder_intake_2', 'intake', 'Has this happened before?', 'yes_no', false),
+      q('placeholder_happened_before', 'intake', 'Has this happened before?', 'yes_no', false),
       q(
-        'placeholder_intake_3',
+        'placeholder_anything_else',
         'intake',
         draft('Is there anything else we should know, such as the make or age of the equipment?'),
         'text',
         false,
       ),
       q(
-        'placeholder_safety_1',
+        'placeholder_understood_emergency',
         'safety',
         'If there is danger right now, leave the home first, then call 911 or the gas company. Fixora is not an emergency service. Have you read and understood this?',
         'yes_no',
         true,
       ),
       q(
-        'placeholder_safety_2',
+        'placeholder_understood_not_watched',
         'safety',
         draft(
           'Your answers here are saved with your case. Nobody is alerted by them, and they do not tell you that your home is safe. Have you read and understood this?',
@@ -97,13 +101,13 @@ export function placeholderIntakeQuestionSet(): IntakeQuestionSet {
       Object.freeze({
         outcome: 'allow' as const,
         text: draft(
-          'You can go on with your case. This does not mean that your home is safe. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
+          'The safety check did not stop this case. This does not mean that your home is safe. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
         ),
       }),
       Object.freeze({
         outcome: 'review' as const,
         text: draft(
-          'A person needs to review your case before any result is shown. Nobody has been sent to your home. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
+          'No result is shown for this case until a person has reviewed it. This message does not send anybody to your home. If something feels unsafe, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
         ),
       }),
       Object.freeze({

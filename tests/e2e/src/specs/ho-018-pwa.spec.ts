@@ -129,7 +129,7 @@ async function readyCase(principal: TestPrincipal): Promise<string> {
   const current = await api<{ version: number }>(principal, 'GET', `/diagnostics/${caseId}`);
   const confirmed = await api(principal, 'POST', `/diagnostics/${caseId}/intake-answers`, {
     expected_version: current.body.data?.version,
-    question_key: 'people_in_frame_confirmed',
+    question_key: 'people_in_frame_agreed',
     answer: true,
   });
   if (confirmed.status !== 200) throw new Error(`confirm answered ${String(confirmed.status)}`);

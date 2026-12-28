@@ -54,7 +54,7 @@ const CLAIMS: Readonly<Record<StatusStep, readonly [title: string, text: string]
     'Please add more photos or video, then send your case again.',
   ],
   RECEIVED: ['We have your case', 'Your case has arrived. You can follow its progress here.'],
-  PROCESSING: ['Preparing your files', 'The files you sent are being prepared.'],
+  PROCESSING: ['Preparing your case', 'Your case is being prepared.'],
   ANALYSING: ['Looking into your case', 'Your case is being analysed.'],
   WAITING_FOR_PERSON: [
     'Waiting for a person',
@@ -62,14 +62,11 @@ const CLAIMS: Readonly<Record<StatusStep, readonly [title: string, text: string]
   ],
   WITH_A_PERSON: [
     'A person is looking at your case',
-    'A person on our team is reviewing what you sent.',
+    'A person on our team is reviewing your case.',
   ],
   PREPARING_RESULT: ['Preparing your result', 'Your result is being prepared.'],
   READY: ['Your result is ready', 'You can open your result now.'],
-  STOPPED: [
-    'This case was stopped',
-    'This case will not continue online. You can contact support from this page.',
-  ],
+  STOPPED: ['This case was stopped', 'This case will not continue online.'],
   CANCELLED: ['This case was cancelled', 'Nothing more will happen with this case.'],
 });
 
@@ -77,7 +74,7 @@ const CLAIMS: Readonly<Record<StatusStep, readonly [title: string, text: string]
 export function placeholderStatusWording(): StatusWording {
   return Object.freeze({
     wording_set_id: PLACEHOLDER_SET_ID,
-    version: 1,
+    version: 2,
     release_status: 'NOT_FOR_RELEASE' as const,
     steps: Object.freeze(
       STATUS_STEPS.map((step) =>
@@ -88,7 +85,8 @@ export function placeholderStatusWording(): StatusWording {
         }),
       ),
     ),
-    stuck_notice: 'This is taking longer than we expected. You can ask support about it.',
+    stuck_notice:
+      'This is taking longer than we expected. Your case is still here, and you do not need to send it again.',
     turnaround_notice: null,
   });
 }

@@ -48,6 +48,12 @@ describe('the placeholder status wording', () => {
     }
   });
 
+  test('promises no answer from support, whose line is not open (RG-20)', () => {
+    for (const text of [...set.steps.flatMap((e) => [e.title, e.text]), set.stuck_notice]) {
+      expect(text).not.toMatch(/support|contact|call us|ask us/i);
+    }
+  });
+
   test('claims no analysis, review or result outside its own step', () => {
     const claims = (word: RegExp): string[] =>
       set.steps.filter((e) => word.test(`${e.title} ${e.text}`)).map((e) => e.step);

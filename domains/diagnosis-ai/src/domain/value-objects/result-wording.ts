@@ -47,7 +47,7 @@ const PLACEHOLDER_SET_ID = 'result-placeholder-not-for-release';
 export function placeholderResultWording(): ResultWording {
   return Object.freeze({
     wording_set_id: PLACEHOLDER_SET_ID,
-    version: 1,
+    version: 2,
     release_status: 'NOT_FOR_RELEASE' as const,
     preliminary_label: 'This is a preliminary result. A technician has not confirmed it.',
     summary_notice: 'We have a result for this case. Its full description is not ready yet.',
@@ -60,7 +60,7 @@ export function placeholderResultWording(): ResultWording {
     safety_instruction: draft(
       'If something feels unsafe, stop, leave the home and call 911 or the gas company. Fixora is not an emergency service.',
     ),
-    next_step_notice: 'Read the result, and contact support if something does not look right.',
+    next_step_notice: 'Read the whole result before you decide what to do next.',
     booking_notice: 'If a visit can be booked for this result, you will see it here.',
     reviewed_notice: 'A person on our team reviewed this result.',
   });

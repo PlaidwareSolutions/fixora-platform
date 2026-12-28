@@ -9,6 +9,9 @@ import { draft } from './placeholder-mark.js';
  * the finished product, ends each card with "(Placeholder)", says that the final consent wording is
  * being prepared, is NOT FOR RELEASE and is refused by `assertReleaseCaptureWording`. The media
  * limits are not part of this set: they stay the separate governed value (OD-W2-02).
+ *
+ * A consent is recorded with the set id and version, and the people statement under its own key: a
+ * changed text gets the next version, and a changed statement a new key.
  */
 export type CaptureConsentType = 'media_capture' | 'audio_narration';
 export type CaptureReleaseStatus = 'NOT_FOR_RELEASE' | 'GOVERNED';
@@ -52,7 +55,7 @@ const GUIDANCE = Object.freeze({
 export function placeholderCaptureWording(): CaptureWording {
   return Object.freeze({
     wording_set_id: PLACEHOLDER_SET_ID,
-    version: 1,
+    version: 2,
     release_status: 'NOT_FOR_RELEASE' as const,
     consents: Object.freeze([
       Object.freeze({
@@ -68,13 +71,13 @@ export function placeholderCaptureWording(): CaptureWording {
       }),
     ]),
     people_in_frame: Object.freeze({
-      confirmation_key: 'people_in_frame_confirmed',
+      confirmation_key: 'people_in_frame_agreed',
       text: draft(
         'I will film the problem and not people. If somebody can be seen or heard, I have asked them and they agree.',
       ),
     }),
     declined_notice: draft(
-      'That is fine. No photos or video will be taken. You can change your mind below.',
+      'Your case has not been sent, and it cannot be sent from here without this choice. No photos or video will be taken. You can change your choice below.',
     ),
     no_evidence_notice: draft(
       'You are sending this case with no photos or video. There is less for us to look at, and we may ask you for more.',

@@ -45,8 +45,22 @@ describe('the placeholder intake question set', () => {
     // sentences to read and understand, not hazard questions
     for (const prompt of safety) expect(prompt).toMatch(/Have you read and understood this\?/);
     expect(safety.join(' ')).toMatch(/Nobody is alerted by them/);
-    // the general emergency advice, on the safety page and with every outcome
-    for (const text of [safety[0] ?? '', ...set.outcome_notices.map((n) => n.text)]) {
+    // the first page of all: what to do in danger and that nobody is alerted, before the question,
+    // and no invitation to report a hazard there
+    const intake = set.questions.filter((q) => q.section === 'intake').map((q) => q.prompt);
+    expect(intake[0]).toMatch(/^If there is danger right now.*Nobody is alerted by what you write/);
+    for (const prompt of intake) {
+      expect(prompt).not.toMatch(
+        /\b(hear|smell|odou?r|leak|smoke|sparks?|fire|carbon monoxide)\b/i,
+      );
+      expect(prompt).not.toMatch(/\bgas\b(?! company)/i);
+    }
+    // the general emergency advice, on the first page, the safety page and with every outcome
+    for (const text of [
+      intake[0] ?? '',
+      safety[0] ?? '',
+      ...set.outcome_notices.map((n) => n.text),
+    ]) {
       expect(text).toMatch(/leave the home/);
       expect(text).toMatch(/call 911 or the gas company/);
     }
@@ -64,6 +78,21 @@ describe('the placeholder intake question set', () => {
       answer_type: 'text',
       required: true,
     });
+  });
+
+  test('the allow and review notices are true at every step they are shown at', () => {
+    // both stay on the page after the case was sent, reviewed, answered or cancelled
+    for (const notice of set.outcome_notices) {
+      expect(notice.text).not.toMatch(/you can go on|needs to review|has been sent/i);
+    }
+  });
+
+  test('a changed statement has its own key: no answer to an earlier text counts for it', () => {
+    const keys = set.questions.map((q) => q.question_key);
+    for (const old of ['intake_2', 'intake_3', 'safety_1', 'safety_2']) {
+      expect(keys).not.toContain(`placeholder_${old}`);
+    }
+    expect(set.version).toBeGreaterThan(1);
   });
 
   test('every key is a token the answer command accepts', () => {

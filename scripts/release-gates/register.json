@@ -1293,6 +1293,20 @@
       ]
     },
     {
+      "id": "RG-36",
+      "class": "gate",
+      "title": "An answer to a safety question has no effect",
+      "who": "Engineering; owner and counsel (which answers stop a case, OD-W2-04)",
+      "stage": "unpaid beta and paid pilot",
+      "why": "Gap G-HO-004-1, checklist line Z-97. The safety check is told how many answers there are, never what they say; nobody is alerted and the reviewer does not see them. The check watches the line that counts them. Whoever builds the effect updates this entry by hand and checks all three halves of the gap.",
+      "code": [
+        {
+          "file": "domains/diagnosis-ai/src/application/commands/case-commands.ts",
+          "text": "intakeAnswerCount: aggregate.intakeAnswers.length,"
+        }
+      ]
+    },
+    {
       "id": "PR-01",
       "class": "protection",
       "title": "A Production process refuses to start on a database ahead of its build",

@@ -409,6 +409,11 @@ describe('detection', () => {
     assert.deepEqual(lines(text, 'domains/commerce/src/refund.ts'), []);
   });
 
+  it('finds a safety check that counts the answers and does not read them (RG-36)', () => {
+    assert.deepEqual(lines('intakeAnswerCount: aggregate.intakeAnswers.length,'), [1]);
+    assert.deepEqual(lines('intakeAnswers: aggregate.intakeAnswers,'), []);
+  });
+
   it('accepts a tool list that includes Production', () => {
     const text = "const E = ['development', 'staging', 'production'];";
     assert.deepEqual(detectToolLists('scripts/x.mjs', text), []);

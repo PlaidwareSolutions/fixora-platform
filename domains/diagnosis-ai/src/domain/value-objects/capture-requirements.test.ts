@@ -55,6 +55,16 @@ describe('the placeholder capture wording', () => {
     );
   });
 
+  test('declining is said as it is: the case is not sent and cannot be sent without the choice', () => {
+    expect(set.declined_notice).toMatch(/has not been sent/);
+    expect(set.declined_notice).toMatch(/cannot be sent from here without this choice/);
+  });
+
+  test('the people statement changed, so an answer to the earlier one does not count for it', () => {
+    expect(set.people_in_frame.confirmation_key).not.toBe('people_in_frame_confirmed');
+    expect(set.version).toBeGreaterThan(1);
+  });
+
   test('has both consent types and a confirmation key the answer command accepts', () => {
     expect(set.consents.map((c) => c.consent_type).sort()).toEqual([
       'audio_narration',
