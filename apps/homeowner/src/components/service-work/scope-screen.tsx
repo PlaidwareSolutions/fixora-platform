@@ -68,11 +68,8 @@ function ScopeScreen({ requestId }: { readonly requestId: string }) {
           completeHref={ROUTES.serviceComplete(requestId)}
         />
       ) : null}
-      <p>
-        <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="scope-request-link">
-          Back to your request
-        </Link>{' '}
-        · <Link href={ROUTES.support}>Contact support</Link>
+      <p className="foot-links">
+        <Link href={ROUTES.support}>Contact support</Link>
       </p>
     </>
   );
@@ -83,7 +80,14 @@ export function ServiceScopePage({ requestId }: { readonly requestId: string }) 
     <Protected>
       <h1>Scope of work</h1>
       {isUuid(requestId) ? (
-        <ScopeScreen key={requestId} requestId={requestId} />
+        <>
+          <ScopeScreen key={requestId} requestId={requestId} />
+          <p className="foot-links">
+            <Link href={ROUTES.diagnoseRequest(requestId)} data-testid="scope-request-link">
+              Back to your request
+            </Link>
+          </p>
+        </>
       ) : (
         <StateView state="not_found" />
       )}
