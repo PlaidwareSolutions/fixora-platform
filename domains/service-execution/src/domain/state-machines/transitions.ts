@@ -1,3 +1,4 @@
+import type { WorkOrder } from '../aggregates/model.js';
 import {
   EVIDENCE_PROCESSING_STATUSES,
   SCOPE_CHANGE_STATUSES,
@@ -96,6 +97,18 @@ export const STAFF_CLOSABLE_STATES = Object.freeze([
   ...IN_WORK_CLOSABLE_STATES,
   'CUSTOMER_REJECTED',
 ] as const satisfies readonly WorkOrderState[]);
+
+/**
+ * Whether work had started and was never completed (G-FUL-002-1 step 3), also when the work order is
+ * `CANCELLED` now. `NOT_KNOWN` is no: that is an old row, and nobody can end its visit any more.
+ */
+export const isStartedAndUnfinished = (
+  workOrder: Pick<WorkOrder, 'state' | 'workStart'>,
+): boolean => workOrder.workStart === 'STARTED' && !isWorkCompleted(workOrder);
+
+/** Whether the technician completed the work, whatever the homeowner did since. */
+export const isWorkCompleted = (workOrder: Pick<WorkOrder, 'state'>): boolean =>
+  ['COMPLETED', 'CUSTOMER_REVIEW', 'CLOSED'].includes(workOrder.state);
 
 const row = <State extends string, Operation extends string>(
   from: State,
