@@ -774,7 +774,8 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
         ['CONFIRMED', undefined, 'TAKE_OVER'],
         ['EN_ROUTE', undefined, 'END_VISIT_REPLACE'],
         ['ARRIVED', 'NOT_STARTED', 'END_VISIT_REPLACE'],
-        ['ARRIVED', 'STARTED', 'END_VISIT_WORK_STARTED'],
+        // the published values stay: an older client knows no step after the start, and offers none
+        ['ARRIVED', 'STARTED', 'NO_STEP_YET'],
         // finished: the assignment ends by itself in a moment, and nobody has a step
         ['ARRIVED', 'COMPLETED', 'READ_AGAIN'],
         ['ARRIVED', 'NOT_KNOWN', 'READ_AGAIN'],
@@ -795,12 +796,14 @@ describe('G-FUL-002-1: staff end a visit that nobody else can end', { timeout: 1
           trade_code: 'PLUMBING',
           visit_state: stage === 'ASSIGNED' ? null : stage,
           technician_active: false,
-          work: work ?? 'NOT_STARTED',
+          work: work === 'COMPLETED' ? 'STARTED' : (work ?? 'NOT_STARTED'),
+          work_completed: work === 'COMPLETED',
           step,
+          step_after_start: work === 'STARTED' ? 'END_VISIT_WORK_STARTED' : null,
         });
         expect(answer.not_read).toEqual([]);
         // the version and the step of the list are the ones the command accepts
-        if (step === 'END_VISIT_REPLACE' || step === 'END_VISIT_WORK_STARTED') {
+        if (step === 'END_VISIT_REPLACE' || step === 'NO_STEP_YET') {
           const started = work === 'STARTED' ? { work: 'STARTED' as const, seen: true } : {};
           await end(j, { version: stored.version, ...started });
           expect(entry(await list(known), j)).toBeUndefined();

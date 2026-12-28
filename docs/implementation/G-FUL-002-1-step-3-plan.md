@@ -24,6 +24,7 @@ Step 1 (#1034) and step 2 (the fact "work had started"). Both are needed: the co
 | D-7 | When Service Execution looks | When a visit of the request is cancelled **and** when work starts. It reads its own work order and, through the existing port, whether the assignment has ended | Only one of the two: see the race below |
 | D-8 | Once | One event of each kind for each work order, held by a durable operation key, whichever event arrives first or twice | One for each event received |
 | D-9 | Work completed in the instant of the ending | A second event, `WORK_COMPLETED_IN_ENDED_VISIT`, and its own signal: work is completed, but its assignment ended by a takeover or a cancellation. The case then shows "work completed in ended visit": the work is finished and nobody else is to be sent | The same event with a cause: its name would say the opposite |
+| D-10 | The staff list after the start | The published values of `work` and `step` stay. New fields say the new facts: `step_after_start` (`END_VISIT_WORK_STARTED` or null) and `work_completed` | New values in the two lists: the contract gate refuses them, because an older client may not know them (as FIX-OPSW-008, P-1). An older client shows started work without a step, which is safe |
 
 ## The race between the technician's commands and ending a visit
 
@@ -39,7 +40,7 @@ It is closed in another way:
 
 This is also the alert that the review of step 1 asked for. "Alert" means a case in the queue and in its count on the staff home. Nobody is paged, as for every other case (G-OPS-004-10).
 
-**One way in is not seen.** Today the API still lets the requester cancel a whole request while the visit is under way. That ends the assignment, keeps the visit as it was and publishes no event. #980 refuses it. Until #980 is on `main`, only the list of work orders with an ended assignment shows such a job.
+**One way in is not seen.** Today the API still lets the requester cancel a whole request while the visit is under way. That ends the assignment, keeps the visit as it was and publishes no event. #980 refuses it. Until #980 is on `main`, the list of work orders with an ended assignment shows such a job. A case appears as well only when the cancellation comes before the worker has read the start of the work, so staff must not count on it.
 
 **A confirmed "stop" also opens a case.** When staff close a job whose work had started and was then stopped after a rejected change, the same case appears: somebody has to look at the payment there too.
 

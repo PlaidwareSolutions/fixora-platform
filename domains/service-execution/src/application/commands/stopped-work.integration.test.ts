@@ -205,6 +205,18 @@ describe('G-FUL-002-1 step 3: work that stopped before it was completed', () => 
     expect(await noticesOf(waiting)).toEqual([]);
   });
 
+  test('started work of a request that was cancelled is announced too, whichever event comes last', async () => {
+    for (const name of BOTH) {
+      const job = await at('IN_PROGRESS');
+      endAssignment(world, job.party.assignmentId, new Date(), 'REQUEST_CANCELLED');
+      expect(await deliver(name, eventFor(name, job))).toMatchObject({ result: 'applied' });
+      expect(await noticesOf(job), name).toHaveLength(1);
+      expect(await auditOf(job), name).toMatchObject([
+        { after_summary: { assignment_end_reason: 'REQUEST_CANCELLED' } },
+      ]);
+    }
+  });
+
   test('every state after the start is announced as unfinished', async () => {
     for (const target of ['SCOPE_CHANGE_PENDING', 'CUSTOMER_REJECTED'] as const) {
       const job = await at(target);

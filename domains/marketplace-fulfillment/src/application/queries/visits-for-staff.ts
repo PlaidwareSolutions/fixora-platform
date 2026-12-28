@@ -24,9 +24,14 @@ import { LIST_LIMIT } from './queries.js';
  * still open. A source that cannot be read is named in `not_read`; the list is never silently short.
  */
 
-/** What staff can do now. `END_VISIT_WORK_STARTED`: with `work_started_seen`, REPLACE or CLOSE. */
+/**
+ * What staff can do now. The published values stay as they are, because a client may not know a new one:
+ * after the start `step` stays `NO_STEP_YET` and `step_after_start` says the step that exists since step 3.
+ */
 export type VisitStep =
-  'TAKE_OVER' | 'END_VISIT_REPLACE' | 'END_VISIT_CLOSE' | 'READ_AGAIN' | 'END_VISIT_WORK_STARTED';
+  'TAKE_OVER' | 'END_VISIT_REPLACE' | 'END_VISIT_CLOSE' | 'READ_AGAIN' | 'NO_STEP_YET';
+/** With `work_started_seen`, `REPLACE` or `CLOSE`. */
+export type StepAfterStart = 'END_VISIT_WORK_STARTED';
 
 export interface VisitForStaffDto {
   readonly service_request_id: string;
@@ -38,8 +43,11 @@ export interface VisitForStaffDto {
   readonly visit_state: AppointmentState | null;
   /** `null`: could not be read. */
   readonly technician_active: boolean | null;
-  readonly work: VisitWork;
+  /** Completed work is started work here, as it was published; `work_completed` tells them apart. */
+  readonly work: Exclude<VisitWork, 'COMPLETED'>;
+  readonly work_completed: boolean;
   readonly step: VisitStep;
+  readonly step_after_start: StepAfterStart | null;
 }
 
 export interface VisitNotCheckedDto {
@@ -74,7 +82,7 @@ export function stepOf(visitState: AppointmentState | null, work: VisitWork): Vi
   if (work === 'STOP_CONFIRMED') return 'END_VISIT_CLOSE';
   if (visitState === null || !isUnderWay({ state: visitState })) return 'TAKE_OVER';
   if (work === 'NOT_STARTED') return 'END_VISIT_REPLACE';
-  return work === 'STARTED' ? 'END_VISIT_WORK_STARTED' : 'READ_AGAIN';
+  return work === 'STARTED' ? 'NO_STEP_YET' : 'READ_AGAIN';
 }
 
 /** `read` opens a transaction; the two outside facts are read with none open (ADR-0011 P1). */
@@ -129,6 +137,7 @@ export async function listVisitsForStaff(
     const technicianActive = active === undefined ? null : active.includes(job.technicianId);
     const jobWork = workOfAssignment(work ?? null, job.assignmentId);
     if (technicianActive !== false && jobWork !== 'STOP_CONFIRMED') continue;
+    const step = stepOf(job.visitState, jobWork);
     visits.push(
       Object.freeze({
         service_request_id: job.requestId,
@@ -138,8 +147,10 @@ export async function listVisitsForStaff(
         trade_code: job.tradeCode,
         visit_state: job.visitState,
         technician_active: technicianActive,
-        work: jobWork,
-        step: stepOf(job.visitState, jobWork),
+        work: jobWork === 'COMPLETED' ? 'STARTED' : jobWork,
+        work_completed: jobWork === 'COMPLETED',
+        step,
+        step_after_start: step === 'NO_STEP_YET' ? 'END_VISIT_WORK_STARTED' : null,
       }),
     );
   }

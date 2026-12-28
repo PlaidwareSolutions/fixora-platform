@@ -58071,7 +58071,7 @@
         }
       },
       "VisitForStaffResponse": {
-        "description": "One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. END_VISIT_WORK_STARTED: the work has started; endVisitUnderWay with work_started_seen true ends the visit.",
+        "description": "One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started; step_after_start then says END_VISIT_WORK_STARTED, and endVisitUnderWay with work_started_seen true ends the visit.",
         "type": "object",
         "required": [
           "service_request_id",
@@ -58121,9 +58121,12 @@
               "NOT_STARTED",
               "STARTED",
               "STOP_CONFIRMED",
-              "COMPLETED",
               "NOT_KNOWN"
             ]
+          },
+          "work_completed": {
+            "type": "boolean",
+            "description": "true: the started work is completed. false: it is not, or it could not be read."
           },
           "step": {
             "type": "string",
@@ -58131,9 +58134,20 @@
               "TAKE_OVER",
               "END_VISIT_REPLACE",
               "END_VISIT_CLOSE",
-              "END_VISIT_WORK_STARTED",
-              "READ_AGAIN"
+              "READ_AGAIN",
+              "NO_STEP_YET"
             ]
+          },
+          "step_after_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "END_VISIT_WORK_STARTED",
+              null
+            ],
+            "description": "What staff can do when step is NO_STEP_YET because the work has started; null in every other case. A field of its own, because a client may not know a new value of step."
           }
         }
       },

@@ -404,7 +404,12 @@ describe('G-FUL-002-1: staff end a visit, with the real work order', { timeout: 
         await sql("UPDATE supply.technicians SET status = 'SUSPENDED' WHERE id = $1", [
           j.technicianId,
         ]);
-        expect(await listed(j)).toMatchObject({ work: 'STARTED', step: 'END_VISIT_WORK_STARTED' });
+        expect(await listed(j)).toMatchObject({
+          work: 'STARTED',
+          work_completed: false,
+          step: 'NO_STEP_YET',
+          step_after_start: 'END_VISIT_WORK_STARTED',
+        });
         expect(brief(await end(j, step, { seen: false }))[2], state).toBe('WORK_STARTED');
         const ended = done(await end(j, step, { seen: true }));
         expect(ended.data).toMatchObject({
