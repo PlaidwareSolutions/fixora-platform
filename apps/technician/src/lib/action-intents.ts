@@ -252,6 +252,8 @@ export function createActionIntentStore(
     readonly generateId?: IdGenerator;
     /** When the page was opened; unset, everything of another person is removed on a load. */
     readonly openedAt?: number;
+    /** The keys of the sends the page itself made or showed, shared by its stores. */
+    readonly sends?: Set<string>;
   } = {},
 ): ActionIntentStore {
   const now = options.now ?? (() => Date.now());
@@ -259,7 +261,7 @@ export function createActionIntentStore(
   const openedAt = options.openedAt ?? Number.POSITIVE_INFINITY;
   const holds = (sendKey: string): boolean | undefined =>
     storageHolds(storage, ACTION_INTENTS_STORAGE_KEY, sendKey);
-  const memory = createSendMemory<ActionIntent>(holds);
+  const memory = createSendMemory<ActionIntent>(holds, options.sends);
   /**
    * For a screen being loaded, right after the server named the person. Of what is not theirs, deleted
    * is: what was on the device before this page was opened (another person, no owner, malformed), and

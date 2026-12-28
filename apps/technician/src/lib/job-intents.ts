@@ -180,6 +180,8 @@ export function createJobIntentStore<Action extends string, Body>(
     readonly generateId?: IdGenerator;
     /** When the page was opened; unset, everything of another person is removed on a load. */
     readonly openedAt?: number;
+    /** The keys of the sends the page itself made or showed, shared by its stores. */
+    readonly sends?: Set<string>;
   } = {},
 ): JobIntentStore<Action, Body> {
   type Intent = JobIntent<Action, Body>;
@@ -188,7 +190,7 @@ export function createJobIntentStore<Action extends string, Body>(
   const openedAt = options.openedAt ?? Number.POSITIVE_INFINITY;
   const holds = (sendKey: string): boolean | undefined =>
     storageHolds(storage, kind.storageKey, sendKey);
-  const memory = createSendMemory<Intent>(holds);
+  const memory = createSendMemory<Intent>(holds, options.sends);
   /**
    * For a screen being loaded, right after the server named the person. Of what is not theirs, deleted
    * is: what was on the device before this page was opened (another person, no owner, malformed), and

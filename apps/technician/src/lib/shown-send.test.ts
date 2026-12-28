@@ -42,8 +42,18 @@ const options = {
 const B = 'user-b';
 /** The three stores as one tab sees them, for whoever is signed in there. */
 const SHARED = {
-  offers: (storage: ReturnType<typeof device>, now: () => number, openedAt: number) => {
-    const store = createIntentStore(storage, { ...options, now, openedAt });
+  offers: (
+    storage: ReturnType<typeof device>,
+    now: () => number,
+    openedAt: number,
+    sends?: Set<string>,
+  ) => {
+    const store = createIntentStore(storage, {
+      ...options,
+      now,
+      openedAt,
+      ...(sends && { sends }),
+    });
     return {
       begin: (who: string) => store.begin('offer-1', who, 'accept')?.idempotencyKey,
       load: (who: string) => store.get('offer-1', who)?.idempotencyKey,
@@ -53,8 +63,18 @@ const SHARED = {
       },
     };
   },
-  visits: (storage: ReturnType<typeof device>, now: () => number, openedAt: number) => {
-    const store = createActionIntentStore(storage, { ...options, now, openedAt });
+  visits: (
+    storage: ReturnType<typeof device>,
+    now: () => number,
+    openedAt: number,
+    sends?: Set<string>,
+  ) => {
+    const store = createActionIntentStore(storage, {
+      ...options,
+      now,
+      openedAt,
+      ...(sends && { sends }),
+    });
     return {
       begin: (who: string) => {
         const begun = store.begin('visit-1', who, 'cancel', {});
@@ -67,8 +87,18 @@ const SHARED = {
       },
     };
   },
-  jobs: (storage: ReturnType<typeof device>, now: () => number, openedAt: number) => {
-    const store = createFindingIntentStore(storage, { ...options, now, openedAt });
+  jobs: (
+    storage: ReturnType<typeof device>,
+    now: () => number,
+    openedAt: number,
+    sends?: Set<string>,
+  ) => {
+    const store = createFindingIntentStore(storage, {
+      ...options,
+      now,
+      openedAt,
+      ...(sends && { sends }),
+    });
     return {
       begin: (who: string) => {
         const begun = store.begin(REQUEST, who, WORK_ORDER, 'record', BODY);
@@ -136,6 +166,15 @@ describe.each(Object.entries(SHARED))('two people, two tabs of one device: %s', 
     expect(page.load(B)).toBeUndefined();
     expect(open(storage, now, 100).press(A)).toBeUndefined();
     expect(page.begin(B)).not.toBe(key);
+  });
+
+  it('another person signs in on the same page, and another screen of it is loaded: the same', () => {
+    const storage = device();
+    clock = 200;
+    const sends = new Set<string>();
+    open(storage, now, 100, sends).begin(A);
+    expect(open(storage, now, 100, sends).load(B)).toBeUndefined();
+    expect(open(storage, now, 100).press(A)).toBeUndefined();
   });
 
   it('a send the device took, and could not be read back at once, is on the device all the same', () => {

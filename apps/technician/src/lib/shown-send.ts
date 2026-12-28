@@ -16,12 +16,19 @@ interface Send {
   readonly idempotencyKey: string;
 }
 
-/** When this page was opened (epoch milliseconds, device clock), for the stores of this device. */
-export function thisPage(): { readonly openedAt: number } {
-  return {
-    openedAt: typeof performance === 'undefined' ? Date.now() : performance.timeOrigin,
-  };
+/** What the stores of this device know about the page they are on, whichever screen made them. */
+export interface PageFacts {
+  /** When the page was opened (epoch milliseconds, device clock). */
+  readonly openedAt: number;
+  /** The keys of the sends the page itself made or showed. */
+  readonly sends: Set<string>;
 }
+
+const page: PageFacts = Object.freeze({
+  openedAt: typeof performance === 'undefined' ? Date.now() : performance.timeOrigin,
+  sends: new Set<string>(),
+});
+export const thisPage = (): PageFacts => page;
 
 /** The stored send, only when it is the one shown (or begun); otherwise nothing is sent or removed. */
 export function stillStored<T extends Send>(
@@ -67,14 +74,17 @@ export interface SendMemory<T extends Send> {
 
 export function createSendMemory<T extends Send>(
   holds: (sendKey: string) => boolean | undefined,
+  sends: Set<string> = new Set<string>(),
 ): SendMemory<T> {
   const copies = new Map<string, { readonly send: T; readonly stored: boolean }>();
   return Object.freeze({
     keep(subject: string, send: T, written: boolean) {
+      sends.add(send.idempotencyKey);
       // accepted, and then not readable for a moment: it is on the device all the same
       copies.set(subject, { send, stored: holds(send.idempotencyKey) ?? written });
     },
     note(subject: string, send: T) {
+      sends.add(send.idempotencyKey);
       // a send the device never kept lives only here: it is not replaced
       if (copies.get(subject)?.stored !== false) copies.set(subject, { send, stored: true });
     },
@@ -99,7 +109,7 @@ export function createSendMemory<T extends Send>(
       copies.delete(subject);
     },
     knows(sendKey: string) {
-      return [...copies.values()].some((copy) => copy.send.idempotencyKey === sendKey);
+      return sends.has(sendKey);
     },
     deleteWhere(unwanted: (send: T) => boolean) {
       for (const [subject, copy] of copies) if (unwanted(copy.send)) copies.delete(subject);
