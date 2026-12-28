@@ -61,6 +61,8 @@ describe('a charge that may have been made after all (G-COM-005-12)', () => {
     // an open request keeps its ordinary question
     ['open, not read', charge({}), 'nothing'],
     ['open, shown as charged', charge({ provider_read: read('SUCCEEDED') }), 'charge confirm'],
+    ['open, its hold shown as gone', charge({ provider_read: read('DECLINED') }), 'charge confirm'],
+    ['open, nothing shown', charge({ provider_read: read('NOTHING') }), 'nothing'],
     [
       'open with an answer on record',
       charge({ provider_answer: answer('CONFIRMED', 30000), provider_read: read('SUCCEEDED') }),
@@ -72,7 +74,8 @@ describe('a charge that may have been made after all (G-COM-005-12)', () => {
 
   it.each([
     ['SUCCEEDED', 'charge check confirm'],
-    ['DECLINED', 'charge check'],
+    // the hold is gone, so nothing can be charged any more (G-COM-005-14)
+    ['DECLINED', 'charge check confirm'],
     ['NOTHING', 'charge check'],
   ] as const)('a read that shows %s', (found, expected) => {
     expect(

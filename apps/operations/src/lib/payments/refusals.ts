@@ -311,7 +311,7 @@ const BY_DETAIL: Readonly<
       CHARGE_REPORTED: entry(
         'refetch',
         'The provider reported that this charge was made',
-        `The card may already have been charged, so the charge cannot be tried again. ${STAYS_WITH_STAFF}`,
+        `The card may already have been charged, by this request or for an earlier payment of the same job, so it is not charged again. ${STAYS_WITH_STAFF}`,
       ),
       REFUND_REPORTED_PAID: entry(
         'refetch',
@@ -331,7 +331,7 @@ const BY_DETAIL: Readonly<
       HOLD_LAPSED: entry(
         'refetch',
         'The hold on the card is too old to charge',
-        `The provider keeps a hold for a limited time only, and trying again cannot bring it back. Tell the commerce lead that this payment needs another way. ${NOTHING}`,
+        `The provider keeps a hold for a limited time only, and trying again cannot bring it back. If the page offers to check the charge with the provider, do that: when the hold is shown as gone, confirm it, and the customer can enter a card again. If no charge was ever sent, closing the last open item ends the payment in the same way. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       EARLIER_HOLDS_NEED_REVIEW: entry(
         'refetch',
@@ -457,7 +457,7 @@ const BY_DETAIL: Readonly<
       REQUEST_STUCK: entry(
         'refetch',
         'The payment behind this item is stuck',
-        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider rejected can be tried again, which closes it too. An item can also stay because the provider reported a charge that Fixora did not ask for, even when the payment has ended. In every other case tell the commerce lead. ${NOTHING}`,
+        `This item cannot be closed until the payment has moved: it is what shows that the payment still needs somebody. If the payment’s page offers to check the request with the provider, do that first: confirming what it shows closes the item. A charge the provider declined or rejected can be tried again, which closes it too. If the charge was never sent, the item can be closed once the hold is older than 7 days, and that ends the payment. An item can also stay because the provider reported a charge that Fixora did not ask for, even when the payment has ended. In every other case tell the commerce lead. ${NOTHING}`,
       ),
       AMOUNT_DIFFERS: entry(
         'refetch',
@@ -507,7 +507,7 @@ const BY_DETAIL: Readonly<
       CHARGE_REPORTED: entry(
         'refetch',
         'The provider reported that this hold was charged',
-        `The customer may have paid with a hold of another amount than Fixora asked for. So this payment cannot be ended here, and the customer cannot enter a card again for this job. Look at the charge at the provider, then tell the commerce lead. ${NOTHING}`,
+        `The customer may have paid already, perhaps with a hold of another amount than Fixora asked for. So this payment cannot be ended here, and the customer cannot enter a card again for this job. Look at the charge at the provider, then tell the commerce lead. ${NOTHING}`,
       ),
     }),
   },

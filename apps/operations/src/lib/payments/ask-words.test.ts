@@ -34,7 +34,7 @@ describe('what asking about an open request does', () => {
   });
 
   it.each(['CapturePayment', 'RefundPayment', 'AdjustAuthorization'] as const)(
-    '%s sent again: promises no protection after 24 hours, and says to look at the provider first',
+    '%s sent again: says for how long, and that nothing is sent after that (G-COM-005-25)',
     (command) => {
       const { statement } = askInWords(
         intent({
@@ -44,9 +44,8 @@ describe('what asking about an open request does', () => {
         () => 'yesterday',
       );
       expect(statement).not.toContain('so it is not carried out twice');
-      expect(statement).toContain('for 24 hours after the first try');
-      expect(statement).toContain('Fixora does not stop a later one');
-      expect(statement).toContain('look at the provider first');
+      expect(statement).toContain('only within 23 hours of the first try');
+      expect(statement).toContain('nothing is sent: the request is closed');
     },
   );
 });
