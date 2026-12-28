@@ -1153,7 +1153,7 @@
       "post": {
         "operationId": "resolveReconciliationItem",
         "summary": "Resolve a reconciliation item (staff)",
-        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge sent more than once and then declined or rejected, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
+        "description": "ResolveReconciliationItem (FIX-COM-002 Part 2, P2-D3; G-COM-004-8; OD-W6-08 option A, OD-W6-25 option A): a named staff member closes one open reconciliation item of the payment once nothing is left to settle through reconcilePayment: an item whose provider call is already resolved, or an item about a call already applied. It moves no money and no payment state; the item becomes RESOLVED by the caller and the reason is audited. An item whose call is still open is refused (COMMERCE_RECONCILIATION_NOT_APPLICABLE, reason INTENT_OPEN), except an item about a customer record whose request the provider never took: once it can no longer be repeated (23 hours after the first try, or at once when the provider refused it), closing it ends that request (G-COM-002-9). Refused too is an item already resolved (RESOLVED) and an item about the last release of a payout that is still RELEASE_PENDING (PAYOUT_STUCK). The last open item about a hold or charge is refused while the payment still waits for it (REQUEST_STUCK: made for another amount than asked, a charge the provider rejected, a charge that was sent and that nothing proves took no money, a hold whose request id carried another request or whose answer and report disagree, a charge that was reported and not recorded). An item that shows another captured amount is refused while no payout is set up (AMOUNT_DIFFERS; settled by checkCaptureAgain). expected_version is the item version. Staff, two factors, a sign-in within 15 minutes; never the payer and never a member of the payee company. Permission payment.reconcile.",
         "security": [
           {
             "bearerAuth": []
@@ -2899,7 +2899,7 @@
       "post": {
         "operationId": "startPayoutAgain",
         "summary": "Start a refused or withheld payout again (staff)",
-        "description": "StartPayoutAgain (G-COM-005-9, rules C and D of 2026-12-24; test money only; nothing starts a payout again on its own). For a payout still RELEASE_PENDING whose last release request the payout provider clearly refused, once the cause is fixed (say what was fixed in the reason), or that Fixora withheld and never sent. The payout keeps its state. A new release request under a new operation id is recorded before the provider is asked after the commit; the replaced request keeps its record and its open item is closed under this person. COMMERCE_PRECONDITION_NOT_MET names why not: EARLIER_ANSWER_IN_CONFLICT (two answers about an earlier request wait for a person), EARLIER_REQUEST_UNDECIDED (an earlier request is open, was sent more than once, has no clear outcome, or a provider report speaks against what it proved, also once the alert about that report is closed), SECOND_PERSON_NEEDED (this person closed such a conflict, or an item about a dispute of the payment). Everything a release checks is checked again (COMMERCE_PAYOUT_NOT_ELIGIBLE), here and just before the send. Refused to the payer and to a member of the payee company, and while no payout provider is composed (COMMERCE_PROVIDER_NOT_CONFIGURED). Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
+        "description": "StartPayoutAgain (G-COM-005-9, rules C and D of 2026-12-24; test money only; nothing starts a payout again on its own). For a payout still RELEASE_PENDING whose last release request the payout provider clearly refused, once the cause is fixed (say what was fixed in the reason), or that Fixora withheld and never sent. The payout keeps its state. A new release request under a new operation id is recorded before the provider is asked after the commit; the replaced request keeps its record and its open item is closed under this person. COMMERCE_PRECONDITION_NOT_MET names why not: EARLIER_ANSWER_IN_CONFLICT (two answers about an earlier request wait for a person), EARLIER_REQUEST_UNDECIDED (an earlier request is open, never answered, was sent more than once without an answer to every attempt and a reported failure, has no clear outcome, or a provider report speaks against what it proved, also once the alert about that report is closed), SECOND_PERSON_NEEDED (this person closed such a conflict, or an item about a dispute of the payment). Everything a release checks is checked again (COMMERCE_PAYOUT_NOT_ELIGIBLE), here and just before the send. Refused to the payer and to a member of the payee company, and while no payout provider is composed (COMMERCE_PROVIDER_NOT_CONFIGURED). Staff, two factors, a sign-in within 15 minutes. Permission payout.release.",
         "security": [
           {
             "bearerAuth": []
@@ -30146,6 +30146,199 @@
           "IDEMPOTENCY_REQUEST_IN_PROGRESS",
           "INTERNAL_UNEXPECTED",
           "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/service-requests/{requestId}/end-visit": {
+      "post": {
+        "operationId": "endVisitUnderWay",
+        "summary": "End a visit that only staff can end",
+        "description": "EndVisitUnderWay (G-FUL-002-1 step 1): staff end the visit of an ASSIGNED or SCHEDULED request under the version they read. next_step REPLACE: the visit is EN_ROUTE or ARRIVED and the work has not started; the visit is cancelled, the assignment ends STAFF_TAKEOVER, the open offers are withdrawn and the request is back in MANUAL_DISPATCH for assignTechnician. next_step CLOSE: staff confirmed the stop after a rejected change, so the work order is over and its visit is not; the visit is cancelled, the assignment ends REQUEST_CANCELLED and the request is CANCELLED. Every other case is 409 FULFILLMENT_PRECONDITION_NOT_MET and writes nothing: VISIT_NOT_UNDER_WAY, WORK_STARTED, STOP_CONFIRMED, STOP_NOT_CONFIRMED. A person who is not independent of the job (its requester, an owner or member of the household, its technician, or anybody of the company of that technician) is 403 FULFILLMENT_ACTOR_NOT_PERMITTED. When the independence or the state of the work cannot be read the answer is 503 FULFILLMENT_PORT_UNAVAILABLE, except for REPLACE with reason_code SAFETY_CONCERN: the visit ends, not_checked names what was not checked, and listVisitsForStaff lists it for a second person. No payment, hold, fee or work order is changed. Permission dispatch.assign; a staff power action (a sign-in within 15 minutes). The reason_code is one of the takeover list (founder round 34 item 4), any other code is refused 400 FULFILLMENT_REQUEST_INVALID.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "description": "The request id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "The client key of this mutation (FIX-API-003): a retry with the same key and body within 30 days (FD-14 statement 8) replays the stored result; another body is refused 409; after 30 days the key is forgotten and a retry is a new request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndVisitUnderWayRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request as it now is, the assignment that ended, the visits that were cancelled and the checks that were passed over.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EndVisitUnderWayResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_BODY_INVALID_JSON",
+          "API_BODY_TOO_LARGE",
+          "API_REQUEST_TIMEOUT",
+          "API_UNSUPPORTED_MEDIA_TYPE",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_RECENT_SIGN_IN_REQUIRED",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "EXPECTED_VERSION_INVALID",
+          "EXPECTED_VERSION_REQUIRED",
+          "FULFILLMENT_ACTOR_NOT_PERMITTED",
+          "FULFILLMENT_IDEMPOTENCY_MISMATCH",
+          "FULFILLMENT_INVALID_STATE_TRANSITION",
+          "FULFILLMENT_OPEN_OFFER_EXISTS",
+          "FULFILLMENT_PORT_UNAVAILABLE",
+          "FULFILLMENT_PRECONDITION_NOT_MET",
+          "FULFILLMENT_REQUEST_INVALID",
+          "FULFILLMENT_SERVICE_REQUEST_NOT_FOUND",
+          "FULFILLMENT_WRITE_CONFLICT",
+          "FULFILLMENT_WRITE_REJECTED",
+          "IDEMPOTENCY_KEY_INVALID",
+          "IDEMPOTENCY_KEY_REQUIRED",
+          "IDEMPOTENCY_KEY_REUSED",
+          "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+          "INTERNAL_UNEXPECTED",
+          "VERSION_CONFLICT"
+        ]
+      }
+    },
+    "/api/v1/manage/visits-for-staff": {
+      "get": {
+        "operationId": "listVisitsForStaff",
+        "summary": "Jobs that only staff can move on",
+        "description": "ListVisitsForStaff (G-FUL-002-1 step 1): the ASSIGNED and SCHEDULED requests whose technician is not active (suspended or deactivated), and those whose stop was confirmed while their visit is still open, the longest waiting first, each with the step staff can take; and the visits that were ended for safety before every check could be made. Read from the owning domains at each call; what could not be read is named in not_read. No address, name, contact, requester, property or case. Staff only. Permission dispatch.exception.read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The jobs, and the endings for a second person.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/VisitsForStaffResponse"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ResponseMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "x-fixora-error-codes": [
+          "API_ACTOR_NOT_REGISTERED",
+          "API_REQUEST_TIMEOUT",
+          "AUTH_AUTHORIZER_UNAVAILABLE",
+          "AUTH_CREDENTIAL_EXPIRED",
+          "AUTH_CREDENTIAL_INVALID",
+          "AUTH_FORBIDDEN",
+          "AUTH_MULTI_FACTOR_REQUIRED",
+          "AUTH_PROVIDER_UNAVAILABLE",
+          "AUTH_REQUIRED",
+          "AUTH_SESSION_TOO_OLD",
+          "DATABASE_COMMIT_UNKNOWN",
+          "DATABASE_SERIALIZATION_FAILURE",
+          "DATABASE_STATEMENT_FAILED",
+          "DATABASE_UNAVAILABLE",
+          "INTERNAL_UNEXPECTED"
         ]
       }
     },
@@ -57509,6 +57702,202 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "EndVisitUnderWayRequest": {
+        "description": "The request version the staff member read, what happens next and a closed reason code (never free text).",
+        "type": "object",
+        "required": [
+          "expected_version",
+          "next_step",
+          "reason_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "next_step": {
+            "type": "string",
+            "enum": [
+              "REPLACE",
+              "CLOSE"
+            ]
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          }
+        }
+      },
+      "EndVisitUnderWayResponse": {
+        "description": "The request as it now is, the assignment that ended, the ids of the visits that were cancelled and the checks that could not be made and were passed over for safety (empty in every other case).",
+        "type": "object",
+        "required": [
+          "request",
+          "ended_assignment",
+          "cancelled_appointment_ids",
+          "not_checked"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/ServiceRequestResponse"
+          },
+          "ended_assignment": {
+            "$ref": "#/components/schemas/StaffAssignmentResponse"
+          },
+          "cancelled_appointment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "not_checked": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "INDEPENDENCE_NOT_CHECKED",
+                "WORK_STATE_NOT_CHECKED"
+              ]
+            }
+          }
+        }
+      },
+      "VisitsForStaffResponse": {
+        "description": "The live jobs that only staff can move on, the visits that ended before every check could be made (newest first), and what could not be read.",
+        "type": "object",
+        "required": [
+          "visits",
+          "ended_not_checked",
+          "not_read"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "visits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitForStaffResponse"
+            }
+          },
+          "ended_not_checked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitNotCheckedResponse"
+            }
+          },
+          "not_read": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "TECHNICIAN_STATUS",
+                "WORK_STATE",
+                "MORE_JOBS",
+                "MORE_NOT_CHECKED"
+              ]
+            }
+          }
+        }
+      },
+      "VisitForStaffResponse": {
+        "description": "One live job: its request, its open visit (null: none), whether its technician is active (null: not readable), how far the work is and the step staff can take now. NO_STEP_YET: the work has started and no staff step exists for it yet.",
+        "type": "object",
+        "required": [
+          "service_request_id",
+          "state",
+          "state_changed_at",
+          "version",
+          "trade_code",
+          "visit_state",
+          "technician_active",
+          "work",
+          "step"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "state_changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "trade_code": {
+            "type": "string"
+          },
+          "visit_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "technician_active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "work": {
+            "type": "string",
+            "enum": [
+              "NOT_STARTED",
+              "STARTED",
+              "STOP_CONFIRMED",
+              "NOT_KNOWN"
+            ]
+          },
+          "step": {
+            "type": "string",
+            "enum": [
+              "TAKE_OVER",
+              "END_VISIT_REPLACE",
+              "END_VISIT_CLOSE",
+              "READ_AGAIN",
+              "NO_STEP_YET"
+            ]
+          }
+        }
+      },
+      "VisitNotCheckedResponse": {
+        "description": "A visit that was ended for safety without one check. ended_by_you: another person has to look at it.",
+        "type": "object",
+        "required": [
+          "service_request_id",
+          "not_checked",
+          "ended_at",
+          "ended_by_you"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service_request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "not_checked": {
+            "type": "string",
+            "enum": [
+              "INDEPENDENCE_NOT_CHECKED",
+              "WORK_STATE_NOT_CHECKED"
+            ]
+          },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ended_by_you": {
+            "type": "boolean"
           }
         }
       },

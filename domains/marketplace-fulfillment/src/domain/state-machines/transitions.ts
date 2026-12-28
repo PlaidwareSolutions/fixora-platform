@@ -16,7 +16,8 @@ import {
  * Gaps the specification leaves open are NOT filled with a guess (plan section 5): no way back from
  * `ASSIGNED`/`SCHEDULED` to matching, none out of the terminal states, no `SCHEDULED -> EN_ROUTE`
  * shortcut past `CONFIRMED`. A later requirement adds a row with its source: FIX-FUL-008 added the
- * staff takeover `ASSIGNED|SCHEDULED -> MANUAL_DISPATCH` (founder round 17, GAP-2).
+ * staff takeover `ASSIGNED|SCHEDULED -> MANUAL_DISPATCH` (founder round 17, GAP-2); G-FUL-002-1 step 1
+ * added `EN_ROUTE|ARRIVED -> CANCELLED`, for staff only (founder direction 2026-12-28, statement 4).
  */
 
 export interface Transition<State extends string, Operation extends string> {
@@ -54,6 +55,7 @@ export const APPOINTMENT_OPERATIONS = Object.freeze([
   'rescheduleAppointment',
   'cancelAppointment',
   'markNoShow',
+  'endVisitUnderWay',
 ] as const);
 export type AppointmentOperation = (typeof APPOINTMENT_OPERATIONS)[number];
 
@@ -126,6 +128,9 @@ export const APPOINTMENT_TRANSITIONS: readonly Transition<
   ...fromEach(['SCHEDULED', 'CONFIRMED'], 'rescheduleAppointment', 'RESCHEDULED'),
   ...fromEach(['UNSCHEDULED', 'SCHEDULED', 'CONFIRMED'], 'cancelAppointment', 'CANCELLED'),
   ...fromEach(['SCHEDULED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED'], 'markNoShow', 'NO_SHOW'),
+  // G-FUL-002-1 step 1: only the staff command `EndVisitUnderWay`; the homeowner and the technician
+  // still have no cancel move from here
+  ...fromEach(['EN_ROUTE', 'ARRIVED'], 'endVisitUnderWay', 'CANCELLED'),
 ]);
 
 export const ASSIGNMENT_TRANSITIONS: readonly Transition<AssignmentPhase, AssignmentOperation>[] =

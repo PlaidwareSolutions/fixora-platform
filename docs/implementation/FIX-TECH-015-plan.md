@@ -269,3 +269,25 @@ Two merges on top of `9aad1bf0` (the lead rulings, section 9.7a), then one commi
 **Limit G-TECH-015-6 (plan only, lead item):** while the device refuses writes (a full storage) and the queue's record holds both readable and unreadable entries, the unreadable ones stay at rest (never read or sent) and keep the update held at `ready_pending`, with no button, until a write succeeds or the readable work is sent or forgotten (each of which rewrites the record) or the person signs out (which clears it). Consequence: a delayed update, never lost or wrongly sent work.
 
 **Evidence of section 9.8 on the final tip** (rebuilt: 41 of 41 turbo tasks and the API E2E build): technician unit suite 81 files, 1372 passed, 1 todo; `tsc` and `eslint` clean for `technician-web` and `e2e-tests`; `prettier --check` clean; `node --test scripts/*.test.mjs` 240 of 240; `check-planning-docs.mjs` OK (193 files); `@fixora/architecture-tests` 38 files, 251 passed; `turbo run test:architecture` 39 of 39 tasks (36 tests). Browser, the WHOLE `technician` and `technician-pwa` projects (`--no-deps`, ports 5920 to 5926, `fixora_test_tech015_e2e`): 320 of 320 passed (`technician` 312, `technician-pwa` 8).
+
+### 9.9 The switch-off and the hold, amended 2026-12-28
+
+The two faults found in the homeowner app (G-HO-018-FLAKE-3 and G-HO-018-FLAKE-4) were here too.
+
+| Fault | Change | Test that fails without the change |
+| --- | --- | --- |
+| The switched-off worker cleaned up only on activation, and a request of an open page can hold the takeover back until the old worker has been idle for 30 seconds | It deletes this app's caches and removes the registration on install already; activation repeats both | `sw-script.test.ts` T-SW-11b; `tech-015-update-pwa.spec.ts` "switched off while an open page keeps asking" |
+| The page told the update controller that it is critical a moment after it was shown, so a due reload could fall in between | `PwaNotices` tells it in a layout effect, together with the page | `tech-015-update-pwa.spec.ts` "a due reload never runs on a critical page, not even in the moment that page appears" |
+
+Neither clean-up (the worker's, the page's) touches device storage: queued changes and stored sends stay (T-SW-11d, T-UP-11b, and the browser tests "the switch-off and work that was not sent").
+
+**How to switch off and on again:**
+
+- **Off:** set `SERVICE_WORKER_ENABLED` to `false` in the newest build and deploy that. **Never an older build.** On every page load `local-state.ts` removes each stored record its build does not know, so an older build would delete work that was not sent. The deployed build must know the same stored records as the one it replaces.
+- **On:** set it back to `true` and deploy. Open tabs need not be closed first. A second page load can still hang until the first page after the switch-on has finished starting. If a tab still hangs, closing every tab of the app ends it.
+
+| Fault | Change | Test that fails without the change |
+| --- | --- | --- |
+| Switched on again while a page from before the switch-off was still open, the next loads of another tab hung: the browser brought the old registration back, the old worker active and the switched-off one waiting, and looked for nothing newer. The next load went to the old worker, which was stopped under it | A page that finds a worker waiting when it registers asks for the newest build at once; it takes the switched-off one's place and waits for "Update now" like every build | `update-controller.test.ts` T-UP-15; `tech-015-update-pwa.spec.ts` "switched on again while a page from before is still open" |
+
+Rejected: a new script address for each switch-on. It works too, but somebody has to change it by hand every time.

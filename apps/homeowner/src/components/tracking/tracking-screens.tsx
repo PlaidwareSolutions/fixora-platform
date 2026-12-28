@@ -8,7 +8,6 @@ import { useServices } from '../../lib/app-context';
 import { ROUTES } from '../../lib/routes';
 import { isActive, loadServiceWork } from '../../lib/service-work/load';
 import { STARTED_MEMORY, refreshesWork, startedFor } from '../../lib/service-work/work-memory';
-import { isDefinitiveRefusal } from '../../lib/booking/refusal';
 import { createRefreshLoop } from '../../lib/booking/refresh-loop';
 import { changes, readRequest } from '../../lib/booking/request-view';
 import { useRevalidatingLoad } from '../../lib/property-dashboard/use-revalidating-load';
@@ -16,7 +15,7 @@ import { POLL } from '../../lib/status/polling';
 import { actionRefusalOf } from '../../lib/tracking/action-refusal';
 import { type AppointmentView, readAppointment } from '../../lib/tracking/appointment-view';
 import { readTechnician } from '../../lib/tracking/technician';
-import { afterCancel, afterReschedule } from '../../lib/tracking/after-action';
+import { afterAction, isStillOpen, isUnclear, statementOf } from '../../lib/tracking/after-action';
 import { useAppointmentAction } from '../../lib/tracking/use-appointment-action';
 import { RequestOutcomeView } from '../booking/booking-views';
 import { Protected } from '../protected';
@@ -32,7 +31,7 @@ import {
 
 /**
  * The appointment of one request (FIX-HO-009 D3 to D5). Everything shown is read from the server
- * again after every change: a command's answer only names the appointment to read.
+ * again after every change; a command's answer is never what the screen speaks from.
  */
 function AppointmentPanel({
   requestId,
@@ -43,7 +42,7 @@ function AppointmentPanel({
   readonly requestId: string;
   readonly appointmentId: string;
   readonly tick: number;
-  /** Read the request again after a change the server confirmed. */
+  /** Read the request again after a change was sent. */
   readonly onChanged: () => void;
 }) {
   const { api } = useServices();
@@ -61,10 +60,16 @@ function AppointmentPanel({
       },
     } as const;
   }, `appointment:${appointmentId}`);
-  const { state: action, reschedule, cancel, reset } = useAppointmentAction(appointmentId);
+  const {
+    state: action,
+    acted,
+    reschedule,
+    cancel,
+    reset,
+    forget,
+  } = useAppointmentAction(appointmentId);
   const [refocus, setRefocus] = useState(false);
   const [mode, setMode] = useState<Mode>('view');
-  const [confirmed, setConfirmed] = useState<'rescheduled' | 'cancelled' | undefined>(undefined);
   useEffect(() => {
     if (tick > 0 && action.phase !== 'sending') retry();
     // a poll tick only: the action state is read, not a trigger
@@ -89,7 +94,7 @@ function AppointmentPanel({
         stale={state.stale}
         mode="view"
         sending={false}
-        confirmed={undefined}
+        statement={undefined}
         onMode={() => undefined}
         onReschedule={() => undefined}
         onCancel={() => undefined}
@@ -97,11 +102,11 @@ function AppointmentPanel({
       />
     );
   }
-  if (action.phase === 'failed') {
-    const kind =
-      actionRefusalOf(action.outcome.failure) ??
-      (isDefinitiveRefusal(action.outcome.failure) ? 'other' : undefined);
-    if (kind === undefined) {
+  const stillOpen = acted !== undefined && isStillOpen(acted, model);
+  const unclear = action.phase === 'failed' && isUnclear(action.outcome.failure);
+  // after an unclear answer the visit read again may show that it moved on: then it speaks, not the failure
+  if (action.phase === 'failed' && (!unclear || stillOpen)) {
+    if (unclear) {
       return (
         <StateView
           state={action.outcome.state}
@@ -114,7 +119,7 @@ function AppointmentPanel({
     }
     return (
       <ActionRefusalView
-        kind={kind}
+        kind={actionRefusalOf(action.outcome.failure) ?? 'other'}
         reference={action.outcome.failure.correlationId}
         onBack={() => {
           setRefocus(true);
@@ -125,39 +130,28 @@ function AppointmentPanel({
       />
     );
   }
+  const readAgain = (result: 'answered' | 'unclear' | undefined): void => {
+    afterAction(result, { setMode, retryAppointment: retry, retryRequest: onChanged });
+  };
   return (
     <>
       <TechnicianCard rows={technician} />
       <AppointmentPanelView
         model={model}
         stale={state.stale}
-        mode={mode}
+        mode={acted === undefined || stillOpen ? mode : 'view'}
         sending={action.phase === 'sending'}
-        confirmed={confirmed}
+        statement={statementOf(acted, model)}
         onMode={(next) => {
-          setConfirmed(undefined);
+          forget();
           setMode(next);
         }}
         focusOnMount={refocus}
         onReschedule={(w) => {
-          void reschedule(w).then((replacement) => {
-            afterReschedule(replacement, {
-              setMode,
-              setConfirmed,
-              retryAppointment: retry,
-              retryRequest: onChanged,
-            });
-          });
+          void reschedule(w).then(readAgain);
         }}
         onCancel={(code) => {
-          void cancel(code).then((done) => {
-            afterCancel(done, {
-              setMode,
-              setConfirmed,
-              retryAppointment: retry,
-              retryRequest: onChanged,
-            });
-          });
+          void cancel(code).then(readAgain);
         }}
         onRetry={retry}
       />
@@ -243,6 +237,7 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
         state: '',
         outcome: 'neutral' as const,
         currentAppointmentId: undefined,
+        noAppointment: false,
       },
     } as const;
   }, `request:${requestId}`);
@@ -299,7 +294,12 @@ function RequestScreen({ requestId }: { readonly requestId: string }) {
   const appointmentId = state.data.currentAppointmentId;
   return (
     <>
-      <RequestOutcomeView outcome={state.data.outcome} stale={state.stale} onRetry={retry} />
+      <RequestOutcomeView
+        outcome={state.data.outcome}
+        noVisit={state.data.noAppointment}
+        stale={state.stale}
+        onRetry={retry}
+      />
       {isActive(state.data.outcome) ? (
         <ServiceWork requestId={requestId} tick={tick}>
           {(started) =>

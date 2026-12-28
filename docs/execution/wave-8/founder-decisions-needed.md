@@ -140,6 +140,8 @@ Carried from earlier registers and relevant here (references only, section 3): O
 
 ### OD-W8-05 FD-15 support hours, escalation roster, incident ownership, and response targets (founder values; FD-15 "Required before pilot", earliest Wave 8; carried OD-W2-05 turnaround target)
 
+**Founder direction 2026-12-28** (`docs/01-business/founder-decisions/founder-direction-2026-12-28-business-policies.md`). Safety, disputes and financial exceptions must reach a person. It names no hours, people or targets, so the FD-15 values stay open (C-19).
+
 - **Decided, founder round 23 (2026-11-27): B, age only for now.** No at-risk warning, no automatic reminder. **The FD-15 values are not decided** and are still due before the pilot.
 
 - **Question.** What are Fixora's support hours; who is on the escalation roster; who owns an incident; and what response or resolution target applies to each queue (the `SLA` entity, `SLAMonitor` job and `SLA_AT_RISK` event)?

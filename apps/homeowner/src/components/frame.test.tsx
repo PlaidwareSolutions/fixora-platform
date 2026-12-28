@@ -40,7 +40,7 @@ describe('the entry page', () => {
     const html = render(testServices(scriptedProvider()).services, <EntryPage />);
     expect(html).not.toContain('data-state=');
     expect(html).toMatch(
-      /<h2 id="how">[\s\S]*role="note"[\s\S]*Test version: do not use with real data<\/summary><p>Placeholder — not for release\.<\/p>/,
+      /<h2 id="how">[\s\S]*data-testid="not-for-release">\(Placeholder\)<\/small><\/p><\/section>/,
     );
   });
 });

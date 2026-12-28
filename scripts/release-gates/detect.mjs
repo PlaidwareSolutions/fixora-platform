@@ -21,6 +21,7 @@ export const RULES = Object.freeze({
   deferred: 'a decision marked as deferred',
   approval: 'a refusal until something is approved',
   undecided: 'a value marked as undecided',
+  'answer-count': 'safety answers counted and not read',
   policy: 'a policy whose value lives in the Production database',
   'tool-list': 'a tool that does not accept Production',
   'config-null': 'a Production setting that is null',
@@ -157,11 +158,13 @@ const SOURCE_RULES = Object.freeze([
   ['release', /\brelease\s*[!=]==?\s*(?:true|false)/g],
   [
     'placeholder',
-    /not[ _-]for[ _-]release|pending counsel|interim wording|placeholder[ _-]?(?:text|wording|purpose|governance)/gi,
+    /not[ _-]for[ _-]release|pending counsel|interim wording|\(placeholder\)|placeholder[ _-]?(?:text|wording|purpose|governance)/gi,
   ],
   // the refusal itself, where it is thrown: something has no approval yet
   ['approval', /\bAppError\(\s*[A-Z][A-Z0-9_]*_(?:NOT_APPROVED|OWNER_APPROVAL_REQUIRED)\b/g],
   ['undecided', /\bunresolved\(/g],
+  // the safety check is told how many answers there are, not what they say (G-HO-004-1)
+  ['answer-count', /\bintakeAnswerCount:\s*\w+(?:\.\w+)*\.length\b/g],
   ['deferred', /\bstatus:\s*(['"`])deferred\1/g],
 ]);
 

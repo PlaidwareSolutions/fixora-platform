@@ -2,6 +2,7 @@
 
 import {
   type ApiFailure,
+  type ApiResult,
   type ClientState,
   type DiagnosticCaseResponse,
   type EffectiveConsentResponse,
@@ -29,10 +30,10 @@ import {
   type Recording,
 } from '../../lib/capture/camera';
 import { type FailureReason, type UploadHandle, createCaptureFlow } from '../../lib/capture/flow';
-import { allowedFamily, validateAsset } from '../../lib/capture/limits';
+import { allowedFamily, countAssets, validateAsset } from '../../lib/capture/limits';
 import type { MediaState } from '../../lib/capture/media-state';
 import { previewKind } from '../../lib/capture/preview';
-import { canSubmit, currentStep, microphoneAllowed } from '../../lib/capture/steps';
+import { canSubmit, consentGranted, currentStep, microphoneAllowed } from '../../lib/capture/steps';
 import { xhrTransport } from '../../lib/capture/uploader';
 import { useServices } from '../../lib/app-context';
 import { createIntakeFlow } from '../../lib/diagnose/flow';
@@ -54,7 +55,6 @@ import {
   PeopleView,
   SentResult,
   UnavailableView,
-  WordingMarker,
   refusalText,
 } from './capture-views';
 import { CaseState } from '../diagnose/case-state';
@@ -64,8 +64,11 @@ import { type FileStage, FileWindow } from './file-preview';
 
 interface Item {
   readonly id: string;
-  blob: Blob;
-  handle: UploadHandle;
+  /** The file and its upload; let go of once the file was removed. */
+  blob: Blob | undefined;
+  handle: UploadHandle | undefined;
+  kind: keyof typeof LABEL;
+  size: number;
   state: MediaState;
   progress: number | undefined;
   reason: FailureReason | undefined;
@@ -100,13 +103,20 @@ function useOnline(): boolean {
 }
 
 /** What the window of a file may say and offer: only a confirmed upload counts as received (D7). */
-function stageOf(state: MediaState, sending: boolean): FileStage {
+function stageOf(
+  { state, reason }: { readonly state: MediaState; readonly reason: FailureReason | undefined },
+  sending: boolean,
+): FileStage {
   if (state === 'UPLOADED') return 'received';
-  if (state === 'FAILED') return 'failed';
+  if (state === 'FAILED') return reason === 'unconfirmed' ? 'unconfirmed' : 'failed';
   return state === 'SELECTED_OR_CAPTURED' && !sending ? 'device' : 'sending';
 }
 
 const LABEL = { photo: 'Photo', video: 'Video', audio: 'Narration' } as const;
+
+/** What is left to know after a withdrawal that did not get through; the files are already gone. */
+const NOT_WITHDRAWN =
+  'We could not confirm that your consent was withdrawn. You can withdraw it again below. Files that Fixora had not received were removed from this page.';
 
 const sizeText = (bytes: number): string =>
   bytes >= 1_000_000
@@ -288,18 +298,17 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     return undefined;
   }, [flow, caseId, alive]);
 
-  /** Reads the consents again; answers the failure when the read did not work. */
-  const refreshConsents = useCallback(async (): Promise<ApiFailure | undefined> => {
+  /** Reads the consents again; no answer when the screen is gone. */
+  const refreshConsents = useCallback(async (): Promise<
+    ApiResult<EffectiveConsentResponse> | undefined
+  > => {
     const fresh = await session.withRenewal(
       () => api.call('getEffectiveConsent', {}),
       (answer) => !answer.ok && answer.failure.kind === 'api' && answer.failure.status === 401,
     );
     if (!alive()) return undefined;
-    if (fresh.ok) {
-      setLatestConsents(fresh.data.consents);
-      return undefined;
-    }
-    return fresh.failure;
+    if (fresh.ok) setLatestConsents(fresh.data.consents);
+    return fresh;
   }, [api, session, alive]);
 
   if (
@@ -375,8 +384,9 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   const grant = async (narration: boolean): Promise<void> => {
     await guard.current.run(async () => {
       setBusy(true);
-      const media = await flow.grantConsent('media_capture');
-      const audio = media.ok && narration ? await flow.grantConsent('audio_narration') : media;
+      const media = await flow.grantConsent('media_capture', requirements);
+      const audio =
+        media.ok && narration ? await flow.grantConsent('audio_narration', requirements) : media;
       if (!alive()) return;
       setBusy(false);
       if (!media.ok) {
@@ -446,7 +456,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
 
   const upload = async (item: Item): Promise<boolean> => {
     patch(item.id, { reason: undefined, retryable: false, progress: 0 });
-    const run = item.handle.run();
+    const run = item.handle?.run();
+    if (run === undefined) return false;
     item.work = run;
     const result = await run;
     if (!alive()) return false;
@@ -464,7 +475,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       return true;
     }
     patch(item.id, {
-      state: item.handle.state,
+      state: item.handle?.state ?? 'FAILED',
       reason: result.reason,
       retryable: result.retryable,
     });
@@ -483,6 +494,13 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     const removed = itemsRef.current.filter((item) => item.state === 'REMOVED');
     await Promise.allSettled(removed.map((item) => item.work ?? Promise.resolve()));
     if (!alive() || removed.some((item) => item.state !== 'REMOVED')) return false;
+    // a removal without a clear answer is asked again: an unfinished slot would stop the send
+    const stop = await flow.freeLeftovers(caseId);
+    if (!alive()) return false;
+    if (stop !== undefined) {
+      await heed(stop);
+      return false;
+    }
     for (;;) {
       if (blocked.current) return false;
       const next = itemsRef.current.find((item) => item.state === 'SELECTED_OR_CAPTURED');
@@ -520,13 +538,28 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     if (!verdict.ok) return refusalText(verdict.reason);
     // a new handle, and a new local name for its keys: the file before it was never sent
     itemCounter.current += 1;
-    patch(id, { blob, handle: handleFor(id, blob, verdict.contentType) });
+    patch(id, {
+      blob,
+      handle: handleFor(id, blob, verdict.contentType),
+      kind: previewKind(blob.type),
+      size: blob.size,
+    });
     return undefined;
   };
 
-  const existingCount = (): number =>
-    current.media.filter((asset) => asset.processing_status !== 'REJECTED').length +
-    itemsRef.current.filter((item) => item.state !== 'UPLOADED' && item.state !== 'REMOVED').length;
+  /** What the case holds and what is still here; a file the case may already hold counts once. */
+  const existingCount = (): number => {
+    const others = new Set(orphanIds);
+    const files: { assetId?: string | undefined; placeUnknown?: boolean | undefined }[] = [];
+    for (const { state, handle, removedAsset } of itemsRef.current) {
+      if (state === 'REMOVED') {
+        if (removedAsset !== undefined) others.add(removedAsset);
+      } else if (state !== 'UPLOADED') {
+        files.push({ assetId: handle?.assetId, placeUnknown: handle?.placeUnknown });
+      }
+    }
+    return countAssets(current.media, files, others, flow.unnamedLeftovers(caseId));
+  };
 
   const addBlob = (blob: Blob): void => {
     // nothing is taken in once consent is withdrawn, nor when the capture step is not the one shown
@@ -543,6 +576,8 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       id,
       blob,
       handle,
+      kind: previewKind(blob.type),
+      size: blob.size,
       state: 'SELECTED_OR_CAPTURED',
       progress: undefined,
       reason: undefined,
@@ -607,6 +642,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       type,
       maxSeconds: limits.max_duration_seconds,
       onDone: (blob) => {
+        recordingRef.current = undefined; // it holds the recording as well
         if (!alive()) return;
         closeCamera();
         addBlob(blob);
@@ -644,6 +680,7 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       type,
       maxSeconds: limits.max_duration_seconds,
       onDone: (blob) => {
+        narrationRecording.current = undefined;
         stopStream(narrationStream.current);
         narrationStream.current = undefined;
         if (!alive()) return;
@@ -750,6 +787,25 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     });
   };
 
+  /**
+   * Lets go of a removed file, so its picture does not stay in the memory of the page (D12). Only
+   * the server's name for it stays: a send must still find out that the removal came too late.
+   */
+  const forget = async (item: Item): Promise<void> => {
+    await item.work;
+    if (item.state !== 'REMOVED') return;
+    item.blob = undefined;
+    item.handle = undefined;
+    // React keeps what the last drawing was given; one more drawing lets go of the picture there too
+    if (alive()) setItems([...itemsRef.current]);
+  };
+
+  /** Frees what a removed file held on the server; a safety stop met on the way is still shown. */
+  const free = async (item: Item): Promise<void> => {
+    const stop = await item.handle?.discard();
+    if (stop !== undefined && alive()) await heed(stop);
+  };
+
   const withdraw = async (): Promise<void> => {
     await guard.current.run(async () => {
       // stop what is in flight first: a recording, a narration, every upload not yet stored (M-2)
@@ -765,25 +821,45 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       );
       for (const item of stopped) {
         // they stay known as removed, so one that arrived all the same is shown before a later send
-        item.removedAsset = item.handle.assetId;
-        item.handle.cancel();
+        item.removedAsset = item.handle?.assetId;
+        item.handle?.cancel();
         patch(item.id, { state: 'REMOVED' });
       }
-      await Promise.all(stopped.map((item) => item.handle.discard()));
-      const outcome = await flow.withdrawConsent('media_capture');
+      // the withdrawal goes out first and waits for nothing: not for a slow upload to end, nor for
+      // what the stopped files held, which is freed next to it
+      const withdrawal = flow.withdrawConsent('media_capture');
+      for (const item of stopped) {
+        // one never sent has nothing to free
+        if (item.work !== undefined) item.work = Promise.allSettled([item.work, free(item)]);
+        void forget(item);
+      }
+      const outcome = await withdrawal;
       if (!alive()) return;
-      if (!outcome.ok) {
+      // read again in either case: a withdrawal without a clear answer may have worked
+      const fresh = await refreshConsents();
+      if (!alive()) return;
+      // what the server holds now has the last word, also over an answer that said it worked
+      const withdrawn =
+        fresh?.ok === true ? !consentGranted(fresh.data.consents, 'media_capture') : outcome.ok;
+      if (!withdrawn) {
         blocked.current = false;
-        fail(outcome.state, outcome.failure, () => {
-          setProblem(undefined);
-        });
+        setNotes((previous) => [
+          ...previous.filter((text) => text !== NOT_WITHDRAWN),
+          NOT_WITHDRAWN,
+        ]);
+        if (!outcome.ok) {
+          fail(outcome.state, outcome.failure, () => {
+            setProblem(undefined);
+            void refreshConsents();
+          });
+        }
         return;
       }
-      // the withdrawal worked and unfinished files are already discarded; if the consents cannot be
-      // read again the person sees a retryable state, not a page that silently ignores files
-      const unread = await refreshConsents();
-      if (unread !== undefined) {
-        fail('unavailable', unread, () => {
+      setNotes([]);
+      // if the consents cannot be read again the person sees a retryable state, not a page that
+      // silently ignores files
+      if (fresh?.ok === false) {
+        fail('unavailable', fresh.failure, () => {
           setProblem(undefined);
           void refreshConsents();
         });
@@ -795,19 +871,23 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
     const item = items.find((entry) => entry.id === id);
     if (item === undefined) return;
     // a file still being sent is stopped, then freed on the server
-    item.removedAsset = item.handle.assetId;
-    item.handle.cancel();
-    item.work = Promise.allSettled([item.work, item.handle.discard()]);
+    item.removedAsset = item.handle?.assetId;
+    item.handle?.cancel();
+    // one never sent has nothing to stop or to free
+    if (item.work !== undefined) {
+      item.work = Promise.allSettled([item.work, free(item)]);
+    }
     patch(id, { state: 'REMOVED' });
+    void forget(item);
   };
 
   const live = items.filter((item) => item.state !== 'REMOVED');
   const shown = live.find((item) => item.id === opened);
   const views: ItemView[] = live.map((item, index) => ({
     id: item.id,
-    blob: item.blob,
-    label: `${LABEL[previewKind(item.blob.type)]} ${String(index + 1)}`,
-    sizeText: sizeText(item.blob.size),
+    ...(item.blob === undefined ? {} : { blob: item.blob }),
+    label: `${LABEL[item.kind]} ${String(index + 1)}`,
+    sizeText: sizeText(item.size),
     state: item.state,
     progress: item.progress,
     reason: item.reason,
@@ -830,7 +910,6 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
       submitted: false,
     });
 
-  const wording = <WordingMarker status={requirements.release_status} />;
   const notice = (
     <section className="card form-page" data-testid="safety-notice" data-outcome={safety.outcome}>
       <h2>Please read this</h2>
@@ -839,30 +918,21 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   );
 
   if (step === 'unavailable' || limits === null) {
-    return (
-      <>
-        {wording}
-        <UnavailableView />
-      </>
-    );
+    return <UnavailableView />;
   }
   if (declined && step === 'consent') {
     return (
-      <>
-        {wording}
-        <DeclinedView
-          notice={requirements.declined_notice}
-          onChange={() => {
-            setDeclined(false);
-          }}
-        />
-      </>
+      <DeclinedView
+        notice={requirements.declined_notice}
+        onChange={() => {
+          setDeclined(false);
+        }}
+      />
     );
   }
   if (step === 'consent') {
     return (
       <>
-        {wording}
         {notice}
         <ConsentView
           requirements={requirements}
@@ -880,7 +950,6 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   if (step === 'people') {
     return (
       <>
-        {wording}
         {notice}
         <PeopleView
           text={requirements.people_in_frame.text}
@@ -894,7 +963,6 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
   }
   return (
     <>
-      {wording}
       {notice}
       <CaptureView
         requirements={requirements}
@@ -951,12 +1019,12 @@ function CaptureScreen({ caseId }: { readonly caseId: string }) {
           void withdraw();
         }}
       />
-      {shown === undefined ? null : (
+      {shown?.blob === undefined ? null : (
         <FileWindow
           key={shown.id}
           blob={shown.blob}
           label={views.find((entry) => entry.id === shown.id)?.label ?? 'Your file'}
-          stage={stageOf(shown.state, sending)}
+          stage={stageOf(shown, sending)}
           accept={limits.allowed_content_types.join(',')}
           onChange={(blob) => exchange(shown.id, blob)}
           onRemove={() => {

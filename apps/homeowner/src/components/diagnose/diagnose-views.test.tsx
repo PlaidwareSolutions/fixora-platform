@@ -3,13 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import type { Question } from '../../lib/diagnose/answers';
 import { StateView, type ViewState } from '../state-view';
-import {
-  OutcomeScreen,
-  PlaceholderMarker,
-  QuestionsView,
-  SentView,
-  StartView,
-} from './diagnose-views';
+import { OutcomeScreen, QuestionsView, SentView, StartView } from './diagnose-views';
 
 const html = (node: React.ReactElement): string => renderToStaticMarkup(node);
 const noop = () => undefined;
@@ -103,13 +97,6 @@ describe('the questions view (AC-07, rendering of server-provided questions)', (
     expect(view([], { q_yn: 'yes' })).not.toMatch(
       /<input[^>]*value="no"[^>]*checked=""|<input[^>]*checked=""[^>]*value="no"/,
     );
-  });
-});
-
-describe('the placeholder marker (OD-W2-03, OD-W2-04, OD-W2-07)', () => {
-  it('shows only for a set the server marks not for release', () => {
-    expect(html(<PlaceholderMarker status="NOT_FOR_RELEASE" />)).toContain('not for release');
-    expect(html(<PlaceholderMarker status="GOVERNED" />)).toBe('');
   });
 });
 

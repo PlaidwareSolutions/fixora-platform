@@ -31,7 +31,7 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
   });
   const fx = createFixtures(world, () => app);
 
-  test('the query inventory: ten take a user or a viewer; six take none and are authorised at the route', () => {
+  test('the query inventory: eleven take a user or a viewer; six take none and are authorised at the route', () => {
     const takesNoActor = [
       'getServiceRequest',
       'getMatchCandidates',
@@ -55,6 +55,8 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
       'listMyAssignments',
       // FIX-FUL-006: the caller's own requests of one case
       'listCaseServiceRequests',
+      // G-FUL-002-1: authorised at the route; the user only tells whose endings are the reader's own
+      'listVisitsForStaff',
     ];
     expect(Object.keys(app.queries).sort()).toEqual([...takesNoActor, ...takesActor].sort());
   });
@@ -174,6 +176,25 @@ describe('FIX-FUL-005: queries by actor kind, and what a technician is shown', (
       await app.queries.listOpenDispatchExceptions(),
       await app.queries.getDispatchRequest(open.requestId),
     ]);
+    // G-FUL-002-1: the list of live jobs, here the one whose technician was suspended
+    const live = await fx.assigned();
+    const liveRequest = await world.loadRequest(live.requestId);
+    world.suspended.add(live.offeredTech.technicianId);
+    const visits = await app.queries.listVisitsForStaff({
+      userId: randomUUID(),
+      readWork: () => Promise.resolve([]),
+    });
+    world.suspended.delete(live.offeredTech.technicianId);
+    expect(visits.visits.map((visit) => visit.service_request_id)).toContain(live.requestId);
+    for (const hidden of [
+      liveRequest.requesterUserId,
+      liveRequest.propertyId,
+      liveRequest.diagnosticCaseId,
+      live.offeredTech.technicianId,
+      live.offeredTech.userId,
+    ]) {
+      expect(JSON.stringify(visits)).not.toContain(hidden);
+    }
     expect(staff).not.toContain(request.requesterUserId);
     expect(staff).not.toContain(request.propertyId);
     expect(staff).not.toContain(request.diagnosticCaseId);

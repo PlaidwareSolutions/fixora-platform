@@ -6,28 +6,17 @@ import type { FailureReason } from '../../lib/capture/flow';
 import type { Refusal } from '../../lib/capture/limits';
 import type { MediaState } from '../../lib/capture/media-state';
 import { ROUTES } from '../../lib/routes';
-import { TestMark } from '../test-mark';
 import { Thumbnail } from './file-preview';
 
 /**
  * Presentational views of capture and upload (FIX-HO-005). They hold no state beyond what the glue
  * passes and call nothing. Every consent purpose, the people-in-frame statement, the guidance
  * prompts and the declined-capture sentence is the server's (`GetCaptureRequirements`); the words
- * here are labels of controls and plain statements of what the screen is doing. A wording set the
- * server marks `NOT_FOR_RELEASE` carries a visible marker (FD-14, OD-W2-07). Nothing on these
+ * here are labels of controls and plain statements of what the screen is doing. A text that is
+ * not final yet says so itself (FD-14, OD-W2-07); nothing is added beside it. Nothing on these
  * screens says or implies that the safety answers were assessed.
  */
 type Requirements = CaptureRequirementsResponse;
-
-export function WordingMarker({ status }: { readonly status: string }) {
-  if (status !== 'NOT_FOR_RELEASE') return null;
-  return (
-    <TestMark>
-      The consent, people and guidance wording on this page is placeholder text and is not for
-      release. The real wording is decided by Fixora and its counsel.
-    </TestMark>
-  );
-}
 
 export function UnavailableView() {
   return (
@@ -196,6 +185,8 @@ const REASON_TEXT: Readonly<Record<FailureReason, string>> = {
   mismatch: 'The file that arrived was not the file that was sent. It was not kept.',
   attempts_exhausted: 'This file could not be sent after several tries.',
   cancelled: 'This file was stopped because you withdrew your consent.',
+  unconfirmed:
+    'We could not confirm whether Fixora received this file. Try again; it is not added twice.',
   unexpected: 'Something went wrong with this file.',
 };
 
@@ -222,6 +213,7 @@ function ItemRow({
   readonly onRemove: (id: string) => void;
 }) {
   const failed = item.state === 'FAILED';
+  const unconfirmed = failed && item.reason === 'unconfirmed';
   return (
     <li data-testid="asset" data-state={item.state}>
       {item.blob === undefined ? null : (
@@ -240,9 +232,9 @@ function ItemRow({
       <span
         className="chip"
         data-testid="asset-state"
-        data-tone={item.state === 'UPLOADED' ? 'good' : item.state === 'FAILED' ? 'stop' : 'wait'}
+        data-tone={item.state === 'UPLOADED' ? 'good' : failed && !unconfirmed ? 'stop' : 'wait'}
       >
-        {STATE_TEXT[item.state]}
+        {unconfirmed ? 'Not confirmed' : STATE_TEXT[item.state]}
       </span>
       {item.state === 'UPLOADING' && item.progress !== undefined ? (
         <>

@@ -16,6 +16,7 @@ import {
   SafetyCloseAction,
   SendBackAction,
   StartAction,
+  TakeOverAction,
 } from './action-forms';
 import { EvidencePanel } from './evidence-panel';
 import { holdLabels, shortRef, startedBy } from './labels';
@@ -32,7 +33,7 @@ import { PageHead, RefreshButton } from '../page-head';
 
 const WHY_READ_ONLY = {
   another_reviewer:
-    'Another reviewer started this review. Only the reviewer a review names can close or conclude it, and no operation reassigns a review.',
+    'Another reviewer started this review. Only the reviewer a review names can close or conclude it.',
   user_unknown: 'Your account could not be matched to this review, so no action is offered.',
 } as const;
 
@@ -211,7 +212,10 @@ export function WorkbenchBody({
             <p className="nothing-yet">No action is offered for this review.</p>
           ) : null}
           {offer.kind === 'read_only' ? (
-            <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
+            <>
+              <p data-testid="read-only">{WHY_READ_ONLY[offer.why]}</p>
+              {offer.why === 'another_reviewer' ? <TakeOverAction {...props} /> : null}
+            </>
           ) : null}
           {offer.kind === 'start' ? <StartAction {...props} /> : null}
           {offer.kind === 'safety_close_only' ? (

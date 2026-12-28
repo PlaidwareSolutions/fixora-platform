@@ -25,6 +25,7 @@ import {
   type PropertyContext,
   createDiagnosisApplication,
   createStaticMediaConsent,
+  createStaticPropertyAccess,
   createStaticSafetyPolicy,
   createDiagnosisBookingReader,
   createStaticTradeCatalog,
@@ -137,6 +138,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
         mediaLimits: LIMITS,
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       tradeCatalog: trades,
       objectStore: store,
@@ -1081,6 +1083,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
           },
         },
         consent,
+        propertyAccess: createStaticPropertyAccess(),
         safety,
         objectStore: store,
       });
@@ -1241,6 +1244,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
           : {}),
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       objectStore: store,
     });
@@ -1286,7 +1290,9 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
       ].sort(),
     );
     expect(placeholder.presentation.release_status).toBe('NOT_FOR_RELEASE');
-    expect(placeholder.presentation.preliminary_label).toMatch(/^PLACEHOLDER \(not for release\)/);
+    expect(placeholder.presentation.preliminary_label).toBe(
+      placeholderResultWording().preliminary_label,
+    );
     // a code with no governed text reads as the generic summary, never as the raw code
     expect(placeholder.recommendations[0]?.text).toBe(placeholderResultWording().summary_notice);
     expect(placeholder.presentation.reviewed_notice).toBe(
@@ -1411,6 +1417,7 @@ describe('FIX-DIAG-007: a case held for a person, concluded by its named reviewe
         resultWording: governedResult('GOV'),
       },
       consent,
+      propertyAccess: createStaticPropertyAccess(),
       safety,
       ...(options.noStore === true ? {} : { objectStore: options.store ?? store }),
       ...(options.released === true ? { technicianMediaReleased: true } : {}),

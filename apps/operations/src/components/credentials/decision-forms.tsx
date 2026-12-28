@@ -1,5 +1,6 @@
 'use client';
 
+import { CARRIED_OUT_BEFORE } from '@fixora/staff-shell';
 import type { ReactNode } from 'react';
 
 import { useServices } from '../../lib/app-context';
@@ -100,6 +101,8 @@ export function Decision<T>({
   onReview,
   send,
   done,
+  readBack = false,
+  replayed: saidOfReplay = CARRIED_OUT_BEFORE,
   children,
 }: {
   readonly context: DecisionContext;
@@ -115,6 +118,13 @@ export function Decision<T>({
   readonly send: () => Promise<CredentialResult<T>>;
   /** What the page says once it is done; the page reads its record again. */
   readonly done: (data: T) => string;
+  /**
+   * What the command makes can be undone by someone else (`repeatable`): a replay is not told as
+   * done, and an answer that did not arrive reads the page again.
+   */
+  readonly readBack?: boolean;
+  /** What a replay is told as, with `readBack`; never what its kept answer says. */
+  readonly replayed?: string;
   readonly children?: ReactNode;
 }) {
   const action = useAction<CredentialRefusal>(reports);
@@ -131,9 +141,14 @@ export function Decision<T>({
         context.onNotice(undefined);
         void action.run(reportAs, send, {
           onOk: (data, replayed) => {
-            context.onDone(`${done(data)}${applied(replayed)}`);
+            const said = done(data);
+            context.onDone(replayed && readBack ? saidOfReplay : `${said}${applied(replayed)}`);
           },
-          onRefusal,
+          onRefusal: (refusal) => {
+            onRefusal(refusal);
+            const unread = refusal.effect === 'keep' && refusal.earlierUnknown === true;
+            if (readBack && (refusal.effect === 'retry' || unread)) context.onRefetch();
+          },
         });
       }}
     >
@@ -335,6 +350,13 @@ export function TechnicianDecision({
   }
 }
 
+/**
+ * A check whose key was kept after a lost answer replays the first outcome, and a newer check may
+ * exist. No read returns the outcome of a check, so none is named: the page read again says what holds.
+ */
+const CHECK_RECORDED_BEFORE =
+  'This background check was already recorded, and nothing was recorded twice. A newer check may have been recorded since, so no outcome is shown here. The page is read again: go by what it shows now.';
+
 export function BackgroundCheckDecision({
   context,
   technicianId,
@@ -355,6 +377,8 @@ export function BackgroundCheckDecision({
       valid={PROVIDER_KEY_PATTERN.test(providerKey) && providerReferenceValid(reference)}
       send={() => recordBackgroundCheck(deps, scope, technicianId, providerKey, reference)}
       done={(data) => `The background check is recorded (outcome ${data.outcome_code}).`}
+      readBack
+      replayed={CHECK_RECORDED_BEFORE}
     >
       <CheckedField
         id="background-provider"

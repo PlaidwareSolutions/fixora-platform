@@ -237,3 +237,54 @@ test('a page that fails while it is drawn is reported once, by its code only', a
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your household');
 });
+
+test('a date typed key by key stays in the field, and the calendar moves only to a date that can be meant', async ({
+  page,
+  baseURL,
+}) => {
+  const person = await mintPrincipal('homeowner');
+  await createHouseholdFor(person);
+  await open(page, baseURL ?? '', '/calendar', person.token);
+  const field = page.getByLabel('Go to a date');
+  const month = page.getByTestId('calendar-month');
+  const thisYear = (await field.inputValue()).slice(0, 4);
+  const year = String(Number(thisYear) + 1);
+  // the month is the first part of the field
+  await field.click({ position: { x: 20, y: 20 } });
+  // month and day over the date that was there: a whole date of the same year
+  await page.keyboard.type('0305');
+  await expect(month).toHaveText(`March ${thisYear}`);
+  // three figures of a year are a date long ago: it stays in the field and moves nothing
+  await page.keyboard.type(year.slice(0, 3));
+  await expect(field).toHaveValue(`0${year.slice(0, 3)}-03-05`);
+  await expect(month).toHaveText(`March ${thisYear}`);
+  await page.keyboard.type(year.slice(3));
+  await expect(field).toHaveValue(`${year}-03-05`);
+  await expect(month).toHaveText(`March ${year}`);
+  // a date nobody means is not kept once the field is left
+  await field.fill('1200-01-01');
+  await field.blur();
+  await expect(field).toHaveValue(`${year}-03-05`);
+});
+
+test('every day of the calendar is wide enough to tap on every phone, in one row from 360 px', async ({
+  page,
+  baseURL,
+}) => {
+  const person = await mintPrincipal('homeowner');
+  await createHouseholdFor(person);
+  await open(page, baseURL ?? '', '/calendar', person.token);
+  const days = page.locator('.calendar-week button');
+  await expect(days).toHaveCount(7);
+  for (const width of [320, 340, 351, 352, 360, 375, 390, 412]) {
+    await page.setViewportSize({ width, height: 800 });
+    const boxes = await days.evaluateAll((all) =>
+      all.map((one) => {
+        const box = one.getBoundingClientRect();
+        return { width: box.width, top: Math.round(box.top) };
+      }),
+    );
+    expect(Math.min(...boxes.map((box) => box.width)), String(width)).toBeGreaterThanOrEqual(44);
+    expect(new Set(boxes.map((box) => box.top)).size, String(width)).toBe(width < 352 ? 2 : 1);
+  }
+});

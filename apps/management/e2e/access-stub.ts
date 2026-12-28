@@ -262,7 +262,7 @@ export class AccessStub {
     const stored = this.stored.get(key);
     if (stored !== undefined) {
       if (stored.fingerprint !== fingerprint) return err(409, 'IDEMPOTENCY_KEY_REUSED');
-      return stored.answer;
+      return { ...stored.answer, headers: { 'idempotency-replayed': 'true' } };
     }
     if (typeof body.reason !== 'string' || body.reason.trim() === '' || body.reason.length > 500) {
       return err(422, 'IDENTITY_REASON_REQUIRED');

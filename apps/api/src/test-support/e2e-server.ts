@@ -35,6 +35,7 @@ import {
 import { createMarketplaceSupplyFacade } from '@fixora/domain-marketplace-supply';
 import { createFulfillmentWorker } from '@fixora/domain-marketplace-fulfillment/application';
 import {
+  createServiceExecutionVisitWork,
   createServiceExecutionCompletedWork,
   createServiceExecutionFacade,
   createServiceExecutionWorkOrderCounts,
@@ -101,6 +102,7 @@ import { createOutbox, createOutboxDispatcher } from '@fixora/platform-outbox';
 import {
   createDiagnosisBookingReader,
   createMediaConsentAdapter,
+  createDiagnosisPropertyAccessAdapter,
   createTradeCatalogAdapter,
 } from '../composition/diagnosis.js';
 import { composeGrowthPorts } from '../composition/growth.js';
@@ -117,6 +119,7 @@ import {
   createRegionTimeZoneAdapter,
   createServiceRegionCheck,
 } from '../composition/fulfillment.js';
+import { createJobPartiesAdapter } from '../composition/end-visit.js';
 import { composeHomeIntelligence } from '../composition/home-intelligence.js';
 import { composeOrganizationConfirmation } from '../composition/organization.js';
 import { composeContractorJobReport } from '../composition/contractor-job-report.js';
@@ -524,6 +527,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     tradeCatalog: createTradeCatalogAdapter(
       createMarketplaceSupplyFacade({ database: decisionDatabase }),
     ),
+    // the production adapter: a reviewer is independent of the case (A-57)
+    propertyAccess: createDiagnosisPropertyAccessAdapter(identityFacade),
     store: storage.store,
     mediaLimits: {
       allowedContentTypes: ['video/webm', 'audio/webm', 'image/jpeg', 'image/png'],
@@ -782,6 +787,7 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
     // the decision pool; displayed to technicians and read by the booking rule. API-only wiring, not
     // a port of the shared spread
     regionTimeZones: createRegionTimeZoneAdapter(homeOnDecisionPool.queries),
+    jobParties: createJobPartiesAdapter(fulfillmentSupply, identityFacade),
     // FIX-FUL-009 review M1: the shared wiring, as both bootstraps compose it
     ...composeFulfillmentPorts({
       decisionDatabase,
@@ -1171,6 +1177,8 @@ export async function startE2eApi(): Promise<{ close(): Promise<void> }> {
             contractorsOfUser: async (userId) =>
               (await fulfillmentSupply.techniciansOfUser(userId)).map((row) => row.contractorId),
             activeTechnicianIdsOfUser: activeTechnicianIdsOf(fulfillmentSupply),
+            workOfRequests: createServiceExecutionVisitWork({ database: decisionDatabase })
+              .workOfRequests,
             technicianBrief: composeTechnicianBrief({ diagnosis: diagnosis.application, home }),
             // FIX-DIAG-010 (D-9): the production reader, the case and its published result's trade
             diagnosisCase: (caseId, propertyId) =>

@@ -53,6 +53,8 @@ test('every row opens its real page, and signing out ends the session', async ({
     ['Passkeys', /\/account\/passkeys$/],
     ['Privacy', /\/account\/privacy$/],
     ['Maintenance', /\/maintenance$/],
+    ['Calendar', /\/calendar$/],
+    ['How Fixora works', /\/welcome$/],
     ['Support', /\/support$/],
   ] as const) {
     await page.goto('/account');

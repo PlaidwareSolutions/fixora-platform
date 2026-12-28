@@ -209,6 +209,16 @@ describe('payment refusals (D-8)', () => {
   });
 });
 
+it('an earlier request that may never be answered: staff are not told to wait or to try again (G-COM-005-26)', () => {
+  const refusal = paymentRefusalOf(
+    api('COMMERCE_PRECONDITION_NOT_MET', { precondition: 'EARLIER_REQUEST_UNDECIDED' }),
+  );
+  const { body } = paymentCopy(refusal.id);
+  expect(body).toContain('may never answer it; pressing again does not change that');
+  expect(body).toContain('tell the commerce lead');
+  expect(body).not.toMatch(/wait for|try again/i);
+});
+
 describe('a refusal about a lost record (section 4c)', () => {
   const SUBJECTS = ['customer', 'company'] as const;
   const bodyOf = (refusal: PaymentRefusal): string => paymentCopy(refusal.id).body;
@@ -364,6 +374,42 @@ describe('when a request is answered for good (D-15)', () => {
     expect(
       paymentRefusalOf({ kind, correlationId: 'corr-1' } as unknown as ApiFailure).settled,
     ).toBe(false);
+  });
+});
+
+describe('an answer to a payment step that cannot be read', () => {
+  const unread = [
+    { kind: 'malformed', status: 200, correlationId: 'corr-1' } as const,
+    api('SOMETHING_NEW', {}, 500),
+  ];
+  const noAnswer = [
+    ...unread,
+    { kind: 'timeout', correlationId: 'corr-1' } as const,
+    { kind: 'network', correlationId: 'corr-1' } as const,
+    api('DATABASE_UNAVAILABLE', {}, 503),
+  ];
+  it('is not known, never refused, and never invites a second payment; the record is read again', () => {
+    for (const failure of unread) {
+      const refusal = paymentRefusalOf(failure);
+      expect(refusal).toMatchObject({ id: 'unconfirmed', effect: 'refetch', settled: false });
+    }
+    for (const failure of noAnswer) {
+      const { title, body } = refusalCopy(paymentRefusalOf(failure));
+      expect(`${title} ${body}`).not.toMatch(
+        /refused|Nothing was|applied once|try again|send(s|ing)? it again/i,
+      );
+      expect(body).toContain('do not ask for it a second time');
+      expect(body).toContain('tell the commerce lead with the reference below');
+    }
+  });
+  it('of a kept refund or payout says that it may have been made', () => {
+    for (const failure of noAnswer) {
+      for (const earlier of ['refund', 'payout'] as const) {
+        const { body } = refusalCopy({ ...paymentRefusalOf(failure), earlier });
+        expect(body).toMatch(/still has no answer: it may have been (made|sent)/);
+        expect(body).not.toContain('What you typed');
+      }
+    }
   });
 });
 

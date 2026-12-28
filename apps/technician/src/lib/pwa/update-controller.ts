@@ -281,6 +281,12 @@ export function createUpdateController(options: UpdateControllerOptions): Update
         return;
       }
       watch(registration, container);
+      // Switched on again while a page from before the switch-off is still open: the browser brings
+      // that page's registration back, the old worker still active and the switched-off one waiting
+      // to replace it, and looks for nothing newer. The next load is then handed to the old worker,
+      // which is stopped under it, and hangs. Asking for the newest build here puts it in the
+      // switched-off one's place. For an ordinary waiting build this is the check every load does
+      if (registration.waiting !== null) await check();
     },
     getSnapshot: () => snapshot,
     subscribe(listener) {

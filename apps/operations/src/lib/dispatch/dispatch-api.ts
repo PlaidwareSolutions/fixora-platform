@@ -15,6 +15,8 @@ import {
   runCommand,
 } from '@fixora/api-client';
 
+import { repeatable } from '@fixora/staff-shell';
+
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
 import type { ReviewDeps } from '../review/review-api';
@@ -130,6 +132,7 @@ export async function submitCommand<T, R extends ActionRefusal>(
     return { ok: true, data: outcome.data, replayed: outcome.replayed };
   }
   if (outcome.state === 'aborted') deps.drafts.forgetIntent(scope);
+  else deps.drafts.recordFailure(scope, outcome.failure);
   return { ok: false, refusal: refusalOf(outcome.failure) };
 }
 
@@ -139,6 +142,19 @@ const submit = <T>(
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
 ): Promise<DispatchResult<T>> => submitCommand(deps, scope, body, send, dispatchRefusalOf);
+
+/**
+ * One of the steps the server takes only from the state it needs, so a second run is refused. `about`
+ * is what it asks for beyond the request and the step, which `scope` names.
+ */
+const step = <T>(
+  deps: DispatchDeps,
+  scope: string,
+  about: unknown,
+  body: unknown,
+  send: (intent: Intent) => Promise<ApiResult<T>>,
+): Promise<DispatchResult<T>> =>
+  repeatable(deps.drafts, { scope, about }, send, (watched) => submit(deps, scope, body, watched));
 
 export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,
@@ -154,7 +170,7 @@ export function startMatching(
   requestId: string,
 ): Promise<DispatchResult<ServiceRequestCommandResponse>> {
   const body = emptyBody();
-  return submit(deps, `${scope}:start-matching`, body, (intent) =>
+  return step(deps, `${scope}:start-matching`, null, body, (intent) =>
     deps.api.call('startMatching', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -165,11 +181,16 @@ export function generateCandidates(
   requestId: string,
 ): Promise<DispatchResult<MatchingResponse>> {
   const body = emptyBody();
-  return submit(deps, `${scope}:generate-candidates`, body, (intent) =>
+  return step(deps, `${scope}:generate-candidates`, null, body, (intent) =>
     deps.api.call('generateMatchCandidates', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
 
+/**
+ * Its key is kept after a lost answer: a second run is refused while an offer is live, but it makes
+ * another where the policy allows more than one, and once the first one was declined it goes to the
+ * next technician. A replay is told as such; only a press after it is a new request.
+ */
 export function offerJob(
   deps: DispatchDeps,
   scope: string,
@@ -188,7 +209,7 @@ export function escalate(
   reasonCode: string,
 ): Promise<DispatchResult<ServiceRequestCommandResponse>> {
   const body = escalateBody(reasonCode);
-  return submit(deps, `${scope}:escalate`, body, (intent) =>
+  return step(deps, `${scope}:escalate`, null, body, (intent) =>
     deps.api.call('escalateManualDispatch', { params: { requestId }, body, ...keyed(intent) }),
   );
 }
@@ -200,7 +221,7 @@ export function assignTechnician(
   technicianId: string,
 ): Promise<DispatchResult<AssignTechnicianResponse>> {
   const body = assignBody(technicianId);
-  return submit(deps, `${scope}:assign`, body, (intent) =>
+  return step(deps, `${scope}:assign`, technicianId, body, (intent) =>
     deps.api.call('assignTechnician', { params: { requestId }, body, ...keyed(intent) }),
   );
 }

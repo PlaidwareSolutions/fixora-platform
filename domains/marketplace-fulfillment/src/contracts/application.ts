@@ -16,6 +16,7 @@ import { isRecord } from '@fixora/shared-types';
 import { randomUUID } from 'node:crypto';
 
 import type { CandidatePoolPort } from '../application/ports/candidate-pool.js';
+import type { JobPartiesPort } from '../application/ports/job-parties.js';
 import type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 import type { FulfillmentPolicyPort } from '../application/ports/policy.js';
 import type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
@@ -55,6 +56,14 @@ import {
   type AssignTechnicianInput,
   assignTechnician,
 } from '../application/commands/dispatch-commands.js';
+import {
+  type EndVisitUnderWayInput,
+  endVisitUnderWay,
+} from '../application/commands/end-visit-commands.js';
+import {
+  type VisitsForStaffInput,
+  listVisitsForStaff,
+} from '../application/queries/visits-for-staff.js';
 import {
   type MatchingInput,
   generateMatchCandidates,
@@ -256,6 +265,13 @@ export {
   type VisitAction,
   type VisitSide,
 } from '../domain/state-machines/visit-allowance.js';
+export type { JobPartiesPort } from '../application/ports/job-parties.js';
+export type {
+  EndVisitNextStep,
+  EndVisitUnderWayResult,
+} from '../application/commands/end-visit-commands.js';
+export type { VisitsForStaffDto } from '../application/queries/visits-for-staff.js';
+export type { AssignmentWork, VisitWork } from '../domain/value-objects/visit-work.js';
 export type { TechnicianIdentityPort } from '../application/ports/technician-identity.js';
 export type { RegionTimeZonePort } from '../application/ports/region-time-zone.js';
 export { UNAVAILABLE_TECHNICIAN_IDENTITY } from '../application/ports/technician-identity.js';
@@ -338,6 +354,12 @@ export interface AppointmentFacts {
 export interface FulfillmentApplicationDeps {
   /** The request pool, for the route-level lookups; each read runs in its own transaction. */
   readonly database?: Pick<Database, 'transaction'>;
+  /**
+   * Where a refused new visit tells dispatch staff why, in a transaction of its own while the refusing
+   * request transaction is still open: the DECISION pool (ADR-0011 P1), never the request pool.
+   * Absent: it is logged, not recorded.
+   */
+  readonly refusalDatabase?: Pick<Database, 'transaction'>;
   readonly logger: Logger;
   readonly telemetry?: Telemetry;
   /** Absent: every policy-gated command fails closed (no policy, nothing offered). */
@@ -351,6 +373,11 @@ export interface FulfillmentApplicationDeps {
    * booking rule. Absent: every zone is unknown (UTC shown; no booking is offered or accepted).
    */
   readonly regionTimeZones?: RegionTimeZonePort;
+  /**
+   * G-FUL-002-1: who has a tie to a job, for `EndVisitUnderWay` and `ListVisitsForStaff`. Absent:
+   * nobody is shown to be independent and no technician's status is known.
+   */
+  readonly jobParties?: JobPartiesPort;
   /**
    * The transactional outbox the commands append their canonical events through
    * (`createOutbox({ contracts: loadEventContracts(...) })`). Required unless a test passes its own
@@ -394,6 +421,11 @@ export interface FulfillmentApplication {
       tx: Transaction,
       input: TakeOverServiceRequestInput,
     ) => ReturnType<typeof takeOverServiceRequest>;
+    /** G-FUL-002-1 step 1: staff end a visit on the way or arrived that nobody else can end. */
+    readonly endVisitUnderWay: (
+      tx: Transaction,
+      input: EndVisitUnderWayInput,
+    ) => ReturnType<typeof endVisitUnderWay>;
     // Part B
     readonly acceptJobOffer: (
       tx: Transaction,
@@ -467,6 +499,10 @@ export interface FulfillmentApplication {
     readonly listOpenDispatchExceptions: () => ReturnType<typeof listOpenDispatchExceptions>;
     /** FIX-OPSW-006: one request in any state, the fields of an exceptions entry (G-OPSW-006-2). */
     readonly getDispatchRequest: (requestId: string) => ReturnType<typeof getDispatchRequest>;
+    /** G-FUL-002-1 step 1: the live jobs only staff can move on, and the ended visits not checked. */
+    readonly listVisitsForStaff: (
+      input: VisitsForStaffInput,
+    ) => ReturnType<typeof listVisitsForStaff>;
     // Part B: each takes the signed-in user, never a technician id from a body (guard G-10)
     readonly getJobOffer: (userId: string, offerId: string) => ReturnType<typeof getJobOffer>;
     /** FIX-FUL-007 review M1: `scope` names the organizations the caller is authorised in, per technician row. */
@@ -554,10 +590,12 @@ type RuntimeDeps = Pick<
   | 'technicians'
   | 'policy'
   | 'pool'
+  | 'refusalDatabase'
   | 'clock'
   | 'newId'
   | 'systemActors'
   | 'regionTimeZones'
+  | 'jobParties'
 >;
 
 /** The command runtime over the domain's own repositories and the ports the composition supplies. */
@@ -580,7 +618,9 @@ function createRuntime(deps: RuntimeDeps, sink: TransitionSink): FulfillmentRunt
     pool: deps.pool,
     // FIX-FUL-006: the booking offer and the create command read the region's zone through it
     regionTimeZones: deps.regionTimeZones,
+    jobParties: deps.jobParties,
     transitions: sink,
+    refusals: deps.refusalDatabase,
     systemActors: deps.systemActors,
     logger: deps.logger.child({ domain: 'marketplace-fulfillment' }),
     counter: telemetry.counter(FULFILLMENT_COMMANDS_COUNTER),
@@ -625,6 +665,7 @@ export function composeFulfillmentApplication(
     escalateManualDispatch: (tx, input) => escalateManualDispatch(runtime, tx, input),
     cancelServiceRequest: (tx, input) => cancelServiceRequest(runtime, tx, input),
     takeOverServiceRequest: (tx, input) => takeOverServiceRequest(runtime, tx, input),
+    endVisitUnderWay: (tx, input) => endVisitUnderWay(runtime, tx, input),
     acceptJobOffer: (tx, input) => acceptJobOffer(runtime, tx, input),
     declineJobOffer: (tx, input) => declineJobOffer(runtime, tx, input),
     expireJobOffer: (tx, input) => expireJobOffer(runtime, tx, input),
@@ -654,6 +695,7 @@ export function composeFulfillmentApplication(
     getBookingOffer: (input) => bookingOffer(runtime, input),
     listOpenDispatchExceptions: () => read((tx) => listOpenDispatchExceptions(runtime, tx)),
     getDispatchRequest: (requestId) => read((tx) => getDispatchRequest(runtime, tx, requestId)),
+    listVisitsForStaff: (input) => listVisitsForStaff(runtime, read, input),
     getJobOffer: (userId, offerId) => read((tx) => getJobOffer(runtime, tx, userId, offerId)),
     listMyJobOffers: async (userId, scope) => {
       const rows = await authorisedTechnicianRows(runtime, userId, scope);

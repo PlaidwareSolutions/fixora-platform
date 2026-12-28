@@ -8,10 +8,14 @@ import {
 } from '../../domain/aggregates/dto.js';
 import type { MatchCandidate, ServiceRequest } from '../../domain/aggregates/model.js';
 import { rankFindings } from '../../domain/state-machines/ranking.js';
-import { earliestArrival, windowStats } from '../../domain/state-machines/windows.js';
+import {
+  earliestArrival,
+  hasTimeLeft,
+  lastArrivalStart,
+  offerExpiry,
+} from '../../domain/state-machines/windows.js';
 import { FULFILLMENT_SERVICE_REQUEST_NOT_FOUND } from '../../domain/errors/fulfillment-errors.js';
 import { FULFILLMENT_PORT_UNAVAILABLE } from '../../domain/errors/fulfillment-application-errors.js';
-import { FULFILLMENT_OPEN_OFFER_EXISTS } from '../../domain/errors/fulfillment-rule-errors.js';
 import { precondition } from '../../domain/state-machines/common.js';
 import {
   findingContextOf,
@@ -20,15 +24,15 @@ import {
 } from '../../domain/state-machines/eligibility.js';
 import {
   createJobOffer,
+  isLiveOffer,
   isOpenOffer,
   sendOffer,
 } from '../../domain/state-machines/job-offer-operations.js';
 import { beginOffering } from '../../domain/state-machines/service-request-operations.js';
 import { MATCHING_POLICY_NAME } from '../../policies/matching.js';
-import { SCHEDULING_POLICY_NAME } from '../../policies/scheduling.js';
 import type { CandidateAssessment, PoolRequest } from '../ports/candidate-pool.js';
-import { DecisionLedger, freshnessRefusal } from './decision-support.js';
-import { escalateRequest } from './escalation.js';
+import { DecisionLedger, bookedScheduling, freshnessRefusal } from './decision-support.js';
+import { escalateRequest, openOfferExists } from './escalation.js';
 import {
   type CommandResult,
   type FulfillmentRuntime,
@@ -51,6 +55,10 @@ import type { ServiceRequestResult } from './request-commands.js';
  * freshness policy allows, no eligible candidate. Eligibility is decided BEFORE ranking and a rank
  * cannot lift a block (invariants 1 and 4); the offer limits, expiry and order are policy values,
  * never constants here.
+ *
+ * `OfferJob` never escalates over a live offer (Fulfillment specification, amendment 2026-12-28): with
+ * one, whatever keeps it from making another is `FULFILLMENT_OPEN_OFFER_EXISTS`. A person who wants the
+ * request anyway runs `EscalateManualDispatch`.
  */
 
 export interface MatchingResult extends ServiceRequestResult {
@@ -95,6 +103,8 @@ const poolRequestOf = (request: ServiceRequest, rejectUnavailable = false): Pool
   tradeCode: request.tradeCode,
   serviceRegionId: request.serviceRegionId,
   postalCode: request.postalCode,
+  requesterUserId: request.requesterUserId,
+  propertyId: request.propertyId,
   // second review item 2: the job's mode reaches the assembly, so an outage is a retry, not a refusal
   ...(rejectUnavailable ? { rejectUnavailable: true } : {}),
 });
@@ -179,36 +189,20 @@ export async function generateMatchCandidates(
       if (request.geographyScope === null) return toManual('GEOGRAPHY_UNKNOWN');
       const windows = await runtime.availability.listWindows(tx, requestId);
       if (windows.length === 0) return toManual('NO_WINDOWS');
-      const submitted = request.requestedAt;
-
       // booking policy: the arrival window length (and a re-check that the booking is still allowed)
-      const scheduling = await evaluatePolicy(runtime, {
-        policyName: SCHEDULING_POLICY_NAME,
-        request,
-        scope,
-        context: { urgency: 'STANDARD', ...windowStats(submitted, windows) },
-        actor,
-      });
-      if (scheduling.kind === 'NO_ACTIVE_POLICY') return toManual('NO_ACTIVE_POLICY');
-      if (scheduling.kind === 'UNAVAILABLE') return unavailable('POLICY_UNAVAILABLE');
-      if (scheduling.kind !== 'DECIDED') return toManual('POLICY_UNAVAILABLE');
-      ledger.policy(scheduling.decision, runtime.clock());
-      if (scheduling.decision.outcome !== 'allow') {
-        return toManual(scheduling.decision.reasonCodes[0] ?? 'VALUES_INVALID');
+      const scheduling = await bookedScheduling(runtime, ledger, request, windows, actor);
+      if ('reason' in scheduling) {
+        return scheduling.unavailable
+          ? unavailable(scheduling.reason)
+          : toManual(scheduling.reason);
       }
-      let values;
-      try {
-        values = await valuesOfDecision(runtime, scheduling.decision);
-      } catch {
-        return unavailable('POLICY_UNAVAILABLE');
-      }
-      const arrivalMinutes: unknown = values.arrivalWindowMinutes;
-      if (typeof arrivalMinutes !== 'number') return toManual('POLICY_UNAVAILABLE');
+      const { arrivalMinutes, bookable } = scheduling;
       // F9: the trade must still be on the decided bookable list (it may have fallen off since booking)
-      const bookable: unknown = values.bookableTradeCodes;
       if (!Array.isArray(bookable) || !bookable.includes(request.tradeCode)) {
         return toManual('TRADE_NO_LONGER_BOOKABLE');
       }
+      // a booking whose times are over goes to a person as one without times
+      if (!hasTimeLeft(windows, runtime.clock(), arrivalMinutes)) return toManual('NO_WINDOWS');
 
       const matching = await evaluatePolicy(runtime, {
         policyName: MATCHING_POLICY_NAME,
@@ -325,6 +319,15 @@ export async function generateMatchCandidates(
 
 const CLOSED_OFFER_STATES: readonly string[] = ['DECLINED', 'EXPIRED'];
 
+/** The reasons that say the policy is missing, unreadable or unusable, not that it decided against. */
+const POLICY_FAULTS: ReadonlySet<string> = new Set([
+  'GEOGRAPHY_UNKNOWN',
+  'NO_ACTIVE_POLICY',
+  'POLICY_UNAVAILABLE',
+  'VALUES_INVALID',
+  'ORDERING_RULE_UNKNOWN',
+]);
+
 export async function offerJob(
   runtime: FulfillmentRuntime,
   tx: Transaction,
@@ -383,7 +386,22 @@ export async function offerJob(
       // the scope the booking was evaluated under, stored with the request (F1); none is never Global
       const scope: unknown = request.geographyScope;
 
+      const readAt = runtime.clock();
+      const live = offers.some((o) => isLiveOffer(o, readAt));
       const toManual = async (reason: string): Promise<CommandResult<OfferJobResult>> => {
+        // escalating withdraws every open offer, and "one more offer cannot be made" is no reason to
+        // take away one a technician can still accept: refused, nothing is written
+        if (live) {
+          if (POLICY_FAULTS.has(reason)) {
+            // the request waits for the offer, so nothing lists it for a person: the fault is told here
+            runtime.logger.warn('fulfillment: no further offer, the policy could not be used', {
+              operation,
+              service_request_id: requestId,
+              reason_code: reason,
+            });
+          }
+          throw openOfferExists();
+        }
         await ledger.flush();
         const records = await escalateRequest(runtime, tx, request, {
           reasonCode: reason,
@@ -417,9 +435,7 @@ export async function offerJob(
         const reason = matching.decision.reasonCodes[0] ?? 'VALUES_INVALID';
         // one offer at a time (OD-W4-02 A): an open offer is an obstacle, not a reason to escalate
         if (reason === 'OFFER_ALREADY_OPEN') {
-          throw new AppError(FULFILLMENT_OPEN_OFFER_EXISTS, {
-            details: { other_admission: false },
-          });
+          throw openOfferExists();
         }
         return toManual(reason);
       }
@@ -443,6 +459,26 @@ export async function offerJob(
         )
         .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
       if (untried.length === 0) return toManual('CANDIDATES_EXHAUSTED');
+
+      // the times may have passed since the candidates were admitted (an offer can lapse unanswered):
+      // the rule of the admission is asked again, so no visit is offered that cannot be planned
+      const windows = await runtime.availability.listWindows(tx, requestId);
+      if (windows.length === 0) return toManual('NO_WINDOWS');
+      const scheduling = await bookedScheduling(runtime, ledger, request, windows, actor);
+      if ('reason' in scheduling) {
+        return scheduling.unavailable
+          ? unavailable(scheduling.reason)
+          : toManual(scheduling.reason);
+      }
+      const { arrivalMinutes } = scheduling;
+      const lastStart = lastArrivalStart(windows, arrivalMinutes);
+      if (lastStart === null || runtime.clock().getTime() > lastStart.getTime()) {
+        return toManual('NO_WINDOWS');
+      }
+      const busy = await runtime.appointments.liveWindowsForTechnicians(
+        tx,
+        untried.map((candidate) => candidate.technicianId),
+      );
 
       for (const candidate of untried) {
         if (runtime.pool === undefined) return await toManual('ELIGIBILITY_UNDETERMINED');
@@ -472,7 +508,16 @@ export async function offerJob(
           ledger.unpolicied('CANDIDATE_REFUSED', ['NOT_ELIGIBLE'], now);
           continue;
         }
-        const expiresAt = new Date(now.getTime() + expiryMinutes * 60_000);
+        const arrival = earliestArrival({
+          homeowner: windows,
+          technician: assessment.availability,
+          busy: busy.get(candidate.technicianId) ?? [],
+          notBefore: now,
+          arrivalMinutes,
+        });
+        // no time left in which this technician could come: passed over, as at the admission
+        if (arrival === null) continue;
+        const expiresAt = offerExpiry({ now, expiryMinutes, lastStart });
         // every evaluation is done: the decision rows and the first domain write follow (S3)
         await ledger.flush();
         // creation: the claim FIRST (rules.test-support's makeOffer shape), then the row

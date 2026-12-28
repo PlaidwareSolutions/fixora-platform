@@ -1,6 +1,7 @@
 import type { Transaction } from '@fixora/platform-database';
 import { AppError } from '@fixora/platform-errors';
 
+import type { DiagnosticCase, HumanReview } from '../../domain/aggregates/model.js';
 import {
   DIAGNOSIS_CASE_NOT_FOUND,
   DIAGNOSIS_REVIEW_NOT_FOUND,
@@ -22,6 +23,7 @@ import {
 } from './runtime.js';
 import { checkVersion } from './case-commands.js';
 import type { CommandResult, UserCommandBase } from './command-types.js';
+import { isIndependentOfCase, requireIndependentReviewer } from './reviewer-independence.js';
 
 /** A reviewer (a `platform_admin` in Wave 2) acting on one review; the route authorised it. */
 export interface ReviewCommandInput extends UserCommandBase {
@@ -39,7 +41,14 @@ async function reviewCase(runtime: DiagnosisRuntime, tx: Transaction, reviewId: 
   return { review, aggregate };
 }
 
-/** `StartHumanReview` (extra, internal; proposed amendment A-6). */
+const TAKE_OVER_RECORD = 'TakeOverHumanReview';
+
+/**
+ * `StartHumanReview` (extra, internal; proposed amendment A-6). Whoever starts a review must be
+ * independent of the case (A-57). On a review already under way it does one more thing: when the
+ * reviewer it names is not independent, an independent one takes their place, so that the case can be
+ * decided. A review with an independent reviewer is never taken from them.
+ */
 export async function startHumanReview(
   runtime: DiagnosisRuntime,
   tx: Transaction,
@@ -50,26 +59,77 @@ export async function startHumanReview(
     const body = readBody(input.body, ['expected_version']);
     const { review, aggregate } = await reviewCase(runtime, tx, input.reviewId);
     await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
+    await requireIndependentReviewer(runtime, aggregate.case, actor.userId);
+    const replaced = await replacedReviewer(
+      runtime,
+      tx,
+      aggregate.case,
+      review,
+      input,
+      actor.userId,
+    );
     const started = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,
       expectedVersion: aggregate.case.version,
-      command: { operation: 'startHumanReview', reviewId: review.id, reviewerUserId: actor.userId },
+      command:
+        replaced === undefined
+          ? { operation: 'startHumanReview', reviewId: review.id, reviewerUserId: actor.userId }
+          : {
+              operation: 'takeOverHumanReview',
+              reviewId: review.id,
+              reviewerUserId: actor.userId,
+              replacedUserId: replaced,
+            },
     });
     const after = await runtime.reviews.loadReview(tx, review.id);
     if (after === undefined) throw new AppError(DIAGNOSIS_REVIEW_NOT_FOUND);
-    await runtime.audit(tx, {
-      actor: auditActor(actor),
-      action: 'diagnostic-review.start',
-      resource: { type: 'human_review', id: review.id },
-      after: { status: after.status, version: after.version },
-    });
+    if (replaced === undefined) {
+      await runtime.audit(tx, {
+        actor: auditActor(actor),
+        action: 'diagnostic-review.start',
+        resource: { type: 'human_review', id: review.id },
+        after: { status: after.status, version: after.version },
+      });
+    } else if (!started.replayed) {
+      await runtime.audit(tx, {
+        actor: auditActor(actor),
+        action: 'diagnostic-review.take-over',
+        resource: { type: 'human_review', id: review.id },
+        reason: 'REVIEWER_NOT_INDEPENDENT',
+        before: { reviewer_user_id: replaced, version: review.version },
+        after: { reviewer_user_id: actor.userId, status: after.status, version: after.version },
+      });
+    }
     return {
       outcome: 'changed',
       aggregateId: review.id,
       data: toReviewResponse(after, started.aggregate.case.version),
     };
   });
+}
+
+/** The named reviewer whose place the actor takes; `undefined` when this is an ordinary start. */
+async function replacedReviewer(
+  runtime: DiagnosisRuntime,
+  tx: Transaction,
+  diagnosticCase: DiagnosticCase,
+  review: HumanReview,
+  input: ReviewCommandInput,
+  actorUserId: string,
+): Promise<string | undefined> {
+  const named = review.reviewerUserId;
+  // a retry of a finished take-over is replayed as one: by now the review names the actor
+  const recorded = await runtime.cases.getOperationCommand(
+    tx,
+    diagnosticCase.id,
+    input.operationId,
+  );
+  if (recorded !== undefined) {
+    return recorded === TAKE_OVER_RECORD ? (named ?? actorUserId) : undefined;
+  }
+  if (review.status !== 'IN_PROGRESS' || named === null || named === actorUserId) return undefined;
+  return (await isIndependentOfCase(runtime, diagnosticCase, named)) ? undefined : named;
 }
 
 async function complete(
@@ -90,6 +150,7 @@ async function complete(
     if (notes !== null && !isText(notes, MAX_NOTES)) throw requestInvalid(['notes']);
     const { review, aggregate } = await reviewCase(runtime, tx, input.reviewId);
     await checkVersion(runtime, tx, aggregate, body.expected_version, input.operationId);
+    await requireIndependentReviewer(runtime, aggregate.case, actor.userId);
     const done = await runtime.transitions.run(tx, {
       caseId: aggregate.case.id,
       operationId: input.operationId,

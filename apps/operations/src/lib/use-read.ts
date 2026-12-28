@@ -37,6 +37,11 @@ export interface ReadState<T, R extends ReadRefusal> {
   readonly offline: boolean;
 }
 
+/** What `useRead` returns: `turn` goes up with each repeat, so that another read can follow it. */
+export interface RepeatedRead<T, R extends ReadRefusal> extends ReadState<T, R> {
+  readonly turn: number;
+}
+
 /** The error report of a failed read: a closed name and the screen's route. */
 export interface ReadReport {
   readonly name: string;
@@ -70,6 +75,8 @@ export function useRefreshTriggers(refresh: () => void, onSeen = refresh): boole
   return offline;
 }
 
+const nothing = (): void => undefined;
+
 /** One read that may be repeated; the latest answer wins, a failure after a success is `stale`. */
 export function useRead<T, R extends ReadRefusal>(
   deps: ReviewDeps | undefined,
@@ -78,11 +85,13 @@ export function useRead<T, R extends ReadRefusal>(
   onSuccess?: (data: T) => void,
   /** The tab coming into view does not start a second read beside one in flight. */
   joinWhenSeen = false,
-): ReadState<T, R> {
+  /** The `turn` of another read this one is made together with; it then has no triggers of its own. */
+  follow?: number,
+): RepeatedRead<T, R> {
   const { reporter } = useServices();
   const [state, setState] = useState<Loaded<T, R>>({ phase: 'loading' });
   const [tick, setTick] = useState(0);
-  const [answered, setAnswered] = useState(-1);
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
   const latest = useRef(0);
   // the caller's success callback, kept current without restarting the read
   const succeeded = useRef(onSuccess);
@@ -99,7 +108,9 @@ export function useRead<T, R extends ReadRefusal>(
   const seen = useCallback(() => {
     if (!joinWhenSeen || !reading.current) refresh();
   }, [joinWhenSeen, refresh]);
-  const offline = useRefreshTriggers(refresh, seen);
+  const following = follow !== undefined;
+  const offline = useRefreshTriggers(following ? nothing : refresh, following ? nothing : seen);
+  const asked = `${String(follow ?? 0)}:${String(tick)}`;
   const { name, route } = report;
 
   useEffect(() => {
@@ -109,7 +120,7 @@ export function useRead<T, R extends ReadRefusal>(
     void read(deps).then((result) => {
       if (run !== latest.current) return;
       reading.current = false;
-      setAnswered(tick);
+      setAnswered(asked);
       if (result.ok) {
         setState({ phase: 'ready', data: result.data });
         succeeded.current?.(result.data);
@@ -129,7 +140,7 @@ export function useRead<T, R extends ReadRefusal>(
           : { phase: 'failed', refusal },
       );
     });
-  }, [deps, read, tick, reporter, name, route]);
+  }, [deps, read, asked, reporter, name, route]);
 
-  return { state, refresh, busy: deps !== undefined && answered !== tick, offline };
+  return { state, refresh, busy: deps !== undefined && answered !== asked, offline, turn: tick };
 }

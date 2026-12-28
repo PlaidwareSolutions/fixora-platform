@@ -1,4 +1,4 @@
-import { type ApiFailure, classifyFailure } from '@fixora/api-client';
+import { type ApiFailure, isOutcomeUnknown } from '@fixora/api-client';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
@@ -52,6 +52,10 @@ const NOTHING = 'Nothing was changed.';
 /** A charge that may have been made is settled by people, from the provider's own records. */
 const STAYS_WITH_STAFF =
   'It stays with staff: look the payment up in the provider’s own records, then tell the commerce lead what they show. Nothing was changed.';
+/** Said of every request without a clear answer: it may have moved money. */
+const MAY_BE_DONE =
+  'If you were sending something, its result is not known yet: it may have been done, so do not ask for it a second time. Read the record again. If it does not show what you asked for, tell the commerce lead with the reference below. What you typed is kept.';
+const NO_ANSWER: readonly string[] = ['unconfirmed', 'timeout', 'unavailable', 'offline'];
 const READ_AGAIN = 'The record was read again; check what you see before you act.';
 
 /** One text per code. The id is the code in lower case without its prefix. */
@@ -302,7 +306,7 @@ const BY_DETAIL: Readonly<
       EARLIER_REQUEST_UNDECIDED: entry(
         'refetch',
         'It is not certain what became of an earlier request',
-        `An earlier request of the same kind may still go through, so asking again could hold the card, refund or pay out twice. Wait for the provider’s answer. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If it cannot be closed, tell the commerce lead. ${NOTHING}`,
+        `An earlier request of the same kind may still have gone through, so asking again could hold the card, refund or pay out twice. The provider may still answer it, or may never answer it; pressing again does not change that. If the payment has an open item, look the earlier request up in the provider’s own records, then close that item. If there is no item, or closing it changes nothing, tell the commerce lead. ${NOTHING}`,
       ),
       CHARGE_REPORTED: entry(
         'refetch',
@@ -568,22 +572,19 @@ const COPY: Readonly<Record<string, RefusalCopy>> = Object.freeze({
   ),
   // the shared texts speak of a list or a case; these screens show one record
   not_found: { title: 'That record was not found', body: 'Check the identifier.' },
+  // never "try again": what is asked for a second time could be a second payment
+  unconfirmed: { title: REFUSAL_COPY.unconfirmed.title, body: MAY_BE_DONE },
+  timeout: { title: REFUSAL_COPY.timeout.title, body: MAY_BE_DONE },
+  unavailable: { title: REFUSAL_COPY.unavailable.title, body: MAY_BE_DONE },
+  offline: { title: REFUSAL_COPY.offline.title, body: MAY_BE_DONE },
   refused: {
     title: 'The server refused this',
     body: 'What you typed is kept. Read the record again before you act. If it keeps happening, contact your administrator with the reference below.',
   },
 });
 
-/**
- * Whether the attempt that failed this way may still have been carried out: there was no answer, the
- * server failed, or the same request is being worked on. Any other 4xx was refused before anything was
- * written.
- */
-export function mayHaveActed(failure: ApiFailure): boolean {
-  if (failure.kind !== 'api' || failure.status < 400 || failure.status >= 500) return true;
-  const state = classifyFailure(failure);
-  return state === 'in_progress' || state === 'timeout' || state === 'unavailable';
-}
+/** Whether the attempt that failed this way may still have been carried out. */
+export const mayHaveActed = isOutcomeUnknown;
 
 /**
  * The server looks a request code up before Commerce runs: a request that was carried out is answered
@@ -621,7 +622,11 @@ export function paymentRefusalOf(failure: ApiFailure): PaymentRefusal {
       };
     }
   }
-  return { ...refusalOf(failure), settled };
+  const refusal = refusalOf(failure);
+  // money may have moved: the record is read again before anything else is done
+  return refusal.id === 'unconfirmed'
+    ? { ...refusal, effect: 'refetch', settled }
+    : { ...refusal, settled };
 }
 
 /**
@@ -705,6 +710,8 @@ const withoutTyped = (body: string): string =>
 export function refusalCopy({ id, effect, settled, earlier }: PaymentRefusal): RefusalCopy {
   const copy = paymentCopy(id);
   if (earlier === undefined) return copy;
+  // a kept request is asked again under its own code, so its own words say what to do
+  if (NO_ANSWER.includes(id)) return { title: copy.title, body: STILL_OPEN[earlier] };
   const body = withoutTyped(copy.body);
   if (settled) {
     const { title, body: next } = NOT_DONE[earlier];

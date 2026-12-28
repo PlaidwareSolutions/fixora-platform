@@ -202,6 +202,8 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
   const zone = property.geography.time_zone;
   useViewedReports(property.property_id, twin.facts, 'property_dashboard_viewed');
   const empty = twin.systems.length === 0 && twin.equipment.length === 0;
+  // the server refuses every change to an archived home
+  const editable = property.status !== 'ARCHIVED';
   const groups = groupFacts(twin);
   return (
     <>
@@ -217,6 +219,13 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
         </p>
       </div>
       <PropertySummary property={property} />
+      {editable ? (
+        <p>
+          <Link href={ROUTES.propertyAddress(property.property_id)}>
+            {property.address === null ? 'Add the address' : 'Change the address'}
+          </Link>
+        </p>
+      ) : null}
       <div className="grid home-links">
         <RecordsLink propertyId={property.property_id} />
         <HistoryLink propertyId={property.property_id} />
@@ -229,7 +238,12 @@ function TwinView({ twin }: { readonly twin: PropertyTwinResponse }) {
           <section aria-labelledby="eq" className="plain">
             <div className="section-title">
               <h2 id="eq">Equipment</h2>
-              <p>
+              <p className="actions">
+                {editable ? (
+                  <Link href={ROUTES.propertyAddEquipment(property.property_id)}>
+                    Add equipment
+                  </Link>
+                ) : null}
                 <Link href={ROUTES.propertyEquipmentList(property.property_id)}>
                   Equipment list
                 </Link>
@@ -345,10 +359,17 @@ function EquipmentListScreen({ propertyId }: { readonly propertyId: string }) {
           {data.equipment.length === 0 ? (
             <EmptyTwin addHref={ROUTES.propertyOnboardEquipment(propertyId)} />
           ) : (
-            <EquipmentList
-              equipment={data.equipment}
-              hrefFor={(id) => ROUTES.propertyEquipmentItem(propertyId, id)}
-            />
+            <>
+              <EquipmentList
+                equipment={data.equipment}
+                hrefFor={(id) => ROUTES.propertyEquipmentItem(propertyId, id)}
+              />
+              <p>
+                <Link href={ROUTES.propertyAddEquipment(propertyId)} className="button secondary">
+                  Add equipment
+                </Link>
+              </p>
+            </>
           )}
           <p className="foot-links">
             <Link href={ROUTES.propertyFor(propertyId)}>Back to your home</Link>
@@ -429,6 +450,7 @@ function HistoryButton({
 interface ItemWithZone {
   readonly item: EquipmentDetailResponse;
   readonly zone: string | null;
+  readonly archived: boolean;
 }
 
 function EquipmentItemScreen({
@@ -451,17 +473,31 @@ function EquipmentItemScreen({
       ]);
       if (!item.ok) return item;
       if (!property.ok) return property;
-      return { ...item, data: { item: item.data, zone: property.data.geography.time_zone } };
+      return {
+        ...item,
+        data: {
+          item: item.data,
+          zone: property.data.geography.time_zone,
+          archived: property.data.status === 'ARCHIVED',
+        },
+      };
     },
   );
   useDropOnRevoke(propertyId, state);
   return (
     <Gate state={state} retry={retry} waiting={waiting} heading="Equipment details">
-      {({ item: data, zone }) => (
+      {({ item: data, zone, archived }) => (
         <>
           <h1>Equipment details</h1>
           <p className="lead">What is recorded for this item, and where it comes from.</p>
           <EquipmentSummary equipment={data.equipment} />
+          {archived ? null : (
+            <p>
+              <Link href={ROUTES.propertyEquipmentEdit(propertyId, data.equipment.equipment_id)}>
+                Correct model and serial number
+              </Link>
+            </p>
+          )}
           {data.facts.length === 0 ? (
             <p className="notice">No facts are recorded for this item yet.</p>
           ) : (

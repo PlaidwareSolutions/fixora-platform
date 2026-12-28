@@ -372,6 +372,52 @@ test('open a claim with no incident: incident_id is null and the list shows the 
   noViolations(cs);
 });
 
+test('a claim whose answer was lost and that was closed since: the page says closed, and only confirming again opens a new one', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  expectConsoleErrors(REFUSED_STATUS);
+  const cs = new ClaimStub();
+  cs.workOrders.set(workOrderId(2), []);
+  const stubs = await stub(page, CLAIMS_ME);
+  let lost = true;
+  stubs.handler = (request) => {
+    const answer = cs.handler(request);
+    return lost && request.method === 'POST'
+      ? {
+          status: 503,
+          body: { error: { code: 'DATABASE_COMMIT_UNKNOWN', message: 'x', retryable: true } },
+        }
+      : answer;
+  };
+  await page.goto('/ops/claims');
+  await signInWithEmailCode(page);
+  await panel(page, 'claim-open').getByLabel('Work order reference').fill(workOrderId(2));
+  await confirm(page, 'claim-open');
+  // the list was read again by itself: the claim is on it
+  const rows = page.locator('[data-section="claim-list"] tbody tr');
+  await expect(rows).toHaveCount(1, { timeout: 30_000 });
+  lost = false;
+  const first = cs.claims[0];
+  if (first === undefined) throw new Error('no claim was opened');
+  first.status = 'CLOSED';
+  await confirm(page, 'claim-open');
+  const opened = page.getByTestId('opened-claim');
+  await expect(opened).toContainText('No new claim was opened');
+  await expect(opened).toContainText('It is read as: Closed.');
+  await expect(rows).toHaveCount(0);
+  expect(cs.claims).toHaveLength(1);
+  expect(new Set(posts(cs).map((r) => r.key)).size).toBe(1);
+  await axe(page);
+
+  await confirm(page, 'claim-open');
+  await expect(opened).toContainText('Open the new claim');
+  await expect(opened).not.toContainText('No new claim');
+  await expect(rows).toHaveCount(1);
+  expect(cs.claims.map((c) => c.status)).toEqual(['CLOSED', 'OPEN']);
+  noViolations(cs);
+});
+
 test('a reader alone is not offered the open form or any claim action', async ({ page }) => {
   const cs = new ClaimStub();
   cs.claims = [stubClaim(1, { status: 'REVIEW', version: 3 })];

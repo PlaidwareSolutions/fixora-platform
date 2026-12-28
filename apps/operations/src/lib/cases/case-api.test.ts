@@ -233,32 +233,88 @@ describe('the commands (D-2): body, version, key', () => {
   );
 });
 
-describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the server', () => {
-  const ACTION = '00000a01-0000-4000-8000-000000000000';
-  const view = {
-    id: ACTION,
-    action_kind: 'DISPATCH_TAKEOVER',
-    target_type: 'SERVICE_REQUEST',
-    target_id: '00000301-0000-4000-8000-000000000000',
-    reason_code: 'CUSTOMER_REQUEST',
-    recorded_input: {},
-    state: 'PROPOSED',
-    proposed_by_user_id: ME,
-    proposed_at: '2026-12-01T09:00:00.000Z',
-    authorized_by_user_id: null,
-    authorized_at: null,
-    execution_started_at: null,
-    outcome_code: null,
-    finished_at: null,
-    version: 1,
-  };
-  const commandAnswer = ok({ manual_action: view, case: summary('ASSIGNED', 4) });
+const ACTION = '00000a01-0000-4000-8000-000000000000';
+const view = {
+  id: ACTION,
+  action_kind: 'DISPATCH_TAKEOVER',
+  target_type: 'SERVICE_REQUEST',
+  target_id: '00000301-0000-4000-8000-000000000000',
+  reason_code: 'CUSTOMER_REQUEST',
+  recorded_input: {},
+  state: 'PROPOSED',
+  proposed_by_user_id: ME,
+  proposed_at: '2026-12-01T09:00:00.000Z',
+  authorized_by_user_id: null,
+  authorized_at: null,
+  execution_started_at: null,
+  outcome_code: null,
+  finished_at: null,
+  version: 1,
+};
+// a new answer each time: a body is read once
+const commandAnswer = (): Response => ok({ manual_action: view, case: summary('ASSIGNED', 4) });
 
+describe('a command that adds something, after an answer that was lost', () => {
+  const proposal = {
+    kind: 'DISPATCH_TAKEOVER',
+    targetType: 'SERVICE_REQUEST',
+    targetId: '00000301-0000-4000-8000-000000000000',
+    reasonCode: 'CUSTOMER_REQUEST',
+  } as const;
+  const proposed = (): Response =>
+    json(201, { data: { manual_action: view, case: summary('ASSIGNED', 4) }, meta: META });
+  const adding = [
+    [
+      'a note',
+      () => answered('ASSIGNED'),
+      (deps: CaseDeps, version: number) => addNote(deps, CASE_ID, 'first', version),
+    ],
+    [
+      'a proposal',
+      proposed,
+      (deps: CaseDeps, version: number) => proposeAction(deps, CASE_ID, proposal, version),
+    ],
+  ] as const;
+  const sentAs = (one: Seen | undefined) => [one?.headers['idempotency-key'], one?.body];
+
+  it.each(adding)(
+    '%s is sent again as it was, although the case was read again',
+    async (_name, done, add) => {
+      const { deps, seen } = await setup([json(200, {}), done(), done()]);
+      expect(await add(deps, 3)).toMatchObject({ ok: false, refusal: { id: 'unconfirmed' } });
+      expect((await add(deps, 4)).ok).toBe(true);
+      expect(sentAs(seen[1])).toEqual(sentAs(seen[0]));
+      // it was answered: the same content again is a new request, at the version read now
+      await add(deps, 5);
+      expect(seen[2]?.headers['idempotency-key']).not.toBe(seen[0]?.headers['idempotency-key']);
+      expect(seen[2]?.body).toMatchObject({ expected_version: 5 });
+    },
+  );
+
+  it.each(adding)(
+    '%s that never arrived is refused at its old version, then sent afresh',
+    async (_name, done, add) => {
+      const { deps, seen } = await setup([json(200, {}), problem(409, 'VERSION_CONFLICT'), done()]);
+      await add(deps, 3);
+      expect(await add(deps, 4)).toMatchObject({
+        ok: false,
+        refusal: { id: 'conflict', effect: 'refetch' },
+      });
+      expect((await add(deps, 4)).ok).toBe(true);
+      expect(seen.map((s) => (s.body as { expected_version: number }).expected_version)).toEqual([
+        3, 3, 4,
+      ]);
+      expect(seen[2]?.headers['idempotency-key']).not.toBe(seen[0]?.headers['idempotency-key']);
+    },
+  );
+});
+
+describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the server', () => {
   it('reads the history, proposes on the case, authorizes and executes the action by its version', async () => {
     const { deps, seen } = await setup([
       ok({ case_id: CASE_ID, manual_actions: [] }),
-      commandAnswer,
-      commandAnswer,
+      commandAnswer(),
+      commandAnswer(),
       json(202, { data: { manual_action: view, case: summary('ASSIGNED', 4) }, meta: META }),
     ]);
     expect((await readManualActions(deps, CASE_ID)).ok).toBe(true);
@@ -298,7 +354,7 @@ describe('the manual actions (FIX-OPSW-011 D-1 to D-3): the client only asks the
   });
 
   it('sends the recorded input only for a kind that has fields (FIX-OPS-006 D-2)', async () => {
-    const { deps, seen } = await setup([commandAnswer, commandAnswer]);
+    const { deps, seen } = await setup([commandAnswer(), commandAnswer()]);
     const credential = '00000c01-0000-4000-8000-000000000000';
     await proposeAction(
       deps,
