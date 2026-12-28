@@ -243,28 +243,29 @@ export async function triedRefundWaits(
 
 /**
  * Something says that a refund marked failed was paid: it counts again against what can still be
- * refunded. Every other refund is left as it is. The caller opens the item for a person and holds the
+ * refunded; answers whether it did. Every other refund is left as it is. The caller opens the item for a person and holds the
  * intent's lock; the payment is locked here.
  */
 export async function countFailedRefundAgain(
   runtime: CommerceRuntime,
   tx: Transaction,
   intent: ProviderCallIntent,
-): Promise<void> {
-  if (intent.refundId === null) return;
+): Promise<boolean> {
+  if (intent.refundId === null) return false;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('countFailedRefundAgain: the intent names no payment');
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
-  if (refunds.find((r) => r.id === intent.refundId)?.status !== 'FAILED') return;
+  if (refunds.find((r) => r.id === intent.refundId)?.status !== 'FAILED') return false;
   await runtime.payments.reopenRefund(tx, payment.id, payment.version, {
     refundId: intent.refundId,
   });
+  return true;
 }
 
 /**
  * The way back: a refund that another one replaced counted again because the provider's record showed it
  * as paid, and the newest read of that record shows it as not paid. It is failed again, as its own
- * answer said, so what is still owed can be given back. Nothing else may have said that it was paid. The
+ * answer said, so what is still owed can be given back; the answer says whether it was. Nothing else may have said that it was paid. The
  * caller holds the intent's lock; the payment is locked here.
  */
 export async function failCountedRefundAgain(
@@ -272,29 +273,31 @@ export async function failCountedRefundAgain(
   tx: Transaction,
   intent: ProviderCallIntent,
   readId: string,
-): Promise<void> {
-  if (intent.providerOperation !== 'refund') return;
+): Promise<boolean> {
+  if (intent.providerOperation !== 'refund') return false;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
   if (payment === undefined) throw new Error('failCountedRefundAgain: the intent names no payment');
   const refunds = await runtime.payments.listRefunds(tx, payment.id);
   const own = refunds.find((r) => r.id === intent.refundId);
   // only a refund that was failed once has another one in its place
-  if (own?.status !== 'REQUESTED' || !refunds.some((r) => r.replacesRefundId === own.id)) return;
-  if ((await tookNothing(tx, intent)) !== 'DECLINED') return;
-  if (await wasRefundReported(runtime, tx, intent.operationId)) return;
+  if (own?.status !== 'REQUESTED' || !refunds.some((r) => r.replacesRefundId === own.id))
+    return false;
+  if ((await tookNothing(tx, intent)) !== 'DECLINED') return false;
+  if (await wasRefundReported(runtime, tx, intent.operationId)) return false;
   const latest = await latestClosedCallRead(tx, intent.operationId);
-  if (latest?.id !== readId) return;
+  if (latest?.id !== readId) return false;
   // another refund object that was not paid says nothing about the one that was shown as paid
-  if ((await closedCallLastShown(tx, intent.operationId)) !== 'DECLINED') return;
+  if ((await closedCallLastShown(tx, intent.operationId)) !== 'DECLINED') return false;
   // nor, when the call named none, can this one be compared with what an alert was about
   const named = await referencesOfCall(tx, intent.operationId);
   const reference = latest.fact?.providerReference ?? null;
   if (reference === null || !named.includes(reference)) {
     const items = await runtime.reconciliation.listItemsOfOperation(tx, intent.operationId);
-    if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return;
+    if (items.some((item) => item.kind === 'PROVIDER_ANSWER_CONFLICT')) return false;
   }
   await runtime.payments.failRefund(tx, payment.id, payment.version, {
     refundId: own.id,
     failedAt: runtime.clock(),
   });
+  return true;
 }

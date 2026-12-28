@@ -1071,7 +1071,7 @@ No state, arrow, event, permission or table changes. It replaces the second poin
 - **The same when a refund recorded as paid** is later reported for another amount.
 - **A read that shows the refund** as paid for another amount or under another reference, or an answer that cannot be read, opens a `PROVIDER_ANSWER_CONFLICT` item. Nothing can be confirmed from it, as before. Only money shown as gone back makes a refund that was sent again count once more; a later read that shows it as not paid undoes that.
 - **A read that shows the refund as still pending** opens a `CONFIRMATION_REQUIRED` item. No other refund of the payment is asked for or sent, and the item cannot be closed (`CONFIRMATION_WAITING`), until a read shows the refund as paid (it is confirmed) or as not paid.
-- **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids.
+- **Section 15.** `payment.reconcile.read-result` also says what an answer that proves nothing showed. `payment.refund.not-sent` records a refund that was closed instead of sent, with a fixed reason code and the operation ids. `payment.refund.changed-by-read` records a refund that a read made count, or fail, again.
 
 # Amendment 2026-12-25: a check that keeps failing (G-COM-002-31; section 14)
 
