@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   type CalendarVisit,
@@ -11,8 +11,9 @@ import {
   dayOf,
   dayText,
   firstDay,
-  isDay,
+  isNearDay,
   nextVisitDay,
+  todayZone,
   weekOf,
 } from '../../lib/calendar/days';
 import { calendarFile, calendarFileName } from '../../lib/calendar/file';
@@ -85,14 +86,30 @@ function VisitCard({
 export function CalendarView({
   visits,
   today,
+  incomplete = false,
   onSave = save,
 }: {
   readonly visits: readonly CalendarVisit[];
   readonly today: Day;
+  /** Something was not read: a day without a visit is then never said to be free. */
+  readonly incomplete?: boolean;
   readonly onSave?: (visit: CalendarVisit) => void;
 }) {
   const [chosen, setChosen] = useState<Day | undefined>(undefined);
+  // what the date field holds while it is typed; the calendar moves once it is a date that can be meant
+  const [typed, setTyped] = useState<string | undefined>(undefined);
   const day = chosen ?? firstDay(visits, today);
+  const go = (to: Day) => {
+    setChosen(to);
+    setTyped(undefined);
+  };
+  const heading = useRef<HTMLHeadingElement>(null);
+  const toHeading = useRef(false);
+  useEffect(() => {
+    if (!toHeading.current) return;
+    toHeading.current = false;
+    heading.current?.focus();
+  }, [day]);
   const next = nextVisitDay(visits, day);
   const ofDay = visits.filter((visit) => visit.day === day);
   const count = (one: Day) => visits.filter((visit) => visit.day === one).length;
@@ -104,7 +121,7 @@ export function CalendarView({
             type="button"
             className="secondary"
             onClick={() => {
-              setChosen(addDays(day, -7));
+              go(addDays(day, -7));
             }}
           >
             <span aria-hidden="true">‹</span>
@@ -117,7 +134,7 @@ export function CalendarView({
             type="button"
             className="secondary"
             onClick={() => {
-              setChosen(addDays(day, 7));
+              go(addDays(day, 7));
             }}
           >
             <span aria-hidden="true">›</span>
@@ -136,7 +153,7 @@ export function CalendarView({
                   aria-current={one === today ? 'date' : undefined}
                   data-visits={visitsThen > 0}
                   onClick={() => {
-                    setChosen(one);
+                    go(one);
                   }}
                 >
                   <span aria-hidden="true">{dayText(one, { weekday: 'narrow' })}</span>
@@ -160,9 +177,14 @@ export function CalendarView({
             <input
               id="calendar-date"
               type="date"
-              value={day}
+              value={typed ?? day}
               onChange={(event) => {
-                if (isDay(event.target.value)) setChosen(event.target.value);
+                const { value } = event.target;
+                setTyped(value);
+                if (isNearDay(value, today)) setChosen(value);
+              }}
+              onBlur={() => {
+                setTyped(undefined);
               }}
             />
           </p>
@@ -171,7 +193,7 @@ export function CalendarView({
               type="button"
               className="secondary"
               onClick={() => {
-                setChosen(today);
+                go(today);
               }}
             >
               Today
@@ -181,7 +203,9 @@ export function CalendarView({
                 type="button"
                 className="secondary"
                 onClick={() => {
-                  setChosen(next);
+                  // the last visit takes this button away: the focus goes to the day it leads to
+                  toHeading.current = nextVisitDay(visits, next) === undefined;
+                  go(next);
                 }}
               >
                 Next visit
@@ -191,15 +215,24 @@ export function CalendarView({
         </div>
       </section>
       <section aria-labelledby="calendar-chosen">
-        <h2 id="calendar-chosen" aria-live="polite">
+        <h2 id="calendar-chosen" ref={heading} tabIndex={-1} aria-live="polite">
           {dayText(day, FULL)}
         </h2>
         {ofDay.length === 0 ? (
           <div className="empty" data-testid="calendar-empty" role="status">
             <span className="icon-chip" data-icon="calendar" aria-hidden="true" />
-            <p>{visits.length === 0 ? 'No visit is scheduled yet.' : 'No visit on this day.'}</p>
+            <p>
+              {incomplete
+                ? 'Not everything could be read, so a visit you booked may be missing on this day.'
+                : visits.length === 0
+                  ? 'You have not booked a visit that is still open.'
+                  : 'No open visit on this day.'}
+            </p>
             <p>
               <Link href={ROUTES.services}>See your open services</Link>
+            </p>
+            <p>
+              <Link href={ROUTES.history}>See finished work</Link>
             </p>
           </div>
         ) : (
@@ -234,12 +267,15 @@ export function CalendarContent({
       <div className="page-head">
         <div>
           <h1>{HEADING}</h1>
-          <p className="lead">The scheduled visits of your homes.</p>
+          <p className="lead">
+            The open visits you booked, in all your homes. A visit someone else in your household
+            booked is not shown here.
+          </p>
         </div>
       </div>
       <StaleParts parts={parts} />
       {notRead ? <ServicesNotRead onRetry={onRetry} /> : null}
-      <CalendarView visits={visits} today={today} />
+      <CalendarView visits={visits} today={today} incomplete={notRead || mayHaveOlder} />
       {mayHaveOlder ? (
         <p>
           This page reads the newest cases of each home. A visit of an older one may be missing.
@@ -253,10 +289,10 @@ export function CalendarPage() {
   return (
     <Protected>
       <ServicesOfHomes heading={HEADING}>
-        {({ view, homes, parts, retry }) => (
+        {({ view, properties, parts, retry }) => (
           <CalendarContent
             visits={calendarVisits(view)}
-            today={dayOf(new Date(), homes[0]?.zone ?? undefined)}
+            today={dayOf(new Date(), todayZone(properties))}
             parts={parts}
             notRead={view.notRead}
             mayHaveOlder={view.mayHaveOlder}

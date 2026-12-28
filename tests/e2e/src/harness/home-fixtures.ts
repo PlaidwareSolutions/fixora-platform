@@ -80,7 +80,7 @@ export async function createHouseholdFor(principal: TestPrincipal): Promise<stri
   expectStatus(
     await api(principal, 'POST', '/me/terms-acceptances', {
       document_type: 'terms_of_service',
-      version: 'placeholder-0-not-for-release',
+      version: 'placeholder-1-not-for-release',
     }),
     [200, 201],
     'acceptTerms',

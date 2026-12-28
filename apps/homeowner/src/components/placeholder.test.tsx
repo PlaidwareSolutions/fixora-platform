@@ -23,7 +23,9 @@ describe('unfinished wording (owner decision 2026-12-26)', () => {
   });
 
   it('no text of the app says how unfinished it is in another way', () => {
-    const files = sources(SRC);
+    // the one exception is a founder decision (FD-13 statement 4, round 16): `lib/records/words.ts`
+    // holds the label of the interim record and sign-off wording
+    const files = sources(SRC).filter((file) => !file.endsWith('/lib/records/words.ts'));
     expect(files.length).toBeGreaterThan(100);
     const found = files.filter((file) =>
       /not for release|\btest version|pending counsel|placeholder (?:text|wording|purpose)/i.test(

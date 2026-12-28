@@ -1,3 +1,5 @@
+import type { PropertyResponse } from '@fixora/api-client';
+
 import type { ArrivalWindow } from '../tracking/appointment-view';
 import type { RequestRow, ServicesView } from '../services/load';
 
@@ -37,6 +39,25 @@ function utc(day: Day): Date | undefined {
 }
 
 export const isDay = (value: string): boolean => utc(value) !== undefined;
+
+/** How far from today a typed date may lie: a year half typed (`0202`) is a real day, but not meant. */
+const YEARS_AROUND = 10;
+
+export const isNearDay = (value: string, today: Day): boolean =>
+  isDay(value) && Math.abs(Number(value.slice(0, 4)) - Number(today.slice(0, 4))) <= YEARS_AROUND;
+
+/**
+ * The zone "today" is read in: the first home still in use whose zone the server knows. An archived
+ * home says nothing about where the person lives now; with no such home the device's own zone is used.
+ */
+export const todayZone = (
+  properties: readonly {
+    readonly status: PropertyResponse['status'];
+    readonly geography: Pick<PropertyResponse['geography'], 'time_zone'>;
+  }[],
+): string | undefined =>
+  properties.find((one) => one.status !== 'ARCHIVED' && one.geography.time_zone !== null)?.geography
+    .time_zone ?? undefined;
 
 export function addDays(day: Day, count: number): Day {
   const at = utc(day);

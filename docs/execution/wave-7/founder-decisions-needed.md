@@ -661,6 +661,15 @@ Not a founder decision by itself. FIX-HOME-009 records the homeowner's own maint
 - **Placeholder until decided (fails closed).** The OD-W7-07 placeholder: the completion page is read-only with no sign-off button; the OD-W5-09 audited person path stays the only way to record sign-off.
 - **Note 2026-11-29 (FIX-HO-014 Part 2 built on its branch; not merged).** Server only: key `work-order.signoff` (household owner role) seeded by Customer & Identity migration `0096`, the homeowner path `recordCustomerSignoffAsHomeowner`, `can_sign_off` on `GetServiceOutcome`, and the OD-W7-13 refusal (`SERVICE_SIGNOFF_STATEMENT_NOT_APPROVED`: production serves no statement). The G-HO-014-1 key is not in `0096` (lead ruling 2026-11-29, below under G-HO-014-1). The completion page still offers no sign-off (the client control is a later part); `docs/implementation/FIX-HO-014-plan.md` section 9.
 
+### G-HO-CALENDAR-1 No read lists the visits another member of the household booked (lead; raised by the independent review of the homeowner calendar, 2026-12-27)
+
+- **Question.** `ListCaseServiceRequests` answers only the requests its caller made. The homeowner calendar and `/services` therefore cannot show a member a visit that someone else in the household booked. May the server get a read of the open visits of a home for every person who may read the home, and what may that person see of them (the time and trade only, or also the technician and the status)?
+- **Why.** The person at home on the day is often not the one who booked. What one member of a household may see of another's visit is a privacy choice, so the client may not guess it.
+- **Blocks.** Nothing. The calendar is complete for the person who booked.
+- **Options.** (A) A read of the home's open visits with the arrival window, trade and status, for every member who may read the home. (B) The same for household owners only. (C) Keep as it is.
+- **Engineering recommendation.** A, without price, scope or technician identity (OD-SVC-006-03 keeps the price with the creator).
+- **Placeholder until decided.** C: the calendar shows the caller's own visits and says that visits booked by others in the household are not shown.
+
 ## 3. Carried from earlier waves (references only; each stays open in its own register)
 
 - **OD-W4-07** (offer notification, decided in-app plus a person) and **FIX-FUL-004 hand-off H-7** (`AppointmentReminderProjection` not built; reminder lead unresolved): technician notices are an option of OD-W7-18; lead times are OD-W7-10.

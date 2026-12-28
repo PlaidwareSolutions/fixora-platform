@@ -882,7 +882,8 @@ details.more > summary::after {
   height: 6rem;
   stroke-width: 1.25;
 }
-.tour h1:focus {
+.tour h1:focus,
+.home > .home-title:focus {
   outline: none;
 }
 .workspace main .tour > .lead {

@@ -86,7 +86,7 @@ export function SignInMethods({ idPrefix = 'sign-in' }: { readonly idPrefix?: st
             required
           />
           <p className="help" id={`${idPrefix}-fixture-help`}>
-            Paste the sign-in token of the person you want to sign in as.
+            Paste your test sign-in token.
           </p>
           <button type="submit" disabled={busy}>
             Sign in

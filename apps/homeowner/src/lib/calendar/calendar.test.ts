@@ -8,7 +8,9 @@ import {
   dayText,
   firstDay,
   isDay,
+  isNearDay,
   nextVisitDay,
+  todayZone,
   weekOf,
 } from './days';
 import { calendarFile, calendarFileName } from './file';
@@ -69,6 +71,29 @@ describe('the days of the calendar', () => {
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
     expect(dayText('2026-01-08', { weekday: 'long', day: 'numeric' })).toContain('Thursday');
     expect(['2026-02-30', '', '2026-1-1', 'x'].map(isDay)).toEqual([false, false, false, false]);
+  });
+
+  it('a year half typed is no date to move to; a date some years away is', () => {
+    const near = (value: string) => isNearDay(value, '2026-06-15');
+    expect(['0002-06-15', '0202-06-15', '', '2026-02-30', '2037-01-01'].filter(near)).toEqual([]);
+    const meant = ['2016-01-01', '2026-06-15', '2036-12-31'];
+    expect(meant.filter(near)).toEqual(meant);
+  });
+
+  it('today is read in the zone of the first home in use, never of an archived one', () => {
+    const home = (status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED', time_zone: string | null) => ({
+      status,
+      geography: { time_zone },
+    });
+    expect(
+      todayZone([
+        home('ARCHIVED', 'Pacific/Honolulu'),
+        home('DRAFT', null),
+        home('ACTIVE', 'America/Chicago'),
+      ]),
+    ).toBe('America/Chicago');
+    expect(todayZone([home('ARCHIVED', 'Pacific/Honolulu')])).toBeUndefined();
+    expect(todayZone([])).toBeUndefined();
   });
 
   it('opens on the first visit from today on, else today; the next visit is a later day', () => {

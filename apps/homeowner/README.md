@@ -39,6 +39,8 @@ no next page, so the page says when older ones may be missing.
 | `/home`                 | the authenticated home: the address, open services and requests, the home passport, the trades, the household and the role label the server returns, and "Add your home" (FIX-HO-002's `/property/onboard`) |
 | `/account`              | homes, household, appearance of this device, notification choices, passkeys, privacy, support and sign out                                                                                                  |
 | `/services`             | the open and the cancelled requests and cases of all the person's homes                                                                                                                                     |
+| `/welcome`              | how the app works, in four short steps with Back, Next and Skip; offered once on `/home` and always reachable from `/account`; it gates nothing                                                             |
+| `/calendar`             | the open visits the person booked, by day; says that visits booked by others in the household are not shown; a calendar file made on the device                                                             |
 | `/households/[id]`      | the household read; denied and missing states show no data                                                                                                                                                  |
 | `/account/pending`      | an account whose email is not verified yet (OD-ID-002-02); resend a code, enter it, sign out (FIX-HO-021)                                                                                                   |
 | `/sign-up`              | create an account with a password; always ends at "Check your email" (FIX-HO-021)                                                                                                                           |
@@ -50,7 +52,7 @@ no next page, so the page says when older ones may be missing.
 
 Where `GET /me` sends the person is `src/lib/onboarding.ts` (server data only). The terms step is
 the interim rule of plan D13 (shown while the person belongs to no household) until change request
-HO1-F1 puts the terms state on `GET /me`; the version token `placeholder-0-not-for-release` can
+HO1-F1 puts the terms state on `GET /me`; the version token `placeholder-1-not-for-release` can
 never be mistaken for a released version (OD-ID-001-01 stays open).
 
 Every async surface renders loading, success, a recoverable error with retry, or a terminal error,
