@@ -1,6 +1,8 @@
+import type { ApiResult } from '@fixora/api-client';
+
 import type { AppointmentView } from './appointments';
 import type { CalendarEntry } from './calendar-file';
-import type { JobView } from './jobs';
+import type { JobView, JobsAnswer } from './jobs';
 import { type Zone, UTC_ZONE, localDateKey, zoneOf } from './zoned-time';
 
 /**
@@ -16,8 +18,27 @@ export interface Visit {
   readonly zone: Zone;
 }
 
-/** `waiting`: not answered yet; `failed`: never answered, so the visits show UTC and no trade. */
-export type JobsRead = 'waiting' | 'failed' | 'read';
+/**
+ * `waiting`: not answered yet; `failed`: never answered, so the visits show UTC and no trade;
+ * `refused`: the server does not show the list, so nothing of an earlier answer is kept; `kept`: the
+ * latest read failed and the last good answer is shown; `read`: the latest answer.
+ */
+export type JobsRead = 'waiting' | 'failed' | 'refused' | 'kept' | 'read';
+
+/** The job list beside the visits, and how it was last answered. */
+export interface HeldJobs {
+  readonly jobs: readonly JobView[] | undefined;
+  readonly read: JobsRead;
+}
+export const NO_JOBS_YET: HeldJobs = { jobs: undefined, read: 'waiting' };
+
+/** What is held after an answer: a refusal takes the earlier list away, a failure does not. */
+export function nextJobs(held: HeldJobs, answer: ApiResult<JobsAnswer>): HeldJobs {
+  if (!answer.ok) return { jobs: held.jobs, read: held.jobs === undefined ? 'failed' : 'kept' };
+  return answer.data.kind === 'jobs'
+    ? { jobs: answer.data.jobs, read: 'read' }
+    : { jobs: undefined, read: 'refused' };
+}
 
 export type VisitsAnswer =
   | {
@@ -69,21 +90,19 @@ export function joinVisits(
 }
 
 /**
- * The visits of the last good appointment list, with the last good job list added to it. The
- * appointments alone decide what is shown: they never wait for the jobs, and a failed job read
- * takes nothing away.
+ * The visits of the last good appointment list, with the held job list added to it. The appointments
+ * alone decide what is shown: they never wait for the jobs.
  */
 export function visitsOf(
   appointments: readonly AppointmentView[],
-  jobs: readonly JobView[] | undefined,
-  read: Exclude<JobsRead, 'read'>,
+  { jobs, read }: HeldJobs,
 ): Extract<VisitsAnswer, { kind: 'visits' }> {
   const visits = joinVisits(appointments, jobs ?? []);
   const zone =
     bookedVisits(visits).find((v) => v.zone.local)?.zone ??
     jobs?.map((job) => zoneOf(job.timeZone)).find((z) => z.local) ??
     UTC_ZONE;
-  return { kind: 'visits', visits, zone, jobs: jobs === undefined ? read : 'read' };
+  return { kind: 'visits', visits, zone, jobs: read };
 }
 
 /** "ELECTRICAL_GENERAL" reads "Electrical general": the server's trade code, humanised. */

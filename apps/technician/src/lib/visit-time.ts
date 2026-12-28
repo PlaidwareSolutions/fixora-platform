@@ -128,13 +128,69 @@ export function startsByDay(
   return groups;
 }
 
+const MINUTE_MS = 60_000;
+
 /**
- * What the form can offer (lead ruling item 3; review m4 and m5): every step mark inside a meeting
- * where the whole window fits, plus the meeting's own start and its latest fitting start when those
- * fall off the step marks, so a meeting that holds a window is never reported as not fitting; none
- * before the device's now; and, as a display hint only, none whose window overlaps one of the
- * technician's own live appointments (the server stays the authority on the overlap). Each empty
- * result names its side in neutral words; no number is restated.
+ * The steps tried, widest first, in time that is already open. The half-hour marks are what a person
+ * expects, but close to the end of a window none may be left although a visit still fits: the finer
+ * steps then keep every such window choosable, and never the present minute.
+ */
+const OPEN_STEPS = [STEP_MS, 5 * MINUTE_MS, MINUTE_MS] as const;
+
+interface Span {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** What is left of a span once the busy windows are taken out; windows that only touch stay apart. */
+function freeSpans(span: Span, taken: readonly Span[]): readonly Span[] {
+  const free: Span[] = [];
+  let from = span.from;
+  for (const b of [...taken].sort((x, y) => x.from - y.from)) {
+    if (b.from >= span.to) break;
+    if (b.from > from) free.push({ from, to: b.from });
+    from = Math.max(from, b.to);
+  }
+  if (from < span.to) free.push({ from, to: span.to });
+  return free;
+}
+
+/** The step marks from `from` to `last`, both included. */
+function marks(from: number, last: number, step: number): readonly number[] {
+  const found: number[] = [];
+  for (let at = Math.ceil(from / step) * step; at <= last; at += step) found.push(at);
+  return found;
+}
+
+/**
+ * The starts of one free span: its earliest and its latest fitting start and the half-hour marks
+ * between. Whole minutes only (a button shows no seconds) and always after now. In a span that is
+ * already open "now" is past by the time it is sent, so the earliest is the next mark that fits.
+ */
+function startsIn(span: Span, length: number, nowMs: number, except?: number): readonly number[] {
+  const last = Math.floor((span.to - length) / MINUTE_MS) * MINUTE_MS;
+  const isOpen = span.from <= nowMs;
+  const from = isOpen
+    ? (Math.floor(nowMs / MINUTE_MS) + 1) * MINUTE_MS
+    : Math.ceil(span.from / MINUTE_MS) * MINUTE_MS;
+  if (last < from) return [];
+  const others = (starts: readonly number[]) => starts.filter((at) => at !== except);
+  if (!isOpen) return others([from, ...marks(from, last, STEP_MS), last]);
+  for (const step of OPEN_STEPS) {
+    const some = others(marks(from, last, step));
+    if (some.length > 0) return others([...some, last]);
+  }
+  return [];
+}
+
+/**
+ * What the form can offer (lead ruling item 3; review m4 and m5). The technician's own live
+ * appointments are taken out of each meeting FIRST (a display hint: the server stays the authority
+ * on the overlap), then every free span gives its earliest and latest fitting start and the step
+ * marks between, so a span that holds a window is never reported as having none, wherever it starts.
+ * `no_fit` says no window fits even without the appointments; `all_busy` that only they are in the
+ * way. Each empty result names its side in neutral words; no number is restated. `except` leaves out
+ * one start: the time a visit being moved already has.
  */
 export function offerStarts(
   homeowner: readonly JobWindow[],
@@ -142,33 +198,34 @@ export function offerStarts(
   arrivalMinutes: number,
   nowMs: number,
   busy: readonly BusyWindow[] = [],
+  except?: number,
 ): Offer {
   if (!homeowner.some((h) => Number.isFinite(ms(h.endsAt)) && ms(h.endsAt) > nowMs)) {
     return { kind: 'no_homeowner_time' };
   }
   const ranges = candidateRanges(homeowner, availability, nowMs);
   if (ranges.length === 0) return { kind: 'no_overlap' };
-  const length = arrivalMinutes * 60_000;
-  const fitting = new Set<number>();
-  for (const range of ranges) {
-    // a window already open starts at the next mark: "now" is past by the time it is sent, and its
-    // seconds would not be on the button
-    const from =
-      ms(range.startsAt) > nowMs ? ms(range.startsAt) : (Math.floor(nowMs / STEP_MS) + 1) * STEP_MS;
-    const last = ms(range.endsAt) - length;
-    if (last < from) continue;
-    fitting.add(from);
-    fitting.add(last);
-    for (let at = Math.ceil(from / STEP_MS) * STEP_MS; at <= last; at += STEP_MS) fitting.add(at);
-  }
-  if (fitting.size === 0) return { kind: 'no_fit' };
+  const length = arrivalMinutes * MINUTE_MS;
+  const spans = ranges.map((r) => ({ from: ms(r.startsAt), to: ms(r.endsAt) }));
   const taken = busy
     .map((b) => ({ from: ms(b.startsAt), to: ms(b.endsAt) }))
     .filter((b) => Number.isFinite(b.from) && Number.isFinite(b.to) && b.to > b.from);
-  const free = [...fitting].filter((at) => !taken.some((b) => at < b.to && b.from < at + length));
-  if (free.length === 0) return { kind: 'all_busy' };
-  return { kind: 'starts', starts: Object.freeze(free.sort((a, b) => a - b)) };
+  const free = new Set(
+    spans
+      .flatMap((span) => freeSpans(span, taken))
+      .flatMap((span) => startsIn(span, length, nowMs, except)),
+  );
+  if (free.size > 0) {
+    return { kind: 'starts', starts: Object.freeze([...free].sort((a, b) => a - b)) };
+  }
+  return spans.some((span) => startsIn(span, length, nowMs).length > 0)
+    ? { kind: 'all_busy' }
+    : { kind: 'no_fit' };
 }
+
+/** The offered starts that are still ahead: one can pass while the page is open. */
+export const stillAhead = (starts: readonly number[], nowMs: number): readonly number[] =>
+  starts.filter((at) => at > nowMs);
 
 /** The request body for a chosen start: the end is the start plus the server's arrival length. */
 export function windowFor(
@@ -262,13 +319,14 @@ export function newTimeOf(
   mine: readonly AppointmentView[],
   nowMs: number,
 ): NewTime {
-  const offer = offerStarts(homeowner, own, arrival, nowMs, busyWindows(mine, appointment.id));
+  const busy = busyWindows(mine, appointment.id);
+  const offer = offerStarts(homeowner, own, arrival, nowMs, busy);
   if (offer.kind !== 'starts') return { kind: 'none', reason: offer.kind };
   const now = appointment.startsAt === null ? Number.NaN : Date.parse(appointment.startsAt);
-  const starts = offer.starts.filter((at) => at !== now);
-  return starts.length === 0
-    ? { kind: 'none', reason: 'only_current' }
-    : { kind: 'choices', starts, arrival, zone };
+  const other = offerStarts(homeowner, own, arrival, nowMs, busy, now);
+  return other.kind === 'starts'
+    ? { kind: 'choices', starts: other.starts, arrival, zone }
+    : { kind: 'none', reason: 'only_current' };
 }
 
 type Renewing = <T>(read: () => Promise<ApiResult<T>>) => Promise<ApiResult<T>>;

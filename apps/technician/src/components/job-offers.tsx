@@ -203,6 +203,8 @@ type Phase =
 interface Polled {
   readonly answer: ApiResult<OfferInbox>;
   readonly correlationId: string;
+  /** The server refused the list, though the read that explains the refusal failed. */
+  readonly refused?: boolean;
 }
 
 const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -265,14 +267,20 @@ export function JobOffersScreen() {
           // a refusal we cannot explain is not "no technician profile": the self read failed, so
           // the whole answer is a failure (an outage, a timeout or an expired session)
           else if (refused && contextRef.current === undefined)
-            return { answer: ctx, correlationId };
+            return { answer: ctx, correlationId, refused: true };
         }
       }
       return { answer, correlationId };
     };
-    const apply = ({ answer, correlationId }: Polled): void => {
+    /** A refused list takes every offer shown off the page, the ones that had closed included. */
+    const forget = (): void => {
+      shown.current = [];
+      setGone([]);
+    };
+    const apply = ({ answer, correlationId, refused = false }: Polled): void => {
       const at = Date.now();
       setNowMs(at);
+      if (refused) forget();
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({
@@ -282,16 +290,18 @@ export function JobOffersScreen() {
           state,
           correlationId,
         });
-        // an earlier good answer stays on screen under a failed poll, with a notice; only a first failure is a screen
+        // an earlier good answer stays on screen under a failed poll, with a notice; a first failure
+        // is a screen, and so is a refusal whose reason could not be read
         setFailedAt(at);
         setView((current) =>
-          current.phase === 'ready'
+          current.phase === 'ready' && !refused
             ? current
             : { phase: 'error', state, reference: answer.failure.correlationId },
         );
         return;
       }
       const inbox = answer.data;
+      if (inbox.kind === 'refused') forget();
       const fresh = inbox.kind === 'offers' ? inbox.offers : [];
       const left = vanished(shown.current, fresh);
       shown.current = fresh;

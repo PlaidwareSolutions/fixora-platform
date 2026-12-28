@@ -32,12 +32,14 @@ import { useMountBinding, useServices } from '../lib/app-context';
 import { isOnline } from '../lib/connectivity';
 import { mapsLinkFor } from '../lib/maps-link';
 import { loadAssignment } from '../lib/offer-actions';
+import { createOpenings } from '../lib/openings';
 import { loadOwner, ownerAllows } from '../lib/owner';
 import { routeAppointmentTap } from '../lib/offline-taps';
 import { ROUTES, briefPath } from '../lib/routes';
 import { type NewTime, loadNewTime, startsByDay, windowFor } from '../lib/visit-time';
 import { tradeText } from '../lib/visits';
 import { dayIn, zoneOf } from '../lib/zoned-time';
+import { useAhead } from '../lib/use-ahead';
 import { isExpiredAnswer } from '../lib/use-load';
 import { StateChip, WindowText } from './appointments';
 import type { AbandonStage } from '../lib/telemetry/abandonment';
@@ -46,7 +48,7 @@ import { ZonedWindowText } from './my-jobs';
 import { Sheet } from './sheet';
 import { StateView } from './state-view';
 import { TimeChoices } from './time-choices';
-import { NoOffer, windowRefusalText } from './visit-time';
+import { NoOffer, START_PASSED, StartsPassed, windowRefusalText } from './visit-time';
 
 type Action = 'reschedule' | 'cancel' | 'en_route' | 'arrived';
 /** A stored intent of an appointment (the store also holds availability and profile intents). */
@@ -562,25 +564,40 @@ function ChosenTime({
   choices,
   onSubmit,
   onCancel,
+  onReadAgain,
 }: {
   readonly appointment: AppointmentView;
   readonly choices: Extract<NewTime, { kind: 'choices' }>;
   readonly onSubmit: (payload: NewWindow) => void;
   readonly onCancel: () => void;
+  readonly onReadAgain: () => void;
 }) {
-  const { starts, arrival, zone } = choices;
+  const { arrival, zone } = choices;
+  const { ahead: starts, passed } = useAhead(choices.starts);
   const days = startsByDay(starts, zone);
   const [day, setDay] = useState(() => [...days.keys()][0] ?? '');
   const [start, setStart] = useState('');
   const [missing, setMissing] = useState(false);
   const chosen = (days.get(day) ?? []).find((at) => new Date(at).toISOString() === start);
   const window = chosen === undefined ? undefined : windowFor(chosen, arrival);
+  // a start that was chosen and is no longer offered has gone by while the page was open
+  const lapsed = start !== '' && chosen === undefined;
+  if (starts.length === 0) {
+    return (
+      <>
+        <StartsPassed onReadAgain={onReadAgain} />
+        <div className="stacked">
+          <KeepButton onKeep={onCancel} />
+        </div>
+      </>
+    );
+  }
   return (
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (window === undefined) setMissing(true);
+        if (chosen === undefined || window === undefined || passed(chosen)) setMissing(true);
         else onSubmit(window);
       }}
     >
@@ -624,9 +641,9 @@ function ChosenTime({
           </dd>
         </div>
       </dl>
-      {missing ? (
+      {missing || lapsed ? (
         <p className="notice" role="alert" data-testid="reschedule-problem">
-          Choose a start time.
+          {lapsed ? START_PASSED : 'Choose a start time.'}
         </p>
       ) : null}
       <div className="stacked">
@@ -716,12 +733,14 @@ function RescheduleForm({
   newTime,
   onSubmit,
   onCancel,
+  onReadAgain,
   focusRef,
 }: {
   readonly appointment: AppointmentView;
   readonly newTime: NewTime | undefined;
   readonly onSubmit: (payload: NewWindow) => void;
   readonly onCancel: () => void;
+  readonly onReadAgain: () => void;
   readonly focusRef?: Ref<HTMLElement> | undefined;
 }) {
   return (
@@ -747,6 +766,7 @@ function RescheduleForm({
           choices={newTime}
           onSubmit={onSubmit}
           onCancel={onCancel}
+          onReadAgain={onReadAgain}
         />
       ) : newTime?.kind === 'none' ? (
         <>
@@ -960,6 +980,9 @@ function DetailContent({
               newTime={detail.newTime}
               onSubmit={handlers.submitReschedule}
               onCancel={handlers.closeForm}
+              onReadAgain={() => {
+                handlers.openForm('reschedule');
+              }}
               focusRef={focusRef}
             />
           ) : null}
@@ -1070,12 +1093,21 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
   const refusalsRef = useRef(0);
   const focusRef = useRef<HTMLElement>(null);
   const [attempt, setAttempt] = useState(0);
+  /** Each opening of the reschedule step; an older opening's times never fill a newer one. */
+  const [openings] = useState(createOpenings);
   const route = '/schedule/[appointmentId]';
   // FIX-TECH-019 Part 2: the screen's one holdsUnsent signal
   useHoldsUnsent(route, unsentStage(detail));
 
   const show = useCallback((next: Detail) => {
     if (live.current) setDetail(next);
+  }, []);
+
+  /** Reads the visit again from the start: what an earlier read said of the job is not kept. */
+  const startOver = useCallback(() => {
+    setArea(undefined);
+    setTrade(undefined);
+    setAttempt((n) => n + 1);
   }, []);
 
   /** Sends one stored intent; the screen only ever shows what the server answered. */
@@ -1103,7 +1135,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
             other: (ownerId) => {
               ownerRef.current = ownerId;
               show({ phase: 'loading' });
-              setAttempt((n) => n + 1);
+              startOver();
             },
           },
         );
@@ -1174,20 +1206,22 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         sendingRef.current = false;
       }
     },
-    [api, bound, reporter, show, store],
+    [api, bound, reporter, show, startOver, store],
   );
 
   // first load: read the appointment; a stored unresolved intent is shown as "not confirmed" and never resent by itself (D7)
   useEffect(() => {
     live.current = true;
-    const isLive = (): boolean => live.current;
+    // `live` is shared by every attempt: an earlier attempt's late answer is not this one's
+    let mine = true;
+    const isLive = (): boolean => mine && live.current;
     const { correlationId } = createCorrelation();
     void (async () => {
       const answer = await session.withRenewal(
         () => loadAppointment(api, appointmentId, correlationId),
         isExpiredAnswer,
       );
-      if (!live.current) return;
+      if (!isLive()) return;
       if (!answer.ok) {
         const state = classifyFailure(answer.failure);
         reporter.report({ kind: 'error', name: 'load_failed', route, state, correlationId });
@@ -1217,10 +1251,12 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       // the area is the one thing the appointment does not carry: the assignment read states it
       const assignment = await loadAssignment(api, appointment.requestId, correlationId);
       // read through a function: `live` changes while the read is awaited
-      if (isLive()) setArea(assignment.ok ? assignment.data.postalCode : null);
-      if (isLive() && assignment.ok) setTrade(assignment.data.tradeCode);
+      if (!isLive()) return;
+      setArea(assignment.ok ? assignment.data.postalCode : null);
+      setTrade(assignment.ok ? assignment.data.tradeCode : undefined);
     })();
     return () => {
+      mine = false;
       live.current = false;
     };
   }, [api, session, reporter, appointmentId, attempt, show, store]);
@@ -1269,9 +1305,11 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       if (appointment === undefined) return;
       if (!appointment.allowed.includes(form === 'reschedule' ? 'RESCHEDULE' : 'CANCEL')) return;
       if (form === 'cancel') {
+        openings.close();
         show({ phase: 'ready', appointment, form });
         return;
       }
+      const isOpen = openings.open();
       show({ phase: 'ready', appointment, form, newTime: { kind: 'loading' } });
       void loadNewTime(
         api,
@@ -1279,8 +1317,8 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         appointment,
         createCorrelation().correlationId,
       ).then((newTime) => {
-        if (!live.current) return;
-        // only the step still open for this visit takes the answer
+        // only the opening that asked takes the answer, never one opened after it
+        if (!live.current || !isOpen()) return;
         setDetail((held) =>
           held.phase === 'ready' &&
           held.form === 'reschedule' &&
@@ -1301,6 +1339,7 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
       if (appointment?.allowed.includes('MARK_ARRIVED') === true) begin('arrived', {});
     },
     closeForm: () => {
+      openings.close();
       const appointment = appointmentRef.current;
       if (appointment !== undefined) show({ phase: 'ready', appointment, form: 'none' });
     },
@@ -1317,12 +1356,12 @@ export function AppointmentDetailScreen({ appointmentId }: { readonly appointmen
         appointment === undefined ? undefined : store.get(appointment.id, ownerRef.current);
       if (appointment !== undefined && stored !== undefined && isAppointmentAction(stored.action)) {
         void run(appointment, stored.action);
-      } else setAttempt((n) => n + 1);
+      } else startOver();
     },
     reload: () => {
+      openings.close();
       show({ phase: 'loading' });
-      setArea(undefined);
-      setAttempt((n) => n + 1);
+      startOver();
     },
   };
 

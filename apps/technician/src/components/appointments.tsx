@@ -136,16 +136,23 @@ export function ScheduleBlocked() {
   );
 }
 
+const AREA_TIMES =
+  "Times are in the time zone of each visit's area, or in UTC when Fixora states none.";
+const JOBS_NOTE: Readonly<Record<JobsRead, string>> = {
+  read: AREA_TIMES,
+  kept: `${AREA_TIMES} Your job list, which states the time zones, trades and ZIP codes, could not be read again, so they are from the last time it was.`,
+  waiting: 'Times are in UTC until your job list, which states the time zones, has been read.',
+  failed: 'Times are in UTC: your job list, which states the time zones, could not be read.',
+  refused:
+    'Times are in UTC: Fixora is not showing you your job list, which states the time zones, right now.',
+};
+
 /** Which zone the times are in, and how fresh the page is. */
 export function VisitsNote({ jobs }: { readonly jobs: JobsRead }) {
   return (
     <p className="footnote" data-testid="pull-note">
-      {jobs === 'read'
-        ? "Times are in the time zone of each visit's area, or in UTC when Fixora states none."
-        : jobs === 'waiting'
-          ? 'Times are in UTC until your job list, which states the time zones, has been read.'
-          : 'Times are in UTC: your job list, which states the time zones, could not be read.'}{' '}
-      This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while it is open.
+      {JOBS_NOTE[jobs]} This page checks again every {String(POLL_INTERVAL_MS / 1000)} seconds while
+      it is open.
     </p>
   );
 }

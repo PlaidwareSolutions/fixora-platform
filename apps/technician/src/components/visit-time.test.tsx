@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AppointmentView } from '../lib/appointments';
 import type { JobView } from '../lib/jobs';
@@ -70,6 +70,22 @@ describe('the visit-time form (lead ruling items 1 to 3)', () => {
     // the job card on its own page does not link to itself; the request id appears only in hrefs
     expect(out).not.toContain('/visit-time"');
     expect(out.replace(/href="[^"]*"/g, '')).not.toContain('99999999');
+  });
+
+  it('starts that pass while the page is open are not offered; when all have, it says so and reads again', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime('2030-01-05T15:00:00Z');
+      const later = html(form());
+      expect(later).toContain('data-testid="visit-form"');
+      vi.setSystemTime('2030-01-05T15:30:00Z');
+      const none = html(form());
+      expect(none).toContain('data-state="starts_passed"');
+      expect(none).toContain('Read the times again');
+      expect(none).not.toContain('data-testid="visit-form"');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('without a stated zone the times are UTC and say so', () => {

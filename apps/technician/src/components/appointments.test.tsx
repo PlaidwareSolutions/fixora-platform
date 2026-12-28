@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import type { AppointmentView } from '../lib/appointments';
-import { AppointmentCard, WindowText } from './appointments';
+import type { JobsRead } from '../lib/visits';
+import { AppointmentCard, VisitsNote, WindowText } from './appointments';
 
 const row = (over: Partial<AppointmentView> = {}): AppointmentView => ({
   id: 'a1',
@@ -45,5 +46,15 @@ describe('the schedule row (FIX-TECH-004)', () => {
       <WindowText appointment={row({ startsAt: null, endsAt: null })} />,
     );
     expect(html).toContain('No arrival window yet');
+  });
+
+  it('the note says how the job list was last answered, and never calls an earlier answer current', () => {
+    const note = (jobs: JobsRead) => renderToStaticMarkup(<VisitsNote jobs={jobs} />);
+    expect(note('read')).not.toContain('could not');
+    expect(note('kept')).toContain('could not be read again');
+    expect(note('kept')).toContain('from the last time it was');
+    expect(note('refused')).toContain('is not showing you your job list');
+    expect(note('failed')).toContain('Times are in UTC');
+    expect(note('waiting')).toContain('Times are in UTC until');
   });
 });
