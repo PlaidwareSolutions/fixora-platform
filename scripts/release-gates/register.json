@@ -111,6 +111,10 @@
         },
         {
           "file": "deploy/railway/production.json",
+          "path": "services[operations-web].variables.PUBLIC_CONTRACTOR_APP_ORIGIN"
+        },
+        {
+          "file": "deploy/railway/production.json",
           "path": "services[fixora-api].variables.API_CORS_ALLOWED_ORIGINS"
         }
       ]
@@ -142,6 +146,10 @@
         {
           "file": "deploy/railway/production.json",
           "path": "services[*].variables.PUBLIC_STORAGE_ORIGIN"
+        },
+        {
+          "file": "deploy/railway/production.json",
+          "path": "services[operations-web].variables.PUBLIC_EVIDENCE_ORIGIN"
         },
         {
           "file": "deploy/railway/production.json",

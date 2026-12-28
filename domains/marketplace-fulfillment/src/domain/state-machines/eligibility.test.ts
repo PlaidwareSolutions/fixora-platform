@@ -57,16 +57,21 @@ describe('invariants 1 and 4: eligibility first, ranking second', () => {
     ).not.toThrow();
   });
 
-  test.each(['CREDENTIAL', 'INSURANCE', 'POLICY', 'TRADE', 'ZONE', 'AVAILABILITY'] as const)(
-    'a %s block is a refusal whatever the rank',
-    (block) => {
-      for (const rank of [-1_000, 0, 1, 1_000_000, null]) {
-        const selection = selectCandidates([{ finding: ineligible(TECH_A, [block]), rank }], scope);
-        expect(selection.admitted).toEqual([]);
-        expect(selection.refused[0]?.reasonCodes).toEqual([block]);
-      }
-    },
-  );
+  test.each([
+    'CREDENTIAL',
+    'INSURANCE',
+    'POLICY',
+    'TRADE',
+    'ZONE',
+    'AVAILABILITY',
+    'OWN_HOUSEHOLD',
+  ] as const)('a %s block is a refusal whatever the rank', (block) => {
+    for (const rank of [-1_000, 0, 1, 1_000_000, null]) {
+      const selection = selectCandidates([{ finding: ineligible(TECH_A, [block]), rank }], scope);
+      expect(selection.admitted).toEqual([]);
+      expect(selection.refused[0]?.reasonCodes).toEqual([block]);
+    }
+  });
 
   test('the eligible are ordered by rank ascending, a null rank last, input order within ties', () => {
     const selection = selectCandidates(
