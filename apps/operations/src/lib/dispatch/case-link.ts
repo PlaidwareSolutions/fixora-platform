@@ -1,5 +1,5 @@
 import type { ApiFailure, OpsCaseCommandResponse } from '@fixora/api-client';
-import { repeatable } from '@fixora/staff-shell';
+import { refusedWith, repeatable } from '@fixora/staff-shell';
 
 import { UUID } from './bodies';
 import { type DispatchDeps, type DispatchResult, keyed, submitCommand } from './dispatch-api';
@@ -38,7 +38,7 @@ export interface DispatchCaseLink {
   readonly caseId: string;
 }
 
-const DUPLICATE = 'OPERATIONS_CASE_DUPLICATE';
+export const DUPLICATE = 'OPERATIONS_CASE_DUPLICATE';
 
 /** The working case a duplicate refusal names, when it is an identifier; else nothing. */
 export function existingCaseOf(failure: ApiFailure): string | undefined {
@@ -63,7 +63,7 @@ export async function openDispatchCase(
   let reference = '';
   const answer = await repeatable<OpsCaseCommandResponse, DispatchResult<OpsCaseCommandResponse>>(
     deps.drafts,
-    key,
+    { scope: key, body, settled: refusedWith(DUPLICATE) },
     (intent) => {
       reference = intent.correlationId;
       return deps.api.call('createOpsCase', { body, ...keyed(intent) });
@@ -91,5 +91,7 @@ export async function openDispatchCase(
     deps.drafts.forgetIntent(key);
     return { ok: true, data: { how: 'existing', caseId: existing }, replayed: false };
   }
-  return answer;
+  return answer.refusal.earlierUnknown === undefined
+    ? answer
+    : { ok: false, refusal: { ...answer.refusal, earlierUnknown: 'case' } };
 }

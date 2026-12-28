@@ -104,6 +104,13 @@ function fieldsOf(details: Readonly<Record<string, unknown>>): readonly UserFiel
   return USER_FIELDS.filter((field) => raw.includes(field));
 }
 
+/** The role is held: a press again after a lost answer, or someone else gave it meanwhile. */
+export const roleIsHeld = (failure: ApiFailure): boolean =>
+  failure.kind === 'api' &&
+  failure.code === 'IDENTITY_TRANSITION_NOT_ALLOWED' &&
+  failure.details.machine === 'role_assignment' &&
+  failure.details.current_state === 'active';
+
 /** The refusal of a failure on an access route. */
 export function userRefusalOf(failure: ApiFailure): UserRefusal {
   const refusal = refusalWith(USER_CODES, failure);
@@ -111,10 +118,7 @@ export function userRefusalOf(failure: ApiFailure): UserRefusal {
   const { details } = failure;
   if (refusal.id === 'request_invalid') return { ...refusal, fields: fieldsOf(details) };
   if (refusal.id === 'transition_not_allowed') {
-    // the role is held: a press again after a lost answer, or someone else gave it meanwhile
-    if (details.machine === 'role_assignment' && details.current_state === 'active') {
-      return { ...refusal, because: 'The account has this role already.' };
-    }
+    if (roleIsHeld(failure)) return { ...refusal, because: 'The account has this role already.' };
     const state = statusOf(has(details, 'current_state') ? details.current_state : undefined);
     return state === undefined
       ? refusal

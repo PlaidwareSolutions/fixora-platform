@@ -1,4 +1,4 @@
-import { EARLIER_UNKNOWN } from '@fixora/staff-shell';
+import { withEarlier } from '@fixora/staff-shell';
 
 import { type DispatchRefusal, dispatchCopy } from '../../lib/dispatch/refusals';
 import { Coded } from '../blocks';
@@ -9,7 +9,7 @@ export function DispatchNotice({ refusal }: { readonly refusal: DispatchRefusal 
   return (
     <section className="notice-box" role="alert" data-refusal={refusal.id}>
       <p className="notice-title">{copy.title}</p>
-      <p>{refusal.earlierUnknown === true ? EARLIER_UNKNOWN : copy.body}</p>
+      <p>{withEarlier(copy.body, refusal.earlierUnknown)}</p>
       {refusal.reasonCodes === undefined ? null : (
         <ul aria-label="Reasons Fixora named" data-testid="refusal-reasons">
           {refusal.reasonCodes.map((code) => (

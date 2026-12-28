@@ -11,7 +11,10 @@ const said = (refusal: Partial<Refusal<string>>): string =>
         kind: 'refused',
         refusal: { id: 'x', effect: 'refetch', reference: '', ...refusal },
       }}
-      copyOf={() => ({ title: 'One is open already', body: 'Nothing was changed.' })}
+      copyOf={({ because }) => ({
+        title: 'One is open already',
+        body: `${because === undefined ? '' : `${because} `}Nothing was changed.`,
+      })}
     />,
   );
 
@@ -19,10 +22,11 @@ describe('a refused command', () => {
   it('says that nothing was changed when no earlier try is unclear', () => {
     expect(said({})).toContain('Nothing was changed.');
   });
-  it('does not say so after an earlier try without a clear answer; the title and the reason stay', () => {
-    const out = said({ earlierUnknown: true, because: 'The account has this role already.' });
+  it('says it of this try only after an earlier one without a clear answer; the title and the reason stay', () => {
+    const out = said({ earlierUnknown: true, because: 'The account is suspended now.' });
     expect(out).toContain('One is open already');
-    expect(out).toContain('The account has this role already. An earlier try of this had no clear');
-    expect(out).not.toContain('Nothing was changed');
+    expect(out).toContain(
+      'The account is suspended now. Nothing was changed. This answer is about this try only: an earlier try had no clear answer',
+    );
   });
 });

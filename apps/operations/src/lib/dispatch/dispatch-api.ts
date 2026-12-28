@@ -150,7 +150,7 @@ const step = <T>(
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
 ): Promise<DispatchResult<T>> =>
-  repeatable(deps.drafts, scope, send, (watched) => submit(deps, scope, body, watched));
+  repeatable(deps.drafts, { scope, body }, send, (watched) => submit(deps, scope, body, watched));
 
 export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,

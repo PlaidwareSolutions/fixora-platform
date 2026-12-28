@@ -221,6 +221,40 @@ test.describe('the access screens (FIX-MGMT-012)', () => {
     expect(as.violations).toEqual([]);
   });
 
+  test('a lost answer and then an old sign-in: the sign-in opens in place, and the role can be given after it', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    expectConsoleErrors(REFUSED_STATUS);
+    const as = new AccessStub();
+    const stubs = await enter(page, as, account(AGENT));
+    let lost = true;
+    // the request never reached the server, so the role is not held
+    stubs.handler = (request) =>
+      lost && request.path.endsWith(`${AGENT}/role-assignments`) ? NO_ANSWER : as.handler(request);
+    await openAccount(page, AGENT);
+    const id = `assign-${AGENT}`;
+    await page.locator(`#${id}-role`).selectOption('homeowner');
+    await review(page, id, 'Asked by the person');
+    await confirm(page, id);
+    await expect(page.locator('[data-refusal="unavailable"]')).toBeVisible({ timeout: 30_000 });
+    lost = false;
+    as.recentSignIn = false;
+    await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+    await confirm(page, id);
+    await expect(page.getByLabel('Work email')).toBeVisible();
+    as.recentSignIn = true;
+    await signInWithEmailCode(page);
+    await openAccount(page, AGENT);
+    await expect(page.locator(`#${id}-reason`)).toHaveValue('Asked by the person');
+    await page.locator(`#${id}-role`).selectOption('homeowner');
+    await panel(page, id).getByRole('button', { name: 'Review and confirm' }).click();
+    await confirm(page, id);
+    await expect(page.getByTestId('outcome')).toContainText('The role was given');
+    expect(as.active(AGENT).map((a) => a.role_key)).toEqual(['ops_agent', 'homeowner']);
+    expect(as.violations).toEqual([]);
+  });
+
   test('a role taken away while the same press was tried again is not given again, and the page does not say it was given', async ({
     page,
   }) => {

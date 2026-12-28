@@ -3,6 +3,7 @@ import type {
   FeatureFlagRolloutResponse,
   FeatureFlagRule,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -55,6 +56,7 @@ export function proposeRollout(
   return submitRepeatable(
     deps,
     flagRefusalOf,
+    refusedWith('FEATURE_FLAG_ROLLOUT_ALREADY_PROPOSED'),
     `${FLAGS_SCOPE}:propose:${flagKey}`,
     body,
     (intent) =>

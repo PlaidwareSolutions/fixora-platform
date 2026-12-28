@@ -26,7 +26,7 @@ import {
   runCommand,
 } from '@fixora/api-client';
 
-import { repeatable } from '@fixora/staff-shell';
+import { refusedWith, repeatable } from '@fixora/staff-shell';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { isExpiredAnswer } from '../load-access';
@@ -480,7 +480,7 @@ export function placeBlock(
   const key = `${scope}:place-block:${subjectType}`;
   return repeatable(
     deps.drafts,
-    key,
+    { scope: key, body, settled: refusedWith('ELIGIBILITY_BLOCK_ALREADY_ACTIVE') },
     (intent) => deps.api.call('createEligibilityBlock', { body, ...keyed(intent) }),
     (send) => submit(deps, key, body, send),
   );

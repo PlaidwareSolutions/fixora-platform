@@ -1,17 +1,15 @@
 'use client';
 
-import { EARLIER_UNKNOWN } from '@fixora/staff-shell';
+import { withEarlier } from '@fixora/staff-shell';
 import { useEffect, useRef } from 'react';
 
 import type { Refusal, RefusalCopy } from '../../lib/commands/refusals';
 import type { Outcome } from './command';
 import { RefusalNotice } from './refusal-notice';
 
-/** The reason stays; what the usual text says of the outcome does not, while an earlier try is unclear. */
-function saidOf(refusal: Refusal<string>, copy: RefusalCopy): RefusalCopy {
-  if (refusal.earlierUnknown !== true) return copy;
-  const because = refusal.because === undefined ? '' : `${refusal.because} `;
-  return { ...copy, body: `${because}${EARLIER_UNKNOWN}` };
+function saidOf<R extends Refusal<string>>(refusal: R, copyOf: (refusal: R) => RefusalCopy) {
+  const copy = copyOf(refusal);
+  return { ...copy, body: withEarlier(copy.body, refusal.earlierUnknown) };
 }
 
 /**
@@ -42,7 +40,7 @@ export function OutcomeNotice<R extends Refusal<string>>({
       {outcome.kind === 'refused' ? (
         <RefusalNotice
           id={outcome.refusal.id}
-          copy={saidOf(outcome.refusal, copyOf(outcome.refusal))}
+          copy={saidOf(outcome.refusal, copyOf)}
           reference={outcome.refusal.reference}
         />
       ) : (

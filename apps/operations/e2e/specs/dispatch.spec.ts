@@ -641,7 +641,7 @@ test('an offer whose answer was lost, with no policy active since: pressing agai
   noViolations(ds);
 });
 
-test('an assignment refused after one without an answer: the page does not say that nothing was changed', async ({
+test('an assignment refused after one without an answer: the instruction stays, and it is said of this try only', async ({
   page,
 }) => {
   expectConsoleErrors(REFUSED_STATUS);
@@ -664,8 +664,9 @@ test('an assignment refused after one without an answer: the page does not say t
   await expect(panel(page, 'assign').getByRole('button').first()).toBeEnabled();
   await confirm(page, 'assign');
   const said = page.locator('[data-refusal="not_eligible"]');
-  await expect(said).toContainText('An earlier try of this had no clear answer');
-  await expect(said).not.toContainText('Nothing was changed');
+  await expect(said).toContainText(
+    'The reasons it named are listed below. Nothing was changed. This answer is about this try only: an earlier try had no clear answer',
+  );
   noViolations(ds);
 });
 

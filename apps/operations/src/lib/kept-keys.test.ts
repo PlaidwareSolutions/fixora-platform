@@ -121,6 +121,7 @@ const REPEATABLE = [
     made: block,
     status: 201,
     says: 'block_already_active',
+    settled: true,
   },
   {
     name: 'an assignment',
@@ -129,12 +130,13 @@ const REPEATABLE = [
     made: assigned,
     status: 200,
     says: 'state_changed',
+    settled: false,
   },
 ] as const;
 
 describe.each(REPEATABLE)(
   '$name whose answer was lost',
-  ({ send, refusal, made, status, says }) => {
+  ({ send, refusal, made, status, says, settled }) => {
     it('undone since: the next press does it again and is answered for what it did itself', async () => {
       const server = oneInForce(refusal, made, status);
       const { deps, net, up, keys } = await replaying(server.run);
@@ -154,12 +156,9 @@ describe.each(REPEATABLE)(
       await send(deps);
       up();
       const again = await send(deps);
-      // the first one stands, so the refusal does not claim that nothing was changed
-      expect(again.ok ? 'ok' : again.refusal).toMatchObject({
-        id: says,
-        effect: 'refetch',
-        earlierUnknown: true,
-      });
+      expect(again.ok ? 'ok' : again.refusal).toMatchObject({ id: says, effect: 'refetch' });
+      // a block that is active already answers what became of the first try; a moved state does not
+      expect(again.ok ? 'ok' : again.refusal.earlierUnknown).toBe(settled ? undefined : true);
       expect(server.state.made).toBe(1);
     });
 
@@ -292,6 +291,26 @@ describe.each([
     up();
     expect(await send(deps)).toMatchObject({ ok: true, data: { how: 'existing', caseId: A } });
     expect(cases.state.made).toBe(1);
+  });
+
+  it('refused for another reason: the earlier try is named, and not that the page is read', async () => {
+    let allowed = true;
+    const cases = server();
+    const { deps, net, up } = await replaying(() =>
+      allowed ? cases.run() : no('OPERATIONS_CASE_SUBJECT_UNKNOWN'),
+    );
+    net.mode = 'lost';
+    await send(deps);
+    up();
+    allowed = false;
+    const refused = await send(deps);
+    expect(refused.ok ? 'ok' : refused.refusal.earlierUnknown).toBe('case');
+    allowed = true;
+    // the case it names settles the outcome
+    expect(await send(deps)).toMatchObject({ ok: true, data: { how: 'existing', caseId: A } });
+    allowed = false;
+    const later = await send(deps);
+    expect(later.ok ? 'ok' : later.refusal.earlierUnknown).toBeUndefined();
   });
 
   it('answered by a replay in the same press: the link says so', async () => {

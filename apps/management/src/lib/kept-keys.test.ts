@@ -67,10 +67,18 @@ async function server(code: string, details: Record<string, unknown> = {}) {
   };
 }
 
+const ROLE_HELD = {
+  machine: 'role_assignment',
+  operation: 'AssignRole',
+  current_state: 'active',
+  target_state: 'active',
+};
+
 describe.each([
   {
     name: 'a role',
     code: 'IDENTITY_TRANSITION_NOT_ALLOWED',
+    details: ROLE_HELD,
     says: 'transition_not_allowed',
     send: (deps: CommandDeps) =>
       assignRole(deps, ID, { role_key: 'homeowner', scope: { type: 'platform' }, reason: 'r' }),
@@ -103,13 +111,13 @@ describe.each([
   },
   {
     name: 'an entitlement',
-    code: 'ECOSYSTEM_ENTITLEMENT_EXISTS',
-    says: undefined,
+    code: 'ECOSYSTEM_WRITE_CONFLICT',
+    says: 'write_conflict',
     send: (deps: CommandDeps) => grantEntitlement(deps, ID, 'WEBHOOK_TEST', 'FIXTURE'),
   },
-])('$name whose answer was lost', ({ code, says, send }) => {
+])('$name whose answer was lost', ({ code, details, says, send }) => {
   it('undone since: the next press does it again and is answered for what it did itself', async () => {
-    const { deps, state, lose, up, keys } = await server(code);
+    const { deps, state, lose, up, keys } = await server(code, details);
     lose('all');
     expect((await send(deps)).ok).toBe(false);
     up();
@@ -120,20 +128,35 @@ describe.each([
   });
 
   it('still in force: the next press changes nothing, and the server says why', async () => {
-    const { deps, state, lose, up } = await server(code);
+    const { deps, state, lose, up } = await server(code, details);
     lose('all');
     await send(deps);
     up();
     const again = await send(deps);
     expect(again.ok).toBe(false);
-    if (!again.ok && says !== undefined) {
-      expect(again.refusal).toMatchObject({ id: says, effect: 'refetch', earlierUnknown: true });
+    if (!again.ok) {
+      expect(again.refusal).toMatchObject({ id: says, effect: 'refetch' });
+      // it is in force, so what became of the first try is known
+      expect(again.refusal.earlierUnknown).toBeUndefined();
     }
     expect(state.made).toBe(1);
   });
 
+  it('asked for a fresh sign-in after a lost answer: that refusal does not settle it', async () => {
+    const { deps, lose, up, sign } = await server(code, details);
+    lose('all');
+    await send(deps);
+    up();
+    sign(false);
+    const refused = await send(deps);
+    expect(refused.ok ? 'ok' : refused.refusal).toMatchObject({
+      effect: 'step_up',
+      earlierUnknown: true,
+    });
+  });
+
   it('refused with nothing lost, for a fresh sign-in: the next press is the same request', async () => {
-    const { deps, state, keys, sign } = await server(code);
+    const { deps, state, keys, sign } = await server(code, details);
     sign(false);
     const refused = await send(deps);
     expect(refused.ok ? '' : refused.refusal.id).toBe('recent_sign_in');
@@ -145,7 +168,7 @@ describe.each([
   });
 
   it('undone while the same press tries again: it is never sent under another key, and says that it is a replay', async () => {
-    const { deps, state, lose, keys } = await server(code);
+    const { deps, state, lose, keys } = await server(code, details);
     lose('once');
     expect(await send(deps)).toEqual({ ok: true, data: { made: 1 }, replayed: true });
     expect(new Set(keys).size).toBe(1);
@@ -154,12 +177,7 @@ describe.each([
 });
 
 it('a role the account holds already is named as the reason', async () => {
-  const { deps, state } = await server('IDENTITY_TRANSITION_NOT_ALLOWED', {
-    machine: 'role_assignment',
-    operation: 'AssignRole',
-    current_state: 'active',
-    target_state: 'active',
-  });
+  const { deps, state } = await server('IDENTITY_TRANSITION_NOT_ALLOWED', ROLE_HELD);
   state.active = true;
   const answer = await assignRole(deps, ID, {
     role_key: 'homeowner',

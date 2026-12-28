@@ -1,7 +1,7 @@
 import type { OpsCaseCommandResponse } from '@fixora/api-client';
-import { repeatable } from '@fixora/staff-shell';
+import { refusedWith, repeatable } from '@fixora/staff-shell';
 
-import { existingCaseOf } from '../dispatch/case-link';
+import { DUPLICATE, existingCaseOf } from '../dispatch/case-link';
 import { UUID } from './bodies';
 import { type CredentialDeps, type CredentialResult, keyed, submit } from './credential-api';
 
@@ -36,7 +36,7 @@ export async function openReviewCase(
   let reference = '';
   const answer = await repeatable<OpsCaseCommandResponse, CredentialResult<OpsCaseCommandResponse>>(
     deps.drafts,
-    key,
+    { scope: key, body, settled: refusedWith(DUPLICATE) },
     (intent) => {
       reference = intent.correlationId;
       return deps.api.call('createOpsCase', { body, ...keyed(intent) });
@@ -63,5 +63,7 @@ export async function openReviewCase(
     deps.drafts.forgetIntent(key);
     return { ok: true, data: { how: 'existing', caseId: existing }, replayed: false };
   }
-  return answer;
+  return answer.refusal.earlierUnknown === undefined
+    ? answer
+    : { ok: false, refusal: { ...answer.refusal, earlierUnknown: 'case' } };
 }

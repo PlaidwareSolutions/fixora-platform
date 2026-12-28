@@ -2,7 +2,7 @@ import type { ApiFailure, ApiResult, Intent } from '@fixora/api-client';
 import { describe, expect, it } from 'vitest';
 
 import { createDraftStore } from './drafts.js';
-import { repeatable } from './repeatable.js';
+import { refusedWith, repeatable, withEarlier } from './repeatable.js';
 
 const failure = (status: number, code: string): ApiFailure => ({
   kind: 'api',
@@ -26,7 +26,7 @@ async function press(answers: readonly ApiFailure[]) {
   const held = key();
   await repeatable(
     drafts,
-    's',
+    { scope: 's', body: 'body' },
     (): Promise<ApiResult<never>> =>
       Promise.resolve({ ok: false, failure: left.shift() ?? LOST } as ApiResult<never>),
     async (send) => {
@@ -58,22 +58,27 @@ describe('the key of a command the server refuses while what it made is in force
 
 describe('a refusal while an earlier press has no clear answer', () => {
   const REFUSED = failure(409, 'NOT_ELIGIBLE');
-  it('is marked from the next press on, until the command succeeds', async () => {
+  const refused = { ok: false, failure: REFUSED } as const;
+  const lost = { ok: false, failure: LOST } as const;
+  const inForce = { ok: false, failure: failure(409, 'IN_FORCE') } as const;
+  const marked = { id: 'refused', earlierUnknown: true };
+  function presses() {
     const drafts = createDraftStore(() => 1);
-    const press = (answer: ApiResult<string>) =>
+    return (answer: ApiResult<string>, body: unknown = 'B') =>
       repeatable<string, { ok: boolean; refusal?: { id: string; earlierUnknown?: true } }>(
         drafts,
-        's',
+        { scope: 's', body, settled: refusedWith('IN_FORCE') },
         () => Promise.resolve(answer),
         async (send) =>
           (await send({ idempotencyKey: 'k', correlationId: 'c' })).ok
             ? { ok: true }
             : { ok: false, refusal: { id: 'refused' } },
       );
-    const refused = { ok: false, failure: REFUSED } as const;
+  }
+  it('is marked from the next press on, until the command succeeds', async () => {
+    const press = presses();
     expect((await press(refused)).refusal).toEqual({ id: 'refused' });
-    expect((await press({ ok: false, failure: LOST })).refusal).toEqual({ id: 'refused' });
-    const marked = { id: 'refused', earlierUnknown: true };
+    expect((await press(lost)).refusal).toEqual({ id: 'refused' });
     expect((await press(refused)).refusal).toEqual(marked);
     expect((await press(refused)).refusal).toEqual(marked);
     const done: ApiResult<string> = {
@@ -85,5 +90,31 @@ describe('a refusal while an earlier press has no clear answer', () => {
     };
     expect(await press(done)).toEqual({ ok: true });
     expect((await press(refused)).refusal).toEqual({ id: 'refused' });
+  });
+
+  it('is marked no more once a refusal says that it is in force', async () => {
+    const press = presses();
+    await press(lost);
+    expect((await press(inForce)).refusal).toEqual({ id: 'refused' });
+    expect((await press(refused)).refusal).toEqual({ id: 'refused' });
+  });
+
+  it('is marked for the content that was unclear, not for another', async () => {
+    const press = presses();
+    await press(lost, 'B');
+    expect((await press(refused, 'C')).refusal).toEqual({ id: 'refused' });
+    expect((await press(refused, 'B')).refusal).toEqual(marked);
+  });
+
+  it('keeps its own text and adds that this answer is about this try only', () => {
+    expect(withEarlier('Choose another.', undefined)).toBe('Choose another.');
+    expect(withEarlier('Choose another.', true)).toMatch(
+      /^Choose another\. This answer is about this try only: an earlier try .* The page is read again/,
+    );
+  });
+
+  it('does not say that the page is read where it is not', () => {
+    expect(withEarlier('Refused.', 'case')).not.toContain('read again');
+    expect(withEarlier('Refused.', 'case')).toContain('shows the working case');
   });
 });

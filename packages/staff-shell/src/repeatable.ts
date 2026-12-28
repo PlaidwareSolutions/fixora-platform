@@ -1,4 +1,4 @@
-import { type ApiResult, type Intent, isOutcomeUnknown } from '@fixora/api-client';
+import { type ApiFailure, type ApiResult, type Intent, isOutcomeUnknown } from '@fixora/api-client';
 
 import type { DraftStore } from './drafts.js';
 
@@ -13,25 +13,27 @@ import type { DraftStore } from './drafts.js';
  * a newer change someone else made. A command that would make a second record, or that does something
  * else when it runs again, is not one of these.
  *
- * Until the command succeeds, the refusal of a later press carries `earlierUnknown`: "nothing was
- * changed" is true of that press only, and what the earlier one made may stand.
+ * A refusal of a later press of the same content carries `earlierUnknown`: "nothing was changed" is
+ * true of that press only, and what the earlier one made may stand. That ends when the outcome is
+ * known: the command succeeds, or its refusal says what is in force (`settled`).
  */
 export async function repeatable<T, R extends Answered>(
   drafts: Pick<DraftStore, 'forgetIntent' | 'get' | 'set' | 'delete'>,
-  scope: string,
+  command: Repeatable,
   send: (intent: Intent) => Promise<ApiResult<T>>,
   press: (send: (intent: Intent) => Promise<ApiResult<T>>) => Promise<R>,
 ): Promise<R> {
-  const unanswered = `${scope}:unanswered`;
+  const unanswered = `${command.scope}:unanswered:${JSON.stringify(command.body)}`;
   const earlierUnknown = drafts.get(unanswered) !== undefined;
-  const tries = { lost: false };
+  const tries = { lost: false, settled: false };
   const result = await press(async (intent) => {
     const answer = await send(intent);
     if (!answer.ok && isOutcomeUnknown(answer.failure)) tries.lost = true;
+    tries.settled = !answer.ok && command.settled?.(answer.failure) === true;
     return answer;
   });
-  if (tries.lost) drafts.forgetIntent(scope);
-  if (result.ok) {
+  if (tries.lost) drafts.forgetIntent(command.scope);
+  if (result.ok || tries.settled) {
     drafts.delete(unanswered);
     return result;
   }
@@ -41,14 +43,40 @@ export async function repeatable<T, R extends Answered>(
     : result;
 }
 
-interface Answered {
-  readonly ok: boolean;
-  readonly refusal?: { readonly earlierUnknown?: true };
+export interface Repeatable {
+  readonly scope: string;
+  /** What is sent: an unclear try is remembered for this content only. */
+  readonly body: unknown;
+  /** The refusal that says what the command makes is in force, so an earlier try is unclear no more. */
+  readonly settled?: (failure: ApiFailure) => boolean;
 }
 
-/** What a refusal says instead of "nothing was changed" while an earlier press has no clear answer. */
-export const EARLIER_UNKNOWN =
-  'An earlier try of this had no clear answer and may have been carried out. The page is read again: go by what it shows now.';
+/** The refusal with this code of the server. */
+export const refusedWith =
+  (code: string) =>
+  (failure: ApiFailure): boolean =>
+    failure.kind === 'api' && failure.code === code;
+
+/** `case`: the screen shows nothing of what the command made, so it does not say that it is read. */
+export type EarlierUnknown = true | 'case';
+
+interface Answered {
+  readonly ok: boolean;
+  readonly refusal?: { readonly earlierUnknown?: EarlierUnknown };
+}
+
+const EARLIER_UNKNOWN =
+  'This answer is about this try only: an earlier try had no clear answer and may have been carried out.';
+
+/** What a refusal says: its own text and, while an earlier press has no clear answer, that. */
+export function withEarlier(body: string, earlier: EarlierUnknown | undefined): string {
+  if (earlier === undefined) return body;
+  const next =
+    earlier === 'case'
+      ? 'Trying again shows the working case if there is one, and opens no second one.'
+      : 'The page is read again: go by what it shows now.';
+  return `${body} ${EARLIER_UNKNOWN} ${next}`;
+}
 
 /** What a screen says of such a command when its answer is a replay: what holds now is read, not said. */
 export const CARRIED_OUT_BEFORE =

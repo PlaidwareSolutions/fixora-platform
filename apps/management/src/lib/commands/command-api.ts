@@ -102,16 +102,19 @@ export const REPEATABLE: ReadonlySet<string> = new Set([
 
 /**
  * `submit` for a command the server refuses while what it made is in force (a role, an open proposal,
- * an entitlement): its key is not kept after a lost answer (`repeatable`).
+ * an entitlement): its key is not kept after a lost answer (`repeatable`). `settled` is that refusal.
  */
 export const submitRepeatable = <T, R extends Refusal<string>>(
   deps: CommandDeps,
   refusalOf: RefusalOf<R>,
+  settled: (failure: ApiFailure) => boolean,
   scope: string,
   body: unknown,
   send: (intent: Intent) => Promise<ApiResult<T>>,
 ): Promise<CommandResult<T, R>> =>
-  repeatable(deps.drafts, scope, send, (watched) => submit(deps, refusalOf, scope, body, watched));
+  repeatable(deps.drafts, { scope, body, settled }, send, (watched) =>
+    submit(deps, refusalOf, scope, body, watched),
+  );
 
 export const keyed = (intent: Intent) => ({
   idempotencyKey: intent.idempotencyKey,

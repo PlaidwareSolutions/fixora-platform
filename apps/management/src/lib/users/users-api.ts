@@ -13,6 +13,7 @@ import type {
   StaffUserResponse,
   UserAccountResponse,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -23,7 +24,7 @@ import {
   submit,
   submitRepeatable,
 } from '../commands/command-api';
-import { type UserRefusal, userRefusalOf } from './refusals';
+import { roleIsHeld, type UserRefusal, userRefusalOf } from './refusals';
 
 /**
  * Every call the access screens make (FIX-MGMT-012 D-2, D-3): the Customer & Identity staff routes
@@ -123,8 +124,13 @@ export function assignRole(
   userId: string,
   body: AssignRoleRequest,
 ): Promise<UsersResult<RoleAssignmentResponse>> {
-  return submitRepeatable(deps, userRefusalOf, `${USERS_SCOPE}:assign:${userId}`, body, (intent) =>
-    deps.api.call('assignRole', { params: { userId }, body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    userRefusalOf,
+    roleIsHeld,
+    `${USERS_SCOPE}:assign:${userId}`,
+    body,
+    (intent) => deps.api.call('assignRole', { params: { userId }, body, ...keyed(intent) }),
   );
 }
 
@@ -153,8 +159,13 @@ export function proposeChange(
       ? { kind: 'assign' as const, user_id: proposal.userId, role_key: proposal.roleKey, reason }
       : { kind: 'revoke' as const, role_assignment_id: proposal.assignmentId, reason };
   const target = proposal.kind === 'assign' ? proposal.userId : proposal.assignmentId;
-  return submitRepeatable(deps, userRefusalOf, `${USERS_SCOPE}:propose:${target}`, body, (intent) =>
-    deps.api.call('proposeRoleChange', { body, ...keyed(intent) }),
+  return submitRepeatable(
+    deps,
+    userRefusalOf,
+    refusedWith('IDENTITY_ROLE_CHANGE_ALREADY_PROPOSED'),
+    `${USERS_SCOPE}:propose:${target}`,
+    body,
+    (intent) => deps.api.call('proposeRoleChange', { body, ...keyed(intent) }),
   );
 }
 

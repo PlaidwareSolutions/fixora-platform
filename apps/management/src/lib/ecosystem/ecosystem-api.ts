@@ -8,6 +8,7 @@ import type {
   PartnerSummary,
   WebhookDeliveryV2Response,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -172,6 +173,7 @@ export function grantEntitlement(
   return submitRepeatable(
     deps,
     ecosystemRefusalOf,
+    refusedWith('ECOSYSTEM_WRITE_CONFLICT'),
     `${PARTNERS_SCOPE}:grant:${partnerId}`,
     body,
     (intent) =>

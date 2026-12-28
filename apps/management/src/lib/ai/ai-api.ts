@@ -9,6 +9,7 @@ import type {
   PromptVersionRegistrationResponse,
   RuleVersionRegistrationResponse,
 } from '@fixora/api-client';
+import { refusedWith } from '@fixora/staff-shell';
 
 import {
   type CommandDeps,
@@ -203,6 +204,7 @@ export function proposeAiRollout(
   return submitRepeatable(
     deps,
     aiRefusalOf,
+    refusedWith('DIAGNOSIS_AI_ROLLOUT_ALREADY_PROPOSED'),
     `${AI_SCOPE}:propose:${proposal.kind}`,
     body,
     (intent) => deps.api.call('proposeAiRollout', { body, ...keyed(intent) }),

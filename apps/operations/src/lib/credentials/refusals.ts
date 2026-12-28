@@ -1,4 +1,5 @@
 import type { ApiFailure } from '@fixora/api-client';
+import type { EarlierUnknown } from '@fixora/staff-shell';
 
 import { RECENT_SIGN_IN_CODE } from '../access';
 import { REFUSAL_COPY, type RefusalCopy, type RefusalId, refusalOf } from '../review/refusals';
@@ -58,8 +59,8 @@ export interface CredentialRefusal {
   readonly reasonCodes?: readonly string[];
   /** The account lacks exactly the route's permission (see the review screens' `Refusal`). */
   readonly permissionMissing?: true;
-  /** An earlier press had no clear answer: "nothing was changed" is not said (`repeatable`). */
-  readonly earlierUnknown?: true;
+  /** An earlier press had no clear answer: "nothing was changed" is not said alone (`withEarlier`). */
+  readonly earlierUnknown?: EarlierUnknown;
 }
 
 interface Mapped {
