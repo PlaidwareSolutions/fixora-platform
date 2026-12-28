@@ -1763,7 +1763,7 @@ export const RETENTION_CLASSES: RetentionRegistry = Object.freeze([
   fulfillmentRecord(
     'fulfillment-decision',
     'fulfillment.fulfillment_decisions',
-    'INTERNAL',
+    'CONFIDENTIAL',
     'Versioned policy decisions of a request (append only).',
     FULFILLMENT_APPEND_ONLY_REASON,
   ),
