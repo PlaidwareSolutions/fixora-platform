@@ -115,6 +115,7 @@ export function createPaymentPartiesAdapter(sources: PartiesSources): PaymentPar
         payerUserId: facts.requesterUserId,
         payeeOrganizationId: affiliation?.contractorId ?? null,
         assignmentStanding,
+        assignmentEndedAt: assignment?.endedAt ?? null,
       });
     },
   });

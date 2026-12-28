@@ -110,5 +110,46 @@ function HoldActions({ context, payment, offer: { request, check, confirm } }: R
   );
 }
 
-export const ReadActions = (props: ReadProps) =>
-  props.offer.subject === 'charge' ? <ChargeActions {...props} /> : <HoldActions {...props} />;
+/** The hold of an ended job that the provider refused to free (G-COM-004-1). */
+function ReleaseActions({ context, payment, offer: { request, check, confirm } }: ReadProps) {
+  const shown = amountText(request.amount);
+  const same = { context, payment, request };
+  const id = request.operation_id;
+  return (
+    <>
+      {confirm === undefined ? null : (
+        <ConfirmReadForm
+          key={confirm.id}
+          {...same}
+          read={confirm}
+          id={`release-confirm-${id}`}
+          testId={`release-found-${id}`}
+          reportAs="confirm_hold_gone"
+          title={`Confirm that the hold is gone: ${shown}`}
+          found={`Asked ${when(confirm.read_at)}, the provider showed that the hold of ${shown} is gone. The card was not charged.`}
+          effect="Confirming records the hold as freed, under your name, and closes the open items about it. Nothing can be charged on this payment any more."
+          applied="The hold is recorded as freed. Nothing was charged."
+        />
+      )}
+      {check ? (
+        <CheckAtProviderForm
+          {...same}
+          id={`release-check-${id}`}
+          testId={`release-read-${id}`}
+          reportAs="check_hold"
+          title={`Check with the provider whether the hold is gone: ${shown}`}
+          about="whether the hold on the card is gone. This page does not cancel a hold: that is done at the provider"
+          next="If the provider shows that it is gone, a person confirms that next."
+          found={readInWords(request)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+const ACTIONS = { charge: ChargeActions, hold: HoldActions, release: ReleaseActions } as const;
+
+export function ReadActions(props: ReadProps) {
+  const Actions = ACTIONS[props.offer.subject];
+  return <Actions {...props} />;
+}

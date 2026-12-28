@@ -24,6 +24,9 @@ import {
   UNTAKEN_ITEM_KINDS,
   type AdvanceRun,
   applyEstablished,
+  applyFact,
+  asksReconciliation,
+  auditAppliedAnswer,
   compareWithApplied,
   openReconciliation,
   openUnlinkedItem,
@@ -32,6 +35,7 @@ import { PROVIDER_WEBHOOK_ACTOR } from './actors.js';
 import { tookNothing } from './capture-attempts.js';
 import { isStepRecorded } from './provider-record.js';
 import { applyDisputeFact, lockDisputedPayment } from './dispute-facts.js';
+import { readReleaseStanding } from './hold-release.js';
 import type { PayoutRuntime } from './payout-commands.js';
 import {
   applyPayoutFact,
@@ -41,7 +45,7 @@ import {
   namedRequestToKeep,
 } from './payout-facts.js';
 import { countFailedRefundAgain } from './refund-attempts.js';
-import type { CommerceRuntime } from './runtime.js';
+import { type CommerceRuntime, handOver } from './runtime.js';
 
 /**
  * `ProcessProviderWebhook` (FIX-COM-004 Part 2, plan P2-D2 to P2-D9; ADR-0019 PC-5a, PC-7, PC-9):
@@ -283,6 +287,50 @@ const contradictsUntaken = (
   UNTAKEN_ITEM_KINDS.has(kind);
 
 /**
+ * G-COM-004-1 step 3 (ADR-0023 RH-9): the provider refused the request to free a hold, and later
+ * reports that this very hold is gone, in full. The two do not disagree: the refusal says only that this
+ * request did nothing. A hold that is gone never comes back, so the payment ends as freed; waiting for a
+ * person would change nothing, and no command can settle it. The person's item stays open for them to
+ * close.
+ *
+ * `undefined`, and the ordinary rules, for anything else: the provider said that the hold was charged,
+ * the answer is unclear, a charge is reported or not ruled out, or the report is about another amount or
+ * another hold.
+ */
+async function freedAfterRefusal(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  intent: ProviderCallIntent,
+  fact: PaymentProviderFact,
+  providerEventId: string,
+  run: AdvanceRun,
+): Promise<Settled | undefined> {
+  if (intent.providerOperation !== 'releaseAuthorization') return undefined;
+  if (fact.outcome !== 'CONFIRMED' || fact.needsConfirmation) return undefined;
+  if (fact.origin.kind !== 'PROVIDER_EVENT') return undefined;
+  const call = await readPaymentCall(tx, intent.operationId);
+  if (call?.status !== 'NOT_APPLIED' || call.retryable) return undefined;
+  const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
+  if (payment?.state !== 'VOID_PENDING' && payment?.state !== 'VOIDED') return undefined;
+  if (!(await readReleaseStanding(runtime, tx, payment)).chargeRuledOut) return undefined;
+  let applied;
+  try {
+    applied = await applyFact(runtime, tx, intent, fact, {
+      source: { kind: 'PROVIDER_EVENT', providerEventId, eventId: fact.origin.eventId },
+    });
+  } catch (error) {
+    if (asksReconciliation(error)) return undefined;
+    throw error;
+  }
+  // the same news once more
+  if (applied === 'ALREADY_APPLIED') return settled('ALREADY_APPLIED');
+  if (applied === 'DIFFERS') throw new Error('freedAfterRefusal: an APPLY answered as a COMPARE');
+  await handOver(runtime, tx, intent.command, applied.transitions, run.actor, applied.facts);
+  await auditAppliedAnswer(runtime, tx, intent, payment, run.actor);
+  return settled('APPLIED', intent.reconciliationItemId);
+}
+
+/**
  * The intent already handed to a person. While its item is OPEN the fact is kept with it (the person
  * sees it there). Once a person resolved that item (`ResolveReconciliationItem`, FIX-COM-002 Part 2,
  * review MAJOR-1) a later fact would reach nobody, so it opens an item of its own naming the event
@@ -300,6 +348,8 @@ export async function onIntentWithPerson(
   providerEventId: string,
   run: AdvanceRun = RUN,
 ): Promise<Settled> {
+  const freed = await freedAfterRefusal(runtime, tx, intent, fact, providerEventId, run);
+  if (freed !== undefined) return freed;
   const linked =
     intent.reconciliationItemId === null
       ? undefined
@@ -351,8 +401,10 @@ export async function onIntentWithPerson(
  * G-COM-005-15: a charge of a hold that Fixora never recorded, reported by the hold's reference alone,
  * joins no request. Fixora asked for that hold, so the payment is known: it gets one open item, at
  * once, instead of an item that names no payment a while later. Nothing moves. The same for a hold that
- * Fixora recorded, once its payment ended without a charge (G-COM-005-24). `undefined`: no charge, no
- * such hold is known, or its payment goes on. The caller holds no payment's lock.
+ * Fixora recorded, once its payment ended without a charge (G-COM-005-24), and for a dispute that names
+ * the hold of an ended payment, because only a charge can be disputed. The reports that name only the hold
+ * share the item; one that names a request opens or keeps the item of that request. `undefined`: no charge,
+ * no such hold is known, or its payment goes on. The caller holds no payment's lock.
  */
 export async function tellOfChargedHold(
   runtime: CommerceRuntime,
@@ -361,19 +413,23 @@ export async function tellOfChargedHold(
   event: { readonly id: string; readonly provider: string },
   run: AdvanceRun = RUN,
 ): Promise<string | undefined> {
-  const { providerReference } = fact;
-  if (fact.subject !== 'CAPTURE' || fact.outcome === 'DECLINED' || providerReference === null) {
-    return undefined;
-  }
+  const disputed = fact.subject === 'DISPUTE';
+  if (!disputed && fact.subject !== 'CAPTURE') return undefined;
+  const providerReference = disputed
+    ? (fact.dispute?.disputedReference ?? null)
+    : fact.providerReference;
+  if (fact.outcome === 'DECLINED' || providerReference === null) return undefined;
   const hold = { provider: event.provider, providerReference };
   const operationId =
     (await findCallOfAnswer(tx, { ...hold, operation: 'authorize' })) ??
     (await runtime.providerEvents.findHoldRequestOfReference(tx, hold));
   if (operationId === undefined) return undefined;
+  if (disputed && !(await isOfEndedPayment(runtime, tx, operationId))) return undefined;
   const intent = await runtime.intents.lockIntent(tx, operationId);
   if (intent === undefined) return undefined;
   const payment = await runtime.payments.lockPayment(tx, intent.paymentId);
-  if (intent.resolution === 'APPLIED' && payment?.state !== 'AUTH_FAILED') return undefined;
+  const goesOn = payment?.state !== 'AUTH_FAILED';
+  if (goesOn && intent.resolution === 'APPLIED') return undefined;
   const kind = 'PROVIDER_ANSWER_CONFLICT';
   return (
     (await runtime.reconciliation.findOpenItemOfOperation(tx, operationId, kind)) ??
@@ -383,6 +439,20 @@ export async function tellOfChargedHold(
       providerEventId: event.id,
     }))
   );
+}
+
+/**
+ * Read without a lock, because an ended payment stays ended: a dispute of a payment that goes on is joined
+ * by its charge, and must not wait for that payment.
+ */
+async function isOfEndedPayment(
+  runtime: CommerceRuntime,
+  tx: Transaction,
+  operationId: string,
+): Promise<boolean> {
+  const intent = await runtime.intents.loadIntent(tx, operationId);
+  if (intent === undefined) return false;
+  return (await runtime.payments.loadPayment(tx, intent.paymentId))?.state === 'AUTH_FAILED';
 }
 
 export async function recordProviderWebhook(
@@ -510,8 +580,11 @@ async function record(
     });
   } else if (intent === undefined) {
     // a dispute whose charge no capture holds, or a call Commerce never asked for (no intent under
-    // its operation id)
-    outcome = settled('KEPT');
+    // its operation id). A dispute may name the hold of an ended payment (G-COM-005-24)
+    outcome = settled(
+      'KEPT',
+      (await tellOfChargedHold(runtime, tx, fact, { id: event.id, provider })) ?? null,
+    );
   } else if (await isStepRecorded(runtime, tx, intent)) {
     outcome = await onAppliedIntent(runtime, tx, intent, fact, source, event.id);
   } else if (intent.resolution === 'RECONCILIATION') {

@@ -1,6 +1,6 @@
 import { COMMAND_LABEL } from './labels';
 import { amountText } from './money';
-import type { PaymentIntent } from './offer';
+import type { ProviderRequest } from './offer';
 
 /**
  * What asking about a request that is still open does (FIX-OPSW-008; `ReconcilePayment READ`). On the
@@ -22,13 +22,15 @@ export interface AskWords {
   readonly movesMoney: boolean;
 }
 
-function effectOf({ command, amount }: PaymentIntent): string {
+function effectOf({ command, amount }: ProviderRequest): string {
   const shown = amountText(amount);
   switch (command) {
     case 'CapturePayment':
       return `the customer’s card can be charged ${shown}`;
     case 'RefundPayment':
       return `the customer can get ${shown} back`;
+    case 'ReleaseAuthorization':
+      return `the whole hold of ${shown} on the card is freed and nothing is charged`;
     default:
       return `the hold on the card can be raised to ${shown}`;
   }
@@ -39,9 +41,12 @@ const CHECKED =
 /** The server sends such a request again for 23 hours after its first try (G-COM-005-25). */
 const REPEATED =
   'It is sent again only within 23 hours of the first try, because after 24 hours the provider may no longer recognise it. Later than that nothing is sent: the request is closed, and Fixora asks the provider what became of a charge or a refund.';
+/** Freeing a hold has no such limit: a second time changes nothing (G-COM-004-1). */
+const repeatedOf = ({ command }: ProviderRequest): string =>
+  command === 'ReleaseAuthorization' ? '' : ` ${REPEATED}`;
 const CONFIRMED_NEXT = 'If the provider settles it, a person confirms the answer next.';
 
-export function askInWords(intent: PaymentIntent, at: (instant: string) => string): AskWords {
+export function askInWords(intent: ProviderRequest, at: (instant: string) => string): AskWords {
   const request = `the request of ${at(intent.asked_at)}`;
   const what = `${COMMAND_LABEL[intent.command]} ${amountText(intent.amount)}`;
   const question = `Ask the provider what happened: ${what}`;
@@ -55,7 +60,7 @@ export function askInWords(intent: PaymentIntent, at: (instant: string) => strin
           )
         : {
             title: `Send again what the provider did not take: ${what}`,
-            statement: `The provider did not take ${request}. This sends the same request to the provider once more. If the provider takes it this time, ${effectOf(intent)}. ${REPEATED} ${CHECKED}`,
+            statement: `The provider did not take ${request}. This sends the same request to the provider once more. If the provider takes it this time, ${effectOf(intent)}.${repeatedOf(intent)} ${CHECKED}`,
             movesMoney: true,
           };
     case 'IN_PROGRESS':
